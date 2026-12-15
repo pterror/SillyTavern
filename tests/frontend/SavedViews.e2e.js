@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -14,7 +14,7 @@ async function awaitAppReady(page) {
 
 /** @param {import('@playwright/test').Page} page */
 function readView(page) {
-    return page.evaluate(async () => (await import('/scripts/character-list.js')).getCharacterView());
+    return page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().getView());
 }
 
 /**
@@ -22,7 +22,7 @@ function readView(page) {
  * @param {object} view
  */
 function setView(page, view) {
-    return page.evaluate(async (view) => (await import('/scripts/character-list.js')).setCharacterView(view), view);
+    return page.evaluate(async view => (await import('/scripts/characters-page.js')).charactersPageList().setView(view), view);
 }
 
 /** @param {import('@playwright/test').Page} page */
@@ -39,8 +39,8 @@ async function clearViews(page) {
 
 /** @param {import('@playwright/test').Page} page */
 async function openPicker(page) {
-    if (!(await page.locator('#character_search_bar').isVisible())) await page.locator('#rm_button_search').click();
-    await page.locator('#character_view_picker').click();
+    if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) await page.locator('.characters-page [data-action="search"]').click();
+    await page.locator('.characters-page [id$=-character_view_picker]').click();
     await expect(page.locator('.view_picker_popover')).toBeVisible();
 }
 
@@ -52,7 +52,7 @@ async function saveAs(page, name) {
     await openPicker(page);
     await page.locator('.view_picker_save input').fill(name);
     await page.locator('.view_picker_save .menu_button').click();
-    await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText(name);
+    await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText(name);
 }
 
 /** @param {import('@playwright/test').Page} page */
@@ -64,7 +64,7 @@ test.describe('saved views', () => {
     test.beforeEach(async ({ page }) => {
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await clearViews(page);
         await page.evaluate(() => {
             localStorage.removeItem('characterListViewId');
@@ -77,7 +77,7 @@ test.describe('saved views', () => {
 
         await openPicker(page);
         await page.locator('.view_picker_row[data-view-id=""] .view_picker_row_name').click();
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('All characters');
+        await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText('All characters');
         expect(await readView(page)).toMatchObject({ text: '', fav: undefined });
 
         await openPicker(page);
@@ -86,7 +86,7 @@ test.describe('saved views', () => {
 
         await page.reload();
         await awaitAppReady(page);
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Castles', { useInnerText: false });
+        await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText('Castles', { useInnerText: false });
         await expect.poll(async () => (await readView(page)).text).toBe('castle');
     });
 
@@ -114,29 +114,29 @@ test.describe('saved views', () => {
         await expect.poll(() => pickerNames(page)).toEqual(['All characters', 'Two']);
     });
 
-    test('closes the picker on Escape and leaves the drawer open', async ({ page }) => {
+    test('closes the picker on Escape and leaves the list shown', async ({ page }) => {
         await openPicker(page);
         await page.locator('.view_picker_popover input[type="search"]').press('Escape');
         await expect(page.locator('.view_picker_popover')).toHaveCount(0);
-        await expect(page.locator('#rm_characters_block')).toBeVisible();
+        await expect(page.locator('.characters-page')).toBeVisible();
     });
 
     test('marks a changed view unsaved until saved or discarded', async ({ page }) => {
         await setView(page, { text: 'knight' });
         await saveAs(page, 'Knights');
-        await expect(page.locator('#character_view_picker')).not.toHaveClass(/unsaved/);
+        await expect(page.locator('.characters-page [id$=-character_view_picker]')).not.toHaveClass(/unsaved/);
 
         await setView(page, { text: 'knight', fav: true });
-        await expect(page.locator('#character_view_picker')).toHaveClass(/unsaved/);
+        await expect(page.locator('.characters-page [id$=-character_view_picker]')).toHaveClass(/unsaved/);
         await openPicker(page);
         await page.locator('.view_picker_unsaved [data-action="discard"]').click();
-        await expect(page.locator('#character_view_picker')).not.toHaveClass(/unsaved/);
+        await expect(page.locator('.characters-page [id$=-character_view_picker]')).not.toHaveClass(/unsaved/);
         expect(await readView(page)).toMatchObject({ text: 'knight', fav: undefined });
 
         await setView(page, { text: 'paladin' });
         await page.locator('.view_picker_unsaved [data-action="save"]').click();
-        await expect(page.locator('#character_view_picker')).not.toHaveClass(/unsaved/);
-        const id = await page.locator('#character_view_picker').getAttribute('data-view-id');
+        await expect(page.locator('.characters-page [id$=-character_view_picker]')).not.toHaveClass(/unsaved/);
+        const id = await page.locator('.characters-page [id$=-character_view_picker]').getAttribute('data-view-id');
         const stored = await page.evaluate(async (id) => {
             const headers = window['stTest'].context().getRequestHeaders();
             return (await (await fetch('/api/views/get', { method: 'POST', headers, body: JSON.stringify({ id }) })).json()).view;
@@ -161,7 +161,7 @@ test.describe('saved views', () => {
         await openPicker(page);
         await page.locator('.view_picker_row_name', { hasText: 'Orcs' }).click();
         await page.locator('.view_picker_unsaved [data-action="discard"]').click();
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Orcs');
+        await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText('Orcs');
         expect((await readView(page)).text).toBe('orc');
     });
 
@@ -169,15 +169,15 @@ test.describe('saved views', () => {
         await setView(page, { text: 'mage' });
         await saveAs(page, 'Mages');
         await setView(page, { text: 'archmage' });
-        await expect(page.locator('#character_view_picker')).toHaveClass(/unsaved/);
+        await expect(page.locator('.characters-page [id$=-character_view_picker]')).toHaveClass(/unsaved/);
 
         await page.reload();
         await awaitAppReady(page);
         await expect.poll(async () => (await readView(page)).text).toBe('archmage');
-        await expect(page.locator('#character_view_picker')).toHaveClass(/unsaved/);
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Mages');
+        await expect(page.locator('.characters-page [id$=-character_view_picker]')).toHaveClass(/unsaved/);
+        await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText('Mages');
 
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await openPicker(page);
         await page.locator('.view_picker_row[data-view-id=""] .view_picker_row_name').click();
         await page.locator('.view_picker_unsaved [data-action="discard"]').click();
@@ -185,14 +185,14 @@ test.describe('saved views', () => {
         await page.reload();
         await awaitAppReady(page);
         await expect.poll(async () => (await readView(page)).text).toBe('witch');
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('All characters');
+        await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText('All characters');
     });
 
     test('restores search text typed just before a reload as a draft', async ({ page }) => {
         await openPicker(page);
         await page.locator('.view_picker_popover input[type="search"]').press('Escape');
-        await page.locator('#character_search_bar').fill('');
-        await page.locator('#character_search_bar').pressSequentially('quick');
+        await page.locator('.characters-page [id$="-character_search_bar"]').fill('');
+        await page.locator('.characters-page [id$="-character_search_bar"]').pressSequentially('quick');
         await page.reload();
         await awaitAppReady(page);
         await expect.poll(async () => (await readView(page)).text).toBe('quick');
@@ -201,7 +201,7 @@ test.describe('saved views', () => {
     test('updates an unchanged view when another tab changes it', async ({ page, context }) => {
         await setView(page, { text: 'dragon' });
         await saveAs(page, 'Dragons');
-        const id = await page.locator('#character_view_picker').getAttribute('data-view-id');
+        const id = await page.locator('.characters-page [id$=-character_view_picker]').getAttribute('data-view-id');
 
         const other = await context.newPage();
         await other.goto(page.url());
@@ -211,7 +211,7 @@ test.describe('saved views', () => {
             await fetch('/api/views/change', { method: 'POST', headers, body: JSON.stringify({ id, name: 'Wyrms', view: { text: 'wyrm', tags: { include: [], exclude: [] } } }) });
         }, { id });
 
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Wyrms');
+        await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText('Wyrms');
         await expect.poll(async () => (await readView(page)).text).toBe('wyrm');
         await other.close();
     });

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -21,31 +21,34 @@ async function showOwnCharacters(page, n, perPage) {
             const avatar = (await (await fetch('/api/characters/create', { method: 'POST', headers, body: form })).text()).trim();
             await post('/api/tags/assign', { id: avatar, tagId });
         }
-        const { setViewState } = await import('./scripts/view-state.js');
-        setViewState('character_list/page_size', perPage);
-        const { entitiesFilter } = await import('./scripts/character-list.js');
-        const { FILTER_TYPES } = await import('./scripts/filters.js');
-        entitiesFilter.setFilterData(FILTER_TYPES.TAG, { selected: [tagId], excluded: [] });
     }, { n, perPage });
-    await openCharacterManagementDrawer(page);
-    await expect(page.locator('#rm_print_characters_block .character_select')).toHaveCount(perPage, { timeout: 30000 });
+    await openCharactersPage(page);
+    await page.evaluate(async (perPage) => {
+        const { charactersPageList } = await import('./scripts/characters-page.js');
+        const { FILTER_TYPES } = await import('./scripts/filters.js');
+        const list = charactersPageList();
+        list.view.set('page_size', perPage);
+        list.filter.setFilterData(FILTER_TYPES.TAG, { selected: ['PageTurn-tag'], excluded: [] }, true);
+        await list.print(true);
+    }, perPage);
+    await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(perPage, { timeout: 30000 });
 }
 
-const list = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#rm_print_characters_block');
+const list = (/** @type {import('@playwright/test').Page} */ page) => page.locator('.characters-page-rows');
 const scroll = (/** @type {import('@playwright/test').Page} */ page) => list(page).evaluate(el => ({ top: Math.round(el.scrollTop), max: Math.round(el.scrollHeight - el.clientHeight) }));
 const scrollTo = (/** @type {import('@playwright/test').Page} */ page, /** @type {number | 'bottom'} */ to) => list(page).evaluate((el, to) => { el.scrollTop = to === 'bottom' ? el.scrollHeight : to; }, to);
-const firstName = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#rm_print_characters_block .character_select .ch_name').first().textContent();
+const firstName = (/** @type {import('@playwright/test').Page} */ page) => page.locator('.characters-page-rows .character_select .ch_name').first().textContent();
 
 test('requests the new page size and keeps the saved preference', async ({ page }) => {
     await testSetup.awaitST({ page });
     await showOwnCharacters(page, 12, 10);
-    await page.locator('#character-page-size').click();
+    await page.locator('.characters-page [id$=-character-page-size]').click();
     await page.getByRole('option', { name: '25', exact: true }).click();
-    await expect(page.locator('#rm_print_characters_block .character_select')).toHaveCount(12);
-    await expect(page.locator('#character-page-size')).toContainText('25');
+    await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(12);
+    await expect(page.locator('.characters-page [id$=-character-page-size]')).toContainText('25');
     expect(await page.evaluate(async () => {
-        const { viewState } = await import('/scripts/view-state.js');
-        return viewState('character_list/page_size', null);
+        const list = (await import('/scripts/characters-page.js')).charactersPageList();
+        return list.view.get('page_size', null);
     })).toBe(25);
 });
 
@@ -60,18 +63,18 @@ test('scrolls a page turned from the end to the other end', async ({ page }) => 
         return s.top === s.max;
     }).toBe(true);
     const before = await firstName(page);
-    await page.locator('#rm_print_characters_pagination .paginationjs-next').click();
+    await page.locator('.characters-page-pagination .paginationjs-next').click();
     await expect.poll(() => firstName(page)).not.toBe(before);
     await expect.poll(async () => (await scroll(page)).top).toBe(0);
 
     const second = await firstName(page);
-    await page.locator('#rm_print_characters_pagination .paginationjs-prev').click();
+    await page.locator('.characters-page-pagination .paginationjs-prev').click();
     await expect.poll(() => firstName(page)).not.toBe(second);
     await expect.poll(async () => { const s = await scroll(page); return s.top === s.max; }).toBe(true);
 
     await scrollTo(page, 50);
     const first = await firstName(page);
-    await page.locator('#rm_print_characters_pagination .paginationjs-next').click();
+    await page.locator('.characters-page-pagination .paginationjs-next').click();
     await expect.poll(() => firstName(page)).not.toBe(first);
     await expect.poll(async () => (await scroll(page)).top).toBe(50);
 });

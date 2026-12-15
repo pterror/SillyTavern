@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const CANDIDATE_SEARCH = '[id="group-candidates-character_search_bar"]';
@@ -155,12 +155,13 @@ test.describe('the group editor\'s character lists', () => {
         await expect(members(page)).toHaveCount(1);
     });
 
-    test('starts both lists over for another group, and keeps the character list\'s view', async ({ page }) => {
+    test('starts both lists over for another group, and keeps the Characters tab\'s view', async ({ page }) => {
         const names = ['Fresh a', 'Fresh b', 'Fresh c'];
+        await openCharactersPage(page);
         const { avatars } = await createGroup(page, names, avatars => [avatars[0], avatars[1]]);
         await page.evaluate(async () => {
-            const { drawerCharacterList } = await import('/scripts/character-list.js');
-            drawerCharacterList().setView({ text: 'Kept search' });
+            const { charactersPageList } = await import('/scripts/characters-page.js');
+            charactersPageList().setView({ text: 'Kept search' });
         });
         await showLists(page);
         await page.locator(CANDIDATE_SEARCH).fill('Fresh');
@@ -176,34 +177,36 @@ test.describe('the group editor\'s character lists', () => {
         await expect.poll(() => avatarsOf(members(page))).toEqual([avatars[0], avatars[2]]);
         await expect(candidates(page).filter({ hasText: 'Fresh b' })).toHaveCount(1);
         expect(await page.evaluate(async () => {
-            const { drawerCharacterList } = await import('/scripts/character-list.js');
-            const { viewState } = await import('/scripts/view-state.js');
-            return [drawerCharacterList().getView().text, viewState('character_list/search', '')];
-        })).toEqual(['Kept search', 'Kept search']);
+            const { charactersPageList } = await import('/scripts/characters-page.js');
+            return charactersPageList().getView().text;
+        })).toBe('Kept search');
     });
 });
 
-test('runs a palette bulk action on the page tab\'s list, not the drawer\'s', async ({ page }) => {
+test('runs a palette bulk action on the shown tab\'s list, not another tab\'s', async ({ page }) => {
     test.setTimeout(120000);
     await testSetup.awaitST({ page });
-    const avatars = await createCharacters(page, ['Paletted tab', 'Paletted drawer']);
+    const avatars = await createCharacters(page, ['Paletted tab', 'Paletted other']);
     const fav = async (/** @type {string} */ avatar) => [true, 'true'].includes(
         (await post(page, '/api/characters/get', { avatar_url: avatar })).fav);
 
-    await openCharacterManagementDrawer(page);
-    await page.locator('#bulkEditButton').click();
-    const drawerRow = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatars[1]}"]`);
-    await drawerRow.locator('input[type=checkbox]').check();
-    await expect(page.locator('#bulkSelectedCount')).toContainText('1');
+    await openCharactersPage(page);
+    await page.locator('.characters-page [id$=-bulkEditButton]').click();
+    const otherRow = page.locator(`.characters-page-rows .character_select[data-avatar="${avatars[1]}"]`);
+    await otherRow.locator('input[type=checkbox]').check();
+    await expect(page.locator('.characters-page [id$=-bulkSelectedCount]')).toContainText('1');
 
-    await page.locator('#rail [data-command="page.open.characters"]').click();
+    await page.locator('#layout_right .tab-strip > [role=tab]').last().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open another tab of this page' }).click();
+    await expect(page.locator('#layout_right .tab-strip > [role=tab]')).toHaveCount(2);
     const tab = page.locator('#layout_right .page-tab[data-page="characters"]:not([hidden]) .characters-page');
     const tabRows = tab.locator('.characters-page-rows .character_select');
     await expect(tabRows.first()).toBeVisible();
     await showSearch(tab);
     await tab.locator('[id$="-character_search_bar"]').fill('Paletted tab');
     await expect(tabRows).toHaveCount(1);
-    await tab.locator('[id$="-bulkEditButton"]').click();
+    // The new tab starts with its opener's view, selecting; the search starts its selection over.
+    await expect(tab.locator('[id$="-bulkSelectedCount"]')).toContainText('0');
     await tabRows.and(tab.locator(`[data-avatar="${avatars[0]}"]`)).locator('input[type=checkbox]').check();
     await expect(tab.locator('[id$="-bulkSelectedCount"]')).toContainText('1');
 

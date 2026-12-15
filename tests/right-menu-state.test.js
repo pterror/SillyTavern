@@ -29,9 +29,9 @@ describe('openRightMenu / isRightMenuOpen', () => {
 describe('several open menus', () => {
     test('keeps another menu open when opening one', () => {
         openRightMenu('rm_ch_create_block');
-        openRightMenu('rm_characters_block');
+        openRightMenu('rm_group_chats_block');
         expect(isRightMenuOpen('rm_ch_create_block')).toBe(true);
-        expect(isRightMenuOpen('rm_characters_block')).toBe(true);
+        expect(isRightMenuOpen('rm_group_chats_block')).toBe(true);
     });
 
 });
@@ -40,10 +40,10 @@ describe('closeRightMenu', () => {
 
     test('leaves other open menus open', () => {
         openRightMenu('rm_ch_create_block');
-        openRightMenu('rm_characters_block');
+        openRightMenu('rm_group_chats_block');
         closeRightMenu('rm_ch_create_block');
         expect(isRightMenuOpen('rm_ch_create_block')).toBe(false);
-        expect(isRightMenuOpen('rm_characters_block')).toBe(true);
+        expect(isRightMenuOpen('rm_group_chats_block')).toBe(true);
     });
 
     test('ignores a menu that was never open', () => {
@@ -55,7 +55,7 @@ describe('closeRightMenu', () => {
 describe('resetRightMenuState', () => {
     test('clears everything', () => {
         openRightMenu('rm_ch_create_block');
-        openRightMenu('rm_characters_block');
+        openRightMenu('rm_group_chats_block');
         resetRightMenuState();
         expect(getOpenRightMenus()).toEqual([]);
     });

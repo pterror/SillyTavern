@@ -54,13 +54,13 @@ preparation, streamed bulk operations, progress notifications and character/pers
 legacy wiring; watched avatars come from the current answer and resident store, never the row DOM.
 
 The search pills, sort picker, tag filter bar and saved-view picker are also Solid surfaces. `character-list.js`,
-`tags.js` and `saved-views.js` keep the query, persistence and tag-management intents, and publish snapshots through
-`characterBrowser.controls`. Components receive those snapshots and injected actions; they do not fetch or read
-storage. Folder breadcrumbs are a Solid navigation surface over selected folder filters, using shared tag chips
-and ID-based removal intents. Back navigation uses the same ordered folder data, never rendered DOM. Snapshot
-updates preserve the focus of surviving controls, and an empty selection removes the navigation surface.
-Explicit navigation and filter changes consume any queued search edit first, preserving typed text without letting
-the later debounce restore an old folder or tag selection.
+`tags.js` and `saved-views.js` keep the query, persistence and tag-management intents, and publish snapshots
+through each list's controls (`characterLists.mount`). Components receive those snapshots and injected actions;
+they do not fetch or read storage. Folder breadcrumbs are a Solid navigation surface over selected folder filters,
+using shared tag chips and ID-based removal intents. Back navigation uses the same ordered folder data, never
+rendered DOM. Snapshot updates preserve the focus of surviving controls, and an empty selection removes the
+navigation surface. Explicit navigation and filter changes consume any queued search edit first, preserving typed
+text without letting the later debounce restore an old folder or tag selection.
 
 The nine character text fields use Solid controls, previews, draft recovery and editor hosts. The coordinator
 keeps authoritative values and publishes explicit editing, saving and owner snapshots. Hidden textareas mirror

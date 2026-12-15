@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 import { bodyOf, greetingRow, greetingsList, openGreetingsList } from './swipes-list.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
@@ -34,7 +34,7 @@ async function createCharacter(page, name, greetings, defaultAt = 0) {
  * @param {string} avatar
  */
 async function openCharacter(page, avatar) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();

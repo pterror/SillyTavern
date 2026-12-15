@@ -42,15 +42,6 @@ test.describe('drawer open animation', () => {
         await page.evaluate(() => document.documentElement.style.setProperty('--animation-duration', '200ms'));
     });
 
-    test('slides open fullscreen character management', async ({ page }) => {
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/galleryFullscreen/);
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
-        const heights = await openingHeights(page, 'right-nav-panel');
-        const full = heights.at(-1);
-        expect(full).toBeGreaterThan(400);
-        expect(heights.some(h => h > 120 && h < full - 20)).toBe(true);
-    });
-
     test('slides open fullscreen character info', async ({ page }) => {
         await page.evaluate(() => {
             const el = document.getElementById('char-info-panel');

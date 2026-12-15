@@ -42,7 +42,8 @@ once, each generating on its own.
   browser's new-tab page does. There is no welcome screen, no temporary chat and no assistant fallback.
 - Pinning a tab (its menu, the palette) only keeps it open when tabs close together (close others, to the right, all);
   closing it alone still closes it. It keeps its place and is drawn as before, with a pin mark.
-- The character list stays a side panel: it is navigation, like VS Code's explorer. The character editor is a page.
+- The character list is a page (Characters), opened from the rail as the other pages are, in any number of tabs. The
+  character editor is a page.
 - Each settings drawer becomes a page in its tab's own session, its fields cascade settings edited through the level
   slider, and its old markup and saves go as it lands. What the old page still owns and the page needs (the image
   cropper, the text box's reader, editor and count, the expanded editor, the chat's messages) it gets as ports until

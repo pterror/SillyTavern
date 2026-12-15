@@ -4,7 +4,7 @@ import { request } from '@playwright/test';
 import { test, expect } from './fixtures.js';
 import { startServer } from '../e2e-st-server.js';
 import { ACCOUNT_HANDLE, logIn } from '../e2e-accounts.js';
-import { awaitLoaderGone, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { awaitLoaderGone, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -165,9 +165,9 @@ test.describe('a tab session\'s state', () => {
             const first = await context.newPage();
             await opened(first);
             await setView(first, { size: 50 });
-            await openCharacterManagementDrawer(first);
+            await openCharactersPage(first);
             const chatOpened = first.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/open' && r.ok());
-            await first.locator('#rm_print_characters_block .character_select').first().click();
+            await first.locator('.characters-page-rows .character_select').first().click();
             await chatOpened;
             const second = await context.newPage();
             await opened(second);

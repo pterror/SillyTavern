@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -39,21 +39,21 @@ async function stubQuery(page) {
 
 /** @param {import('@playwright/test').Page} page */
 function navigatorText(page) {
-    return page.locator('#rm_print_characters_pagination .J-paginationjs-nav').innerText();
+    return page.locator('.characters-page-pagination .J-paginationjs-nav').innerText();
 }
 
 /** @param {import('@playwright/test').Page} page */
 async function setSearchTerm(page, term) {
-    if (!(await page.locator('#character_search_bar').isVisible())) {
-        await page.locator('#rm_button_search').click();
+    if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) {
+        await page.locator('.characters-page [data-action="search"]').click();
     }
-    await page.locator('#character_search_bar').fill(term);
+    await page.locator('.characters-page [id$="-character_search_bar"]').fill(term);
 }
 
 async function requeryPage(page) {
     await page.evaluate(async () => {
-        const { refreshCharacterListCurrentPage } = await import('/scripts/character-list.js');
-        refreshCharacterListCurrentPage();
+        const { charactersPageList } = await import('/scripts/characters-page.js');
+        charactersPageList().refreshCurrentPage();
     });
 }
 
@@ -61,7 +61,7 @@ async function requeryPage(page) {
 async function loadList(page) {
     await testSetup.awaitST({ page });
     await awaitAppReady(page);
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await stubQuery(page);
 }
 

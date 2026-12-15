@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, cacheCharacters } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -91,7 +91,7 @@ async function cachedCount(page, id) {
 
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.locator('.rm_tag_filter .manageTags:visible').first().click();
     await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
 }
@@ -174,9 +174,10 @@ test.describe('tag changes from another tab', () => {
             const from = 'tag-other-tabs-unread-from';
             const into = 'tag-other-tabs-unread-into';
             await loadApp(page);
+            await openCharactersPage(page);
             await page.evaluate(async () => {
-                const { setCharacterView } = await import('/scripts/character-list.js');
-                setCharacterView({ text: 'no character is named this' });
+                const { charactersPageList } = await import('/scripts/characters-page.js');
+                charactersPageList().setView({ text: 'no character is named this' });
             });
             const avatar = await createCharacter(other, 'TagOtherTabsUnread');
             await api(other, '/api/tags/create', tagBody(from, 1002));

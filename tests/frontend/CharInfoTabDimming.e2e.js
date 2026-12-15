@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -32,7 +32,7 @@ async function withCharacter(page, values, body) {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
     }, { name: 'TabDim', values });
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();

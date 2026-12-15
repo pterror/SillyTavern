@@ -143,13 +143,11 @@ test.describe('group chat greeting cards', () => {
         const boAvatar = await createCharacter(page, 'InfoBo', bo);
         await openNewGroup(page, 'GroupInfo', [annAvatar, boAvatar]);
         await swipeTo(page, 3);
-        await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
 
         await showInCharacterInfo(page);
         await expect(page.locator('#greeting_field')).toHaveValue(bo[1], { timeout: 10000 });
         await expect(page.locator('.greeting-pager-input')).toHaveValue('2');
         await expectEditorInFront(page);
-        await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
 
         await swipeTo(page, 0);
         expect((await firstMessage(page)).original_avatar).toBe(annAvatar);

@@ -22,7 +22,7 @@ const buttonSelectors = [
 const listSelectors = [
     '.options-content',
     '.list-group',
-    '#rm_print_characters_block',
+    '.characters-page-rows',
     '#rm_group_members',
     '#rm_group_add_members',
     '.tag_view_list_tags',
@@ -36,7 +36,7 @@ const listSelectors = [
 const listItemSelectors = [
     '.options-content .list-group-item',
     '.list-group .list-group-item',
-    '#rm_print_characters_block .entity_block',
+    '.characters-page-rows .entity_block',
     '#rm_group_members .group_member',
     '#rm_group_add_members .group_member',
     '.tag_view_list_tags .tag_view_item',

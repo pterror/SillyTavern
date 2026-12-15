@@ -31,7 +31,6 @@ mock.module('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => US
 mock.module('../public/scripts/request-headers.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
 }));
-mock.module('../public/scripts/RossAscends-mods.js', () => ({ showHotswapFavs: noop, renderHotswap: noop }));
 mock.module('../public/scripts/character-store.js', () => ({
     characters: [],
     charactersStore: { get: () => undefined, has: () => false, onChange: () => noop, reindex: noop, reset: noop },
@@ -41,7 +40,6 @@ mock.module('../public/scripts/character-store.js', () => ({
 mock.module('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges: async () => {}, openGroupById: async () => {}, selected_group: null }));
 mock.module('../public/scripts/power-user.js', () => ({
     power_user: powerUser,
-    sortEntitiesList: () => { throw new Error('the list is never sorted in the browser'); },
     fuzzySearchCharacters: () => { throw new Error('the list is never searched in the browser'); },
     fuzzySearchGroups: () => { throw new Error('the list is never searched in the browser'); },
     fuzzySearchWorldInfo: () => [],
@@ -65,9 +63,7 @@ mock.module('../public/scripts/tags.js', () => ({
     searchTagsByName: async () => ({ rows: [], cursor: null }),
     readTagsForIds: async () => ({ tags: new Map(), gone: new Set() }),
     tags: [],
-    filterByTagState: noop,
     isBogusFolder: () => false,
-    isBogusFolderOpen: noop,
     getTagBlock: noop,
     printTagFilters: noop,
     inlineTagView: () => [],
@@ -103,7 +99,7 @@ mock.module('../public/script.js', () => ({
     characterThumbnail: () => '',
     per_page_default: 50,
     selectCharacterByAvatar: async () => {},
-    characterGroupOverlay: {},
+    bulkSelectionFor: () => ({}),
     unshallowCharacter: async () => {},
 }));
 
@@ -125,6 +121,8 @@ let characterList;
 let repository;
 /** @type {typeof import('../public/scripts/filters.js')} */
 let filters;
+/** @type {import('../public/scripts/character-list.js').CharacterList} */
+let list;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
@@ -142,6 +140,8 @@ beforeAll(async () => {
     characterList = await import('../public/scripts/character-list.js');
     repository = await import('../public/scripts/character-repository.js');
     filters = await import('../public/scripts/filters.js');
+    const { viewHandle } = await import('../public/scripts/view-state.js');
+    list = characterList.createCharacterList({ view: viewHandle('character_list') });
 
     const express = (await import('express')).default;
     const app = express();
@@ -167,7 +167,7 @@ beforeEach(async () => {
     sortView.sort_order = 'asc';
     searchOptionSelected = false;
     const { FILTER_TYPES } = filters;
-    const filter = characterList.entitiesFilter;
+    const filter = list.filter;
     filter.setFilterData(FILTER_TYPES.SEARCH, '', true);
     filter.setFilterData(FILTER_TYPES.FAV, false, true);
     filter.setFilterData(FILTER_TYPES.GROUP, false, true);
@@ -314,24 +314,24 @@ describe('queryWithSortFallback', () => {
     }, 30000);
 });
 
-describe('findCharacterListPage', () => {
+describe('a list\'s findPage', () => {
     const byAvatar = avatar => entity => entity.type === 'character' && entity.item.avatar === avatar;
 
     test('returns the page of an entity in list order, or -1', async () => {
         for (let i = 0; i < 25; i++) await seedCharacter(`c${String(i).padStart(2, '0')}.png`);
         await seedGroup('g1', 'c12x');
 
-        expect(await characterList.findCharacterListPage(byAvatar('c00.png'), 10)).toBe(1);
-        expect(await characterList.findCharacterListPage(byAvatar('c09.png'), 10)).toBe(1);
-        expect(await characterList.findCharacterListPage(byAvatar('c10.png'), 10)).toBe(2);
-        expect(await characterList.findCharacterListPage(entity => entity.type === 'group' && entity.item.id === 'g1', 10)).toBe(2);
-        expect(await characterList.findCharacterListPage(byAvatar('c19.png'), 10)).toBe(3);
-        expect(await characterList.findCharacterListPage(byAvatar('nobody.png'), 10)).toBe(-1);
+        expect(await list.findPage(byAvatar('c00.png'), 10)).toBe(1);
+        expect(await list.findPage(byAvatar('c09.png'), 10)).toBe(1);
+        expect(await list.findPage(byAvatar('c10.png'), 10)).toBe(2);
+        expect(await list.findPage(entity => entity.type === 'group' && entity.item.id === 'g1', 10)).toBe(2);
+        expect(await list.findPage(byAvatar('c19.png'), 10)).toBe(3);
+        expect(await list.findPage(byAvatar('nobody.png'), 10)).toBe(-1);
         expect(queryRequests.every(body => body.sort?.field === 'name' && body.sort.order === 'asc' && body.filter.includeGroups === true)).toBe(true);
 
         sortView.sort_order = 'desc';
-        expect(await characterList.findCharacterListPage(byAvatar('c24.png'), 10)).toBe(1);
-        expect(await characterList.findCharacterListPage(byAvatar('c00.png'), 10)).toBe(3);
+        expect(await list.findPage(byAvatar('c24.png'), 10)).toBe(1);
+        expect(await list.findPage(byAvatar('c00.png'), 10)).toBe(3);
         expect(warnings).toEqual([]);
     }, 60000);
 
@@ -339,10 +339,10 @@ describe('findCharacterListPage', () => {
         for (let i = 0; i < 6; i++) await seedCharacter(`c${i}.png`, { fav: i % 2 === 1 });
 
         const { FILTER_TYPES, FILTER_STATES } = filters;
-        characterList.entitiesFilter.setFilterData(FILTER_TYPES.FAV, FILTER_STATES.SELECTED.key, true);
-        expect(await characterList.findCharacterListPage(byAvatar('c0.png'), 1)).toBe(-1);
-        expect(await characterList.findCharacterListPage(byAvatar('c1.png'), 1)).toBe(1);
-        expect(await characterList.findCharacterListPage(byAvatar('c5.png'), 1)).toBe(3);
+        list.filter.setFilterData(FILTER_TYPES.FAV, FILTER_STATES.SELECTED.key, true);
+        expect(await list.findPage(byAvatar('c0.png'), 1)).toBe(-1);
+        expect(await list.findPage(byAvatar('c1.png'), 1)).toBe(1);
+        expect(await list.findPage(byAvatar('c5.png'), 1)).toBe(3);
         expect(queryRequests.every(body => body.filter.fav === true)).toBe(true);
     }, 30000);
 
@@ -353,15 +353,15 @@ describe('findCharacterListPage', () => {
         const isGroup = id => entity => entity.type === 'group' && entity.item.id === id;
 
         const { FILTER_TYPES, FILTER_STATES } = filters;
-        characterList.entitiesFilter.setFilterData(FILTER_TYPES.GROUP, FILTER_STATES.SELECTED.key, true);
-        expect(await characterList.findCharacterListPage(byAvatar('c0.png'), 1)).toBe(-1);
-        expect(await characterList.findCharacterListPage(isGroup('g2'), 1)).toBe(2);
+        list.filter.setFilterData(FILTER_TYPES.GROUP, FILTER_STATES.SELECTED.key, true);
+        expect(await list.findPage(byAvatar('c0.png'), 1)).toBe(-1);
+        expect(await list.findPage(isGroup('g2'), 1)).toBe(2);
         expect(queryRequests.every(body => body.filter.group === true)).toBe(true);
 
         queryRequests.length = 0;
-        characterList.entitiesFilter.setFilterData(FILTER_TYPES.GROUP, FILTER_STATES.EXCLUDED.key, true);
-        expect(await characterList.findCharacterListPage(isGroup('g1'), 1)).toBe(-1);
-        expect(await characterList.findCharacterListPage(byAvatar('c2.png'), 1)).toBe(3);
+        list.filter.setFilterData(FILTER_TYPES.GROUP, FILTER_STATES.EXCLUDED.key, true);
+        expect(await list.findPage(isGroup('g1'), 1)).toBe(-1);
+        expect(await list.findPage(byAvatar('c2.png'), 1)).toBe(3);
         expect(queryRequests.every(body => body.filter.group === false)).toBe(true);
     }, 30000);
 
@@ -370,7 +370,7 @@ describe('findCharacterListPage', () => {
         sortView.sort_field = 'nonsense-find';
         sortView.sort_order = 'desc';
 
-        expect(await characterList.findCharacterListPage(byAvatar('c3.png'), 2)).toBe(2);
+        expect(await list.findPage(byAvatar('c3.png'), 2)).toBe(2);
         expect(queryRequests.map(body => body.sort)).toEqual([{ field: 'nonsense-find', order: 'desc' }, NAME_ASC]);
         expect(warnings).toHaveLength(1);
         expect(warnings[0][1]).toContain('"nonsense-find"');
@@ -381,7 +381,7 @@ describe('findCharacterListPage', () => {
         searchOptionSelected = true;
         sortView.sort_order = 'desc';
 
-        expect(await characterList.findCharacterListPage(byAvatar('c2.png'), 1)).toBe(1);
+        expect(await list.findPage(byAvatar('c2.png'), 1)).toBe(1);
         expect(queryRequests.map(body => body.sort)).toEqual([{ field: 'name', order: 'desc' }]);
         expect(warnings).toEqual([]);
     }, 30000);
@@ -390,15 +390,15 @@ describe('findCharacterListPage', () => {
         const count = 1003;
         for (let i = 0; i < count; i++) await seedCharacter(`c${String(i).padStart(4, '0')}.png`);
 
-        expect(await characterList.findCharacterListPage(byAvatar('c0999.png'), 7)).toBe(Math.floor(999 / 7) + 1);
+        expect(await list.findPage(byAvatar('c0999.png'), 7)).toBe(Math.floor(999 / 7) + 1);
         expect(queryRequests.map(body => [body.page, body.pageSize])).toEqual([[1, 1000]]);
 
         queryRequests.length = 0;
-        expect(await characterList.findCharacterListPage(byAvatar('c1002.png'), 7)).toBe(Math.floor(1002 / 7) + 1);
+        expect(await list.findPage(byAvatar('c1002.png'), 7)).toBe(Math.floor(1002 / 7) + 1);
         expect(queryRequests.map(body => [body.page, body.pageSize])).toEqual([[1, 1000], [2, 1000]]);
 
         queryRequests.length = 0;
-        expect(await characterList.findCharacterListPage(byAvatar('nobody.png'), 7)).toBe(-1);
+        expect(await list.findPage(byAvatar('nobody.png'), 7)).toBe(-1);
         expect(queryRequests.map(body => body.page)).toEqual([1, 2]);
     }, 120000);
 });

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab, setStackedDrawers } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab, setStackedDrawers, charactersButton } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -109,7 +109,7 @@ async function fetchStoredCharacter(page, avatar) {
  * @param {string} avatar
  */
 async function openCharacter(page, avatar) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();
@@ -502,8 +502,8 @@ test.describe('character field edit mode', () => {
                 });
 
                 test('blocks Create in create mode', async ({ page }) => {
-                    await openCharacterManagementDrawer(page);
-                    await page.locator('#rm_button_create').click();
+                    await openCharactersPage(page);
+                    await charactersButton(page, 'create').click();
                     await page.locator('#character_name_pole').fill('FieldEditCreate');
                     await enterEdit(page, field);
                     const f = fieldLocators(page, field.id);

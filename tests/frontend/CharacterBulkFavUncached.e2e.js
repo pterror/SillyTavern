@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -62,13 +62,15 @@ async function bulkFavorite(page, avatars) {
     page.on('request', request => {
         if (/\/api\/characters\/(fav|bulk\/run)$/.test(request.url())) sent.push({ url: new URL(request.url()).pathname, body: request.postDataJSON() });
     });
+    await openCharactersPage(page);
     await page.evaluate(async (avatars) => {
-        const { characterGroupOverlay } = await import('./script.js');
-        characterGroupOverlay.selectState();
+        const { charactersPageList } = await import('./scripts/characters-page.js');
+        const bulk = charactersPageList().bulk();
+        bulk.selectState();
         for (const avatar of avatars) {
-            characterGroupOverlay.toggleSingleCharacter(avatar);
+            bulk.toggleSingleCharacter(avatar);
         }
-        await characterGroupOverlay.handleContextMenuFavorite();
+        await bulk.handleContextMenuFavorite();
     }, avatars);
     return sent;
 }

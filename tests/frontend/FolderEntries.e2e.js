@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -60,30 +60,30 @@ async function createFolder(page, id, name, folderType, order = -Date.now()) {
  * @param {string} term
  */
 async function setSearchTerm(page, term) {
-    if (!(await page.locator('#character_search_bar').isVisible())) {
-        await page.locator('#rm_button_search').click();
+    if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) {
+        await page.locator('.characters-page [data-action="search"]').click();
     }
-    await page.locator('#character_search_bar').fill(term);
+    await page.locator('.characters-page [id$="-character_search_bar"]').fill(term);
 }
 
 /** @param {import('@playwright/test').Page} page */
-const entries = page => page.locator('#rm_print_characters_block > *');
+const entries = page => page.locator('.characters-page-rows > *');
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
-const row = (page, avatar) => page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
+const row = (page, avatar) => page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} id a closed folder's tag id, or "none" for the way back
  */
-const folderEntry = (page, id) => page.locator(`#rm_print_characters_block .bogus_folder_select[data-folder-case="${id}"]`);
+const folderEntry = (page, id) => page.locator(`.characters-page-rows .bogus_folder_select[data-folder-case="${id}"]`);
 
 test.describe('folders', () => {
     test.setTimeout(120000);
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
     });
 
     test('opens a folder behind a back entry and keeps it after reload', async ({ page }) => {
@@ -103,7 +103,7 @@ test.describe('folders', () => {
 
         await page.reload();
         await loadApp(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await setSearchTerm(page, 'Crate');
         await expect(row(page, inside)).toBeVisible();
         await expect(folderEntry(page, 'none')).toBeVisible();
@@ -125,16 +125,16 @@ test.describe('folders', () => {
         await expect(row(page, inside)).toBeVisible();
         await page.clock.install();
         await page.evaluate(term => {
-            const field = document.querySelector('#character_search_bar');
+            const field = document.querySelector('.characters-page [id$="-character_search_bar"]');
             field.value = term;
             field.dispatchEvent(new Event('input', { bubbles: true }));
-            document.querySelector('#rm_print_characters_block [data-folder-case="none"]').click();
+            document.querySelector('.characters-page-rows [data-folder-case="none"]').click();
         }, 'Pending Outside');
         await page.clock.runFor(1000);
         await expect(row(page, outside)).toBeVisible();
         await expect(row(page, inside)).toHaveCount(0);
-        await expect(page.locator('#character_search_bar')).toHaveValue('Pending Outside');
-        expect(await page.evaluate(async () => (await import('/scripts/character-list.js')).getCharacterView().folderCase)).toBe('none');
+        await expect(page.locator('.characters-page [id$="-character_search_bar"]')).toHaveValue('Pending Outside');
+        expect(await page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().getView().folderCase)).toBe('none');
     });
 
     test('opens and leaves a folder by keyboard', async ({ page }) => {
@@ -176,23 +176,7 @@ test.describe('folders', () => {
         await api(page, '/api/tags/edit', { id: tagId, patch: { folder_type: 'OPEN' } });
         await expect(folderEntry(page, 'none')).toHaveCount(0);
         await expect(row(page, inside)).toBeVisible();
-        expect(await page.evaluate(async () => (await import('/scripts/character-list.js')).getCharacterView().folderCase)).toBe('none');
-    });
-
-    test('picks a closed folder\'s case with upstream\'s chooseBogusFolder()', async ({ page }) => {
-        const folderId = 'closed-up';
-        await createFolder(page, folderId, 'Crypt', 'CLOSED');
-        const inside = await createCharacter(page, 'Crypt');
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        await setSearchTerm(page, 'Crypt');
-        await expect(folderEntry(page, folderId)).toBeVisible();
-
-        await page.evaluate(async id => (await import('/scripts/tags.js')).chooseBogusFolder(null, id), folderId);
-        await expect(row(page, inside)).toBeVisible();
-        expect(await page.evaluate(async () => (await import('/scripts/tags.js')).isBogusFolderOpen())).toBe(true);
-
-        await page.evaluate(async id => (await import('/scripts/tags.js')).chooseBogusFolder(null, id, true), folderId);
-        await expect(folderEntry(page, folderId)).toBeVisible();
+        expect(await page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().getView().folderCase)).toBe('none');
     });
 
     test('renders folders and the back entry as tiles', async ({ page }) => {
@@ -202,20 +186,15 @@ test.describe('folders', () => {
         await createCharacter(page, 'Tile Outside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
         const setTiles = (/** @type {boolean} */ on) => page.evaluate(async (on) => {
-            const { power_user } = await import('/scripts/power-user.js');
-            const { saveSettingsDebounced } = await import('/script.js');
-            const { setViewState } = await import('/scripts/view-state.js');
-            power_user.charListGrid = on;
-            for (const layout of ['charListGrid', 'charGalleryGrid']) document.body.classList.toggle(layout, on);
-            saveSettingsDebounced('power_user.charListGrid');
-            setViewState('character_list/grid', on);
+            const list = (await import('/scripts/characters-page.js')).charactersPageList();
+            if (list.grid() !== on) list.toggleGrid();
         }, on);
         await setTiles(true);
         await setSearchTerm(page, 'Tile');
         const entry = folderEntry(page, folderId);
         await expect(entry).toBeVisible();
         const tile = await entry.boundingBox();
-        const character = await page.locator('#rm_print_characters_block .character_select').first().boundingBox();
+        const character = await page.locator('.characters-page-rows .character_select').first().boundingBox();
         expect(tile && character && Math.abs(tile.width - character.width) <= 2).toBe(true);
         await entry.click();
         await expect(folderEntry(page, 'none')).toBeVisible();
@@ -230,16 +209,16 @@ test.describe('folders', () => {
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
         await setSearchTerm(page, '');
 
-        await page.locator('#character_view_picker').click();
+        await page.locator('.characters-page [id$=-character_view_picker]').click();
         const folderRow = page.locator(`.view_picker_popover .view_picker_folder[data-view-id="folder:${folderId}"]`);
         await expect(folderRow).toBeVisible();
         await folderRow.locator('.view_picker_row_name').click();
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Shelf');
+        await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText('Shelf');
         await setSearchTerm(page, 'OpenView');
         await expect(row(page, inside)).toBeVisible();
         await expect(row(page, outside)).toHaveCount(0);
 
-        await page.locator('#character_view_picker').click();
+        await page.locator('.characters-page [id$=-character_view_picker]').click();
         await expect(page.locator('.view_picker_unsaved [data-action="save"]')).toHaveCount(0);
         await expect(page.locator('.view_picker_unsaved [data-action="save-as"]')).toBeVisible();
         await page.keyboard.press('Escape');

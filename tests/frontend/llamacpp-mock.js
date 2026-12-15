@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { expect } from './fixtures.js';
-import { openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { openCharactersPage } from './frontent-test-utils.js';
 
 /**
  * @typedef {object} LlamaCppMockState
@@ -106,7 +106,7 @@ export function createCharacter(page, name, greeting = 'Hello.') {
  * @param {string} avatar
  */
 export async function openCharacter(page, avatar) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();

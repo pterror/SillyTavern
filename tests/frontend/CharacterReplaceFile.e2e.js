@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 import { write as writeCardPng } from '../../src/character-card-parser.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -81,7 +81,7 @@ async function openAlice(page, root) {
     fs.mkdirSync(path.join(charactersDir(root), 'Alice'), { recursive: true });
     fs.writeFileSync(path.join(charactersDir(root), 'Alice', SPRITE), 'sprite');
     await testSetup.awaitST({ page });
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async avatar => {
         // @ts-ignore
         await stTest.context().getCharacters();
@@ -207,7 +207,7 @@ function createGreeter(page, name, greetings) {
  * @param {string} avatar
  */
 async function openGreeter(page, avatar) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async avatar => {
         // @ts-ignore
         await stTest.context().getCharacters();

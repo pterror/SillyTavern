@@ -89,7 +89,6 @@ function topPanelCloser() {
     if ($('#dialogue_del_mes_cancel').is(':visible')) return click('#dialogue_del_mes_cancel');
     const drawers = $('.drawer-content:visible')
         .not('#left-nav-panel')
-        .not('#right-nav-panel')
         .not('#floatingPrompt')
         .not('#cfgConfig')
         .not('#logprobsViewer')
@@ -101,7 +100,6 @@ function topPanelCloser() {
     const moving = $('#movingDivs > div').toArray().reverse().find(div => $(div).is(':visible'));
     if (moving) return () => void $(moving).find('.floating_panel_close, .dragClose').trigger('click');
     if ($('#left-nav-panel').is(':visible') && $('#lm_button_panel_pin').prop('checked') === false) return click('#leftNavDrawerIcon');
-    if ($('#right-nav-panel').is(':visible') && $('#rm_button_panel_pin').prop('checked') === false) return click('#rightNavDrawerIcon');
     if ($('.draggable').is(':visible')) return () => void $('.draggable:first').remove();
     return undefined;
 }

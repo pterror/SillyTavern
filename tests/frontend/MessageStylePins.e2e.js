@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-utils.js';
 import { createCharacter } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -47,7 +47,7 @@ test.describe('Message styles', () => {
     test.beforeEach(async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'StylePins', `<span class="pin-greeting">Zero</span> <span class="pin-first">z</span> <style>.pin-greeting { color: ${GREETING}; }</style>`);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await page.evaluate(async (avatar) => {
             // @ts-ignore
             await stTest.context().getCharacters();

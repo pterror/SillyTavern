@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { test as base, expect } from '../frontend/fixtures.js';
-import { testSetup, chatBox, openCharacterManagementDrawer } from '../frontend/frontent-test-utils.js';
+import { testSetup, chatBox, openCharactersPage } from '../frontend/frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '../frontend/llamacpp-mock.js';
 import { PROFILES, setLink, shapePort } from './link.js';
 import { traceAction, describeTrace } from './trace.js';
@@ -93,32 +93,29 @@ for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'
             await page.locator('#select_chat_cross').click();
 
             setLink(PROFILES.local);
-            if (await page.locator('#right-nav-panel.openDrawer').count()) {
-                await page.locator('#rightNavDrawerIcon').click();
-                await expect(page.locator('#right-nav-panel.openDrawer')).toHaveCount(0);
-            }
+            const charactersTabs = page.locator('#layout_right .tab-strip > [role=tab]:has-text("Characters") .tab-strip-close');
+            while (await charactersTabs.count()) await charactersTabs.first().click();
             setLink({ ...profile });
             await run({
                 action: 'open the character list',
                 profile: profile.name,
-                act: () => page.locator('#rightNavDrawerIcon').click(),
-                visible: { selector: `#right-nav-panel.openDrawer #rm_print_characters_block .character_select[data-avatar="${second}"]` },
+                act: () => page.locator('#rail [data-command="page.open.characters"]').click(),
+                visible: { selector: `.characters-page-rows .character_select[data-avatar="${second}"]` },
             });
-            await openCharacterManagementDrawer(page);
             await run({
                 action: 'switch character',
                 profile: profile.name,
-                act: () => page.locator(`#rm_print_characters_block .character_select[data-avatar="${second}"]`).click(),
+                act: () => page.locator(`.characters-page-rows .character_select[data-avatar="${second}"]`).click(),
                 visible: { selector: '#chat .mes[mesid="0"] .mes_text', text: `Greeting B ${s}` },
             });
             setLink(PROFILES.local);
-            await openCharacterManagementDrawer(page);
-            await expect(page.locator(`#rm_print_characters_block .character_select[data-avatar="${first}"]`)).toBeVisible();
+            await openCharactersPage(page);
+            await expect(page.locator(`.characters-page-rows .character_select[data-avatar="${first}"]`)).toBeVisible();
             setLink({ ...profile });
             await run({
                 action: 'open a chat with history (back to the first character)',
                 profile: profile.name,
-                act: () => page.locator(`#rm_print_characters_block .character_select[data-avatar="${first}"]`).click(),
+                act: () => page.locator(`.characters-page-rows .character_select[data-avatar="${first}"]`).click(),
                 visible: { selector: '#chat .mes[mesid="1"] .mes_text', text: `Hello ${s}` },
             });
 

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, cacheCharacters } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -107,7 +107,7 @@ async function withSetupPage(browser, fn) {
 
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.locator('.rm_tag_filter .manageTags:visible').first().click();
     await page.locator('#tag_view_list .tag_view_restore').waitFor({ state: 'visible', timeout: 10000 });
 }

@@ -4,18 +4,16 @@ import { recountShownCard, takeCountsOf } from './text-counts.js';
 import { setChatBoxPlaceholder } from './chat-box.js';
 import { initChatPin } from './chat-pin.js';
 import { t } from './i18n.js';
-import { DOMPurify, Bowser } from '../lib.js';
+import { Bowser } from '../lib.js';
 
 import {
     online_status,
     is_send_press,
     saveSettingsDebounced,
-    buildAvatarList,
     selectCharacterByAvatar,
     menu_type,
     doNavbarIconClick,
     restoreDrawerOrder,
-    keepOneRightPanelOpen,
     readSavedPanelOpenStates,
     isSwipingAllowed,
     cardToGreetingsModel,
@@ -23,7 +21,6 @@ import {
     editMessage,
     messageIdOf,
 } from '../script.js';
-import { characterToEntity, groupToEntity } from './character-list.js';
 import { active_character, active_group, setActiveCharacter, setActiveGroup } from './app-selection-state.js';
 import { main_api, max_context } from './generation-params.js';
 import { charactersStore } from './character-store.js';
@@ -49,12 +46,9 @@ import { setViewState, viewState } from './view-state.js';
 import { kai_settings } from './kai-settings.js';
 import { hasChatTab } from './tab-session.js';
 
-var RPanelPin = document.getElementById('rm_button_panel_pin');
 var LPanelPin = document.getElementById('lm_button_panel_pin');
 var CharInfoPanelPin = document.getElementById('charInfo_button_panel_pin');
 
-var RightNavPanel = document.getElementById('right-nav-panel');
-var RightNavDrawerIcon = document.getElementById('rightNavDrawerIcon');
 var LeftNavPanel = document.getElementById('left-nav-panel');
 var LeftNavDrawerIcon = document.getElementById('leftNavDrawerIcon');
 var CharInfoPanel = document.getElementById('char-info-panel');
@@ -172,9 +166,6 @@ export function getMessageTimeStamp(timestamp = Date.now()) {
 
 
 // triggers:
-$('#rm_button_create').on('click', function () {                 //when "+New Character" is clicked
-    $(SelectedCharacterTab).children('h2').html('');        // empty nav's 3rd panel tab
-});
 //when any input is made to the create/edit character form textareas
 $('#rm_ch_create_block').on('input', function () { countTokensDebounced(); });
 /**
@@ -324,27 +315,6 @@ async function RA_autoloadchat() {
     }
 }
 
-/** @type {import('./character-list.js').Entity[] | null} */
-let hotswapFavs = null;
-
-/**
- * @param {Array<{type: 'character'|'group', item: any}>} rows
- */
-export function showHotswapFavs(rows) {
-    hotswapFavs = rows.map(({ type, item }) => (type === 'group' ? groupToEntity(item) : characterToEntity(item)));
-    renderHotswap();
-}
-
-export function renderHotswap() {
-    if (hotswapFavs === null) return;
-    const container = $('#right-nav-panel .hotswap');
-    if (hotswapFavs.length == 0) {
-        container.html(`<small><span><i class="fa-solid fa-star"></i>&nbsp;${DOMPurify.sanitize(container.attr('no_favs'))}</span></small>`);
-        return;
-    }
-    buildAvatarList(container, hotswapFavs, { interactable: true, highlightFavs: false });
-}
-
 //changes input bar and send button display depending on connection status
 function RA_checkOnlineStatus() {
     if (online_status == 'no_connection') {
@@ -464,25 +434,9 @@ export function dragElement($elmnt) {
 
 const chatBlock = document.getElementById('chat');
 
-const PINNED = Object.freeze({ right: 'panel/right/pinned', charInfo: 'panel/char_info/pinned', left: 'panel/left/pinned' });
+const PINNED = Object.freeze({ charInfo: 'panel/char_info/pinned', left: 'panel/left/pinned' });
 
 // ---------------------------------------------------
-
-function applyRightNavPin() {
-    setViewState(PINNED.right, $(RPanelPin).prop('checked') === true);
-    if ($(RPanelPin).prop('checked') == true) {
-        $(RightNavPanel).addClass('pinnedOpen');
-        $(RightNavDrawerIcon).addClass('drawerPinnedOpen');
-    } else {
-        $(RightNavPanel).removeClass('pinnedOpen');
-        $(RightNavDrawerIcon).removeClass('drawerPinnedOpen');
-
-        if ($(RightNavPanel).hasClass('openDrawer') && $('.openDrawer').not(CharInfoPanel).length > 1) {
-            const toggle = $('#unimportantYes');
-            doNavbarIconClick.call(toggle);
-        }
-    }
-}
 
 function applyCharInfoPin() {
     setViewState(PINNED.charInfo, $(CharInfoPanelPin).prop('checked') === true);
@@ -493,21 +447,11 @@ function applyCharInfoPin() {
         $(CharInfoPanel).removeClass('pinnedOpen');
         $(CharInfoDrawerIcon).removeClass('drawerPinnedOpen');
 
-        if ($(CharInfoPanel).hasClass('openDrawer') && $('.openDrawer').not(RightNavPanel).length > 1) {
+        if ($(CharInfoPanel).hasClass('openDrawer') && $('.openDrawer').length > 1) {
             const toggle = $('#charInfoHolder>.drawer-toggle');
             doNavbarIconClick.call(toggle);
         }
     }
-}
-
-export function onStackedDrawersChanged() {
-    if (!power_user.stacked_drawers && $(RPanelPin).prop('checked') !== $(CharInfoPanelPin).prop('checked')) {
-        $(RPanelPin).prop('checked', true);
-        $(CharInfoPanelPin).prop('checked', true);
-        applyRightNavPin();
-        applyCharInfoPin();
-    }
-    keepOneRightPanelOpen();
 }
 
 export function initRossMods() {
@@ -527,13 +471,6 @@ export function initRossMods() {
     $('#api_button').on('click', () => checkStatusDebounced());
 
     //toggle pin class when lock toggle clicked
-    $(RPanelPin).on('click', function () {
-        applyRightNavPin();
-        if (!power_user.stacked_drawers) {
-            $(CharInfoPanelPin).prop('checked', $(RPanelPin).prop('checked'));
-            applyCharInfoPin();
-        }
-    });
     $(LPanelPin).on('click', function () {
         setViewState(PINNED.left, $(LPanelPin).prop('checked') === true);
         if ($(LPanelPin).prop('checked') == true) {
@@ -552,27 +489,17 @@ export function initRossMods() {
         }
     });
 
-    $(CharInfoPanelPin).on('click', function () {
-        applyCharInfoPin();
-        if (!power_user.stacked_drawers) {
-            $(RPanelPin).prop('checked', $(CharInfoPanelPin).prop('checked'));
-            applyRightNavPin();
-        }
-    });
+    $(CharInfoPanelPin).on('click', applyCharInfoPin);
 
     const wasOpen = readSavedPanelOpenStates();
     if (!isMobile()) {
         const pinnable = [
-            { panel: RightNavPanel, icon: RightNavDrawerIcon, pin: RPanelPin, name: PINNED.right },
             { panel: CharInfoPanel, icon: CharInfoDrawerIcon, pin: CharInfoPanelPin, name: PINNED.charInfo },
             { panel: LeftNavPanel, icon: LeftNavDrawerIcon, pin: LPanelPin, name: PINNED.left },
         ];
-        const rightPanelPinned = [PINNED.right, PINNED.charInfo].some(name => viewState(name, false) === true);
         for (const { panel, icon, pin, name } of pinnable) {
-            const linked = !power_user.stacked_drawers && panel.classList.contains('fillRight');
-            const pinned = linked ? rightPanelPinned : viewState(name, false) === true;
+            const pinned = viewState(name, false) === true;
             $(pin).prop('checked', pinned);
-            if (linked) setViewState(name, pinned);
             if (!pinned) continue;
             $(panel).addClass('pinnedOpen');
             $(icon).addClass('drawerPinnedOpen');
@@ -583,7 +510,6 @@ export function initRossMods() {
         }
     }
     restoreDrawerOrder();
-    keepOneRightPanelOpen();
 
     $(document).on('click', '.character_select', function () {
         const characterId = $(this).attr('data-avatar');

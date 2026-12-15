@@ -47,7 +47,6 @@ mock.module('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => US
 mock.module('../public/scripts/request-headers.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
 }));
-mock.module('../public/scripts/RossAscends-mods.js', () => ({ showHotswapFavs: noop, renderHotswap: noop }));
 mock.module('../public/scripts/character-store.js', async () => {
     const { EntityStore } = await import('../public/scripts/entity-store.js');
     store = new EntityStore(residentCharacters, c => c.avatar);
@@ -60,7 +59,7 @@ mock.module('../public/scripts/character-store.js', async () => {
 });
 const applyCachedGroupChanges = jest.fn(async () => {});
 mock.module('../public/scripts/group-chats.js', () => ({ openGroupById: async () => {}, selected_group: null, getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges }));
-mock.module('../public/scripts/power-user.js', () => ({ power_user: {}, sortEntitiesList: noop, showsAvatarFilenames: () => false, auxiliaryField: () => 'character_version' }));
+mock.module('../public/scripts/power-user.js', () => ({ power_user: {}, showsAvatarFilenames: () => false, auxiliaryField: () => 'character_version' }));
 mock.module('../public/scripts/utils.js', () => ({
     debounce: fn => fn,
     delay: async () => {},
@@ -76,9 +75,7 @@ mock.module('../public/scripts/tags.js', () => ({
     searchTagsByName: async () => ({ rows: [], cursor: null }),
     readTagsForIds: async () => ({ tags: new Map(), gone: new Set() }),
     tags: [],
-    filterByTagState: noop,
     isBogusFolder: noop,
-    isBogusFolderOpen: noop,
     getTagBlock: noop,
     printTagFilters: noop,
     inlineTagView: () => [],
@@ -120,7 +117,7 @@ mock.module('../public/script.js', () => ({
     characterThumbnail: () => '',
     per_page_default: 50,
     selectCharacterByAvatar: async () => {},
-    characterGroupOverlay: {},
+    bulkSelectionFor: () => ({}),
 }));
 
 const toastrError = jest.fn();

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, setStackedDrawers, chatBox } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -152,10 +152,9 @@ test.describe('top-layer floating elements', () => {
         };
         await sweep('start');
 
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         // Showing the chat closes the list, as showing a tab closes what lies over the main area (docs/design/tabs.md).
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
         await sweep('a chat');
 
         await page.locator('#talkativeness_button').click();
@@ -184,17 +183,20 @@ test.describe('top-layer floating elements', () => {
         await sweep('mention suggestions');
         await page.keyboard.press('Escape');
 
-        await page.locator('#rightNavDrawerIcon').click();
-        if (!(await page.locator('#character_search_bar').isVisible())) await page.locator('#rm_button_search').click();
-        await page.locator('#character_search_bar').pressSequentially('name:bob ');
-        await page.locator('#character_search_pills .search_pill[data-field] .search_pill_label').click();
+        await openCharactersPage(page);
+        if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) await page.locator('.characters-page [data-action="search"]').click();
+        await page.locator('.characters-page [id$="-character_search_bar"]').pressSequentially('name:bob ');
+        await page.locator('.characters-page [id$=-character_search_pills] .search_pill[data-field] .search_pill_label').click();
         await expect(page.locator('.view_pill_popover')).toBeVisible();
         await sweep('a search pill\'s popover');
         await page.keyboard.press('Escape');
-        await page.locator('#character_view_picker').click();
+        await page.locator('.characters-page [id$=-character_view_picker]').click();
         await expect(page.locator('.view_picker_popover')).toBeVisible();
         await sweep('the saved view picker');
         await page.keyboard.press('Escape');
+        // With a page shown on the right, the top bar moves left, under the left drawers it opens.
+        await page.locator('#rail [data-command="page.open.characters"]').click();
+        await expect(page.locator('.characters-page')).toBeHidden();
 
         const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:has(> .drawer-toggle)')]
             .filter(el => el.checkVisibility()).map(el => el.id));

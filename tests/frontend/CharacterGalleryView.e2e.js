@@ -1,40 +1,12 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 test.describe('Character Gallery View', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('renders the character list as a fullscreen grid', async ({ page }) => {
-        await expect(page.locator('body')).toHaveClass(/charGalleryView/);
-
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(page.locator('#rm_print_characters_block .character_select').first()).toBeVisible();
-
-        const viewport = page.viewportSize();
-        await expect.poll(async () => (await page.locator('#right-nav-panel').boundingBox()).height).toBeGreaterThan(viewport.height * 0.8);
-        const panelBox = await page.locator('#right-nav-panel').boundingBox();
-        expect(Math.abs(panelBox.width - viewport.width)).toBeLessThanOrEqual(2);
-        expect(panelBox.x).toBeLessThanOrEqual(2);
-        expect(panelBox.height).toBeGreaterThan(viewport.height * 0.8);
-
-        const listDisplay = await page.locator('#rm_print_characters_block').evaluate(el => getComputedStyle(el).display);
-        expect(listDisplay).toBe('grid');
-
-        const firstCard = page.locator('#rm_print_characters_block .character_select').first();
-        const [cardFlexDirection, avatarBox, cardBox] = await Promise.all([
-            firstCard.evaluate(el => getComputedStyle(el).flexDirection),
-            firstCard.locator('.avatar').boundingBox(),
-            firstCard.boundingBox(),
-        ]);
-        expect(cardFlexDirection).toBe('row');
-        expect(avatarBox.width).toBeLessThan(cardBox.width * 0.5);
-
-        await expect(firstCard).toHaveAttribute('data-avatar', /.+/);
-    });
-
     test('places the favorite star inside the card', async ({ page }) => {
-        await openCharacterManagementDrawer(page);
-        const card = page.locator('#rm_print_characters_block .character_select').first();
+        await openCharactersPage(page);
+        const card = page.locator('.characters-page-rows .character_select').first();
         await expect(card).toBeVisible();
         await card.evaluate(el => el.classList.add('is_fav'));
         const [cardBox, starBox, avatarBox] = await Promise.all([
@@ -48,14 +20,14 @@ test.describe('Character Gallery View', () => {
     });
 
     test('keeps card height with few search results', async ({ page }) => {
-        await openCharacterManagementDrawer(page);
-        const cards = page.locator('#rm_print_characters_block .character_select');
+        await openCharactersPage(page);
+        const cards = page.locator('.characters-page-rows .character_select');
         await expect(cards.first()).toBeVisible();
-        const search = page.locator('#character_search_bar');
-        if (!await search.isVisible()) await page.locator('#rm_button_search').click();
+        const search = page.locator('.characters-page [id$="-character_search_bar"]');
+        if (!await search.isVisible()) await page.locator('.characters-page [data-action="search"]').click();
         await search.fill('Seraphina');
         await expect(cards).toHaveCount(1);
-        const listHeight = (await page.locator('#rm_print_characters_block').boundingBox()).height;
+        const listHeight = (await page.locator('.characters-page-rows').boundingBox()).height;
         const cardHeight = (await cards.first().boundingBox()).height;
         expect(cardHeight).toBeLessThan(listHeight / 2);
     });

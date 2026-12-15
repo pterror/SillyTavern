@@ -44,21 +44,6 @@ test.describe('stacked drawers', () => {
         await expectOccludes(page, '#talkativeness_div', '#char-info-panel');
     });
 
-    test('cuts character management under the search pill and view pickers', async ({ page }) => {
-        await page.locator('#rightNavDrawerIcon').click();
-        if (!(await page.locator('#character_search_bar').isVisible())) await page.locator('#rm_button_search').click();
-        await page.locator('#character_search_bar').pressSequentially('name:bob ');
-        await page.locator('#character_search_pills .search_pill[data-field] .search_pill_label').click();
-        await expect(page.locator('.view_pill_popover')).toBeVisible();
-        await expectOccludes(page, '.view_pill_popover', '#right-nav-panel');
-
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.view_pill_popover')).toHaveCount(0);
-        await page.locator('#character_view_picker').click();
-        await expect(page.locator('.view_picker_popover')).toBeVisible();
-        await expectOccludes(page, '.view_picker_popover', '#right-nav-panel');
-    });
-
     test('covers the whole screen with the loading overlay', async ({ page }) => {
         await page.evaluate(async () => {
             const { loader } = await import('/scripts/action-loader.js');

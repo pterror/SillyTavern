@@ -1,6 +1,6 @@
 import { devices } from '@playwright/test';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-utils.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
 import { windowCopy } from '../util/ui-window.js';
@@ -316,7 +316,7 @@ test.describe('swipe list', () => {
     test('edits, reorders, sets the default and removes greetings', async ({ page }) => {
         const g = ['Zero', 'One', 'Two', 'Three'];
         const avatar = await createCharacter(page, 'AltGreet', g);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
@@ -366,7 +366,7 @@ test.describe('swipe list', () => {
     test('adds a greeting from the box at the list bottom', async ({ page }) => {
         const one = await createCharacter(page, 'AltOne', ['Only']);
         const avatar = await createCharacter(page, 'AltBox', Array.from({ length: 12 }, (_, i) => longGreeting(i)));
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await openCharacter(page, one);
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
@@ -415,7 +415,7 @@ test.describe('swipe list', () => {
 
     test('keeps the typed text when the server rejects an edit', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltRefused', ['Zero', 'One']);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
@@ -538,7 +538,7 @@ test.describe('swipe list', () => {
     test('shows a greeting in the chat of its character', async ({ page }) => {
         const g = ['Morning.', 'Evening.', 'Night.'];
         const avatar = await createCharacter(page, 'AltShow', g);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();

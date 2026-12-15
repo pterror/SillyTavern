@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function openGroupDrawer(page) {
@@ -117,9 +117,9 @@ test('shares member pages and actions with a disposable Solid popout', async ({ 
 
 test('uses the shared hover highlight for options with a transparent border theme', async ({ page }) => {
     await testSetup.awaitST({ page });
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(() => document.documentElement.style.setProperty('--SmartThemeBorderColor', 'transparent'));
-    const trigger = page.locator('.st-character-sort .st-select-trigger');
+    const trigger = page.locator('.characters-page-sort .st-select-trigger');
     await trigger.click();
     const options = page.locator('.st-select-popover:visible [role="option"]');
     const option = options.last();

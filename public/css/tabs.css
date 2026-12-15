@@ -32,7 +32,8 @@
         --mainAreaInsetLeft: calc(var(--sidePanelWidth) + 1px);
     }
 
-    :root:has(.fillRight.openDrawer.pinnedOpen:not(body.charGalleryView #right-nav-panel.galleryFullscreen[data-active-menu="rm_characters_block"], #char-info-panel.charInfoFullscreen[data-active-menu="rm_ch_create_block"])) {
+    :root:has(.fillRight.openDrawer.pinnedOpen:not(
+        #char-info-panel.charInfoFullscreen[data-active-menu="rm_ch_create_block"])) {
         --mainAreaInsetRight: calc(var(--sidePanelWidth) + 1px);
     }
 }

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -23,7 +23,7 @@ async function createAndOpen(page, greetings, name = 'CharInfo') {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return (await response.text()).trim();
     }, { name, greetings });
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         const { selectCharacterByAvatar } = await import('/script.js');
         await selectCharacterByAvatar(avatar);
@@ -144,7 +144,7 @@ test.describe('character list', () => {
             // @ts-ignore
             await stTest.context().getCharacters();
         });
-        const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
+        const row = page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
         await expect(row).toHaveCount(1, { timeout: 10000 });
         await expect(row).not.toHaveClass(/\bis_fav\b/);
 

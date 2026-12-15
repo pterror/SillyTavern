@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, charactersButton } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -22,8 +22,8 @@ async function measure(page) {
  */
 async function createCharacter(page) {
     const name = 'TagRowReservedTest';
-    await openCharacterManagementDrawer(page);
-    await page.locator('#rm_button_create').click();
+    await openCharactersPage(page);
+    await charactersButton(page, 'create').click();
     await page.locator('#character_name_pole').fill(name);
     await page.locator('#create_button_label').click();
     await page.waitForFunction(n => window['stTest'].context().name2 === n, name);

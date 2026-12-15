@@ -1,6 +1,6 @@
 import { chooseTagSort } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 const MAX_ROWS = 300;
 
@@ -101,7 +101,7 @@ async function search(page, term) {
  * @param {string} term
  */
 async function openTagManagement(page, mode, term) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.locator('.rm_tag_filter .manageTags:visible').first().click();
     await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
     await chooseTagSort(page, mode);

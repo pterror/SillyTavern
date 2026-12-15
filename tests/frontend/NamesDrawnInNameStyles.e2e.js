@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -37,15 +37,15 @@ test('shows an edited character style in its message name and list row', async (
     await testSetup.awaitST({ page });
     const name = 'Looked';
     const avatar = await createCharacter(page, name);
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async () => {
         // @ts-ignore
         await stTest.context().getCharacters();
     });
-    const search = page.locator('#character_search_bar');
-    if (!await search.isVisible()) await page.locator('#rm_button_search').click();
+    const search = page.locator('.characters-page [id$="-character_search_bar"]');
+    if (!await search.isVisible()) await page.locator('.characters-page [data-action="search"]').click();
     await search.fill(name);
-    const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
+    const row = page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
     await expect(row).toHaveClass(/name-style-scope/);
     const listed = row.locator('.ch_name .named');
     await expect(listed).toHaveText(name);
@@ -78,7 +78,7 @@ test('a look edited in the Look tab is drawn in the chat', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = 'Edited';
     const avatar = await createCharacter(page, name);
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();

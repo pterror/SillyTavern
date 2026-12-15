@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, cacheCharacters } from './frontent-test-utils.js';
+import { testSetup, cacheCharacters, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -75,9 +75,10 @@ async function serverTagsOf(page, key) {
  * @param {string[]} avatars
  */
 async function openBulkTagPopup(page, avatars) {
+    await openCharactersPage(page);
     await page.evaluate(async (avatars) => {
-        const { characterGroupOverlay } = await import('./script.js');
-        await characterGroupOverlay.bulkTagPopupHandler.show(avatars);
+        const { charactersPageList } = await import('./scripts/characters-page.js');
+        await charactersPageList().bulk().bulkTagPopupHandler.show(avatars);
     }, avatars);
 }
 
@@ -99,19 +100,19 @@ test.describe('bulk tag popup on unloaded characters', () => {
         await api(page, '/api/tags/assign', { id: first, tagId: 'own' });
 
         await openBulkTagPopup(page, [first, second]);
-        await expect(page.locator('#bulk_tags_avatars_block .avatar')).toHaveCount(2);
-        await expect(page.locator('#bulkTagList .tag')).toHaveText(['Shared']);
+        await expect(page.locator('[id$=-bulk_tags_avatars_block] .avatar')).toHaveCount(2);
+        await expect(page.locator('[id$=-bulkTagList] .tag')).toHaveText(['Shared']);
 
-        await page.locator('#bulkTagInput').fill('Added');
+        await page.locator('[id$=-bulkTagInput]').fill('Added');
         await page.locator('.st-autocomplete-menu [role="option"]').getByText('Added', { exact: true }).click();
         await expect.poll(() => serverTagsOf(page, second)).toEqual(['added', 'shared'].sort());
         expect(await serverTagsOf(page, first)).toEqual(['added', 'own', 'shared'].sort());
-        await expect(page.locator('#bulkTagList .tag')).toHaveCount(2);
+        await expect(page.locator('[id$=-bulkTagList] .tag')).toHaveCount(2);
 
-        await page.locator('#bulk_tag_popup_remove_mutual').click();
+        await page.locator('[id$=-bulk_tag_popup_remove_mutual]').click();
         await expect.poll(() => serverTagsOf(page, first)).toEqual(['own']);
         expect(await serverTagsOf(page, second)).toEqual([]);
-        await expect(page.locator('#bulkTagList .tag')).toHaveCount(0);
+        await expect(page.locator('[id$=-bulkTagList] .tag')).toHaveCount(0);
     });
 
     test('tags a loaded and an unloaded character together', async ({ page }) => {
@@ -121,7 +122,7 @@ test.describe('bulk tag popup on unloaded characters', () => {
         await createUncachedTag(page, 'mixed', 'Mixed');
 
         await openBulkTagPopup(page, [cachedAvatar, uncachedAvatar]);
-        await page.locator('#bulkTagInput').fill('Mixed');
+        await page.locator('[id$=-bulkTagInput]').fill('Mixed');
         await page.locator('.st-autocomplete-menu [role="option"]').getByText('Mixed', { exact: true }).click();
         await expect.poll(() => serverTagsOf(page, uncachedAvatar)).toEqual(['mixed']);
         await expect.poll(() => serverTagsOf(page, cachedAvatar)).toContain('mixed');
@@ -142,14 +143,14 @@ test.describe('bulk tag popup on unloaded characters', () => {
         }
 
         await openBulkTagPopup(page, [first, second]);
-        await expect(page.locator('#bulkTagList .tag')).toHaveCount(2);
+        await expect(page.locator('[id$=-bulkTagList] .tag')).toHaveCount(2);
 
-        await page.locator('#bulkTagList .tag', { hasText: 'X' }).locator('.tag_remove').click();
+        await page.locator('[id$=-bulkTagList] .tag', { hasText: 'X' }).locator('.tag_remove').click();
         await expect.poll(() => serverTagsOf(page, first)).toEqual(['y']);
         expect(await serverTagsOf(page, second)).toEqual(['y']);
-        await expect(page.locator('#bulkTagList .tag')).toHaveText(['Y']);
+        await expect(page.locator('[id$=-bulkTagList] .tag')).toHaveText(['Y']);
 
-        await page.locator('#bulk_tag_popup_reset').click();
+        await page.locator('[id$=-bulk_tag_popup_reset]').click();
         await expect.poll(() => serverTagsOf(page, first)).toEqual([]);
         expect(await serverTagsOf(page, second)).toEqual([]);
     });

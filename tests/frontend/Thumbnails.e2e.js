@@ -1,6 +1,6 @@
 import zlib from 'node:zlib';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 const STILL = /^\/thumbnail\/s[0-9a-f]{64}\.c120x180\.(?:full|\d+-\d+-\d+-\d+)\.webp$/;
 
@@ -28,7 +28,7 @@ async function chooseCrop(page, crop) {
  * @param {string} avatar
  */
 async function openCharacter(page, avatar) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();
@@ -126,8 +126,8 @@ test.describe('thumbnails', () => {
             return (await (await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) })).json()).thumbnail;
         }, avatar);
         expect(thumbnail).toMatch(STILL);
-        await openCharacterManagementDrawer(page);
-        const img = page.locator(`#rm_print_characters_block img[src="${thumbnail}"]`).first();
+        await openCharactersPage(page);
+        const img = page.locator(`.characters-page-rows img[src="${thumbnail}"]`).first();
         await expect(img).toBeVisible();
         const box = await img.boundingBox();
         await expect.poll(() => img.evaluate(el => /** @type {HTMLImageElement} */ (el).complete && /** @type {HTMLImageElement} */ (el).naturalWidth)).toBe(120);
@@ -138,7 +138,7 @@ test.describe('thumbnails', () => {
 
     test('updates a replaced avatar everywhere without a reload', async ({ page }) => {
         const avatar = await createCharacter(page, 'Replace');
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await page.evaluate(async (avatar) => {
             // @ts-ignore
             await stTest.context().getCharacters();

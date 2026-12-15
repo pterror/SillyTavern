@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { openCharacterManagementDrawer, openInfoTab, testSetup } from './frontent-test-utils.js';
+import { openCharactersPage, openInfoTab, testSetup } from './frontent-test-utils.js';
 import { closeWorlds, deleteWorld, makeWorld, openWorld, showWorlds, storedEntry, worldsPane } from './worlds.js';
 
 /**
@@ -123,7 +123,7 @@ test.describe('worlds page', () => {
             const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
             return response.text();
         }, 'Field font');
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await page.evaluate(async (avatar) => {
             // @ts-ignore
             await stTest.context().getCharacters();

@@ -3,6 +3,8 @@ import { isMobile } from './RossAscends-mods.js';
 import { online_status, saveSettingsDebounced, setGenerationParamsFromPreset } from '../script.js';
 import { amount_gen, max_context } from './generation-params.js';
 import { getRequestHeaders } from './request-headers.js';
+import { postCarryingSettings } from './settings-carrier.js';
+import { chatMacroScope } from './metadata-store.js';
 import { eventSource, event_types } from './events.js';
 import { textgenerationwebui_settings as textgen_settings, textgen_types } from './textgen-settings.js';
 import { renderTemplateAsync } from './templates.js';
@@ -1243,14 +1245,8 @@ async function downloadOllamaModel() {
 
         toastr.info('Download may take a while, please wait...', 'Working on it');
 
-        const response = await fetch('/api/backends/text-completions/ollama/download', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({
-                name: name,
-                api_server: serverUrl,
-            }),
-        });
+        // The server downloads to the Ollama server the settings name, with the changes not yet saved.
+        const response = await postCarryingSettings('/api/backends/text-completions/ollama/download', { ...chatMacroScope(), name });
 
         if (!response.ok) {
             throw new Error(response.statusText);
@@ -1307,17 +1303,10 @@ async function downloadTabbyModel() {
             }
         }
 
-        // Params for the server side of ST
-        params.api_server = serverUrl;
-        params.api_type = textgen_settings.type;
-
         toastr.info('Downloading. Check the Tabby console for progress reports.');
 
-        const response = await fetch('/api/backends/text-completions/tabby/download', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(params),
-        });
+        // The server downloads to the TabbyAPI server the settings name, with the changes not yet saved.
+        const response = await postCarryingSettings('/api/backends/text-completions/tabby/download', { ...chatMacroScope(), ...params });
 
         if (response.status === 403) {
             toastr.error('The provided key has invalid permissions. Please use an admin key for downloading.');

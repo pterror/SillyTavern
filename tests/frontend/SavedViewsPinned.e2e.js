@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -44,32 +44,32 @@ async function pinnedKeys(page, owner) {
 
 /** @param {import('@playwright/test').Page} page */
 async function openSearchBar(page) {
-    if (!(await page.locator('#character_search_bar').isVisible())) await page.locator('#rm_button_search').click();
+    if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) await page.locator('.characters-page [data-action="search"]').click();
 }
 
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
-const row = (page, avatar) => page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
+const row = (page, avatar) => page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
 
 test.describe('saved view pinning', () => {
     test.setTimeout(120000);
 
     test('pins the first page of an opened saved view until it is deleted', async ({ page }) => {
         await loadApp(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         const avatar = await createCharacter(page, 'Pinned');
 
         await openSearchBar(page);
-        await page.locator('#character_search_bar').fill('Pinned');
+        await page.locator('.characters-page [id$="-character_search_bar"]').fill('Pinned');
         await expect(row(page, avatar)).toBeVisible();
-        await page.locator('#character_view_picker').click();
+        await page.locator('.characters-page [id$=-character_view_picker]').click();
         await page.locator('.view_picker_save input').fill('Pinned view');
         await page.locator('.view_picker_save .menu_button').click();
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Pinned view');
-        await expect(page.locator('#character_view_picker')).toHaveAttribute('data-view-id', /.+/);
-        const id = await page.locator('#character_view_picker').getAttribute('data-view-id');
+        await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText('Pinned view');
+        await expect(page.locator('.characters-page [id$=-character_view_picker]')).toHaveAttribute('data-view-id', /.+/);
+        const id = await page.locator('.characters-page [id$=-character_view_picker]').getAttribute('data-view-id');
         await expect.poll(() => pinnedKeys(page, `view:${id}`)).toHaveLength(1);
         const [key] = await pinnedKeys(page, `view:${id}`);
         expect(key).toContain('Pinned');
@@ -82,13 +82,13 @@ test.describe('saved view pinning', () => {
             await route.continue();
         });
         await testSetup.awaitST({ page });
-        await openCharacterManagementDrawer(page);
-        await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('Pinned view');
+        await openCharactersPage(page);
+        await expect(page.locator('.characters-page [id$=-character_view_picker] .view_picker_name')).toHaveText('Pinned view');
         await expect(row(page, avatar)).toBeVisible();
         for (const resolve of waiting.splice(0)) resolve();
         await page.unrouteAll({ behavior: 'ignoreErrors' });
 
-        await page.locator('#character_view_picker').click();
+        await page.locator('.characters-page [id$=-character_view_picker]').click();
         const viewRow = page.locator(`.view_picker_popover .view_picker_row[data-view-id="${id}"]`);
         await viewRow.locator('[data-action="delete"]').click();
         await viewRow.locator('.view_picker_confirm').click();

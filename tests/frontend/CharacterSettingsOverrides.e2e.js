@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 async function setup(page) {
     await testSetup.awaitST({ page });
@@ -8,7 +8,7 @@ async function setup(page) {
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
 }
 const metadata = page => page.evaluate(() => window['stTest'].context().chatMetadata);
 async function open(page) {

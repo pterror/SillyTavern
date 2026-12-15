@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, setStackedDrawers } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -19,14 +19,15 @@ async function awaitAppReady(page) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-const listScrollTop = page => page.locator('#rm_print_characters_block').evaluate(el => el.scrollTop);
+const listScrollTop = page => page.locator('.page-tab[data-page="characters"]:not([hidden]) .characters-page-rows')
+    .evaluate(el => el.scrollTop);
 
 for (const { layout, width, height } of [
     { layout: 'desktop', width: 1400, height: 500 },
     { layout: 'mobile', width: 450, height: 600 },
 ]) {
     for (const stacked of [false, true]) {
-        test(`${layout}, stacked drawers ${stacked ? 'on' : 'off'}: keeps the list scroll position on reopen`, async ({ page }) => {
+        test(`${layout}, stacked drawers ${stacked ? 'on' : 'off'}: keeps the list scroll position when its page is shown again`, async ({ page }) => {
             await page.setViewportSize({ width, height });
             await testSetup.awaitST({ page });
             await awaitAppReady(page);
@@ -43,19 +44,18 @@ for (const { layout, width, height } of [
             await page.reload();
             await awaitAppReady(page);
             if (stacked) await setStackedDrawers(page, true);
-            await openCharacterManagementDrawer(page);
-            await expect.poll(() => page.locator('#rm_print_characters_block .character_select').count()).toBeGreaterThan(CHARACTER_COUNT);
+            await openCharactersPage(page);
+            await expect.poll(() => page.locator('.characters-page-rows .character_select').count()).toBeGreaterThan(CHARACTER_COUNT);
             await page.waitForTimeout(500);
 
-            await page.locator('#rm_print_characters_block').evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
+            await page.locator('.characters-page-rows').evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
             expect(await listScrollTop(page)).toBe(SCROLLED_TO);
 
-            await page.locator('#rightNavDrawerIcon').click();
-            await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
-            await expect(page.locator('#right-nav-panel')).toBeHidden();
-
-            await page.locator('#rightNavDrawerIcon').click();
-            await expect(page.locator('#right-nav-panel')).toHaveClass(/openDrawer/);
+            const rows = page.locator('.page-tab[data-page="characters"]:not([hidden]) .characters-page-rows');
+            await page.locator('#rail [data-command="page.open.characters"]').click();
+            await expect(rows).toBeHidden();
+            await page.locator('#rail [data-command="page.open.characters"]').click();
+            await expect(rows).toBeVisible();
             await page.waitForTimeout(1000);
             expect(Math.abs(await listScrollTop(page) - SCROLLED_TO)).toBeLessThanOrEqual(8);
         });

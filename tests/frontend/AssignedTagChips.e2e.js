@@ -1,11 +1,11 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, charactersButton } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page @param {number} count */
 async function draft(page, count) {
     await testSetup.awaitST({ page });
-    await openCharacterManagementDrawer(page);
-    await page.locator('#rm_button_create').click();
+    await openCharactersPage(page);
+    await charactersButton(page, 'create').click();
     await page.locator('#character_name_pole').fill('AssignedDraft');
     return page.evaluate(async (count) => {
         const headers = window['stTest'].context().getRequestHeaders();

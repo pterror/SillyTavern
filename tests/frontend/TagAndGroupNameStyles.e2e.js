@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -54,8 +54,8 @@ const styleOf = (locator, property) => locator.evaluate((element, property) => g
  * @param {string} text
  */
 async function search(page, text) {
-    const field = page.locator('#character_search_bar');
-    if (!await field.isVisible()) await page.locator('#rm_button_search').click();
+    const field = page.locator('.characters-page [id$="-character_search_bar"]');
+    if (!await field.isVisible()) await page.locator('.characters-page [data-action="search"]').click();
     await field.fill(text);
 }
 
@@ -70,13 +70,13 @@ test('renders a tag in its style', async ({ page }) => {
     expect(tag).not.toHaveProperty('color');
     await api(page, '/api/tags/assign', { id: avatar, tagId });
 
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async () => {
         // @ts-ignore
         await stTest.context().getCharacters();
     });
     await search(page, name);
-    const chip = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"] .tags .tag[id="${tagId}"]`);
+    const chip = page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"] .tags .tag[id="${tagId}"]`);
     await expect(chip).toHaveText('Rogue');
     await expect(chip).toHaveClass(new RegExp(`(^| )named named-name name-style-${tag.thing}( |$)`));
     await expect(chip).toHaveAttribute('data-thing', tag.thing);
@@ -93,7 +93,6 @@ test('renders a tag in its style', async ({ page }) => {
     await expect(row.locator('toolcool-color-picker')).toHaveCount(0);
     await row.locator('.tag_view_name_style').click();
     await expect(row).toBeHidden();
-    await expect(page.locator('#right-nav-panel')).toBeHidden();
     const lookTabs = page.locator('.tab-strip-tab[title^="Look"]');
     await expect(lookTabs).toHaveCount(1);
     await expect(lookTabs).toHaveAttribute('aria-selected', 'true');
@@ -127,13 +126,13 @@ test('renders a group name in its style in the list row', async ({ page }) => {
     const group = await api(page, '/api/groups/create', { name, members: [] });
     expect(group.thing).toMatch(/^\d+$/);
 
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async () => {
         // @ts-ignore
         await stTest.context().getCharacters();
     });
     await search(page, name);
-    const listed = page.locator(`#rm_print_characters_block .group_select[data-grid="${group.id}"] .ch_name .named`);
+    const listed = page.locator(`.characters-page-rows .group_select[data-grid="${group.id}"] .ch_name .named`);
     await expect(listed).toHaveText(name);
     await expect(listed).toHaveClass(`named named-name name-style-${group.thing}`);
 

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -49,7 +49,7 @@ async function requestsDuring(page, run) {
 
 test('opens a character in one request with no extra writes', async ({ page }) => {
     await testSetup.awaitST({ page });
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     const avatar = await createCharacter(page, 'Open', 'Welcome in.');
 
     await page.evaluate(async () => {

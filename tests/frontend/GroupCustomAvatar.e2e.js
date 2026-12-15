@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 const IMAGE = path.join(process.cwd(), '..', 'default', 'content', 'user-default.png');
 
@@ -69,9 +69,10 @@ test('stores and shows a group image and restores the collage', async ({ page })
 
     await page.reload();
     await testSetup.awaitST({ page });
+    await openCharactersPage(page);
     await openGroupEditor(page, id);
     await expect(page.locator('#group_avatar_preview img').first()).toHaveAttribute('src', url);
-    await expect(page.locator(`#rm_print_characters_block .group_select[data-grid="${id}"] img`).first()).toHaveAttribute('src', url);
+    await expect(page.locator(`.characters-page-rows .group_select[data-grid="${id}"] img`).first()).toHaveAttribute('src', url);
 
     await page.locator('#rm_group_restore_avatar').click();
     await page.locator('.popup-button-ok').click();

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
 import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js';
 
@@ -78,7 +78,7 @@ async function createCharacterAndBook(page, name, book, entries = { 0: LANTERN }
  * @param {string} avatar
  */
 async function openCharacter(page, avatar) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();

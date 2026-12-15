@@ -171,14 +171,6 @@ export function restoreLayerOrder() {
 }
 
 /**
- * @param {Element[]} candidates
- * @returns {Element | undefined}
- */
-export function frontmostOf(candidates) {
-    return candidates.reduce((best, el) => (!best || drawerOrder(el) >= drawerOrder(best) ? el : best), undefined);
-}
-
-/**
  * @param {Element} el
  * @returns {boolean}
  */

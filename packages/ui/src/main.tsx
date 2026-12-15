@@ -176,7 +176,6 @@ export type StartOptions = {
         input: InputPorts;
         tags: AssignedPorts;
     };
-    characterBrowser: CharacterListHosts;
     headers: () => Record<string, string>;
     // The window's home session, which identifies the window; its empty tabs' launcher is drawn in it.
     home: () => string;
@@ -307,7 +306,7 @@ export function start(options: StartOptions) {
         active: () => tabs.active()?.session === session,
         openPage: tabs.openPage,
     });
-    // The elements holding the lists drawn, the drawer's first, and the one the person last pressed or focused in.
+    // The elements holding the lists drawn, and the one the person last pressed or focused in.
     // Lists offering a bulk action register the same command id; it acts on the list holding focus, else on the one
     // used last of those shown, else on the first shown.
     const listRegions: HTMLElement[] = [];
@@ -462,7 +461,6 @@ export function start(options: StartOptions) {
             },
         };
     };
-    const characterBrowser = mountCharacterList(options.characterBrowser, oldTab);
     const characterFields = new Map<string, ReturnType<typeof createCharacterField>>();
     for (const config of options.characterFields.hosts) {
         const state = createCharacterField();
@@ -868,11 +866,9 @@ export function start(options: StartOptions) {
         backgrounds,
         personas: personasCompat(client),
         presets,
-        // The drawer's character list, drawn at the start.
-        characterBrowser,
         characterLists: {
-            // Draws another character list: in a page tab's session, or the old page's when none is given. The
-            // answer's `dispose` takes it away.
+            // Draws a character list: in a page tab's session, or the old page's when none is given. The answer's
+            // `dispose` takes it away.
             mount(
                 hosts: CharacterListHosts,
                 where: { session?: string; idPrefix?: string; region?: HTMLElement } = {},

@@ -1,10 +1,10 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 async function showSearch(page, text) {
-    await openCharacterManagementDrawer(page);
-    if (!await page.locator('#character_search_bar').isVisible()) await page.locator('#rm_button_search').click();
-    await page.locator('#character_search_bar').fill(text);
+    await openCharactersPage(page);
+    if (!await page.locator('.characters-page [id$="-character_search_bar"]').isVisible()) await page.locator('.characters-page [data-action="search"]').click();
+    await page.locator('.characters-page [id$="-character_search_bar"]').fill(text);
 }
 
 test('selects a character on right-click and shows bulk actions', async ({ page }) => {
@@ -17,7 +17,7 @@ test('selects a character on right-click and shows bulk actions', async ({ page 
         return response.text();
     }, name);
     await showSearch(page, name);
-    const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
+    const row = page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
     await expect(row).toBeVisible();
     await row.click({ button: 'right' });
     await expect(page.locator('#character_context_menu')).toHaveCount(0);
@@ -31,16 +31,16 @@ test('selects a character on right-click and shows bulk actions', async ({ page 
     }, avatar)).toBe(true);
     await expect(row.locator('.bulk_select_checkbox')).toHaveCount(0);
     await expect(row).toHaveClass(/is_fav/);
-    await page.locator('#bulkEditButton').click();
+    await page.locator('.characters-page [id$=-bulkEditButton]').click();
     await row.locator('input[type=checkbox]').check();
     await page.getByRole('button', { name: 'Actions for selected characters', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Duplicate', exact: true })).toBeVisible();
     await page.getByRole('menuitem', { name: 'Tag', exact: true }).click();
-    await expect(page.locator('dialog#bulk_tag_shadow_popup')).toBeVisible();
+    await expect(page.locator('dialog[id$=-bulk_tag_shadow_popup]')).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.locator('#bulk_tag_shadow_popup')).toHaveCount(0);
-    await expect(page.locator('#bulkEditButton')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.locator('#bulkEditButton')).toBeEnabled();
+    await expect(page.locator('[id$=-bulk_tag_shadow_popup]')).toHaveCount(0);
+    await expect(page.locator('.characters-page [id$=-bulkEditButton]')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.characters-page [id$=-bulkEditButton]')).toBeEnabled();
     await row.focus();
     await row.press('Enter');
     await expect.poll(() => page.evaluate(async () => (await import('/scripts/character-store.js')).this_avatar)).toBe(avatar);
@@ -58,7 +58,7 @@ test('opens a group row not loaded before the list query', async ({ page }) => {
         return id;
     }, name);
     await showSearch(page, name);
-    await page.locator(`#rm_print_characters_block .group_select[data-id="${id}"]`).click();
+    await page.locator(`.characters-page-rows .group_select[data-id="${id}"]`).click();
     await expect(page.locator('#rm_group_chat_name')).toHaveValue(name);
     await expect.poll(() => page.evaluate(async () => (await import('/scripts/group-chats.js')).selected_group)).toBe(id);
 });

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, personaRows } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, personaRows } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -68,24 +68,25 @@ async function showInBulkMode(page, avatars) {
         const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
         await post('/api/tags/create', { tag: { id: tagId, name: tagId, folder_type: 'NONE', is_hidden_on_character_card: false, color: '', color2: '', create_date: 1 } });
         for (const avatar of avatars) await post('/api/tags/assign', { id: avatar, tagId });
-        const { setViewState } = await import('./scripts/view-state.js');
-        setViewState('character_list/page_size', 5);
-        const { entitiesFilter } = await import('./scripts/character-list.js');
-        const { FILTER_TYPES } = await import('./scripts/filters.js');
-        entitiesFilter.setFilterData(FILTER_TYPES.TAG, { selected: [tagId], excluded: [] });
     }, avatars);
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
+    await page.evaluate(async () => {
+        const list = (await import('/scripts/characters-page.js')).charactersPageList();
+        const { FILTER_TYPES } = await import('./scripts/filters.js');
+        list.view.set('page_size', 5);
+        list.filter.setFilterData(FILTER_TYPES.TAG, { selected: ['bulk'], excluded: [] });
+    });
     await expect.poll(() => page.evaluate(async () => {
-        const { getCharacterListPageContext } = await import('./scripts/character-list.js');
-        return getCharacterListPageContext().total;
+        const list = (await import('/scripts/characters-page.js')).charactersPageList();
+        return list.pageContext().total;
     }), { timeout: 30000 }).toBe(avatars.length);
-    await expect(page.locator('#rm_print_characters_block .character_select')).toHaveCount(Math.min(5, avatars.length));
-    await page.locator('#bulkEditButton').click();
-    await expect(page.locator('#bulkSelectAllButton')).toBeVisible();
+    await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(Math.min(5, avatars.length));
+    await page.locator('.characters-page [id$=-bulkEditButton]').click();
+    await expect(page.locator('.characters-page [id$=-bulkSelectAllButton]')).toBeVisible();
 }
 
 /** @param {import('@playwright/test').Page} page */
-const selectedRows = page => page.locator('#rm_print_characters_block .character_select.character_selected');
+const selectedRows = page => page.locator('.characters-page-rows .character_select.character_selected');
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -123,14 +124,14 @@ test.describe('bulk edit', () => {
         const avatars = await createCharacters(page, prefix, 12);
         await showInBulkMode(page, avatars);
 
-        await page.locator('#bulkSelectAllButton').click();
-        await expect(page.locator('#bulkSelectedCount')).toHaveText('~12');
+        await page.locator('.characters-page [id$=-bulkSelectAllButton]').click();
+        await expect(page.locator('.characters-page [id$=-bulkSelectedCount]')).toHaveText('~12');
         await expect(selectedRows(page)).toHaveCount(5);
 
-        await page.locator('#rm_print_characters_pagination .J-paginationjs-next').first().click();
+        await page.locator('.characters-page-pagination .J-paginationjs-next').first().click();
         await expect(selectedRows(page)).toHaveCount(5);
 
-        await page.locator('#bulkDeleteButton').click();
+        await page.locator('.characters-page [id$=-bulkDeleteButton]').click();
         await expect(page.locator('dialog[open] h3', { hasText: 'Delete selected characters? (12)' })).toBeVisible();
         await page.locator('dialog[open]').getByRole('button', { name: 'OK', exact: true }).click();
 
@@ -142,30 +143,30 @@ test.describe('bulk edit', () => {
         const avatars = await createCharacters(page, prefix, 12);
         await showInBulkMode(page, avatars);
 
-        const positions = await page.locator('#rm_print_characters_block .character_select').evaluateAll(rows => rows.map(row => [row.getAttribute('data-avatar'), Number(row.getAttribute('data-list-position'))]));
+        const positions = await page.locator('.characters-page-rows .character_select').evaluateAll(rows => rows.map(row => [row.getAttribute('data-avatar'), Number(row.getAttribute('data-list-position'))]));
         const start = positions[1];
-        await page.locator(`#rm_print_characters_block .character_select[data-avatar="${start[0]}"]`).click();
-        const firstRow = page.locator('#rm_print_characters_block .character_select').first();
-        await page.locator('#rm_print_characters_pagination .J-paginationjs-next').first().click();
+        await page.locator(`.characters-page-rows .character_select[data-avatar="${start[0]}"]`).click();
+        const firstRow = page.locator('.characters-page-rows .character_select').first();
+        await page.locator('.characters-page-pagination .J-paginationjs-next').first().click();
         await expect(firstRow).toHaveAttribute('data-list-position', '5');
-        await page.locator('#rm_print_characters_pagination .J-paginationjs-next').first().click();
+        await page.locator('.characters-page-pagination .J-paginationjs-next').first().click();
         await expect(firstRow).toHaveAttribute('data-list-position', '10');
-        const lastPage = await page.locator('#rm_print_characters_block .character_select').evaluateAll(rows => rows.map(row => [row.getAttribute('data-avatar'), Number(row.getAttribute('data-list-position'))]));
+        const lastPage = await page.locator('.characters-page-rows .character_select').evaluateAll(rows => rows.map(row => [row.getAttribute('data-avatar'), Number(row.getAttribute('data-list-position'))]));
         const end = lastPage.find(([, position]) => position === 10);
-        await page.locator(`#rm_print_characters_block .character_select[data-avatar="${end[0]}"]`).click({ modifiers: ['Shift'] });
-        await expect(page.locator('#bulkSelectedCount')).toHaveText('~10');
+        await page.locator(`.characters-page-rows .character_select[data-avatar="${end[0]}"]`).click({ modifiers: ['Shift'] });
+        await expect(page.locator('.characters-page [id$=-bulkSelectedCount]')).toHaveText('~10');
 
         const inRange = await page.evaluate(async () => {
             const { characterRepository } = await import('./scripts/character-repository.js');
-            const { getCharacterListPageContext } = await import('./scripts/character-list.js');
-            const { query } = getCharacterListPageContext();
+            const list = (await import('/scripts/characters-page.js')).charactersPageList();
+            const { query } = list.pageContext();
             const result = await characterRepository.query(query.filter, query.sort, 1, 100, ['rows']);
             return result.rows.slice(1, 11).map(row => (row.item ?? row).avatar);
         });
 
         await page.evaluate(async () => {
-            const { characterGroupOverlay } = await import('./script.js');
-            await characterGroupOverlay.handleContextMenuFavorite();
+            const list = (await import('/scripts/characters-page.js')).charactersPageList();
+            await list.bulk().handleContextMenuFavorite();
         });
 
         await expect.poll(async () => {
@@ -179,11 +180,11 @@ test.describe('bulk edit', () => {
         const avatars = await createCharacters(page, prefix, 6);
         await showInBulkMode(page, avatars);
 
-        await page.locator('#bulkSelectAllButton').click();
-        await expect(page.locator('#bulkSelectedCount')).toHaveText('~6');
-        if (!(await page.locator('#character_search_bar').isVisible())) await page.locator('#rm_button_search').click();
-        await page.locator('#character_search_bar').fill(`${prefix} 0`);
-        await expect(page.locator('#bulkSelectedCount')).toHaveText('0');
+        await page.locator('.characters-page [id$=-bulkSelectAllButton]').click();
+        await expect(page.locator('.characters-page [id$=-bulkSelectedCount]')).toHaveText('~6');
+        if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) await page.locator('.characters-page [data-action="search"]').click();
+        await page.locator('.characters-page [id$="-character_search_bar"]').fill(`${prefix} 0`);
+        await expect(page.locator('.characters-page [id$=-bulkSelectedCount]')).toHaveText('0');
         await expect(selectedRows(page)).toHaveCount(0);
     });
 
@@ -193,10 +194,10 @@ test.describe('bulk edit', () => {
         await showInBulkMode(page, avatars);
         await personasOf(page, [avatars[1], avatars[3]], [`${prefix} 01`, `${prefix} 03`]);
 
-        await page.locator('#bulkSelectAllButton').click();
+        await page.locator('.characters-page [id$=-bulkSelectAllButton]').click();
         const converting = page.evaluate(async () => {
-            const { characterGroupOverlay } = await import('./script.js');
-            await characterGroupOverlay.handleContextMenuPersona();
+            const list = (await import('/scripts/characters-page.js')).charactersPageList();
+            await list.bulk().handleContextMenuPersona();
         });
 
         const ask = page.locator('dialog[open]', { hasText: 'already exists as a persona' });
@@ -215,10 +216,10 @@ test.describe('bulk edit', () => {
         await showInBulkMode(page, avatars);
         await personasOf(page, [avatars[1]], [`${prefix} 01`]);
 
-        await page.locator('#bulkSelectAllButton').click();
+        await page.locator('.characters-page [id$=-bulkSelectAllButton]').click();
         const converting = page.evaluate(async () => {
-            const { characterGroupOverlay } = await import('./script.js');
-            await characterGroupOverlay.handleContextMenuPersona();
+            const list = (await import('/scripts/characters-page.js')).charactersPageList();
+            await list.bulk().handleContextMenuPersona();
         });
         const ask = page.locator('dialog[open]', { hasText: `${prefix} 01 already exists as a persona` });
         await expect(ask).toBeVisible();

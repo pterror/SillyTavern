@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -33,17 +33,17 @@ async function createCharacter(page, name) {
  * @param {string} term
  */
 async function setSearchTerm(page, term) {
-    if (!(await page.locator('#character_search_bar').isVisible())) {
-        await page.locator('#rm_button_search').click();
+    if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) {
+        await page.locator('.characters-page [data-action="search"]').click();
     }
-    await page.locator('#character_search_bar').fill(term);
+    await page.locator('.characters-page [id$="-character_search_bar"]').fill(term);
 }
 
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
-const rowName = (page, avatar) => page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"] .ch_name`);
+const rowName = (page, avatar) => page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"] .ch_name`);
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -81,7 +81,7 @@ test.describe('cached character list pages', () => {
 
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
     });
 
     test('rerenders a cached page that changed on the server', async ({ page }) => {
@@ -99,7 +99,7 @@ test.describe('cached character list pages', () => {
 
         const held = await holdPageQueries(page);
         await testSetup.awaitST({ page });
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await expect(rowName(page, first)).toHaveText('Swap First');
         await expect(rowName(page, later)).toHaveCount(0);
         held.release();

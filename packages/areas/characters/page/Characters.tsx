@@ -19,7 +19,7 @@ export type Hosts = {
 // What the old page drew: `shown` once the tab is shown again (a hidden list refreshes then), `dispose` takes it away.
 export type Mounted = { shown(): void; toggleGrid(): void; dispose(): void };
 
-// The header buttons the drawer's list has, run as the drawer's run.
+// The header buttons: they run what the old page runs for them.
 export type Action = 'create' | 'import' | 'externalImport' | 'newGroup' | 'tags';
 
 export type OldPage = {

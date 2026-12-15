@@ -146,120 +146,6 @@ body.rounded-avatars .avatar img {
 }
 
 
-body.charListGrid #rm_print_characters_block {
-    display: flex;
-    gap: 5px;
-    flex-wrap: wrap;
-    flex-direction: row;
-    justify-content: space-around;
-    align-content: flex-start;
-}
-
-body.charListGrid #rm_print_characters_block .bogus_folder_select,
-body.charListGrid #rm_print_characters_block .character_select,
-body.charListGrid #rm_print_characters_block .group_select {
-    width: 30%;
-    align-items: flex-start;
-    height: min-content;
-    flex-direction: column;
-    overflow: hidden;
-    max-width: 100px;
-}
-
-body.charListGrid #rm_print_characters_block .character_name_block {
-    gap: 0;
-    margin-bottom: 0;
-}
-
-body.charListGrid #rm_print_characters_block .bogus_folder_select .ch_name,
-body.charListGrid #rm_print_characters_block .bogus_folder_select .bogus_folder_counter,
-body.charListGrid #rm_print_characters_block .character_select .ch_name,
-body.charListGrid #rm_print_characters_block .group_select .ch_name,
-body.charListGrid #rm_print_characters_block .group_select .group_select_counter {
-    width: 100%;
-    max-width: 100px;
-    text-align: center;
-    font-size: calc(var(--mainFontSize) * .8);
-}
-
-body.charListGrid #rm_print_characters_block .bogus_folder_select .character_name_block,
-body.charListGrid #rm_print_characters_block .character_select .character_name_block,
-body.charListGrid #rm_print_characters_block .group_select .group_name_block {
-    width: 100%;
-    flex-direction: column;
-}
-
-body.charListGrid #rm_print_characters_block .bogus_folder_select .character_select_container,
-body.charListGrid #rm_print_characters_block .character_select .character_select_container,
-body.charListGrid #rm_print_characters_block .group_select .group_select_container {
-    width: 100%;
-    justify-content: center;
-    max-width: 100px;
-}
-
-body.charListGrid #rm_print_characters_block .group_select {
-    width: 30%;
-    height: min-content;
-    align-items: center !important;
-    flex-direction: column;
-    overflow: hidden;
-    max-width: 100px;
-}
-
-body.charListGrid #rm_print_characters_block .group_select .group_name_block {
-    width: 100%;
-}
-
-body.charListGrid #rm_print_characters_block .ch_description,
-body.charListGrid #rm_print_characters_block .tags_inline,
-body.charListGrid #rm_print_characters_block .group_select_block_list,
-body.charListGrid #rm_print_characters_block .ch_avatar_url,
-body.charListGrid #rm_print_characters_block .character_version,
-body.charListGrid #rm_print_characters_block .character_name_block_sub_line,
-body.charListGrid #rm_print_characters_block .bogus_folder_select_back .bogus_folder_back_placeholder {
-    display: none;
-}
-
-body.charListGrid #rm_print_characters_block .bogus_folder_select_back .avatar {
-    display: flex !important;
-}
-
-/* Hack for keeping the spacing */
-/*
-body.charListGrid #rm_print_characters_block .ch_add_placeholder {
-    display: flex !important;
-    opacity: 0;
-}
-*/
-
-body.charListGrid #rm_print_characters_block .ch_additional_info {
-    display: none;
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen[data-active-menu="rm_characters_block"].fillRight {
-    left: var(--drawerBarLeft);
-    right: var(--drawerBarRight);
-    width: var(--besideDrawerBarWidth);
-    max-width: var(--besideDrawerBarWidth);
-    margin: 0;
-    top: var(--drawerBarTop);
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen[data-active-menu="rm_characters_block"].fillRight.openDrawer {
-    height: calc(100vh - var(--drawerBarTop) - var(--drawerBarBottom));
-    height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom));
-    max-height: calc(100vh - var(--drawerBarTop) - var(--drawerBarBottom));
-    max-height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom));
-
-    @starting-style {
-        height: 0;
-    }
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen[data-active-menu="rm_characters_block"] #HotSwapWrapper {
-    display: none;
-}
-
 #char-info-panel.charInfoFullscreen[data-active-menu="rm_ch_create_block"].fillRight {
     left: var(--drawerBarLeft);
     right: var(--drawerBarRight);
@@ -280,49 +166,7 @@ body.charGalleryView #right-nav-panel.galleryFullscreen[data-active-menu="rm_cha
     }
 }
 
-body.charGalleryView #right-nav-panel.galleryFullscreen #form_character_search_form {
-    flex-wrap: nowrap;
-    align-items: center;
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen #character_search_bar_wrapper {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen #charListFixedTop {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 15px;
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen #rm_button_bar {
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen #form_character_search_form {
-    flex: 1 1 200px;
-    min-width: 200px;
-    margin: 0;
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen #character_search_bar_wrapper {
-    margin: 0;
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen .rm_tag_controls {
-    flex: 1 1 150px;
-    min-width: 0;
-}
-
-body.charGalleryView #right-nav-panel.galleryFullscreen #rm_print_characters_pagination {
-    padding: 0 15px 5px;
-}
-
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) {
+.characters-page.grid .characters-page-rows {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
     align-content: start;
@@ -331,9 +175,9 @@ body.charGalleryView #right-nav-panel.galleryFullscreen #rm_print_characters_pag
     padding: 10px 15px 15px;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .bogus_folder_select,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .character_select,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .group_select {
+.characters-page.grid .characters-page-rows .bogus_folder_select,
+.characters-page.grid .characters-page-rows .character_select,
+.characters-page.grid .characters-page-rows .group_select {
     width: auto;
     max-width: unset;
     height: auto;
@@ -348,15 +192,15 @@ body.charGalleryView #right-nav-panel.galleryFullscreen #rm_print_characters_pag
     position: relative;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .bogus_folder_select:hover,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .character_select:hover,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .group_select:hover {
+.characters-page.grid .characters-page-rows .bogus_folder_select:hover,
+.characters-page.grid .characters-page-rows .character_select:hover,
+.characters-page.grid .characters-page-rows .group_select:hover {
     background-color: var(--white30a);
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .bogus_folder_select .avatar,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .character_select .avatar,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .group_select .avatar {
+.characters-page.grid .characters-page-rows .bogus_folder_select .avatar,
+.characters-page.grid .characters-page-rows .character_select .avatar,
+.characters-page.grid .characters-page-rows .group_select .avatar {
     width: 96px;
     height: auto;
     aspect-ratio: 2 / 3;
@@ -364,14 +208,14 @@ body.charGalleryView #right-nav-panel.galleryFullscreen #rm_print_characters_pag
     flex: 0 0 auto;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .avatar img {
+.characters-page.grid .characters-page-rows .avatar img {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .character_select_container,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .group_select_container {
+.characters-page.grid .characters-page-rows .character_select_container,
+.characters-page.grid .characters-page-rows .group_select_container {
     position: static;
     width: auto;
     flex: 1 1 auto;
@@ -380,28 +224,28 @@ body.charGalleryView #right-nav-panel.galleryFullscreen #rm_print_characters_pag
     justify-content: flex-start;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .character_name_block,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .group_name_block {
+.characters-page.grid .characters-page-rows .character_name_block,
+.characters-page.grid .characters-page-rows .group_name_block {
     width: 100%;
     flex-direction: column;
     align-items: flex-start;
     gap: 0;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .ch_name {
+.characters-page.grid .characters-page-rows .ch_name {
     font-size: calc(var(--mainFontSize) * 1.1);
     font-weight: bold;
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .character_version,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .ch_avatar_url {
+.characters-page.grid .characters-page-rows .character_version,
+.characters-page.grid .characters-page-rows .ch_avatar_url {
     max-width: 100%;
     opacity: 0.7;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .ch_description {
+.characters-page.grid .characters-page-rows .ch_description {
     display: -webkit-box;
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
@@ -412,7 +256,7 @@ body.charGalleryView #right-nav-panel.galleryFullscreen #rm_print_characters_pag
     margin-top: 4px;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .tags_inline {
+.characters-page.grid .characters-page-rows .tags_inline {
     flex-wrap: wrap;
     margin-top: auto;
     padding-top: 6px;
@@ -420,12 +264,12 @@ body.charGalleryView #right-nav-panel.galleryFullscreen #rm_print_characters_pag
     overflow-y: hidden;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .tags_inline:hover {
+.characters-page.grid .characters-page-rows .tags_inline:hover {
     overflow-y: auto;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .character_select.is_fav .ch_fav_icon,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .group_select.is_fav .ch_fav_icon {
+.characters-page.grid .characters-page-rows .character_select.is_fav .ch_fav_icon,
+.characters-page.grid .characters-page-rows .group_select.is_fav .ch_fav_icon {
     display: inline-block !important;
     position: absolute;
     top: 10px;
@@ -437,8 +281,8 @@ body.charGalleryView #right-nav-panel.galleryFullscreen #rm_print_characters_pag
     order: unset;
 }
 
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .character_select.is_fav .character_name_block,
-:is(body.charGalleryGrid #right-nav-panel.galleryFullscreen #rm_print_characters_block, .characters-page.grid .characters-page-rows) .group_select.is_fav .group_name_block {
+.characters-page.grid .characters-page-rows .character_select.is_fav .character_name_block,
+.characters-page.grid .characters-page-rows .group_select.is_fav .group_name_block {
     padding-right: 22px;
 }
 
@@ -729,12 +573,12 @@ label[for="bind_preset_to_connection"]:has(input:checked) {
     margin-left: 5px;
 }
 
-:is(#rm_print_characters_block, .characters-page-rows) > :has(> .search_unread_divider) {
+.characters-page-rows > :has(> .search_unread_divider) {
     position: relative;
     overflow: visible;
 }
 
-:is(#rm_print_characters_block, .characters-page-rows) .search_unread_divider {
+.characters-page-rows .search_unread_divider {
     position: absolute;
     inset: 0 auto auto 0;
     width: 0;
@@ -744,12 +588,12 @@ label[for="bind_preset_to_connection"]:has(input:checked) {
     z-index: 2;
 }
 
-:is(#rm_print_characters_block, .characters-page-rows) .search_unread_segment {
+.characters-page-rows .search_unread_segment {
     position: absolute;
     background: currentColor;
 }
 
-:is(#rm_print_characters_block, .characters-page-rows) .search_unread_label {
+.characters-page-rows .search_unread_label {
     position: absolute;
     transform: translate(-50%, -50%);
     padding: 1px 3px;

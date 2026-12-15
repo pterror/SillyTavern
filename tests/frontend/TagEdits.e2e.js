@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, charactersButton } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -72,7 +72,7 @@ function pageTag(page, id) {
 
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.locator('.rm_tag_filter .manageTags:visible').first().click();
     await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
 }
@@ -97,8 +97,8 @@ function recordRequests(page, path) {
  * @returns {Promise<string>}
  */
 async function openNewCharacter(page, name) {
-    await openCharacterManagementDrawer(page);
-    await page.locator('#rm_button_create').click();
+    await openCharactersPage(page);
+    await charactersButton(page, 'create').click();
     await page.locator('#character_name_pole').fill(name);
     await page.locator('#create_button_label').click();
     await page.waitForFunction(n => window['stTest'].context().name2 === n, name);

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, charactersButton, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -43,8 +43,8 @@ async function respondWithUnknownTokenizer(page) {
  */
 async function openPromptManagerWithCounts(page) {
     const name = 'PromptManagerCountBasis';
-    await page.locator('#rightNavDrawerIcon').click();
-    await page.locator('#rm_button_create').click();
+    await openCharactersPage(page);
+    await charactersButton(page, 'create').click();
     await page.locator('#character_name_pole').fill(name);
     await page.locator('#create_button').evaluate(el => el.click());
     await page.waitForFunction(n => window['stTest'].context().name2 === n, name);

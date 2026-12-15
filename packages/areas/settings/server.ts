@@ -112,11 +112,6 @@ const valueAt = (settings: Record<string, unknown>, path: string): unknown =>
             settings,
         );
 
-const textAt = (settings: Record<string, unknown>, path: string): string => {
-    const value = valueAt(settings, path);
-    return typeof value === 'string' ? value : '';
-};
-
 function rangesFor(settings: Record<string, unknown>, models: ModelLists, connection: LimitedConnection) {
     const ranges: Record<string, Range> = {};
     const unlocked = valueAt(settings, 'power_user.max_context_unlocked') === true;
@@ -137,6 +132,8 @@ function rangesFor(settings: Record<string, unknown>, models: ModelLists, connec
 }
 
 const SAMPLER_SELECT = 'power_user.sampler_select';
+
+const NO_BACKEND = 'No text completion backend is in use.';
 
 function neutralOf(backend: string): Record<string, unknown> {
     return {
@@ -302,9 +299,9 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 settingsView.connection ?? NO_CONNECTION,
             ),
             api: {
-                main: textAt(settingsView.settings, 'main_api'),
-                source: textAt(settingsView.settings, 'oai_settings.chat_completion_source'),
-                textgen: textAt(settingsView.settings, 'textgenerationwebui_settings.type'),
+                main: (settingsView.connection ?? NO_CONNECTION).api,
+                source: (settingsView.connection ?? NO_CONNECTION).source,
+                textgen: (settingsView.connection ?? NO_CONNECTION).textType,
             },
             samplerSelects: samplerSelectsOf(settingsView.settings),
             held: ports.held(settingsView.settings),
@@ -382,7 +379,9 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
                 const settingsView = await ports.view(context, owner, range);
-                const neutral = neutralOf(textAt(settingsView.settings, 'textgenerationwebui_settings.type'));
+                const backend = (settingsView.connection ?? NO_CONNECTION).textType;
+                if (backend === '') return { rejected: NO_BACKEND };
+                const neutral = neutralOf(backend);
                 const entries = Object.entries(neutral).map(([key, value]): [string, unknown] => [
                     `textgenerationwebui_settings.${key}`,
                     value,
@@ -393,7 +392,8 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const owner = await ownerOf(context);
                 const range = await tabRange(context);
                 const own = await ports.view(context, owner, range);
-                const backend = change.backend ?? textAt(own.settings, 'textgenerationwebui_settings.type');
+                const backend = change.backend ?? (own.connection ?? NO_CONNECTION).textType;
+                if (backend === '') return { rejected: NO_BACKEND };
                 const selects = samplerSelectsOf(own.settings);
                 const now = selects[backend] ?? { manual: false, visible: [] };
                 selects[backend] = { manual: change.manual ?? now.manual, visible: change.visible ?? now.visible };
@@ -404,7 +404,9 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const range = await tabRange(context);
                 const own = await ports.view(context, owner, range);
                 const selects = samplerSelectsOf(own.settings);
-                delete selects[backend ?? textAt(own.settings, 'textgenerationwebui_settings.type')];
+                const of = backend ?? (own.connection ?? NO_CONNECTION).textType;
+                if (of === '') return { rejected: NO_BACKEND };
+                delete selects[of];
                 return written(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
             },
             // The selections the page kept in its own storage, which were the user's.

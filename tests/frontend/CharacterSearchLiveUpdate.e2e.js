@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -12,7 +12,7 @@ async function loadList(page) {
         const { eventSource, eventTypes } = window['stTest'].context();
         eventSource.once(eventTypes.APP_READY, resolve);
     }));
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
 }
 
 /**
@@ -46,17 +46,17 @@ test.describe('character list search', () => {
     test('adds and removes a matching character made elsewhere', async ({ page }) => {
         await loadList(page);
         const name = 'Livesearchee';
-        if (!(await page.locator('#character_search_bar').isVisible())) {
-            await page.locator('#rm_button_search').click();
+        if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) {
+            await page.locator('.characters-page [data-action="search"]').click();
         }
-        await page.locator('#character_search_bar').fill(name);
-        const row = page.locator('#rm_print_characters_block').getByRole('listitem', { name, exact: true });
+        await page.locator('.characters-page [id$="-character_search_bar"]').fill(name);
+        const row = page.locator('.characters-page-rows').getByRole('listitem', { name, exact: true });
         await expect(row).toHaveCount(0);
 
         const avatar = await createCharacter(page, name);
         await expect(row).toHaveCount(1, { timeout: 15000 });
         await deleteCharacter(page, avatar);
         await expect(row).toHaveCount(0, { timeout: 15000 });
-        await expect(page.locator('#character_search_bar')).toHaveValue(name);
+        await expect(page.locator('.characters-page [id$="-character_search_bar"]')).toHaveValue(name);
     });
 });

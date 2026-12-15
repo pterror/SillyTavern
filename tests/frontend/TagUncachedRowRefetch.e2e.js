@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -78,13 +78,13 @@ test.describe('tag rendered without its definition', () => {
 
         const byIdsRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/tags/by-ids'
             && request.postDataJSON()?.ids?.includes('uncached'));
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await page.evaluate(async () => {
             const { printCharacters } = await import('./scripts/character-list.js');
             await printCharacters(true);
         });
         await byIdsRequest;
-        const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
+        const row = page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
         await expect(row.locator('.tag')).toHaveText(['Uncached']);
     });
 });
@@ -96,12 +96,12 @@ test.describe('unloaded visible row', () => {
         const name = '0000 TagRowUncached';
         const avatar = await createUncachedCharacter(page, name);
 
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await page.evaluate(async () => {
             const { printCharacters } = await import('./scripts/character-list.js');
             await printCharacters(true);
         });
-        const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
+        const row = page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
         await expect(row).toBeVisible();
         const isCached = await page.evaluate(async (avatar) => {
             const { charactersStore } = await import('./scripts/character-store.js');

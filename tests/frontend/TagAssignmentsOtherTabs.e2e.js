@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, cacheCharacters, cacheGroups, stateViewSettings } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, cacheCharacters, cacheGroups, stateCharacterListSettings } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -92,10 +92,10 @@ async function cachedTagIds(page, key) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<boolean>}
+ * @returns {Promise<boolean>} whether a Characters tab is shown
  */
-async function listDrawerOpen(page) {
-    return page.evaluate(() => document.getElementById('right-nav-panel').classList.contains('openDrawer'));
+async function listShown(page) {
+    return page.locator('.page-tab[data-page="characters"]:not([hidden]) .characters-page').isVisible();
 }
 
 /**
@@ -132,7 +132,7 @@ test.describe('tag assignments from another tab', () => {
                 const { selectCharacterByAvatar } = await import('/script.js');
                 await selectCharacterByAvatar(avatar);
             }, avatar);
-            expect(await listDrawerOpen(page)).toBe(false);
+            expect(await listShown(page)).toBe(false);
             expect(await cachedTagIds(page, avatar)).toEqual([]);
             await page.evaluate((avatar) => {
                 window['__tagIds'] = window['stTest'].context().characters.find(c => c.avatar === avatar).tag_ids;
@@ -142,7 +142,7 @@ test.describe('tag assignments from another tab', () => {
             await expect.poll(() => cachedTagIds(page, avatar), { timeout: 15000 }).toEqual([tagId]);
             await expect(page.locator(`#tagList .tag[id="${tagId}"]`)).toHaveCount(1);
             expect(await page.evaluate(avatar => window['stTest'].context().characters.find(c => c.avatar === avatar).tag_ids === window['__tagIds'], avatar)).toBe(true);
-            expect(await listDrawerOpen(page)).toBe(false);
+            expect(await listShown(page)).toBe(false);
 
             await api(other, '/api/tags/unassign', { id: avatar, tagId });
             await expect.poll(() => cachedTagIds(page, avatar), { timeout: 15000 }).toEqual([]);
@@ -157,7 +157,7 @@ test.describe('tag assignments from another tab', () => {
         try {
             const avatar = await createCharacter(other, 'TagAssignOtherTabsPlainEdit');
             await loadApp(page);
-            await openCharacterManagementDrawer(page);
+            await openCharactersPage(page);
             await cacheCharacters(page, [avatar]);
             await page.waitForTimeout(STREAM_SETTLE_MS);
             const changeRequests = [];
@@ -186,7 +186,7 @@ test.describe('tag assignments from another tab', () => {
 
             await loadApp(page);
             await cacheGroups(page, [groupId]);
-            expect(await listDrawerOpen(page)).toBe(false);
+            expect(await listShown(page)).toBe(false);
             expect(await cachedTagIds(page, groupId)).toEqual([]);
 
             await api(other, '/api/tags/assign', { id: groupId, tagId });
@@ -281,10 +281,10 @@ test.describe('tag assignments from another tab', () => {
             for (const id of [merged, target, gone]) await createTag(other, id);
 
             await loadApp(page);
-            await stateViewSettings(page, { 'character_list/tag_filters': { selected: [], excluded: [merged, gone] } });
+            await stateCharacterListSettings(page, { tag_filters: { selected: [], excluded: [merged, gone] } });
             await page.reload();
             await loadApp(page);
-            await openCharacterManagementDrawer(page);
+            await openCharactersPage(page);
             await page.evaluate(async (avatar) => {
                 const { selectCharacterByAvatar } = await import('/script.js');
                 await selectCharacterByAvatar(avatar);

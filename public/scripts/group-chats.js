@@ -460,7 +460,7 @@ function resetSelectedGroup() {
 function updateGroupAvatar(group) {
     publishGroupEditor();
 
-    $('.group_select').filter((_, row) => !row.closest('#rm_print_characters_block')).each(function () {
+    $('.group_select:not([data-search-result-id])').each(function () {
         if ($(this).data('id') == group.id) {
             $(this).find('.avatar').replaceWith(getGroupAvatar(group));
         }

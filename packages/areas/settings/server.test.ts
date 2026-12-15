@@ -159,6 +159,7 @@ function viewStatePorts(): Pick<Ports, 'viewState' | 'setViewState'> {
 
 test("resolves each field's value, level and deciding API", async () => {
     const w = world();
+    Object.assign(w.connection, { api: 'openai', source: 'openai' });
     w.levels.user['oai_settings.temp_openai'] = 1.4;
     const view = await w.view();
     expect(view.values['oai_settings.temp_openai']).toBe(1.4);
@@ -295,7 +296,7 @@ test('follows the text backend for top K off and mirostat modes', async () => {
 
 test('writes every sampler at once on neutralize', async () => {
     const w = world();
-    w.levels.user['textgenerationwebui_settings.type'] = 'vllm';
+    w.connection.textType = 'vllm';
     expect(await w.act('settings.neutralize', {})).toEqual({ changed: ['settings'] });
     expect(w.batches).toEqual([expect.any(Number)]);
     expect(w.batches[0]).toBeGreaterThan(40);
@@ -303,20 +304,34 @@ test('writes every sampler at once on neutralize', async () => {
     expect(w.levels.user['textgenerationwebui_settings.temp']).toBe(1);
 });
 
+test("names the API in use as the connection settings resolve it, not by the page's paths", async () => {
+    const w = world();
+    w.levels.user['main_api'] = 'openai';
+    w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
+    Object.assign(w.connection, { api: 'textgenerationwebui', textType: 'koboldcpp' });
+    expect((await w.view()).api).toEqual({ main: 'textgenerationwebui', source: '', textgen: 'koboldcpp' });
+    Object.assign(w.connection, { api: 'openai', source: 'claude', textType: '' });
+    expect((await w.view()).api).toEqual({ main: 'openai', source: 'claude', textgen: '' });
+    expect(await w.act('settings.neutralize', {}), 'no text completion backend to neutralize for').toMatchObject({
+        rejected: expect.any(String),
+    });
+    expect(await w.act('settings.samplers', { manual: true })).toMatchObject({ rejected: expect.any(String) });
+});
+
 test('keeps the sampler select per user and backend', async () => {
     const w = world();
-    w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
+    w.connection.textType = 'ooba';
     expect(samplerSelectOf(await w.view())).toEqual({ manual: false, visible: [] });
     await w.act('settings.samplers', { manual: true, visible: ['temp', 'top_p'] });
     expect(samplerSelectOf(await w.view())).toEqual({ manual: true, visible: ['temp', 'top_p'] });
-    w.levels.user['textgenerationwebui_settings.type'] = 'tabby';
+    w.connection.textType = 'tabby';
     expect(samplerSelectOf(await w.view())).toEqual({ manual: false, visible: [] });
     await w.act('settings.samplers.import', {
         ooba: { manual: false, visible: ['min_p'] },
         tabby: { manual: true, visible: ['min_p', 'no_such_sampler'] },
     });
     expect(samplerSelectOf(await w.view())).toEqual({ manual: true, visible: ['min_p'] });
-    w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
+    w.connection.textType = 'ooba';
     expect(samplerSelectOf(await w.view())).toEqual({ manual: true, visible: ['temp', 'top_p'] });
     await w.act('settings.samplers.reset', {});
     expect(samplerSelectOf(await w.view())).toEqual({ manual: false, visible: [] });
@@ -324,7 +339,7 @@ test('keeps the sampler select per user and backend', async () => {
 
 test("keeps the sampler select at the range's top level, and imports the page's at the user's", async () => {
     const w = world();
-    w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
+    w.connection.textType = 'ooba';
     await w.act('settings.range', { from: 'default', to: 'character' });
     await w.act('settings.samplers', { manual: true, visible: ['temp'] });
     expect(w.writes.at(-1)).toMatchObject({ owner: { avatar: 'cara.png' }, range: { to: 'character' } });
@@ -351,7 +366,7 @@ test('answers a write that has no place at the top level with why', async () => 
         ['settings.set', { path: 'oai_settings.temp_openai', value: 0.5 }],
         ['settings.unset', { path: 'oai_settings.temp_openai' }],
         ['settings.reset', { path: 'oai_settings.temp_openai' }],
-        ['settings.samplers', { manual: true }],
+        ['settings.samplers', { manual: true, backend: 'ooba' }],
     ] as const) {
         expect(await refusing.actions[type]!(context, payload)).toEqual({ rejected: 'No place.' });
     }

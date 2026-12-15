@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 test('shows a truncated tag name in full on hover', async ({ page }) => {
     await testSetup.awaitST({ page });
@@ -17,12 +17,14 @@ test('shows a truncated tag name in full on hover', async ({ page }) => {
             await post('/api/tags/create', { tag: { id, name, folder_type: 'NONE', is_hidden_on_character_card: false, create_date: 1 } });
             await post('/api/tags/assign', { id: avatar, tagId: id });
         }
-        const { entitiesFilter } = await import('./scripts/character-list.js');
-        const { FILTER_TYPES } = await import('./scripts/filters.js');
-        entitiesFilter.setFilterData(FILTER_TYPES.TAG, { selected: [`${short}-id`], excluded: [] });
     }, { long, short });
-    await openCharacterManagementDrawer(page);
-    const row = page.locator('#rm_print_characters_block .character_select').first();
+    await openCharactersPage(page);
+    await page.evaluate(async (short) => {
+        const { charactersPageList } = await import('./scripts/characters-page.js');
+        const { FILTER_TYPES } = await import('./scripts/filters.js');
+        charactersPageList().filter.setFilterData(FILTER_TYPES.TAG, { selected: [`${short}-id`], excluded: [] });
+    }, short);
+    const row = page.locator('.characters-page-rows .character_select').first();
     const longTag = row.locator(`.tag[id="${short}-long"]`);
     const shortTag = row.locator(`.tag[id="${short}-id"]`);
     await expect(longTag).toBeVisible({ timeout: 15000 });

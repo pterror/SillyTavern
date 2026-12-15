@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, charactersButton } from './frontent-test-utils.js';
 import { closeWorlds, makeWorld } from './worlds.js';
 
 /** @param {import('@playwright/test').Page} page */
@@ -17,8 +17,8 @@ test.describe('character panel in create mode', () => {
             // @ts-ignore
             await stTest.context().openCharacterChat('default_Seraphina.png');
         });
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_button_create').click();
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
         await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'createcharacter');
         expect(await enabledOptions(page)).toEqual(['set_character_world']);
         await expect(page.locator('#creators_note_styles_button')).toBeHidden();
@@ -36,8 +36,8 @@ test.describe('character panel in create mode', () => {
         // @ts-ignore
         expect(await page.evaluate(() => stTest.context().characterId)).toBeUndefined();
 
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_button_create').click();
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
         await page.locator('#character_name_pole').fill('Linked');
         await page.locator('#char-management-dropdown').selectOption({ label: 'Link to World Info' }, { force: true });
         const extras = page.locator('.popup .character_extra_world_info_selector');

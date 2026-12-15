@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -39,27 +39,24 @@ function createCharacters(page, names) {
 }
 
 /**
- * Shows only characters named with `prefix`, A-Z, PER_PAGE to a page
+ * Shows only characters named with `prefix`, A-Z, PER_PAGE to a page, in rows rather than the grid
  * @param {import('@playwright/test').Page} page
  * @param {string} prefix
  */
 async function showOwnList(page, prefix) {
+    await openCharactersPage(page);
     await page.evaluate(async ({ prefix, perPage }) => {
-        const { setViewState } = await import('./scripts/view-state.js');
-        setViewState('character_list/page_size', perPage);
-        const { setCharacterView } = await import('./scripts/character-list.js');
-        setCharacterView({ text: prefix, sort: { field: 'name', order: 'asc' } });
+        const list = (await import('/scripts/characters-page.js')).charactersPageList();
+        list.view.set('page_size', perPage);
+        if (list.grid()) list.toggleGrid();
+        list.setView({ text: prefix, sort: { field: 'name', order: 'asc' } });
     }, { prefix, perPage: PER_PAGE });
 }
 
 /** @param {import('@playwright/test').Page} page */
 async function openList(page) {
-    const panel = page.locator('#right-nav-panel');
-    if (!(await panel.evaluate(el => el.classList.contains('openDrawer')))) await page.locator('#rightNavDrawerIcon').click();
-    await expect(panel).toHaveClass(/openDrawer/);
-    if (await panel.evaluate(el => el.classList.contains('galleryFullscreen'))) await page.locator('#galleryFullscreenToggle').click();
-    await expect(panel).not.toHaveClass(/galleryFullscreen/);
-    const list = page.locator('#rm_print_characters_block');
+    await openCharactersPage(page);
+    const list = page.locator('.characters-page-rows');
     await expect.poll(async () => {
         const before = await list.evaluate(el => el.clientHeight);
         await page.waitForTimeout(100);
@@ -72,7 +69,7 @@ async function openList(page) {
  * @returns {Promise<{ row: string, offset: number } | null>} the row at the top of the list's view
  */
 function topRow(page) {
-    return page.locator('#rm_print_characters_block').evaluate((list) => {
+    return page.locator('.characters-page-rows').evaluate((list) => {
         const top = list.getBoundingClientRect().top + list.clientTop;
         const row = [...list.querySelectorAll('[data-search-result-id]')].find(r => r.getBoundingClientRect().bottom > top);
         return row ? { row: row.querySelector('.ch_name')?.textContent?.trim() ?? '', offset: Math.round(row.getBoundingClientRect().top - top) } : null;
@@ -85,7 +82,7 @@ function topRow(page) {
  * @param {string} name
  */
 async function scrollToRow(page, name) {
-    const list = page.locator('#rm_print_characters_block');
+    const list = page.locator('.characters-page-rows');
     await list.hover();
     const by = await list.evaluate((list, name) => {
         const row = [...list.querySelectorAll('[data-search-result-id]')].find(r => r.querySelector('.ch_name')?.textContent?.trim() === name);
@@ -101,7 +98,8 @@ async function awaitPlaceStored(page) {
     const shown = await topRow(page);
     await expect.poll(() => page.evaluate(async () => {
         const { resolveSettings } = await import('./scripts/settings-state.js');
-        return (await resolveSettings({ names: ['character_list/place'] }))['character_list/place']?.value ?? null;
+        const { session } = (await import('/scripts/characters-page.js')).charactersPageList().view;
+        return (await resolveSettings({ names: ['character_list/place'], session }))['character_list/place']?.value ?? null;
     }).then(place => place && Math.abs(place.offset - (shown?.offset ?? 0)) <= 1 ? place.row : null)).toMatch(/^character:/);
 }
 
@@ -120,13 +118,13 @@ async function setUp(page, prefix, count) {
     await page.reload();
     await appReady(page);
     await openList(page);
-    await expect(page.locator('#rm_print_characters_block .character_select')).toHaveCount(PER_PAGE, { timeout: 30000 });
-    await expect(page.locator('#rm_print_characters_block .character_select .ch_name').first()).toHaveText(names[0]);
+    await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(PER_PAGE, { timeout: 30000 });
+    await expect(page.locator('.characters-page-rows .character_select .ch_name').first()).toHaveText(names[0]);
     return { names, avatars };
 }
 
 for (const browserName of /** @type {const} */ (['chromium', 'firefox'])) {
-    test(`${browserName}: an unpinned list closed by a click in the chat reopens where it was`, async ({ page: chromiumPage, playwright, baseURL }) => {
+    test(`${browserName}: a click in the main area leaves the list where it was`, async ({ page: chromiumPage, playwright, baseURL }) => {
         const firefox = browserName === 'firefox' ? await playwright.firefox.launch() : null;
         try {
             const page = firefox ? await (await firefox.newContext({ baseURL })).newPage() : chromiumPage;
@@ -134,10 +132,7 @@ for (const browserName of /** @type {const} */ (['chromium', 'firefox'])) {
             await scrollToRow(page, names[4]);
             const before = await topRow(page);
 
-            await page.locator('#chat_box .cm-content').click();
-            await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
-            await page.locator('#rightNavDrawerIcon').click();
-            await expect(page.locator('#right-nav-panel')).toHaveClass(/openDrawer/);
+            await page.locator('#sheld').click({ position: { x: 20, y: 300 } });
 
             await expect.poll(() => topRow(page)).toEqual(before);
             await page.waitForTimeout(1000);
@@ -152,7 +147,7 @@ test('rows above the view changing height do not move what is in view', async ({
     const { names } = await setUp(page, 'Grow', PER_PAGE);
     await scrollToRow(page, names[5]);
     const before = await topRow(page);
-    await page.locator('#rm_print_characters_block').evaluate((list) => {
+    await page.locator('.characters-page-rows').evaluate((list) => {
         for (const row of [...list.querySelectorAll('[data-search-result-id]')].slice(0, 3)) /** @type {HTMLElement} */ (row).style.minHeight = '200px';
     });
     await page.waitForTimeout(300);
@@ -161,8 +156,8 @@ test('rows above the view changing height do not move what is in view', async ({
 
 test('a refresh lands on the same character at the same offset', async ({ page }) => {
     const { names } = await setUp(page, 'Refresh', 2 * PER_PAGE + 5);
-    await page.locator('#rm_print_characters_pagination button[aria-label="Next page"]').click();
-    await expect(page.locator('#rm_print_characters_block .character_select .ch_name').first()).toHaveText(names[PER_PAGE]);
+    await page.locator('.characters-page-pagination button[aria-label="Next page"]').click();
+    await expect(page.locator('.characters-page-rows .character_select .ch_name').first()).toHaveText(names[PER_PAGE]);
     await scrollToRow(page, names[PER_PAGE + 3]);
     const before = await topRow(page);
     await awaitPlaceStored(page);

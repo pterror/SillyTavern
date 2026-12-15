@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -89,7 +89,7 @@ async function createCharacter(page, name) {
  * @param {string} avatar
  */
 async function openCharacter(page, avatar) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();

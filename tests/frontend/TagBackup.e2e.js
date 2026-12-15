@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -56,7 +56,7 @@ test('includes characters and tags the page has not loaded', async ({ page }) =>
     await api(page, '/api/tags/create', { tag: { id: tagId, name: 'Backup', folder_type: 'NONE', is_hidden_on_character_card: false, create_date: 1 } });
     await api(page, '/api/tags/assign', { id: avatar, tagId });
 
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.locator('.rm_tag_filter .manageTags:visible').first().click();
     await page.locator('#tag_view_list .tag_view_backup').waitFor({ state: 'visible', timeout: 10000 });
     const downloaded = page.waitForEvent('download');
@@ -74,7 +74,7 @@ test('reports a failed backup without downloading it', async ({ page }) => {
     let downloads = 0;
     page.on('download', () => { downloads++; });
 
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.locator('.rm_tag_filter .manageTags:visible').first().click();
     await page.locator('#tag_view_list .tag_view_backup').click();
     await expect(page.locator('.toast-error', { hasText: 'The tag backup could not be made.' })).toBeVisible();

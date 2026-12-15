@@ -4,7 +4,7 @@ import {
     removeCharacterFromUI,
     getPastCharacterChats,
 } from '../script.js';
-import { drawerCharacterList, getCharacters, removeCharacterListRow } from './character-list.js';
+import { getCharacters, removeCharacterListRow } from './character-list.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, this_avatar } from './character-store.js';
 import { event_types, eventSource } from './events.js';
@@ -421,9 +421,6 @@ class BulkEditOverlayState {
     static select = 1;
 }
 
-/** @type {BulkEditOverlay | null} the drawer's list's, which `new BulkEditOverlay()` answers */
-let drawerOverlay = null;
-
 /**
  * A character list's bulk selection: whether it is selecting, what is selected, and the actions run on it. The
  * selection is kept in the list's view settings (`selection`).
@@ -437,22 +434,9 @@ class BulkEditOverlay {
     #bulkTagPopupHandler = new BulkTagPopupHandler(() => this.#list().ui());
     lastSelected = { position: undefined, select: undefined };
 
-    /**
-     * @param {import('./character-list.js').CharacterList} [list] the list it selects in; without one, the drawer's,
-     *   whose selection there is one of
-     */
+    /** @param {import('./character-list.js').CharacterList} list the list it selects in */
     constructor(list) {
-        if (!list && drawerOverlay) return drawerOverlay;
-        this.#list = list ? () => list : drawerCharacterList;
-        if (!list) drawerOverlay = this;
-    }
-
-    /**
-     * @param {import('./character-list.js').CharacterList} list
-     * @returns {BulkEditOverlay} another list's selection
-     */
-    forList(list) {
-        return new BulkEditOverlay(list);
+        this.#list = () => list;
     }
 
     get state() { return this.#state; }

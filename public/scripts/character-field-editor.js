@@ -150,11 +150,6 @@ function isFieldInEdit(id) {
     return activeEdit?.id === id;
 }
 
-/** @returns {boolean} */
-export function isFieldBeingEdited() {
-    return activeEdit !== null && !activeEdit.saving;
-}
-
 /**
  * @returns {boolean}
  */

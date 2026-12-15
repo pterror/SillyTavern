@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox, charactersButton } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -25,15 +25,15 @@ async function fetchStoredCharacter(page, avatar) {
  * @returns {Promise<string>}
  */
 async function createAndOpenCharacter(page, name) {
-    await openCharacterManagementDrawer(page);
-    await page.locator('#rm_button_create').click();
+    await openCharactersPage(page);
+    await charactersButton(page, 'create').click();
     await page.locator('#character_name_pole').fill(name);
     const createResponse = page.waitForResponse(response => response.url().endsWith('/api/characters/create'));
     await page.locator('#create_button_label').click();
     const avatar = await (await createResponse).text();
     await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
     await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-    await expect(page.locator('#right-nav-panel')).toHaveAttribute('data-menu-type', 'character_edit');
+    await expect(page.locator('#char-info-panel')).toHaveAttribute('data-menu-type', 'character_edit');
     return avatar;
 }
 

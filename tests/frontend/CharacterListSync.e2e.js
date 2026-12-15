@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, setStackedDrawers, charactersButton } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -21,25 +21,10 @@ async function awaitAppReady(page) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {boolean} on
- */
-async function setGalleryFullscreen(page, on) {
-    const panel = page.locator('#right-nav-panel');
-    if (await panel.evaluate(el => el.classList.contains('galleryFullscreen')) === on) return;
-    const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/save-partial')
-        && response.ok()
-        && (response.request().postData() ?? '').includes('charGalleryFullscreen'));
-    await page.locator('#galleryFullscreenToggle').evaluate(el => el.click());
-    await saved;
-}
-
-/**
- * @param {import('@playwright/test').Page} page
  */
 async function coverListWithCharacterInfo(page) {
     await setStackedDrawers(page, true);
-    await setGalleryFullscreen(page, false);
-    await page.locator('#rm_button_create').click();
+    await charactersButton(page, 'create').click();
     await expect.poll(() => listShowing(page)).toBe(false);
 }
 
@@ -77,6 +62,10 @@ async function instrument(page) {
     await page.route(STREAM_ROUTE, async route => {
         const notices = await disconnectedNotice(page).count();
         log.streamRequests.push({ at: Date.now(), status: log.streamStatus, notices });
+        if (log.realStream) {
+            await route.continue();
+            return;
+        }
         const session = new URL(route.request().url()).searchParams.get('session') ?? TAB_SESSION;
         await route.fulfill({
             status: log.streamStatus,
@@ -86,6 +75,8 @@ async function instrument(page) {
     });
 
     const log = {
+        /** The server's stream, which carries the window's views (its tabs), until a test fakes the stream */
+        realStream: true,
         streamStatus: 200,
         streamRetry: 86400000,
         /** @type {{ at: number, status: number, notices: number }[]} */
@@ -162,15 +153,30 @@ function topSearchQueries(log, from = 0) {
 }
 
 async function listShowing(page) {
-    return page.locator('#right-nav-panel').evaluate(el => el.classList.contains('openDrawer') && getComputedStyle(el).visibility !== 'hidden');
+    return page.evaluate(async () => {
+        const { charactersPageList } = await import('/scripts/characters-page.js');
+        return charactersPageList()?.showing() ?? false;
+    });
+}
+
+/**
+ * Opens another tab of the Characters page, and shows it.
+ * @param {import('@playwright/test').Page} page
+ */
+async function openAnotherCharactersTab(page) {
+    const tabs = page.locator('#layout_right .tab-strip > [role=tab]');
+    const count = await tabs.count();
+    await tabs.last().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open another tab of this page' }).click();
+    await expect(tabs).toHaveCount(count + 1);
 }
 
 /** @param {import('@playwright/test').Page} page */
 async function setSearchTerm(page, log, term) {
-    if (!(await page.locator('#character_search_bar').isVisible())) {
-        await page.locator('#rm_button_search').click();
+    if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) {
+        await page.locator('.characters-page [data-action="search"]').click();
     }
-    await page.locator('#character_search_bar').fill(term);
+    await page.locator('.characters-page [id$="-character_search_bar"]').fill(term);
     await expect.poll(() => pageQueries(log).some(q => q.search === term)).toBe(true);
     await waitForQuiet(log);
 }
@@ -200,9 +206,10 @@ test.describe('change message ({}) on /changes/stream', () => {
 
     test.beforeEach(async ({ page }) => {
         log = await instrument(page);
+        await page.setViewportSize({ width: 1400, height: 900 });
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await expect.poll(() => listShowing(page)).toBe(true);
         await waitForQuiet(log);
     });
@@ -219,7 +226,7 @@ test.describe('change message ({}) on /changes/stream', () => {
             return response.text();
         }, name);
         await setSearchTerm(page, log, `description:${term}`);
-        const rows = page.locator('#rm_print_characters_block .character_select');
+        const rows = page.locator('.characters-page-rows .character_select');
         await expect(rows).toHaveCount(0);
 
         const editDescription = description => saveDescription(page, avatar, description);
@@ -259,7 +266,7 @@ test.describe('change message ({}) on /changes/stream', () => {
 
     test('syncs while hidden and fetches the page once on return with a search term', async ({ page }) => {
         await setSearchTerm(page, log, 'zq');
-        await page.locator('#rm_button_create').click();
+        await charactersButton(page, 'create').click();
         await expect.poll(() => listShowing(page)).toBe(false);
         const from = log.queries.length;
         const changesBefore = log.changes;
@@ -289,9 +296,8 @@ test.describe('character list becoming visible', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await expect.poll(() => listShowing(page)).toBe(true);
-        // The mocked stream ends after its session frame, so the page reconnects once and syncs after the debounce
         await waitForQuiet(log, CHANGE_DEBOUNCE_TIMEOUT_MS);
     });
 
@@ -309,20 +315,6 @@ test.describe('character list becoming visible', () => {
         expect(log.changes).toBe(changesBefore);
     }
 
-    test('handles a change message at once while partly covered by character info', async ({ page }) => {
-        await setStackedDrawers(page, true);
-        await page.locator('#rm_button_create').click();
-        await expect.poll(() => page.locator('#char-info-panel').evaluate(el => el.classList.contains('openDrawer'))).toBe(true);
-        await waitForQuiet(log);
-        expect(await listShowing(page)).toBe(true);
-        await expect(page.locator('#right-nav-panel')).toHaveAttribute('data-stack-cut', 'true');
-        const changesBefore = log.changes;
-
-        await sendStreamMessage(page, {});
-
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-    });
-
     test('re-queries the visible page once when the covering panel closes', async ({ page }) => {
         await coverList(page);
         const from = log.queries.length;
@@ -333,36 +325,22 @@ test.describe('character list becoming visible', () => {
         await expectOnePageQueryOnly(page, from, changesBefore);
     });
 
-    test('re-queries the visible page once when brought to the front while covered', async ({ page }) => {
-        await coverList(page);
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-
-        await page.locator('#rightNavDrawerIcon').click();
-
-        await expectOnePageQueryOnly(page, from, changesBefore);
-    });
-
-    test('re-queries the visible page once when its drawer opens', async ({ page }) => {
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect.poll(() => listShowing(page)).toBe(false);
+    test('re-queries the visible page once when its tab is shown again', async ({ page }) => {
+        await openAnotherCharactersTab(page);
         await waitForQuiet(log);
         const from = log.queries.length;
         const changesBefore = log.changes;
 
-        await page.locator('#rightNavDrawerIcon').click();
+        await page.locator('#layout_right .tab-strip > [role=tab]').first().click();
 
         await expectOnePageQueryOnly(page, from, changesBefore);
     });
 
-    test('sends nothing when brought to the front while visible', async ({ page }) => {
+    test('sends nothing when its tab is clicked while shown', async ({ page }) => {
         const from = log.queries.length;
         const changesBefore = log.changes;
 
-        await page.evaluate(async () => {
-            const { frontDrawer } = await import('/script.js');
-            frontDrawer('right-nav-panel');
-        });
+        await page.locator('#layout_right .tab-strip > [role=tab]').first().click();
         await waitForQuiet(log);
 
         expect(log.queries.slice(from)).toEqual([]);
@@ -428,7 +406,7 @@ test.describe('visible page re-render', () => {
 
     /** @param {import('@playwright/test').Page} page */
     async function listScrollTop(page) {
-        return page.locator('#rm_print_characters_block').evaluate(el => el.scrollTop);
+        return page.locator('.characters-page-rows').evaluate(el => el.scrollTop);
     }
 
     /**
@@ -437,14 +415,14 @@ test.describe('visible page re-render', () => {
      */
     async function showSearchResults(page, term) {
         await setSearchTerm(page, log, term);
-        await expect(page.locator('#rm_print_characters_block .character_select')).toHaveCount(CHARACTER_COUNT);
+        await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(CHARACTER_COUNT);
     }
 
     /**
      * @param {import('@playwright/test').Page} page
      */
     async function scrollList(page) {
-        await page.locator('#rm_print_characters_block').evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
+        await page.locator('.characters-page-rows').evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
         expect(await listScrollTop(page)).toBe(SCROLLED_TO);
     }
 
@@ -460,7 +438,7 @@ test.describe('visible page re-render', () => {
         await createCharacters(page, term);
         await page.reload();
         await awaitAppReady(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await expect.poll(() => listShowing(page)).toBe(true);
         await waitForQuiet(log);
         await showSearchResults(page, term);
@@ -476,12 +454,12 @@ test.describe('visible page re-render', () => {
         expect(await listScrollTop(page)).toBe(SCROLLED_TO);
     });
 
-    test('keeps scroll position on refreshCharacterListCurrentPage()', async ({ page }) => {
+    test('keeps scroll position on a list\'s refreshCurrentPage()', async ({ page }) => {
         const term = 'Scrollkeep';
         await createCharacters(page, term);
         await page.reload();
         await awaitAppReady(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await expect.poll(() => listShowing(page)).toBe(true);
         await waitForQuiet(log);
         await showSearchResults(page, term);
@@ -489,8 +467,8 @@ test.describe('visible page re-render', () => {
         const from = log.queries.length;
 
         expect(await page.evaluate(async () => {
-            const { refreshCharacterListCurrentPage } = await import('/scripts/character-list.js');
-            return refreshCharacterListCurrentPage();
+            const { charactersPageList } = await import('/scripts/characters-page.js');
+            return charactersPageList().refreshCurrentPage();
         })).toBe(true);
         await waitForQuiet(log);
 
@@ -511,15 +489,15 @@ test.describe('background refresh', () => {
     let avatars;
 
     const listPageQueries = (from) => pageQueries(log, from).filter(q => q.pageSize === PAGE_SIZE);
-    const listScrollTop = page => page.locator('#rm_print_characters_block').evaluate(el => el.scrollTop);
+    const listScrollTop = page => page.locator('.characters-page-rows').evaluate(el => el.scrollTop);
     /** @returns {Promise<string | null>} the row at the top of the list's view */
-    const topRow = page => page.locator('#rm_print_characters_block').evaluate((list) => {
+    const topRow = page => page.locator('.characters-page-rows').evaluate((list) => {
         const top = list.getBoundingClientRect().top + list.clientTop;
         return [...list.querySelectorAll('[data-search-result-id]')].find(r => r.getBoundingClientRect().bottom > top)?.getAttribute('data-search-result-id') ?? null;
     });
     /** @type {string | null} */
     let scrolledTo = null;
-    const currentPage = page => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().characterBrowser.view().page);
+    const currentPage = page => page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().view.get('page', 1));
 
     test.beforeEach(async ({ page }) => {
         log = await instrument(page);
@@ -538,33 +516,36 @@ test.describe('background refresh', () => {
                 if (!response.ok) throw new Error(`create failed: ${response.status}`);
                 created.push(await response.text());
             }
-            const { setViewState } = await import('/scripts/view-state.js');
-            setViewState('character_list/page_size', size);
             return created;
-        }, { term, count: CHARACTER_COUNT, size: PAGE_SIZE });
+        }, { term, count: CHARACTER_COUNT });
         await page.reload();
         await awaitAppReady(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await expect.poll(() => listShowing(page)).toBe(true);
+        await page.evaluate(async (size) => {
+            const list = (await import('/scripts/characters-page.js')).charactersPageList();
+            list.view.set('page_size', size);
+            await list.print(true);
+        }, PAGE_SIZE);
         await waitForQuiet(log);
     });
 
     async function searchCreated(page) {
         await setSearchTerm(page, log, term);
-        await expect.poll(() => page.locator('#rm_print_characters_block .character_select').count()).toBeGreaterThanOrEqual(PAGE_SIZE);
+        await expect.poll(() => page.locator('.characters-page-rows .character_select').count()).toBeGreaterThanOrEqual(PAGE_SIZE);
     }
 
     async function toPage2Scrolled(page) {
-        await page.evaluate(async () => (await import('/scripts/character-list.js')).goToCharacterListPage(2));
+        await page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().goToPage(2));
         await waitForQuiet(log);
         expect(await currentPage(page)).toBe(2);
-        const listSize = () => page.locator('#rm_print_characters_block').evaluate(el => `${el.clientHeight}:${el.scrollHeight}`);
+        const listSize = () => page.locator('.characters-page-rows').evaluate(el => `${el.clientHeight}:${el.scrollHeight}`);
         await expect.poll(async () => {
             const before = await listSize();
             await page.waitForTimeout(100);
             return before === await listSize();
         }).toBe(true);
-        await page.locator('#rm_print_characters_block').evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
+        await page.locator('.characters-page-rows').evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
         expect(await listScrollTop(page)).toBe(SCROLLED_TO);
         scrolledTo = await topRow(page);
         return log.queries.length;
@@ -589,7 +570,7 @@ test.describe('background refresh', () => {
 
     async function duplicateFirstRow(page) {
         await page.evaluate(async () => {
-            const avatar = document.querySelector('#rm_print_characters_block .character_select[data-avatar]').getAttribute('data-avatar');
+            const avatar = document.querySelector('.characters-page-rows .character_select[data-avatar]').getAttribute('data-avatar');
             const { duplicateCharacter } = await import('/script.js');
             await duplicateCharacter({ avatar, silent: true });
         });
@@ -662,10 +643,11 @@ test.describe('background refresh', () => {
         const from = await toPage2Scrolled(page);
         const staleTagId = 'stale';
         await page.evaluate(async (staleTagId) => {
-            const { entitiesFilter } = await import('/scripts/character-list.js');
+            const { charactersPageList } = await import('/scripts/characters-page.js');
             const { FILTER_TYPES } = await import('/scripts/filters.js');
-            const { selected, excluded } = entitiesFilter.getFilterData(FILTER_TYPES.TAG);
-            entitiesFilter.setFilterData(FILTER_TYPES.TAG, { selected, excluded: [...excluded, staleTagId] }, true);
+            const { filter } = charactersPageList();
+            const { selected, excluded } = filter.getFilterData(FILTER_TYPES.TAG);
+            filter.setFilterData(FILTER_TYPES.TAG, { selected, excluded: [...excluded, staleTagId] }, true);
         }, staleTagId);
         const changesBefore = log.changes;
 
@@ -675,9 +657,9 @@ test.describe('background refresh', () => {
         await waitForQuiet(log);
 
         expect(await page.evaluate(async () => {
-            const { entitiesFilter } = await import('/scripts/character-list.js');
+            const { charactersPageList } = await import('/scripts/characters-page.js');
             const { FILTER_TYPES } = await import('/scripts/filters.js');
-            return entitiesFilter.getFilterData(FILTER_TYPES.TAG).excluded;
+            return charactersPageList().filter.getFilterData(FILTER_TYPES.TAG).excluded;
         })).not.toContain(staleTagId);
         await expectPage2Cached(page, from);
     });
@@ -713,15 +695,15 @@ test.describe('background refresh', () => {
 
         test('resets to the top of page 1 on a search term change', async ({ page }) => {
             await searchCreated(page);
-            await page.locator('#character_search_bar').fill('');
+            await page.locator('.characters-page [id$="-character_search_bar"]').fill('');
             await expect.poll(() => page.evaluate(async () => {
-                const { hasActiveCharacterSearch } = await import('/scripts/character-list.js');
-                return hasActiveCharacterSearch();
+                const { charactersPageList } = await import('/scripts/characters-page.js');
+                return charactersPageList().hasActiveSearch();
             })).toBe(false);
             await waitForQuiet(log);
             const from = await toPage2Scrolled(page);
 
-            await page.locator('#character_search_bar').fill(term);
+            await page.locator('.characters-page [id$="-character_search_bar"]').fill(term);
             await expect.poll(() => listPageQueries(from).some(q => q.search === term)).toBe(true);
             await waitForQuiet(log);
 
@@ -741,13 +723,13 @@ test.describe('background refresh', () => {
             }, avatars);
             await toPage2Scrolled(page);
 
-            await page.locator('#rm_characters_block .rm_tag_filter .tag[id="1"]').click();
+            await page.locator('.characters-page .rm_tag_filter .tag[data-tag-id="1"]').click();
             await waitForQuiet(log);
 
             expect(await page.evaluate(async () => {
-                const { entitiesFilter } = await import('/scripts/character-list.js');
+                const { charactersPageList } = await import('/scripts/characters-page.js');
                 const { FILTER_TYPES } = await import('/scripts/filters.js');
-                return entitiesFilter.getFilterData(FILTER_TYPES.FAV);
+                return charactersPageList().filter.getFilterData(FILTER_TYPES.FAV);
             })).toBe('SELECTED');
             await expectPage1Top(page);
         });
@@ -756,9 +738,10 @@ test.describe('background refresh', () => {
             const from = await toPage2Scrolled(page);
 
             await page.evaluate(async () => {
-                const { getCharacterView, setCharacterSort } = await import('/scripts/character-list.js');
-                const sort = getCharacterView().sort;
-                setCharacterSort(sort.field === 'name' && sort.order === 'desc' ? 'name:asc' : 'name:desc');
+                const { charactersPageList } = await import('/scripts/characters-page.js');
+                const list = charactersPageList();
+                const sort = list.getView().sort;
+                list.setSort(sort.field === 'name' && sort.order === 'desc' ? 'name:asc' : 'name:desc');
             });
             await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
             await waitForQuiet(log);
@@ -793,10 +776,18 @@ test.describe('change stream reconnection', () => {
     let log;
 
     async function bootWithListShowing(page) {
+        await page.setViewportSize({ width: 1400, height: 900 });
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await expect.poll(() => listShowing(page)).toBe(true);
+        await waitForQuiet(log);
+    }
+
+    /** Boots on a faked stream, which carries no views: no Characters tab can be opened. */
+    async function bootFakeStream(page) {
+        await testSetup.awaitST({ page });
+        await awaitAppReady(page);
         await waitForQuiet(log);
     }
 
@@ -858,8 +849,9 @@ test.describe('change stream reconnection', () => {
     test('rebuilds a closed stream with backoff and a notice after 10s', async ({ page }) => {
         test.setTimeout(90000);
         log = await instrument(page);
+        log.realStream = false;
         log.streamRetry = 1000;
-        await bootWithListShowing(page);
+        await bootFakeStream(page);
         log.streamStatus = 500;
         log.streamRetry = 86400000;
         const from = log.streamRequests.length;
@@ -894,7 +886,8 @@ test.describe('change stream reconnection', () => {
     test('shows the notice after 10s of browser reconnecting', async ({ page }) => {
         test.setTimeout(90000);
         log = await instrument(page);
-        await bootWithListShowing(page);
+        log.realStream = false;
+        await bootFakeStream(page);
 
         await expect(disconnectedNotice(page)).toHaveCount(1, { timeout: 30000 });
         const { events, notice } = await page.evaluate(() => ({ events: window['__streamEvents'], notice: window['__notice'] }));

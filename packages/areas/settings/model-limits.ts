@@ -426,9 +426,10 @@ export function limitRecord(record: ModelRecord): ModelRecord {
  * The connection the limits follow, as its settings (`connection/type`, `mode`, `model`) make it: the chat completion
  * source and model it is, and the text completion type; '' where it is none.
  */
-export type LimitedConnection = { source: string; model: string; textType: string };
+/** The connection in use as the settings name it: its main API, chat completion source and text completion type ('' none). */
+export type LimitedConnection = { api: string; source: string; model: string; textType: string };
 
-export const NO_CONNECTION: LimitedConnection = { source: '', model: '', textType: '' };
+export const NO_CONNECTION: LimitedConnection = { api: '', source: '', model: '', textType: '' };
 
 /** The chat completion settings' limits; a connection that isn't chat completion has no model to limit them. */
 export function limitsOfConnection(connection: LimitedConnection, unlocked: boolean, models: ModelLists): ModelLimits {

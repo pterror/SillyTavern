@@ -16,7 +16,7 @@ function filterHelper(tagFilter = {}) {
     };
 }
 
-const entitiesFilter = filterHelper();
+const pageFilter = filterHelper();
 const groupCandidatesFilter = filterHelper();
 const groupMembersFilter = filterHelper();
 
@@ -29,13 +29,12 @@ mock.module('../public/script.js', () => ({
 const listOf = (/** @type {ReturnType<typeof filterHelper>} */ filter) => ({
     filter, rowsElement: () => null, folders: { shows: () => false, listChanged: noop },
 });
-const drawerList = listOf(entitiesFilter);
-// The group editor's lists are character lists too.
-const lists = [drawerList, listOf(groupCandidatesFilter), listOf(groupMembersFilter)];
+const pageList = listOf(pageFilter);
+// A Characters tab's list, and the group editor's.
+const lists = [pageList, listOf(groupCandidatesFilter), listOf(groupMembersFilter)];
 mock.module('../public/scripts/character-list.js', () => ({
     characterLists: () => lists,
     characterListOf: helper => lists.find(list => list.filter === helper),
-    drawerCharacterList: () => drawerList,
     printCharactersDebounced: noop,
     getUncachedRowTagIds: () => new Map(),
     setUncachedRowTagIds: noop,
@@ -125,7 +124,7 @@ describe('tag store sweep', () => {
     });
 
     test('keeps a tag a list filter selects or excludes, and lets go of one nothing holds', () => {
-        entitiesFilter.data.selected = ['selected-on-list'];
+        pageFilter.data.selected = ['selected-on-list'];
         groupCandidatesFilter.data.excluded = ['excluded-on-candidates'];
         groupMembersFilter.data.selected = ['selected-on-members'];
 
@@ -139,7 +138,7 @@ describe('tag store sweep', () => {
     });
 
     test('lets go of a tag once its filter is cleared', () => {
-        entitiesFilter.data.selected = [];
+        pageFilter.data.selected = [];
         groupCandidatesFilter.data.excluded = [];
         groupMembersFilter.data.selected = [];
 

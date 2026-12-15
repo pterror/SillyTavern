@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, stateViewSettings } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, stateCharacterListSettings } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -71,7 +71,7 @@ async function holds(page, id) {
  * @param {string} term
  */
 async function openTagManagementOn(page, term) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.locator('.rm_tag_filter .manageTags:visible').first().click();
     await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
     await page.locator('#tag_view_search').fill(term);
@@ -125,10 +125,10 @@ test.describe('tag unloading', () => {
             await context.close();
         }
         await loadApp(page);
-        await stateViewSettings(page, { 'character_list/tag_filters': { selected: [id], excluded: [] } });
+        await stateCharacterListSettings(page, { tag_filters: { selected: [id], excluded: [] } });
         await page.reload();
         await loadApp(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await expect.poll(() => holds(page, id), { timeout: SWEEP_TIMEOUT_MS }).toBe(true);
         await page.waitForTimeout(5000);
         expect(await holds(page, id)).toBe(true);

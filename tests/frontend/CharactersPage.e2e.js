@@ -148,9 +148,6 @@ test.describe('the Characters page', () => {
         await search(shown(page), 'Railway');
         await expect(rows(shown(page))).toHaveCount(1);
         await expect(row(shown(page), avatar)).toBeVisible();
-        await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
-        // The drawer's list is not this tab's.
-        await expect(page.locator('#character_search_bar')).not.toHaveValue('Railway');
     });
 
     test('a tab opened from another starts as its copy', async ({ page }) => {
@@ -247,8 +244,6 @@ test.describe('the Characters page', () => {
             await expect(row(tab, avatar)).toHaveClass(/is_fav/);
         }
         await expect(tab.locator('[id$="-bulkEditButton"]')).toHaveAttribute('aria-pressed', 'false');
-        // The drawer's selection is its own.
-        await expect(page.locator('#bulkEditButton')).toHaveAttribute('aria-pressed', 'false');
     });
 
     test('its favorites follow its search', async ({ page }) => {
@@ -328,6 +323,5 @@ test.describe('the Characters page', () => {
         await expect(imported).toBeVisible();
         await expect(imported).toHaveClass(/flash/);
         await expect(pageNav(tab)).toContainText('11-13');
-        await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
     });
 });

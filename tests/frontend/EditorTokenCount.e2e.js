@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { cardFieldEditor, chatBox, openInfoTab, personasPage, testSetup } from './frontent-test-utils.js';
+import { cardFieldEditor, chatBox, openInfoTab, personasPage, testSetup, charactersButton, openCharactersPage } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -38,8 +38,8 @@ async function chatWithUserMessage(page, text) {
  */
 async function createCharacter(page) {
     const name = 'Counted';
-    await page.locator('#rightNavDrawerIcon').click();
-    await page.locator('#rm_button_create').click();
+    await openCharactersPage(page);
+    await charactersButton(page, 'create').click();
     await page.locator('#character_name_pole').fill(name);
     await page.locator('#create_button').evaluate(el => /** @type {HTMLElement} */ (el).click());
     await page.waitForFunction(n => window['stTest'].context().name2 === n, name);

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab, fillCardField } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab, fillCardField, charactersButton } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -30,7 +30,7 @@ async function createCharacter(page, name, greetings) {
  * @param {string} avatar
  */
 async function openCharacter(page, avatar) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();
@@ -125,8 +125,8 @@ test.describe('greeting copy actions', () => {
     });
 
     test('keeps a duplicate greeting open and unsaved in the create form', async ({ page }) => {
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_button_create').click();
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
         await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'createcharacter');
         await openInfoTab(page, 'greeting');
         await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
@@ -169,10 +169,8 @@ test.describe('greeting copy actions', () => {
         const paged = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/select');
         await pageTo(page, 1);
         expect((await paged).ok()).toBe(true);
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(page.locator('#rm_print_characters_block')).toBeVisible();
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
+        await openCharactersPage(page);
+        await expect(page.locator('.characters-page-rows')).toBeVisible();
         await expect(page.locator('#chat .mes[mesid="0"]')).toBeVisible();
         const sent = page.waitForRequest(r => new URL(r.url()).pathname === '/api/characters/greetings/select');
         await showInCharacterInfo(page);
@@ -180,7 +178,6 @@ test.describe('greeting copy actions', () => {
         await expect(page.locator('.greeting-pager-input')).toHaveValue('3');
         await expect(page.locator('#greeting_field')).toHaveValue(g[2]);
         await expectEditorInFront(page);
-        await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
     });
 
     test('keeps a duplicate greeting edit or add open in the greetings list', async ({ page }) => {

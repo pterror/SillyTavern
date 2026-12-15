@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers, setClipBehindOverlays } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, setStackedDrawers, setClipBehindOverlays } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -49,8 +49,8 @@ test.describe('stacked drawers', () => {
         await loadApp(page);
         await setStackedDrawers(page, true);
         await setClipBehindOverlays(page, true);
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_print_characters_block .character_select').first().click();
+        await openCharactersPage(page);
+        await page.locator('.characters-page-rows .character_select').first().click();
         await expect(page.locator('#char-info-panel')).toHaveClass(/openDrawer/);
         await page.waitForTimeout(600);
         const wrong = await page.evaluate(async () => {
@@ -82,8 +82,8 @@ test.describe('stacked drawers', () => {
         await loadApp(page);
         await setStackedDrawers(page, true);
         await setClipBehindOverlays(page, true);
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_print_characters_block .character_select').first().click();
+        await openCharactersPage(page);
+        await page.locator('.characters-page-rows .character_select').first().click();
         await expect(page.locator('#char-info-panel')).toHaveClass(/openDrawer/);
         await page.waitForTimeout(800);
         const rewrites = await page.evaluate(async () => {

@@ -62,10 +62,10 @@ test.describe('desktop', () => {
 
     test('brings a zoomed avatar in front of a visible drawer', async ({ page }) => {
         await openAliceChat(page);
-        await page.locator('#rightNavDrawerIcon').click();
+        await page.locator('#leftNavDrawerIcon').click();
         await settle(page);
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/galleryFullscreen/);
-        await expect(page.locator('#right-nav-panel')).not.toHaveClass(/stackCovered/);
+        await expect(page.locator('#left-nav-panel')).toHaveClass(/openDrawer/);
+        await expect(page.locator('#left-nav-panel')).not.toHaveClass(/stackCovered/);
         await page.locator('#chat .mes[is_user="true"] .avatar img').first().evaluate(el => el.click());
         const zoom = page.locator('body > .zoomed_avatar.draggable');
         await expect(zoom).toBeVisible();

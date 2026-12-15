@@ -5,6 +5,7 @@ unread	background/tile_size
 unread	character_list/folder_case
 unread	character_list/grid
 unread	character_list/page
+unread	character_list/page_size
 unread	character_list/place
 unread	character_list/ranges
 unread	character_list/search

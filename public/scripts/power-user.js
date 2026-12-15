@@ -10,11 +10,11 @@ import {
     ANIMATION_DURATION_DEFAULT,
     extension_prompt_types,
 } from '../script.js';
-import { printCharactersDebounced, entitiesFilter, getCharacterView, getCharacterListSort, refreshCharacterSearchControls, showCharacterGalleryGrid } from './character-list.js';
+import { printCharactersDebounced, refreshCharacterSearchControls } from './character-list.js';
 import { chat } from './chat-state.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { characters } from './character-store.js';
-import { isMobile, renderHotswap, countCharTokensWhenVisible, onStackedDrawersChanged } from './RossAscends-mods.js';
+import { isMobile, countCharTokensWhenVisible } from './RossAscends-mods.js';
 import { drawerStackChanged } from './drawer-stack.js';
 import { groups } from './group-store.js';
 import { loadInstructMode } from './instruct-mode.js';
@@ -23,14 +23,10 @@ import { getTagsList, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js
 import { tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 
-import { debounce, delay, download, getFileText, getSanitizedFilename, resetScrollHeight, sortMoments, timestampToMoment } from './utils.js';
-import { normalizeFav } from './hash-utils.js';
-import { compareByRandomSeed, getRandomSortSeed } from './random-sort.js';
-import { FILTER_TYPES } from './filters.js';
+import { debounce, delay, download, getFileText, getSanitizedFilename, resetScrollHeight } from './utils.js';
 import { POPUP_TYPE, callGenericPopup, fixToastrForDialogs } from './popup.js';
 import { loadSystemPrompts } from './sysprompt.js';
 import { fuzzySearchCategories } from './filters.js';
-import { accountStorage } from './util/AccountStorage.js';
 import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
 import { t } from './i18n.js';
 import { initKeySettings } from './key-settings.js';
@@ -170,7 +166,6 @@ import { CONTEXT_PROMPT_KEYS, contextControls } from './formatting-template-fiel
 let browser_has_focus = true;
 const debug_functions = [];
 
-const setHotswapsDebounced = debounce(renderHotswap);
 
 /**
  * Plays the message sound if enabled in power user settings.
@@ -235,7 +230,6 @@ function switchReducedMotion() {
 function switchStackedDrawers() {
     $('body').toggleClass('stackedDrawers', power_user.stacked_drawers);
     $('#stackedDrawers').prop('checked', power_user.stacked_drawers);
-    onStackedDrawersChanged();
     drawerStackChanged();
 }
 
@@ -788,18 +782,7 @@ function toggleMDHotkeyIconDisplay() {
 }
 
 function loadCharListState() {
-    document.body.classList.toggle('charListGrid', power_user.charListGrid);
-    showCharacterGalleryGrid();
     document.body.classList.add('charGalleryView');
-    const panel = document.getElementById('right-nav-panel');
-    if (panel) {
-        panel.classList.toggle('galleryFullscreen', power_user.charGalleryFullscreen);
-        const btn = document.getElementById('galleryFullscreenToggle');
-        if (btn) {
-            btn.classList.toggle('fa-expand', !power_user.charGalleryFullscreen);
-            btn.classList.toggle('fa-compress', power_user.charGalleryFullscreen);
-        }
-    }
     const charInfoPanel = document.getElementById('char-info-panel');
     if (charInfoPanel) {
         charInfoPanel.classList.toggle('charInfoFullscreen', power_user.charInfoFullscreen);
@@ -1066,73 +1049,8 @@ export function fuzzySearchGroups(searchValue, fuzzySearchCaches = null) {
     return results;
 }
 
-/** @param {{ field: string, order: string, rule: string | null }} sort */
-const sortFunc = (sort, a, b) => sort.order == 'asc' ? compareFunc(sort, a, b) : compareFunc(sort, b, a);
-/** @param {{ field: string, order: string, rule: string | null }} sort */
-const compareFunc = (sort, first, second) => {
-    const a = first[sort.field];
-    const b = second[sort.field];
-
-    if (sort.field === 'create_date') {
-        return sortMoments(timestampToMoment(b), timestampToMoment(a));
-    }
-
-    switch (sort.rule) {
-        case 'boolean': {
-            const favA = normalizeFav(a);
-            const favB = normalizeFav(b);
-            if (favA) return 1;
-            if (favB) return -1;
-            return 0;
-        }
-        default:
-            return typeof a == 'string'
-                ? a.localeCompare(b)
-                : a - b;
-    }
-};
-
 function updateRandomSortRerollVisibility() {
     refreshCharacterSearchControls();
-}
-
-/**
- * Sorts an array of entities based on the current sort settings
- * @param {any[]} entities An array of objects with an `item` property
- * @param {boolean} forceSearch Whether to force search sorting
- * @param {import('./filters.js').FilterHelper} [filterHelper=null] Filter helper to use
- */
-export function sortEntitiesList(entities, forceSearch, filterHelper = null) {
-    filterHelper = filterHelper ?? entitiesFilter;
-    if (entities.length === 0) {
-        return;
-    }
-
-    const sort = getCharacterListSort();
-    const isSearch = forceSearch || getCharacterView().sort.field === 'search';
-    const isRandom = !isSearch && sort.order === 'random';
-    const randomSeed = isRandom ? getRandomSortSeed({ get: key => accountStorage.getItem(key), set: (key, seed) => accountStorage.setItem(key, String(seed)) }, 'CharacterListRandomSortSeed') : null;
-
-    entities.sort((a, b) => {
-        // Sort tags/folders will always be at the top. Their original sorting will be kept, to respect manual tag sorting.
-        if (a.type === 'tag' || b.type === 'tag') {
-            // The one that is a tag will be at the top
-            return (a.type === 'tag' ? -1 : 1) - (b.type === 'tag' ? -1 : 1);
-        }
-
-        // If we have search sorting, we take scores and use those
-        if (isSearch) {
-            const aScore = filterHelper.getScore(FILTER_TYPES.SEARCH, `${a.type}.${a.id}`);
-            const bScore = filterHelper.getScore(FILTER_TYPES.SEARCH, `${b.type}.${b.id}`);
-            return (aScore - bScore);
-        }
-
-        if (isRandom) {
-            return compareByRandomSeed(`${a.type}.${a.id}`, `${b.type}.${b.id}`, randomSeed);
-        }
-
-        return sortFunc(sort, a.item, b.item);
-    });
 }
 
 /**
@@ -1450,7 +1368,6 @@ jQuery(() => {
 
     $(window).on('resize', async () => {
         adjustAutocompleteDebounced();
-        setHotswapsDebounced();
 
         if (isMobile()) {
             return;
@@ -1592,14 +1509,12 @@ jQuery(() => {
         power_user.chat_width = Number($(this).val());
         applyChatWidth(applyMode);
         saveSettingsDebounced('power_user.chat_width');
-        setHotswapsDebounced();
     });
 
     $('#chat_width_max').on('input', function () {
         power_user.chat_width_max = Number($(this).val());
         applyChatWidth('forced');
         saveSettingsDebounced('power_user.chat_width_max');
-        setHotswapsDebounced();
     });
 
     $('#chat_truncation').on('input', function () {

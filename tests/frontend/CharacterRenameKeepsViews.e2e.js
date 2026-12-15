@@ -33,7 +33,7 @@ test('a rename changes what shows the name and leaves the rest of the page as it
         window['__before'] = {
             messages: mark('#chat .mes'),
             plainTexts: mark('#chat .mes[mesid="1"] .mes_text > *, #chat .mes[mesid="3"] .mes_text > *'),
-            rows: mark('#rm_print_characters_block [data-search-result-id]').filter(row => row.getAttribute('data-avatar') !== avatar),
+            rows: mark('.characters-page-rows [data-search-result-id]').filter(row => row.getAttribute('data-avatar') !== avatar),
         };
     }, avatar);
     /** @type {string[]} */

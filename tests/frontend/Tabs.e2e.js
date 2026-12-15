@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { awaitPowerUserSettingStored, chatBox, testSetup } from './frontent-test-utils.js';
+import { awaitPowerUserSettingStored, chatBox, testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 const SERAPHINA = 'default_Seraphina.png';
 
@@ -201,37 +201,12 @@ test.describe('tabs', () => {
         await expect(tabs(page).first()).toContainText('Seraphina');
     });
 
-    /**
-     * Opens the character list, fullscreen as it starts, and picks Seraphina in it.
-     * @param {import('@playwright/test').Page} page
-     * @param {(panel: import('@playwright/test').Locator) => Promise<void>} before what is done to the open list first
-     * @returns {Promise<import('@playwright/test').Locator>} the list's panel
-     */
-    async function pickFromFullscreenList(page, before) {
+    test('picking a character from a Characters tab shows its chat', async ({ page }) => {
         await testSetup.awaitST({ page });
-        const panel = page.locator('#right-nav-panel');
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(panel).toHaveClass(/openDrawer/);
-        await expect(panel).toHaveClass(/galleryFullscreen/);
-        await before(panel);
-        await panel.locator(`.character_select[data-avatar="${SERAPHINA}"]`).click();
+        await openCharactersPage(page);
+        await page.locator(`.characters-page-rows .character_select[data-avatar="${SERAPHINA}"]`).click();
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
-        return panel;
-    }
-
-    test('picking a character from the fullscreen list shows its chat', async ({ page }) => {
-        const panel = await pickFromFullscreenList(page, async () => {});
-        await expect(panel).not.toHaveClass(/openDrawer/);
-        await expect(page.locator('#chat .mes').first()).toBeVisible();
-    });
-
-    test('picking a character from the pinned fullscreen list shows its chat', async ({ page }) => {
-        const panel = await pickFromFullscreenList(page, async (panel) => {
-            await page.locator('label[for="rm_button_panel_pin"]').click();
-            await expect(panel).toHaveClass(/pinnedOpen/);
-        });
-        await expect(panel).not.toHaveClass(/openDrawer/);
         await expect(page.locator('#chat .mes').first()).toBeVisible();
     });
 

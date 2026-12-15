@@ -1,35 +1,35 @@
-:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .character_select {
+.characters-page-rows.group_overlay_mode_select .character_select {
     transition: background-color var(--animation-duration-3x) ease;
     background-color: rgba(170, 170, 170, 0.15);
     user-select: none;
 }
 
-:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .bogus_folder_select,
-:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .group_select {
+.characters-page-rows.group_overlay_mode_select .bogus_folder_select,
+.characters-page-rows.group_overlay_mode_select .group_select {
     cursor: auto;
     filter: saturate(0.3);
 }
 
-:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .bogus_folder_select:hover,
-:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .group_select:hover {
+.characters-page-rows.group_overlay_mode_select .bogus_folder_select:hover,
+.characters-page-rows.group_overlay_mode_select .group_select:hover {
     background: none;
 }
 
-:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .character_select.character_selected {
+.characters-page-rows.group_overlay_mode_select .character_select.character_selected {
     background-color: var(--SmartThemeQuoteColor);
 }
 
-body:not(.charGalleryView) :is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .character_select_container {
+body:not(.charGalleryView) .characters-page-rows.group_overlay_mode_select .character_select_container {
     flex: 1;
     min-width: 0;
     width: auto;
 }
 
-body.charGalleryView :is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .character_select {
+body.charGalleryView .characters-page-rows.group_overlay_mode_select .character_select {
     position: relative;
 }
 
-body.charGalleryView :is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .bulk_select_checkbox {
+body.charGalleryView .characters-page-rows.group_overlay_mode_select .bulk_select_checkbox {
     position: absolute;
     top: 0.5em;
     left: 0.5em;

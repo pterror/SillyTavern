@@ -4,7 +4,10 @@ import {
     saveSettingsDebounced,
     menu_type,
 } from '../script.js';
-import { characterLists, characterListOf, drawerCharacterList, printCharactersDebounced, getUncachedRowTagIds, setUncachedRowTagIds, redrawUncachedRows } from './character-list.js';
+import {
+    characterLists, characterListOf, printCharactersDebounced, getUncachedRowTagIds, setUncachedRowTagIds,
+    redrawUncachedRows,
+} from './character-list.js';
 import { getRequestHeaders } from './request-headers.js';
 import { eventSource, event_types } from './events.js';
 import { characters, charactersStore } from './character-store.js';
@@ -28,9 +31,6 @@ import { addNameStyles } from './names.js';
 import { TAG_NAME_STYLES } from './name-scopes.js';
 
 export {
-    filterByTagState,
-    isBogusFolderOpen,
-    chooseBogusFolder,
     loadTagsFromServer,
     reindexTagAssignments,
     printTagFilters,
@@ -42,8 +42,6 @@ export {
     mergeServerTagDefinitions,
     rereadResidentEntityTagIds,
 };
-
-const CHARACTER_FILTER_SELECTOR = '#rm_characters_block .rm_tag_filter';
 
 /** Which field of a list's tag filters keeps an actionable filter's state. */
 const ACTIONABLE_FILTER_FIELDS = Object.freeze({
@@ -1458,88 +1456,6 @@ async function unassignTagOnServer(id, tagId) {
 }
 
 /**
- * Applies the basic filter for the current state of the tags and their selection on an entity list.
- * @param {Array<Object>} entities List of entities for display, consisting of tags, characters and groups.
- * @param {Object} param1 Optional parameters, explained below.
- * @param {Boolean} [param1.globalDisplayFilters] When enabled, applies the final filter for the global list. Icludes filtering out entities in closed/hidden folders and empty folders.
- * @param {Object} [param1.subForEntity] When given an entity, the list of entities gets filtered specifically for that one as a "sub list", filtering out other tags, elements not tagged for this and hidden elements.
- * @param {Boolean} [param1.filterHidden] Optional switch with which filtering out hidden items (from closed folders) can be disabled.
- * @returns The filtered list of entities
- */
-function filterByTagState(entities, { globalDisplayFilters = false, subForEntity = undefined, filterHidden = true, filter = drawerCharacterList().filter } = {}) {
-    const filterData = structuredClone(filter.getFilterData(FILTER_TYPES.TAG));
-
-    entities = entities.filter(entity => {
-        if (entity.type === 'tag') {
-            // Remove folders that are already filtered on
-            if (filterData.selected.includes(entity.id) || filterData.excluded.includes(entity.id)) {
-                return false;
-            }
-        }
-
-        return true;
-    });
-
-    if (globalDisplayFilters) {
-        // Prepare some data for caching and performance
-        const closedFolders = entities.filter(x => x.type === 'tag' && TAG_FOLDER_TYPES[x.item.folder_type] === TAG_FOLDER_TYPES.CLOSED);
-
-        entities = entities.filter(entity => {
-            // Hide entities that are in a closed folder, unless that one is opened
-            if (filterHidden && entity.type !== 'tag' && closedFolders.some(f => filter.isElementTagged(entity, f.id) && !filterData.selected.includes(f.id))) {
-                return false;
-            }
-
-            // Hide folders that have 0 visible sub entities after the first filtering round, unless we are inside a search via search term.
-            // Then we want to display folders that mach too, even if the chars inside don't match the search.
-            if (entity.type === 'tag') {
-                return entity.entities.length > 0 || filter.getFilterData(FILTER_TYPES.SEARCH);
-            }
-
-            return true;
-        });
-    }
-
-    if (subForEntity !== undefined && subForEntity.type === 'tag') {
-        entities = filterTagSubEntities(subForEntity.item, entities, { filterHidden, filter });
-    }
-
-    return entities;
-}
-
-/**
- * Filter a a list of entities based on a given tag, returning all entities that represent "sub entities"
- *
- * @param {Tag} tag - The to filter the entities for
- * @param {object[]} entities - The list of possible entities (tag, group, folder) that should get filtered
- * @param {object} param2 - optional parameteres
- * @param {boolean} [param2.filterHidden] - Whether hidden entities should be filtered out too
- * @param {FilterHelper} param2.filter - the list's
- * @returns {object[]} The filtered list of entities that apply to the given tag
- */
-function filterTagSubEntities(tag, entities, { filterHidden = true, filter }) {
-    const filterData = structuredClone(filter.getFilterData(FILTER_TYPES.TAG));
-
-    const closedFolders = entities.filter(x => x.type === 'tag' && TAG_FOLDER_TYPES[x.item.folder_type] === TAG_FOLDER_TYPES.CLOSED);
-
-    entities = entities.filter(sub => {
-        // Filter out all tags and and all who isn't tagged for this item
-        if (sub.type === 'tag' || !filter.isElementTagged(sub, tag.id)) {
-            return false;
-        }
-
-        // Hide entities that are in a closed folder, unless the closed folder is opened or we display a closed folder
-        if (filterHidden && sub.type !== 'tag' && TAG_FOLDER_TYPES[tag.folder_type] !== TAG_FOLDER_TYPES.CLOSED && closedFolders.some(f => filter.isElementTagged(sub, f.id) && !filterData.selected.includes(f.id))) {
-            return false;
-        }
-
-        return true;
-    });
-
-    return entities;
-}
-
-/**
  * Indicates whether a given tag is defined as a folder. Meaning it's neither undefined nor 'NONE'.
  *
  * @param {Tag} tag - The tag to check
@@ -1551,21 +1467,13 @@ function isBogusFolder(tag) {
 
 /**
  * The open folders a list is filtered on.
- * @param {FilterHelper} [filter] the list's; the drawer's when absent
+ * @param {FilterHelper} filter the list's
  * @return {Tag[]}
  */
-function getOpenBogusFolders(filter = drawerCharacterList().filter) {
+function getOpenBogusFolders(filter) {
     return filter.getFilterData(FILTER_TYPES.TAG)?.selected
         .map(tagId => tagsStore.get(tagId))
         .filter(isBogusFolder) ?? [];
-}
-
-/**
- * @param {import('./character-list.js').CharacterList} [list] the drawer's when absent
- * @returns {boolean} whether the list shows a folder: filters on an open one, or shows a closed one's case
- */
-function isBogusFolderOpen(list = drawerCharacterList()) {
-    return getOpenBogusFolders(list.filter).length > 0 || list.folders.read() !== 'none';
 }
 
 /**
@@ -1617,52 +1525,11 @@ function folderEntriesChangedFrom(before) {
 }
 
 /**
- * Function to be called when a specific tag/folder is chosen to "drill down", in the drawer's list.
- *
- * @param {*} _source Retained for callers of the public API; folder navigation uses filter data.
- * @param {string} tagId The tag id that is behind the chosen folder
- * @param {boolean} remove Whether the given tag should be removed (otherwise it is added/chosen)
- */
-function chooseBogusFolder(_source, tagId, remove = false) {
-    chooseListFolder(drawerCharacterList(), tagId, remove);
-}
-
-/**
- * @param {import('./character-list.js').CharacterList} list
- * @param {string} tagId 'back' for the folder shown last
- * @param {boolean} remove
- */
-function chooseListFolder(list, tagId, remove) {
-    if (tagId === 'back' && list.folders.read() !== 'none') {
-        list.folders.show('none');
-        return;
-    }
-    if (tagId !== 'back' && !tagsStore.get(tagId)) {
-        void readTagsForIds([tagId]).then(tagLookup => {
-            if (tagLookup?.tags.get(tagId)?.folder_type === 'CLOSED') list.folders.show(remove ? 'none' : tagId);
-            else chooseTagFilterFolder(list, tagId, remove);
-        });
-        return;
-    }
-    if (tagsStore.get(tagId)?.folder_type === 'CLOSED') {
-        list.folders.show(remove ? 'none' : tagId);
-        return;
-    }
-    chooseTagFilterFolder(list, tagId, remove);
-}
-
-/**
  * @param {import('./character-list.js').CharacterList} list
  * @param {string} tagId
  * @param {boolean} remove
  */
 function chooseTagFilterFolder(list, tagId, remove) {
-    // Match the displayed breadcrumb order without reading rendered chips.
-    if (tagId === 'back') {
-        tagId = getOpenBogusFolders(list.filter).sort(compareTagsForSort).at(-1)?.id;
-        remove = true;
-    }
-    if (!tagId) return;
     const state = remove ? 'UNDEFINED' : 'SELECTED';
     const current = list.filter.getFilterData(FILTER_TYPES.TAG) ?? { selected: [], excluded: [] };
     saveTagFilterState(/** @type {TagFiltersStore} */ (tagFiltersStore(list.filter)), tagId, state);
@@ -1916,9 +1783,9 @@ function updateEntityRowTags(keys) {
 /**
  * Plain read-only chip data, shared by result and group list snapshots.
  * @param {string[]} ids
- * @param {FilterHelper} [filter] the list's whose filters mark a chip mandatory; the drawer's when absent
+ * @param {FilterHelper} filter the list's whose filters mark a chip mandatory
  */
-export function inlineTagView(ids, filter = drawerCharacterList().filter) {
+export function inlineTagView(ids, filter) {
     return cachedTagsForIds(ids).filter(tag => !tag.is_hidden_on_character_card).sort(compareTagsForSort).map(tag => ({
         id: tag.id, name: tag.name, thing: tag.thing, className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
         removable: false, inactive: false, actionable: false,
@@ -2010,15 +1877,16 @@ const ANTI_TROLL_MAX_TAGS = 50;
  * @param {Character} character - The character
  * @param {object} [options] - Options
  * @param {tag_import_setting} [options.importSetting=null] - Force a tag import setting
+ * @param {FilterHelper} [options.folders] the filter of the list whose open folders the character is put in too
  * @param {boolean} [options.suppressSuccessToast=false] - Skip this function's own success toast (used when a
  * caller - e.g. the character-import flow - folds a successful result into a single combined notification
  * instead). The error toast still fires on failure, since that's a real problem the combined notification
  * doesn't otherwise surface.
  * @returns {Promise<boolean>} Boolean indicating whether any tag was imported
  */
-async function importTags(character, { importSetting = null, suppressSuccessToast = false } = {}) {
+async function importTags(character, { importSetting = null, folders, suppressSuccessToast = false } = {}) {
     // Gather the tags to import based on the selected setting
-    const tagNamesToImport = await handleTagImport(character, { importSetting });
+    const tagNamesToImport = await handleTagImport(character, { importSetting, folders });
     if (!tagNamesToImport?.length) {
         console.debug('No tags to import');
         return;
@@ -2048,9 +1916,10 @@ async function importTags(character, { importSetting = null, suppressSuccessToas
  * @param {Character} character - The character
  * @param {object} [options] - Options
  * @param {tag_import_setting} [options.importSetting=null] - Force a tag import setting
+ * @param {FilterHelper} [options.folders] the filter of the list whose open folders the character is put in too
  * @returns {Promise<string[]>} Array of strings representing the tags to import
  */
-async function handleTagImport(character, { importSetting = null } = {}) {
+async function handleTagImport(character, { importSetting = null, folders } = {}) {
     /** @type {string[]} */
     const alreadyAssignedTags = (await readEntityTagIds(character.avatar)) ?? [];
     const candidateNames = character.tags.map(t => t.trim()).filter(t => t)
@@ -2065,7 +1934,7 @@ async function handleTagImport(character, { importSetting = null } = {}) {
         .slice(0, ANTI_TROLL_MAX_TAGS);
     const existingTags = importTags.map(t => found.get(t)).filter(Boolean);
     const newTags = importTags.filter(t => !found.get(t)).map(newTagWithoutOrder);
-    const folderTags = getOpenBogusFolders();
+    const folderTags = folders ? getOpenBogusFolders(folders) : [];
 
     // Choose the setting for this dialog. First check override, then saved setting or finally use "ASK".
     const setting = importSetting ? importSetting :
@@ -2531,10 +2400,6 @@ export function watchTagFilterBar(bar) {
     return () => seen.unobserve(bar);
 }
 
-function watchTagFilterBars() {
-    const bar = document.querySelector(CHARACTER_FILTER_SELECTOR);
-    if (bar) watchTagFilterBar(bar);
-}
 
 const savedFilterTagFetch = {
     /** @type {Set<string>} */
@@ -2564,7 +2429,11 @@ function readSavedFilterTagsIfNeeded() {
             console.error('Error reading the tags of saved filters:', error);
             tagFetch.failedAt = Date.now();
         })
-        .finally(() => { tagFetch.reading = false; });
+        .finally(() => {
+            tagFetch.reading = false;
+            // A list started meanwhile (a Characters tab) may hold filters on tags not read yet.
+            readSavedFilterTagsIfNeeded();
+        });
 }
 
 /** @param {string[]} ids */
@@ -2929,7 +2798,7 @@ export function bulkTagInputUi(choose, ids) {
     };
 }
 
-async function onViewTagsListClick() {
+export async function onViewTagsListClick() {
     const reloadSoon = debounce(() => { if (viewTagList === state) reloadViewTagList(); }, debounce_timeout.standard);
     let state;
     let surface;
@@ -4257,9 +4126,9 @@ function extractCharacterAvatar(avatarSrc) {
 
 function restoreSavedTagFilters() {
     try {
-        // The drawer's list, and the lists not drawn yet (the group editor's), which take up the rest of their view
-        // when drawn: their filters' tags are read together.
-        for (const list of characterLists()) if (list.drawer || !list.ui()) loadFilterStatesForContext(list.filter);
+        // The lists not drawn yet, which take up the rest of their view when drawn: their filters' tags are read
+        // together.
+        for (const list of characterLists()) if (!list.ui()) loadFilterStatesForContext(list.filter);
     } catch (e) {
         console.warn('Failed to restore actionable filter states from account storage', e);
     }
@@ -4354,14 +4223,7 @@ export function initTags() {
             delete this.dataset.titleFromName;
         }
     });
-    $(document).on('click', '.tags_view', function (event) {
-        // 1. Prevent the label from toggling the checkbox
-        event.preventDefault();
-        // 2. Open the tag view list dialog
-        onViewTagsListClick();
-    });
     eventSource.makeFirst(event_types.CHAT_CHANGED, () => selected_group ? applyTagsOnGroupSelect() : applyTagsOnCharacterSelect());
 
     restoreSavedTagFilters();
-    watchTagFilterBars();
 }

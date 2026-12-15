@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, openInfoTab, fillCardField } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab, fillCardField, charactersButton } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -31,8 +31,8 @@ test.describe('character creation greetings', () => {
 
     test('creates the first and an added greeting', async ({ page }) => {
         const name = 'NewGreeter';
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_button_create').click();
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
         await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'createcharacter');
         await page.locator('#character_name_pole').fill(name);
         await openInfoTab(page, 'greeting');
@@ -55,8 +55,8 @@ test.describe('character creation greetings', () => {
     });
 
     test('stores and shows tags picked in the create form', async ({ page }) => {
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_button_create').click();
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
         await page.locator('#character_name_pole').fill('Tagged');
         await page.locator('#tagInput').click();
         await page.locator('#tagInput').fill('tag-new');
@@ -77,13 +77,13 @@ test.describe('character creation greetings', () => {
         await expect(page.locator('#tagList .tag', { hasText: 'tag-new' })).toHaveCount(1);
         await page.reload();
         await testSetup.awaitST({ page });
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await expect(page.locator(`.character_select[data-avatar="${avatar}"] .tag`, { hasText: 'tag-new' }).first()).toBeVisible({ timeout: 10000 });
     });
 
     test('adds the first greeting in the inline editor', async ({ page }) => {
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_button_create').click();
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
         await page.locator('#character_name_pole').fill('InlineFirst');
         await openInfoTab(page, 'greeting');
         await page.locator('.greeting-pager-add').click();
@@ -99,8 +99,8 @@ test.describe('character creation greetings', () => {
         const avatar = await (await createResponse).text();
         await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
         const createResponse2 = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_button_create').click();
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
         await page.locator('#character_name_pole').fill('InlineLater');
         await page.evaluate(() => {
             // @ts-ignore
@@ -122,8 +122,8 @@ test.describe('character creation greetings', () => {
     });
 
     test('shows the first greeting in the new empty chat', async ({ page }) => {
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_button_create').click();
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
         await page.locator('#character_name_pole').fill('EmptyThenGreeted');
         const createResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
         await page.evaluate(() => {

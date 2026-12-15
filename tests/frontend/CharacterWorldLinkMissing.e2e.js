@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, charactersButton } from './frontent-test-utils.js';
 import { closeWorlds, deleteWorld, makeWorld } from './worlds.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -74,7 +74,7 @@ test.describe('missing lorebook link', () => {
             const { selectCharacterByAvatar } = await import('./script.js');
             await selectCharacterByAvatar(avatar);
         }, avatar);
-        await openCharacterManagementDrawer(page);
+        if (!(await globe.isVisible())) await page.locator('#charInfoDrawerIcon').click();
         await expect(globe).toBeVisible();
 
         await expect(globe).toHaveClass(/\bwarning\b/);
@@ -84,7 +84,6 @@ test.describe('missing lorebook link', () => {
         await expect(page.locator('#toast-container .toast', { hasText: missingName })).toHaveCount(0);
 
         await makeWorld(page, missingName);
-        await expect(page.locator('#right-nav-panel')).toBeHidden();
         await closeWorlds(page);
         await expect(globe).toHaveClass(/\bworld_set\b/);
         await expect(globe).not.toHaveClass(/\bwarning\b/);
@@ -166,7 +165,7 @@ test.describe('missing lorebook link', () => {
         }, avatar);
 
         await testSetup.awaitST({ page });
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await page.evaluate(async (avatar) => {
             const { selectCharacterByAvatar } = await import('./script.js');
             await selectCharacterByAvatar(avatar);
@@ -200,8 +199,8 @@ test.describe('missing lorebook link', () => {
         const globe = page.locator('#world_button');
         const ownTitle = await globe.getAttribute('title');
 
-        await openCharacterManagementDrawer(page);
-        await page.locator('#rm_button_create').click();
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
         await expect(globe).toBeVisible();
         await expect(globe).not.toHaveClass(/\bwarning\b/);
         await expect(globe).not.toHaveClass(/\bworld_set\b/);
@@ -231,9 +230,9 @@ test.describe('missing lorebook link', () => {
         await expect(globe).toHaveClass(/\bwarning\b/);
         await expect(globe).toHaveAttribute('title', `Linked lorebook "${bookName}" not found`);
 
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         if (await page.locator('#rm_button_back').isVisible()) await page.locator('#rm_button_back').click();
-        await page.locator('#rm_button_create').click();
+        await charactersButton(page, 'create').click();
         await expect(globe).toHaveClass(/\bwarning\b/);
         await expect(globe).toHaveAttribute('title', `Linked lorebook "${bookName}" not found`);
 

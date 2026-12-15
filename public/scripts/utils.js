@@ -421,22 +421,6 @@ export function formatTime(seconds) {
     return `${minutes}:${secs.toString().padStart(2, '0')}`;
 }
 
-/**
- * Compare two moment objects for sorting.
- * @param {import('moment').Moment} a The first moment object.
- * @param {import('moment').Moment} b The second moment object.
- * @returns {number} A negative number if a is before b, a positive number if a is after b, or 0 if they are equal.
- */
-export function sortMoments(a, b) {
-    if (a.isBefore(b)) {
-        return 1;
-    } else if (a.isAfter(b)) {
-        return -1;
-    } else {
-        return 0;
-    }
-}
-
 const dateCache = new Map();
 
 /**

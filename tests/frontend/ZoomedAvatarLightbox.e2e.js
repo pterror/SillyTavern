@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, charactersButton, openCharactersPage } from './frontent-test-utils.js';
 
 async function awaitAppReady(page) {
     await page.evaluate(() => new Promise(resolve => {
@@ -13,8 +13,8 @@ async function awaitAppReady(page) {
  */
 async function openChatWithCharacterMessage(page) {
     const name = 'ZoomedAvatarLightbox';
-    await page.locator('#rightNavDrawerIcon').click();
-    await page.locator('#rm_button_create').click();
+    await openCharactersPage(page);
+    await charactersButton(page, 'create').click();
     await page.locator('#character_name_pole').fill(name);
     await page.locator('#create_button').evaluate(el => el.click());
     await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
@@ -22,8 +22,10 @@ async function openChatWithCharacterMessage(page) {
         await window['stTest'].context().sendAs({ name, text: 'hello' });
     }, name);
     await expect(page.locator('#chat .mes .avatar').first()).toBeVisible();
+    // The Characters page beside the chat narrows it, so that the chat would cover the zoomed avatar.
+    await page.locator('#rail [data-command="page.open.characters"]').click();
+    await expect(page.locator('.characters-page')).toBeHidden();
     await page.locator('#chat').click({ position: { x: 10, y: 10 } });
-    await expect(page.locator('#right-nav-panel')).toBeHidden();
 }
 
 test.describe('Zoomed avatar lightbox', () => {

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, cacheCharacters } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -77,7 +77,7 @@ async function withSetupPage(browser, fn) {
 
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.locator('.rm_tag_filter .manageTags:visible').first().click();
     await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
 }
@@ -329,21 +329,22 @@ test.describe('tag deletion in the tag manager', () => {
         });
 
         await loadApp(page);
-        await openCharacterManagementDrawer(page);
-        const filterBar = page.locator('#rm_characters_block .rm_tag_filter');
-        await page.locator('#rm_characters_block .rm_tag_controls .showTagList').click();
-        await filterBar.locator(`.tag[id="${fixture.deleted}"]`).click();
-        await expect(filterBar.locator(`.tag[id="${fixture.deleted}"].selected`)).toBeVisible();
+        await openCharactersPage(page);
+        const filterBar = page.locator('.characters-page .rm_tag_filter');
+        await page.locator('.characters-page .rm_tag_controls .showTagList').click();
+        await filterBar.locator(`.tag[data-tag-id="${fixture.deleted}"]`).click();
+        await expect(filterBar.locator(`.tag[data-tag-id="${fixture.deleted}"].selected`)).toBeVisible();
 
         await page.locator('.rm_tag_filter .manageTags:visible').first().click();
         await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
         await deleteFromTagManager(page, fixture.deleted, fixture.target);
 
         await expect(page.locator('.toast-success', { hasText: 'The filter on it now filters by \'heir\'.' })).toBeVisible();
-        await expect(filterBar.locator(`.tag[id="${fixture.target}"].selected`)).toBeAttached();
-        await expect(filterBar.locator(`.tag[id="${fixture.deleted}"]`)).toHaveCount(0);
-        const stored = await page.evaluate(({ deleted, target }) => {
-            const filters = window['stTest'].context().viewStore.get('character_list/tag_filters') ?? { selected: [], excluded: [] };
+        await expect(filterBar.locator(`.tag[data-tag-id="${fixture.target}"].selected`)).toBeAttached();
+        await expect(filterBar.locator(`.tag[data-tag-id="${fixture.deleted}"]`)).toHaveCount(0);
+        const stored = await page.evaluate(async ({ deleted, target }) => {
+            const { charactersPageList } = await import('/scripts/characters-page.js');
+            const filters = charactersPageList().view.get('tag_filters') ?? { selected: [], excluded: [] };
             const state = id => (filters.selected.includes(id) ? 'SELECTED' : filters.excluded.includes(id) ? 'EXCLUDED' : null);
             return { deleted: state(deleted), target: state(target) };
         }, fixture);
@@ -352,7 +353,7 @@ test.describe('tag deletion in the tag manager', () => {
     test('does not delete on Enter in merge search', async ({ browser, page }) => {
         const id = await withSetupPage(browser, setup => createTag(setup, 'cancel'));
         await loadApp(page);
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         await page.locator('.rm_tag_filter .manageTags:visible').first().click();
         await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible' });
         const requests = [];

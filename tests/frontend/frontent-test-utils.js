@@ -92,25 +92,75 @@ export async function awaitLoaderGone(page) {
 }
 
 /**
+ * The Characters page tab shown.
  * @param {import('@playwright/test').Page} page
  */
-export async function openCharacterManagementDrawer(page) {
-    if (!(await page.locator('#rm_button_create').isVisible())) {
-        await page.locator('#rightNavDrawerIcon').click();
-        await page.locator('#rm_button_create').waitFor({ state: 'visible', timeout: 10000 });
-    }
+export function charactersPage(page) {
+    return page.locator('.page-tab[data-page="characters"]:not([hidden]) .characters-page');
 }
 
 /**
- * Opens a character's chat from Character Management, and waits for the drawers to settle: once the chat tab is shown
- * (`showMainArea`) the management panel has closed, and character info opens after that.
+ * The shown Characters tab's header button for `action` (create, import, externalImport, newGroup, tags, search, grid).
+ * @param {import('@playwright/test').Page} page
+ * @param {string} action
+ */
+export function charactersButton(page, action) {
+    return charactersPage(page).locator(`[data-action="${action}"]`);
+}
+
+/**
+ * The rows of the shown Characters tab's list.
+ * @param {import('@playwright/test').Page} page
+ */
+export function characterRows(page) {
+    return charactersPage(page).locator('.characters-page-rows');
+}
+
+/**
+ * The search box of the shown Characters tab's list, shown.
+ * @param {import('@playwright/test').Page} page
+ */
+export async function characterSearchBar(page) {
+    const bar = charactersPage(page).locator('[id$="-character_search_bar"]');
+    if (!(await bar.isVisible())) await charactersButton(page, 'search').click();
+    await expect(bar).toBeVisible();
+    return bar;
+}
+
+/**
+ * The id prefix of the shown Characters tab's list: `characterLists().find(list => list.idPrefix === prefix)` in the
+ * page finds it.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string>}
+ */
+export async function characterListPrefix(page) {
+    const id = await charactersPage(page).locator('[id$="-character_search_bar"]').getAttribute('id');
+    return String(id).replace(/-character_search_bar$/, '');
+}
+
+/**
+ * Shows a Characters tab, opening one from the rail unless one is shown, and waits for its list to have started.
+ * @param {import('@playwright/test').Page} page
+ */
+export async function openCharactersPage(page) {
+    if (!(await charactersPage(page).isVisible())) {
+        await page.locator('#rail [data-command="page.open.characters"]').click();
+    }
+    await expect(charactersButton(page, 'create')).toBeVisible({ timeout: 10000 });
+    await page.evaluate(async () => {
+        const { showCharactersPage } = await import('/scripts/characters-page.js');
+        await showCharactersPage();
+    });
+}
+
+/**
+ * Opens a character's chat from a Characters tab, and waits for character info to open.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
 export async function openCharacterChatFromList(page, name) {
-    await openCharacterManagementDrawer(page);
-    await page.locator('.character_select', { hasText: name }).first().click();
-    await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
+    await openCharactersPage(page);
+    await characterRows(page).locator('.character_select', { hasText: name }).first().click();
     await expect(page.locator('#char-info-panel')).toHaveClass(/openDrawer/);
 }
 
@@ -131,6 +181,21 @@ export async function stateViewSettings(page, entries) {
     await page.evaluate(async (entries) => {
         const { stateSetting } = await import('/scripts/settings-state.js');
         for (const [name, value] of Object.entries(entries)) await stateSetting(name, value);
+    }, entries);
+}
+
+/**
+ * States settings of the shown Characters tab's list (`character_list/${key}`) in its session, as a reload reads them.
+ * @param {import('@playwright/test').Page} page
+ * @param {Record<string, unknown>} entries by key
+ */
+export async function stateCharacterListSettings(page, entries) {
+    await openCharactersPage(page);
+    await page.evaluate(async (entries) => {
+        const { charactersPageList } = await import('/scripts/characters-page.js');
+        const { stateSetting } = await import('/scripts/settings-state.js');
+        const { session } = charactersPageList().view;
+        for (const [key, value] of Object.entries(entries)) await stateSetting(`character_list/${key}`, value, { session });
     }, entries);
 }
 

@@ -31,8 +31,7 @@ test.describe('sidebar drawer height', () => {
     test('fills the height with the drawer bar at every position', async ({ page }) => {
         for (const position of ['top', 'bottom', 'left', 'right']) {
             await setDrawerBarPosition(page, position);
-            await page.evaluate(() => document.getElementById('right-nav-panel').classList.remove('galleryFullscreen'));
-            for (const [icon, id] of [['#leftNavDrawerIcon', 'left-nav-panel'], ['#charInfoDrawerIcon', 'char-info-panel'], ['#rightNavDrawerIcon', 'right-nav-panel']]) {
+            for (const [icon, id] of [['#leftNavDrawerIcon', 'left-nav-panel'], ['#charInfoDrawerIcon', 'char-info-panel']]) {
                 await page.locator(icon).click();
                 await expect(page.locator(`#${id}`)).toHaveClass(/openDrawer/);
                 await expect.poll(() => verticalExtent(page, id)).toEqual({ top: 0, bottom: 0 });

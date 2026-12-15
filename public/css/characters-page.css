@@ -1,6 +1,5 @@
-/* The Characters page tab (packages/areas/characters): the drawer's list (#rm_characters_block) laid out in a tab.
-   Its rows share the drawer's rules (:is(#rm_print_characters_block, .characters-page-rows)), and in a grid the
-   fullscreen gallery's (.characters-page.grid). */
+/* The Characters page tab (packages/areas/characters): its character list laid out in a tab. The rows' rules are in
+   style.css (.characters-page-rows), and in a grid in toggle-dependent.css (.characters-page.grid). */
 
 .characters-page {
     display: flex;

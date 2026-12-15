@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, stateViewSettings } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, stateViewSettings, stateCharacterListSettings } from './frontent-test-utils.js';
 
-const BAR = '#rm_characters_block .rm_tag_filter';
+const BAR = '.characters-page .rm_tag_filter';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -89,7 +89,7 @@ const LEADING_SORT_ORDER = -1000;
  * @param {import('@playwright/test').Page} page
  */
 async function openBar(page) {
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     const toggle = page.locator(`${BAR} .showTagList`);
     await toggle.waitFor({ state: 'visible', timeout: 10000 });
     if (!(await toggle.evaluate(el => el.classList.contains('selected')))) await toggle.click();
@@ -100,7 +100,7 @@ async function openBar(page) {
  * @param {string} id
  */
 function pill(page, id) {
-    return page.locator(`${BAR} .tag[id="${id}"]`);
+    return page.locator(`${BAR} .tag[data-tag-id="${id}"]`);
 }
 
 /**
@@ -108,18 +108,20 @@ function pill(page, id) {
  * @returns {Promise<string[]>}
  */
 function pillOrder(page) {
-    return page.locator(`${BAR} .tag:not(.actionable):not(.placeholder-expander)`).evaluateAll(pills => pills.map(el => el.id));
+    return page.locator(`${BAR} .tag:not(.actionable):not(.placeholder-expander)`).evaluateAll(pills => pills.map(el => el.dataset.tagId));
 }
 
 /**
  * A tag's filter state as a list's tag filters keep it: 'SELECTED', 'EXCLUDED', or null for none.
  * @param {import('@playwright/test').Page} page
  * @param {string} id
- * @param {string} [setting]
+ * @param {string} [setting] the old page's setting; the shown Characters tab's filters by default
  */
-function stored(page, id, setting = 'character_list/tag_filters') {
-    return page.evaluate(([id, setting]) => {
-        const filters = window['stTest'].context().viewStore.get(setting) ?? { selected: [], excluded: [] };
+function stored(page, id, setting) {
+    return page.evaluate(async ([id, setting]) => {
+        const { charactersPageList } = await import('/scripts/characters-page.js');
+        const filters = (setting ? window['stTest'].context().viewStore.get(setting)
+            : charactersPageList().view.get('tag_filters')) ?? { selected: [], excluded: [] };
         return filters.selected.includes(id) ? 'SELECTED' : filters.excluded.includes(id) ? 'EXCLUDED' : null;
     }, [id, setting]);
 }
@@ -209,7 +211,7 @@ test.describe('tag filter bar', () => {
             await api(other, '/api/tags/assign', { id: card, tagId: used });
         });
         await loadApp(page);
-        await stateViewSettings(page, { 'character_list/tag_filters': { selected: [used], excluded: [unused] } });
+        await stateCharacterListSettings(page, { tag_filters: { selected: [used], excluded: [unused] } });
 
         const failing = ['**/api/tags/query', '**/api/tags/by-ids'];
         for (const url of failing) await page.route(url, route => route.fulfill({ status: 500 }));
@@ -241,18 +243,18 @@ test.describe('tag filter bar', () => {
         await loadApp(page);
         await openBar(page);
 
-        await stateViewSettings(page, {
-            'character_list/tag_filters': { selected: [deleted, kept], excluded: [] },
-            'group_candidates/tag_filters': { selected: [], excluded: ['never-existed'] },
-        });
+        await stateCharacterListSettings(page, { tag_filters: { selected: [deleted, kept], excluded: [] } });
+        await stateViewSettings(page, { 'group_candidates/tag_filters': { selected: [], excluded: ['never-existed'] } });
         await page.goto('about:blank');
         await elsewhere(browser, other => api(other, '/api/tags/delete', { id: deleted, mergeInto: null }));
 
         await loadApp(page);
         await openBar(page);
-        const warning = page.locator('.toast-warning', { hasText: 'Tag filters removed' });
-        await expect(warning).toContainText('a removed tag, which filtered the character list');
-        await expect(warning).toContainText('a removed tag, which filtered the characters to add to a group');
+        // The group editor's lists start with the page, a Characters tab's list after it: each may be warned about apart.
+        const warnings = page.locator('.toast-warning', { hasText: 'Tag filters removed' });
+        await expect(warnings.filter({ hasText: 'a removed tag, which filtered the character list' })).toHaveCount(1);
+        await expect(warnings.filter({ hasText: 'a removed tag, which filtered the characters to add to a group' }))
+            .toHaveCount(1);
         expect(await stored(page, deleted)).toBeNull();
         expect(await stored(page, 'never-existed', 'group_candidates/tag_filters')).toBeNull();
         expect(await stored(page, kept)).toBe('SELECTED');
@@ -260,35 +262,4 @@ test.describe('tag filter bar', () => {
         await expect(pill(page, deleted)).toHaveCount(0);
     });
 
-    test('opens and closes a folder whose tag is not rendered', async ({ browser, page }) => {
-        const ids = Array.from({ length: 51 }, (_, i) => `bar-folder-${pad(i)}`);
-        const folder = 'bar-folder';
-        const card = await elsewhere(browser, async (other) => {
-            const first = LEADING_SORT_ORDER;
-            await createTags(other, ids, first);
-            await other.evaluate(async ({ folder, sort_order }) => {
-                const headers = window['stTest'].context().getRequestHeaders();
-                const tag = { id: folder, name: folder, folder_type: 'OPEN', sort_order, is_hidden_on_character_card: false, create_date: Date.now() };
-                const response = await fetch('/api/tags/create', { method: 'POST', headers, body: JSON.stringify({ tag }) });
-                if (!response.ok) throw new Error(`create -> ${response.status}`);
-            }, { folder, sort_order: first + 100 });
-            const card = await createCharacter(other, 'TagFilterBarFolder');
-            for (const tagId of [...ids, folder]) await api(other, '/api/tags/assign', { id: card, tagId });
-            return card;
-        });
-        await loadApp(page);
-        await openBar(page);
-        await expect(pill(page, ids[0])).toBeVisible();
-        await expect(pill(page, folder)).toHaveCount(0);
-
-        await page.evaluate(async folder => (await import('/scripts/tags.js')).chooseBogusFolder($('#rm_characters_block .rm_tag_filter'), folder), folder);
-        await expect(pill(page, folder)).toHaveClass(/selected/);
-        await expect(page.locator(`#rm_characters_block .rm_tag_bogus_drilldown .tag[id="${folder}"]`)).toBeVisible();
-        await expect(page.locator(`#rm_print_characters_block .character_select[data-avatar="${card}"]`)).toBeVisible();
-        expect(await stored(page, folder)).toBe('SELECTED');
-
-        await page.evaluate(async () => (await import('/scripts/tags.js')).chooseBogusFolder($('#rm_characters_block .rm_tag_filter'), 'back'));
-        await expect(page.locator(`#rm_characters_block .rm_tag_bogus_drilldown .tag[id="${folder}"]`)).toHaveCount(0);
-        await expect.poll(() => stored(page, folder)).toBeNull();
-    });
 });

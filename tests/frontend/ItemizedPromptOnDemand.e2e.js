@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -75,7 +75,7 @@ test('fetches itemization only when the Prompt view opens', async ({ page }) => 
     const mock = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });
-        await openCharacterManagementDrawer(page);
+        await openCharactersPage(page);
         const avatar = await page.evaluate(async (name) => {
             // @ts-ignore
             const context = stTest.context();

@@ -38,7 +38,6 @@ mock.module('../public/scripts/text-box-editor.js', () => ({ textBox: jest.fn() 
 
 mock.module('../public/scripts/power-user.js', () => ({
     power_user: {},
-    sortEntitiesList: jest.fn(),
     invalidateGroupsFuseIndex: jest.fn(),
     externalMediaForbidden: () => true,
     showsGroupChatQueue: () => false,
@@ -48,7 +47,6 @@ mock.module('../public/scripts/RossAscends-mods.js', () => ({
     RA_CountCharTokens: jest.fn(),
     humanizedDateTime: jest.fn(),
     dragElement: jest.fn(),
-    showHotswapFavs: jest.fn(), renderHotswap: jest.fn(),
     getMessageTimeStamp: jest.fn(),
 }));
 

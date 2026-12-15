@@ -8,9 +8,12 @@ import {
 
 import { getMessageTimeStamp, dragElement, isMobile, initRossMods, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, takeCardCounts, keepCardCountsBeforeGreetingEdit, takeGreetingTokenCount } from './scripts/RossAscends-mods.js';
 import { characters, charactersStore, this_avatar, setCharacterId, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
-import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListVisible, characterListFetchMark, characterListFetchedSince, entitiesFilter, toggleCharacterGalleryGrid } from './scripts/character-list.js';
+import {
+    getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast,
+    characterSaved,
+    removeCharacterListRow, refreshCharacterListPages, onCharacterListsMaybeVisible, characterLists,
+} from './scripts/character-list.js';
 import { onSavedViewsChanged } from './scripts/saved-views.js';
-export { entitiesFilter };
 import {
     kai_settings,
     loadKoboldSettings,
@@ -133,7 +136,6 @@ import {
     download,
     isDataURL,
     getCharaFilename,
-    waitUntilCondition,
     getBase64Async,
     humanFileSize,
     Stopwatch,
@@ -169,7 +171,7 @@ import {
     removeEntityTags,
     onTagsChanged,
     onEntityTagsChanged,
-    characterTagsUi, selectCharacterTags, characterTagIds,
+    characterTagsUi, selectCharacterTags, characterTagIds, onViewTagsListClick,
 } from './scripts/tags.js';
 import { checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
 import { initAuthorsNote } from './scripts/authors-note.js';
@@ -193,7 +195,9 @@ import { addNameStyles, drawName, setNameStyles } from './scripts/names.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from './scripts/name-scopes.js';
 import { displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, newUi, newUiStarted } from './scripts/new-ui.js';
-import { revealInCharactersPage, takeCharactersPageStart } from './scripts/characters-page.js';
+import {
+    charactersPageList, revealInCharactersPage, setCharactersPageActions, showCharactersPage, takeCharactersPageStart,
+} from './scripts/characters-page.js';
 import { SERVER_OWNED, attachActions, onceStarted, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
@@ -205,7 +209,11 @@ import { chatBoxSetup } from './scripts/message-text.js';
 import { initChatEditors, loadChatEditor } from './scripts/chat-text/editors.js';
 import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
 import { readerSelection, textSettingsChanged } from './scripts/chat-text/surface.js';
-import { beginEdit, blockFieldEditStart, blockWhileFieldEditing, discardFieldEdit, initCharacterFieldEditor, characterFieldsUi, isFieldBeingEdited, setFieldValue } from './scripts/character-field-editor.js';
+import {
+    beginEdit, blockFieldEditStart, blockWhileFieldEditing, discardFieldEdit, initCharacterFieldEditor,
+    characterFieldsUi,
+    setFieldValue,
+} from './scripts/character-field-editor.js';
 import { initCharInfoTabDimming, refreshCharInfoTabDimming } from './scripts/char-info-tab-dimming.js';
 import { initCharInfoTab, showCharInfoTab } from './scripts/char-info-tab.js';
 import { pagerSelection, selectedGreetingIndex } from './scripts/greeting-pager-selection.js';
@@ -225,7 +233,9 @@ import { initDynamicStyles } from './scripts/dynamic-styles.js';
 import { autosizeTextareas, initAutosizeTextareas } from './scripts/autosize-textareas.js';
 import { AbortReason } from './scripts/util/AbortReason.js';
 import { initWidgetPopovers } from './scripts/widget-popovers.js';
-import { initDrawerStack, isDrawerCovered, frontmostOf, raiseDrawer, drawerStackChanged, addLayer, restoreLayerOrder } from './scripts/drawer-stack.js';
+import {
+    initDrawerStack, isDrawerCovered, raiseDrawer, drawerStackChanged, addLayer, restoreLayerOrder,
+} from './scripts/drawer-stack.js';
 import { initSystemPrompts, sysPromptFromServer } from './scripts/sysprompt.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
@@ -403,7 +413,13 @@ toastr.subscribe(function (args) {
     }
 });
 
-export const characterGroupOverlay = new BulkEditOverlay();
+/**
+ * @param {import('./scripts/character-list.js').CharacterList} list
+ * @returns {BulkEditOverlay} the list's bulk selection
+ */
+export function bulkSelectionFor(list) {
+    return new BulkEditOverlay(list);
+}
 
 // array for prompt token calculations
 
@@ -882,11 +898,15 @@ export function saveSettingsDebounced(...keys) {
     scheduleSettingsSave(noteSettingsKeys(keys));
 }
 
-/** The list's fetch mark when the last library change message came (`characterListFetchMark`). */
-let listMarkAtChange = 0;
+/**
+ * Each list's fetch mark when the last library change message came.
+ * @type {Map<import('./scripts/character-list.js').CharacterList, number>}
+ */
+let listMarksAtChange = new Map();
 
-/** A page fetch the list started after the change came already shows it, so the sync doesn't reprint the list. */
-const getCharactersDebounced = debounce(() => getCharacters({ keepListPosition: true, skipPrint: !isCharacterListShowing() || characterListFetchedSince(listMarkAtChange) }), 2000);
+/** A page fetch a list started after the change came already shows it, so the sync doesn't print that list again. */
+const getCharactersDebounced = debounce(() => getCharacters({ keepListPosition: true,
+    printIf: list => listMarksAtChange.has(list) && !list.fetchedSince(listMarksAtChange.get(list)) }), 2000);
 
 /**
  * The warning for a queued tag move the server couldn't apply.
@@ -908,7 +928,7 @@ function tagMoveFailedText({ tagId, tagName, anchorId, anchorName, rejectedId, r
 const CHANGE_STREAM_NOTICE_AFTER_MS = 10000;
 
 function onCharacterChangeMessage() {
-    listMarkAtChange = characterListFetchMark();
+    listMarksAtChange = new Map(characterLists().map(list => [list, list.fetchMark()]));
     getCharactersDebounced();
 }
 
@@ -1076,9 +1096,6 @@ export const per_page_default = 50;
  * @type {MenuType}
  */
 export let menu_type = '';
-
-let characterListWasShowing = false;
-let characterListShowHandledByCaller = false;
 
 let selected_button = ''; //which button pressed
 
@@ -1392,7 +1409,6 @@ async function firstLoadInit() {
 
     setStage('Loading user data');
     startNewUi({
-        characterBrowser: characterBrowserUi(),
         characterTags: characterTagsUi(),
         characterFields: characterFieldsUi(),
         groupLists: groupListsUi(() => { selected_button = 'characters'; select_rm_characters(); }),
@@ -1445,8 +1461,6 @@ async function firstLoadInit() {
     })();
     characterResidencyPromise.then(() => { residencySettled = true; }, () => { residencySettled = true; });
 
-    setStage('Rendering characters');
-    await printCharacters(true);
     setupCharacterChangeStream();
 
     setStage('Loading assets');
@@ -3987,9 +4001,7 @@ export async function duplicateCharacter({ avatar = null, silent = false } = {})
     const data = await response.json();
     await getCharacters({ silent: true, skipPrint: true });
     charactersStore.reportCreated(data.path);
-    if (!refreshCharacterListCurrentPage()) {
-        await printCharacters(false);
-    }
+    await refreshCharacterListPages();
 
     return data.path;
 }
@@ -4266,7 +4278,7 @@ export function resetChatState() {
 export function setMenuType(value) {
     menu_type = value;
     // Allow custom CSS to see which menu type is active
-    document.getElementById('right-nav-panel').dataset.menuType = menu_type;
+    document.getElementById('char-info-panel').dataset.menuType = menu_type;
 }
 
 export function setExternalAbortController(controller) {
@@ -6058,7 +6070,6 @@ async function displayChats(searchQuery, current, avatarImg, selected_group, hig
 
 
 const PANEL_OPEN_STATES = {
-    'right-nav-panel': 'panel/right/open',
     'char-info-panel': 'panel/char_info/open',
     'left-nav-panel': 'panel/left/open',
 };
@@ -6085,15 +6096,7 @@ function onDrawersChanged() {
 
 function onDrawerVisibilityChanged() {
     onCharacterEditorMaybeVisible();
-    onCharacterListMaybeVisible();
-}
-
-function onCharacterListMaybeVisible() {
-    const showing = isCharacterListShowing();
-    const becameVisible = showing && !characterListWasShowing;
-    characterListWasShowing = showing;
-    if (!becameVisible || characterListShowHandledByCaller) return;
-    onCharacterListVisible();
+    onCharacterListsMaybeVisible();
 }
 
 /**
@@ -6163,40 +6166,17 @@ function getDrawerIcon(content) {
  * @returns {number}
  */
 function closeUnpinnedDrawersFor(content) {
-    const isFillRight = content.classList.contains('fillRight');
-    const stacked = Boolean(power_user.stacked_drawers);
     const ownIcon = getDrawerIcon(content);
     document.querySelectorAll('.openIcon:not(.drawerPinnedOpen)').forEach(el => {
-        if (el === ownIcon || (isFillRight && stacked && el.classList.contains('fillRightIcon'))) return;
-        el.classList.replace('openIcon', 'closedIcon');
+        if (el !== ownIcon) el.classList.replace('openIcon', 'closedIcon');
     });
     let closed = 0;
     document.querySelectorAll('.openDrawer:not(.pinnedOpen)').forEach(el => {
-        if (el === content || (isFillRight && stacked && el.classList.contains('fillRight'))) return;
+        if (el === content) return;
         closeDrawerContent(el);
         closed++;
     });
-    if (isFillRight && !stacked) {
-        document.querySelectorAll('.fillRight.openDrawer.pinnedOpen').forEach(el => {
-            if (el === content) return;
-            getDrawerIcon(el)?.classList.replace('openIcon', 'closedIcon');
-            closeDrawerContent(el);
-            closed++;
-        });
-    }
     return closed;
-}
-
-export function keepOneRightPanelOpen() {
-    if (power_user.stacked_drawers) return;
-    const open = Array.from(document.querySelectorAll('.fillRight.openDrawer'));
-    if (open.length < 2) return;
-    const front = frontmostOf(open);
-    for (const el of open) {
-        if (el === front) continue;
-        getDrawerIcon(el)?.classList.replace('openIcon', 'closedIcon');
-        closeDrawerContent(el);
-    }
 }
 
 /**
@@ -6228,12 +6208,11 @@ export function selectRightMenuWithAnimation(selectedMenuId) {
     const displayModes = {
         'rm_group_chats_block': 'flex',
         'rm_api_block': 'grid',
-        'rm_characters_block': 'flex',
     };
     const normalizedId = selectedMenuId ? selectedMenuId.replace('#', '') : null;
     $('#result_info').toggle(normalizedId === 'rm_ch_create_block');
     const targetMenu = normalizedId ? document.getElementById(normalizedId) : null;
-    const targetPanel = targetMenu?.closest('#right-nav-panel, #char-info-panel');
+    const targetPanel = targetMenu?.closest('#char-info-panel');
     if (targetPanel) {
         targetPanel.setAttribute('data-active-menu', normalizedId || '');
         drawerStackChanged();
@@ -6241,17 +6220,8 @@ export function selectRightMenuWithAnimation(selectedMenuId) {
     const charInfoMenus = ['rm_ch_create_block', 'rm_group_chats_block'];
     if (charInfoMenus.includes(normalizedId)) {
         ensureDrawerOpen('charInfoHolder');
-    } else if (normalizedId === 'rm_characters_block') {
-        ensureDrawerOpen('rightNavHolder');
     }
-    if (targetPanel?.id === 'right-nav-panel') {
-        const charBlock = document.getElementById('rm_characters_block');
-        if (charBlock) {
-            openRightMenu('rm_characters_block');
-            $(charBlock).css('display', displayModes.rm_characters_block ?? 'flex');
-        }
-    }
-    const panelSelector = targetPanel?.id === 'char-info-panel' ? '#char-info-panel .right_menu' : null;
+    const panelSelector = targetPanel ? '#char-info-panel .right_menu' : null;
     panelSelector && document.querySelectorAll(panelSelector).forEach((menu) => {
         $(menu).css('display', 'none');
 
@@ -6278,74 +6248,20 @@ export function select_rm_info(type, charId, previousCharId = null) {
     }
 
     const reveals = ['char_import', 'char_create', 'char_import_no_toast', 'group_create'].includes(type);
-    // Made from a Characters tab's header button: shown there, not in the drawer.
-    const pageSession = reveals ? takeCharactersPageStart() : null;
-    if (pageSession === null) selectRightMenuWithAnimation('rm_characters_block');
+    // Shown in the Characters tab whose header button made it, else in the one used last.
+    const session = reveals ? takeCharactersPageStart() : null;
 
     // Set a timeout so multiple flashes don't overlap
     clearTimeout(importFlashTimeout);
     importFlashTimeout = setTimeout(async function () {
-        if (pageSession !== null) {
-            const group = type === 'group_create';
-            await revealInCharactersPage(entity => (group
-                ? entity?.type === 'group' && String(entity.item?.id) === String(charId)
-                : entity?.type === 'character' && entity.item?.avatar?.startsWith(charId)), { session: pageSession });
+        if (!reveals) {
+            await showCharactersPage();
             return;
         }
-        if (type === 'char_import' || type === 'char_create' || type === 'char_import_no_toast') {
-            // Find the page at which the character is located
-            const avatarFileName = charId;
-            const perPage = Number(viewState('character_list/page_size', 0)) || per_page_default;
-            const page = await findCharacterListPage((x) => x?.item?.avatar?.startsWith(avatarFileName), perPage);
-
-            if (page === -1) {
-                console.log(`Could not find character ${charId} in the list`);
-                return;
-            }
-
-            try {
-                const selector = `#rm_print_characters_block [title*="${avatarFileName}"]`;
-                await goToCharacterListPage(page);
-
-                waitUntilCondition(() => document.querySelector(selector) !== null).then(() => {
-                    const element = $(selector).parent();
-
-                    if (element.length === 0) {
-                        console.log(`Could not find element for character ${charId}`);
-                        return;
-                    }
-
-                    const scrollOffset = element.offset().top - element.parent().offset().top;
-                    element.parent().scrollTop(scrollOffset);
-                    flashHighlight(element, 5000);
-                });
-            } catch (e) {
-                console.error(e);
-            }
-        }
-
-        if (type === 'group_create') {
-            const perPage = Number(viewState('character_list/page_size', 0)) || per_page_default;
-            const page = await findCharacterListPage((x) => x?.type === 'group' && String(x?.item?.id) === String(charId), perPage);
-
-            if (page === -1) {
-                console.log(`Could not find group ${charId} in the list`);
-                return;
-            }
-
-            await goToCharacterListPage(page);
-            const selector = `#rm_print_characters_block [grid="${charId}"]`;
-            try {
-                waitUntilCondition(() => document.querySelector(selector) !== null).then(() => {
-                    const element = $(selector);
-                    const scrollOffset = element.offset().top - element.parent().offset().top;
-                    element.parent().scrollTop(scrollOffset);
-                    flashHighlight(element, 5000);
-                });
-            } catch (e) {
-                console.error(e);
-            }
-        }
+        const group = type === 'group_create';
+        await revealInCharactersPage(entity => (group
+            ? entity?.type === 'group' && String(entity.item?.id) === String(charId)
+            : entity?.type === 'character' && entity.item?.avatar?.startsWith(charId)), { session });
     }, 250);
 
     if (previousCharId && charactersStore.has(previousCharId)) {
@@ -6372,7 +6288,6 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
 
     //create text poles
     $('#rm_button_back').css('display', 'none');
-    //$("#character_import_button").css("display", "none");
     $('#create_button').attr('value', 'Save');              // what is the use case for this?
     $('#dupe_button').show();
     $('#avatar_crop_button').show();
@@ -6480,7 +6395,6 @@ function select_rm_create({ switchMenu = true, show = true, resetTags = true } =
 
     //create text poles
     $('#rm_button_back').css('display', '');
-    $('#character_import_button').css('display', '');
     $('#character_name_pole').val(create_save.name);
     setFieldValue('description_textarea', create_save.description);
     $('#character_world').val(create_save.world);
@@ -6523,15 +6437,8 @@ function select_rm_create({ switchMenu = true, show = true, resetTags = true } =
 }
 
 function select_rm_characters() {
-    const doFullRefresh = menu_type === 'characters';
     setMenuType('characters');
-    characterListShowHandledByCaller = true;
-    try {
-        selectRightMenuWithAnimation('rm_characters_block');
-    } finally {
-        characterListShowHandledByCaller = false;
-    }
-    printCharacters(doFullRefresh);
+    void showCharactersPage();
 }
 
 /**
@@ -8471,7 +8378,9 @@ export async function processDroppedFiles(files, data = new Map(), { sourceUrls 
                 mergeServerTagDefinitions(result.tagDefinitions, result.tagNameStyles);
                 tagsAdded = Array.isArray(result.character?.tag_ids) && result.character.tag_ids.length > 0;
             } else if (power_user.tag_import_setting !== tag_import_setting.NONE) {
-                tagsAdded = await importTags(result.character, { suppressSuccessToast: true });
+                tagsAdded = await importTags(result.character, {
+                    folders: charactersPageList()?.filter, suppressSuccessToast: true,
+                });
             }
 
             const charName = result.character?.name || characterBasename(result.avatarFileName);
@@ -8632,8 +8541,6 @@ async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } =
                 toastr.success(t`Imported the lorebooks this character links to`);
             }
 
-            $('#character_search_bar').val('').trigger('input');
-
             return {
                 avatarFileName, replaced: exists, character: data.character,
                 droppedGreetings: Array.isArray(data.dropped_greetings) ? data.dropped_greetings.length : 0,
@@ -8739,11 +8646,6 @@ export async function clearOpenChat() {
     await eventSource.emit(event_types.CHAT_CHANGED);
 }
 
-function doCharListDisplaySwitch() {
-    power_user.charListGrid = !power_user.charListGrid;
-    document.body.classList.toggle('charListGrid', power_user.charListGrid);
-    saveSettingsDebounced('power_user.charListGrid');
-}
 
 /**
  * Deletes a character completely, including associated chats if specified
@@ -8878,13 +8780,7 @@ export async function doNavbarIconClick() {
     const drawer = $(this).parent().find('.drawer-content');
     const drawerWasOpenAlready = $(this).parent().find('.drawer-content').hasClass('openDrawer');
     const targetDrawerID = $(this).parent().find('.drawer-content').attr('id');
-    const pickingRefused = targetDrawerID === 'right-nav-panel' && isFieldBeingEdited();
-
     if (!drawerWasOpenAlready) {
-        if (pickingRefused) {
-            blockWhileFieldEditing();
-            return;
-        }
         const closedCount = closeUnpinnedDrawersFor(drawer[0]);
         if (closedCount && animation_duration) {
             await delay(animation_duration);
@@ -8892,17 +8788,13 @@ export async function doNavbarIconClick() {
         icon.toggleClass('openIcon closedIcon');
         drawer.toggleClass('openDrawer closedDrawer');
 
-        if (targetDrawerID === 'right-nav-panel') {
-            $('#rm_print_characters_block').trigger('scroll');
-        }
-
         if (targetDrawerID === 'char-info-panel' && getSelectionState().type === 'none') {
             select_rm_create();
         }
 
         frontDrawer(targetDrawerID);
     } else if (drawerWasOpenAlready) {
-        if (!pickingRefused && isDrawerCovered(drawer[0])) {
+        if (isDrawerCovered(drawer[0])) {
             bringOpenDrawerForward(drawer[0]);
             return;
         }
@@ -8985,8 +8877,6 @@ jQuery(async function () {
     $(document).on('click', '.mes .swipe_right', async (e, data) => await swipe(e, SWIPE_DIRECTION.RIGHT, data));
     $(document).on('click', '.mes .swipe_left', async (e, data) => await swipe(e, SWIPE_DIRECTION.LEFT, data));
 
-    initCharacterSearch();
-
     $('#mes_impersonate').on('click', function () {
         $('#option_impersonate').trigger('click');
     });
@@ -9011,13 +8901,6 @@ jQuery(async function () {
         }
         selected_button = 'characters';
         select_rm_characters();
-    });
-    $('#rm_button_create').on('click', function () {
-        if (blockWhileFieldEditing()) {
-            return;
-        }
-        selected_button = 'create';
-        select_rm_create();
     });
     $('#rm_button_selected_ch').on('click', function () {
         if (!selected_group && menu_type === 'character_edit') {
@@ -9838,9 +9721,6 @@ jQuery(async function () {
     //Select chat
 
     //**************************CHARACTER IMPORT EXPORT*************************//
-    $('#character_import_button').on('click', function () {
-        $('#character_import_file').trigger('click');
-    });
 
     $('#character_import_file').on('change', async function (e) {
         $('#rm_info_avatar').html('');
@@ -9939,10 +9819,6 @@ jQuery(async function () {
         targetElement.value = '';
     });
 
-    $('#rm_button_group_chats').on('click', function () {
-        selected_button = 'group_chats';
-        select_group_chats(null, false);
-    });
 
     $('#dupe_button').on('click', async function () {
         await duplicateCharacter();
@@ -10216,7 +10092,9 @@ jQuery(async function () {
                     }
                 } break;
                 case 'import_tags': {
-                    await importTags(getCurrentCharacter(), { importSetting: tag_import_setting.ASK });
+                    await importTags(getCurrentCharacter(), {
+                        importSetting: tag_import_setting.ASK, folders: charactersPageList()?.filter,
+                    });
                 } break;
                 default:
                     await eventSource.emit(event_types.CHARACTER_MANAGEMENT_DROPDOWN, target);
@@ -10289,7 +10167,25 @@ jQuery(async function () {
         isManualInput = false;
     });
 
-    $(document).on('click', '.external_import_button, #external_import_button', async () => {
+    $(document).on('click', '.external_import_button', importFromExternalUrls);
+
+    setCharactersPageActions({
+        create() {
+            if (blockWhileFieldEditing()) return;
+            $('#rm_button_selected_ch').children('h2').text('');
+            selected_button = 'create';
+            select_rm_create();
+        },
+        import: () => $('#character_import_file').trigger('click'),
+        externalImport: importFromExternalUrls,
+        newGroup() {
+            selected_button = 'group_chats';
+            select_group_chats(null, false);
+        },
+        tags: onViewTagsListClick,
+    });
+
+    async function importFromExternalUrls() {
         const html = await renderTemplateAsync('importCharacters');
         const input = await callGenericPopup(html, POPUP_TYPE.INPUT, '', { allowVerticalScrolling: true, wider: true, okButton: $('#popup_template').attr('popup-button-import'), rows: 4 });
 
@@ -10304,7 +10200,7 @@ jQuery(async function () {
         for (const url of inputs) {
             await importFromExternalUrl(url);
         }
-    });
+    }
 
     new DragAndDropHandler('body', async (files, event) => {
         if (!files.length) {
@@ -10318,31 +10214,6 @@ jQuery(async function () {
         if (importFile instanceof HTMLInputElement) {
             importFile.files = event.originalEvent.dataTransfer.files;
             $(importFile).trigger('change');
-        }
-    });
-
-    $('#charListGridToggle').on('click', async () => {
-        const panel = document.getElementById('right-nav-panel');
-        const isFullscreen = panel && panel.classList.contains('galleryFullscreen');
-        if (isFullscreen) {
-            toggleCharacterGalleryGrid();
-        } else {
-            doCharListDisplaySwitch();
-        }
-    });
-
-    $('#galleryFullscreenToggle').on('click', () => {
-        const panel = document.getElementById('right-nav-panel');
-        if (panel) {
-            power_user.charGalleryFullscreen = !power_user.charGalleryFullscreen;
-            panel.classList.toggle('galleryFullscreen', power_user.charGalleryFullscreen);
-            const btn = document.getElementById('galleryFullscreenToggle');
-            if (btn) {
-                btn.classList.toggle('fa-expand', !power_user.charGalleryFullscreen);
-                btn.classList.toggle('fa-compress', power_user.charGalleryFullscreen);
-            }
-            if (panel.classList.contains('openDrawer')) bringOpenDrawerForward(panel);
-            saveSettingsDebounced('power_user.charGalleryFullscreen');
         }
     });
 

@@ -33,7 +33,7 @@ async function chatRect(page) {
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat_tab')).toBeVisible();
-    for (const [icon, panel] of [['#leftNavDrawerIcon', '#left-nav-panel'], ['#rightNavDrawerIcon', '#right-nav-panel'], ['#charInfoDrawerIcon', '#char-info-panel']]) {
+    for (const [icon, panel] of [['#leftNavDrawerIcon', '#left-nav-panel'], ['#charInfoDrawerIcon', '#char-info-panel']]) {
         if (await page.locator(panel).evaluate(el => el.classList.contains('openDrawer'))) await closeByIcon(page, icon, panel);
     }
     return rect(page, '#chat_tab');
@@ -155,20 +155,6 @@ test.describe('Drawer bar position', () => {
         await icon.click();
         await expect(page.locator('#user-settings-block')).not.toHaveClass(/openDrawer/);
         await expect(page.locator('#user-settings-block')).toBeHidden();
-    });
-
-    test('fits fullscreen character management above the bottom bar', async ({ page }) => {
-        await setDrawerBarPosition(page, 'bottom');
-        const holder = await rect(page, '#top-settings-holder');
-
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(page.locator('#right-nav-panel.galleryFullscreen')).toBeVisible();
-        const panel = await openedRect(page, '#right-nav-panel');
-        expect(panel.top).toBeCloseTo(0, 1);
-        expect(panel.bottom).toBeLessThanOrEqual(holder.top + 0.5);
-
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(page.locator('#right-nav-panel')).toBeHidden();
     });
 
     test('keeps the bottom position after reload', async ({ page }) => {
@@ -418,17 +404,6 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             expect(beside.width).toBeCloseTo(pinned.width, 1);
         });
 
-        test(`fits fullscreen character management beside the bar`, async ({ page }) => {
-            const space = spaceBeside(side, await barSize(page));
-            await expect(page.locator('#right-nav-panel')).toHaveClass(/galleryFullscreen/);
-            const panel = await openByIcon(page, '#rightNavDrawerIcon', '#right-nav-panel');
-            expect(panel.left).toBeCloseTo(space.left, 1);
-            expect(panel.width).toBeCloseTo(space.width, 1);
-            expect(panel.top).toBeCloseTo(0, 1);
-            expect(panel.bottom).toBeCloseTo(VIEWPORT.height, 1);
-            await closeByIcon(page, '#rightNavDrawerIcon', '#right-nav-panel');
-        });
-
         test(`sizes fullscreen character info by Chat Width Max`, async ({ page }) => {
             const space = spaceBeside(side, await barSize(page));
             await setStackedDrawers(page, true);
@@ -494,7 +469,7 @@ async function expectMobileBottomDrawers(page) {
     expect(drawer.bottom).toBeLessThanOrEqual(holder.top + 0.5);
     await closeByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
 
-    for (const [icon, selector] of [['#rightNavDrawerIcon', '#right-nav-panel'], ['#leftNavDrawerIcon', '#left-nav-panel']]) {
+    for (const [icon, selector] of [['#leftNavDrawerIcon', '#left-nav-panel']]) {
         const panel = await openByIcon(page, icon, selector);
         expect(panel.top).toBeCloseTo(0, 1);
         expect(panel.bottom).toBeLessThanOrEqual(holder.top + 0.5);
@@ -535,7 +510,7 @@ test.describe('Drawer bar position, mobile', () => {
         expect(drawer.top).toBeCloseTo(size, 1);
         await closeByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
 
-        for (const [icon, selector] of [['#rightNavDrawerIcon', '#right-nav-panel'], ['#leftNavDrawerIcon', '#left-nav-panel']]) {
+        for (const [icon, selector] of [['#leftNavDrawerIcon', '#left-nav-panel']]) {
             const panel = await openByIcon(page, icon, selector);
             expect(panel.top).toBeCloseTo(size, 1);
             expect(await cornerRadii(page, selector)).toEqual([0, 0, 20, 20]);
@@ -683,7 +658,6 @@ const IOS_DRAWERS = /** @type {const} */ ([
     ['#user-settings-button .drawer-icon', '#user-settings-block'],
     ['#leftNavDrawerIcon', '#left-nav-panel'],
     ['#charInfoDrawerIcon', '#char-info-panel'],
-    ['#rightNavDrawerIcon', '#right-nav-panel'],
 ]);
 
 /**
@@ -736,7 +710,6 @@ const IOS_BEFORE = {
         '#user-settings-block': { top: 36, bottom: 846, left: 2.5, width: 407, height: 810 },
         '#left-nav-panel': { top: 35, bottom: 845, left: 0, width: 412, height: 810 },
         '#char-info-panel': { top: 71, bottom: 881, left: 0, width: 412, height: 810 },
-        '#right-nav-panel': { top: 35, bottom: 880, left: 0, width: 412, height: 845 },
     },
     mobileBottom: {
         '#top-bar': { top: 845.5, bottom: 880, left: 0, width: 412, height: 34.5 },
@@ -745,7 +718,6 @@ const IOS_BEFORE = {
         '#user-settings-block': { top: 0, bottom: 811, left: 2.5, width: 407, height: 811 },
         '#left-nav-panel': { top: 0, bottom: 811, left: 0, width: 412, height: 811 },
         '#char-info-panel': { top: 0, bottom: 811, left: 0, width: 412, height: 811 },
-        '#right-nav-panel': { top: 0, bottom: 845, left: 0, width: 412, height: 845 },
     },
 };
 

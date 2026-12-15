@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -14,7 +14,7 @@ async function createAndOpen(page, name) {
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
         return (await response.text()).trim();
     }, name);
-    await openCharacterManagementDrawer(page);
+    await openCharactersPage(page);
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         await stTest.context().getCharacters();

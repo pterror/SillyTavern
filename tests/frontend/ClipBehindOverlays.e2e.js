@@ -76,8 +76,8 @@ for (const stacked of [false, true]) {
 
         test('cuts nothing with clipping off', async ({ page }) => {
             await setClipBehindOverlays(page, false);
-            await page.locator('#rightNavDrawerIcon').click();
-            await expect(page.locator('#right-nav-panel')).toHaveClass(/openDrawer/);
+            await page.locator('#leftNavDrawerIcon').click();
+            await expect(page.locator('#left-nav-panel')).toHaveClass(/openDrawer/);
             await openAPopoverOverTheChat(page);
             await settle(page);
             expect(await page.evaluate(() => [...document.querySelectorAll('#sheld, .drawer-content')]
