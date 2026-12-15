@@ -1,4 +1,4 @@
-import { For, Show, createEffect } from 'solid-js';
+import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
 import { useTab, useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 import { FOUND_VIEW, VIEW } from '../protocol.ts';
@@ -6,10 +6,22 @@ import type { Chat, FoundView, Kind, ListView, Message, Named } from '../protoco
 import { Entries } from './List.tsx';
 import type { OldPage } from './List.tsx';
 
-// The window's first tab: every chat's recent history, with pins, and new chats.
-export function Home(props: { old: OldPage }) {
-    const { t } = useUi();
+// What an empty tab shows, in the window's own session: new chats, the keys that open things, and every chat's recent
+// history with pins. Picking a chat turns the empty tab into it; `openHistory` opens the Recent history page there.
+export function Launcher(props: { old: OldPage; openHistory: () => void }) {
+    const { t, commands } = useUi();
     const { client } = useTab();
+    // The keys of what opens things, as bound now.
+    const hinted = () =>
+        [
+            { id: 'palette.open', label: t('Command palette') },
+            { id: 'tab.new', label: t('New tab') },
+        ].flatMap(({ id, label }) => {
+            const keys = commands.displayedKeys(id);
+            return keys === undefined ? [] : [{ keys, label }];
+        });
+    const [hints, setHints] = createSignal(hinted());
+    onCleanup(commands.watch(() => setHints(hinted())));
     const view = client.view<ListView>(VIEW);
     const history = () => {
         const historyView = view();
@@ -49,9 +61,26 @@ export function Home(props: { old: OldPage }) {
     };
 
     return (
-        <section class="home-tab" aria-label={t('Home')}>
+        <section class="launcher" aria-label={t('New tab')}>
             <NewChat onGo={(chat) => void go(chat, null)} />
-            <h3 class="home-tab-heading">{t('Recent chats')}</h3>
+            <dl class="launcher-hints">
+                <For each={hints()}>
+                    {(hint) => (
+                        <>
+                            <dt>
+                                <kbd>{hint.keys}</kbd>
+                            </dt>
+                            <dd>{hint.label}</dd>
+                        </>
+                    )}
+                </For>
+            </dl>
+            <div class="launcher-heading">
+                <h3>{t('Recent chats')}</h3>
+                <button type="button" class="menu_button" onClick={() => props.openHistory()}>
+                    {t('All recent history')}
+                </button>
+            </div>
             <Show when={history()} fallback={<p class="recent-history-note">{t('Loading…')}</p>}>
                 {(list) => (
                     <Show
@@ -118,8 +147,8 @@ function NewChat(props: { onGo: (chat: Named) => void }) {
     ];
 
     return (
-        <div class="home-new-chat">
-            <div class="home-new-chat-kinds">
+        <div class="launcher-new-chat">
+            <div class="launcher-new-chat-kinds">
                 <For each={kinds}>
                     {({ kind, label }) => (
                         <button
@@ -135,7 +164,7 @@ function NewChat(props: { onGo: (chat: Named) => void }) {
             </div>
             <Show when={found()}>
                 {(picker) => (
-                    <div class="home-new-chat-picker">
+                    <div class="launcher-new-chat-picker">
                         <input
                             type="search"
                             class="text_pole"
@@ -153,7 +182,7 @@ function NewChat(props: { onGo: (chat: Named) => void }) {
                                 if (event.key === 'Escape') find(null);
                             }}
                         />
-                        <ul class="home-new-chat-found">
+                        <ul class="launcher-new-chat-found">
                             <For each={picker().chats} fallback={<li class="recent-history-note">{t('No match.')}</li>}>
                                 {(chat) => (
                                     <li>

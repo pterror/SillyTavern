@@ -1,10 +1,10 @@
 import type { Client, PageWindow } from '@st/page/client';
 import type { ChatOwner } from '@st/protocol';
-import { HOME, VIEW } from '../protocol.ts';
+import { VIEW } from '../protocol.ts';
 import type { Go, ListView, OpenedPage, Tab } from '../protocol.ts';
 
-// Opens a page from the tab `from` (`tabs.openPage`): the client of its tab's session, or why it couldn't.
-export type PageOpener = (page: string, from: string) => Promise<{ client: Client } | { error: string }>;
+// Opens a page from the tab `from`, or from none (`tabs.openPage`): the client of its tab's session, or why it couldn't.
+export type PageOpener = (page: string, from: string | null) => Promise<{ client: Client } | { error: string }>;
 
 // The window's one way to open a page. `shown` runs once the page's tab is the active one, drawn.
 export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
@@ -36,12 +36,12 @@ export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () =
             shown();
             return null;
         },
-        // Opens the page from the tab the old page is drawn for: the chat tab, or Home while there is none, whose
-        // session old code acts for.
-        openPage: (page: string) => openPage(page, chatTab()?.id ?? HOME),
+        // Opens the page from the tab the old page is drawn for: the chat tab, or while there is none the tab shown, as
+        // old code acts for the window's own session then.
+        openPage: (page: string) => openPage(page, chatTab()?.id ?? active()?.id ?? null),
         // Opens the page from the tab the window shows, for what is outside every tab (the top bar, the palette).
         // Called as the input that opens it is handled, that is the tab the user saw.
-        openPageFromShown: (page: string) => openPage(page, active()?.id ?? HOME),
+        openPageFromShown: (page: string) => openPage(page, active()?.id ?? null),
     };
 }
 

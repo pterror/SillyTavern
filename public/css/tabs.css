@@ -1,7 +1,7 @@
-/* The main area (#sheld): the tab strip, then the active tab's body. Home is drawn in #home_tab, the page tabs in
-   #page_tabs; the chat tab's body is #chat_tab, the old chat (#chat and #form_sheld). The main area spans the space
-   between the pinned side panels; an unpinned one is transient and lies over it. The chat width setting
-   (--sheldWidth) sizes only the chat's column, centered in it. */
+/* The main area (#sheld): the tab strip, then the active tab's body. An empty tab, or no tab at all, shows the
+   launcher in #home_tab; the page tabs are drawn in #page_tabs; the chat tab's body is #chat_tab, the old chat (#chat
+   and #form_sheld). The main area spans the space between the pinned side panels; an unpinned one is transient and
+   lies over it. The chat width setting (--sheldWidth) sizes only the chat's column, centered in it. */
 
 /* Its empty part, beside the chat's column, is the window's background. */
 #sheld {
@@ -62,10 +62,6 @@
     white-space: nowrap;
     border-radius: 6px 6px 0 0;
     opacity: 0.7;
-}
-
-.tab-strip-tab.home {
-    flex-shrink: 0;
 }
 
 .tab-strip-tab:hover,
@@ -150,12 +146,12 @@ body.tabIconsOnly .tab-strip-tab {
     z-index: 30;
 }
 
-#sheld.tab-shows-home #home_tab {
+#sheld.tab-shows-new #home_tab {
     display: flex;
     flex-direction: column;
 }
 
-#sheld.tab-shows-home #chat_tab,
+#sheld.tab-shows-new #chat_tab,
 #sheld.tab-shows-page #chat_tab {
     display: none;
 }
@@ -197,19 +193,36 @@ body.tabIconsOnly .tab-strip-tab {
     }
 
     .tab-list-header {
-        display: block;
+        display: flex;
+        border-bottom: 1px solid var(--SmartThemeBorderColor);
+        background-color: var(--SmartThemeBlurTintColor);
     }
+}
+
+.tab-strip-new {
+    flex-shrink: 0;
+    padding: 4px 10px;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.6;
+}
+
+.tab-strip-new:hover,
+.tab-strip-new:focus-visible {
+    opacity: 1;
 }
 
 .tab-list-toggle {
     display: flex;
     align-items: center;
     gap: 6px;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     padding: 6px 10px;
     border: none;
-    border-bottom: 1px solid var(--SmartThemeBorderColor);
-    background-color: var(--SmartThemeBlurTintColor);
+    background: none;
     color: inherit;
     cursor: pointer;
 }
@@ -261,7 +274,7 @@ body.tabIconsOnly .tab-strip-tab {
     background-color: var(--SmartThemeChatTintColor);
 }
 
-.home-tab {
+.launcher {
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -269,31 +282,50 @@ body.tabIconsOnly .tab-strip-tab {
     min-height: 0;
 }
 
-.home-tab-heading {
+.launcher-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.launcher-heading h3 {
     margin: 0;
 }
 
-.home-tab .recent-history-list {
+.launcher-hints {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 10px;
+    margin: 0;
+    opacity: 0.7;
+}
+
+.launcher-hints dd {
+    margin: 0;
+}
+
+.launcher .recent-history-list {
     overflow: visible;
 }
 
-.home-new-chat-kinds {
+.launcher-new-chat-kinds {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
 }
 
-.home-new-chat-kinds .menu_button.active {
+.launcher-new-chat-kinds .menu_button.active {
     background-color: var(--cobalt30a);
 }
 
-.home-new-chat-picker {
+.launcher-new-chat-picker {
     display: flex;
     flex-direction: column;
     gap: 4px;
 }
 
-.home-new-chat-found {
+.launcher-new-chat-found {
     list-style: none;
     margin: 0;
     padding: 0;

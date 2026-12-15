@@ -1,3 +1,3 @@
 export { RecentHistory } from './RecentHistory.tsx';
-export { Home } from './Home.tsx';
+export { Launcher } from './Launcher.tsx';
 export type { OldPage } from './List.tsx';

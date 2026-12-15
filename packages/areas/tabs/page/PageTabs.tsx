@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import type { PageWindow } from '@st/page/client';
 import { TabProvider, useTab } from '@st/page/context';
 import { VIEW } from '../protocol.ts';
-import type { ListView } from '../protocol.ts';
+import type { ListView, Tab } from '../protocol.ts';
 import type { PageOpener } from './compat.ts';
 
 // The bodies of the window's page tabs, each drawn in its tab's session. A hidden tab's body stays drawn, so it keeps
@@ -15,7 +15,9 @@ export function PageTabs(props: {
 }) {
     const { client } = useTab();
     const view = client.view<ListView>(VIEW);
-    const pageTabs = () => view()?.tabs.filter((tab) => tab.kind === 'page') ?? [];
+    const pageTabs = () =>
+        view()?.tabs.filter((tab): tab is Tab & { session: string } => tab.kind === 'page' && tab.session !== null) ??
+        [];
     return (
         <For each={pageTabs()}>
             {(tab) => {

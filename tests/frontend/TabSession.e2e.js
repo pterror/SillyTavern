@@ -57,14 +57,14 @@ async function openChat(page) {
         // @ts-ignore
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });
-    await expect(page.locator('#tab_strip [role=tab]').nth(1)).toContainText('Seraphina');
+    await expect(page.locator('#tab_strip [role=tab]').first()).toContainText('Seraphina');
 }
 
-test('a new window starts with Home and a fork of the active chat tab of the window used last', async ({ browser, baseURL }) => {
+test('a new window starts with one empty tab, its old code acting for the window\'s own session', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const first = await freshTab(context);
-        expect((await windowState(first)).tabs.map(tab => tab.id)).toEqual(['home']);
+        expect((await windowState(first)).tabs.map(tab => tab.title)).toEqual(['New tab']);
         await openChat(first);
         const before = await windowState(first);
         expect(before.chat).not.toBeNull();
@@ -72,12 +72,12 @@ test('a new window starts with Home and a fork of the active chat tab of the win
         expect(before.old).not.toBe(before.home);
 
         const second = await freshTab(context);
-        await expect(second.locator('#tab_strip [role=tab]').nth(1)).toContainText('Seraphina');
+        await expect(second.locator('#tab_strip [role=tab]')).toHaveCount(1);
         const copied = await windowState(second);
+        expect(copied.tabs.map(tab => tab.title)).toEqual(['New tab']);
         expect(copied.home).not.toBe(before.home);
-        expect(copied.chat).not.toBeNull();
-        expect(copied.chat).not.toBe(before.chat);
-        expect(copied.old).toBe(copied.chat);
+        expect(copied.chat).toBeNull();
+        expect(copied.old).toBe(copied.home);
         expect(await windowState(first)).toEqual(before);
     } finally {
         await context.close();
@@ -92,7 +92,7 @@ test('a duplicated window forks every session in its list', async ({ browser, ba
         const before = await windowState(original);
 
         const duplicate = await tabWith(context, await tabStorage(original));
-        await expect(duplicate.locator('#tab_strip [role=tab]').nth(1)).toContainText('Seraphina');
+        await expect(duplicate.locator('#tab_strip [role=tab]').first()).toContainText('Seraphina');
         const forked = await windowState(duplicate);
         expect(forked.home).not.toBe(before.home);
         expect(forked.chat).not.toBe(before.chat);

@@ -3,7 +3,7 @@ import { AvatarImage } from '@st/page/avatar';
 import type { Anchor } from '@st/page/command-surfaces';
 import type { Command } from '@st/page/commands';
 import { useTab, useUi } from '@st/page/context';
-import { HOME, VIEW } from '../protocol.ts';
+import { VIEW } from '../protocol.ts';
 import type { ListView, Tab } from '../protocol.ts';
 
 export type OldPage = {
@@ -37,13 +37,13 @@ export function TabStrip(props: {
     };
     const chatName = (tab: Tab) => tab.title?.name ?? t('New chat');
     const title = (tab: Tab) => {
-        if (tab.kind === 'home') return t('Home');
+        if (tab.kind === 'new') return t('New tab');
         if (tab.kind === 'chat') return chatName(tab);
         const page = props.pages[tab.page ?? '']?.label ?? tab.page ?? '';
         return tab.subject === null ? page : `${page} · ${tab.subject}`;
     };
     const icon = (tab: Tab) => {
-        if (tab.kind === 'home') return 'fa-house';
+        if (tab.kind === 'new') return 'fa-compass';
         if (tab.kind === 'chat') return 'fa-comments';
         return props.pages[tab.page ?? '']?.icon ?? 'fa-file';
     };
@@ -61,9 +61,7 @@ export function TabStrip(props: {
     // The tabs `tabs.closeMany` closes, picked as the server picks them, so the old page is asked first about its chat.
     const closing = (list: ListView, many: Many) => {
         const at = many.which === 'right' ? list.tabs.findIndex((tab) => tab.id === many.of) + 1 : 0;
-        return list.tabs
-            .slice(at)
-            .filter((tab) => tab.id !== HOME && !tab.pinned && (many.which === 'all' || tab.id !== many.of));
+        return list.tabs.slice(at).filter((tab) => !tab.pinned && (many.which === 'all' || tab.id !== many.of));
     };
     const closeMany = (many: Many) => {
         const list = view();
@@ -83,7 +81,7 @@ export function TabStrip(props: {
         const all: Many = { which: 'all' };
         const closes = (many: Many) => list !== undefined && closing(list, many).length > 0;
         const actions: (Action | false)[] = [
-            tab.id !== HOME && {
+            {
                 name: 'pin',
                 label: tab.pinned ? t('Unpin tab') : t('Pin tab'),
                 run: () => void act('tabs.pin', { id: tab.id, pinned: !tab.pinned }),
@@ -96,7 +94,7 @@ export function TabStrip(props: {
                     void act('tabs.openPage', { page: tab.page, from: tab.id, new: true });
                 },
             },
-            tab.id !== HOME && { name: 'close', label: t('Close tab'), run: () => close(tab) },
+            { name: 'close', label: t('Close tab'), run: () => close(tab) },
             closes(others) && { name: 'closeOthers', label: t('Close other tabs'), run: () => closeMany(others) },
             closes(right) && { name: 'closeRight', label: t('Close tabs to the right'), run: () => closeMany(right) },
             closes(all) && { name: 'closeAll', label: t('Close all tabs'), run: () => closeMany(all) },
@@ -125,8 +123,28 @@ export function TabStrip(props: {
         when: () => activeAction(name) !== undefined,
         run: () => activeAction(name)?.run(),
     });
+    const newTab = () => {
+        props.old.shown();
+        void act('tabs.new', {});
+    };
+    const newTabButton = () => (
+        <button
+            type="button"
+            class="tab-strip-new fa-solid fa-plus"
+            title={t('New tab')}
+            aria-label={t('New tab')}
+            onClick={newTab}
+        />
+    );
     onCleanup(
         commands.register([
+            {
+                id: 'tab.new',
+                label: t('New tab'),
+                category: t('Tabs'),
+                keys: ['alt+n'],
+                run: newTab,
+            },
             paletteAction('pin', t('Pin or unpin tab')),
             paletteAction('another', t('Open another tab of this page')),
             paletteAction('close', t('Close tab')),
@@ -136,18 +154,16 @@ export function TabStrip(props: {
         ]),
     );
     const closeButton = (tab: Tab) => (
-        <Show when={tab.id !== HOME}>
-            <button
-                type="button"
-                class="tab-strip-close fa-solid fa-xmark"
-                title={t('Close tab')}
-                aria-label={t('Close tab')}
-                onClick={(event) => {
-                    event.stopPropagation();
-                    close(tab);
-                }}
-            />
-        </Show>
+        <button
+            type="button"
+            class="tab-strip-close fa-solid fa-xmark"
+            title={t('Close tab')}
+            aria-label={t('Close tab')}
+            onClick={(event) => {
+                event.stopPropagation();
+                close(tab);
+            }}
+        />
     );
     // A chat tab in a chat shows its character's or group's image in place of its icon.
     const label = (tab: Tab) => (
@@ -181,19 +197,16 @@ export function TabStrip(props: {
                             {(tab, index) => (
                                 <div
                                     role="tab"
-                                    class={[
-                                        'tab-strip-tab',
-                                        { active: tab.id === list().active, home: tab.id === HOME },
-                                    ]}
+                                    class={['tab-strip-tab', { active: tab.id === list().active }]}
                                     aria-selected={tab.id === list().active ? 'true' : 'false'}
                                     tabindex={tab.id === list().active ? '0' : '-1'}
                                     title={title(tab)}
                                     aria-label={title(tab)}
                                     data-tab={tab.id}
-                                    draggable={tab.id === HOME ? 'false' : 'true'}
+                                    draggable="true"
                                     onClick={() => activate(list(), tab)}
                                     onAuxClick={(event) => {
-                                        if (event.button === 1 && tab.id !== HOME) close(tab);
+                                        if (event.button === 1) close(tab);
                                     }}
                                     onContextMenu={(event) => openMenu(event, tab)}
                                     onKeyDown={(event) => {
@@ -208,12 +221,12 @@ export function TabStrip(props: {
                                     }}
                                     onDragEnd={() => setDragged(null)}
                                     onDragOver={(event) => {
-                                        if (dragged() !== null && tab.id !== HOME) event.preventDefault();
+                                        if (dragged() !== null) event.preventDefault();
                                     }}
                                     onDrop={(event) => {
                                         const id = dragged();
                                         setDragged(null);
-                                        if (id === null || id === tab.id || tab.id === HOME) return;
+                                        if (id === null || id === tab.id) return;
                                         event.preventDefault();
                                         void act('tabs.move', { id, to: index() });
                                     }}
@@ -223,6 +236,7 @@ export function TabStrip(props: {
                                 </div>
                             )}
                         </For>
+                        {newTabButton()}
                     </div>
                     <div class="tab-list-header">
                         <Show when={list().tabs.find((tab) => tab.id === list().active)}>
@@ -246,6 +260,7 @@ export function TabStrip(props: {
                                 </button>
                             )}
                         </Show>
+                        {newTabButton()}
                         <Show when={list().listOpen}>
                             <ul id="tab_list" class="tab-list" role="listbox" aria-label={t('Tabs')}>
                                 <For each={list().tabs}>

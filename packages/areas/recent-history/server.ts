@@ -71,7 +71,8 @@ type History = v.InferOutput<typeof tabState>;
 
 const fresh = (of: Of | null): History => ({ of, pages: 1, expanded: {}, finding: null });
 
-// A page acting on a chat tab acts for that tab's session; Home, and a page acting on none, act for their own and have no chat.
+// A page acting on a chat tab acts for that tab's session; the window's own session (the launcher an empty tab shows),
+// and a page acting on none, act for their own and have no chat.
 const boundIn = (context: ViewContext): boolean => context.actsFor !== context.session;
 
 const ofIn = (history: History, context: ViewContext): Of =>

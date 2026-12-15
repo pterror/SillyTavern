@@ -8,6 +8,12 @@ const backgroundsPage = page => page.locator('.page-tab[data-page="backgrounds"]
 const tabs = page => page.locator('#tab_strip [role=tab]');
 
 /**
+ * Adds an empty tab and shows it, whose background is the window's own.
+ * @param {import('@playwright/test').Page} page
+ */
+const newTab = page => page.locator('#tab_strip .tab-strip > .tab-strip-new').click();
+
+/**
  * Opens the Backgrounds page from the active tab.
  * @param {import('@playwright/test').Page} page
  */
@@ -155,7 +161,7 @@ test.describe('backgrounds', () => {
         await testSetup.awaitST({ page });
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${chats}`);
 
-        await tabs(page).first().click();
+        await newTab(page);
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
 
         await tabs(page).filter({ hasText: 'Scenery' }).click();
@@ -217,7 +223,7 @@ test.describe('backgrounds', () => {
         await expect(systemThumb(page, characters)).toHaveClass(/selected-background/);
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${characters}`);
 
-        await tabs(page).first().click();
+        await newTab(page);
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
 
         await chatTab.click();
@@ -230,7 +236,7 @@ test.describe('backgrounds', () => {
         await expect(systemThumb(page, users)).toHaveClass(/selected-background/);
         await chatTab.click();
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${characters}`);
-        await tabs(page).first().click();
+        await tabs(page).filter({ hasText: 'New tab' }).click();
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${users}`);
     });
 

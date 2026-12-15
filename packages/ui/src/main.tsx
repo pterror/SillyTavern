@@ -110,12 +110,11 @@ import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from 
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { Help } from '@st/help/page';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
-import { Home, RecentHistory } from '@st/recent-history/page';
+import { Launcher, RecentHistory } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { ChatTarget, PageTabs, TabStrip, pageOpener, tabsCompat } from '@st/tabs/page';
 import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
-import { HOME } from '@st/tabs/protocol';
 import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
@@ -168,7 +167,7 @@ export type StartOptions = {
         controls: ControlPorts;
     };
     headers: () => Record<string, string>;
-    // The window's home session, Home's.
+    // The window's home session, which identifies the window; its empty tabs' launcher is drawn in it.
     home: () => string;
     // The session old code acts for: the chat tab's, or the window's home while it has none (docs/design/tabs.md,
     // stage 1).
@@ -204,8 +203,8 @@ export type StartOptions = {
         // The top bar's Worlds icon, which opens the worldbuilding page.
         worldbuilding: HTMLElement;
         usageStats: UsageStatsButtons;
-        // The main area, whose `tab-shows-<kind>` class names the kind of the active tab; the strip, Home and the
-        // page tabs are drawn in it.
+        // The main area, whose `tab-shows-<kind>` class names the kind of the active tab; the strip, the launcher
+        // and the page tabs are drawn in it.
         main: HTMLElement;
         tabStrip: HTMLElement;
         home: HTMLElement;
@@ -232,12 +231,14 @@ export function start(options: StartOptions) {
     };
     const openPage = pageOpener(pageWindow, shown);
     const tabs = tabsCompat(pageWindow, openPage, shown);
-    const homeTab: Tab = {
-        id: HOME,
+    // What is drawn in the window's own session: the strip, the page tabs' host and the launcher an empty tab shows,
+    // which opens from the tab shown.
+    const windowTab: Tab = {
+        id: 'window',
         session: options.home,
         client: pageWindow.home,
-        active: () => tabs.active()?.id === HOME,
-        openPage: (page) => openPage(page, HOME),
+        active: () => (tabs.active()?.kind ?? 'new') === 'new',
+        openPage: (page) => openPage(page, tabs.active()?.id ?? null),
     };
     const oldTab: Tab = {
         id: 'old',
@@ -424,9 +425,10 @@ export function start(options: StartOptions) {
     const activeClient = () => {
         const active = tabs.active();
         if (!active) return pageWindow.home;
+        if (active.session === null) return pageWindow.home;
         return active.kind === 'chat' ? client : pageWindow.client(active.session);
     };
-    mountIn(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} client={activeClient} />, homeTab);
+    mountIn(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} client={activeClient} />, windowTab);
     mount(backgroundAnimation, () => <AnimationOption />);
 
     const { settingsLevels, ccContext, ccSamplers, ccUtility, ccOptions, tgTop, tgSamplers, tgCfg, commonLengths } =
@@ -567,7 +569,7 @@ export function start(options: StartOptions) {
                 menu={(anchor, list) => surfaces.openMenu(anchor, list)}
             />
         ),
-        homeTab,
+        windowTab,
     );
     mountIn(
         pageTabs,
@@ -578,15 +580,15 @@ export function start(options: StartOptions) {
                 openPage={openPage}
             />
         ),
-        homeTab,
+        windowTab,
     );
     mountIn(
         home,
         () => {
             createEffect(
-                () => tabs.active()?.kind ?? null,
-                (kind: TabKind | null) => {
-                    for (const each of ['home', 'chat', 'page'] as const)
+                () => tabs.active()?.kind ?? 'new',
+                (kind: TabKind) => {
+                    for (const each of ['new', 'chat', 'page'] as const)
                         main.classList.toggle(`tab-shows-${each}`, kind === each);
                 },
             );
@@ -600,9 +602,9 @@ export function start(options: StartOptions) {
                     options.tabs.chatTabChanged(session);
                 },
             );
-            return <Home old={recentHistoryOld} />;
+            return <Launcher old={recentHistoryOld} openHistory={() => openRecentHistory(windowTab.openPage)} />;
         },
-        homeTab,
+        windowTab,
     );
 
     return {

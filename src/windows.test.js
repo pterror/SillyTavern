@@ -15,7 +15,7 @@ import { recentHistoryPorts } from './recent-history-ports.js';
 import { readTabStates, writeTabState } from './tab-states.js';
 import { tabsArea } from '@st/tabs/server';
 import { openReading } from '../engine/reads.js';
-import { HOME, VIEW } from '@st/tabs/protocol';
+import { VIEW } from '@st/tabs/protocol';
 
 const stores = await import('./user-stores.js');
 const { loadEngine } = await import('../engine/load.js');
@@ -78,25 +78,25 @@ async function tabOverrides(store, session) {
     return singlesOf(places.find(p => p.level === 'tab') ?? {});
 }
 
-test('a window keeps its tabs; a new one forks the active chat tab of the window used last, with its statements', async () => {
-    const { store, user, tabs, act, list, tree, send } = await newStore();
+test('a window keeps its tabs; a new one shows one empty tab and states what the window used last states', async () => {
+    const { store, user, tabs, act, list, send } = await newStore();
     const first = await tabs.startWindow(user, { home: null, from: null });
     assert.equal(first.chat, null);
+    assert.deepEqual((await list(first.home)).tabs.map(tab => tab.kind), ['new']);
     await state(store, first.home, { 'character_list/page_size': '10' });
     assert.equal('rejected' in await act(first.home, 'tabs.open', { chat: { avatar }, go: { opening: true } }), false);
-    const chat = (await list(first.home)).tabs[1];
+    const chat = (await list(first.home)).tabs[0];
+    assert.equal(chat.kind, 'chat');
     assert.equal(chat.title?.name, 'Aria');
-    assert.deepEqual(await tabOverrides(store, chat.session), { 'character_list/page_size': '10' });
-    await send(chat.session, ['hi']);
+    assert.deepEqual(await tabOverrides(store, /** @type {string} */ (chat.session)), { 'character_list/page_size': '10' });
+    await send(/** @type {string} */ (chat.session), ['hi']);
 
     assert.deepEqual(await tabs.startWindow(user, { home: first.home, from: null }), { home: first.home, chat: chat.session });
     assert.equal(await startSource(store.lib), first.home);
 
     const second = await tabs.startWindow(user, { home: null, from: null });
-    assert.notEqual(second.chat, null);
-    assert.notEqual(second.chat, chat.session);
-    assert.deepEqual(await store.chats.pointer(/** @type {string} */ (second.chat)), await store.chats.pointer(chat.session));
-    assert.equal((await store.chats.pointer(/** @type {string} */ (second.chat)))?.tree, tree);
+    assert.equal(second.chat, null);
+    assert.deepEqual((await list(second.home)).tabs.map(tab => tab.kind), ['new']);
     assert.deepEqual(await tabOverrides(store, second.home), { 'character_list/page_size': '10' });
     assert.equal(await store.lib.entity(TYPE.window, second.home) !== null, true);
 });
@@ -111,7 +111,7 @@ test('a duplicated window forks every session in its list', async () => {
     assert.notEqual(copy.home, home);
     assert.notEqual(copy.chat, chat.session);
     assert.deepEqual(await store.chats.pointer(/** @type {string} */ (copy.chat)), await store.chats.pointer(chat.session));
-    assert.deepEqual((await list(copy.home)).tabs.map(tab => tab.id), [HOME, chat.id]);
+    assert.deepEqual((await list(copy.home)).tabs.map(tab => tab.id), [chat.id]);
 });
 
 test('closing a chat tab deletes its session, and its places stay in recent history', async () => {
@@ -144,27 +144,16 @@ test('deleting a character\'s tree closes its chat tabs in every window', async 
     const { store, user, tabs, act, list, tree, send } = await newStore();
     const one = await tabs.startWindow(user, { home: null, from: null });
     await act(one.home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
-    await send((await list(one.home)).tabs[1].session, ['hi']);
+    await send((await list(one.home)).tabs[0].session, ['hi']);
     const two = await tabs.startWindow(user, { home: null, from: null });
-    assert.equal((await list(two.home)).tabs.length, 2);
+    await act(two.home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
     await store.lib.deleteEntity(TYPE.character, avatar, { keepChats: true });
     await tabs.treeDeleted(user, String(tree));
     for (const { home } of [one, two]) {
         const view = await list(home);
-        assert.deepEqual(view.tabs.map(tab => tab.id), [HOME]);
-        assert.equal(view.active, HOME);
+        assert.deepEqual(view.tabs, []);
+        assert.equal(view.active, null);
     }
-});
-
-test('a home session from before windows becomes a window whose chat tab forks it', async () => {
-    const { store, user, tabs, list, send } = await newStore();
-    const old = '0190a1b2-0000-7000-8000-00000000000a';
-    await send(old, ['before']);
-    const started = await tabs.startWindow(user, { home: old, from: null });
-    assert.equal(started.home, old);
-    assert.notEqual(started.chat, null);
-    assert.deepEqual(await store.chats.pointer(/** @type {string} */ (started.chat)), await store.chats.pointer(old));
-    assert.deepEqual((await list(old)).tabs.map(tab => tab.kind), ['home', 'chat']);
 });
 
 test('with no record of use, a new window starts from the newest tab that states anything', async () => {
@@ -180,7 +169,7 @@ test('with no record of use, a new window starts from the newest tab that states
 test('a page\'s state is kept with its session, copied with its window and deleted with its tab', async () => {
     const { store, user, tabs, act, list } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
-    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
     const page = (await list(home)).tabs[1];
     await writeTabState(store.lib, page.session, 'help', 'hotkeys');
     assert.deepEqual(await readTabStates(store.lib, page.session), { help: 'hotkeys' });
@@ -205,12 +194,12 @@ test('a page whose subject is deleted closes in every window, shown or not, and 
     });
     const [aria] = await store.lib.ids(TYPE.character, [avatar]);
     const one = await tabs.startWindow(user, { home: null, from: null });
-    await act(one.home, 'tabs.openPage', { page: 'help', from: HOME });
-    await act(one.home, 'tabs.openPage', { page: 'look', from: HOME });
+    await act(one.home, 'tabs.openPage', { page: 'help', from: null });
+    await act(one.home, 'tabs.openPage', { page: 'look', from: null });
     const page = (await list(one.home)).tabs.find(tab => tab.page === 'look');
     await writeTabState(store.lib, page.session, 'look', String(aria));
     const two = await tabs.startWindow(user, { home: null, from: one.home });
-    await act(two.home, 'tabs.activate', { id: HOME });
+    await act(two.home, 'tabs.activate', { id: (await list(two.home)).tabs.find(tab => tab.page === 'help')?.id });
     const copied = (await list(two.home)).tabs.find(tab => tab.page === 'look');
     assert.equal(copied.subject, avatar);
     await checked;
@@ -226,10 +215,10 @@ test('a change of a window reads it as the change before left it, not as its cal
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
     const caller = openReading();
-    assert.equal((await caller.run(() => list(home))).tabs.length, 2);
-    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
+    assert.equal((await caller.run(() => list(home))).tabs.length, 1);
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
     const chat = (await list(home)).tabs.find(tab => tab.kind === 'chat');
     await caller.run(() => act(home, 'tabs.close', { id: chat.id }));
     caller.end();
-    assert.deepEqual((await list(home)).tabs.map(tab => tab.page), [null, 'help']);
+    assert.deepEqual((await list(home)).tabs.map(tab => tab.page), ['help']);
 });

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect, test } from 'vite-plus/test';
-import { HOME, VIEW } from './protocol.ts';
+import { VIEW } from './protocol.ts';
 import type { ListView } from './protocol.ts';
 import { tabsArea } from './server.ts';
 import type { Ports, Stored } from './server.ts';
@@ -133,90 +133,121 @@ const avatarOf = (tree: string): Avatar => ({
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
 
-test('a new window starts with Home and a fork of the last-used window active chat tab', async () => {
-    const { tabs, act, list, trees, statements, forked } = stand();
+test('a new window shows one empty tab and states what the window used last states', async () => {
+    const { tabs, act, list, statements, forked } = stand();
     const first = await tabs.startWindow(user, { home: null, from: null });
     expect(first.chat).toBeNull();
-    expect((await list(first.home)).tabs.map((tab) => tab.kind)).toEqual(['home']);
+    const empty = (await list(first.home)).tabs;
+    expect(empty.map((tab) => tab.kind)).toEqual(['new']);
+    expect(empty[0]!.session).toBeNull();
+    expect((await list(first.home)).active).toBe(empty[0]!.id);
+    statements.set(first.home, 'home statements');
 
     await act(first.home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
     const opened = await list(first.home);
-    const chat = opened.tabs[1]!;
-    expect(trees.get(chat.session)).toBe('t1');
-    statements.set(first.home, 'home statements');
-    statements.set(chat.session, 'chat statements');
+    expect(opened.tabs.map((tab) => tab.kind)).toEqual(['chat']);
+    expect(statements.get(opened.tabs[0]!.session!)).toBe('home statements');
 
     const second = await tabs.startWindow(user, { home: null, from: null });
-    const view = await list(second.home);
-    expect(view.tabs.map((tab) => tab.kind)).toEqual(['home', 'chat']);
-    expect(forked).toEqual([chat.session]);
-    expect(second.chat).toBe(view.tabs[1]!.session);
-    expect(view.tabs[1]!.title).toEqual({ owner: { avatar: 'ivy.png' }, name: 'name of t1', avatar: avatarOf('t1') });
+    expect(second.chat).toBeNull();
+    expect((await list(second.home)).tabs.map((tab) => tab.kind)).toEqual(['new']);
     expect(statements.get(second.home)).toBe('home statements');
-    expect(statements.get(second.chat!)).toBe('chat statements');
+    expect(forked).toEqual([]);
 });
 
-test('opens, activates, moves and closes tabs, Home staying first and open', async () => {
+test('opens, adds, activates, moves and closes tabs, down to none', async () => {
     const { tabs, act, list, deleted } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     expect(rejected(await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } }))).toBeNull();
     const opened = await list(home);
-    const chat = opened.tabs[1]!;
+    const chat = opened.tabs[0]!;
+    expect(opened.tabs).toHaveLength(1);
     expect(opened.active).toBe(chat.id);
-    expect(opened.tabs[1]!.title).toEqual({ owner: { avatar: 'ivy.png' }, name: 'name of t1', avatar: avatarOf('t1') });
+    expect(chat.title).toEqual({ owner: { avatar: 'ivy.png' }, name: 'name of t1', avatar: avatarOf('t1') });
 
     expect(rejected(await act(home, 'tabs.open', { chat: { group: 'g' }, go: { opening: true } }))).toBeNull();
     const moved = await list(home);
-    expect(moved.tabs).toHaveLength(2);
-    expect(moved.tabs[1]!.session).toBe(chat.session);
-    expect(moved.tabs[1]!.title).toEqual({ owner: { group: 'g' }, name: 'name of t2', avatar: avatarOf('t2') });
-
+    expect(moved.tabs).toHaveLength(1);
+    expect(moved.tabs[0]!.session).toBe(chat.session);
+    expect(moved.tabs[0]!.title).toEqual({ owner: { group: 'g' }, name: 'name of t2', avatar: avatarOf('t2') });
     expect(rejected(await act(home, 'tabs.open', { chat: { group: 'g' }, go: { message: 'gone' } }))).toBe(
         'unknown node',
     );
-    expect(rejected(await act(home, 'tabs.activate', { id: HOME }))).toBeNull();
-    expect((await list(home)).active).toBe(HOME);
+
+    expect(rejected(await act(home, 'tabs.new', {}))).toBeNull();
+    const added = await list(home);
+    const empty = added.tabs[1]!;
+    expect(added.tabs.map((tab) => tab.kind)).toEqual(['chat', 'new']);
+    expect(added.active).toBe(empty.id);
+    expect(rejected(await act(home, 'tabs.activate', { id: chat.id }))).toBeNull();
+    expect((await list(home)).active).toBe(chat.id);
     expect(rejected(await act(home, 'tabs.activate', { id: 'nope' }))).not.toBeNull();
-    expect(rejected(await act(home, 'tabs.move', { id: HOME, to: 1 }))).not.toBeNull();
     expect(rejected(await act(home, 'tabs.move', { id: chat.id, to: 5 }))).toBeNull();
-    expect((await list(home)).tabs.map((tab) => tab.id)).toEqual([HOME, chat.id]);
+    expect((await list(home)).tabs.map((tab) => tab.id)).toEqual([empty.id, chat.id]);
+    expect(rejected(await act(home, 'tabs.move', { id: chat.id, to: 0 }))).toBeNull();
+    expect((await list(home)).tabs.map((tab) => tab.id)).toEqual([chat.id, empty.id]);
     expect(rejected(await act(home, 'tabs.showList', { open: true }))).toBeNull();
     expect((await list(home)).listOpen).toBe(true);
 
-    expect(rejected(await act(home, 'tabs.close', { id: HOME }))).toBe("Home can't be closed.");
-    await act(home, 'tabs.activate', { id: chat.id });
     expect(rejected(await act(home, 'tabs.close', { id: chat.id }))).toBeNull();
-    const closed = await list(home);
-    expect(closed.tabs.map((tab) => tab.id)).toEqual([HOME]);
-    expect(closed.active).toBe(HOME);
+    expect((await list(home)).active).toBe(empty.id);
     expect(deleted).toEqual([chat.session]);
+    expect(rejected(await act(home, 'tabs.close', { id: empty.id }))).toBeNull();
+    const closed = await list(home);
+    expect(closed.tabs).toEqual([]);
+    expect(closed.active).toBeNull();
+    expect(deleted).toEqual([chat.session]);
+});
+
+test('what is opened from an empty tab takes its place, pinned if it was', async () => {
+    const { tabs, act, list } = stand();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    const chat = (await list(home)).tabs[0]!;
+    await act(home, 'tabs.new', {});
+    await act(home, 'tabs.new', {});
+    const [, first, second] = (await list(home)).tabs;
+    expect((await list(home)).active).toBe(second!.id);
+
+    await act(home, 'tabs.pin', { id: second!.id, pinned: true });
+    await act(home, 'tabs.openPage', { page: 'help', from: second!.id });
+    const page = (await list(home)).tabs[2]!;
+    expect(page).toMatchObject({ kind: 'page', page: 'help', pinned: true });
+    expect((await list(home)).active).toBe(page.id);
+
+    // The window has one chat tab: from an empty tab, it moves there.
+    await act(home, 'tabs.activate', { id: first!.id });
+    await act(home, 'tabs.open', { chat: { group: 'g' } });
+    const after = await list(home);
+    expect(after.tabs.map((tab) => tab.id)).toEqual([chat.id, page.id]);
+    expect(after.active).toBe(chat.id);
+
+    // From no tab, the page opens last.
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: null });
+    expect((await list(home)).tabs.map((tab) => tab.page)).toEqual([null, 'help', 'backgrounds']);
 });
 
 test('closing a tab activates its right neighbor, else its left', async () => {
     const { tabs, act, list, windows } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     const tab = (id: string) => ({ id, kind: 'chat' as const, session: `x${id}` });
-    windows.set(home, {
-        tabs: [{ id: HOME, kind: 'home', session: home }, tab('a'), tab('b'), tab('c')],
-        active: 'b',
-        listOpen: false,
-    });
+    windows.set(home, { tabs: [tab('a'), tab('b'), tab('c')], active: 'b', listOpen: false, lastChat: null });
     await act(home, 'tabs.close', { id: 'b' });
     expect((await list(home)).active).toBe('c');
     await act(home, 'tabs.close', { id: 'c' });
     expect((await list(home)).active).toBe('a');
     await act(home, 'tabs.close', { id: 'a' });
-    expect((await list(home)).active).toBe(HOME);
+    expect((await list(home)).active).toBeNull();
 });
 
 test("closing a chat tab deletes its session only when it isn't named", async () => {
     const { tabs, act, list, named, deleted } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
-    const chat = (await list(home)).tabs[1]!;
-    named.add(chat.session);
+    const chat = (await list(home)).tabs[0]!;
+    named.add(chat.session!);
     await act(home, 'tabs.close', { id: chat.id });
-    expect((await list(home)).tabs).toHaveLength(1);
+    expect((await list(home)).tabs).toHaveLength(0);
     expect(deleted).toEqual([]);
 });
 
@@ -224,37 +255,35 @@ test('a reload restores the tabs and the active tab', async () => {
     const { tabs, act, list } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
-    await act(home, 'tabs.activate', { id: HOME });
+    await act(home, 'tabs.new', {});
     const before = await list(home);
     const again = await tabs.startWindow(user, { home, from: null });
-    expect(again).toEqual({ home, chat: before.tabs[1]!.session });
+    expect(again).toEqual({ home, chat: before.tabs[0]!.session });
     expect(await list(home)).toEqual(before);
+});
+
+test('a window that is not kept starts with one empty tab', async () => {
+    const { tabs, list, trees } = stand();
+    trees.set('old', 't1');
+    const started = await tabs.startWindow(user, { home: 'old', from: null });
+    expect(started).toEqual({ home: 'old', chat: null });
+    expect((await list('old')).tabs.map((tab) => tab.kind)).toEqual(['new']);
 });
 
 test('a duplicated window forks every session in its list', async () => {
     const { tabs, act, list, forked } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
-    await act(home, 'tabs.activate', { id: HOME });
+    await act(home, 'tabs.new', {});
     const original = await list(home);
     const copy = await tabs.startWindow(user, { home: null, from: home });
     expect(copy.home).not.toBe(home);
     const view = await list(copy.home);
     expect(view.tabs.map((tab) => tab.id)).toEqual(original.tabs.map((tab) => tab.id));
-    expect(view.tabs[1]!.session).not.toBe(original.tabs[1]!.session);
-    expect(forked).toEqual([original.tabs[1]!.session]);
-    expect(view.active).toBe(HOME);
+    expect(view.tabs[0]!.session).not.toBe(original.tabs[0]!.session);
+    expect(forked).toEqual([original.tabs[0]!.session]);
+    expect(view.active).toBe(original.tabs[1]!.id);
     expect(await list(home)).toEqual(original);
-});
-
-test('a home session from before windows becomes a window whose chat tab forks it', async () => {
-    const { tabs, list, trees } = stand();
-    trees.set('old', 't1');
-    const started = await tabs.startWindow(user, { home: 'old', from: null });
-    expect(started.home).toBe('old');
-    const view = await list('old');
-    expect(view.tabs.map((tab) => tab.kind)).toEqual(['home', 'chat']);
-    expect(trees.get(started.chat!)).toBe('t1');
 });
 
 test('deleting a tree closes every chat tab on it in every window', async () => {
@@ -262,31 +291,31 @@ test('deleting a tree closes every chat tab on it in every window', async () => 
     const one = await tabs.startWindow(user, { home: null, from: null });
     await act(one.home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
     const two = await tabs.startWindow(user, { home: null, from: null });
+    await act(two.home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
     const three = await tabs.startWindow(user, { home: null, from: null });
-    await act(three.home, 'tabs.activate', { id: HOME });
-    await act(three.home, 'tabs.close', { id: (await list(three.home)).tabs[1]!.id });
     await act(three.home, 'tabs.open', { chat: { group: 'g' }, go: { opening: true } });
     const changed: string[] = [];
     tabs.watch(user, two.home, () => changed.push(two.home));
     deleted.length = 0;
 
     await tabs.treeDeleted(user, 't1');
-    expect((await list(one.home)).tabs.map((tab) => tab.kind)).toEqual(['home']);
-    expect((await list(one.home)).active).toBe(HOME);
-    expect((await list(two.home)).tabs.map((tab) => tab.kind)).toEqual(['home']);
-    expect((await list(three.home)).tabs.map((tab) => tab.title?.name)).toEqual([undefined, 'name of t2']);
+    expect((await list(one.home)).tabs).toEqual([]);
+    expect((await list(one.home)).active).toBeNull();
+    expect((await list(two.home)).tabs).toEqual([]);
+    expect((await list(three.home)).tabs.map((tab) => tab.title?.name)).toEqual(['name of t2']);
     expect(deleted).toHaveLength(2);
     expect(changed).toEqual([two.home]);
 });
 
-test('names the sessions a window shows for its stream', async () => {
+test('names the sessions a window shows for its stream, its own first', async () => {
     const { tabs, act, list } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     expect(await tabs.sessionsOf(user, home)).toEqual({ all: [{ session: home, actsFor: null }], chat: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
-    const chat = (await list(home)).tabs[1]!;
+    const chat = (await list(home)).tabs[0]!;
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
-    const page = (await list(home)).tabs[2]!.session;
+    await act(home, 'tabs.new', {});
+    const page = (await list(home)).tabs[1]!.session;
     expect(await tabs.sessionsOf(user, home)).toEqual({
         all: [
             { session: home, actsFor: null },
@@ -297,22 +326,23 @@ test('names the sessions a window shows for its stream', async () => {
     });
 });
 
-test('a page is one tab wherever it is opened from, and its title names no chat', async () => {
+test('a page opened again shows the tab it has, and its title names no chat', async () => {
     const { tabs, act, list, statements } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
-    const chat = (await list(home)).tabs[1]!;
-    statements.set(chat.session, 'chat statements');
+    const chat = (await list(home)).tabs[0]!;
+    statements.set(chat.session!, 'chat statements');
 
     const opened = await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
-    const page = (await list(home)).tabs[2]!;
+    const page = (await list(home)).tabs[1]!;
     expect(opened).toMatchObject({ outcome: { session: page.session } });
     expect(page).toMatchObject({ kind: 'page', page: 'backgrounds', actsOn: chat.id, target: null, title: null });
     expect((await list(home)).active).toBe(page.id);
-    expect(statements.get(page.session)).toBe('chat statements');
+    expect(statements.get(page.session!)).toBe('chat statements');
 
-    await act(home, 'tabs.activate', { id: HOME });
-    for (const from of [HOME, page.id, chat.id]) {
+    await act(home, 'tabs.new', {});
+    const empty = (await list(home)).tabs[2]!;
+    for (const from of [empty.id, page.id, chat.id, null]) {
         expect(await act(home, 'tabs.openPage', { page: 'backgrounds', from })).toMatchObject({
             outcome: { session: page.session },
         });
@@ -323,7 +353,7 @@ test('a page is one tab wherever it is opened from, and its title names no chat'
     await act(home, 'tabs.openPage', { page: 'help', from: chat.id });
     expect((await list(home)).tabs.find((tab) => tab.page === 'help')).toMatchObject({ actsOn: null });
 
-    expect(rejected(await act(home, 'tabs.openPage', { page: 'nope', from: HOME }))).not.toBeNull();
+    expect(rejected(await act(home, 'tabs.openPage', { page: 'nope', from: null }))).not.toBeNull();
     expect(rejected(await act(home, 'tabs.openPage', { page: 'help', from: 'nope' }))).not.toBeNull();
 });
 
@@ -332,11 +362,10 @@ test('a page acts on the chat tab the user was in last, unless it targets anothe
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     windows.set(home, {
         tabs: [
-            { id: HOME, kind: 'home', session: home },
             { id: 'a', kind: 'chat', session: 'sa' },
             { id: 'b', kind: 'chat', session: 'sb' },
-            { id: 'p', kind: 'page', session: 'sp', page: 'backgrounds' },
-            { id: 'h', kind: 'page', session: 'sh', page: 'help' },
+            { id: 'p', kind: 'page', session: 'sp', page: 'backgrounds', target: null },
+            { id: 'h', kind: 'page', session: 'sh', page: 'help', target: null },
         ],
         active: 'a',
         listOpen: false,
@@ -370,14 +399,14 @@ test("closing a chat tab leaves the pages, which act on no chat once there's non
     const { tabs, act, list, deleted } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
-    const chat = (await list(home)).tabs[1]!;
+    const chat = (await list(home)).tabs[0]!;
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
-    const page = (await list(home)).tabs[2]!;
+    const page = (await list(home)).tabs[1]!;
 
     await act(home, 'tabs.close', { id: chat.id });
     const after = await list(home);
-    expect(after.tabs.map((tab) => tab.id)).toEqual([HOME, page.id]);
-    expect(after.tabs[1]).toMatchObject({ actsOn: null });
+    expect(after.tabs.map((tab) => tab.id)).toEqual([page.id]);
+    expect(after.tabs[0]).toMatchObject({ actsOn: null });
     expect(after.lastChat).toBeNull();
     expect(deleted).toEqual([chat.session]);
     expect((await tabs.sessionsOf(user, home)).all[1]).toEqual({ session: page.session, actsFor: null });
@@ -387,13 +416,14 @@ test('a duplicated window keeps its page tabs with sessions of their own', async
     const { tabs, act, list } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
-    const chat = (await list(home)).tabs[1]!;
+    const chat = (await list(home)).tabs[0]!;
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
-    await act(home, 'tabs.target', { id: (await list(home)).tabs[2]!.id, target: chat.id });
+    const page = (await list(home)).tabs[1]!;
+    await act(home, 'tabs.target', { id: page.id, target: chat.id });
     const copy = await tabs.startWindow(user, { home: null, from: home });
-    const [, copiedChat, copiedPage] = (await list(copy.home)).tabs;
-    expect(copiedPage).toMatchObject({ id: (await list(home)).tabs[2]!.id, target: chat.id, actsOn: chat.id });
-    expect(copiedPage!.session).not.toBe((await list(home)).tabs[2]!.session);
+    const [copiedChat, copiedPage] = (await list(copy.home)).tabs;
+    expect(copiedPage).toMatchObject({ id: page.id, target: chat.id, actsOn: chat.id });
+    expect(copiedPage!.session).not.toBe(page.session);
     expect((await tabs.sessionsOf(user, copy.home)).all[2]).toEqual({
         session: copiedPage!.session,
         actsFor: copiedChat!.session,
@@ -404,32 +434,32 @@ test("a duplicated window's tabs keep the areas' states their originals have", a
     const { tabs, act, list, tabStates } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
-    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
-    const [, chat, page] = (await list(home)).tabs;
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
+    const [chat, page] = (await list(home)).tabs;
     tabStates.set(home, 'home state');
-    tabStates.set(chat!.session, 'chat state');
-    tabStates.set(page!.session, 'page state');
+    tabStates.set(chat!.session!, 'chat state');
+    tabStates.set(page!.session!, 'page state');
     const copy = await tabs.startWindow(user, { home: null, from: home });
-    const [copiedHome, copiedChat, copiedPage] = (await list(copy.home)).tabs;
-    expect(tabStates.get(copiedHome!.session)).toBe('home state');
-    expect(tabStates.get(copiedChat!.session)).toBe('chat state');
-    expect(tabStates.get(copiedPage!.session)).toBe('page state');
+    const [copiedChat, copiedPage] = (await list(copy.home)).tabs;
+    expect(tabStates.get(copy.home)).toBe('home state');
+    expect(tabStates.get(copiedChat!.session!)).toBe('chat state');
+    expect(tabStates.get(copiedPage!.session!)).toBe('page state');
 });
 
 test("a page's tab names what its area says the page edits in the tab's session", async () => {
     const { tabs, act, list, editing } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
-    const chat = (await list(home)).tabs[1]!;
+    const chat = (await list(home)).tabs[0]!;
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
-    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
+    await act(home, 'tabs.openPage', { page: 'help', from: chat.id });
     const page = (await list(home)).tabs.find((tab) => tab.page === 'backgrounds')!;
     expect(page.subject).toBeNull();
-    editing.set(page.session, 'Dusk');
+    editing.set(page.session!, 'Dusk');
     const shown = await list(home);
     expect(shown.tabs.find((tab) => tab.id === page.id)).toMatchObject({ subject: 'Dusk', title: null });
     expect(shown.tabs.filter((tab) => tab.subject !== null).map((tab) => tab.id)).toEqual([page.id]);
-    editing.set(page.session, '');
+    editing.set(page.session!, '');
     expect((await list(home)).tabs.find((tab) => tab.id === page.id)?.subject).toBeNull();
 });
 
@@ -437,23 +467,24 @@ test('a page whose subject is deleted closes in every window, shown or not, with
     const { tabs, act, list, editing, gone, windowReads, deleted } = stand();
     const one = await tabs.startWindow(user, { home: null, from: null });
     await act(one.home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
-    const chat = (await list(one.home)).tabs[1]!;
+    const chat = (await list(one.home)).tabs[0]!;
     await act(one.home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
-    await act(one.home, 'tabs.openPage', { page: 'help', from: HOME });
+    await act(one.home, 'tabs.openPage', { page: 'help', from: chat.id });
     const two = await tabs.startWindow(user, { home: null, from: one.home });
-    await act(two.home, 'tabs.activate', { id: HOME });
     const page = (await list(one.home)).tabs.find((tab) => tab.page === 'backgrounds')!;
     const copied = (await list(two.home)).tabs.find((tab) => tab.page === 'backgrounds')!;
-    editing.set(page.session, 'Dusk');
-    editing.set(copied.session, 'Dusk');
+    await act(two.home, 'tabs.activate', { id: chat.id });
+    editing.set(page.session!, 'Dusk');
+    editing.set(copied.session!, 'Dusk');
     const three = await tabs.startWindow(user, { home: null, from: null });
-    await act(three.home, 'tabs.openPage', { page: 'backgrounds', from: HOME });
+    await act(three.home, 'tabs.openPage', { page: 'backgrounds', from: null });
     const other = (await list(three.home)).tabs.find((tab) => tab.page === 'backgrounds')!;
-    editing.set(other.session, 'Dawn');
+    editing.set(other.session!, 'Dawn');
 
+    const sorted = (items: (string | null)[]) => items.toSorted((a, b) => String(a).localeCompare(String(b)));
     windowReads.length = 0;
     await tabs.storeChanged(user, ['anything']);
-    expect(windowReads.sort()).toEqual([one.home, three.home, two.home].sort());
+    expect(sorted(windowReads)).toEqual(sorted([one.home, two.home, three.home]));
     windowReads.length = 0;
     await tabs.storeChanged(user, ['thing:Noon']);
     expect(windowReads).toEqual([]);
@@ -461,11 +492,11 @@ test('a page whose subject is deleted closes in every window, shown or not, with
     gone.add('Dusk');
     deleted.length = 0;
     await tabs.storeChanged(user, ['thing:Dusk']);
-    expect((await list(one.home)).tabs.map((tab) => tab.page)).toEqual([null, 'help', null]);
-    expect((await list(two.home)).tabs.map((tab) => tab.page)).toEqual([null, 'help', null]);
-    expect((await list(two.home)).active).toBe(HOME);
-    expect((await list(three.home)).tabs.map((tab) => tab.page)).toEqual([null, 'backgrounds', null]);
-    expect(deleted.sort()).toEqual([page.session, copied.session].sort());
+    expect((await list(one.home)).tabs.map((tab) => tab.page)).toEqual([null, 'help']);
+    expect((await list(two.home)).tabs.map((tab) => tab.page)).toEqual([null, 'help']);
+    expect((await list(two.home)).active).toBe(chat.id);
+    expect((await list(three.home)).tabs.map((tab) => tab.page)).toEqual([null, 'backgrounds']);
+    expect(sorted(deleted)).toEqual(sorted([page.session, copied.session]));
 });
 
 test('a page whose subject is deleted closes too in a window made after the last check', async () => {
@@ -473,11 +504,11 @@ test('a page whose subject is deleted closes too in a window made after the last
     await tabs.startWindow(user, { home: null, from: null });
     await tabs.storeChanged(user, ['anything']);
     const later = await tabs.startWindow(user, { home: null, from: null });
-    await act(later.home, 'tabs.openPage', { page: 'backgrounds', from: HOME });
-    editing.set((await list(later.home)).tabs[1]!.session, 'Dusk');
+    await act(later.home, 'tabs.openPage', { page: 'backgrounds', from: null });
+    editing.set((await list(later.home)).tabs[1]!.session!, 'Dusk');
     gone.add('Dusk');
     await tabs.storeChanged(user, ['windows', 'thing:Dusk']);
-    expect((await list(later.home)).tabs.map((tab) => tab.id)).toEqual([HOME]);
+    expect((await list(later.home)).tabs.map((tab) => tab.kind)).toEqual(['new']);
 });
 
 test("a user's closed account leaves nothing its checks read", async () => {
@@ -497,43 +528,44 @@ test('closing several tabs leaves the pinned ones, which close one by one', asyn
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     const tab = (id: string) => ({ id, kind: 'chat' as const, session: `x${id}` });
     windows.set(home, {
-        tabs: [{ id: HOME, kind: 'home', session: home }, tab('a'), tab('b'), tab('c'), tab('d')],
+        tabs: [tab('a'), tab('b'), tab('c'), tab('d')],
         active: 'd',
         listOpen: false,
+        lastChat: null,
     });
     const ids = async () => (await list(home)).tabs.map((each) => each.id);
     expect(rejected(await act(home, 'tabs.pin', { id: 'a', pinned: true }))).toBeNull();
     expect(rejected(await act(home, 'tabs.pin', { id: 'c', pinned: true }))).toBeNull();
-    expect(rejected(await act(home, 'tabs.pin', { id: HOME, pinned: true }))).not.toBeNull();
+    expect(rejected(await act(home, 'tabs.pin', { id: 'nope', pinned: true }))).not.toBeNull();
     expect((await list(home)).tabs.filter((each) => each.pinned).map((each) => each.id)).toEqual(['a', 'c']);
-    expect(await ids()).toEqual([HOME, 'a', 'b', 'c', 'd']);
+    expect(await ids()).toEqual(['a', 'b', 'c', 'd']);
 
     await act(home, 'tabs.closeMany', { which: 'right', of: 'b' });
-    expect(await ids()).toEqual([HOME, 'a', 'b', 'c']);
+    expect(await ids()).toEqual(['a', 'b', 'c']);
     expect((await list(home)).active).toBe('b');
     await act(home, 'tabs.closeMany', { which: 'others', of: 'c' });
-    expect(await ids()).toEqual([HOME, 'a', 'c']);
+    expect(await ids()).toEqual(['a', 'c']);
     expect((await list(home)).active).toBe('c');
     await act(home, 'tabs.closeMany', { which: 'all' });
-    expect(await ids()).toEqual([HOME, 'a', 'c']);
+    expect(await ids()).toEqual(['a', 'c']);
     expect(rejected(await act(home, 'tabs.closeMany', { which: 'others', of: 'nope' }))).not.toBeNull();
 
     await act(home, 'tabs.pin', { id: 'c', pinned: false });
     await act(home, 'tabs.closeMany', { which: 'all' });
-    expect(await ids()).toEqual([HOME, 'a']);
+    expect(await ids()).toEqual(['a']);
     expect(rejected(await act(home, 'tabs.close', { id: 'a' }))).toBeNull();
-    expect(await ids()).toEqual([HOME]);
+    expect(await ids()).toEqual([]);
 });
 
 test('a page opened as new gets a tab of its own beside the one showing it', async () => {
     const { tabs, act, list } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
-    await act(home, 'tabs.openPage', { page: 'help', from: HOME });
-    const first = (await list(home)).tabs[1]!;
+    await act(home, 'tabs.openPage', { page: 'help', from: (await list(home)).tabs[0]!.id });
+    const first = (await list(home)).tabs[0]!;
     const opened = await act(home, 'tabs.openPage', { page: 'help', from: first.id, new: true });
     const view = await list(home);
-    expect(view.tabs.map((tab) => tab.page)).toEqual([null, 'help', 'help']);
-    expect(view.tabs[2]!.session).not.toBe(first.session);
-    expect(opened).toMatchObject({ outcome: { session: view.tabs[2]!.session } });
-    expect(view.active).toBe(view.tabs[2]!.id);
+    expect(view.tabs.map((tab) => tab.page)).toEqual(['help', 'help']);
+    expect(view.tabs[1]!.session).not.toBe(first.session);
+    expect(opened).toMatchObject({ outcome: { session: view.tabs[1]!.session } });
+    expect(view.active).toBe(view.tabs[1]!.id);
 });

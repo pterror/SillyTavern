@@ -13,8 +13,10 @@ once, each generating on its own.
 - A page tab hosts an area's surface (Recent history, Backgrounds, settings, the character editor, ...). Page tabs
   aren't bound to chat tabs, and their titles name no chat. A page that acts on a chat acts on the chat tab the user
   was in last (the window's `lastChat`), unless it targets another: the level slider names the chat tab and offers a
-  picker of the window's chat tabs (`tabs.target`), the target kept until the user picks again or its tab closes. One
-  instance per page; opening it again, from anywhere, focuses it. A page that edits a thing names it after its label
+  picker of the window's chat tabs (`tabs.target`), the target kept until the user picks again or its tab closes. No
+  page is limited to one tab: opening a page focuses a tab already showing it, and "Open another tab of this page" (the
+  tab's menu, the palette; `tabs.openPage` with `new`) gives it another, with a session and state of its own. A page
+  that edits a thing names it after its label
   ("Look · Rogue", "Worlds · Eldoria"): its area's `subject`, read from the page's state as stored, so the title
   follows it.
 - A page tab has a session of its own, which its area keys the page's own state by (`ViewContext.session`). That state
@@ -33,9 +35,13 @@ once, each generating on its own.
   closes once it runs a command. Modal dialogs and light-dismissed popovers close, unpinned drawers close, and so does
   a pinned side panel lying over the main area (shown fullscreen). A tab is shown by the strip's input, as it is
   handled; by opening a chat (`tabs.open`) or a page, once its tab is the active one.
-- Home is a permanent first tab with no close button: recent lines across all trees with pin, rename and delete, and
-  "new chat with…". There is never an empty state, so there is no welcome screen, no temporary chat and no assistant
-  fallback.
+- No tab is permanent. An empty tab ("+" at the strip's end, or the "New tab" command) shows the launcher: "new chat
+  with…", the keys that open things, and recent lines across all trees with pin, rename and delete. The window with no
+  tabs at all shows the same. The launcher is drawn in the window's own session, so an empty tab has no session and
+  stores nothing; opening something from it (a chat, a recent line, a page) turns that tab into it, in place, as a
+  browser's new-tab page does. There is no welcome screen, no temporary chat and no assistant fallback.
+- Pinning a tab (its menu, the palette) only keeps it open when tabs close together (close others, to the right, all);
+  closing it alone still closes it. It keeps its place and is drawn as before, with a pin mark.
 - The character list stays a side panel: it is navigation, like VS Code's explorer. The character editor is a page.
 - Each settings drawer becomes a page in its tab's own session, its fields cascade settings edited through the level
   slider, and its old markup and saves go as it lands. What the old page still owns and the page needs (the image
@@ -50,20 +56,17 @@ once, each generating on its own.
 
 ### Opening
 
-- A plain click on a character or a Home entry opens it in the preview tab, reusing it if there is one. The preview
+- A plain click on a character or a recent line opens it in the preview tab, reusing it if there is one. The preview
   tab keeps its session's back and forward history. Typing in it or double-clicking its title makes it permanent; the
   next plain click gets a new preview tab.
 - Ctrl, Alt or middle click opens a new permanent tab.
-- A new blank tab ("+", or Ctrl+T) shows Home's content as a launcher in its own session; picking something there turns
-  that tab into it, in place, as a browser's new-tab page does. A blank tab isn't a chat and stores nothing until
-  something is picked; closing it just closes it.
 - A tree already shown in a tab focuses that tab. Two tabs may show one tree ("open in new tab" forks the session,
   `forkSession`); each has its own place.
 - A new tab copies the opener's tab-level settings statements (`copyTabStatements`), and opens right of it.
 
 ### Closing and deleting
 
-- Closing a tab activates its right neighbor, else its left, ending at Home.
+- Closing a tab activates its right neighbor, else its left; closing the last leaves the window with none.
 - Closing a chat tab deletes its session unless the session is named; its places stay in Recent history. The pages
   stay open, and those that targeted it act on the chat tab the user was in last.
 - Closing a tab doesn't stop its generation: the reply belongs to the tree and is stored at its anchor.
@@ -80,7 +83,8 @@ once, each generating on its own.
   session, written by every tab action. Reload restores them. A window's changes run one after another, each in a
   reading of its own (`engine/reads.js`), so each reads what the one before wrote, not what its request read earlier.
   Each tab's own state is an entity keyed by its session.
-- A new window starts with Home and a fork of the last-used window's active chat tab. A duplicated browser tab forks
+- A new window starts with one empty tab and the tab-level statements of the window used last. A window kept in an
+  older form is not read: it starts the same way. A duplicated browser tab forks
   every session in the list, so two windows never share a session; its page tabs get new sessions with their tab-level
   statements, and keep their targets.
 - Windows not connected for 30 days are deleted with their unnamed sessions.
@@ -216,7 +220,7 @@ over the main area (`#sheld`, the tab strip over the active tab's body), so noth
 opens or closes. A pinned one takes its space, as VS Code's side bar does: the main area spans the space between the
 drawer bars less the pinned side panels open beside it (`--mainAreaInsetLeft`, `--mainAreaInsetRight`,
 `public/css/tabs.css`; `--mainAreaLeft`, `--mainAreaRight`, `--mainAreaWidth` in `public/style.css`). A side panel
-shown fullscreen covers it instead. Home and page tabs fill it. The chat width setting (`--sheldWidth`) sizes only the
+shown fullscreen covers it instead. Each tab fills it. The chat width setting (`--sheldWidth`) sizes only the
 chat tab's body (`#chat_tab`), the chat's column (`--chatColumnWidth`, `--chatColumnLeft`): centered in the main area
 and no wider than it. A drawer bar along the top or bottom edge lies over the chat's column, and the drawers dropping
 from any drawer bar are centered in the main area, so they move with it as a side panel is pinned. Floating windows
@@ -236,11 +240,12 @@ list. Only the active tab's body is visible. The breakpoint is the page's (CSS);
 
 ## Window background
 
-The window's background is what its active tab resolves (`backgrounds.shown`, read in each tab's session): Home's, a
-chat tab's, or for a page acting on a chat tab that tab's. A background is the `background.*` settings, held and resolved as
-every other setting; the Backgrounds page draws the settings panels' level slider, its range the page tab's own view
-state, and writes a pick where the settings panels write in that range; a background the range's top level states can
-be taken back there. The images a chat keeps are listed beside the library's.
+The window's background is what its active tab resolves (`backgrounds.shown`, read in each tab's session): an empty
+tab's (the window's own session), a chat tab's, or for a page acting on a chat tab that tab's. A background is the
+`background.*` settings, held and resolved as every other setting; the Backgrounds page draws the settings panels'
+level slider, its range the page tab's own view state, and writes a pick where the settings panels write in that range;
+a background the range's top level states can be taken back there. The images a chat keeps are listed beside the
+library's.
 
 A tab shows a spinner while its reply streams, a dot when a reply finished while it was hidden, and a red mark on
 failure.
@@ -269,5 +274,5 @@ old page (stage 4, gone in 6) and old code's requests following the active tab (
    and the drawer code go.
 
 Rejected: one live chat whose state is swapped on tab switch (background tabs can't stream, and every switch must
-save and restore every piece of state); a zero-tab state (the empty state the permanent Home removes); a tab cap
-(it hides a memory cost instead of fixing it); page-side drafts in localStorage (drafts are server state).
+save and restore every piece of state); a tab cap (it hides a memory cost instead of fixing it); page-side drafts in
+localStorage (drafts are server state).

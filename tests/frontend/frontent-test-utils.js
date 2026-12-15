@@ -378,7 +378,8 @@ export async function pasteInto(content, data) {
 export const personasPage = page => page.locator('.page-tab[data-page="personas"]:not([hidden]) .personas-page');
 
 /**
- * Runs `act` in the Personas page, opened from the tab the window shows, then shows that tab again.
+ * Runs `act` in the Personas page, opened from the tab the window shows, then shows that tab again; opened from an
+ * empty tab, the page takes its place, and a new empty tab is shown.
  * @template T
  * @param {import('@playwright/test').Page} page
  * @param {(personas: import('@playwright/test').Locator) => Promise<T>} act
@@ -386,12 +387,18 @@ export const personasPage = page => page.locator('.page-tab[data-page="personas"
  */
 export async function inPersonasPage(page, act) {
     const shown = page.locator('#tab_strip [role=tab][aria-selected="true"]');
-    const from = await shown.getAttribute('data-tab');
+    const empty = (await shown.count()) === 0 || (await shown.textContent())?.trim() === 'New tab';
+    const from = empty ? null : await shown.getAttribute('data-tab');
     await page.locator('#persona-management-button .drawer-toggle').click();
     await expect(personasPage(page)).toBeVisible();
     const done = await act(personasPage(page));
-    await page.locator(`#tab_strip [role=tab][data-tab="${from}"]`).click();
-    await expect(page.locator(`#tab_strip [role=tab][data-tab="${from}"]`)).toHaveAttribute('aria-selected', 'true');
+    if (from === null) {
+        await page.locator('#tab_strip .tab-strip > .tab-strip-new').click();
+        await expect(personasPage(page)).toBeHidden();
+    } else {
+        await page.locator(`#tab_strip [role=tab][data-tab="${from}"]`).click();
+        await expect(page.locator(`#tab_strip [role=tab][data-tab="${from}"]`)).toHaveAttribute('aria-selected', 'true');
+    }
     return done;
 }
 
