@@ -12,6 +12,7 @@ import { biasListFromUpstream } from './sampler-presets.js';
 import { draft } from './entity-draft.js';
 import { presetDraft, presetOf, sectionFile, sectionStatements } from './presets.js';
 import { FOLDED_CC_KEYS } from './merged-prompts.js';
+import { CONNECTION_PRESET_KEYS } from '../../public/scripts/chat-completion-defaults.js';
 import { singles, singlesOf } from '../settings-cascade.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
@@ -44,6 +45,8 @@ test('round-trips a chat completion preset with prompts and orders', async () =>
     // Upstream's per-source model list options, which no setting holds.
     assert.deepEqual(leftOut, ['openrouter_group_models', 'openrouter_sort_models', 'chutes_sort_models', 'electronhub_sort_models', 'electronhub_group_models', 'proxy_password'].filter(key => Object.hasOwn(file, key)));
     for (const key of leftOut) delete file[key];
+    // The connection, which a connection preset holds and a sampler preset leaves out without a word.
+    for (const key of CONNECTION_PRESET_KEYS) delete file[key];
     // Texts both modes read, which a preset states only where they aren't upstream's defaults.
     for (const [key, { shipped }] of Object.entries(FOLDED_CC_KEYS)) if (file[key] === shipped) delete file[key];
     await writeDrafts(lib, [preset]);

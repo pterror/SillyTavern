@@ -78,12 +78,13 @@ test('takes the connection a selected preset states, unless the user states anot
     assert.equal(assemble(JSON.parse(JSON.stringify(other))).settings.main_api, 'openai');
 });
 
-test('reads a chat completion preset\'s connection as the connection settings', () => {
-    const statements = sectionStatements('preset.openai', { temperature: 0.5, chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' });
-    assert.deepEqual(statements, {
-        'chat/temperature': 0.5, 'connection/chat/source': 'custom', 'connection/chat/custom/url': 'http://local/v1', 'connection/chat/custom/model': 'qwen',
-    });
-    assert.deepEqual(sectionFile('preset.openai', statements), { temperature: 0.5, chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' });
+test('leaves a chat completion preset file\'s connection out: a connection is a preset of its own', () => {
+    /** @type {string[]} */
+    const leftOut = [];
+    const statements = sectionStatements('preset.openai', { temperature: 0.5, chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' }, key => leftOut.push(key));
+    assert.deepEqual(statements, { 'chat/temperature': 0.5 });
+    assert.deepEqual(leftOut, [], 'without a word');
+    assert.deepEqual(sectionFile('preset.openai', { ...statements, 'connection/chat/source': 'custom' }), { temperature: 0.5 });
     assert.equal(modelPathOf('openai', 'claude'), 'oai_settings.claude_model');
     assert.equal(modelPathOf('textgenerationwebui', 'ooba'), 'textgenerationwebui_settings.custom_model');
 });

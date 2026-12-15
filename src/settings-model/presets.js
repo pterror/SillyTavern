@@ -1,9 +1,9 @@
 import { TYPE } from '../library-codes.js';
 import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
-import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
+import { CONNECTION_PRESET_KEYS } from '../../public/scripts/chat-completion-defaults.js';
 import { draft } from './entity-draft.js';
 import { onAspect, presetId, singles, singlesOf } from '../settings-cascade.js';
-import { schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
+import { schemaOf, settingNames } from '../../public/scripts/setting-schemas.js';
 import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { foldedCcFile, unfoldedCcFile } from './merged-prompts.js';
@@ -12,8 +12,8 @@ import { fileOfTemplate, templateOfFile } from '../instruct-template-format.js';
 /**
  * The sections of settings upstream keeps in files of their own, each a folder of presets of one kind: a setting a
  * section's files hold under a key of its own has the section among its `sections` and the key as its `file`; the
- * response and context lengths of the text presets and the connection a chat completion preset holds are told apart
- * by their keys (`lengthsOf`).
+ * response and context lengths of the text presets are told apart by their keys (`lengthsOf`). A chat completion
+ * preset file's connection is left out: a connection is a preset of its own.
  */
 export const SECTIONS = Object.freeze([
     'preset.openai', 'preset.textgenerationwebui', 'preset.novel', 'preset.kobold',
@@ -63,9 +63,6 @@ export function presetOf(stored) {
  */
 export const switchStatement = (key, on = true) => ({ set: true, aspect: onAspect(presetId(key)), value: on });
 
-const CC_CONNECTION = Object.freeze(Object.fromEntries(Object.entries(settingsToUpdate)
-    .filter(([, [, , , isConnection]]) => isConnection)
-    .map(([presetKey, [, settingKey]]) => [presetKey, settingAtPage(`oai_settings.${settingKey}`) ?? `oai_settings.${settingKey}`])));
 
 /** The setting a section's files hold under a key, by section and key. @type {Map<string, Map<string, string>>} */
 const BY_FILE_KEY = new Map();
@@ -90,7 +87,7 @@ function ofSection(section, field) {
  * @param {string} section
  */
 const lengthsOf = (section, /** @type {Record<string, unknown> | undefined} */ file) =>
-    section === 'preset.openai' ? CC_CONNECTION : section.startsWith('preset.') ? presetLengthKeys(section, file) : {};
+    section.startsWith('preset.') && section !== 'preset.openai' ? presetLengthKeys(section, file) : {};
 
 /**
  * An instruct template file with upstream's older keys renamed as its page does (`migrateInstructModeSettings`):
@@ -125,7 +122,7 @@ export function sectionStatements(section, file, leftOut = () => {}) {
     /** @type {Record<string, unknown>} */
     const out = { ...folded.settings };
     for (const [key, value] of Object.entries(folded.file)) {
-        if (key === 'name' || REMOVED_FILE_KEYS.includes(key)) continue;
+        if (key === 'name' || REMOVED_FILE_KEYS.includes(key) || (section === 'preset.openai' && CONNECTION_PRESET_KEYS.includes(key))) continue;
         const setting = lengths[key] ?? BY_FILE_KEY.get(section)?.get(key);
         if (setting === undefined || schemaOf(setting) === undefined) leftOut(key);
         else out[setting] = value;
@@ -151,8 +148,7 @@ export function sectionFile(section, overrides) {
 }
 
 /**
- * The settings of a section: those its files hold under keys of their own, and the lengths of a text preset's or the
- * connection of a chat completion preset's.
+ * The settings of a section: those its files hold under keys of their own, and the lengths of a text preset's.
  * @param {string} section
  * @param {string} field
  */

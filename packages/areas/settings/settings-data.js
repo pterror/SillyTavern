@@ -37,26 +37,22 @@ export const SETTINGS = Object.freeze({
     'connection/api': { page: ['main_api'], connection: 'api' },
     'connection/chat/source': {
         page: ['oai_settings.chat_completion_source'],
-        sections: ['preset.openai'],
         connection: 'chat',
         default: 'openai',
     },
     'connection/text/source': { page: ['textgenerationwebui_settings.type'], connection: 'text', default: 'ooba' },
     'connection/proxy/url': {
         page: ['oai_settings.reverse_proxy'],
-        sections: ['preset.openai'],
         connection: 'proxy',
         default: '',
     },
     'connection/chat/bypass_status_check': {
         page: ['oai_settings.bypass_status_check'],
-        sections: ['preset.openai'],
         connection: 'chat',
         default: false,
     },
     'connection/chat/prompt_post_processing': {
         page: ['oai_settings.custom_prompt_post_processing'],
-        sections: ['preset.openai'],
         connection: 'chat',
         default: '',
     },
@@ -80,7 +76,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/openai/model': {
         page: ['oai_settings.openai_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'openai',
         model: true,
@@ -88,7 +83,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/claude/model': {
         page: ['oai_settings.claude_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'claude',
         model: true,
@@ -96,7 +90,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/openrouter/model': {
         page: ['oai_settings.openrouter_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'openrouter',
         model: true,
@@ -104,42 +97,36 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/openrouter/use_fallback': {
         page: ['oai_settings.openrouter_use_fallback'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'openrouter',
         default: false,
     },
     'connection/chat/openrouter/providers': {
         page: ['oai_settings.openrouter_providers'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'openrouter',
         default: [],
     },
     'connection/chat/openrouter/quantizations': {
         page: ['oai_settings.openrouter_quantizations'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'openrouter',
         default: [],
     },
     'connection/chat/openrouter/allow_fallbacks': {
         page: ['oai_settings.openrouter_allow_fallbacks'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'openrouter',
         default: true,
     },
     'connection/chat/openrouter/middleout': {
         page: ['oai_settings.openrouter_middleout'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'openrouter',
         default: 'on',
     },
     'connection/chat/ai21/model': {
         page: ['oai_settings.ai21_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'ai21',
         model: true,
@@ -147,7 +134,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/mistralai/model': {
         page: ['oai_settings.mistralai_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'mistralai',
         model: true,
@@ -155,7 +141,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/cohere/model': {
         page: ['oai_settings.cohere_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'cohere',
         model: true,
@@ -163,7 +148,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/perplexity/model': {
         page: ['oai_settings.perplexity_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'perplexity',
         model: true,
@@ -171,7 +155,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/groq/model': {
         page: ['oai_settings.groq_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'groq',
         model: true,
@@ -179,7 +162,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/chutes/model': {
         page: ['oai_settings.chutes_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'chutes',
         model: true,
@@ -187,7 +169,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/siliconflow/model': {
         page: ['oai_settings.siliconflow_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'siliconflow',
         model: true,
@@ -195,14 +176,12 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/siliconflow/endpoint': {
         page: ['oai_settings.siliconflow_endpoint'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'siliconflow',
         default: 'global',
     },
     'connection/chat/minimax/model': {
         page: ['oai_settings.minimax_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'minimax',
         model: true,
@@ -210,14 +189,12 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/minimax/endpoint': {
         page: ['oai_settings.minimax_endpoint'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'minimax',
         default: 'global',
     },
     'connection/chat/electronhub/model': {
         page: ['oai_settings.electronhub_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'electronhub',
         model: true,
@@ -225,7 +202,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/nanogpt/model': {
         page: ['oai_settings.nanogpt_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'nanogpt',
         model: true,
@@ -233,21 +209,18 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/nanogpt/provider': {
         page: ['oai_settings.nanogpt_provider'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'nanogpt',
         default: '',
     },
     'connection/chat/nanogpt/payg_override': {
         page: ['oai_settings.nanogpt_payg_override'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'nanogpt',
         default: false,
     },
     'connection/chat/deepseek/model': {
         page: ['oai_settings.deepseek_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'deepseek',
         model: true,
@@ -255,7 +228,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/aimlapi/model': {
         page: ['oai_settings.aimlapi_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'aimlapi',
         model: true,
@@ -263,7 +235,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/xai/model': {
         page: ['oai_settings.xai_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'xai',
         model: true,
@@ -271,7 +242,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/pollinations/model': {
         page: ['oai_settings.pollinations_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'pollinations',
         model: true,
@@ -279,14 +249,12 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/pollinations/endpoint': {
         page: ['oai_settings.pollinations_endpoint'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'pollinations',
         default: 'authenticated',
     },
     'connection/chat/moonshot/model': {
         page: ['oai_settings.moonshot_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'moonshot',
         model: true,
@@ -294,7 +262,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/fireworks/model': {
         page: ['oai_settings.fireworks_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'fireworks',
         model: true,
@@ -302,7 +269,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/cometapi/model': {
         page: ['oai_settings.cometapi_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'cometapi',
         model: true,
@@ -310,7 +276,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/custom/model': {
         page: ['oai_settings.custom_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'custom',
         model: true,
@@ -318,35 +283,30 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/custom/url': {
         page: ['oai_settings.custom_url'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'custom',
         default: '',
     },
     'connection/chat/custom/include_body': {
         page: ['oai_settings.custom_include_body'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'custom',
         default: '',
     },
     'connection/chat/custom/exclude_body': {
         page: ['oai_settings.custom_exclude_body'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'custom',
         default: '',
     },
     'connection/chat/custom/include_headers': {
         page: ['oai_settings.custom_include_headers'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'custom',
         default: '',
     },
     'connection/chat/makersuite/model': {
         page: ['oai_settings.google_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'makersuite',
         model: true,
@@ -354,7 +314,6 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/vertexai/model': {
         page: ['oai_settings.vertexai_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'vertexai',
         model: true,
@@ -362,28 +321,24 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/vertexai/auth_mode': {
         page: ['oai_settings.vertexai_auth_mode'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'vertexai',
         default: 'express',
     },
     'connection/chat/vertexai/region': {
         page: ['oai_settings.vertexai_region'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'vertexai',
         default: 'us-central1',
     },
     'connection/chat/vertexai/express_project_id': {
         page: ['oai_settings.vertexai_express_project_id'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'vertexai',
         default: '',
     },
     'connection/chat/zai/model': {
         page: ['oai_settings.zai_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'zai',
         model: true,
@@ -391,14 +346,12 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/zai/endpoint': {
         page: ['oai_settings.zai_endpoint'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'zai',
         default: 'common',
     },
     'connection/chat/workers_ai/model': {
         page: ['oai_settings.workers_ai_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'workers_ai',
         model: true,
@@ -406,35 +359,30 @@ export const SETTINGS = Object.freeze({
     },
     'connection/chat/workers_ai/account_id': {
         page: ['oai_settings.workers_ai_account_id'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'workers_ai',
         default: '',
     },
     'connection/chat/azure_openai/base_url': {
         page: ['oai_settings.azure_base_url'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'azure_openai',
         default: '',
     },
     'connection/chat/azure_openai/deployment_name': {
         page: ['oai_settings.azure_deployment_name'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'azure_openai',
         default: '',
     },
     'connection/chat/azure_openai/api_version': {
         page: ['oai_settings.azure_api_version'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'azure_openai',
         default: '2024-02-15-preview',
     },
     'connection/chat/azure_openai/model': {
         page: ['oai_settings.azure_openai_model'],
-        sections: ['preset.openai'],
         connection: 'chat',
         source: 'azure_openai',
         model: true,
@@ -567,19 +515,16 @@ export const SETTINGS = Object.freeze({
     },
     'chat/group_models': {
         page: ['oai_settings.group_models'],
-        sections: ['preset.openai'],
         family: 'cc',
         default: false,
     },
     'chat/sort_models': {
         page: ['oai_settings.sort_models'],
-        sections: ['preset.openai'],
         family: 'cc',
         default: 'alphabetically',
     },
     'chat/show_external_models': {
         page: ['oai_settings.show_external_models'],
-        sections: ['preset.openai'],
         family: 'cc',
         default: false,
     },
