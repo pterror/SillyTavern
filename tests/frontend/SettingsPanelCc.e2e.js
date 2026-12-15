@@ -13,10 +13,32 @@ async function stored(page) {
     });
 }
 
+/**
+ * Makes the connection a chat completion one of a source: the panel shows the fields of the connection in use only.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} source
+ */
+async function connectChat(page, source) {
+    await page.evaluate(async (source) => {
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const keys = { main_api: 'openai', 'oai_settings.chat_completion_source': source };
+        const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
+        if (!response.ok) throw new Error(`save-partial: ${response.status}`);
+    }, source);
+}
+
 test.describe('chat completion settings panel', () => {
     test.beforeEach(testSetup.awaitST);
 
+    test('shows no chat completion source fields for a connection that is not chat completion', async ({ page }) => {
+        await expect(page.locator('#temp_counter_openai')).not.toBeAttached();
+        await connectChat(page, 'openai');
+        await expect(page.locator('#temp_counter_openai')).toBeAttached();
+    });
+
     test('ignores old page saves to server-owned fields', async ({ page }) => {
+        await connectChat(page, 'openai');
         await expect(page.locator('#temp_counter_openai')).toBeAttached();
         const before = (await stored(page)).oai_settings.top_p_openai;
         await page.evaluate(async (value) => {
@@ -29,12 +51,7 @@ test.describe('chat completion settings panel', () => {
     });
 
     test('commits a field from its maximized editor on close', async ({ page }) => {
-        await page.evaluate(async () => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const keys = { 'oai_settings.chat_completion_source': 'claude' };
-            await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
-        });
+        await connectChat(page, 'claude');
         await expect(page.locator('#claude_assistant_impersonation')).toBeAttached();
         await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('.editor_maximize[data-for="claude_assistant_impersonation"]')).click());
         const editor = page.locator('.expanded_editor .cm-content');
