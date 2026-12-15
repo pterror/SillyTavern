@@ -99,12 +99,16 @@ module.exports = {
             },
         },
         {
-            files: ['src/**/*.mjs'],
+            files: ['src/**/*.mjs', 'scripts/*.mjs'],
             parserOptions: {
                 sourceType: 'module',
             },
             env: {
                 node: true,
+                es2024: true,
+            },
+            globals: {
+                Bun: 'readonly',
             },
         },
         {
