@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Commit subjects follow Conventional Commits: type(scope): subject, scope optional.
+subject=$(grep -v '^#' "$1" | head -n 1)
+case "$subject" in
+	'Merge '* | 'Revert '* | 'fixup! '* | 'squash! '* | 'amend! '*) exit 0 ;;
+esac
+if ! printf '%s\n' "$subject" | grep -qE '^(feat|fix|docs|test|perf|refactor|build|chore|style|ci|revert)(\([a-z0-9][a-z0-9/._-]*\))?!?: .+'; then
+	echo "commit-msg: the subject must be 'type(scope): subject' (Conventional Commits), got:" >&2
+	echo "  $subject" >&2
+	exit 1
+fi
