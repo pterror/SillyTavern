@@ -2634,12 +2634,12 @@ export const WORLD_INFO_MIN_ACTIVATIONS_DEPTH_MAX = setting('world_info/min_acti
     tip: '0 for the whole chat.',
     group: 'wi_recursion',
 });
-export const CHAT_BIAS_PRESET_SELECTED = setting('chat/bias_preset_selected', {
-    page: ['oai_settings.bias_preset_selected'],
-    sections: ['preset.openai'],
-    file: 'bias_preset_selected',
+// `{ id, text, value }` entries: `text` biased by `value`, a text or a JSON list of token ids. A list is a preset
+// stating this alone (a logit bias preset), switched on to use it.
+export const CHAT_LOGIT_BIAS = setting('chat/logit_bias', {
+    page: ['oai_settings.logit_bias'],
     family: 'cc',
-    default: 'Default (none)',
+    default: [],
 });
 export const CHAT_PROMPTS = setting('chat/prompts', {
     page: ['oai_settings.prompts'],

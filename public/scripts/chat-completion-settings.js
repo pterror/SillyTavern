@@ -46,6 +46,7 @@ import { syncNanoGptProvidersForModel, syncOpenRouterProvidersForModel, updateNa
 import { main_api } from './generation-params.js';
 import { GLOBAL_PROMPT_ORDER_ID } from './prompt-manager-defaults.js';
 import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
+import { CHAT_LOGIT_BIAS } from './settings.js';
 import {
     default_main_prompt,
     default_nsfw_prompt,
@@ -1012,24 +1013,105 @@ function showControlOf(key) {
     }
 }
 
-/** Lists the logit bias presets, the one chosen selected, and shows its entries. */
-function showBiasPresets() {
-    $('#openai_logit_bias_preset').empty();
-    for (const preset of Object.keys(oai_settings.bias_presets)) {
-        if (Array.isArray(oai_settings.bias_presets[preset])) {
-            oai_settings.bias_presets[preset].forEach((bias) => {
-                if (bias && !bias.id) {
-                    bias.id = uuidv4();
-                }
-            });
-        }
-        const option = document.createElement('option');
-        option.innerText = preset;
-        option.value = preset;
-        option.selected = preset === oai_settings.bias_preset_selected;
-        $('#openai_logit_bias_preset').append(option);
+/** The logit bias presets: those stating the logit bias alone. */
+function biasPresets() {
+    return newUi().presets.all().filter(preset => Object.keys(preset.settings).length === 1 && Object.hasOwn(preset.settings, CHAT_LOGIT_BIAS.name));
+}
+
+/**
+ * The name of the logit bias preset giving the tab its logit bias, or null when none is on: of those switched on, the
+ * closest (the levels are listed broadest first).
+ */
+function biasPresetOn() {
+    const names = new Set(biasPresets().map(preset => preset.name));
+    const on = (newUi().settings.shown()?.levels ?? []).filter(present => present.on === true && names.has(present.name ?? ''));
+    return on.at(-1)?.name ?? null;
+}
+
+/**
+ * The logit bias preset the editor shows and its entries, which the editor changes and stores a moment later.
+ * @type {{ name: string | null, entries: { id?: string, text: string, value: number }[] }}
+ */
+let shownBias = { name: null, entries: [] };
+/** @type {typeof shownBias | null} the entries changed and not stored yet */
+let unstoredBias = null;
+let storeBiasTimer;
+
+function storeBiasSoon() {
+    unstoredBias = shownBias;
+    clearTimeout(storeBiasTimer);
+    storeBiasTimer = setTimeout(storeBias, 500);
+}
+
+async function storeBias() {
+    clearTimeout(storeBiasTimer);
+    const bias = unstoredBias;
+    unstoredBias = null;
+    if (bias === null || bias.name === null) return;
+    try {
+        await newUi().presets.put(bias.name, { [CHAT_LOGIT_BIAS.name]: structuredClone(bias.entries) }, true);
+    } catch (error) {
+        toastr.error(String(error instanceof Error ? error.message : error), t`The logit bias wasn't saved`);
     }
-    $('#openai_logit_bias_preset').trigger('change');
+}
+
+/**
+ * Shows the preset's entries in the editor.
+ * @param {string | null} name
+ * @param {unknown} entries
+ */
+function showBiasEntries(name, entries) {
+    // The presets' list is reactive state, which structuredClone refuses.
+    shownBias = { name, entries: Array.isArray(entries) ? JSON.parse(JSON.stringify(entries)) : [] };
+    const list = $('.openai_logit_bias_list');
+    list.empty();
+    for (const entry of shownBias.entries) {
+        if (entry) createLogitBiasListItem(entry);
+    }
+    if (list.sortable('instance') !== undefined) {
+        list.sortable('destroy');
+    }
+    const shown = shownBias;
+    list.sortable({
+        delay: getSortableDelay(),
+        handle: '.drag-handle',
+        stop: function () {
+            const order = [];
+            list.children().each(function () {
+                order.unshift($(this).data('id'));
+            });
+            shown.entries.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+            storeBiasSoon();
+        },
+    });
+}
+
+/** Lists the logit bias presets, the one switched on selected, and shows its entries. */
+function showBiasPresets() {
+    if (!newUiStarted()) return;
+    const presets = biasPresets();
+    const on = biasPresetOn();
+    const select = $('#openai_logit_bias_preset').empty();
+    if (on === null) {
+        const none = document.createElement('option');
+        none.innerText = t`None`;
+        none.value = '';
+        none.selected = true;
+        none.disabled = true;
+        select.append(none);
+    }
+    for (const preset of presets) {
+        const option = document.createElement('option');
+        option.innerText = preset.name;
+        option.value = preset.name;
+        option.selected = preset.name === on;
+        select.append(option);
+    }
+    // The editor's changes not stored yet are what it shows.
+    if (unstoredBias !== null && unstoredBias.name === on) return;
+    const entries = presets.find(preset => preset.name === on)?.settings[CHAT_LOGIT_BIAS.name] ?? [];
+    if (shownBias.name === on && JSON.stringify(shownBias.entries) === JSON.stringify(entries)) return;
+    showBiasEntries(on, entries);
 }
 
 /**
@@ -1042,7 +1124,7 @@ export async function chatCompletionFromServer(values) {
         oai_settings[key] = value;
         showControlOf(key);
     }
-    if ('bias_presets' in values || 'bias_preset_selected' in values) showBiasPresets();
+    if ('logit_bias' in values) showBiasPresets();
     if ('show_external_models' in values) $('#openai_external_category').toggle(oai_settings.show_external_models);
     if ('reverse_proxy' in values) $('.reverse_proxy_warning').toggle(oai_settings.reverse_proxy !== '');
     if ('tool_call_recurse_limit' in values) ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit;
@@ -1199,54 +1281,41 @@ async function getStatusOpen() {
     return resultCheckStatus();
 }
 
-function onLogitBiasPresetChange() {
-    const value = String($('#openai_logit_bias_preset').find(':selected').val());
-    const preset = oai_settings.bias_presets[value];
-
-    if (!Array.isArray(preset)) {
-        console.error('Preset not found');
+/**
+ * Switches the logit bias preset on, taking back the level's own statement of the logit bias, and shows it.
+ * @param {string} name
+ * @param {unknown} entries
+ */
+async function switchBiasPresetOn(name, entries) {
+    await storeBias();
+    try {
+        await newUi().presets.switchOn(name, { show: true });
+    } catch (error) {
+        toastr.error(String(error instanceof Error ? error.message : error), t`The logit bias preset wasn't switched on`);
+        showBiasPresets();
         return;
     }
+    showBiasEntries(name, entries);
+    $('#openai_logit_bias_preset').val(name);
+}
 
-    const presetChanged = oai_settings.bias_preset_selected !== value;
-    oai_settings.bias_preset_selected = value;
-    const list = $('.openai_logit_bias_list');
-    list.empty();
-
-    for (const entry of preset) {
-        if (entry) {
-            createLogitBiasListItem(entry);
-        }
-    }
-
-    if (list.sortable('instance') !== undefined) {
-        list.sortable('destroy');
-    }
-
-    list.sortable({
-        delay: getSortableDelay(),
-        handle: '.drag-handle',
-        stop: function () {
-            const order = [];
-            list.children().each(function () {
-                order.unshift($(this).data('id'));
-            });
-            preset.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-            console.log('Logit bias reordered:', preset);
-            saveSettingsDebounced('oai_settings');
-        },
-    });
-
-    if (presetChanged) {
-        saveSettingsDebounced('oai_settings');
-    }
+async function onLogitBiasPresetChange() {
+    const name = String($('#openai_logit_bias_preset').val() ?? '');
+    if (name === '' || name === shownBias.name) return;
+    const preset = biasPresets().find(each => each.name === name);
+    if (!preset) return;
+    await switchBiasPresetOn(name, preset.settings[CHAT_LOGIT_BIAS.name]);
 }
 
 function createNewLogitBiasEntry() {
+    if (shownBias.name === null) {
+        toastr.warning(t`Choose or create a logit bias preset first.`);
+        return;
+    }
     const entry = { id: uuidv4(), text: '', value: 0 };
-    oai_settings.bias_presets[oai_settings.bias_preset_selected].push(entry);
+    shownBias.entries.push(entry);
     createLogitBiasListItem(entry);
-    saveSettingsDebounced('oai_settings');
+    storeBiasSoon();
 }
 
 function createLogitBiasListItem(entry) {
@@ -1258,7 +1327,7 @@ function createLogitBiasListItem(entry) {
     template.data('id', id);
     template.find('.openai_logit_bias_text').val(entry.text).on('input', function () {
         entry.text = String($(this).val());
-        saveSettingsDebounced('oai_settings');
+        storeBiasSoon();
     });
     template.find('.openai_logit_bias_value').val(entry.value).on('input', function () {
         const min = Number($(this).attr('min'));
@@ -1276,47 +1345,46 @@ function createLogitBiasListItem(entry) {
         }
 
         entry.value = value;
-        saveSettingsDebounced('oai_settings');
+        storeBiasSoon();
     });
+    const shown = shownBias;
     template.find('.openai_logit_bias_remove').on('click', function () {
         $(this).closest('.openai_logit_bias_form').remove();
-        const preset = oai_settings.bias_presets[oai_settings.bias_preset_selected];
-        const index = preset.findIndex(item => item.id === id);
+        const index = shown.entries.findIndex(item => item.id === id);
         if (index >= 0) {
-            preset.splice(index, 1);
+            shown.entries.splice(index, 1);
         }
-        onLogitBiasPresetChange();
+        storeBiasSoon();
     });
     $('.openai_logit_bias_list').prepend(template);
 }
 
-async function createNewLogitBiasPreset() {
-    const name = await Popup.show.input(t`Preset name:`, null);
-
-    if (!name) {
-        return;
-    }
-
-    if (name in oai_settings.bias_presets) {
+/**
+ * Makes a logit bias preset of the entries and switches it on.
+ * @param {string} name
+ * @param {unknown[]} entries
+ */
+async function addBiasPreset(name, entries) {
+    if (newUi().presets.all().some(preset => preset.name === name)) {
         toastr.error(t`Preset name should be unique.`);
         return;
     }
-
-    oai_settings.bias_preset_selected = name;
-    oai_settings.bias_presets[name] = [];
-
-    addLogitBiasPresetOption(name);
-    saveSettingsDebounced('oai_settings');
+    await storeBias();
+    try {
+        await newUi().presets.put(name, { [CHAT_LOGIT_BIAS.name]: entries }, false);
+    } catch (error) {
+        toastr.error(String(error instanceof Error ? error.message : error), t`The logit bias preset wasn't made`);
+        return;
+    }
+    await switchBiasPresetOn(name, entries);
 }
 
-function addLogitBiasPresetOption(name) {
-    const option = document.createElement('option');
-    option.innerText = name;
-    option.value = name;
-    option.selected = true;
-
-    $('#openai_logit_bias_preset').append(option);
-    $('#openai_logit_bias_preset').trigger('change');
+async function createNewLogitBiasPreset() {
+    const name = await Popup.show.input(t`Preset name:`, null);
+    if (!name) {
+        return;
+    }
+    await addBiasPreset(name, []);
 }
 
 function onLogitBiasPresetImportClick() {
@@ -1333,11 +1401,6 @@ async function onLogitBiasPresetImportFileChange(e) {
     const name = file.name.replace(/\.[^/.]+$/, '');
     const importedFile = await parseJsonFile(file);
     e.target.value = '';
-
-    if (name in oai_settings.bias_presets) {
-        toastr.error(t`Preset name should be unique.`);
-        return;
-    }
 
     if (!Array.isArray(importedFile)) {
         toastr.error(t`Invalid logit bias preset file.`);
@@ -1358,41 +1421,40 @@ async function onLogitBiasPresetImportFileChange(e) {
         }
     }
 
-    oai_settings.bias_presets[name] = validEntries;
-    oai_settings.bias_preset_selected = name;
-
-    addLogitBiasPresetOption(name);
-    saveSettingsDebounced('oai_settings');
+    await addBiasPreset(name, validEntries);
 }
 
-function onLogitBiasPresetExportClick() {
-    if (!oai_settings.bias_preset_selected || Object.keys(oai_settings.bias_presets).length === 0) {
+async function onLogitBiasPresetExportClick() {
+    if (shownBias.name === null) {
         return;
     }
-
-    const presetJsonString = JSON.stringify(oai_settings.bias_presets[oai_settings.bias_preset_selected], null, 4);
-    const presetFileName = `${oai_settings.bias_preset_selected}.json`;
+    await storeBias();
+    const presetJsonString = JSON.stringify(shownBias.entries, null, 4);
+    const presetFileName = `${shownBias.name}.json`;
     download(presetJsonString, presetFileName, 'application/json');
 }
 
 async function onLogitBiasPresetDeleteClick() {
+    const name = shownBias.name;
+    if (name === null) {
+        return;
+    }
     const value = await callGenericPopup(t`Delete the preset?`, POPUP_TYPE.CONFIRM);
 
     if (!value) {
         return;
     }
 
-    $(`#openai_logit_bias_preset option[value="${oai_settings.bias_preset_selected}"]`).remove();
-    delete oai_settings.bias_presets[oai_settings.bias_preset_selected];
-    oai_settings.bias_preset_selected = null;
-
-    if (Object.keys(oai_settings.bias_presets).length) {
-        oai_settings.bias_preset_selected = Object.keys(oai_settings.bias_presets)[0];
-        $(`#openai_logit_bias_preset option[value="${oai_settings.bias_preset_selected}"]`).prop('selected', true);
-        $('#openai_logit_bias_preset').trigger('change');
+    clearTimeout(storeBiasTimer);
+    unstoredBias = null;
+    try {
+        await newUi().presets.remove(name);
+    } catch (error) {
+        toastr.error(String(error instanceof Error ? error.message : error), t`The logit bias preset wasn't deleted`);
+        return;
     }
-
-    saveSettingsDebounced('oai_settings');
+    shownBias = { name: null, entries: [] };
+    showBiasPresets();
 }
 
 /**
@@ -2300,6 +2362,7 @@ export function bindChatCompletionSettings(settings) {
     settings.watch(paths('enable_web_search'), () => calculateOpenRouterCost());
     settings.watch(paths('tool_call_recurse_limit'), () => { ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit; });
     settings.watch(paths('media_inlining', 'function_calling'), () => updateFeatureSupportFlags());
+    newUi().presets.watch(() => showBiasPresets());
     ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit;
     updateFeatureSupportFlags();
 }

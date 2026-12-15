@@ -59,10 +59,10 @@ export function presetsArea(ports: Ports) {
                     return { rejected: 'A preset with that name already exists.' };
                 return written(await ports.putPreset(context.user, name, settings));
             },
-            'presets.all.switchOn': async (context, { name }) => {
+            'presets.all.switchOn': async (context, { name, show }) => {
                 const scope = await ports.scopeOf(context);
                 if (scope.range.to === 'default') return atDefaults;
-                return written(await ports.applyPreset(scope, name, false));
+                return written(await ports.applyPreset(scope, name, show === true));
             },
             'presets.upstream.import': async (context, { kind, name, file }) => {
                 const scope = await ports.scopeOf(context);

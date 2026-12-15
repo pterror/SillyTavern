@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ELSEWHERE = {
-    'oai_settings.bias_preset_selected': 'the logit bias editor',
+    'oai_settings.logit_bias': 'the logit bias editor',
     'textgenerationwebui_settings.sampler_order': 'the sampler order list',
     'textgenerationwebui_settings.sampler_priority': 'the sampler order list',
     'textgenerationwebui_settings.samplers': 'the sampler order list',

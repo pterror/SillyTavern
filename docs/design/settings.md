@@ -63,7 +63,7 @@ change's), `X.name` names it where a call takes names, `X.schema` is its metadat
 (`scripts/settings-access.mjs`) that every path of the page's settings code reads is one a declaration holds, and that
 every declaration is read outside its module, allowing only what `.settings-access-baseline` lists: the settings read
 only by key lists, list views' families and the settings panel's fields, and the page's state its settings objects
-hold besides settings (logit bias presets, the server history, the personas). No name is built from data: what upstream keeps
+hold besides settings (the server history, the personas). No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
 in a preset (each text completion server a preset upstream's settings import as one, stating its type and URL). Groupings are metadata, never part of
 a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it) and `file` (the key holding it there),
@@ -128,7 +128,13 @@ Each switch is as the first statement covering the setting has it, so switches s
   password, kept in the secrets store), the Plain
   template where it had instruct mode off, the system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing; its regex preset
   is one it switches on. A regex preset becomes a preset stating, per scope, the scripts it turns on (`regex/global`,
-  `regex/scoped`, `regex/preset`, by script id); upstream's selected one is switched on at the user's level. The
+  `regex/scoped`, `regex/preset`, by script id); upstream's selected one is switched on at the user's level. Each
+  logit bias list (`oai_settings.bias_presets`) becomes a preset stating `chat/logit_bias` alone, its entries
+  (`{ id, text, value }`), named as the list (told apart by ` (Logit Bias)` from a preset with the name); the one
+  upstream had chosen (`bias_preset_selected`) is switched on there, and a chat completion file's choice of one is
+  left out with a warning. The page's logit bias editor lists these presets, shows the one giving the logit bias,
+  switches one on (taking back the level's own statement of the logit bias), and stores its edits, a new list or an
+  imported file into the preset. The
   profile upstream had selected is switched on there last, so what the user chose since wins. Bindings to a model no profile has are left out with a warning. What reads settings
   for generation and prompt building reads them resolved, presets included, and never a preset's file. A prompt's
   itemization names the presets that gave its settings (any the generation reads but the theme's), in the order read.

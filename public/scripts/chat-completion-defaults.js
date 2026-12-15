@@ -4,16 +4,6 @@ export const default_main_prompt = 'Write {{char}}\'s next reply in a fictional 
 export const default_nsfw_prompt = '';
 export const default_jailbreak_prompt = '';
 export const default_enhance_definitions_prompt = 'If you have more knowledge of {{char}}, add to the character\'s lore and personality to enhance them but keep the Character Sheet\'s definitions absolute.';
-const default_bias = 'Default (none)';
-const default_bias_presets = {
-    [default_bias]: [],
-    'Anti-bond': [
-        { id: '22154f79-dd98-41bc-8e34-87015d6a0eaf', text: ' bond', value: -50 },
-        { id: '8ad2d5c4-d8ef-49e4-bc5e-13e7f4690e0f', text: ' future', value: -50 },
-        { id: '52a4b280-0956-4940-ac52-4111f83e4046', text: ' bonding', value: -50 },
-        { id: 'e63037c7-c9d1-4724-ab2d-7756008b433b', text: ' connection', value: -25 },
-    ],
-};
 export const openrouter_website_model = 'OR_Website';
 export const chat_completion_sources = {
     OPENAI: 'openai',
@@ -66,7 +56,7 @@ export const POLLINATIONS_ENDPOINT = {
     ANONYMOUS: 'anonymous',
 };
 // The settings' defaults are their schema entries'; the bias presets are given here.
-export const default_settings = { ...pageDefaults('oai_settings'), bias_presets: default_bias_presets };
+export const default_settings = pageDefaults('oai_settings');
 /**
  * @param {ChatCompletionSettings} settings
  */
@@ -175,7 +165,6 @@ export const settingsToUpdate = {
     impersonation_prompt: ['#impersonation_prompt_textarea', 'impersonation_prompt', false, false],
     new_group_chat_prompt: ['#newgroupchat_prompt_textarea', 'new_group_chat_prompt', false, false],
     continue_nudge_prompt: ['#continue_nudge_prompt_textarea', 'continue_nudge_prompt', false, false],
-    bias_preset_selected: ['#openai_logit_bias_preset', 'bias_preset_selected', false, false],
     reverse_proxy: ['#openai_reverse_proxy', 'reverse_proxy', false, true],
     wi_format: ['#wi_format_textarea', 'wi_format', false, false],
     group_nudge_prompt: ['#group_nudge_prompt_textarea', 'group_nudge_prompt', false, false],

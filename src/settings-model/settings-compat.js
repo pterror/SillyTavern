@@ -20,6 +20,7 @@ import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 import { FOLDED_CC_KEYS, foldUpstreamPrompts, foldedPrompts } from './merged-prompts.js';
 import { bookKey } from '../world-info-keys.js';
 import { WORLD_INFO_LAST_OPENED } from '../world-info/settings.js';
+import { CHAT_LOGIT_BIAS } from '../../public/scripts/settings.js';
 import {
     CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_OPENROUTER_ALLOW_FALLBACKS,
     CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_PROMPT_POST_PROCESSING,
@@ -53,7 +54,10 @@ const UPSTREAM_SELECTIONS = Object.freeze([
 ]);
 
 /** Paths the page held a section's choice at, which are no setting: a save holding one writes nothing of it. */
-const FORMER_SELECTIONS = Object.freeze([...UPSTREAM_SELECTIONS.map(([, path]) => path), 'connection_profile']);
+const FORMER_SELECTIONS = Object.freeze([...UPSTREAM_SELECTIONS.map(([, path]) => path), 'connection_profile', 'oai_settings.bias_preset_selected']);
+
+/** Paths the page held lists of presets of at, presets now: a save holding one writes nothing of it. */
+const FORMER_CATALOGS = Object.freeze(['oai_settings.bias_presets']);
 
 const CC_PRESET_KEYS = Object.freeze(Object.fromEntries(Object.entries(settingsToUpdate)
     .filter(([, [, , , isConnection]]) => !isConnection)
@@ -614,6 +618,22 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     drop(settings, 'power_user.wi_last_editor_book');
     const lastOpenedKey = typeof lastOpened === 'string' ? bookKey(lastOpened) : '';
 
+    // Each of upstream's logit bias lists is a preset stating the logit bias; the one upstream had chosen is on.
+    const biasLists = at(settings, 'oai_settings.bias_presets');
+    const biasChosen = at(settings, 'oai_settings.bias_preset_selected');
+    if (biasLists && typeof biasLists === 'object' && !Array.isArray(biasLists)) {
+        for (const [name, list] of Object.entries(biasLists)) {
+            const bias = biasListFromUpstream(name, /** @type {any} */ (list));
+            warnings.push(...bias.warnings);
+            let unique = name;
+            for (let n = 1; withDrafts(presets, entities).has(unique); n++) unique = n === 1 ? `${name} (Logit Bias)` : `${name} (Logit Bias) ${n}`;
+            const key = newKey(`preset:logit_bias:${name}`);
+            entities.push(presetDraft(key, unique, singles({ [CHAT_LOGIT_BIAS.name]: biasListToUpstream(bias.list) })));
+            if (name === biasChosen) chosen.push(key);
+        }
+    }
+    drop(settings, 'oai_settings.bias_presets');
+
     const servers = textServerPresets(at(settings, 'textgenerationwebui_settings.server_urls'), at(settings, 'textgenerationwebui_settings.type'), withDrafts(presets, entities), newKey);
     entities.push(...servers.drafts);
     if (servers.selected !== undefined) selected.push(servers.selected);
@@ -658,7 +678,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     for (const path of DEAD_PATHS) {
         if (at(settings, path) !== undefined && drop(settings, path)) warnings.push(`${path} is no longer read; dropped`);
     }
-    for (const path of [...DERIVED_PATHS, ...FORMER_SELECTIONS]) drop(settings, path);
+    for (const path of [...DERIVED_PATHS, ...FORMER_SELECTIONS, ...FORMER_CATALOGS]) drop(settings, path);
 
     const catalog = catalogOf(presets.statements);
     const kept = structuredClone(before);
@@ -790,15 +810,6 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         statements.dataBank = { user: bank.user, characters: bank.characters, disabledElsewhere: bank.disabledElsewhere };
         warnings.push(...bank.warnings);
         for (const key of ['attachments', 'character_attachments', 'disabled_attachments']) delete ext[key];
-    }
-    const biasPresets = at(settings, 'oai_settings.bias_presets');
-    if (biasPresets && typeof biasPresets === 'object') {
-        for (const [name, list] of Object.entries(biasPresets)) {
-            const bias = biasListFromUpstream(name, /** @type {any} */ (list));
-            entities.push(bias.list);
-            warnings.push(...bias.warnings);
-        }
-        drop(settings, 'oai_settings.bias_presets');
     }
 
     /** @type {Record<string, unknown>} */
@@ -946,8 +957,6 @@ export function assemble(model, { places: closer = [], within = () => true, view
     if (persona.username !== undefined) settings.username = persona.username;
     if (statements.regexScripts) settings.extension_settings.regex = regexScriptsToUpstream(statements.regexScripts.map(key => entities.find(e => e.key === key)));
     if (statements.dataBank) Object.assign(settings.extension_settings, dataBankToUpstream(byType(TYPE.dataBankFile), statements.dataBank));
-    const biasLists = byType(TYPE.biasList);
-    if (biasLists.length) settings.oai_settings.bias_presets = Object.fromEntries(biasLists.map(list => [list.key, biasListToUpstream(list)]));
 
     const caps = capabilitiesToUpstream(/** @type {any} */ (model.ext), statements.capabilities ?? {}, connections);
     warnings.push(...caps.warnings);
@@ -963,7 +972,7 @@ const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'text
 const CATALOG_PATHS = Object.freeze([
     'proxies', 'selected_proxy', 'power_user.servers', 'power_user.personas',
     'power_user.persona_descriptions', 'power_user.persona_data', 'username',
-    'oai_settings.bias_presets', 'extension_settings.regex',
+    'extension_settings.regex',
     'extension_settings.attachments',
     'extension_settings.character_attachments', 'extension_settings.disabled_attachments',
 ]);
@@ -979,7 +988,7 @@ export function unitOfPath(keys) {
         return { kind: 'container' };
     }
     const under = (/** @type {string} */ path) => dotted === path || dotted.startsWith(`${path}.`);
-    for (const path of [...DEAD_PATHS, ...DERIVED_PATHS, ...FORMER_SELECTIONS]) if (under(path)) return { kind: 'ignored', path };
+    for (const path of [...DEAD_PATHS, ...DERIVED_PATHS, ...FORMER_SELECTIONS, ...FORMER_CATALOGS]) if (under(path)) return { kind: 'ignored', path };
     for (const path of CATALOG_PATHS) if (under(path)) return { kind: 'catalog', path };
     const setting = settingAtPage(dotted);
     if (setting !== undefined) return { kind: 'field', field: setting, path: dotted };

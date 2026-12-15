@@ -108,6 +108,26 @@ test('the world upstream\'s editor last showed is the user\'s last opened world,
     assert.equal(singlesOf(saved.user)['world_info/last_opened'], 'Ash fall', 'the page holds no view setting without a path');
 });
 
+test('logit bias lists are presets stating the logit bias, the chosen one switched on', () => {
+    const settings = structuredClone(SHIPPED);
+    settings.oai_settings.bias_presets = { 'Default (Chat Completion)': [], Mine: [{ id: 'b1', text: 'hi', value: 5 }, { id: 'b2', text: '[11, 12]', value: 1 }] };
+    settings.oai_settings.bias_preset_selected = 'Mine';
+    const model = imported(settings);
+    const mine = presetNamed(model, 'Mine');
+    assert.deepEqual(singlesOf(mine ?? {})['chat/logit_bias']?.[0], { id: 'b1', text: 'hi', value: 5 });
+    assert.equal(singlesOf(mine ?? {})['chat/logit_bias']?.length, 2);
+    assert.deepEqual(Object.keys(singlesOf(mine ?? {})), ['chat/logit_bias'], 'a logit bias preset states the logit bias alone');
+    assert.deepEqual(singlesOf(presetNamed(model, 'Default (Chat Completion) (Logit Bias)') ?? {}), { 'chat/logit_bias': [] }, 'a name a preset has is told apart');
+    assert.ok(switchedOn(model.user).includes(/** @type {string} */ (mine?.key)));
+    assert.ok(!model.warnings.some(w => w.includes('bias_presets') || w.includes('logit bias')), model.warnings.join('\n'));
+    const back = assemble(JSON.parse(JSON.stringify(model))).settings;
+    assert.equal(back.oai_settings.logit_bias.length, 2, 'the page holds the logit bias the preset switched on gives');
+    assert.equal(back.oai_settings.bias_presets, undefined);
+    assert.equal(back.oai_settings.bias_preset_selected, undefined);
+    const saved = modelOf(back, { presets: presetsIn(model.entities), newKey: keys(), statements: model.user.statements });
+    assert.equal(singlesOf(saved.user)['chat/logit_bias'], undefined, 'a page save doesn\'t state what the preset gives');
+});
+
 test('only upstream settings are converted: the app’s own keep what they state', () => {
     const upstream = { user_avatar: 'a.png', power_user: { reasoning: { prefix: '<custom>', suffix: '</custom>', separator: '' } } };
     const model = imported(upstream);
@@ -182,8 +202,11 @@ function roundTrip(settings, list) {
 function lost(settings, back) {
     return lostLeaves(settings, back)
         .map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`)
-        .filter(l => !UNKNOWN_SHIPPED.some(path => l.startsWith(`${path}:`)));
+        .filter(l => !UNKNOWN_SHIPPED.some(path => l.startsWith(`${path}:`)) && !BIAS_PATHS.some(path => l.startsWith(path)));
 }
+
+// Upstream's logit bias lists and its choice of one, which are presets and a switch (`logit bias lists are presets`).
+const BIAS_PATHS = ['oai_settings.bias_presets.', 'oai_settings.bias_preset_selected:'];
 
 // The keys of the shipped settings that are no setting, which an import drops.
 const UNKNOWN_SHIPPED = ['api_server', 'preset_settings', 'textgenerationwebui_settings.rep_pen_size'];

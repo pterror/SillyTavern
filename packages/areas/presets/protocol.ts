@@ -24,8 +24,9 @@ export const actions = {
     'presets.all.rename': v.object({ name, to: name }),
     'presets.all.delete': v.object({ name }),
     'presets.all.import': v.object({ name, settings: v.record(v.string(), v.unknown()), overwrite: v.boolean() }),
-    // Switches the preset on at the top level of the tab's range, first; the level's own statements still win.
-    'presets.all.switchOn': v.object({ name }),
+    // Switches the preset on at the top level of the tab's range, first; the level's own statements still win, unless
+    // `show`: then that level's own statements of the settings the preset states are taken back, so its values show.
+    'presets.all.switchOn': v.object({ name, show: v.optional(v.boolean()) }),
     // An upstream formatting file's values written into the preset with the name (a new one if none has it), which
     // is then switched on at the top level of the tab's range, first, taking back that level's own statements of the
     // settings it states so its values show; answers what of it couldn't be imported (`importWarnings`).

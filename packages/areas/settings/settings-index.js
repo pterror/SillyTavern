@@ -201,7 +201,7 @@ export const { SETTINGS, GROUPS, PLACES } = collect([
     public_scripts_settings.WORLD_INFO_MAX_RECURSION_STEPS,
     public_scripts_settings.WORLD_INFO_MIN_ACTIVATIONS,
     public_scripts_settings.WORLD_INFO_MIN_ACTIVATIONS_DEPTH_MAX,
-    public_scripts_settings.CHAT_BIAS_PRESET_SELECTED,
+    public_scripts_settings.CHAT_LOGIT_BIAS,
     public_scripts_settings.CHAT_PROMPTS,
     public_scripts_settings.CHAT_PROMPT_ORDER,
     public_scripts_settings.TEXT_SAMPLER_ORDER,
