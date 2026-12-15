@@ -1,3 +1,5 @@
+import { connectionDefaults, connectionIdOf } from './settings-model/connections.js';
+
 /** The prefix of the settings that say how the page is shown: which tab, drawer or panel is open, a list's filters. */
 export const VIEW_PREFIX = 'view/';
 
@@ -8,6 +10,8 @@ export const VIEW_PREFIX = 'view/';
  */
 const SCHEMAS = Object.freeze({
     [VIEW_PREFIX]: Object.freeze({ editsAt: 'first' }),
+    // A connection setting's default is upstream's, which the page is given when nothing states one.
+    ...Object.fromEntries(connectionDefaults().map(([path, value]) => [connectionIdOf(path) ?? path, Object.freeze({ default: value })])),
     'power_user.play_message_sound': Object.freeze({ default: false }),
     'power_user.play_sound_unfocused': Object.freeze({ default: true }),
     'power_user.media_volume': Object.freeze({ default: 50 }),

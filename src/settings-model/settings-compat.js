@@ -403,7 +403,7 @@ export function importUpstream(upstream, { presets, newKey }) {
     delete settings.user_avatar;
     if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
 
-    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: selected.map(key => switchStatement(key)) });
+    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: selected.map(key => switchStatement(key)), stateDefaults: true });
     return { ...model, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
 }
 
@@ -411,14 +411,16 @@ export function importUpstream(upstream, { presets, newKey }) {
  * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. A section's
  * selection, unless a preset the user switches on already gives it, switches its preset on at the user's place, first,
  * and the others holding the section off (`switchingIn`); a value is the user's statement of it alone when it isn't
- * the one the presets switched on give. The user's statements before (`statements`, which the page doesn't hold) stay
- * where they are, but for those of one setting's value alone: one of a value now another goes first, one of a value the
- * page no longer states goes.
+ * the one the presets switched on give, nor, unless `stateDefaults`, a default the user doesn't state: the page is
+ * given defaults it didn't set. The user's statements before (`statements`, which the page doesn't hold) stay where
+ * they are, but for those of one setting's value alone: one of a value now another goes first, one of a value the page
+ * no longer states goes.
  * @param {Record<string, any>} own
- * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[] }} options
+ * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[], stateDefaults?: boolean }} options
+ *   stateDefaults: for upstream's settings, whose every value the user had
  * @returns {UserModel}
  */
-export function modelOf(own, { presets, newKey, statements: before = [] }) {
+export function modelOf(own, { presets, newKey, statements: before = [], stateDefaults = false }) {
     const settings = structuredClone(own);
     /** @type {string[]} */
     const warnings = [];
@@ -488,10 +490,12 @@ export function modelOf(own, { presets, newKey, statements: before = [] }) {
 
     // A value the presets the user selects give is the user's statement only when the user's is another.
     const presetIds = new Set(order.read.filter(place => place.level === PRESET_LEVEL).flatMap(place => Object.keys(singlesOf(place))));
+    const stated = singlesOf({ statements: before });
     const state = (/** @type {string} */ id, /** @type {unknown} */ value) => {
-        if (presetIds.has(id)) {
+        const unstatedDefault = !stateDefaults && !Object.hasOwn(stated, id);
+        if (presetIds.has(id) || unstatedDefault) {
             const given = resolveField(places, id, catalog);
-            if (given.level === PRESET_LEVEL && same(given.value, value)) return;
+            if (same(given.value, value) && (given.level === PRESET_LEVEL || (given.from === 'default' && unstatedDefault))) return;
         }
         values[id] = value;
     };

@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { TYPE } from '../library-codes.js';
 import { DEAD_PATHS, assemble, importUpstream, lostLeaves, modelOf, unitOfPath } from './settings-compat.js';
-import { holdsSection, presetOf, presetsFromFiles } from './presets.js';
+import { holdsSection, presetOf, presetsFromFiles, presetsIn } from './presets.js';
 import { nameIs, singlesOf, switchesOf } from '../settings-cascade.js';
 
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
@@ -175,6 +175,15 @@ test('round-trips the shipped settings except dead or derived keys', () => {
     for (const path of DEAD_PATHS) assert.equal(at(back, path), undefined, path);
     assert.equal(back.power_user.default_persona, undefined);
     assert.equal(back.persona, SHIPPED.user_avatar);
+});
+
+test('a save of the settings as the page was given them states nothing', () => {
+    const model = imported(structuredClone(SHIPPED));
+    const files = model.entities.filter(e => e.type === TYPE.preset);
+    const { settings } = assemble(model);
+    assert.deepEqual(settings.oai_settings.openrouter_providers, [], 'the page is given the default');
+    const saved = modelOf(settings, { presets: presetsIn(files), newKey: keys(), statements: model.user.statements });
+    assert.deepEqual(saved.user.statements, model.user.statements);
 });
 
 test('stores live values the preset lacks as overrides', () => {
