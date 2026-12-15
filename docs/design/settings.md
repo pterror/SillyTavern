@@ -66,7 +66,17 @@ An entry's `default` is the setting's one default. The page builds its settings 
 (`pageDefaults`), giving only what isn't a setting itself; the theme colors' entries name
 the stylesheet's variable they set (`css`), and the server serves their defaults as `css/theme-defaults.css`. A
 save states no value the place already gets without stating it: one a preset switched on gives, or the default when
-the place didn't state the setting before.
+the place didn't state the setting before. An entry with `defaultFrom` has for its default the named setting as it
+resolves at the same places: an instruct sequence standing in for another (the system message's, the first and last
+messages', the quiet reply's start) is that one unless stated, and stating it empty sends nothing; upstream's template
+files, where `''` stood in, `null` was nothing and `system_same_as_user` made the system's the user's, are read
+and written in that form.
+
+Each idea is one setting, read by both completion modes, each formatting it its own way: the system prompt (chat
+completion's main and post-history prompts are its content and post-history instructions, and its quick edits views
+of them), chat start, the example separator, Start Reply With, and one stop-string list (one-line generation is a
+newline in it). Text completion always writes the chat through an instruct template: there is no instruct mode, and
+the shipped Plain template writes what upstream wrote with instruct mode off.
 
 ### Presets
 
@@ -98,8 +108,8 @@ Each switch is as the first statement covering the setting has it, so switches s
   theme) is switched on at the user's level, and no setting keeps the choice's name (upstream's older settings kept KoboldAI's choice in a top-level `preset_settings`, read as the newer; KoboldAI's `gui` is no preset but the setting `kobold/gui_settings`: KoboldAI generates with the settings of its own interface, sent no sampler, and the Horde refuses it; on by default, as upstream's, and off with a KoboldAI preset switched on, which states it off). A connection profile becomes a preset switching on the presets it names
   (on statements inside the preset),
   and the templates bound to its model for the kinds it names none of, and stating the settings the rest of it sets:
-  the API and source, that source's model and server, the proxy's address and password, the secret, instruct and
-  system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing; its regex preset
+  the API and source, that source's model and server, the proxy's address and password, the secret, the Plain
+  template where it had instruct mode off, the system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing; its regex preset
   is one it switches on. A regex preset becomes a preset stating, per scope, the scripts it turns on (`regex/global`,
   `regex/scoped`, `regex/preset`, by script id); upstream's selected one is switched on at the user's level. The
   profile upstream had selected is switched on there last, so what the user chose since wins. Bindings to a model no profile has are left out with a warning. What reads settings
