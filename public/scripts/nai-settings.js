@@ -13,9 +13,10 @@ import {
 } from './utils.js';
 import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
 import { SECRET_KEYS, secret_state, writeSecret } from './secrets.js';
+import { pageDefaults, schemaOf } from './setting-schemas.js';
 
-const default_preamble = '[ Style: chat, complex, sensory, visceral ]';
-const default_order = [1, 5, 0, 2, 3, 4];
+const default_preamble = schemaOf('preset.novel/preamble')?.default;
+const default_order = structuredClone(schemaOf('preset.novel/order')?.default);
 const default_presets = {
     'clio-v1': 'Talker-Chat-Clio',
     'kayra-v1': 'Carefree-Kayra',
@@ -25,33 +26,8 @@ const default_presets = {
 export let novelai_settings;
 export let novelai_setting_names;
 
-export const nai_settings = {
-    temperature: 1.5,
-    repetition_penalty: 2.25,
-    repetition_penalty_range: 2048,
-    repetition_penalty_slope: 0.09,
-    repetition_penalty_frequency: 0,
-    repetition_penalty_presence: 0.005,
-    tail_free_sampling: 0.975,
-    top_k: 10,
-    top_p: 0.75,
-    top_a: 0.08,
-    typical_p: 0.975,
-    min_p: 0,
-    math1_temp: 1,
-    math1_quad: 0,
-    math1_quad_entropy_scale: 0,
-    min_length: 1,
-    model_novel: 'clio-v1',
-    preset_settings_novel: 'Talker-Chat-Clio',
-    streaming_novel: false,
-    preamble: default_preamble,
-    prefix: '',
-    banned_tokens: '',
-    order: default_order,
-    logit_bias: [],
-    extensions: {},
-};
+// The settings' defaults are their schema entries'; the preset's selection is given here.
+export const nai_settings = { ...pageDefaults('nai_settings'), preset_settings_novel: 'Talker-Chat-Clio' };
 
 const nai_tiers = {
     0: 'Paper',

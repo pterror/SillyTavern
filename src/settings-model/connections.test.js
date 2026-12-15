@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { TYPE } from '../library-codes.js';
 import { CONNECTION_PRESET_KEYS, default_settings as ccDefaults } from '../../public/scripts/chat-completion-defaults.js';
-import { textgen_connection_defaults } from '../../public/scripts/textgen-connection-defaults.js';
 import { modelPathOf } from './connections.js';
 import { connectionIdOf } from '../../public/scripts/connection-settings.js';
 import { pagePathsOf, settingAtPage } from '../../public/scripts/setting-schemas.js';
@@ -26,7 +25,8 @@ function model(settings, drafts = [], statements = []) {
 /** The page's paths of every connection key of chat and text completion; a backend's server is one of upstream's map. */
 const CONNECTION_PATHS = [
     ...CONNECTION_PRESET_KEYS.map(key => `oai_settings.${key}`),
-    ...Object.keys(textgen_connection_defaults).filter(key => key !== 'server_urls').map(key => `textgenerationwebui_settings.${key}`),
+    ...['mancer_model', 'togetherai_model', 'infermaticai_model', 'ollama_model', 'openrouter_model', 'openrouter_providers', 'openrouter_quantizations', 'vllm_model', 'aphrodite_model', 'dreamgen_model', 'tabby_model', 'llamacpp_model', 'custom_model', 'bypass_status_check', 'openrouter_allow_fallbacks', 'featherless_model', 'generic_model']
+        .map(key => `textgenerationwebui_settings.${key}`),
 ];
 
 test('covers every connection key of chat and text completion', () => {

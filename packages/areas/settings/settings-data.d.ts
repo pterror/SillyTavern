@@ -14,6 +14,7 @@ export type SettingData = {
     readonly textgen?: { readonly only: readonly string[] } | { readonly except: readonly string[] };
     readonly samplers?: readonly string[];
     readonly api?: readonly string[];
+    readonly css?: string;
     readonly default?: unknown;
 };
 

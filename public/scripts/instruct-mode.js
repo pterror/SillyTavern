@@ -10,7 +10,6 @@ import { resetScrollHeight } from './utils.js';
 export let instruct_presets = [];
 
 import { instructControls as controls, migrateInstructModeSettings } from './formatting-template-fields.js';
-export { names_behavior_types } from './formatting-template-fields.js';
 
 /** Project applied server settings without firing selection or save handlers. */
 export async function applyInstructTemplate(name, current) {

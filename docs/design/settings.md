@@ -61,6 +61,12 @@ a predicate over this metadata matches. A name no entry has is no setting: a key
 dropped with a warning, and one the page holds is kept as it came. (The page's view settings, `view/<key>`, wait on a
 decision about their names; until then any name under `view/` is one.)
 
+An entry's `default` is the setting's one default. The page builds its settings objects from them
+(`pageDefaults`), giving only what isn't a setting (a section's selection) itself; the theme colors' entries name
+the stylesheet's variable they set (`css`), and the server serves their defaults as `css/theme-defaults.css`. A
+save states no value the place already gets without stating it: one a preset switched on gives, or the default when
+the place didn't state the setting before.
+
 ### Presets
 
 A preset is a level of its own: a named set of setting values, like any place's. Presets aren't of a kind: any preset

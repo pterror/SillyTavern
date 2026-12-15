@@ -108,22 +108,10 @@
     --reasoning-saturation: 0.5;
 
 
-    /*Default Theme, will be changed by ToolCool Color Picker*/
-    --SmartThemeBodyColor: rgb(220, 220, 210);
-    --SmartThemeEmColor: rgb(145, 145, 145);
-    --SmartThemeUnderlineColor: rgb(188, 231, 207);
-    --SmartThemeQuoteColor: rgb(225, 138, 36);
+    /* The theme colors' defaults, and the main color's channels, are the settings' (css/theme-defaults.css, which the
+       server makes from packages/areas/settings/settings-data.js); the color pickers change them. */
     /* --SmartThemeFastUIBGColor: rgba(0, 0, 0, 0.9); */
-    --SmartThemeBlurTintColor: rgba(23, 23, 23, 1);
-    --SmartThemeChatTintColor: rgba(23, 23, 23, 1);
-    --SmartThemeUserMesBlurTintColor: rgba(0, 0, 0, 0.3);
-    --SmartThemeBotMesBlurTintColor: rgba(60, 60, 60, 0.3);
     --SmartThemeBlurStrength: calc(var(--blurStrength) * 1px);
-    --SmartThemeShadowColor: rgba(0, 0, 0, 0.5);
-    --SmartThemeBorderColor: rgba(0, 0, 0, 0.5);
-    --SmartThemeCheckboxBgColorR: 220;
-    --SmartThemeCheckboxBgColorG: 220;
-    --SmartThemeCheckboxBgColorB: 210;
     --SmartThemeCheckboxTickColorValue: calc(((((var(--SmartThemeCheckboxBgColorR) * 299) + (var(--SmartThemeCheckboxBgColorG) * 587) + (var(--SmartThemeCheckboxBgColorB) * 114)) / 1000) - 128) * -1000);
     --SmartThemeCheckboxTickColor: rgb(var(--SmartThemeCheckboxTickColorValue),
             var(--SmartThemeCheckboxTickColorValue),

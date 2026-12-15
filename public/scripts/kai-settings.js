@@ -11,33 +11,13 @@ import { t } from './i18n.js';
 
 import { getSortableDelay, versionCompare } from './utils.js';
 import { main_api } from './generation-params.js';
+import { pageDefaults } from './setting-schemas.js';
 
 export let koboldai_settings;
 export let koboldai_setting_names;
 
-export const kai_settings = {
-    temp: 1,
-    rep_pen: 1,
-    rep_pen_range: 0,
-    top_p: 1,
-    min_p: 0,
-    top_a: 1,
-    top_k: 0,
-    typical: 1,
-    tfs: 1,
-    rep_pen_slope: 0.9,
-    streaming_kobold: false,
-    sampler_order: [0, 1, 2, 3, 4, 5, 6],
-    mirostat: 0,
-    mirostat_tau: 5.0,
-    mirostat_eta: 0.1,
-    use_default_badwordsids: false,
-    grammar: '',
-    seed: -1,
-    api_server: '',
-    preset_settings: 'gui',
-    extensions: {},
-};
+// The settings' defaults are their schema entries'; the preset's selection is given here.
+export const kai_settings = { ...pageDefaults('kai_settings'), preset_settings: 'gui' };
 
 /**
  * Stable KoboldAI rejects any payload key not in this whitelist.

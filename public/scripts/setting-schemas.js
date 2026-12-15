@@ -65,3 +65,26 @@ export function settingAtPage(path) {
 export function pagePathsOf(name) {
     return schemaOf(name)?.page ?? [];
 }
+
+/**
+ * The defaults of the settings the page holds under a path of its settings, in the page's shape: a new object each
+ * call, which the caller may change.
+ * @param {string} container e.g. `power_user` or `power_user.reasoning`
+ * @returns {Record<string, any>}
+ */
+export function pageDefaults(container) {
+    /** @type {Record<string, any>} */
+    const out = {};
+    for (const data of Object.values(SETTINGS)) {
+        if (data.default === undefined) continue;
+        for (const path of data.page ?? []) {
+            if (!path.startsWith(`${container}.`)) continue;
+            const keys = path.slice(container.length + 1).split('.');
+            const last = /** @type {string} */ (keys.pop());
+            let into = out;
+            for (const key of keys) into = into[key] ??= {};
+            into[last] = structuredClone(data.default);
+        }
+    }
+    return out;
+}

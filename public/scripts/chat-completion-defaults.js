@@ -1,17 +1,10 @@
-import { chatCompletionDefaultPrompts, promptManagerDefaultPromptOrders } from './prompt-manager-defaults.js';
+import { pageDefaults } from './setting-schemas.js';
 
 export const default_main_prompt = 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.';
 export const default_nsfw_prompt = '';
 export const default_jailbreak_prompt = '';
-const default_impersonation_prompt = '[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Don\'t write as {{char}} or system. Don\'t describe actions of {{char}}.]';
 export const default_enhance_definitions_prompt = 'If you have more knowledge of {{char}}, add to the character\'s lore and personality to enhance them but keep the Character Sheet\'s definitions absolute.';
-const default_wi_format = '{0}';
-const default_new_chat_prompt = '[Start a new Chat]';
-const default_new_group_chat_prompt = '[Start a new group chat. Group members: {{group}}]';
-const default_new_example_chat_prompt = '[Example Chat]';
-const default_continue_nudge_prompt = '[Continue your last message without repeating its original content.]';
 const default_bias = 'Default (none)';
-const default_group_nudge_prompt = '[Write the next reply only as {{char}}.]';
 const default_bias_presets = {
     [default_bias]: [],
     'Anti-bond': [
@@ -21,7 +14,6 @@ const default_bias_presets = {
         { id: 'e63037c7-c9d1-4724-ab2d-7756008b433b', text: ' connection', value: -25 },
     ],
 };
-const max_4k = 4095;
 export const openrouter_website_model = 'OR_Website';
 export const chat_completion_sources = {
     OPENAI: 'openai',
@@ -57,12 +49,6 @@ const character_names_behavior = {
     COMPLETION: 1,
     CONTENT: 2,
 };
-const continue_postfix_types = {
-    NONE: '',
-    SPACE: ' ',
-    NEWLINE: '\n',
-    DOUBLE_NEWLINE: '\n\n',
-};
 export const custom_prompt_post_processing_types = {
     NONE: '',
     /** @deprecated */
@@ -75,151 +61,12 @@ export const custom_prompt_post_processing_types = {
     STRICT_TOOLS: 'strict_tools',
     SINGLE: 'single',
 };
-const openrouter_middleout_types = {
-    AUTO: 'auto',
-    ON: 'on',
-    OFF: 'off',
-};
-const reasoning_effort_types = {
-    auto: 'auto',
-    low: 'low',
-    medium: 'medium',
-    high: 'high',
-    min: 'min',
-    max: 'max',
-};
-const verbosity_levels = {
-    auto: 'auto',
-    low: 'low',
-    medium: 'medium',
-    high: 'high',
-};
-const tool_reasoning_modes = {
-    DISABLED: 'disabled',
-    SINCE_LAST_USER: 'since_last_user',
-    ACTIVE_CHAIN: 'active_chain',
-};
-const ZAI_ENDPOINT = {
-    COMMON: 'common',
-    CODING: 'coding',
-};
 export const POLLINATIONS_ENDPOINT = {
     AUTHENTICATED: 'authenticated',
     ANONYMOUS: 'anonymous',
 };
-const SILICONFLOW_ENDPOINT = {
-    GLOBAL: 'global',
-    CN: 'cn',
-};
-const MINIMAX_ENDPOINT = {
-    GLOBAL: 'global',
-    CN: 'cn',
-};
-export const default_settings = {
-    preset_settings_openai: 'Default',
-    temp_openai: 1.0,
-    freq_pen_openai: 0,
-    pres_pen_openai: 0,
-    top_p_openai: 1.0,
-    top_k_openai: 0,
-    min_p_openai: 0,
-    top_a_openai: 0,
-    repetition_penalty_openai: 1,
-    stream_openai: false,
-    openai_max_context: max_4k,
-    openai_max_tokens: 300,
-    ...chatCompletionDefaultPrompts,
-    ...promptManagerDefaultPromptOrders,
-    send_if_empty: '',
-    impersonation_prompt: default_impersonation_prompt,
-    new_chat_prompt: default_new_chat_prompt,
-    new_group_chat_prompt: default_new_group_chat_prompt,
-    new_example_chat_prompt: default_new_example_chat_prompt,
-    continue_nudge_prompt: default_continue_nudge_prompt,
-    bias_preset_selected: default_bias,
-    bias_presets: default_bias_presets,
-    wi_format: default_wi_format,
-    group_nudge_prompt: default_group_nudge_prompt,
-    sort_models: 'alphabetically',
-    group_models: false,
-    openai_model: 'gpt-6-sol',
-    claude_model: 'claude-sonnet-5-5',
-    google_model: 'gemini-3.8-flash',
-    vertexai_model: 'gemini-3.8-flash',
-    ai21_model: 'jamba-large',
-    mistralai_model: 'mistral-large-latest',
-    cohere_model: 'command-r-plus',
-    perplexity_model: 'sonar-pro',
-    groq_model: 'llama-3.3-70b-versatile',
-    chutes_model: 'deepseek-ai/DeepSeek-V3-0324',
-    siliconflow_model: 'deepseek-ai/DeepSeek-V3',
-    siliconflow_endpoint: SILICONFLOW_ENDPOINT.GLOBAL,
-    minimax_model: 'MiniMax-M2.7',
-    minimax_endpoint: MINIMAX_ENDPOINT.GLOBAL,
-    electronhub_model: 'gpt-4o-mini',
-    nanogpt_model: 'gpt-4o-mini',
-    nanogpt_provider: '',
-    nanogpt_payg_override: false,
-    deepseek_model: 'deepseek-flash',
-    aimlapi_model: 'chatgpt-4o-latest',
-    xai_model: 'grok-3-beta',
-    pollinations_model: 'openai',
-    pollinations_endpoint: POLLINATIONS_ENDPOINT.AUTHENTICATED,
-    cometapi_model: 'gpt-4o',
-    moonshot_model: 'kimi-latest',
-    fireworks_model: 'accounts/fireworks/models/kimi-k2-instruct',
-    zai_model: 'glm-4.6',
-    zai_endpoint: ZAI_ENDPOINT.COMMON,
-    workers_ai_model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-    workers_ai_account_id: '',
-    azure_base_url: '',
-    azure_deployment_name: '',
-    azure_api_version: '2024-02-15-preview',
-    azure_openai_model: '',
-    custom_model: '',
-    custom_url: '',
-    custom_include_body: '',
-    custom_exclude_body: '',
-    custom_include_headers: '',
-    openrouter_model: openrouter_website_model,
-    openrouter_use_fallback: false,
-    openrouter_providers: [],
-    openrouter_quantizations: [],
-    openrouter_allow_fallbacks: true,
-    openrouter_middleout: openrouter_middleout_types.ON,
-    tool_reasoning_mode: tool_reasoning_modes.DISABLED,
-    reverse_proxy: '',
-    chat_completion_source: chat_completion_sources.OPENAI,
-    max_context_unlocked: false,
-    show_external_models: false,
-    proxy_password: '',
-    assistant_prefill: '',
-    assistant_impersonation: '',
-    use_sysprompt: false,
-    vertexai_auth_mode: 'express',
-    vertexai_region: 'us-central1',
-    vertexai_express_project_id: '',
-    squash_system_messages: false,
-    media_inlining: true,
-    inline_image_quality: 'auto',
-    bypass_status_check: false,
-    continue_prefill: false,
-    function_calling: false,
-    tool_call_recurse_limit: 5,
-    names_behavior: character_names_behavior.DEFAULT,
-    continue_postfix: continue_postfix_types.SPACE,
-    custom_prompt_post_processing: custom_prompt_post_processing_types.NONE,
-    show_thoughts: true,
-    reasoning_effort: reasoning_effort_types.auto,
-    verbosity: verbosity_levels.auto,
-    enable_web_search: false,
-    request_images: false,
-    request_image_aspect_ratio: '',
-    request_image_resolution: '',
-    seed: -1,
-    n: 1,
-    extensions: {},
-};
+// The settings' defaults are their schema entries'; the preset's selection and the bias presets are given here.
+export const default_settings = { ...pageDefaults('oai_settings'), preset_settings_openai: 'Default', bias_presets: default_bias_presets };
 /**
  * @param {ChatCompletionSettings} settings
  */

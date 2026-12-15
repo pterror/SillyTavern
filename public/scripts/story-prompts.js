@@ -64,16 +64,3 @@ export function storyPromptsInOrder(prompts, promptOrder) {
     const byId = new Map((Array.isArray(prompts) ? prompts : []).map(prompt => [prompt.identifier, prompt]));
     return order.filter(entry => entry.enabled).map(entry => byId.get(entry.identifier)).filter(prompt => prompt !== undefined);
 }
-
-/** @returns {{ prompts: StoryPrompt[], prompt_order: StoryPromptOrder[] }} the app's own list, before a context template is chosen */
-export function defaultStoryPrompts() {
-    const filled = (/** @type {string} */ identifier, /** @type {string} */ prefix) => storyMarker(identifier, prefix, '\n', { not: { empty: identifier } });
-    const prompts = [
-        filled('main', ''),
-        filled('charDescription', ''),
-        filled('charPersonality', '{{char}}\'s personality: '),
-        filled('scenario', 'Scenario: '),
-        filled('personaDescription', ''),
-    ];
-    return { prompts, prompt_order: storyPromptOrderOf(prompts) };
-}

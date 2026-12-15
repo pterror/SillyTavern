@@ -4,13 +4,13 @@ import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, presetId, readAlong, resolveField, singleOf, singles, singlesOf, switchesOf } from '../settings-cascade.js';
-import { pagePathsOf, schemaOf, settingAtPage } from '../../public/scripts/setting-schemas.js';
+import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { CONNECTION, SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement, switchingIn } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { modelPathOf } from './connections.js';
-import { SERVER_URLS, connectionDefaults } from '../../public/scripts/connection-settings.js';
+import { SERVER_URLS } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { tokenizers } from '../tokenizer-ids.js';
@@ -438,7 +438,7 @@ export function importUpstream(upstream, { presets, newKey }) {
     if (servers.selected !== undefined) selected.push(servers.selected);
     drop(settings, SERVER_URLS);
 
-    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: selected.map(key => switchStatement(key)), stateDefaults: true, keepsUnknown: false });
+    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: selected.map(key => switchStatement(key)), keepsUnknown: false });
     return { ...model, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
 }
 
@@ -446,17 +446,16 @@ export function importUpstream(upstream, { presets, newKey }) {
  * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. A section's
  * selection, unless a preset the user switches on already gives it, switches its preset on at the user's place, first,
  * and the others holding the section off (`switchingIn`); a value is the user's statement of it alone when it isn't
- * the one the presets switched on give, nor, unless `stateDefaults`, a default the user doesn't state: the page is
- * given defaults it didn't set. The user's statements before (`statements`, which the page doesn't hold) stay where
+ * the one the presets switched on give, nor the setting's default when the user doesn't state it: the page is given
+ * every default. The user's statements before (`statements`, which the page doesn't hold) stay where
  * they are, but for those of one setting's value alone: one of a value now another goes first, one of a value the page
  * no longer states goes.
  * @param {Record<string, any>} own
- * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[], stateDefaults?: boolean, keepsUnknown?: boolean }} options
- *   stateDefaults: for upstream's settings, whose every value the user had; keepsUnknown: whether a value at a path
- *   naming no setting is kept as it came, else dropped (an imported file's)
+ * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[], keepsUnknown?: boolean }} options
+ *   keepsUnknown: whether a value at a path naming no setting is kept as it came, else dropped (an imported file's)
  * @returns {UserModel}
  */
-export function modelOf(own, { presets, newKey, statements: before = [], stateDefaults = false, keepsUnknown = true }) {
+export function modelOf(own, { presets, newKey, statements: before = [], keepsUnknown = true }) {
     const settings = structuredClone(own);
     /** @type {string[]} */
     const warnings = [];
@@ -504,6 +503,12 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
         kept = changed(kept, switchingIn(section, key, presets));
     }
     const places = selecting();
+    const stated = singlesOf({ statements: before });
+    /** Whether the user's place gives a value without stating it: a preset switched on gives it, or the default, which the user doesn't state otherwise. */
+    const given = (/** @type {string} */ id, /** @type {unknown} */ value) => {
+        const resolved = resolveField(places, id, catalog);
+        return same(resolved.value, value) && (resolved.level === PRESET_LEVEL || (resolved.from === 'default' && !Object.hasOwn(stated, id)));
+    };
     /** @type {Set<string>} */
     const seen = new Set();
     for (const [section, field, path] of fields) {
@@ -516,8 +521,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
             keepUnknown(path, value);
             continue;
         }
-        const given = resolveField(places, id, catalog);
-        if (given.level !== PRESET_LEVEL || !same(given.value, value)) values[id] = value;
+        if (!given(id, value)) values[id] = value;
     }
     const { order, along } = readAlong(places, ANY_SETTING, catalog);
     for (const place of along.map(index => order.read[index]).filter(place => place.level === PRESET_LEVEL)) {
@@ -529,28 +533,20 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
         }
     }
     for (const setting of Object.values(TEXT_PRESET_LENGTH_KEYS)) {
-        const given = resolveField(places, setting, catalog);
         if (!Object.hasOwn(settings, setting)) {
-            if (given.level === PRESET_LEVEL) values[setting] = APP_DEFAULT;
+            if (resolveField(places, setting, catalog).level === PRESET_LEVEL) values[setting] = APP_DEFAULT;
             continue;
         }
-        if (given.level !== PRESET_LEVEL || !same(given.value, settings[setting])) values[setting] = settings[setting];
+        if (!given(setting, settings[setting])) values[setting] = settings[setting];
         delete settings[setting];
     }
 
-    // A value the presets the user selects give is the user's statement only when the user's is another.
-    const presetIds = new Set(order.read.filter(place => place.level === PRESET_LEVEL).flatMap(place => Object.keys(singlesOf(place))));
-    const stated = singlesOf({ statements: before });
     const state = (/** @type {string} */ id, /** @type {unknown} */ value, path = id) => {
         if (schemaOf(id) === undefined) {
             keepUnknown(path, value);
             return;
         }
-        const unstatedDefault = !stateDefaults && !Object.hasOwn(stated, id);
-        if (presetIds.has(id) || unstatedDefault) {
-            const given = resolveField(places, id, catalog);
-            if (same(given.value, value) && (given.level === PRESET_LEVEL || (given.from === 'default' && unstatedDefault))) return;
-        }
+        if (given(id, value)) return;
         values[id] = value;
     };
     /** A page's path: the setting it holds, else the path, which then holds no setting. */
@@ -695,7 +691,6 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
 
     const connections = userConnections(model);
     for (const object of ['oai_settings', 'textgenerationwebui_settings', 'kai_settings', 'nai_settings', 'horde_settings']) settings[object] = {};
-    for (const [path, value] of connectionDefaults()) put(settings, path, structuredClone(value));
     settings.textgenerationwebui_settings.server_urls = {};
     settings.extension_settings = extrasApiKey === undefined ? {} : { apiKey: extrasApiKey };
 
@@ -734,7 +729,8 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     }
 
     const lengths = Object.values(TEXT_PRESET_LENGTH_KEYS);
-    for (const id of new Set(order.read.flatMap(place => Object.keys(singlesOf(place))))) {
+    // Every setting the page holds, defaults among them: the page keeps none of its own.
+    for (const id of settingNames()) {
         if (layoutPaths.has(id) || lengths.includes(id)) continue;
         for (const at of pagePathsOf(id)) {
             const value = resolved(id, at);

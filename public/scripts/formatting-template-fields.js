@@ -1,6 +1,6 @@
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from './preset-file-keys.js';
 
-export const names_behavior_types = {
+const names_behavior_types = {
     NONE: 'none',
     FORCE: 'force',
     ALWAYS: 'always',

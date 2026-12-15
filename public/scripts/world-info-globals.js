@@ -1,3 +1,5 @@
+import { pageDefaults } from './setting-schemas.js';
+
 /**
  * @typedef {object} WorldInfoGlobals
  * @property {number} world_info_depth
@@ -15,22 +17,8 @@
  * @property {number} world_info_max_recursion_steps
  */
 
-/** @type {Readonly<WorldInfoGlobals>} */
-export const WORLD_INFO_GLOBAL_DEFAULTS = Object.freeze({
-    world_info_depth: 2,
-    world_info_min_activations: 0,
-    world_info_min_activations_depth_max: 0,
-    world_info_budget: 25,
-    world_info_include_names: true,
-    world_info_recursive: false,
-    world_info_overflow_alert: false,
-    world_info_case_sensitive: false,
-    world_info_match_whole_words: false,
-    world_info_character_strategy: 1,
-    world_info_budget_cap: 0,
-    world_info_use_group_scoring: false,
-    world_info_max_recursion_steps: 0,
-});
+/** The settings' defaults, as their schema entries give them. */
+export const WORLD_INFO_GLOBAL_DEFAULTS = /** @type {Readonly<WorldInfoGlobals>} */ (Object.freeze(pageDefaults('world_info_settings')));
 
 /**
  * @param {Record<string, unknown> | null | undefined} stored
