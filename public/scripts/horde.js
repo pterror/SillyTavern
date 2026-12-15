@@ -9,10 +9,11 @@ import { SECRET_KEYS, storeChosenSecret } from './secrets.js';
 import { isMobile } from './RossAscends-mods.js';
 import { t } from './i18n.js';
 import { pageDefaults } from './setting-schemas.js';
+import { strictContainer } from './strict-settings.js';
 
 let models = [];
 
-export let horde_settings = pageDefaults('horde_settings');
+export let horde_settings = strictContainer('horde_settings', pageDefaults('horde_settings'));
 
 async function getWorkers(force) {
     const response = await fetch('/api/horde/text-workers', {

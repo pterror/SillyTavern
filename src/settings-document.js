@@ -28,6 +28,7 @@ import { reading } from '../engine/reads.js';
 import { upstreamActiveSecret, writeSecret } from './endpoints/secrets.js';
 import { read } from '../packages/areas/settings/setting.js';
 import { CONNECTION_MODE, CONNECTION_TYPE, CONNECTION_URL } from '../public/scripts/settings.js';
+import { strictByName } from '../public/scripts/strict-settings.js';
 
 
 /** @type {Map<string, Promise<void>>} */
@@ -710,7 +711,7 @@ async function open(directories, handle) {
         },
         resolve(places, names, set = false) {
             const stating = [...places, userPlace()];
-            const answers = Object.fromEntries(names.map(name => [name, answerOf(resolveField(stating, name, catalog()))]));
+            const answers = strictByName(Object.fromEntries(names.map(name => [name, answerOf(resolveField(stating, name, catalog()))])));
             if (set === false) return answers;
             const stated = new Set(readAlong(stating, ANY_SETTING, catalog()).order.read.flatMap(place => Object.keys(singlesOf(place))));
             for (const name of stated) {

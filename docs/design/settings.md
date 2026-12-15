@@ -65,7 +65,10 @@ every declaration is read outside its module, allowing only what `.settings-acce
 only through list views' families, the settings panel's fields or the packages' TypeScript, and the page's state its
 settings objects hold besides settings (the server history, the personas). A list of a settings object's keys (the
 text completion controls', a chat completion preset file's) names each setting by its declaration, its key there
-`pageKeyOf(X, container)`. No name is built from data: what upstream keeps
+`pageKeyOf(X, container)`. Under test settings are strict (`ST_STRICT_SETTINGS=1`, which the test harnesses set;
+`public/scripts/strict-settings.js`): the page's settings objects, and the settings the server resolves by name, throw on
+a key no declaration holds, allowing only what `DYNAMIC_KEYS` lists of the state those objects hold besides settings.
+No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
 in a preset (each text completion server a preset upstream's settings import as one, stating its type and URL). Groupings are metadata, never part of
 a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it) and `file` (the key holding it there),

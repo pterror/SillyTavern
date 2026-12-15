@@ -46,6 +46,7 @@ import { syncNanoGptProvidersForModel, syncOpenRouterProvidersForModel, updateNa
 import { main_api } from './generation-params.js';
 import { GLOBAL_PROMPT_ORDER_ID } from './prompt-manager-defaults.js';
 import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
+import { strictContainer } from './strict-settings.js';
 import { CHAT_LOGIT_BIAS } from './settings.js';
 import {
     default_main_prompt,
@@ -74,7 +75,7 @@ export {
 export let model_list = [];
 
 
-const oai_settings = structuredClone(default_settings);
+const oai_settings = strictContainer('oai_settings', structuredClone(default_settings));
 
 // A saved proxy's password is a stored secret (`SECRET_KEYS.PROXY`), named by `secret_id`.
 export let proxies = [

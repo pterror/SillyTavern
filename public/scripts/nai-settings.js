@@ -14,6 +14,7 @@ import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
 import { SECRET_KEYS, hasChosenSecret, storeChosenSecret } from './secrets.js';
 import { pageDefaults } from './setting-schemas.js';
 import { NOVEL_ORDER, NOVEL_PREAMBLE } from './settings.js';
+import { strictContainer } from './strict-settings.js';
 
 const default_preamble = NOVEL_PREAMBLE.schema.default;
 const default_order = structuredClone(NOVEL_ORDER.schema.default);
@@ -25,7 +26,7 @@ const default_presets = {
 };
 
 // The settings' defaults are their schema entries'.
-export const nai_settings = pageDefaults('nai_settings');
+export const nai_settings = strictContainer('nai_settings', pageDefaults('nai_settings'));
 
 const nai_tiers = {
     0: 'Paper',

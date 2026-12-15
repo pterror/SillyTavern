@@ -24,6 +24,7 @@ import { setting_names } from './textgen-setting-names.js';
 import { textgen_types } from './textgen-types.js';
 import { pageDefaults } from './setting-schemas.js';
 import { TEXT_SAMPLERS, TEXT_SAMPLERS_PRIORITIES, TEXT_SAMPLER_ORDER, TEXT_SAMPLER_PRIORITY } from './settings.js';
+import { strictContainer } from './strict-settings.js';
 
 const {
     GENERIC,
@@ -73,7 +74,7 @@ export const SERVER_INPUTS = {
 const KOBOLDCPP_ORDER = structuredClone(TEXT_SAMPLER_ORDER.schema.default);
 // The settings' defaults are their schema entries'; the preset's selection, the stop strings a preset holds and the
 // backends' addresses (`connection/url` is the one in use's) are given here.
-export const textgenerationwebui_settings = { ...pageDefaults('textgenerationwebui_settings'), preset: 'Default', stopping_strings: [], server_urls: {} };
+export const textgenerationwebui_settings = strictContainer('textgenerationwebui_settings', { ...pageDefaults('textgenerationwebui_settings'), preset: 'Default', stopping_strings: [], server_urls: {} });
 
 export { textgen_types };
 

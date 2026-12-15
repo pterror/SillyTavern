@@ -3,6 +3,9 @@
 import { closeRunRoot, guardDataRoot, openRunRoot } from './temp-run-root.js';
 import './outgoing-loopback-only.js';
 
+// Settings are strict under test (public/scripts/settings-strictness.js), in this process and the servers it starts.
+process.env.ST_STRICT_SETTINGS = '1';
+
 const openedHere = !process.env.ST_TEST_RUN_ROOT;
 const runRoot = openRunRoot('bun-test');
 if (openedHere) {

@@ -12,9 +12,10 @@ import { t } from './i18n.js';
 import { getSortableDelay, versionCompare } from './utils.js';
 import { main_api } from './generation-params.js';
 import { pageDefaults } from './setting-schemas.js';
+import { strictContainer } from './strict-settings.js';
 
 // The settings' defaults are their schema entries'.
-export const kai_settings = pageDefaults('kai_settings');
+export const kai_settings = strictContainer('kai_settings', pageDefaults('kai_settings'));
 
 /**
  * Stable KoboldAI rejects any payload key not in this whitelist.
@@ -30,7 +31,7 @@ const kai_flags = {
     can_use_min_p: false,
 };
 
-const defaultValues = Object.freeze(structuredClone(kai_settings));
+const defaultValues = Object.freeze(pageDefaults('kai_settings'));
 
 const MIN_STOP_SEQUENCE_VERSION = '1.2.2';
 const MIN_UNBAN_VERSION = '1.2.4';

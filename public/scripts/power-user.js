@@ -41,6 +41,7 @@ import { setViewState, viewState, watchViewState } from './view-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
 import { pageDefaults, pagePathsOf } from './setting-schemas.js';
 import { THEME_TOASTR_POSITION } from './settings.js';
+import { strictContainer } from './strict-settings.js';
 
 const MESSAGE_SOUND = 'play_message_sound';
 const MESSAGE_SOUND_UNFOCUSED = 'play_sound_unfocused';
@@ -154,7 +155,7 @@ export const send_on_enter_options = {
 
 // The settings' defaults are their schema entries'; the page's settings that aren't settings, and the selections of
 // the templates (`preset`, `name`), are given here. The settings the page holds apart (PAGE_SETTINGS) aren't here.
-export const power_user = pageDefaults('power_user');
+export const power_user = strictContainer('power_user', pageDefaults('power_user'));
 for (const path of PAGE_SETTING_PATHS) if (path.startsWith('power_user.')) delete power_user[path.slice('power_user.'.length)];
 Object.assign(power_user, { charGalleryView: false, theme: 'Default (Dark) 1.7.1', servers: [] });
 Object.assign(power_user.instruct, { preset: 'Alpaca', separator_sequence: '' });

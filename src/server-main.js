@@ -54,6 +54,7 @@ import compressionMiddleware from './middleware/compression.js';
 import { serveUi } from '@st/serve-ui';
 import { themeDefaultsCss } from './theme-defaults-css.js';
 import { MODULES as SETTINGS_MODULES } from '../packages/areas/settings/settings-index.js';
+import { STRICT as STRICT_SETTINGS } from '../public/scripts/settings-strictness.js';
 import {
     getVersion,
     color,
@@ -303,6 +304,8 @@ app.use(frontendAssetMiddleware(frontendAssets));
 let servedUi = null;
 app.use((request, response, next) => (servedUi ? servedUi.router(request, response, next) : next()));
 app.use(userCssMiddleware);
+// The page's settings are as strict as the server's, which the page can't read from the environment itself.
+if (STRICT_SETTINGS) app.use('/scripts/settings-strictness.js', (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.type('text/javascript').send('export const STRICT = true;\n') : next()));
 app.use(express.static(path.join(serverDirectory, 'public'), {}));
 // The settings' declarations, plain JavaScript that public/scripts/setting-schemas.js imports through the settings'
 // index, on the page as on the server: each a file, by its path in the repository, as the index imports it.
