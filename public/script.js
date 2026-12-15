@@ -44,6 +44,7 @@ import {
     extraBooksOf,
     worldNames,
     openCharacterBook,
+    openChatLore,
 } from './scripts/world-links.js';
 import { character_world_link } from './scripts/character-world-link.js';
 import { cacheGroup } from './scripts/group-store.js';
@@ -202,7 +203,7 @@ import { SERVER_OWNED, attachActions, onceStarted, registerCommands } from './sc
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
-import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox } from './scripts/chats.js';
+import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox, openExternalMediaOverridesDialog } from './scripts/chats.js';
 import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRejected, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
 import { endOwnerOf } from './scripts/chat-box-draft-owner.js';
 import { chatBoxSetup } from './scripts/message-text.js';
@@ -1444,6 +1445,8 @@ async function firstLoadInit() {
         attachFile: embedMessageFile,
         hasPrompt: hasItemizedPrompt,
         showPrompt: showMessageItemization,
+        openChatLore,
+        openChatMedia: openExternalMediaOverridesDialog,
     });
     const keyBindings = document.getElementById('key_bindings');
     if (!keyBindings) throw new Error('The key settings container #key_bindings is missing');
@@ -6404,9 +6407,6 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
     $('#create_button_label').css('display', 'none');
     $('#char_connections_button').show();
 
-    // Hide the chat scenario button if we're peeking the group member defs
-    $('#set_chat_character_settings').toggle(!selected_group);
-
     // Don't update the navbar name if we're peeking the group member defs
     if (!selected_group) {
         drawName($('#rm_button_selected_ch').children('h2'), character.thing, character.name);
@@ -6453,13 +6453,7 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
     $('#form_create').attr('actiontype', 'editcharacter');
 
     snapshotLoadedCharacterFieldHashes(character);
-    $('.form_create_bottom_buttons_block .chat_lorebook_button').show();
-
-    const externalMediaState = isExternalMediaAllowed();
-    $('#character_open_media_overrides').toggle(!selected_group);
     $('#creators_note_styles_button').show();
-    $('#character_media_allowed_icon').toggle(externalMediaState);
-    $('#character_media_forbidden_icon').toggle(!externalMediaState);
 
     // Update some stuff about the char management dropdown
     $('#char-management-dropdown option').not('[value="default"]').prop('disabled', false);
@@ -6491,7 +6485,6 @@ function select_rm_create({ switchMenu = true, show = true, resetTags = true } =
 
     switchMenu && show && selectRightMenuWithAnimation('rm_ch_create_block');
 
-    $('#set_chat_character_settings').hide();
     $('#delete_button_div').css('display', 'none');
     $('#delete_button').css('display', 'none');
     $('#export_button').css('display', 'none');
@@ -6539,8 +6532,6 @@ function select_rm_create({ switchMenu = true, show = true, resetTags = true } =
     $('#form_create').attr('actiontype', 'createcharacter');
     _loadedCharacterFieldHashes.clear();
     _loadedCharacterFieldHashesAvatar = null;
-    $('.form_create_bottom_buttons_block .chat_lorebook_button').hide();
-    $('#character_open_media_overrides').hide();
     $('#creators_note_styles_button').hide();
     $('#char-management-dropdown option').not('[value="default"], #set_character_world').prop('disabled', true);
 }
@@ -9454,8 +9445,6 @@ jQuery(async function () {
         if (!isMouseOverButtonOrMenu()) { hideMenu(); }
     });
 
-    /* $('#set_chat_character_settings').on('click', setScenarioOverride); */
-
     ///////////// OPTIMIZED LISTENERS FOR LEFT SIDE OPTIONS POPUP MENU //////////////////////
     $('#options [id]').on('click', async function () {
         var id = $(this).attr('id');
@@ -10086,9 +10075,6 @@ jQuery(async function () {
             switch (target) {
                 case 'set_character_world':
                     await openCharacterWorldPopup();
-                    break;
-                case 'set_chat_character_settings':
-                    await setCharacterSettingsOverrides();
                     break;
                 case 'edit_embedded_lore': {
                     const thing = charactersStore.get($('#set_character_world').data('avatar'))?.thing;

@@ -654,7 +654,11 @@ export async function setGroupMediaPreference(id, preference) {
     if (String(selected_group) === id) await reloadCurrentChat();
 }
 
-async function openExternalMediaOverridesDialog() {
+/**
+ * The open chat's external media preference, kept by its character or group: what is picked is that one's, and its
+ * chat is shown again only while it is still the open one.
+ */
+export async function openExternalMediaOverridesDialog() {
     const entityId = getCurrentEntityId();
 
     if (!entityId) {
@@ -666,16 +670,17 @@ async function openExternalMediaOverridesDialog() {
     template.find('.forbid_media_global_state_forbidden').toggle(externalMediaForbidden());
     template.find('.forbid_media_global_state_allowed').toggle(!externalMediaForbidden());
 
-    const preference = mediaPreferenceOf(entityId);
-    if (preference === 'allow') {
-        template.find('#forbid_media_override_allowed').prop('checked', true);
-    } else if (preference === 'forbid') {
-        template.find('#forbid_media_override_forbidden').prop('checked', true);
-    } else {
-        template.find('#forbid_media_override_global').prop('checked', true);
+    /** @type {Record<'allow' | 'forbid' | 'global', string>} */
+    const inputs = { allow: '#forbid_media_override_allowed', forbid: '#forbid_media_override_forbidden', global: '#forbid_media_override_global' };
+    template.find(inputs[mediaPreferenceOf(entityId)]).prop('checked', true);
+    for (const [preference, selector] of /** @type {['allow' | 'forbid' | 'global', string][]} */ (Object.entries(inputs))) {
+        template.find(selector).on('input', () => {
+            stateMediaPreference(entityId, preference);
+            if (getCurrentEntityId() === entityId) void reloadCurrentChat();
+        });
     }
 
-    callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
+    await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
 }
 
 function getCurrentEntityId() {
@@ -1210,26 +1215,6 @@ export function initChatUtilities() {
         const inReasoning = this.classList.contains('mes_reasoning');
         if (inReasoning) $(this).closest('.mes').find('.mes_reasoning_edit').trigger('click');
         else void editMessage(messageIdOf(this));
-    });
-
-    $(document).on('click', '.open_media_overrides', openExternalMediaOverridesDialog);
-    $(document).on('input', '#forbid_media_override_allowed', function () {
-        const entityId = getCurrentEntityId();
-        if (!entityId) return;
-        stateMediaPreference(entityId, 'allow');
-        reloadCurrentChat();
-    });
-    $(document).on('input', '#forbid_media_override_forbidden', function () {
-        const entityId = getCurrentEntityId();
-        if (!entityId) return;
-        stateMediaPreference(entityId, 'forbid');
-        reloadCurrentChat();
-    });
-    $(document).on('input', '#forbid_media_override_global', function () {
-        const entityId = getCurrentEntityId();
-        if (!entityId) return;
-        stateMediaPreference(entityId, 'global');
-        reloadCurrentChat();
     });
 
     $('#creators_note_styles_button').on('click', function (e) {

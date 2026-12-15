@@ -14,6 +14,7 @@ import {
     messageEditOpen,
     messageIdOf,
     requestTextareaSend,
+    setCharacterSettingsOverrides,
     showFirstMessageInCharacterInfo,
     stopGenerating,
 } from '../script.js';
@@ -106,9 +107,11 @@ function topPanelCloser() {
 }
 
 /**
- * The message actions that live in modules importing script.js, which imports this one: passed in, as importing them
- * here would make import cycles
+ * The message and chat actions that live in modules importing script.js, which imports this one: passed in, as
+ * importing them here would make import cycles
  * @typedef {object} MessageActions
+ * @property {(modifiers: { shiftKey?: boolean, altKey?: boolean }) => Promise<void>} openChatLore
+ * @property {() => Promise<void>} openChatMedia
  * @property {(id: number) => boolean} canOpenSwipes
  * @property {(id: number) => void} openSwipes
  * @property {(id: number) => Promise<unknown>} bookmark
@@ -431,14 +434,17 @@ export function registerPageCommands(actions) {
         },
         ...messageCommands(focusedMessage, actions),
     ]);
-    commands.register(mainMenuCommands());
+    commands.register(mainMenuCommands(actions));
 }
+
+const characterChatOpen = () => !selected_group && typeof getCurrentCharacter()?.avatar === 'string';
 
 /**
  * The chat's menu, the button left of the chat box (`Command.menus`, menu `main`). Each item runs what the old menu's
- * link (`#options`, hidden) runs.
+ * link (`#options`, hidden) runs, or acts on the open chat, as it is when the item runs.
+ * @param {MessageActions} actions
  */
-function mainMenuCommands() {
+function mainMenuCommands(actions) {
     const chatCategory = t`Chat`;
     const link = (/** @type {string} */ id) => () => void $(`#${id}`).trigger('click');
     /**
@@ -454,7 +460,7 @@ function mainMenuCommands() {
             category: chatCategory,
             icon: 'fa-user-pen',
             menus: main('0-character', 1),
-            when: () => !selected_group && typeof getCurrentCharacter()?.avatar === 'string',
+            when: characterChatOpen,
             run: (event) => {
                 const avatar = getCurrentCharacter()?.avatar;
                 if (typeof avatar !== 'string') return;
@@ -504,6 +510,34 @@ function mainMenuCommands() {
             icon: 'fa-address-book',
             menus: main('2-chat', 1),
             run: link('option_select_chat'),
+        },
+        {
+            id: 'chat.lore',
+            label: t`Chat lore`,
+            category: chatCategory,
+            icon: 'fa-passport',
+            menus: main('2-chat', 2),
+            when: () => Boolean(selected_group) || characterChatOpen(),
+            run: (event) => void actions.openChatLore(/** @type {Partial<MouseEvent>} */ (event)),
+        },
+        // A group's chat has these in the group's connections
+        {
+            id: 'chat.overrides',
+            label: t`Chat overrides`,
+            category: chatCategory,
+            icon: 'fa-scroll',
+            menus: main('2-chat', 3),
+            when: characterChatOpen,
+            run: () => void setCharacterSettingsOverrides(),
+        },
+        {
+            id: 'chat.externalMedia',
+            label: t`External media`,
+            category: chatCategory,
+            icon: 'fa-link',
+            menus: main('2-chat', 4),
+            when: characterChatOpen,
+            run: () => void actions.openChatMedia(),
         },
         {
             id: 'chat.deleteMessages',

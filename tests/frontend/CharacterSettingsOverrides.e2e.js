@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { testSetup } from './frontent-test-utils.js';
 
 async function setup(page) {
     await testSetup.awaitST({ page });
@@ -8,11 +8,11 @@ async function setup(page) {
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
-    await openCharactersPage(page);
 }
 const metadata = page => page.evaluate(() => window['stTest'].context().chatMetadata);
 async function open(page) {
-    await page.evaluate(async () => { void (await import('/script.js')).setCharacterSettingsOverrides(); });
+    await page.locator('#options_button').click();
+    await page.locator('.commandMenu [role=menuitem]', { hasText: 'Chat overrides' }).click();
     await expect(page.locator('dialog[open] .scenario_override')).toBeVisible();
 }
 async function edit(page, field, text) {

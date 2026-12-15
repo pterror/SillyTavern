@@ -215,7 +215,6 @@ export function updateCharacterWorldButton() {
 function showChatWorld() {
     const name = chat_metadata[METADATA_KEY];
     if (newUiStarted()) newUi().groupLists.editor.showLore(String(name ?? ''));
-    $('.chat_lorebook_button').toggleClass('world_set', !!name && worldKnown(name));
 }
 
 /**
@@ -229,21 +228,29 @@ export async function setChatWorld(name) {
 }
 
 /**
- * @param {Pick<JQuery.ClickEvent, 'shiftKey' | 'altKey'>} event
+ * The open chat's lore: opens the world linked to it, or with Shift or Alt (or none linked) the popup that links one.
+ * The popup links it to the chat it was opened on, and to no other the chat tab opens meanwhile.
+ * @param {{ shiftKey?: boolean, altKey?: boolean }} [modifiers]
  */
-async function assignLorebookToChat({ shiftKey, altKey }) {
-    const selectedName = chat_metadata[METADATA_KEY];
+export async function openChatLore({ shiftKey = false, altKey = false } = {}) {
+    const metadata = chat_metadata;
+    const selectedName = metadata[METADATA_KEY];
     if (selectedName && worldKnown(selectedName) && !shiftKey && !altKey) {
         openWorld(selectedName);
         return;
     }
     const template = $(await renderTemplateAsync('chatLorebook'));
+    if (chat_metadata !== metadata) return;
     const worldSelect = template.find('select');
     template.find('.chat_name').text(getCurrentChatDetails().characterName);
     for (const worldName of worldNames()) {
         worldSelect.append(new Option(worldName, worldName, false, selectedName === worldName));
     }
     worldSelect.on('change', function () {
+        if (chat_metadata !== metadata) {
+            toastr.warning(t`The chat this lore was picked for is no longer open; it wasn't linked.`);
+            return;
+        }
         void setChatWorld(String($(this).val() ?? ''));
     });
     await callGenericPopup(template, POPUP_TYPE.TEXT);
@@ -307,10 +314,5 @@ export function initWorldLinks() {
     });
     addLongPressEvent('#world_button', function () {
         $(this).trigger($.Event('click', { shiftKey: true }));
-    });
-
-    $(document).on('click', '.chat_lorebook_button', assignLorebookToChat);
-    addLongPressEvent('.chat_lorebook_button', function () {
-        void assignLorebookToChat({ shiftKey: true, altKey: false });
     });
 }
