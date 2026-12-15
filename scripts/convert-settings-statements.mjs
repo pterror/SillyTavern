@@ -45,6 +45,7 @@ const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { SECRET_KEYS, SecretManager } = await import('../src/endpoints/secrets.js');
+const { CONNECTION_TYPES, hasModes, typeOfPickers } = await import('../public/scripts/connection-settings.js');
 const { FOLDED_CC_KEYS, foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
 const { SETTINGS } = await import('../packages/areas/settings/settings-data.js');
 const { DERIVED_SEQUENCES } = await import('../src/instruct-template-format.js');
@@ -75,7 +76,7 @@ const note = (/** @type {string} */ what) => report.set(what, (report.get(what) 
  * below read their statements and leave them out.
  * @type {Record<string, { file?: string, sections?: string[], page: string[], default: unknown }>}
  */
-const GONE = Object.freeze({
+const GONE_SETTINGS = Object.freeze({
     'chat/new_chat_prompt': { file: 'new_chat_prompt', sections: ['preset.openai'], page: ['oai_settings.new_chat_prompt'], default: '[Start a new Chat]' },
     'chat/new_example_chat_prompt': { file: 'new_example_chat_prompt', sections: ['preset.openai'], page: ['oai_settings.new_example_chat_prompt'], default: '[Example Chat]' },
     'chat/assistant_prefill': { file: 'assistant_prefill', sections: ['preset.openai'], page: ['oai_settings.assistant_prefill'], default: '' },
@@ -85,6 +86,90 @@ const GONE = Object.freeze({
     collapse_newlines: { page: ['power_user.collapse_newlines'], default: false },
     trim_spaces: { page: ['power_user.trim_spaces'], default: true },
 });
+/**
+ * The connection settings as statement lists had them before a connection was its type, mode, URL, model, secret and
+ * the type's options (f318ddff6): each one's page paths and default. The connection change below reads them.
+ * @type {Record<string, [string[], unknown]>}
+ */
+const OLD_CONNECTION = Object.freeze({
+    'connection/api': [['main_api'], undefined],
+    'connection/chat/source': [['oai_settings.chat_completion_source'], 'openai'],
+    'connection/text/source': [['textgenerationwebui_settings.type'], 'ooba'],
+    'connection/proxy/url': [['oai_settings.reverse_proxy'], ''],
+    'connection/chat/bypass_status_check': [['oai_settings.bypass_status_check'], false],
+    'connection/chat/prompt_post_processing': [['oai_settings.custom_prompt_post_processing'], ''],
+    'connection/text/bypass_status_check': [['textgenerationwebui_settings.bypass_status_check'], false],
+    'connection/kobold/url': [['kai_settings.api_server'], ''],
+    'connection/novel/model': [['nai_settings.model_novel'], 'clio-v1'],
+    'connection/chat/openai/model': [['oai_settings.openai_model'], 'gpt-6-sol'],
+    'connection/chat/claude/model': [['oai_settings.claude_model'], 'claude-sonnet-5-5'],
+    'connection/chat/openrouter/model': [['oai_settings.openrouter_model'], 'OR_Website'],
+    'connection/chat/openrouter/use_fallback': [['oai_settings.openrouter_use_fallback'], false],
+    'connection/chat/openrouter/providers': [['oai_settings.openrouter_providers'], []],
+    'connection/chat/openrouter/quantizations': [['oai_settings.openrouter_quantizations'], []],
+    'connection/chat/openrouter/allow_fallbacks': [['oai_settings.openrouter_allow_fallbacks'], true],
+    'connection/chat/openrouter/middleout': [['oai_settings.openrouter_middleout'], 'on'],
+    'connection/chat/ai21/model': [['oai_settings.ai21_model'], 'jamba-large'],
+    'connection/chat/mistralai/model': [['oai_settings.mistralai_model'], 'mistral-large-latest'],
+    'connection/chat/cohere/model': [['oai_settings.cohere_model'], 'command-r-plus'],
+    'connection/chat/perplexity/model': [['oai_settings.perplexity_model'], 'sonar-pro'],
+    'connection/chat/groq/model': [['oai_settings.groq_model'], 'llama-3.3-70b-versatile'],
+    'connection/chat/chutes/model': [['oai_settings.chutes_model'], 'deepseek-ai/DeepSeek-V3-0324'],
+    'connection/chat/siliconflow/model': [['oai_settings.siliconflow_model'], 'deepseek-ai/DeepSeek-V3'],
+    'connection/chat/siliconflow/endpoint': [['oai_settings.siliconflow_endpoint'], 'global'],
+    'connection/chat/minimax/model': [['oai_settings.minimax_model'], 'MiniMax-M2.7'],
+    'connection/chat/minimax/endpoint': [['oai_settings.minimax_endpoint'], 'global'],
+    'connection/chat/electronhub/model': [['oai_settings.electronhub_model'], 'gpt-4o-mini'],
+    'connection/chat/nanogpt/model': [['oai_settings.nanogpt_model'], 'gpt-4o-mini'],
+    'connection/chat/nanogpt/provider': [['oai_settings.nanogpt_provider'], ''],
+    'connection/chat/nanogpt/payg_override': [['oai_settings.nanogpt_payg_override'], false],
+    'connection/chat/deepseek/model': [['oai_settings.deepseek_model'], 'deepseek-flash'],
+    'connection/chat/aimlapi/model': [['oai_settings.aimlapi_model'], 'chatgpt-4o-latest'],
+    'connection/chat/xai/model': [['oai_settings.xai_model'], 'grok-3-beta'],
+    'connection/chat/pollinations/model': [['oai_settings.pollinations_model'], 'openai'],
+    'connection/chat/pollinations/endpoint': [['oai_settings.pollinations_endpoint'], 'authenticated'],
+    'connection/chat/moonshot/model': [['oai_settings.moonshot_model'], 'kimi-latest'],
+    'connection/chat/fireworks/model': [['oai_settings.fireworks_model'], 'accounts/fireworks/models/kimi-k2-instruct'],
+    'connection/chat/cometapi/model': [['oai_settings.cometapi_model'], 'gpt-4o'],
+    'connection/chat/custom/model': [['oai_settings.custom_model'], ''],
+    'connection/chat/custom/url': [['oai_settings.custom_url'], ''],
+    'connection/chat/custom/include_body': [['oai_settings.custom_include_body'], ''],
+    'connection/chat/custom/exclude_body': [['oai_settings.custom_exclude_body'], ''],
+    'connection/chat/custom/include_headers': [['oai_settings.custom_include_headers'], ''],
+    'connection/chat/makersuite/model': [['oai_settings.google_model'], 'gemini-3.8-flash'],
+    'connection/chat/vertexai/model': [['oai_settings.vertexai_model'], 'gemini-3.8-flash'],
+    'connection/chat/vertexai/auth_mode': [['oai_settings.vertexai_auth_mode'], 'express'],
+    'connection/chat/vertexai/region': [['oai_settings.vertexai_region'], 'us-central1'],
+    'connection/chat/vertexai/express_project_id': [['oai_settings.vertexai_express_project_id'], ''],
+    'connection/chat/zai/model': [['oai_settings.zai_model'], 'glm-4.6'],
+    'connection/chat/zai/endpoint': [['oai_settings.zai_endpoint'], 'common'],
+    'connection/chat/workers_ai/model': [['oai_settings.workers_ai_model'], '@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
+    'connection/chat/workers_ai/account_id': [['oai_settings.workers_ai_account_id'], ''],
+    'connection/chat/azure_openai/base_url': [['oai_settings.azure_base_url'], ''],
+    'connection/chat/azure_openai/deployment_name': [['oai_settings.azure_deployment_name'], ''],
+    'connection/chat/azure_openai/api_version': [['oai_settings.azure_api_version'], '2024-02-15-preview'],
+    'connection/chat/azure_openai/model': [['oai_settings.azure_openai_model'], ''],
+    'connection/text/mancer/model': [['textgenerationwebui_settings.mancer_model'], 'mytholite'],
+    'connection/text/togetherai/model': [['textgenerationwebui_settings.togetherai_model'], 'Gryphe/MythoMax-L2-13b'],
+    'connection/text/infermaticai/model': [['textgenerationwebui_settings.infermaticai_model'], ''],
+    'connection/text/ollama/model': [['textgenerationwebui_settings.ollama_model'], ''],
+    'connection/text/openrouter/model': [['textgenerationwebui_settings.openrouter_model'], 'openrouter/auto'],
+    'connection/text/openrouter/providers': [['textgenerationwebui_settings.openrouter_providers'], []],
+    'connection/text/openrouter/quantizations': [['textgenerationwebui_settings.openrouter_quantizations'], []],
+    'connection/text/openrouter/allow_fallbacks': [['textgenerationwebui_settings.openrouter_allow_fallbacks'], true],
+    'connection/text/vllm/model': [['textgenerationwebui_settings.vllm_model'], ''],
+    'connection/text/aphrodite/model': [['textgenerationwebui_settings.aphrodite_model'], ''],
+    'connection/text/dreamgen/model': [['textgenerationwebui_settings.dreamgen_model'], 'lucid-v1-extra-large/text'],
+    'connection/text/tabby/model': [['textgenerationwebui_settings.tabby_model'], ''],
+    'connection/text/llamacpp/model': [['textgenerationwebui_settings.llamacpp_model'], ''],
+    'connection/text/ooba/model': [['textgenerationwebui_settings.custom_model'], ''],
+    'connection/text/featherless/model': [['textgenerationwebui_settings.featherless_model'], ''],
+    'connection/text/generic/model': [['textgenerationwebui_settings.generic_model'], ''],
+    'connection/text/url': [[], undefined],
+    'connection/proxy/password': [['oai_settings.proxy_password'], ''],
+});
+/** @type {Record<string, { file?: string, sections?: string[], page: string[], default: unknown }>} */
+const GONE = Object.freeze({ ...GONE_SETTINGS, ...Object.fromEntries(Object.entries(OLD_CONNECTION).map(([name, [page, value]]) => [name, { page, default: value }])) });
 
 /** @param {string} name */
 const isSetting = name => schemaOf(name) !== undefined || Object.hasOwn(GONE, name);
@@ -93,16 +178,22 @@ const MOVED_PAGES = Object.freeze({ 'context/single_line': ['power_user.single_l
 const GONE_PAGES = new Map([...Object.entries(GONE).map(([name, { page }]) => /** @type {[string, string[]]} */ ([name, page])), ...Object.entries(MOVED_PAGES)]
     .flatMap(([name, page]) => page.map(at => /** @type {[string, string]} */ ([at, name]))));
 /** @param {string} at a page's path */
-const settingAt = at => settingAtPage(at) ?? GONE_PAGES.get(at);
+const settingAt = at => GONE_PAGES.get(at) ?? settingAtPage(at);
 
-/** The connection settings, by the page's path of each (the schema's names, which may change). */
-const API = /** @type {string} */ (settingAtPage('main_api'));
-const CHAT_SOURCE = /** @type {string} */ (settingAtPage('oai_settings.chat_completion_source'));
-const TEXT_SOURCE = /** @type {string} */ (settingAtPage('textgenerationwebui_settings.type'));
-/** The one server setting of text completion: the connection setting of text completion with no page path or source. */
-const TEXT_URLS = Object.entries(SETTINGS).filter(([, data]) => /** @type {any} */ (data).connection === 'text' && !(/** @type {any} */ (data).page) && !(/** @type {any} */ (data).source)).map(([name]) => name);
-if (!API || !CHAT_SOURCE || !TEXT_SOURCE || TEXT_URLS.length !== 1) throw new Error('the schema has no API, chat completion source or text completion backend setting, or not one server setting');
-const [TEXT_URL] = TEXT_URLS;
+/** The connection settings statement lists had (`OLD_CONNECTION`) that the conversions read. */
+const API = 'connection/api';
+const CHAT_SOURCE = 'connection/chat/source';
+const TEXT_SOURCE = 'connection/text/source';
+const TEXT_URL = 'connection/text/url';
+const PROXY_URL = 'connection/proxy/url';
+const KOBOLD_URL = 'connection/kobold/url';
+/** The connection settings now. */
+const TYPE_NOW = 'connection/type';
+const MODE_NOW = 'connection/mode';
+const URL_NOW = 'connection/url';
+const MODEL_NOW = 'connection/model';
+const SECRET = 'connection/secret';
+if (![TYPE_NOW, MODE_NOW, URL_NOW, MODEL_NOW, SECRET].every(name => schemaOf(name) !== undefined)) throw new Error('the schema has not the connection settings this converter writes');
 
 /** A backend's server, before the one server setting: `connection/text/<backend>/url`. */
 const OLD_TEXT_URL = /^connection\/text\/([^/]+)\/url$/;
@@ -240,7 +331,7 @@ const rankOf = name => (name === '' ? 0 : name.endsWith('/') ? name.length : Num
 
 /**
  * The user being converted: the server presets made for it, by backend and server, and its KoboldAI presets by name.
- * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[], kobold: Map<string, string> }}
+ * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[], kobold: Map<string, string>, presets?: Map<string, Statement[]> }}
  */
 let made = { handle: '', taken: new Set(), keys: new Map(), drafts: [], kobold: new Map() };
 
@@ -261,7 +352,11 @@ function serverPreset(type, url, hint) {
     made.taken.add(name);
     const key = keyOf(made.handle, hint);
     made.keys.set(id, key);
-    made.drafts.push(presetDraft(key, name, singles({ [TEXT_SOURCE]: type, [TEXT_URL]: url })));
+    // The preset as the former settings read it, for the resolution through it, and as the settings are now.
+    made.presets?.set(key, singles({ [TEXT_SOURCE]: type, [TEXT_URL]: url }));
+    const picked = typeOfPickers('textgenerationwebui', undefined, type);
+    const now = picked ? { [TYPE_NOW]: picked.type, ...(hasModes(picked.type) ? { [MODE_NOW]: picked.mode } : {}), [URL_NOW]: url } : {};
+    made.drafts.push(presetDraft(key, name, singles(now)));
     console.log(`  preset ${key}: "${name}", the server of ${type}`);
     return key;
 }
@@ -298,7 +393,7 @@ function placeServers(urls, overrides, label) {
  * @returns {Statement[]}
  */
 function userServers(urls, overrides) {
-    const source = overrides[TEXT_SOURCE] ?? overrides['textgenerationwebui_settings.type'] ?? schemaOf(TEXT_SOURCE)?.default;
+    const source = overrides[TEXT_SOURCE] ?? overrides['textgenerationwebui_settings.type'] ?? oldDefault(TEXT_SOURCE);
     /** @type {Statement[]} */
     const out = [];
     for (const [type, url] of Object.entries(urls)) {
@@ -950,59 +1045,185 @@ const CHANGES = [
         return out.length === list.length ? list : out;
     },
     // The proxy password is a secret of its own (`PROXY_KEY`), labeled with the proxy's URL: the place states its id
-    // as the connection's secret. A connection to a URL the user gives (`URL_KEYS`) no longer sends its key's active
-    // secret unless the connection's secret names it: a place whose connection is one, and whose secret isn't one of
-    // that key's, states the key's active secret, as it sent before.
+    // as the connection's secret.
     (list, where) => {
-        let out = list;
         const password = list.find(statement => PASSWORDS.includes(/** @type {string} */ (singleOf(statement))));
-        if (password) {
-            out = out.filter(statement => !PASSWORDS.includes(/** @type {string} */ (singleOf(statement))));
-            if (typeof password.value === 'string' && password.value !== '') {
-                const url = ownValue(list, PROXY_URL) ?? (where.kind === 'preset' ? undefined : userResolved(where, PROXY_URL));
-                out = stating(out, SECRET, secrets.proxy(password.value, typeof url === 'string' ? url : ''));
-                note(`${where.kind}: the proxy password stated as a secret of its own`);
-            } else note(`${where.kind}: an empty proxy password left out`);
-        }
-        const states = [API, CHAT_SOURCE, TEXT_SOURCE].some(name => ownValue(list, name) !== undefined);
-        if (where.kind !== 'user' && !states) return out;
-        const read = (/** @type {string} */ name) => ownValue(list, name) ?? (where.kind === 'preset' ? undefined : userResolved(where, name));
-        const api = read(API);
-        const chatSource = read(CHAT_SOURCE) ?? (where.kind === 'preset' ? undefined : schemaOf(CHAT_SOURCE)?.default);
-        const textSource = read(TEXT_SOURCE) ?? (where.kind === 'preset' ? undefined : schemaOf(TEXT_SOURCE)?.default);
-        const proxied = typeof read(PROXY_URL) === 'string' && read(PROXY_URL) !== '';
-        const key = (api === 'openai' || (where.kind === 'preset' && api === undefined && ownValue(list, CHAT_SOURCE) !== undefined)) && !proxied ? URL_KEYS.chat[String(chatSource)]
-            : (api === 'textgenerationwebui' || (where.kind === 'preset' && api === undefined && ownValue(list, TEXT_SOURCE) !== undefined)) ? URL_KEYS.text[String(textSource)]
-                : undefined;
-        if (key === undefined) return out;
-        const stated = ownValue(out, SECRET) ?? (where.kind === 'preset' ? undefined : userResolved(where, SECRET));
-        const active = secrets.activeOf(key, stated);
-        if (active === undefined) return out;
-        note(`${where.kind}: the active secret of ${key} stated, as a connection to a URL the user gives sent it`);
-        return stating(out, SECRET, active);
+        if (!password) return list;
+        let out = list.filter(statement => !PASSWORDS.includes(/** @type {string} */ (singleOf(statement))));
+        if (typeof password.value === 'string' && password.value !== '') {
+            const url = ownValue(list, PROXY_URL) ?? (where.kind === 'preset' ? undefined : userResolved(where, PROXY_URL));
+            out = stating(out, SECRET, secrets.proxy(password.value, typeof url === 'string' ? url : ''));
+            note(`${where.kind}: the proxy password stated as a secret of its own`);
+        } else note(`${where.kind}: an empty proxy password left out`);
+        return out;
     },
+    // A connection is its type, mode, URL, model, secret and the type's options (f318ddff6): see `connectionNow`.
+    (list, where) => connectionNow(list, where),
+    // A sampler preset's connection is a connection preset of its own: a list switching the sampler preset on
+    // switches that one on right after it.
 ];
 
-const SECRET = /** @type {string} */ (settingAtPage('oai_settings.secret_id'));
-const PROXY_URL = /** @type {string} */ (settingAtPage('oai_settings.reverse_proxy'));
-/** The proxy password's names: the setting's, while the schema has it, and the former format's. */
-const PASSWORDS = [settingAtPage('oai_settings.proxy_password'), 'connection/proxy/password', 'oai_settings.proxy_password'].filter(name => name !== undefined);
+/** The proxy password's names: statement lists' and the page's. */
+const PASSWORDS = ['connection/proxy/password', 'oai_settings.proxy_password'];
 const PROXY_KEY = SECRET_KEYS.PROXY ?? 'api_key_proxy';
-/** The secret keys of the connections to a URL the user gives, by chat completion source and text completion backend
- * (ollama has none). */
-const URL_KEYS = Object.freeze({
-    chat: /** @type {Record<string, string>} */ ({ custom: SECRET_KEYS.CUSTOM, azure_openai: SECRET_KEYS.AZURE_OPENAI }),
-    text: /** @type {Record<string, string>} */ ({
-        ooba: SECRET_KEYS.OOBA, vllm: SECRET_KEYS.VLLM, aphrodite: SECRET_KEYS.APHRODITE, tabby: SECRET_KEYS.TABBY,
-        llamacpp: SECRET_KEYS.LLAMACPP, koboldcpp: SECRET_KEYS.KOBOLDCPP, generic: SECRET_KEYS.GENERIC,
-    }),
-});
+
+/** @param {unknown} name */
+const isOldConnection = name => typeof name === 'string' && Object.hasOwn(OLD_CONNECTION, name) && !PASSWORDS.includes(name);
+/** The former names of a type's addresses, and of its models. */
+const ADDRESSES = Object.freeze([PROXY_URL, TEXT_URL, KOBOLD_URL, 'connection/chat/custom/url', 'connection/chat/azure_openai/base_url']);
+const isOldModel = (/** @type {string} */ name) => /^connection\/(chat|text)\/[^/]+\/model$/.test(name) || name === 'connection/novel/model';
+
+/**
+ * An option's name now: `connection/<chat|text>/<type>/<option>` is `connection/<type>/<option>` (`custom` is
+ * `openai_compatible`), the chat and text copies of an option one setting.
+ * @param {string} old
+ * @returns {string | undefined}
+ */
+function optionNow(old) {
+    if (old === 'connection/chat/prompt_post_processing') return 'connection/prompt_post_processing';
+    if (/^connection\/(chat|text)\/bypass_status_check$/.test(old)) return 'connection/bypass_status_check';
+    if (old.startsWith('connection/horde/')) return old;
+    const found = /^connection\/(?:chat|text)\/([^/]+)\/(.+)$/.exec(old);
+    if (!found || found[2] === 'model' || found[2] === 'url' || found[2] === 'base_url') return undefined;
+    const now = `connection/${found[1] === 'custom' ? 'openai_compatible' : found[1]}/${found[2]}`;
+    return schemaOf(now) !== undefined ? now : undefined;
+}
+
+/** A former connection setting's name now, for a predicate naming it. @param {string} old */
+const connectionNameNow = old => optionNow(old) ?? ([API, CHAT_SOURCE, TEXT_SOURCE].includes(old) ? TYPE_NOW : ADDRESSES.includes(old) ? URL_NOW : isOldModel(old) ? MODEL_NOW : old);
+
+/**
+ * A predicate with the former connection settings it names named as now.
+ * @param {any} predicate
+ * @returns {any}
+ */
+function predicateNow(predicate) {
+    if (!predicate || typeof predicate !== 'object') return predicate;
+    if (predicate.key === 'name' && isOldConnection(predicate.equals)) return nameIs(connectionNameNow(predicate.equals));
+    if (Array.isArray(predicate.or)) {
+        const items = predicate.or.map(predicateNow);
+        return { ...predicate, or: items.filter((/** @type {any} */ item, /** @type {number} */ i) => items.findIndex((/** @type {any} */ other) => JSON.stringify(other) === JSON.stringify(item)) === i) };
+    }
+    if (Array.isArray(predicate.and)) return { ...predicate, and: predicate.and.map(predicateNow) };
+    if (predicate.not) return { ...predicate, not: predicateNow(predicate.not) };
+    return predicate;
+}
+
+/**
+ * The type and mode the former API, chat completion source and text completion type pick (a source or type not stated
+ * is its default), with the former names of the type's address and model in that mode.
+ * @param {unknown} api
+ * @param {unknown} source
+ * @param {unknown} textType
+ * @returns {{ type: string, mode: 'chat' | 'text', url?: string, model?: string } | undefined}
+ */
+function pickedOf(api, source, textType) {
+    if (api === undefined) return undefined;
+    const picked = typeOfPickers(api, source ?? oldDefault(CHAT_SOURCE), textType ?? oldDefault(TEXT_SOURCE));
+    if (!picked) return undefined;
+    const known = /** @type {Record<string, any>} */ (CONNECTION_TYPES)[picked.type];
+    const model = (/** @type {string} */ name) => (Object.hasOwn(OLD_CONNECTION, name) ? name : undefined);
+    if (picked.type === 'novel') return { ...picked, model: 'connection/novel/model' };
+    if (known.api) return picked;
+    if (known.kobold) return { ...picked, url: api === 'kobold' ? KOBOLD_URL : TEXT_URL };
+    if (picked.mode === 'chat') {
+        const url = known.chat === 'custom' ? 'connection/chat/custom/url' : known.chat === 'azure_openai' ? 'connection/chat/azure_openai/base_url' : PROXY_URL;
+        return { ...picked, url, model: model(`connection/chat/${known.chat}/model`) };
+    }
+    return { ...picked, url: TEXT_URL, model: model(`connection/text/${known.text}/model`) };
+}
+
+/**
+ * A list's former connection settings as a connection now. A level stating the API, chat completion source or text
+ * completion type states the type (and the mode, where the type has two and it differs from what resolves otherwise)
+ * the three resolve to there; its URL and model are the type's in that mode (a model the type's default is none, ''),
+ * stated there too, but in a preset, which states them where it states them itself;
+ * another type's address or model is left out. An option is its setting now, the copy of the mode in use where a list
+ * states both.
+ * @param {Statement[]} list
+ * @param {Where} where
+ * @returns {Statement[]}
+ */
+function connectionNow(list, where) {
+    const own = list.filter(statement => isOldConnection(singleOf(statement)));
+    const named = list.filter(statement => singleOf(statement) === undefined && JSON.stringify(statement.set).includes('"connection/'));
+    if (!own.length && !named.length) return list;
+    const preset = where.kind === 'preset';
+    const stated = (/** @type {string} */ name) => ownValue(list, name);
+    const read = (/** @type {string} */ name) => (preset ? stated(name) : where.kind === 'user' ? userResolved(where, name) : placeValue(list, where, name) ?? userResolved(where, name));
+    let api = read(API);
+    if (preset && api === undefined) api = stated(CHAT_SOURCE) !== undefined ? 'openai' : stated(TEXT_SOURCE) !== undefined ? 'textgenerationwebui' : undefined;
+    const picked = pickedOf(api, read(CHAT_SOURCE), read(TEXT_SOURCE));
+    const typeStated = [API, CHAT_SOURCE, TEXT_SOURCE].some(name => stated(name) !== undefined);
+    /** @type {[string, unknown][]} */
+    const now = [];
+    const drop = (/** @type {string} */ name, /** @type {string} */ why) => {
+        note(`${where.kind}: ${name} left out, ${why}`);
+        console.log(`  ${where.label}: ${name} ${JSON.stringify(ownValue(list, name) ?? null)} left out, ${why}`);
+    };
+    if (typeStated) {
+        if (!picked) drop('the API and source', `naming no connection type (${JSON.stringify([api, read(CHAT_SOURCE), read(TEXT_SOURCE)])})`);
+        else {
+            now.push([TYPE_NOW, picked.type]);
+            const above = preset ? undefined : where.kind === 'user' ? 'chat' : userMode(where);
+            if (hasModes(picked.type) && picked.mode !== above) now.push([MODE_NOW, picked.mode]);
+        }
+    }
+    const addresses = own.filter(statement => ADDRESSES.includes(/** @type {string} */ (singleOf(statement))));
+    const models = own.filter(statement => isOldModel(/** @type {string} */ (singleOf(statement))));
+    const kobold = (/** @type {unknown} */ url) => (typeof url === 'string' ? url.replace(/\/+$/, '').replace(/\/api$/, '') : url);
+    const modelNow = (/** @type {string} */ name, /** @type {unknown} */ value) => (value === undefined || JSON.stringify(value) === JSON.stringify(oldDefault(name)) ? '' : value);
+    if (picked) {
+        if (picked.url && ((typeStated && !preset) || stated(picked.url) !== undefined)) {
+            const url = read(picked.url) ?? '';
+            now.push([URL_NOW, picked.url === KOBOLD_URL ? kobold(url) : url]);
+        }
+        if (picked.model && ((typeStated && !preset) || stated(picked.model) !== undefined)) now.push([MODEL_NOW, modelNow(picked.model, read(picked.model))]);
+        for (const statement of [...addresses, ...models]) {
+            const name = /** @type {string} */ (singleOf(statement));
+            if (name !== picked.url && name !== picked.model) drop(name, `another type's than ${picked.type}'s`);
+        }
+    } else {
+        // No type here: a list stating one address or one model states it as the connection's.
+        if (addresses.length === 1) now.push([URL_NOW, singleOf(addresses[0]) === KOBOLD_URL ? kobold(addresses[0].value) : addresses[0].value]);
+        else for (const statement of addresses) drop(/** @type {string} */ (singleOf(statement)), 'one of several addresses for no type');
+        if (models.length === 1) now.push([MODEL_NOW, modelNow(/** @type {string} */ (singleOf(models[0])), models[0].value)]);
+        else for (const statement of models) drop(/** @type {string} */ (singleOf(statement)), 'one of several models for no type');
+    }
+    /** @type {Map<string, Statement>} each option's statement now, by its name now */
+    const options = new Map();
+    for (const statement of own) {
+        const name = /** @type {string} */ (singleOf(statement));
+        if ([API, CHAT_SOURCE, TEXT_SOURCE].includes(name) || ADDRESSES.includes(name) || isOldModel(name)) continue;
+        const option = optionNow(name);
+        if (option === undefined) {
+            drop(name, 'no connection setting now');
+            continue;
+        }
+        const mode = name.startsWith('connection/text/') ? 'text' : 'chat';
+        if (!options.has(option) || mode === (picked?.mode ?? 'chat')) options.set(option, { set: nameIs(option), aspect: VALUE, value: statement.value });
+    }
+    let out = list.filter(statement => !isOldConnection(singleOf(statement))).map(statement => (named.includes(statement) ? { ...statement, set: predicateNow(statement.set) } : statement));
+    for (const [option, statement] of options) out = [statement, ...out.filter(s => singleOf(s) !== option)];
+    for (const [name, value] of now.reverse()) out = stating(out, name, value);
+    note(`${where.kind}: connection settings stated as they are now`);
+    return out;
+}
+
+/**
+ * The mode the user's level states, as converted: 'text' where its type has two and is used in text completion.
+ * @param {Where} where
+ */
+function userMode(where) {
+    const picked = pickedOf(userResolved(where, API), userResolved(where, CHAT_SOURCE), userResolved(where, TEXT_SOURCE));
+    return picked && hasModes(picked.type) ? picked.mode : 'chat';
+}
 
 /**
  * The user's secrets (`secrets.json`), as the conversions read and write them: set per user.
- * @type {{ proxy: (password: string, url: string) => string, activeOf: (key: string, stated: unknown) => string | undefined }}
+ * @type {{ proxy: (password: string, url: string) => string }}
  */
-let secrets = { proxy: () => '', activeOf: () => undefined };
+let secrets = { proxy: () => '' };
 
 /**
  * @param {string} root the user's folder
@@ -1020,11 +1241,6 @@ function secretsAt(root) {
                 console.log(`  secret ${written.get(id)}: the proxy password of ${url || 'no proxy URL'}, written`);
             }
             return /** @type {string} */ (written.get(id));
-        },
-        activeOf: (key, stated) => {
-            const own = /** @type {Record<string, { id: string, active?: boolean }[]>} */ (fs.existsSync(manager.filePath) ? manager.getAllSecrets() : {})[key];
-            if (!Array.isArray(own) || own.some(secret => secret.id === stated)) return undefined;
-            return own.find(secret => secret.active)?.id;
         },
     };
 }
@@ -1147,6 +1363,7 @@ async function convertStore(store, handle) {
     for (const preset of presetEntities) made.taken.add(String(valueAt(preset, 'name') ?? preset.key));
     /** @type {Map<string, Statement[]>} each preset's list before the changes since statement lists, by key */
     const presets = new Map();
+    made.presets = presets;
     /** @type {Set<string>} the presets in the former format */
     const oldPresets = new Set();
     for (const preset of presetEntities) {
