@@ -43,7 +43,7 @@ export async function readReplyFinishSettings(directories, { mainApi, source = n
     const paths = ['power_user', 'oai_settings.show_thoughts', 'oai_settings.continue_postfix'];
     /** @type {any} */
     const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar, groupId }), paths);
-    const powerUser = settings.power_user ?? {};
+    const powerUser = settings.power_user;
     const macroContext = { name1, name2 };
 
     const format = reasoningFormatOf(powerUser);
@@ -365,7 +365,7 @@ export function finishUnstoredReply(pending, generatedText) {
 export async function readReasoningFormat(directories, { avatar = null, groupId = null, request = null }) {
     /** @type {any} */
     const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar, groupId, request }), ['power_user']);
-    return reasoningFormatOf(settings.power_user ?? {});
+    return reasoningFormatOf(settings.power_user);
 }
 
 /**
@@ -373,11 +373,11 @@ export async function readReasoningFormat(directories, { avatar = null, groupId 
  * @returns {ReasoningFormat}
  */
 function reasoningFormatOf(powerUser) {
-    const reasoning = powerUser.reasoning ?? {};
+    const reasoning = powerUser.reasoning;
     return {
         autoParse: Boolean(reasoning.auto_parse),
-        prefix: typeof reasoning.prefix === 'string' ? reasoning.prefix : '<think>',
-        suffix: typeof reasoning.suffix === 'string' ? reasoning.suffix : '</think>',
+        prefix: reasoning.prefix,
+        suffix: reasoning.suffix,
         trimSpaces: true,
     };
 }

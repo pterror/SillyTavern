@@ -123,7 +123,7 @@ export async function buildRawActionKoboldRequest(directories, {
  */
 export async function koboldTokenizer(directories, { request, settingsContext, isHorde = false, tokenizerOptions = {} }) {
     const { kai_settings: koboldSettings = {} } = readSettingsFor(directories, settingsContext, ['kai_settings']);
-    const url = koboldSettings.api_server ?? '';
+    const url = koboldSettings.api_server;
     const tokenizerState = /** @type {import('../../tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContext, isHorde ? 'koboldhorde' : 'kobold'));
     const koboldFlags = isHorde ? {} : await koboldFlagsFor(url);
     const resolvedTokenizer = await resolveTokenizer(tokenizerState, { directories });

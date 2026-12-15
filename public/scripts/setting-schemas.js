@@ -82,3 +82,31 @@ export function pageDefaults(container) {
     }
     return out;
 }
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * A value at a path of the page's settings with the schema's defaults under it: a setting's default when it is
+ * unset, and the defaults of the settings under the path where it holds an object (the stored value wins).
+ * @param {string} path
+ * @param {unknown} stored
+ * @returns {unknown}
+ */
+export function withPageDefaults(path, stored) {
+    const name = settingAtPage(path);
+    if (name !== undefined) return stored === undefined ? structuredClone(schemaOf(name)?.default) : stored;
+    const defaults = pageDefaults(path);
+    if (stored !== undefined && !isPlainObject(stored)) return stored;
+    if (!Object.keys(defaults).length) return stored;
+    /** @type {(under: Record<string, unknown>, over: Record<string, unknown>) => Record<string, unknown>} */
+    const merged = (under, over) => {
+        const out = { ...under };
+        for (const [key, value] of Object.entries(over)) out[key] = isPlainObject(value) && isPlainObject(under[key]) ? merged(/** @type {any} */ (under[key]), value) : value;
+        return out;
+    };
+    return merged(defaults, isPlainObject(stored) ? stored : {});
+}

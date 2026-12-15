@@ -839,7 +839,7 @@ export async function contextFromServer(values) {
     const settings = structuredClone(values);
     for (const key of CONTEXT_PROMPT_KEYS) power_user.context[key] = structuredClone(settings[key] ?? []);
     for (const control of contextControls) {
-        const value = settings[control.property] ?? control.defaultValue;
+        const value = settings[control.property];
         if (value === undefined) continue;
         (control.isGlobalSetting ? power_user : power_user.context)[control.property] = value;
         const element = $(`#${control.id}`);
@@ -860,10 +860,6 @@ async function loadContextSettings() {
             return;
         }
 
-        if (control.defaultValue !== undefined && power_user.context[control.property] === undefined) {
-            power_user.context[control.property] = control.defaultValue;
-        }
-
         if (control.isCheckbox) {
             $element.prop('checked', power_user.context[control.property]);
         } else {
@@ -875,7 +871,7 @@ async function loadContextSettings() {
         // TODO: Maybe check the power_user object for the setting instead of a flag?
         $element.on('input', async function () {
             let value = control.isCheckbox ? !!$(this).prop('checked') : $(this).val();
-            if (typeof control.defaultValue === 'number') {
+            if (control.isNumber) {
                 value = Number(value);
             }
             const oldValue = control.isGlobalSetting ? power_user[control.property] : power_user.context[control.property];

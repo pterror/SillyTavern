@@ -123,10 +123,6 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 
 const PROMPT_ORDER_DUMMY_ID = GLOBAL_PROMPT_ORDER_ID;
 
-const DEFAULT_GROUP_NUDGE_PROMPT = '[Write the next reply only as {{char}}.]';
-const DEFAULT_NAMES_BEHAVIOR = character_names_behavior.DEFAULT;
-const DEFAULT_INLINE_IMAGE_QUALITY = 'auto';
-
 const GENERATION_TYPE_TRIGGERS = ['normal', 'continue', 'impersonate', 'swipe', 'regenerate'];
 
 /**
@@ -281,8 +277,8 @@ export async function resolveChatCompletionGenerationInput(directories, {
     }
 
     const model = modelOverride ?? getChatCompletionModel(oaiSettings);
-    const namesBehavior = oaiSettings.names_behavior ?? DEFAULT_NAMES_BEHAVIOR;
-    const imageQuality = oaiSettings.inline_image_quality ?? DEFAULT_INLINE_IMAGE_QUALITY;
+    const namesBehavior = oaiSettings.names_behavior;
+    const imageQuality = oaiSettings.inline_image_quality;
 
     /** @type {NameContext} */
     const macroContext = { name1, name2, isGroup, groupMembers: groupMemberNames };
@@ -349,7 +345,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         ['note', authorsNote.disabled === false && authorsNote.scan ? authorsNote.value : ''],
     ].filter(([, text]) => Boolean(text));
     const { activatedEntries, trace } = await activateWorldInfoEntries(worldInfoCandidates, chatForWI, {
-        maxContext: oaiSettings.openai_max_context ?? 4095,
+        maxContext: oaiSettings.openai_max_context,
         globals: worldInfoGlobals,
         globalScanData, macroContext, countTokens: countTokensForWorldInfo,
         chatMetadata, isDryRun: Boolean(dryRun),
@@ -366,7 +362,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     let continued = cyclePrompt;
     if (type === 'continue' && !continued && chat.length > 0) {
         continued = formatMessageHistoryItem(chat[chat.length - 1], false, false, { isGroup, name1, name2, macroContext });
-        if (!continued.endsWith(' ')) continued += oaiSettings.continue_postfix ?? '';
+        if (!continued.endsWith(' ')) continued += oaiSettings.continue_postfix;
     }
 
     const messageExamples = buildChatCompletionMessageExamples(
@@ -406,7 +402,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         outletEntries,
         worldInfoCandidates,
         activations,
-        wiFormat: oaiSettings.wi_format ?? '{0}',
+        wiFormat: oaiSettings.wi_format,
 
         bias: promptBias,
 
@@ -423,13 +419,13 @@ export async function resolveChatCompletionGenerationInput(directories, {
         tokenizerOutcome,
         countingTokenizer,
         tokenCountRows,
-        maxContext: oaiSettings.openai_max_context ?? 4095,
-        maxTokens: oaiSettings.openai_max_tokens ?? 300,
+        maxContext: oaiSettings.openai_max_context,
+        maxTokens: oaiSettings.openai_max_tokens,
 
-        squashSystemMessages: Boolean(oaiSettings.squash_system_messages ?? false),
+        squashSystemMessages: Boolean(oaiSettings.squash_system_messages),
 
-        groupNudgePrompt: oaiSettings.group_nudge_prompt ?? DEFAULT_GROUP_NUDGE_PROMPT,
-        impersonationPrompt: oaiSettings.impersonation_prompt ?? '',
+        groupNudgePrompt: oaiSettings.group_nudge_prompt,
+        impersonationPrompt: oaiSettings.impersonation_prompt,
 
         prompts: promptsWithDefaults(oaiSettings.prompts),
         promptOrder: promptOrdersWithDefault(oaiSettings.prompt_order, characterId),
@@ -448,21 +444,21 @@ export async function resolveChatCompletionGenerationInput(directories, {
         imageQuality, directories,
 
         toolBudgetTokens: 0,
-        continuePrefill: Boolean(oaiSettings.continue_prefill ?? false),
+        continuePrefill: Boolean(oaiSettings.continue_prefill),
         supportsAssistantPrefill: oaiSettings.chat_completion_source === chat_completion_sources.CLAUDE,
         namesInCompletion: namesBehavior === character_names_behavior.COMPLETION,
-        assistantPrefill: oaiSettings.assistant_prefill ?? '',
-        pinExamples: Boolean(powerUser.pin_examples ?? false),
+        assistantPrefill: oaiSettings.assistant_prefill,
+        pinExamples: Boolean(powerUser.pin_examples),
 
         historyOptions: {
             isGroup,
-            newChatPrompt: oaiSettings.new_chat_prompt ?? '',
-            newGroupChatPrompt: oaiSettings.new_group_chat_prompt ?? '',
-            continueNudgePrompt: oaiSettings.continue_nudge_prompt ?? '',
-            sendIfEmpty: oaiSettings.send_if_empty ?? '',
+            newChatPrompt: oaiSettings.new_chat_prompt,
+            newGroupChatPrompt: oaiSettings.new_group_chat_prompt,
+            continueNudgePrompt: oaiSettings.continue_nudge_prompt,
+            sendIfEmpty: oaiSettings.send_if_empty,
             namesBehavior,
         },
-        newExampleChatPrompt: oaiSettings.new_example_chat_prompt ?? '',
+        newExampleChatPrompt: oaiSettings.new_example_chat_prompt,
     };
 
     return { ...resolved, ...macroExtras };

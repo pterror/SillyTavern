@@ -99,12 +99,12 @@ export const contextControls = [
     // Power user context scoped settings
     { id: 'context_example_separator', property: 'example_separator', isCheckbox: false },
     { id: 'context_chat_start', property: 'chat_start', isCheckbox: false },
-    { id: 'context_use_stop_strings', property: 'use_stop_strings', isCheckbox: true, defaultValue: false },
-    { id: 'context_names_as_stop_strings', property: 'names_as_stop_strings', isCheckbox: true, defaultValue: true },
-    { id: 'context_story_string_position', property: 'story_string_position', isCheckbox: false, defaultValue: 0, trigger: true },
-    { id: 'context_story_string_depth', property: 'story_string_depth', isCheckbox: false, defaultValue: 1 },
-    { id: 'context_story_string_role', property: 'story_string_role', isCheckbox: false, defaultValue: 0 },
+    { id: 'context_use_stop_strings', property: 'use_stop_strings', isCheckbox: true },
+    { id: 'context_names_as_stop_strings', property: 'names_as_stop_strings', isCheckbox: true },
+    { id: 'context_story_string_position', property: 'story_string_position', isCheckbox: false, isNumber: true, trigger: true },
+    { id: 'context_story_string_depth', property: 'story_string_depth', isCheckbox: false, isNumber: true },
+    { id: 'context_story_string_role', property: 'story_string_role', isCheckbox: false, isNumber: true },
 
     // Existing power user settings
-    { id: 'always-force-name2-checkbox', property: 'always_force_name2', isCheckbox: true, defaultValue: true },
+    { id: 'always-force-name2-checkbox', property: 'always_force_name2', isCheckbox: true },
 ].map(control => ({ ...control, isGlobalSetting: CONTEXT_TEMPLATE_POWER_USER_KEYS.includes(control.property) }));

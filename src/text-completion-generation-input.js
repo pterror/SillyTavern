@@ -4,14 +4,9 @@ import { resolveTextGenBackend } from './textgen-backend-resolve.js';
 import { loadChatHistory } from './chat-request.js';
 import { readExtraBooks } from './endpoints/characters.js';
 import { resolveSpeakers } from './macro-scope.js';
-import { extension_prompt_types, extension_prompt_roles } from './prompt/injections.js';
 import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
-
-const DEFAULT_STORY_STRING_POSITION = extension_prompt_types.IN_PROMPT;
-const DEFAULT_STORY_STRING_DEPTH = 1;
-const DEFAULT_STORY_STRING_ROLE = extension_prompt_roles.SYSTEM;
 
 /**
  * @typedef {object} ReasoningSettings
@@ -150,10 +145,10 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
         'power_user', 'textgenerationwebui_settings', 'kai_settings', 'nai_settings', 'amount_gen', 'max_context',
     ]));
     const backend = mainApi === 'textgenerationwebui' ? resolveTextGenBackend(directories, settingsContext) : null;
-    const context = powerUser.context ?? {};
-    const instruct = /** @type {import('./instruct-template-format.js').InstructSettings & { user_alignment_message?: string }} */ (powerUser.instruct ?? {});
-    const amountGen = amountGenOverride ?? settingsAmountGen ?? 0;
-    const maxContext = settingsMaxContext ?? 8192;
+    const context = powerUser.context;
+    const instruct = /** @type {import('./instruct-template-format.js').InstructSettings & { user_alignment_message?: string }} */ (powerUser.instruct);
+    const amountGen = amountGenOverride ?? settingsAmountGen;
+    const maxContext = settingsMaxContext;
     const object = mainApi === 'kobold' ? 'kai_settings' : mainApi === 'novel' ? 'nai_settings' : 'textgenerationwebui_settings';
     return {
         mainApi,
@@ -163,18 +158,18 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
         amountGen,
         maxContext,
         thisMaxContext: promptTokenBudget(mainApi, maxContext, amountGen, /** @type {any} */ (novelSettings).model_novel),
-        requestTokenProbabilities: Boolean(powerUser.request_token_probabilities ?? false),
-        isInstruct: Boolean(instruct.enabled ?? false),
+        requestTokenProbabilities: Boolean(powerUser.request_token_probabilities),
+        isInstruct: Boolean(instruct.enabled),
         instructPreset: instruct,
         contextSettings: context,
-        namesAsStopStrings: Boolean(context.names_as_stop_strings ?? false),
-        customStoppingStringsRaw: powerUser.custom_stopping_strings ?? '',
-        customStoppingStringsMacro: Boolean(powerUser.custom_stopping_strings_macro ?? false),
-        bannedTokensRaw: textgenSettings.banned_tokens ?? '',
-        globalBannedTokensRaw: textgenSettings.global_banned_tokens ?? '',
-        sendBannedTokens: Boolean(textgenSettings.send_banned_tokens ?? true),
-        logitBiasEntries: textgenSettings.logit_bias ?? [],
-        apiServer: mainApi === 'kobold' ? (koboldSettings.api_server ?? '') : undefined,
+        namesAsStopStrings: Boolean(context.names_as_stop_strings),
+        customStoppingStringsRaw: powerUser.custom_stopping_strings,
+        customStoppingStringsMacro: Boolean(powerUser.custom_stopping_strings_macro),
+        bannedTokensRaw: textgenSettings.banned_tokens,
+        globalBannedTokensRaw: textgenSettings.global_banned_tokens,
+        sendBannedTokens: Boolean(textgenSettings.send_banned_tokens),
+        logitBiasEntries: textgenSettings.logit_bias,
+        apiServer: mainApi === 'kobold' ? koboldSettings.api_server : undefined,
     };
 }
 
@@ -277,8 +272,8 @@ export async function resolveTextCompletionGenerationInput(directories, {
 
     const context = connection.contextSettings;
     const instruct = connection.instructPreset;
-    const reasoning = powerUser.reasoning ?? {};
-    const sysprompt = powerUser.sysprompt ?? {};
+    const reasoning = powerUser.reasoning;
+    const sysprompt = powerUser.sysprompt;
     const noteSettings = extensionSettings.note ?? {};
     const cfgSettings = extensionSettings.cfg ?? {};
     const globalCfg = cfgSettings.global;
@@ -299,13 +294,13 @@ export async function resolveTextCompletionGenerationInput(directories, {
         forceName2Override: forceName2,
         skipWorldInfoAndNote,
 
-        reasoningAddToPrompts: Boolean(reasoning.add_to_prompts ?? false),
-        reasoningMaxAdditions: reasoning.max_additions ?? 1,
-        reasoningPrefix: reasoning.prefix ?? '<think>',
-        reasoningSeparator: reasoning.separator ?? '\n',
-        reasoningSuffix: reasoning.suffix ?? '</think>',
+        reasoningAddToPrompts: Boolean(reasoning.add_to_prompts),
+        reasoningMaxAdditions: reasoning.max_additions,
+        reasoningPrefix: reasoning.prefix,
+        reasoningSeparator: reasoning.separator,
+        reasoningSuffix: reasoning.suffix,
 
-        tokenPadding: powerUser.token_padding ?? 0,
+        tokenPadding: powerUser.token_padding,
         countTokens, encodeTokens, countPromptTokens,
 
         chatGuidanceScale: chatMetadata.cfg_guidance_scale,
@@ -324,24 +319,24 @@ export async function resolveTextCompletionGenerationInput(directories, {
 
         noteSettings, hasCharacterOrGroup,
 
-        prompts: context.prompts ?? [], promptOrder: context.prompt_order ?? [],
-        storyStringPosition: context.story_string_position ?? DEFAULT_STORY_STRING_POSITION,
-        storyStringDepth: context.story_string_depth ?? DEFAULT_STORY_STRING_DEPTH,
-        storyStringRole: context.story_string_role ?? DEFAULT_STORY_STRING_ROLE,
-        sysPromptEnabled: Boolean(sysprompt.enabled ?? false),
-        sysPromptContent: sysprompt.content ?? '',
+        prompts: context.prompts, promptOrder: context.prompt_order,
+        storyStringPosition: context.story_string_position,
+        storyStringDepth: context.story_string_depth,
+        storyStringRole: context.story_string_role,
+        sysPromptEnabled: Boolean(sysprompt.enabled),
+        sysPromptContent: sysprompt.content,
         personaDescriptionPosition: activePersona.position ?? persona_description_positions.IN_PROMPT,
         personaDescriptionDepth: activePersona.depth ?? persona_description_defaults.depth,
         personaDescriptionRole: activePersona.role ?? persona_description_defaults.role,
-        stripExamples: Boolean(powerUser.strip_examples ?? false),
+        stripExamples: Boolean(powerUser.strip_examples),
         instructUserAlignmentMessage: instruct.user_alignment_message,
-        instructWrap: Boolean(instruct.wrap ?? false),
-        pinExamples: Boolean(powerUser.pin_examples ?? false),
+        instructWrap: Boolean(instruct.wrap),
+        pinExamples: Boolean(powerUser.pin_examples),
 
-        sysPromptPostHistory: sysprompt.post_history ?? '',
+        sysPromptPostHistory: sysprompt.post_history,
 
-        chatStart: context.chat_start ?? '',
-        naiPreamble: mainApi === 'novel' ? /** @type {any} */ (connection.settings).preamble ?? '' : '',
+        chatStart: context.chat_start,
+        naiPreamble: mainApi === 'novel' ? /** @type {any} */ (connection.settings).preamble : '',
 
         groupMemberNames,
     };

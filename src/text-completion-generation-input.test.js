@@ -160,6 +160,8 @@ function buildSettingsFixture() {
             grammar: '',
             streaming_kobold: false,
             api_server: 'http://localhost:5001',
+            // KoboldAI's own interface's settings are on by default, which sends no sampler.
+            gui_settings: false,
         },
         nai_settings: {
             model_novel: 'clio-v1',

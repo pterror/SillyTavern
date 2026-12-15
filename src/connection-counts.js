@@ -26,9 +26,9 @@ export function tokenizerStateFor(directories, settingsContext, api = undefined,
             return { api: kind, type: backend.type, url: backend.serverUrl, model: backend.model ?? '', tokenizerSetting };
         }
         case 'kobold':
-            return { api: kind, url: koboldSettings.api_server ?? '', model: '', tokenizerSetting };
+            return { api: kind, url: koboldSettings.api_server, model: '', tokenizerSetting };
         case 'novel':
-            return { api: kind, model: novelSettings.model_novel ?? '', tokenizerSetting };
+            return { api: kind, model: novelSettings.model_novel, tokenizerSetting };
         case 'koboldhorde':
             return { api: kind, hordeModels: Array.isArray(hordeSettings.models) ? hordeSettings.models : [], tokenizerSetting };
         case 'openai': {

@@ -6,6 +6,7 @@ import { placesFor } from './settings-places.js';
 import { resolveField, singles } from './settings-cascade.js';
 import { catalogOf } from './settings-model/settings-compat.js';
 import { FULL_RANGE } from '@st/settings/protocol';
+import { withPageDefaults } from '../public/scripts/setting-schemas.js';
 
 /**
  * @typedef {object} SettingsContext
@@ -24,7 +25,11 @@ import { FULL_RANGE } from '@st/settings/protocol';
  */
 export function readSettingsFor(directories, context, paths) {
     const document = settingsDocumentOf(directories);
-    if (!document) return readSettingsAtPaths(directories, paths);
+    if (!document) {
+        // Stored values only: the defaults come from the settings' schema, as a document's view has them.
+        const stored = readSettingsAtPaths(directories, paths);
+        return Object.fromEntries(paths.map(path => [path, withPageDefaults(path, stored[path])]));
+    }
     return valuesAtPaths(document.settingsFor(context), paths);
 }
 
