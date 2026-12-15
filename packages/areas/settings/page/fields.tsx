@@ -1,11 +1,9 @@
 import { Select as PageSelect } from '@st/page/select';
 import { Show, createEffect, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { FIELDS, VIEW, samplerSelectOf } from '../protocol.ts';
+import { VIEW, fieldOfId, samplerSelectOf } from '../protocol.ts';
 import type { Field, Level, Range, SamplerSelect, SettingsView } from '../protocol.ts';
 import { useUi } from '@st/page/context';
-
-const byId = new Map(FIELDS.map((field) => [field.id, field]));
 
 export function forBackend(rule: Field['textgen'], backend: string): boolean {
     if (rule === undefined) return true;
@@ -30,7 +28,7 @@ export function isVisible(field: Field, api: SettingsView['api'], samplers?: Sam
 }
 
 export function useField(id: string) {
-    const field = byId.get(id);
+    const field = fieldOfId(id);
     if (!field) throw new Error(`No settings field ${id}`);
     const { client } = useUi();
     const view = client.view<SettingsView>(VIEW);

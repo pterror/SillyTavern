@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
-import { FIELDS, LIMITS, rangeOf } from './protocol.ts';
+import { FIELDS, LIMITS, errorOf, fieldAt, fieldOfId, fieldOfSetting, rangeOf } from './protocol.ts';
+import { SETTINGS } from './settings-data.js';
 
 test('places every field as one control', () => {
     const ids = [...FIELDS.map((f) => f.id), ...FIELDS.flatMap((f) => f.inputs ?? [])];
@@ -62,4 +63,27 @@ test('exposes World Info activation settings as fields', () => {
         expect(other?.min, field.id).toBe(0);
     }
     for (const field of worldInfo) expect(field.tip?.length, field.id).toBeGreaterThan(0);
+});
+
+test('draws a setting without presentation from its type, and checks a value by it', () => {
+    const gui = fieldOfSetting('kobold/gui_settings');
+    expect(gui).toMatchObject({
+        kind: 'checkbox',
+        label: 'kobold/gui_settings',
+        path: 'kai_settings.gui_settings',
+        generic: true,
+    });
+    expect(fieldAt('kai_settings.gui_settings')).toBe(gui);
+    expect(errorOf(gui!, 1, { min: undefined, max: undefined, step: undefined })).not.toBeNull();
+    expect(errorOf(gui!, false, { min: undefined, max: undefined, step: undefined })).toBeNull();
+    expect(fieldOfId(gui!.id)).toBe(gui);
+    expect(fieldOfSetting('chat/temperature')?.generic).toBeUndefined();
+    const list = Object.entries(SETTINGS).find(
+        ([, data]) =>
+            Array.isArray(data.default) && data.page !== undefined && data.kind === undefined && data.view !== true,
+    )?.[0];
+    const listField = fieldOfSetting(list!)!;
+    expect(listField.kind).toBe('json');
+    expect(errorOf(listField, [], { min: undefined, max: undefined, step: undefined })).toBeNull();
+    expect(errorOf(listField, {}, { min: undefined, max: undefined, step: undefined })).not.toBeNull();
 });

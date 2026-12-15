@@ -8,6 +8,7 @@ import {
     SAMPLER_NAMES,
     actions,
     fieldAt,
+    fieldOfSetting,
     rangeOf,
     rangeWithin,
     errorOf,
@@ -269,7 +270,12 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
         const values: SettingsView['values'] = {};
         const sources: SettingsView['sources'] = {};
         const defaults = ports.defaults();
-        for (const field of FIELDS) {
+        // The fields drawn: each presented one, and the generic one of a setting a place has without presentation.
+        const generics = [...new Set(Object.values(places.members).flat())].flatMap((name) => {
+            const field = fieldOfSetting(name);
+            return field?.generic === true ? [field] : [];
+        });
+        for (const field of [...FIELDS, ...generics]) {
             values[field.path] = valueAt(settingsView.settings, field.path) ?? valueAt(defaults, field.path);
             const level = settingsView.sources[field.path];
             if (level !== undefined && isSource(level)) sources[field.path] = level;

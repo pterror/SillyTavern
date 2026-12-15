@@ -171,4 +171,17 @@ test.describe('the settings interface built from places', () => {
             value: false,
         });
     });
+
+    test('draws a setting a statement of metadata moves into a panel from its type', async ({ page }) => {
+        const gui = { key: 'name', equals: 'kobold/gui_settings' };
+        for (const [aspect, value] of [['meta:family', 'cc'], ['meta:category', 'request']]) {
+            expect(await act(page, 'settings.statements.add', { statement: { set: gui, aspect, value } })).toMatchObject({ ok: true });
+        }
+        await expect.poll(async () => (await shownSettings(page))?.places.ccOptions).toContain('kobold/gui_settings');
+        const box = page.locator('.settings_place[data-place="ccOptions"] #setting_kobold_gui_settings');
+        await expect(box).toBeAttached();
+        const before = await box.isChecked();
+        await box.evaluate(input => /** @type {HTMLInputElement} */ (input).click());
+        await expect.poll(async () => (await shownSettings(page))?.values['kai_settings.gui_settings']).toBe(!before);
+    });
 });

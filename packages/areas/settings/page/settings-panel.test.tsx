@@ -552,3 +552,17 @@ test("states for the settings selected: the place's predicate for all shown, els
         value: '',
     });
 });
+
+test('draws a setting a place has without presentation from its type', () => {
+    const places = { ...SHIPPED_PLACES, ccSamplers: [...SHIPPED_PLACES['ccSamplers']!, 'kobold/gui_settings'] };
+    const { host, sent } = mount(
+        viewOf({ places, values: { ...viewOf().values, 'kai_settings.gui_settings': true } }),
+        () => <CcSamplers />,
+    );
+    const box = host.querySelector<HTMLInputElement>('#setting_kobold_gui_settings');
+    expect(box?.checked).toBe(true);
+    expect(box?.closest('label')?.textContent).toContain('kobold/gui_settings');
+    box?.click();
+    flushSync();
+    expect(sent.at(-1)).toEqual({ type: 'settings.set', payload: { path: 'kai_settings.gui_settings', value: false } });
+});

@@ -1,6 +1,6 @@
 import { For, Show, createContext, createSignal, useContext } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { FIELDS, PLACES, VIEW, isPresetLevel, samplerSelectOf } from '../protocol.ts';
+import { PLACES, VIEW, fieldOfSetting, isPresetLevel, samplerSelectOf } from '../protocol.ts';
 import type { Field, Predicate, SettingsView, Statement } from '../protocol.ts';
 import { GROUPS } from '../settings-data.js';
 import { useUi } from '@st/page/context';
@@ -24,8 +24,6 @@ export type Variant = 'cc' | 'tg' | 'common' | 'wi';
 
 // What a panel adds to a field of its place, by the setting's name: chrome after it, or a reason it can't be edited.
 export type Extras = Record<string, { after?: () => JSX.Element; disabled?: () => boolean }>;
-
-const byName = new Map(FIELDS.map((field) => [field.setting, field]));
 
 const nameIs = (name: string): Predicate => ({ key: 'name', equals: name });
 
@@ -556,7 +554,7 @@ export function PlaceFields(props: {
 }) {
     const { client, t } = useUi();
     const view = client.view<SettingsView>(VIEW);
-    const fields = () => (view()?.places[props.place] ?? []).flatMap((name) => byName.get(name) ?? []);
+    const fields = () => (view()?.places[props.place] ?? []).flatMap((name) => fieldOfSetting(name) ?? []);
     const visibleField = useVisibility();
     const shown = () => fields().filter(visibleField);
     const [selecting, setSelecting] = createSignal(false);

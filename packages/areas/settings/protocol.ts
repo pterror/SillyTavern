@@ -20,6 +20,8 @@ export type Field = {
     excludes?: string;
     options?: readonly FieldOption[];
     hints?: readonly FieldHint[];
+    // Drawn from the setting's type alone: the setting has no presentation of its own (`genericField`).
+    generic?: true;
 } & Omit<SettingData, 'kind' | 'label' | 'family' | 'excludes' | 'options' | 'hints'>;
 
 export type SamplerSelect = { manual: boolean; visible: readonly string[] };
@@ -62,6 +64,50 @@ function fieldOf(setting: string, data: SettingData): Field | undefined {
 
 // Every setting with a field, in settings-data.js's order.
 export const FIELDS: readonly Field[] = Object.entries(SETTINGS).flatMap(([name, data]) => fieldOf(name, data) ?? []);
+
+const kindOfValue = (value: unknown): FieldKind =>
+    typeof value === 'boolean'
+        ? 'checkbox'
+        : typeof value === 'number'
+          ? 'number'
+          : typeof value === 'string'
+            ? 'text'
+            : 'json';
+
+// The field of a setting without presentation of its own, which a `meta:` statement moved into a place: named by the
+// setting's name, edited as its default's type. None for a view setting or one the page holds no value of.
+function genericField(setting: string, data: SettingData): Field | undefined {
+    const path = data.page?.[0];
+    if (path === undefined || data.view === true) return undefined;
+    return {
+        ...fieldOf(setting, {
+            ...data,
+            kind: kindOfValue(data.default),
+            label: setting,
+            element: `setting_${setting.replace(/[^A-Za-z0-9]+/g, '_')}`,
+        }),
+        generic: true,
+    } as Field;
+}
+
+const presented = new Map(FIELDS.map((field) => [field.setting, field]));
+const generic = new Map<string, Field>();
+
+// A setting's field: its own, else one drawn from its type; none for a setting no field can show.
+export function fieldOfSetting(setting: string): Field | undefined {
+    const own = presented.get(setting);
+    if (own !== undefined) return own;
+    if (!generic.has(setting)) {
+        const data = SETTINGS[setting];
+        const field = data === undefined ? undefined : genericField(setting, data);
+        if (field !== undefined) generic.set(setting, field);
+    }
+    return generic.get(setting);
+}
+
+// The field of an element's id: a presented field's, else a generic field's made before.
+export const fieldOfId = (id: string): Field | undefined =>
+    FIELDS.find((field) => field.id === id) ?? [...generic.values()].find((field) => field.id === id);
 
 export const SAMPLER_NAMES: readonly string[] = [
     ...new Set([
@@ -233,8 +279,21 @@ export const actions = {
 } satisfies ActionSchemas;
 
 const byPath = new Map(FIELDS.map((field) => [field.path, field]));
+const pathSettings = new Map(
+    Object.entries(SETTINGS).flatMap(([name, data]) =>
+        data.page?.[0] === undefined ? [] : [[data.page[0], name] as const],
+    ),
+);
 
-export const fieldAt = (path: string): Field | undefined => byPath.get(path);
+// The field of a page's path: a presented field's, else the generic field of the setting there.
+export const fieldAt = (path: string): Field | undefined => {
+    const own = byPath.get(path);
+    if (own !== undefined) return own;
+    const setting = pathSettings.get(path);
+    return setting === undefined ? undefined : fieldOfSetting(setting);
+};
+
+const shapeOf = (value: unknown) => (Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value);
 
 export function errorOf(field: Field, value: unknown, range: Range): string | null {
     switch (field.kind) {
@@ -251,6 +310,12 @@ export function errorOf(field: Field, value: unknown, range: Range): string | nu
         case 'text':
             return typeof value === 'string' ? null : `${field.label} must be text.`;
         case 'json':
+            if (field.generic === true) {
+                const shipped = SETTINGS[field.setting]?.default;
+                return shipped === undefined || shipped === null || shapeOf(shipped) === shapeOf(value)
+                    ? null
+                    : `${field.label} must be of type ${shapeOf(shipped)}.`;
+            }
             return value === null || (typeof value === 'object' && !Array.isArray(value))
                 ? null
                 : `${field.label} must be a JSON object or empty.`;
