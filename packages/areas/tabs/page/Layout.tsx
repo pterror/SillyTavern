@@ -74,6 +74,17 @@ export function Layout(props: Props) {
             props.chat.hidden = !shown;
         },
     );
+    // The tab as the list has it now: a body's `tab` is the one it was drawn for.
+    const typed = (tab: Tab) => {
+        const now = view()?.tabs.find((each) => each.id === tab.id);
+        if (now) props.model.keep(now);
+    };
+    const chatTyped = () => {
+        const tab = view()?.tabs.find((each) => each.kind === 'chat');
+        if (tab) props.model.keep(tab);
+    };
+    props.chat.addEventListener('input', chatTyped);
+    onCleanup(() => props.chat.removeEventListener('input', chatTyped));
     createEffect(
         () => {
             const list = view();
@@ -263,6 +274,7 @@ export function Layout(props: Props) {
                         openPage={props.openPage}
                         slot={slotOf}
                         visible={visible}
+                        typed={typed}
                     />
                 </>
             )}

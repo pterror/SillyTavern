@@ -13,7 +13,8 @@ export type ActionPorts = {
     mode(selecting: boolean): void;
     all(): void;
     toggle(id: string, position: number, shift: boolean): void;
-    activate(type: Row['type'], id: string): Promise<void>;
+    // `permanent`: opened with Ctrl, Alt, Cmd or the middle button, in a permanent tab rather than the preview tab.
+    activate(type: Row['type'], id: string, permanent?: boolean): Promise<void>;
     // A BulkAction, or the id of one of the list's own (BulkItem).
     bulk(action: string): Promise<void>;
 };

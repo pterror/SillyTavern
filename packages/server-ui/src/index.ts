@@ -77,8 +77,9 @@ export type Area = {
 
 // What the area's page in the session edits: its name, for its tab's title ('' for a thing with none); `gone` once the
 // thing is deleted, which closes the tab; null while it edits nothing. Read through the store, so what it read tells
-// when to read it again.
-export type Subject = (user: User, session: string) => Promise<{ name: string } | 'gone' | null>;
+// when to read it again. `key`: names the thing among the page's subjects, so `tabs.openPage` finds a tab already on
+// it; none for a thing that is the tab's own, such as a draft.
+export type Subject = (user: User, session: string) => Promise<{ name: string; key?: string } | 'gone' | null>;
 
 export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Record<never, never>>(area: {
     schemas: S;

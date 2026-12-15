@@ -265,7 +265,7 @@ export function start(options: StartOptions) {
         session: options.home,
         client: pageWindow.home,
         active: () => (tabs.active()?.kind ?? 'new') === 'new',
-        openPage: (page) => openPage(page, tabs.active()?.id ?? null),
+        openPage: (page, how) => openPage(page, tabs.active()?.id ?? null, how),
     };
     const oldTab: Tab = {
         id: 'old',
@@ -672,7 +672,9 @@ export function start(options: StartOptions) {
         ...options.recentHistory,
         animatedThumbnails: backgrounds.animatedThumbnails,
         async go(chat, nodeId) {
-            const rejected = await tabs.open(chat.owner, nodeId === null ? { opening: true } : { message: nodeId });
+            // A plain click on a line (docs/design/tabs.md, "Opening").
+            const go = nodeId === null ? { opening: true as const } : { message: nodeId };
+            const rejected = await tabs.open(chat.owner, { go, preview: true });
             return rejected ?? (await options.recentHistory.show(chat.owner));
         },
     };

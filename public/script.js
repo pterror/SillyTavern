@@ -1591,15 +1591,18 @@ export function resultCheckStatus() {
 
 /**
  * @param {string} avatar
- * @param {{ switchMenu?: boolean, toastMissing?: boolean, inTab?: boolean }} [options] `inTab`: the chat tab is where
- *   it should be already, as when it is drawn again or the tab was just opened
+ * @param {{ switchMenu?: boolean, toastMissing?: boolean, inTab?: boolean, preview?: boolean }} [options] `inTab`:
+ *   the chat tab is where it should be already, as when it is drawn again or the tab was just opened; `preview` as
+ *   `openInChatTab`'s
  * @returns {Promise<boolean>} false when there is no such character
  */
-export async function selectCharacterByAvatar(avatar, { switchMenu = true, toastMissing = true, inTab = false } = {}) {
+export async function selectCharacterByAvatar(
+    avatar, { switchMenu = true, toastMissing = true, inTab = false, preview = undefined } = {},
+) {
     if (selected_group && is_group_generating) {
         return true;
     }
-    if (!inTab && !await openInChatTab({ avatar })) {
+    if (!inTab && !await openInChatTab({ avatar }, preview === undefined ? {} : { preview })) {
         return true;
     }
 

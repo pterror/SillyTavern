@@ -15,6 +15,8 @@ export function PageTabs(props: {
     openPage: PageOpener;
     slot: (tab: Tab) => HTMLElement | undefined;
     visible: (tab: Tab) => boolean;
+    // Typing in the tab's body: a preview tab becomes permanent.
+    typed: (tab: Tab) => void;
 }) {
     const pageTabs = () =>
         props.tabs().filter((tab): tab is Tab & { session: string } => tab.kind === 'page' && tab.session !== null);
@@ -24,7 +26,12 @@ export function PageTabs(props: {
                 const { id, session, page } = tab;
                 onCleanup(() => props.window.release(session));
                 const body = (
-                    <div class="page-tab" data-page={page} hidden={!props.visible(tab)}>
+                    <div
+                        class="page-tab"
+                        data-page={page}
+                        hidden={!props.visible(tab)}
+                        onInput={() => props.typed(tab)}
+                    >
                         <Show when={props.pages[page ?? '']}>
                             {(draw) => (
                                 <TabProvider
@@ -33,7 +40,7 @@ export function PageTabs(props: {
                                         session: () => session,
                                         client: props.window.client(session),
                                         active: () => props.visible(tab),
-                                        openPage: (opened) => props.openPage(opened, id),
+                                        openPage: (opened, how) => props.openPage(opened, id, how),
                                     }}
                                 >
                                     {draw()()}

@@ -1,10 +1,11 @@
 import type { Area, Direction, Side } from './protocol.ts';
 
-// `page`, `target` and `pinned` as `Tab`'s. An empty tab (`new`) has no session: what it shows is the window's.
+// `page`, `target`, `pinned` and `preview` as `Tab`'s. An empty tab (`new`) has no session: what it shows is the
+// window's. A group has at most one preview tab.
 export type StoredTab =
     | { id: string; kind: 'new'; pinned?: true }
-    | { id: string; kind: 'chat'; session: string; pinned?: true }
-    | { id: string; kind: 'page'; session: string; page: string; target: string | null; pinned?: true };
+    | { id: string; kind: 'chat'; session: string; pinned?: true; preview?: true }
+    | { id: string; kind: 'page'; session: string; page: string; target: string | null; pinned?: true; preview?: true };
 
 export type SessionTab = Exclude<StoredTab, { kind: 'new' }>;
 export type PageTab = Extract<StoredTab, { kind: 'page' }>;

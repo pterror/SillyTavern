@@ -61,6 +61,17 @@ once, each generating on its own.
   tab keeps its session's back and forward history. Typing in it or double-clicking its title makes it permanent; the
   next plain click gets a new preview tab.
 - Ctrl, Alt or middle click opens a new permanent tab.
+- Each group has at most one preview tab, its title in italics (`Tab.preview`, kept with the window). A plain open
+  (`preview` on `tabs.open` and `tabs.openPage`) puts what it opens in the place of the group's preview tab, which
+  closes, unless it is opened from an empty tab, which turns into it. A page's plain open of the page its preview tab
+  shows keeps that tab and its session. Pinning, moving or splitting a preview tab makes it permanent too.
+- A page that edits a thing opens on it by its key (`tabs.openPage` with `subject`, the key its area's `subject`
+  gives): a tab of that page already on it is shown, else it opens by the rules above. Without a key, the tab of the
+  page the user was in last is shown.
+- Opens that aren't a click on a thing (the rail, the palette, code) give permanent tabs, as before.
+- While the window has one chat tab (stage 6), every chat opens in it, whatever the click: a modifier makes it
+  permanent rather than opening another. A page's plain open never replaces the chat tab: it becomes permanent and
+  the page takes the preview.
 - A tree already shown in a tab focuses that tab. Two tabs may show one tree ("open in new tab" forks the session,
   `forkSession`); each has its own place.
 - A new chat tab copies the opener's tab-level settings statements (`copyTabStatements`), and opens right of it. A new
@@ -300,7 +311,7 @@ old page (stage 4, gone in 6) and old code's requests following the active tab (
    common path.
 5. ChatBox in Solid, drafts written through `client.write`.
 6. ChatView in Solid. Deletes the old message rendering, `chat-store.js`, `CHAT_CHANGED` and the old chat routes.
-7. Several chat tabs, preview tab, status indicators.
+7. Several chat tabs, preview tab (built: one per group, see "Opening"), status indicators.
 8. Settings drawers and the character editor as page tabs; the stream moves to `/api/ui/stream`; the active-tab bridge
    and the drawer code go.
 

@@ -210,6 +210,40 @@ test.describe('tabs', () => {
         await expect(page.locator('#chat .mes').first()).toBeVisible();
     });
 
+    test('a plain click on a Characters row opens its chat in the preview tab, which a double-click on its title keeps', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await openCharactersPage(page);
+        await page.locator(`.characters-page-rows .character_select[data-avatar="${SERAPHINA}"]`).click();
+        const chat = tabs(page).filter({ hasText: 'Seraphina' });
+        await expect(chat).toHaveClass(/\bpreview\b/);
+        await expect(chat.locator('.tab-strip-title')).toHaveCSS('font-style', 'italic');
+        await chat.dblclick();
+        await expect(chat).not.toHaveClass(/\bpreview\b/);
+        await page.reload();
+        await testSetup.awaitST({ page });
+        await expect(tabs(page).filter({ hasText: 'Seraphina' })).not.toHaveClass(/\bpreview\b/);
+    });
+
+    test('typing in a preview chat tab keeps it, and a Ctrl click opens a chat in a kept tab', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await openCharactersPage(page);
+        const row = page.locator(`.characters-page-rows .character_select[data-avatar="${SERAPHINA}"]`);
+        await row.click();
+        const chat = tabs(page).filter({ hasText: 'Seraphina' });
+        await expect(chat).toHaveClass(/\bpreview\b/);
+        await chatBox(page).click();
+        await page.keyboard.type('hi');
+        await expect(chat).not.toHaveClass(/\bpreview\b/);
+
+        await chatBox(page).fill('');
+        await page.locator('#tab_strip .tab-strip-tab.active .tab-strip-close').click();
+        await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveCount(0);
+        await openCharactersPage(page);
+        await row.click({ modifiers: ['Control'] });
+        await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveCount(1);
+        await expect(tabs(page).filter({ hasText: 'Seraphina' })).not.toHaveClass(/\bpreview\b/);
+    });
+
     test('opening an entry from the launcher shows it in the chat tab, in the empty tab\'s place', async ({ page }) => {
         await launcherWithAChat(page);
         await launcherRows(page).filter({ hasText: 'hello' }).locator('.select_chat_block_wrapper').click();

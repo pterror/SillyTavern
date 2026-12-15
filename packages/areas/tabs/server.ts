@@ -22,7 +22,7 @@ import {
     resize,
     split,
 } from './layout.ts';
-import type { Node, PageTab, SessionTab, Stored, StoredTab } from './layout.ts';
+import type { ChatTab, Group, Node, PageTab, SessionTab, Stored, StoredTab } from './layout.ts';
 import { defineArea, entity } from '@st/server-ui';
 import type { ActionResult, Reading, Subject, User, Visited } from '@st/server-ui';
 import type { ChatOwner, PageSpec } from '@st/protocol';
@@ -208,13 +208,39 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
             return { changed: [], own: [VIEW] };
         });
 
-    // Closes the tab (`remove`); pages that targeted it act on the chat tab the user was in last.
+    // What goes with a tab taken out of the window: pages that targeted it act on the chat tab the user was in last,
+    // and its session unless it is named.
+    const forget = async (user: User, window: Stored, tab: StoredTab) => {
+        for (const each of allTabs(window)) if (each.kind === 'page' && each.target === tab.id) each.target = null;
+        if (tab.kind !== 'new' && !(await ports.named(user, tab.session))) await ports.deleteSession(user, tab.session);
+    };
+
+    // Closes the tab (`remove`).
     const close = async (user: User, window: Stored, id: string) => {
         const removed = remove(window, id);
-        if (!removed) return;
-        for (const each of allTabs(window)) if (each.kind === 'page' && each.target === id) each.target = null;
-        const { tab } = removed;
-        if (tab.kind !== 'new' && !(await ports.named(user, tab.session))) await ports.deleteSession(user, tab.session);
+        if (removed) await forget(user, window, removed.tab);
+    };
+
+    /**
+     * Puts `tab`, opened plainly, in `group` as its preview tab (docs/design/tabs.md, "Opening"), where `place` puts it
+     * from `from`, except that it takes the place of the group's preview tab unless `from` is an empty tab, which turns
+     * into it. The preview tab it replaces closes, except the chat tab, which the window keeps while it has only one
+     * (stage 6): that one becomes permanent.
+     */
+    const placePreview = async (user: User, window: Stored, group: Group, tab: SessionTab, from: StoredTab | null) => {
+        const old = group.tabs.find((each) => isSessionTab(each) && each.preview === true) as SessionTab | undefined;
+        if (old?.kind === 'chat') delete old.preview;
+        const replaced = old !== undefined && old.kind !== 'chat' ? old : null;
+        if (replaced && from?.kind !== 'new') {
+            group.tabs[group.tabs.indexOf(replaced)] = tab;
+            if (group.active === replaced.id) group.active = tab.id;
+            window.recent = window.recent.filter((each) => each !== replaced.id);
+            await forget(user, window, replaced);
+        } else {
+            place(group, tab, from);
+            if (replaced) await close(user, window, replaced.id);
+        }
+        if (tab.pinned !== true) tab.preview = true;
     };
 
     const subjectOf = (user: User, tab: StoredTab) => {
@@ -291,6 +317,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                         actsOnOf(window, tab, tab.kind === 'page' ? pageSpecs.get(tab.page) : undefined)?.id ?? null,
                     target: tab.kind === 'page' ? tab.target : null,
                     pinned: tab.pinned === true,
+                    preview: isSessionTab(tab) && tab.preview === true,
                     group: group.id,
                     area,
                 }),
@@ -329,26 +356,32 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         schemas: actions,
         views: { [VIEW]: readList },
         actions: {
-            'tabs.open': ({ user, session }, { chat, go }) =>
+            'tabs.open': ({ user, session }, { chat, go, preview }) =>
                 change(user, session, async (window) => {
                     const group = groupIn(window, 'main', newId);
                     const shown = activeIn(group);
-                    let tab = chatTabOf(window);
-                    if (!tab) {
-                        tab = { id: newId(), kind: 'chat', session: ports.newSession() };
+                    const kept = chatTabOf(window);
+                    const tab: ChatTab = kept ?? { id: newId(), kind: 'chat', session: ports.newSession() };
+                    if (!kept) {
                         await ports.copyTabStatements(user, statementsFrom(session, activeOf(window)), tab.session);
-                        place(group, tab, shown);
+                    }
+                    // Before the window changes: a preview tab replaced would have lost its session for nothing.
+                    const rejected = await ports.goTo(user, tab.session, chat, go ?? null);
+                    if (rejected !== null) return rejected;
+                    if (!kept) {
+                        if (preview === true) await placePreview(user, window, group, tab, shown);
+                        else place(group, tab, shown);
                     } else if (shown?.kind === 'new') {
                         // The window has one chat tab (docs/design/tabs.md, stage 7): it takes the empty tab's place.
                         remove(window, tab.id);
                         place(findGroup(window, group.id)?.group ?? groupIn(window, 'main', newId), tab, shown);
                     }
-                    const rejected = await ports.goTo(user, tab.session, chat, go ?? null);
-                    if (rejected !== null) return rejected;
+                    if (preview === false) delete tab.preview;
                     activate(window, tab.id);
                     return null;
                 }),
-            'tabs.openPage': ({ user, session }, { page, from, new: separate, area: into }) => {
+            'tabs.openPage': ({ user, session }, payload) => {
+                const { page, from, new: separate, area: into, preview, subject } = payload;
                 let opened: string | null = null;
                 return change(user, session, async (window) => {
                     const spec = pageSpecs.get(page);
@@ -362,17 +395,41 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                         const at = window.recent.indexOf(tab.id);
                         return at < 0 ? Infinity : at;
                     };
-                    let tab = separate === true ? undefined : showing.toSorted((a, b) => rank(a) - rank(b))[0];
+                    const onSubject = async () => {
+                        for (const each of showing) {
+                            const read = await subjectOf(user, each);
+                            if (read !== null && read !== 'gone' && read.key === subject) return each;
+                        }
+                        return undefined;
+                    };
+                    let tab =
+                        separate === true
+                            ? undefined
+                            : subject === undefined
+                              ? showing.toSorted((a, b) => rank(a) - rank(b))[0]
+                              : await onSubject();
                     if (!tab) {
                         const target = into ?? window.placed[page] ?? spec.area ?? 'main';
-                        tab = { id: newId(), kind: 'page', session: ports.newSession(), page, target: null };
-                        // Another tab of a page is a copy of the one it came from; else it starts from the levels below
-                        if (opener?.kind === 'page' && opener.page === page) {
-                            await ports.copyTabStatements(user, opener.session, tab.session);
-                        }
                         const group = groupIn(window, target, newId);
                         const at = from === null ? null : findTab(window, from);
-                        place(group, tab, from === null ? null : at?.group === group ? at.tab : activeIn(group));
+                        const beside = from === null ? null : at?.group === group ? at.tab : activeIn(group);
+                        const reused = group.tabs.find(
+                            (each): each is PageTab =>
+                                each.kind === 'page' && each.page === page && each.preview === true,
+                        );
+                        if (preview === true && separate !== true && reused) {
+                            tab = reused;
+                        } else {
+                            tab = { id: newId(), kind: 'page', session: ports.newSession(), page, target: null };
+                            // Another tab of a page is a copy of the one it came from; else it starts from the levels
+                            // below
+                            if (opener?.kind === 'page' && opener.page === page) {
+                                await ports.copyTabStatements(user, opener.session, tab.session);
+                            }
+                            if (preview === true && separate !== true) {
+                                await placePreview(user, window, group, tab, beside);
+                            } else place(group, tab, beside);
+                        }
                         window.placed[page] = target;
                     }
                     activate(window, tab.id);
@@ -436,6 +493,14 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                     if (!tab) return 'There is no such tab.';
                     if (pinned) tab.pinned = true;
                     else delete tab.pinned;
+                    if (pinned && isSessionTab(tab)) delete tab.preview;
+                    return null;
+                }),
+            'tabs.keep': ({ user, session }, { id }) =>
+                change(user, session, async (window) => {
+                    const tab = findTab(window, id)?.tab;
+                    if (!tab) return 'There is no such tab.';
+                    if (isSessionTab(tab)) delete tab.preview;
                     return null;
                 }),
             'tabs.move': ({ user, session }, { id, group: groupId, area: into, to }) =>
@@ -451,6 +516,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                         tabs.splice(tabs.indexOf(found.tab), 1);
                         tabs.splice(Math.min(to, tabs.length), 0, found.tab);
                     } else {
+                        if (isSessionTab(found.tab)) delete found.tab.preview;
                         remove(window, id);
                         const group = named
                             ? (findGroup(window, named.group.id)?.group ?? groupIn(window, target, newId))
@@ -469,6 +535,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                     if (!beside) return 'There is no such group.';
                     if (found.tab.kind === 'chat' && beside.area !== 'main') return CHAT_STAYS;
                     if (!split(window, id, beside.group, towards, newId())) return 'The tab is its group’s only one.';
+                    if (isSessionTab(found.tab)) delete found.tab.preview;
                     if (found.tab.kind === 'page') window.placed[found.tab.page] = beside.area;
                     return null;
                 }),

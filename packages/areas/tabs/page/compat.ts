@@ -1,4 +1,5 @@
 import type { Client, PageWindow } from '@st/page/client';
+import type { OpenHow } from '@st/page/context';
 import type { ChatOwner } from '@st/protocol';
 import { VIEW } from '../protocol.ts';
 import type { Go, ListView, OpenedPage, Tab } from '../protocol.ts';
@@ -8,12 +9,13 @@ import type { Go, ListView, OpenedPage, Tab } from '../protocol.ts';
 export type PageOpener = (
     page: string,
     from: string | null,
+    how?: OpenHow,
 ) => Promise<{ client: Client; session: string } | { error: string }>;
 
 // The window's one way to open a page. `shown` runs once the page's tab is the active one, drawn.
 export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
-    return async (page, from) => {
-        const opened = await window.home.send('tabs.openPage', { page, from });
+    return async (page, from, how = {}) => {
+        const opened = await window.home.send('tabs.openPage', { page, from, ...how });
         if (!opened.ok) return { error: opened.error };
         shown();
         const { session } = opened.outcome as OpenedPage;
@@ -34,19 +36,24 @@ export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () =
         view,
         chatTab,
         active,
-        // Shows the chat in the chat tab, making one if there is none; why it couldn't, or null.
-        open: async (chat: ChatOwner, go?: Go): Promise<string | null> => {
-            const opened = await window.home.send('tabs.open', go === undefined ? { chat } : { chat, go });
+        // Shows the chat in the chat tab, making one if there is none; why it couldn't, or null. `preview` as
+        // `tabs.open`'s.
+        open: async (chat: ChatOwner, { go, preview }: { go?: Go; preview?: boolean } = {}): Promise<string | null> => {
+            const opened = await window.home.send('tabs.open', {
+                chat,
+                ...(go === undefined ? {} : { go }),
+                ...(preview === undefined ? {} : { preview }),
+            });
             if (!opened.ok) return opened.error;
             shown();
             return null;
         },
         // Opens the page from the tab the old page is drawn for: the chat tab, or while there is none the tab shown, as
         // old code acts for the window's own session then.
-        openPage: (page: string) => openPage(page, chatTab()?.id ?? active()?.id ?? null),
+        openPage: (page: string, how?: OpenHow) => openPage(page, chatTab()?.id ?? active()?.id ?? null, how),
         // Opens the page from the tab the window shows, for what is outside every tab (the top bar, the palette).
         // Called as the input that opens it is handled, that is the tab the user saw.
-        openPageFromShown: (page: string) => openPage(page, active()?.id ?? null),
+        openPageFromShown: (page: string, how?: OpenHow) => openPage(page, active()?.id ?? null, how),
     };
 }
 

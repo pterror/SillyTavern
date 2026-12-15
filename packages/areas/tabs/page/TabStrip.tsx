@@ -115,7 +115,7 @@ export function TabStrip(props: Common & { list: ListView; group: string }) {
                     return (
                         <div
                             role="tab"
-                            class={['tab-strip-tab', { active: active(), shown: shown() }]}
+                            class={['tab-strip-tab', { active: active(), shown: shown(), preview: tab.preview }]}
                             aria-selected={shown() ? 'true' : 'false'}
                             tabindex={shown() ? '0' : '-1'}
                             title={props.model.title(tab)}
@@ -123,6 +123,7 @@ export function TabStrip(props: Common & { list: ListView; group: string }) {
                             data-tab={tab.id}
                             draggable="true"
                             onClick={() => props.model.activate(tab)}
+                            onDblClick={() => props.model.keep(tab)}
                             onAuxClick={(event) => {
                                 if (event.button === 1) props.model.close(tab);
                             }}
@@ -223,10 +224,14 @@ export function TabList(props: Common & { list: ListView }) {
                                     {(tab) => (
                                         <li
                                             role="option"
-                                            class={['tab-list-item', { active: tab.id === props.list.active }]}
+                                            class={[
+                                                'tab-list-item',
+                                                { active: tab.id === props.list.active, preview: tab.preview },
+                                            ]}
                                             aria-selected={tab.id === props.list.active ? 'true' : 'false'}
                                             data-tab={tab.id}
                                             onClick={() => props.model.activate(tab)}
+                                            onDblClick={() => props.model.keep(tab)}
                                             onContextMenu={(event) => openMenu(props, event, tab)}
                                         >
                                             <Label {...props} tab={tab} />

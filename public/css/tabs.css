@@ -196,6 +196,12 @@
     text-overflow: ellipsis;
 }
 
+/* The group's preview tab, which the next plain open replaces, as in VS Code. */
+.tab-strip-tab.preview .tab-strip-title,
+.tab-list-item.preview .tab-strip-title {
+    font-style: italic;
+}
+
 /* Tab Icons Only (power_user.tab_icons_only): the strip's tabs show no names; the list at narrow widths keeps them. */
 body.tabIconsOnly .tab-strip .tab-strip-title {
     display: none;

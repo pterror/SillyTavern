@@ -80,7 +80,15 @@ test('sends intents for row activation and keyboard selection', async () => {
     await s.show([row('a.png', 'First'), { ...row('group', 'Group'), type: 'group' }]);
     const first = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
     first.click();
-    await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledWith('character', 'a.png'));
+    await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledWith('character', 'a.png', false));
+    // With Ctrl or the middle button, in a permanent tab (docs/design/tabs.md, "Opening").
+    await vi.waitFor(() => expect(s.actions.busy()).toBe(false));
+    first.dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true }));
+    await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenLastCalledWith('character', 'a.png', true));
+    await vi.waitFor(() => expect(s.actions.busy()).toBe(false));
+    first.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
+    await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledTimes(3));
+    expect(s.actionPorts.activate).toHaveBeenLastCalledWith('character', 'a.png', true);
     s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
     s.actionPorts.activate.mockClear();
     s.host.querySelector<HTMLElement>('.group_select')!.click();
@@ -111,7 +119,7 @@ test('calls the opener on keyboard activation without a synthetic click', async 
     const activated = vi.fn();
     s.host.addEventListener('click', activated);
     character.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledWith('character', 'a.png'));
+    await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledWith('character', 'a.png', false));
     expect(activated).not.toHaveBeenCalled();
 });
 

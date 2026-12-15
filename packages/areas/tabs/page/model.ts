@@ -74,6 +74,10 @@ export function tabsModel(options: {
         if (closed.some((tab) => tab.id === list.active)) old.shown();
         void act('tabs.closeMany', many);
     };
+    // Makes a preview tab permanent, as typing in it or double-clicking its title does.
+    const keep = (tab: Tab) => {
+        if (tab.preview) void act('tabs.keep', { id: tab.id });
+    };
     const newTab = (group?: string) => {
         old.shown();
         void act('tabs.new', group === undefined ? {} : { group });
@@ -238,6 +242,7 @@ export function tabsModel(options: {
         close,
         activate,
         closeMany,
+        keep,
         newTab,
         move,
         showArea,

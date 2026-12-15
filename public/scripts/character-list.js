@@ -1033,14 +1033,14 @@ export function createCharacterList({
                 mode(selecting) { selecting ? bulk().selectState() : bulk().browseState(); },
                 all: () => bulk().toggleSelectAll(),
                 toggle: (id, position, shift) => bulk().toggleCharacter(id, position, shift),
-                async activate(type, id) {
+                async activate(type, id, permanent = false) {
                     if (type === 'folder') { setView({ folderCase: id }); return; }
                     if (type === 'group') {
                         const item = renderedPageEntities.find(row => row.type === 'group' && String(row.id) === id)?.item;
                         if (item) cacheGroup(item);
-                        await openGroupById(id);
+                        await openGroupById(id, { preview: !permanent });
                     } else {
-                        await selectCharacterByAvatar(id);
+                        await selectCharacterByAvatar(id, { preview: !permanent });
                     }
                 },
                 async bulk(action) {

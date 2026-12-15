@@ -17,7 +17,8 @@ export type Title = { owner: ChatOwner; name: string; avatar: Avatar } | null;
 // `subject`: the name of what a page edits; null for a tab that isn't a page or a page that edits nothing.
 // `actsOn`: the chat tab a page acting on a chat acts on: `target`, the one the user picked for it, else the chat tab
 // the user was in last; null for any other tab. `pinned`: closing several tabs at once leaves it open; it changes
-// neither its place nor how it is drawn. `group`: the group whose strip it is in, in the area `area`.
+// neither its place nor how it is drawn. `preview`: the group's preview tab, which the next plain open replaces
+// (docs/design/tabs.md, "Opening"). `group`: the group whose strip it is in, in the area `area`.
 export type Tab = {
     id: string;
     kind: Kind;
@@ -29,6 +30,7 @@ export type Tab = {
     actsOn: string | null;
     target: string | null;
     pinned: boolean;
+    preview: boolean;
     group: string;
     area: Area;
 };
@@ -76,18 +78,27 @@ export type Go = v.InferOutput<typeof go>;
 
 export const actions = {
     // Shows the chat in the chat tab, made in the main area if there is none. When the main area's group shows an
-    // empty tab, the chat tab takes its place.
-    'tabs.open': v.object({ chat: chatOwner, go: v.optional(go) }),
-    // Shows the tab of the page the user was in last, if there is one; else opens the page in `area`, by default the
-    // area its tab was last in, else the page's own (`PageSpec.area`), else main. It opens where `from`, the tab it is
-    // opened from, is when that is in the area, else where the area's group's active tab is: in an empty tab's place,
-    // else right of it. `new`: always in a tab of its own, beside any others showing it.
+    // empty tab, the chat tab takes its place. `preview`: true for a plain open, which makes a new chat tab the
+    // group's preview tab, in the place of the one it had; false for an open with a modifier, which makes the chat tab
+    // permanent; left out, a chat tab stays as it is and a new one is permanent. The window keeps one chat tab until
+    // chats are drawn per tab (docs/design/tabs.md, stage 6), so no open makes a second.
+    'tabs.open': v.object({ chat: chatOwner, go: v.optional(go), preview: v.optional(v.boolean()) }),
+    // Shows a tab of the page: with `subject`, the one whose subject has that key (`Subject`); without, the one the
+    // user was in last. Else opens the page in `area`, by default the area its tab was last in, else the page's own
+    // (`PageSpec.area`), else main. It opens where `from`, the tab it is opened from, is when that is in the area, else
+    // where the area's group's active tab is: in an empty tab's place, else right of it. `preview`: a plain open, which
+    // shows it in the group's preview tab, that tab's session kept when it shows the page already, else replaced in its
+    // place. `new`: always in a permanent tab of its own, beside any others showing it.
     'tabs.openPage': v.object({
         page: id,
         from: v.nullable(id),
         new: v.optional(v.boolean()),
         area: v.optional(area),
+        preview: v.optional(v.boolean()),
+        subject: v.optional(id),
     }),
+    // Makes a preview tab permanent: the user typed in it or double-clicked its title.
+    'tabs.keep': v.object({ id }),
     // Adds an empty tab right of the active tab of `group`, the focused group by default.
     'tabs.new': v.object({ group: v.optional(id) }),
     'tabs.activate': v.object({ id }),

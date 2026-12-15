@@ -63,18 +63,24 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     const folderBack = () => props.row.type === 'folder' && props.row.entity === 'none';
     const selected = () => props.actions?.state.selected(props.row.entity) === true;
     const choosing = () => props.actions?.state.view().selecting === true;
-    const click = (shift: boolean) => {
+    // `permanent`: Ctrl, Alt, Cmd or the middle button held (docs/design/tabs.md, "Opening").
+    const click = (shift: boolean, permanent = false) => {
         if (!props.actions || props.actions.state.busy()) return;
         if (choosing()) {
             if (props.row.type === 'character') props.actions.old.toggle(props.row.entity, props.row.position, shift);
-        } else void props.actions.state.run(() => props.actions!.old.activate(props.row.type, props.row.entity));
+        } else {
+            void props.actions.state.run(() =>
+                props.actions!.old.activate(props.row.type, props.row.entity, permanent),
+            );
+        }
     };
+    const held = (event: MouseEvent | KeyboardEvent) => event.ctrlKey || event.altKey || event.metaKey;
     const activate = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
         if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
         event.preventDefault();
         if (props.actions) {
             event.stopPropagation();
-            click(event.shiftKey);
+            click(event.shiftKey, held(event));
         } else event.currentTarget.click();
     };
     return (
@@ -105,7 +111,16 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 props.actions
                     ? (event) => {
                           event.stopPropagation();
-                          click(event.shiftKey);
+                          click(event.shiftKey, held(event));
+                      }
+                    : undefined
+            }
+            onAuxClick={
+                props.actions
+                    ? (event) => {
+                          if (event.button !== 1) return;
+                          event.stopPropagation();
+                          click(false, true);
                       }
                     : undefined
             }

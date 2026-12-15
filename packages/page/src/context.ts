@@ -20,6 +20,10 @@ export function useUi(): Ui {
     return useContext(UiContext);
 }
 
+// How a page opens (`tabs.openPage`): `preview` for a plain click, `new` for one with Ctrl, Alt or the middle button,
+// `subject` the key of what it is to show, by which a tab already showing it is found.
+export type OpenHow = { preview?: boolean; new?: boolean; subject?: string };
+
 // The tab a surface is drawn in: its session's client, and whether it's the window's active tab. `openPage` opens a page
 // from it (`tabs.openPage`), answering the client of the page's tab's session or why it couldn't.
 export type Tab = {
@@ -27,7 +31,7 @@ export type Tab = {
     session: Accessor<string>;
     client: Client;
     active: Accessor<boolean>;
-    openPage: (page: string) => Promise<{ client: Client } | { error: string }>;
+    openPage: (page: string, how?: OpenHow) => Promise<{ client: Client } | { error: string }>;
 };
 
 const TabContext = createContext<Tab>();

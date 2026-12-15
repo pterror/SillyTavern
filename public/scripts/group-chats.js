@@ -1384,11 +1384,11 @@ async function groupMemberAction(id, action) {
 /**
  * Opens a group chat by its ID and updates the UI accordingly.
  * @param {string} groupId ID of the group to open
- * @param {{ inTab?: boolean }} [options] `inTab`: the chat tab is where it should be already, as when it is drawn
- *   again or the tab was just opened
+ * @param {{ inTab?: boolean, preview?: boolean }} [options] `inTab`: the chat tab is where it should be already, as
+ *   when it is drawn again or the tab was just opened; `preview` as `openInChatTab`'s
  * @returns {Promise<boolean>} Whether the group was opened
  */
-export async function openGroupById(groupId, { inTab = false } = {}) {
+export async function openGroupById(groupId, { inTab = false, preview = undefined } = {}) {
     if (blockWhileFieldEditing()) {
         return false;
     }
@@ -1397,7 +1397,7 @@ export async function openGroupById(groupId, { inTab = false } = {}) {
         return false;
     }
 
-    if (!inTab && !await openInChatTab({ group: groupId })) {
+    if (!inTab && !await openInChatTab({ group: groupId }, preview === undefined ? {} : { preview })) {
         return false;
     }
 
