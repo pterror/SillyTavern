@@ -1,13 +1,13 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
-import { PLACES, SETTINGS } from './settings-data.js';
+import { PLACES, SETTINGS } from './settings-index.js';
 
-import type { FieldHint, FieldKind, FieldOption, Predicate, SettingData } from './settings-data.js';
+import type { FieldHint, FieldKind, FieldOption, Predicate, SettingData } from './settings-index.js';
 
 export type { FieldKind, Predicate };
 
 // A setting with a field: its name, the page's path of it (its first `page`), and how its field shows it, all from
-// its metadata in settings-data.js. `id` is its element's; `family` the API family whose rules show it, `common`
+// its metadata (settings-index.js). `id` is its element's; `family` the API family whose rules show it, `common`
 // for none of these.
 export type Field = {
     id: string;
@@ -62,7 +62,7 @@ function fieldOf(setting: string, data: SettingData): Field | undefined {
     };
 }
 
-// Every setting with a field, in settings-data.js's order.
+// Every setting with a field, in settings-index.js's order.
 export const FIELDS: readonly Field[] = Object.entries(SETTINGS).flatMap(([name, data]) => fieldOf(name, data) ?? []);
 
 const kindOfValue = (value: unknown): FieldKind =>
@@ -197,7 +197,7 @@ export type HeldSettings = {
 // `on:<level id>` or `meta:<key>`.
 export type Statement = { set: Predicate; aspect: string; value: unknown };
 
-// The places of the interface, each a predicate over settings' metadata, by id (settings-data.js).
+// The places of the interface, each a predicate over settings' metadata, by id (settings-index.js).
 export { PLACES };
 
 export function isPredicate(value: unknown): value is Predicate {
@@ -227,7 +227,7 @@ export type Cycle = { settings: string[]; statements: { level: Level; at: number
 export type SettingsView = {
     // The levels the tab has, broadest first.
     levels: PresentLevel[];
-    // Each place's settings, as their metadata resolves for the tab, in settings-data.js's order.
+    // Each place's settings, as their metadata resolves for the tab, in settings-index.js's order.
     places: Record<string, string[]>;
     // Each level's places: those with a setting one of its statements is about.
     touches: Partial<Record<Level, string[]>>;

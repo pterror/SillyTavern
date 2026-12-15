@@ -27,7 +27,7 @@ import type {
     SettingsView,
     Statement,
 } from './protocol.ts';
-import { SETTINGS } from './settings-data.js';
+import { SETTINGS } from './settings-index.js';
 import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
 import { defineArea } from '@st/server-ui';
@@ -68,7 +68,7 @@ export type Ports = {
     models(user: User, source: string): readonly ModelRecord[];
     defaults(): Record<string, unknown>;
     // For the interface's places (PLACES): the settings each covers as their metadata resolves for the tab, in
-    // settings-data.js's order, the places each level the tab has touches, and the settings whose order doesn't settle.
+    // settings-index.js's order, the places each level the tab has touches, and the settings whose order doesn't settle.
     places(
         context: ViewContext,
         owner: ChatOwner | null,

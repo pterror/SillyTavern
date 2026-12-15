@@ -1,4 +1,5 @@
-// The types of settings-data.js, which stays plain JavaScript so the page can load it as served.
+// The types of settings-index.js, which scripts/settings-index.mjs writes as plain JavaScript so the page can load it
+// as served.
 
 export type FieldKind = 'range' | 'number' | 'checkbox' | 'select' | 'text' | 'choice' | 'json';
 
@@ -90,3 +91,5 @@ export type Predicate =
 export declare const SETTINGS: Readonly<Record<string, SettingData>>;
 export declare const GROUPS: Readonly<Record<string, GroupData>>;
 export declare const PLACES: Readonly<Record<string, Predicate>>;
+// The declaration modules' paths in the repository.
+export declare const MODULES: readonly string[];

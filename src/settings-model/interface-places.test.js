@@ -1,7 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { PLACES, SETTINGS } from '../../packages/areas/settings/settings-data.js';
+import { PLACES, SETTINGS } from '../../packages/areas/settings/settings-index.js';
 import { membersOf, touchedBy } from './interface-places.js';
 import * as BACKGROUNDS from '@st/backgrounds/protocol';
 import * as PERSONAS from '@st/personas/protocol';

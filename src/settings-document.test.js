@@ -566,7 +566,7 @@ test('keeps only real books in a book choice', async () => {
 
 test('places a setting by its metadata as it resolves, and lists the places each level touches', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
-    const { PLACES } = await import('../packages/areas/settings/settings-data.js');
+    const { PLACES } = await import('../packages/areas/settings/settings-index.js');
     const handle = 'interface-places';
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);

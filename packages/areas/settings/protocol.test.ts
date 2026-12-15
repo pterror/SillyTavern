@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 import { FIELDS, LIMITS, errorOf, fieldAt, fieldOfId, fieldOfSetting, rangeOf } from './protocol.ts';
-import { SETTINGS } from './settings-data.js';
+import { SETTINGS } from './settings-index.js';
 
 test('places every field as one control', () => {
     const ids = [...FIELDS.map((f) => f.id), ...FIELDS.flatMap((f) => f.inputs ?? [])];

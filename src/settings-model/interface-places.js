@@ -1,6 +1,6 @@
 import { covers } from '../settings-cascade.js';
 
-// The places of the interface (`PLACES` of settings-data.js): each shows the settings its predicate covers, by their
+// The places of the interface (`PLACES` of settings-index.js): each shows the settings its predicate covers, by their
 // metadata as it resolves, so a statement of metadata moves a setting into a place or out of it.
 
 /**

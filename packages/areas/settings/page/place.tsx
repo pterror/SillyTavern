@@ -2,7 +2,7 @@ import { For, Show, createContext, createSignal, useContext } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { PLACES, VIEW, fieldOfSetting, isPresetLevel, samplerSelectOf } from '../protocol.ts';
 import type { Field, Predicate, SettingsView, Statement } from '../protocol.ts';
-import { GROUPS } from '../settings-data.js';
+import { GROUPS } from '../settings-index.js';
 import { useUi } from '@st/page/context';
 import {
     Checkbox,
@@ -545,7 +545,7 @@ function SelectBar(props: {
 }
 
 // The fields of a place: the settings its predicate covers, as the view gives them, that have a field, in
-// settings-data.js's order, drawn in their groups; with a select mode making statements about the settings selected.
+// settings-index.js's order, drawn in their groups; with a select mode making statements about the settings selected.
 export function PlaceFields(props: {
     place: string;
     variant: Variant;

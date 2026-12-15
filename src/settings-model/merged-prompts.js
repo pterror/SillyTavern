@@ -1,7 +1,7 @@
 import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
 
 // Upstream keeps some prompt texts twice, once for chat completion and once for text completion; here each is one
-// setting both read (packages/areas/settings/settings-data.js, at context/example_separator). These read upstream's
+// setting both read (public/scripts/settings.js, at context/example_separator). These read upstream's
 // chat completion copies into them.
 
 /** Upstream's chat completion keys of texts that are settings both modes read, with the setting and upstream's default. */

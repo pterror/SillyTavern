@@ -1,10 +1,10 @@
-import { SETTINGS } from '../../packages/areas/settings/settings-data.js';
+import { SETTINGS } from '../../packages/areas/settings/settings-index.js';
 
-// Every setting the app knows, by its name, with its metadata, as packages/areas/settings/settings-data.js lists them
+// Every setting the app knows, by its name, with its metadata, as packages/areas/settings/settings-index.js lists them
 // (docs/design/settings.md, Schemas). Shared: the server reads settings with it, and the page can show the settings a
 // predicate matches. A name no entry has is no setting.
 
-/** @typedef {import('../../packages/areas/settings/settings-data.js').SettingData} SettingData */
+/** @typedef {import('../../packages/areas/settings/settings-index.js').SettingData} SettingData */
 
 /** The settings of how the page is shown, as a predicate. */
 export const VIEW_SETTINGS = Object.freeze({ key: 'view', equals: true });

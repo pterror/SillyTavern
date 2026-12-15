@@ -36,9 +36,9 @@
 // A place (`place`) shows the settings with a field its predicate covers, in the order settings-index.js lists them:
 // its modules by path, each module's declarations in its order.
 
-/** @typedef {import('./settings-data.js').SettingData} SettingData */
-/** @typedef {import('./settings-data.js').GroupData} GroupData */
-/** @typedef {import('./settings-data.js').Predicate} Predicate */
+/** @typedef {import('./settings-index.js').SettingData} SettingData */
+/** @typedef {import('./settings-index.js').GroupData} GroupData */
+/** @typedef {import('./settings-index.js').Predicate} Predicate */
 
 /**
  * @typedef {{ readonly kind: 'setting', readonly name: string, readonly schema: SettingData }} SettingDeclaration

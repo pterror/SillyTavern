@@ -1,4 +1,4 @@
-import { SETTINGS } from '../packages/areas/settings/settings-data.js';
+import { SETTINGS } from '../packages/areas/settings/settings-index.js';
 
 /**
  * The stylesheet's variables the theme colors set (their `css`), at the colors' defaults; the main color's channels too,

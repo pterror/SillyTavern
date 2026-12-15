@@ -49,9 +49,15 @@ in order and each level's statements in order; the first statement covering the 
 
 ### Schemas
 
-Every setting the app knows has an entry under its whole, fixed name, with its metadata, any keys and values
-(`packages/areas/settings/settings-data.js`: plain data, which the server serves to the page, read through
-`public/scripts/setting-schemas.js` and by the settings area's fields). No name is built from data: what upstream keeps
+Every setting the app knows has an entry under its whole, fixed name, with its metadata, any keys and values. It is
+declared where code reads it: a plain module `settings.js` next to its main reader exports
+`setting('<name>', { ...metadata })` (`packages/areas/settings/setting.js`, which lists the metadata), as the settings
+area's `settings.js` declares its groups and places; it imports nothing else. `scripts/settings-index.mjs` writes
+`packages/areas/settings/settings-index.js`, which collects every such module (its modules by path, each module's
+declarations in its order) into the schema, the groups and the places; the pre-commit hook checks it is current. The
+server serves the index and its modules to the page by their paths in the repository, and both read the schema
+through `public/scripts/setting-schemas.js`, the settings area's fields through the index. A place shows its settings
+in the index's order, so the settings one place shows are declared in one module. No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
 in a preset (each text completion server a preset upstream's settings import as one, stating its type and URL). Groupings are metadata, never part of
 a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it) and `file` (the key holding it there),

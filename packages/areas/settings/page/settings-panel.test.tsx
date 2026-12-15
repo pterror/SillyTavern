@@ -5,7 +5,7 @@ import { render } from '@solidjs/web';
 import { expect, test, vi } from 'vite-plus/test';
 import { FIELDS, PLACES } from '../protocol.ts';
 import type { Predicate, SettingsView } from '../protocol.ts';
-import { SETTINGS } from '../settings-data.js';
+import { SETTINGS } from '../settings-index.js';
 import type { Client } from '@st/page/client';
 import { TabProvider, UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
