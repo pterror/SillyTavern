@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { TYPE } from '../library-codes.js';
-import { DEAD_PATHS, assemble, importUpstream, lostLeaves, modelOf, unitOfPath } from './settings-compat.js';
-import { holdsSection, presetOf, presetsFromFiles, presetsIn } from './presets.js';
-import { nameIs, singlesOf, switchesOf } from '../settings-cascade.js';
+import { DEAD_PATHS, assemble, catalogOf, importUpstream, lostLeaves, modelOf, unitOfPath, upstreamBiasKeys } from './settings-compat.js';
+import { holdsSection, presetOf, presetsFromFiles, presetsIn, switchStatement } from './presets.js';
+import { nameIs, resolveField, singlesOf, switchesOf } from '../settings-cascade.js';
 
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
@@ -57,8 +57,9 @@ function keys() {
  */
 function imported(settings, list = shippedFiles) {
     const newKey = keys();
-    const files = presetsFromFiles(list, newKey);
-    const model = importUpstream(settings, { presets: files.presets, newKey });
+    const biasKeys = upstreamBiasKeys(settings, newKey);
+    const files = presetsFromFiles(list, newKey, undefined, name => biasKeys.get(name));
+    const model = importUpstream(settings, { presets: files.presets, newKey, biasKeys });
     return { ...model, entities: [...files.drafts, ...model.entities], warnings: [...files.warnings, ...model.warnings] };
 }
 
@@ -119,13 +120,29 @@ test('logit bias lists are presets stating the logit bias, the chosen one switch
     assert.deepEqual(Object.keys(singlesOf(mine ?? {})), ['chat/logit_bias'], 'a logit bias preset states the logit bias alone');
     assert.deepEqual(singlesOf(presetNamed(model, 'Default (Chat Completion) (Logit Bias)') ?? {}), { 'chat/logit_bias': [] }, 'a name a preset has is told apart');
     assert.ok(switchedOn(model.user).includes(/** @type {string} */ (mine?.key)));
-    assert.ok(!model.warnings.some(w => w.includes('bias_presets') || w.includes('logit bias')), model.warnings.join('\n'));
+    assert.ok(!model.warnings.some(w => w.includes('bias_presets')), model.warnings.join('\n'));
     const back = assemble(JSON.parse(JSON.stringify(model))).settings;
     assert.equal(back.oai_settings.logit_bias.length, 2, 'the page holds the logit bias the preset switched on gives');
     assert.equal(back.oai_settings.bias_presets, undefined);
     assert.equal(back.oai_settings.bias_preset_selected, undefined);
     const saved = modelOf(back, { presets: presetsIn(model.entities), newKey: keys(), statements: model.user.statements });
     assert.equal(singlesOf(saved.user)['chat/logit_bias'], undefined, 'a page save doesn\'t state what the preset gives');
+});
+
+test('a chat completion file naming a logit bias list switches its preset on, and the one upstream chose since wins', () => {
+    const settings = structuredClone(SHIPPED);
+    settings.oai_settings.bias_presets = { 'Default (none)': [], Mine: [{ id: 'b1', text: 'hi', value: 5 }] };
+    settings.oai_settings.bias_preset_selected = 'Mine';
+    const model = imported(settings, filesWith([{ section: 'preset.openai', name: 'Picky', file: { temperature: 0.5, bias_preset_selected: 'Default (none)' } }, { section: 'preset.openai', name: 'Lost', file: { temperature: 0.4, bias_preset_selected: 'Nowhere' } }]));
+    const none = presetNamed(model, 'Default (none)');
+    const picky = presetNamed(model, 'Picky');
+    assert.deepEqual(switchedOn(picky), [none?.key], 'the file\'s choice is a switch inside its preset');
+    assert.deepEqual(switchedOn(presetNamed(model, 'Lost')), []);
+    assert.ok(model.warnings.some(w => w.includes('"Lost"') && w.includes('"Nowhere"')));
+    // Upstream's settings chose Mine after loading a chat completion preset; with Picky on too, Mine still gives the bias.
+    const presets = presetsIn(model.entities);
+    const withPicky = [{ level: 'user', statements: [switchStatement(/** @type {string} */ (picky?.key)), ...model.user.statements] }];
+    assert.equal(resolveField(withPicky, 'chat/logit_bias', catalogOf(presets.statements)).value.length, 1);
 });
 
 test('only upstream settings are converted: the app’s own keep what they state', () => {

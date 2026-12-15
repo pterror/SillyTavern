@@ -6,10 +6,10 @@ import { FILES_ASIDE, legacySettingsPath, readAllSettings, settingsDirPath } fro
 import { userStore } from './user-stores.js';
 import { TYPE } from './library-codes.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
-import { assemble, catalogOf, importUpstream, modelOf, unitOfPath } from './settings-model/settings-compat.js';
+import { assemble, catalogOf, importUpstream, modelOf, unitOfPath, upstreamBiasKeys } from './settings-model/settings-compat.js';
 import { ANY_SETTING, PRESET_LEVEL, StaleStatements, changed, covers, editField, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
-import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
+import { SECTION_LABELS, biasPresetNamed, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
 import { CHOICE, readChoices } from './settings-model/book-choices.js';
@@ -216,8 +216,9 @@ async function open(directories, handle) {
         await lib.tags.importSettingsTags(directories);
         /** @type {string[]} */
         const warnings = [];
-        const files = presetsFromFiles(folderFiles(directories, warnings), newKey);
-        const made = importUpstream(upstream, { presets: files.presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) });
+        const biasKeys = upstreamBiasKeys(upstream, newKey);
+        const files = presetsFromFiles(folderFiles(directories, warnings), newKey, undefined, name => biasKeys.get(name));
+        const made = importUpstream(upstream, { presets: files.presets, newKey, biasKeys, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) });
         made.entities.unshift(...files.drafts);
         const written = await writeUserModel(lib, handle, made);
         for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
@@ -232,7 +233,8 @@ async function open(directories, handle) {
     const list = folderFiles(directories, arrivedWarnings);
     const isNew = (/** @type {string} */ section, /** @type {string} */ name) => had.named(section, name) === undefined && had.named(section, `${name} (${SECTION_LABELS[section]})`) === undefined;
     const names = new Set(model.entities.filter(e => e.type === TYPE.preset).map(e => presetOf(e).name));
-    const arrived = presetsFromFiles(section => list(section).filter(({ name }) => isNew(section, name)), newKey, names);
+    const hadPresets = model.entities.filter(e => e.type === TYPE.preset).map(presetOf);
+    const arrived = presetsFromFiles(section => list(section).filter(({ name }) => isNew(section, name)), newKey, names, name => biasPresetNamed(hadPresets, name));
     for (const warning of [...arrivedWarnings, ...arrived.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
     if (arrived.drafts.length) {
         await writeDrafts(lib, arrived.drafts);

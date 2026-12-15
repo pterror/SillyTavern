@@ -4,7 +4,7 @@ import sanitize from 'sanitize-filename';
 
 import { settingsDocumentOf } from './settings-documents.js';
 import { deleteBundleFile, listBundleFiles, readBundleFile, writeBundleFile } from './bundle-files.js';
-import { SECTIONS, holdsSection, inSection, instructFile, sectionFile, sectionStatements } from './settings-model/presets.js';
+import { CC_BIAS_KEY, SECTIONS, biasPresetNamed, biasSwitches, holdsSection, inSection, instructFile, isBiasPreset, sectionFile, sectionStatements, withBiasChoice } from './settings-model/presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './settings-model/story-string.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 
@@ -40,11 +40,16 @@ function presetOfSection(document, section, name) {
 }
 
 /**
+ * A preset as a section's file; a chat completion file names the logit bias preset it switches on, if one.
  * @param {string} section
  * @param {import('./settings-model/presets.js').Preset} preset
+ * @param {import('./settings-model/presets.js').Preset[]} presets
  */
-function fileOf(section, preset) {
-    return { ...(holdsName(section) ? { name: preset.name } : {}), ...sectionFile(section, singlesOf(preset)) };
+function fileOf(section, preset, presets) {
+    const file = { ...(holdsName(section) ? { name: preset.name } : {}), ...sectionFile(section, singlesOf(preset)) };
+    const [bias] = section === 'preset.openai' ? biasSwitches(preset.statements, presets) : [];
+    const biasName = presets.find(p => p.key === bias)?.name;
+    return biasName === undefined ? file : { ...file, [CC_BIAS_KEY]: biasName };
 }
 
 /**
@@ -69,7 +74,7 @@ export async function readBundle(directories, group, name) {
     const document = settingsDocumentOf(directories);
     if (!document) return readBundleFile(directories, group, name);
     const preset = presetOfSection(document, group, safeName(name));
-    return preset ? fileOf(group, preset) : null;
+    return preset ? fileOf(group, preset, document.presets()) : null;
 }
 
 /**
@@ -94,8 +99,13 @@ export async function writeBundle(directories, group, name, content, warnings = 
         file = context;
     }
     if (group === 'template.instruct') file = instructFile(file);
-    const preset = document.presets().find(p => p.name === safe);
-    const statements = changed(withoutSection(preset?.statements ?? [], group), { set: sectionStatements(group, file, key => warnings.push(`${JSON.stringify(key)} isn't a setting this app knows; left out`)) });
+    const presets = document.presets();
+    const preset = presets.find(p => p.name === safe);
+    let statements = changed(withoutSection(preset?.statements ?? [], group), { set: sectionStatements(group, file, key => warnings.push(`${JSON.stringify(key)} isn't a setting this app knows; left out`)) });
+    if (group === 'preset.openai') {
+        const bias = presets.filter(isBiasPreset).map(p => p.key);
+        statements = withBiasChoice(statements, file, name => biasPresetNamed(presets, name), bias, name => warnings.push(`no logit bias list is named ${JSON.stringify(name)}; the choice of one left out`));
+    }
     await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name: safe, statements }] });
     return safe;
 }
@@ -127,10 +137,11 @@ export async function deleteBundle(directories, group, name) {
 export async function listBundles(directories, group, { order = 'code' } = {}) {
     const document = settingsDocumentOf(directories);
     if (!document) return listBundleFiles(directories, group, { order });
-    const presets = document.presets().filter(p => holdsSection(group, singlesOf(p)));
+    const all = document.presets();
+    const presets = all.filter(p => holdsSection(group, singlesOf(p)));
     presets.sort(order === 'locale' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return presets.map(preset => {
-        const file = fileOf(group, preset);
+        const file = fileOf(group, preset, all);
         return { name: preset.name, text: JSON.stringify(file, null, 4), file };
     });
 }

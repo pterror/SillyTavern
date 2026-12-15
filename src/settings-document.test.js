@@ -252,6 +252,14 @@ test('lists, saves and deletes bundles in the store', async () => {
     assert.equal(await writeBundle(directories, 'preset.openai', 'Mine/2', { ...preset, temperature: 0.9 }), 'Mine2');
     assert.equal((await readBundle(directories, 'preset.openai', 'Mine2'))?.temperature, 0.9);
     assert.deepEqual((await readBundle(directories, 'preset.openai', 'Mine2'))?.prompts, preset.prompts);
+    // A chat completion file's choice of a logit bias list is the preset's switch of it, written back as the choice.
+    assert.equal(preset.bias_preset_selected, 'Default (none)');
+    assert.equal(await writeBundle(directories, 'preset.openai', 'Mine2', { ...preset, bias_preset_selected: 'Anti-bond' }), 'Mine2');
+    assert.equal((await readBundle(directories, 'preset.openai', 'Mine2'))?.bias_preset_selected, 'Anti-bond');
+    const unchosen = { ...preset };
+    delete unchosen.bias_preset_selected;
+    await writeBundle(directories, 'preset.openai', 'Mine2', unchosen);
+    assert.equal((await readBundle(directories, 'preset.openai', 'Mine2'))?.bias_preset_selected, 'Anti-bond', 'a file choosing none leaves the choice');
     assert.equal(await deleteBundle(directories, 'preset.openai', 'Mine2'), true);
     assert.equal(await deleteBundle(directories, 'preset.openai', 'Mine2'), false);
     assert.deepEqual((await listBundles(directories, 'preset.openai')).map(b => b.name), ['Default (Chat Completion)']);

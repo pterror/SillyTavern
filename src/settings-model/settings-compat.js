@@ -7,7 +7,7 @@ import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, readAlong, resolveField, singleOf, singles, singlesOf } from '../settings-cascade.js';
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
-import { holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
+import { BIAS_SUFFIX, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, typeOfPickers } from '../../public/scripts/connection-settings.js';
@@ -486,13 +486,14 @@ function textServerPresets(urls, backend, presets, newKey) {
  * Upstream's settings as this app's model: upstream's older shapes converted, its connection profiles made presets,
  * then read as the app's own settings (`modelOf`). Only upstream's data goes through here.
  * @param {Record<string, any>} upstream
- * @param {{ presets: Presets, newKey: (hint: string) => string, newSecret?: NewSecret, activeSecret?: (key: string) => string | undefined }} options
- *   `presets`: those made from upstream's files, named by the files' names; `newSecret`: stores a proxy password,
+ * @param {{ presets: Presets, newKey: (hint: string) => string, newSecret?: NewSecret, activeSecret?: (key: string) => string | undefined, biasKeys?: Map<string, string> }} options
+ *   `presets`: those made from upstream's files, named by the files' names; `biasKeys`: the keys of the logit bias
+ *   presets made here, by list (`upstreamBiasKeys`), which the files' presets may switch on; `newSecret`: stores a proxy password,
  *   without which they're left out; `activeSecret`: the id of the secret upstream marked active under a secrets key,
  *   which upstream sent for a connection choosing none
  * @returns {UserModel}
  */
-export function importUpstream(upstream, { presets, newKey, newSecret, activeSecret }) {
+export function importUpstream(upstream, { presets, newKey, newSecret, activeSecret, biasKeys = upstreamBiasKeys(upstream, newKey) }) {
     const settings = structuredClone(upstream);
     /** @type {string[]} */
     const warnings = [];
@@ -626,8 +627,8 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
             const bias = biasListFromUpstream(name, /** @type {any} */ (list));
             warnings.push(...bias.warnings);
             let unique = name;
-            for (let n = 1; withDrafts(presets, entities).has(unique); n++) unique = n === 1 ? `${name} (Logit Bias)` : `${name} (Logit Bias) ${n}`;
-            const key = newKey(`preset:logit_bias:${name}`);
+            for (let n = 1; withDrafts(presets, entities).has(unique); n++) unique = n === 1 ? `${name}${BIAS_SUFFIX}` : `${name}${BIAS_SUFFIX} ${n}`;
+            const key = biasKeys.get(name) ?? newKey(`preset:logit_bias:${name}`);
             entities.push(presetDraft(key, unique, singles({ [CHAT_LOGIT_BIAS.name]: biasListToUpstream(bias.list) })));
             if (name === biasChosen) chosen.push(key);
         }
@@ -641,6 +642,19 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: [...chosen, ...selected].map(key => switchStatement(key)), keepsUnknown: false });
     const user = lastOpenedKey === '' ? model.user : { ...model.user, statements: changed(model.user.statements, { set: { [WORLD_INFO_LAST_OPENED.name]: lastOpenedKey } }) };
     return { ...model, user, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
+}
+
+/**
+ * The keys of the logit bias presets upstream's lists become, by list, made before upstream's preset files are read so
+ * a chat completion file's choice of a list is a switch of its preset.
+ * @param {Record<string, any>} upstream
+ * @param {(hint: string) => string} newKey
+ * @returns {Map<string, string>}
+ */
+export function upstreamBiasKeys(upstream, newKey) {
+    const lists = at(upstream, 'oai_settings.bias_presets');
+    if (!lists || typeof lists !== 'object' || Array.isArray(lists)) return new Map();
+    return new Map(Object.keys(lists).map(name => [name, newKey(`preset:logit_bias:${name}`)]));
 }
 
 /**

@@ -131,8 +131,10 @@ Each switch is as the first statement covering the setting has it, so switches s
   `regex/scoped`, `regex/preset`, by script id); upstream's selected one is switched on at the user's level. Each
   logit bias list (`oai_settings.bias_presets`) becomes a preset stating `chat/logit_bias` alone, its entries
   (`{ id, text, value }`), named as the list (told apart by ` (Logit Bias)` from a preset with the name); the one
-  upstream had chosen (`bias_preset_selected`) is switched on there, and a chat completion file's choice of one is
-  left out with a warning. The page's logit bias editor lists these presets, shows the one giving the logit bias,
+  upstream had chosen (`bias_preset_selected`) is switched on there. A chat completion file's choice of one is a switch
+  of that preset inside the file's preset (the lists' presets are keyed before the files are read), read after the
+  user's own switch, and a file of the preset names it again; a choice naming no list is left out with a warning, and a
+  file without the key leaves the preset's choice as it is. The page's logit bias editor lists these presets, shows the one giving the logit bias,
   switches one on (taking back the level's own statement of the logit bias), and stores its edits, a new list or an
   imported file into the preset. The
   profile upstream had selected is switched on there last, so what the user chose since wins. Bindings to a model no profile has are left out with a warning. What reads settings

@@ -2,13 +2,13 @@ import { TYPE } from '../library-codes.js';
 import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
 import { CONNECTION_PRESET_KEYS } from '../../public/scripts/chat-completion-defaults.js';
 import { draft } from './entity-draft.js';
-import { onAspect, presetId, singles, singlesOf } from '../settings-cascade.js';
+import { onAspect, presetId, singles, singlesOf, switchesOf } from '../settings-cascade.js';
 import { schemaOf, settingNames } from '../../public/scripts/setting-schemas.js';
 import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { foldedCcFile, unfoldedCcFile } from './merged-prompts.js';
 import { fileOfTemplate, templateOfFile } from '../instruct-template-format.js';
-import { KOBOLD_GUI_SETTINGS } from '../../public/scripts/settings.js';
+import { CHAT_LOGIT_BIAS, KOBOLD_GUI_SETTINGS } from '../../public/scripts/settings.js';
 
 /**
  * The sections of settings upstream keeps in files of their own, each a folder of presets of one kind: a setting a
@@ -63,6 +63,72 @@ export function presetOf(stored) {
  * @returns {Statement}
  */
 export const switchStatement = (key, on = true) => ({ set: true, aspect: onAspect(presetId(key)), value: on });
+
+/** The key of upstream's chat completion files naming the logit bias list the preset switches to. */
+export const CC_BIAS_KEY = 'bias_preset_selected';
+
+/** What tells a logit bias preset made from upstream's list apart from another preset with the list's name. */
+export const BIAS_SUFFIX = ' (Logit Bias)';
+
+/**
+ * Whether a preset is a logit bias list: it states the logit bias alone.
+ * @param {{ statements: Statement[] }} preset
+ */
+export function isBiasPreset(preset) {
+    const stated = Object.keys(singlesOf(preset));
+    return stated.length === 1 && stated[0] === CHAT_LOGIT_BIAS.name;
+}
+
+/**
+ * The key of the logit bias preset a name of upstream's list names: the one with the name, else the one told apart
+ * from another preset by `BIAS_SUFFIX`.
+ * @param {Preset[]} presets
+ * @param {string} name
+ * @returns {string | undefined}
+ */
+export function biasPresetNamed(presets, name) {
+    const bias = presets.filter(isBiasPreset);
+    return (bias.find(p => p.name === name) ?? bias.find(p => p.name === `${name}${BIAS_SUFFIX}`))?.key;
+}
+
+/**
+ * The logit bias presets a preset's statements switch on, by key, in the order read.
+ * @param {Statement[]} statements
+ * @param {Preset[]} presets
+ * @returns {string[]}
+ */
+export function biasSwitches(statements, presets) {
+    const bias = new Set(presets.filter(isBiasPreset).map(p => p.key));
+    return Object.entries(switchesOf({ statements })).flatMap(([id, on]) => {
+        const key = id.slice(presetId('').length);
+        return on && id.startsWith(presetId('')) && bias.has(key) ? [key] : [];
+    });
+}
+
+/**
+ * A chat completion preset's statements with its switch of a logit bias preset that of the file's choice of one: none
+ * when the file chooses none, and the file's choice left out (`unknown`) when no logit bias preset has its name; a
+ * file without the key leaves the statements as they are, as upstream left its choice when loading such a file.
+ * @param {Statement[]} statements
+ * @param {Record<string, unknown>} file
+ * @param {(name: string) => string | undefined} keyOf the key of the logit bias preset a name of upstream's list names
+ * @param {string[]} [bias] the keys of the logit bias presets, whose switches the statements had are taken out
+ * @param {(name: string) => void} [unknown]
+ * @returns {Statement[]}
+ */
+export function withBiasChoice(statements, file, keyOf, bias = [], unknown = () => {}) {
+    if (!Object.hasOwn(file, CC_BIAS_KEY)) return statements;
+    const switched = new Set(bias.map(key => onAspect(presetId(key))));
+    const others = statements.filter(statement => statement.set !== true || !switched.has(statement.aspect));
+    const choice = file[CC_BIAS_KEY];
+    if (typeof choice !== 'string' || choice === '') return others;
+    const key = keyOf(choice);
+    if (key === undefined) {
+        unknown(choice);
+        return others;
+    }
+    return [switchStatement(key), ...others];
+}
 
 
 /** The setting a section's files hold under a key, by section and key. @type {Map<string, Map<string, string>>} */
@@ -123,7 +189,8 @@ export function sectionStatements(section, file, leftOut = () => {}) {
     /** @type {Record<string, unknown>} */
     const out = { ...folded.settings };
     for (const [key, value] of Object.entries(folded.file)) {
-        if (key === 'name' || REMOVED_FILE_KEYS.includes(key) || (section === 'preset.openai' && CONNECTION_PRESET_KEYS.includes(key))) continue;
+        // A chat completion file's choice of a logit bias list is a switch of a preset (`withBiasChoice`).
+        if (key === 'name' || REMOVED_FILE_KEYS.includes(key) || (section === 'preset.openai' && (CONNECTION_PRESET_KEYS.includes(key) || key === CC_BIAS_KEY))) continue;
         const setting = lengths[key] ?? BY_FILE_KEY.get(section)?.get(key);
         if (setting === undefined || schemaOf(setting) === undefined) leftOut(key);
         else out[setting] = value;
@@ -202,9 +269,11 @@ export function presetsIn(entities) {
  * @param {(section: string) => { name: string, file: Record<string, any> }[]} list each section's files
  * @param {(hint: string) => string} newKey
  * @param {Set<string>} [taken] the names of the presets there are
+ * @param {(name: string) => string | undefined} [biasKeyOf] the key of the logit bias preset a chat completion file's
+ *   choice of upstream's list names (`withBiasChoice`)
  * @returns {{ drafts: EntityDraft[], presets: Presets, warnings: string[] }}
  */
-export function presetsFromFiles(list, newKey, taken = new Set()) {
+export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = () => undefined) {
     /** @type {EntityDraft[]} */
     const drafts = [];
     /** @type {string[]} */
@@ -230,7 +299,11 @@ export function presetsFromFiles(list, newKey, taken = new Set()) {
         used.add(unique);
         const key = newKey(`preset:${section}:${name}`);
         byFile.set(`${section}/${name}`, key);
-        drafts.push(presetDraft(key, unique, singles(sectionStatements(section, read, leftOut => warnings.push(`${SECTION_LABELS[section]} preset ${JSON.stringify(name)}: ${JSON.stringify(leftOut)} isn't a setting this app knows; left out`)))));
+        const label = `${SECTION_LABELS[section]} preset ${JSON.stringify(name)}`;
+        const statements = singles(sectionStatements(section, read, leftOut => warnings.push(`${label}: ${JSON.stringify(leftOut)} isn't a setting this app knows; left out`)));
+        drafts.push(presetDraft(key, unique, section === 'preset.openai'
+            ? withBiasChoice(statements, read, biasKeyOf, [], choice => warnings.push(`${label}: no logit bias list is named ${JSON.stringify(choice)}; its choice of one left out`))
+            : statements));
     }
     const presets = presetsIn(drafts);
     return {
