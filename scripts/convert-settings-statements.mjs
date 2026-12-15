@@ -16,8 +16,9 @@ filters one value). Each text completion backend's server stated becomes a prese
 use's switched on at the user, a place's for a backend it doesn't state switched on at that place; the greeting a tab
 showed for a character is stated at the character; KoboldAI's 'gui' choice is the setting kobold/gui_settings on,
 another choice (older ones at the top level) switches on the KoboldAI preset of its name, and each KoboldAI preset
-states the setting off. A user's value the presets the user switches on give already is left out. A user's
-statement naming a setting by the page's path of it, as one was before it was declared, is renamed to the setting. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
+states the setting off. A user's value the presets the user switches on give already is left out. In every list, a
+statement naming a setting by the page's path of it, as one was before it was declared, is renamed to the setting,
+and a statement of a removed setting is left out. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const dataRoot = args['data-root'];
@@ -35,7 +36,7 @@ const { CHAT_SETTING, CHAT_STATEMENTS, STATEMENT_PREFIX, TYPE, chatStatementsAt 
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
 const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js');
 const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, resolveField, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
-const { catalogOf } = await import('../src/settings-model/settings-compat.js');
+const { REMOVED_SETTING_PATHS, catalogOf } = await import('../src/settings-model/settings-compat.js');
 const { VIEW_SETTINGS, schemaOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
 const { holdsSection, presetDraft, switchStatement } = await import('../src/settings-model/presets.js');
 const { keyOf } = await import('../src/settings-model/keys.js');
@@ -103,6 +104,21 @@ const OLD_VIEW = Object.freeze({
  * the favorites' and groups' filters', and `view/<list>_tagname_<id>` a copy of a tag's name, which is dropped. */
 const OLD_TAG_FILTER = /^view\/(CharacterList|GroupCandidates|GroupMembers)_(?:tag_(.+)|tagname_.+|TagFilterState_(FAV|GROUP))$/;
 const TAG_FILTERS = Object.freeze({ CharacterList: 'character_list/tag_filters', GroupCandidates: 'group_candidates/tag_filters', GroupMembers: 'group_members/tag_filters' });
+
+/** The settings removed (no code read them, or the Extras API's), by their names then and the page's paths of them,
+ * under either of which a statement may name one. Their statements are left out. */
+const REMOVED = new Set([
+    'allow_name1_display', 'allow_name2_display', 'experimental_macro_engine', 'lazy_load', 'macro_text_color',
+    'message_token_count_enabled', 'never_resize_avatars', 'context/trim_sentences', 'auto_fix_generated_markdown',
+    'console_log_prompts', 'removeXML', 'smooth_streaming', 'smooth_streaming_no_think', 'smooth_streaming_speed',
+    'image_overswipe', 'instruct/extensions', 'context/extensions', 'sysprompt/extensions', 'reasoning/extensions',
+    'chat/extensions', 'text/extensions', 'kobold/extensions', 'novel/extensions', 'chat/api_url_scale',
+    'connection/extras/url', 'connection/extras/auto_connect', 'currentVersion', 'background/animated',
+    'background/color', 'background/file', 'background/folders', 'background/thumbnail', 'background/title',
+    ...REMOVED_SETTING_PATHS,
+]);
+/** @type {Map<string, number>} each removed setting's name, with how many statements of it were left out */
+const removedNames = new Map();
 
 /** The settings a kind's files hold under keys of their own, by their former names, `<kind>/<key>`. */
 const OLD_FILE_NAMES = new Map(settingNames().flatMap((name) => {
@@ -321,7 +337,7 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
         const set = closer.length ? { and: [own, { not: closer.length === 1 ? closer[0] : { or: closer } }] } : own;
         for (const [id, on] of Object.entries(value)) if (typeof on === 'boolean') out.push({ set, aspect: onAspect(id), value: on });
     });
-    return out;
+    return listNow(out, label);
 }
 
 /**
@@ -376,7 +392,10 @@ async function write(lib, entity, changes, label) {
 function convertedPlace(json, how) {
     if (json === undefined) return null;
     const stored = JSON.parse(json);
-    if (Array.isArray(stored)) return null;
+    if (Array.isArray(stored)) {
+        const now = listNow(stored, how?.label ?? 'a place');
+        return sameList(now, stored) ? null : now;
+    }
     return statementsOf(stored?.overrides && typeof stored.overrides === 'object' ? stored.overrides : {}, how);
 }
 
@@ -436,25 +455,33 @@ async function koboldPresetsOf(lib, presets) {
 }
 
 /**
- * A list the app wrote since it read lists, each statement naming a setting by the page's path of it (as the app named
- * one it held no setting of, at the user's level alone, before the setting was declared) renamed to the setting.
+ * A list as the settings are now: a statement of a removed setting's value left out, and one naming a setting by the
+ * page's path of it (as the app named one it held no setting of, at the user's level alone, before the setting was
+ * declared) renamed to the setting.
  * @param {Statement[]} statements
  * @param {string} label
  * @returns {Statement[]}
  */
-function byPathsNamed(statements, label) {
+function listNow(statements, label) {
     /** @type {string[]} */
     const renamed = [];
-    const out = statements.map((statement) => {
+    const out = statements.flatMap((statement) => {
         const name = singleOf(statement);
+        if (name !== undefined && REMOVED.has(name)) {
+            count(removedNames, name);
+            return [];
+        }
         const now = name === undefined || schemaOf(name) !== undefined ? undefined : settingAtPage(name);
-        if (now === undefined) return statement;
+        if (now === undefined) return [statement];
         renamed.push(`${name} -> ${now}`);
-        return { ...statement, set: nameIs(now) };
+        return [{ ...statement, set: nameIs(now) }];
     });
     if (renamed.length) console.log(`  ${label}: renamed ${renamed.join(', ')}`);
     return out;
 }
+
+/** Whether two lists are the same. */
+const sameList = (/** @type {unknown} */ a, /** @type {unknown} */ b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * The statements without those of one setting's value alone that the presets the statements switch on give already:
@@ -513,7 +540,7 @@ async function convertUser(lib, handle, presets) {
     }
     const had = user.values.find((/** @type {{ field: unknown }} */ v) => v.field === SETTINGS_FIELD);
     /** @type {Statement[]} */
-    const since = had ? byPathsNamed(valueOf(had), `user ${handle}`) : [];
+    const since = had ? listNow(valueOf(had), `user ${handle}`) : [];
     if (changes.some(([field]) => field.startsWith(OVERRIDE))) {
         /** @type {Record<string, string>} */
         let urls = {};
@@ -523,7 +550,7 @@ async function convertUser(lib, handle, presets) {
         // Statements made since the app read lists are newer than the map, so they go first.
         const statements = changed(converted, { put: since });
         changes.push([SETTINGS_FIELD, statements.length ? statements : undefined]);
-    } else if (had && JSON.stringify(since) !== JSON.stringify(valueOf(had))) changes.push([SETTINGS_FIELD, since]);
+    } else if (had && !sameList(since, valueOf(had))) changes.push([SETTINGS_FIELD, since]);
     await write(lib, user, changes.filter(([field, value]) => value !== undefined || user.values.some((/** @type {{ field: unknown }} */ v) => v.field === field)), `user ${handle}`);
 }
 
@@ -548,19 +575,20 @@ async function convertPresets(lib) {
             overrides[v.field.slice(OVERRIDE.length)] = valueOf(v);
             changes.push([v.field, undefined]);
         }
+        const overridden = changes.length > 0;
         /** @type {Statement[]} */
-        let statements = had ? valueOf(had) : [];
-        if (changes.length) statements = changed(statementsOf(overrides, { label: `preset ${preset.key}` }), { put: statements });
+        let statements = had ? listNow(valueOf(had), `preset ${preset.key}`) : [];
+        if (overridden) statements = changed(statementsOf(overrides, { label: `preset ${preset.key}` }), { put: statements });
         // A KoboldAI preset turns KoboldAI's own settings off, as an import of its file states.
         const singles = singlesOf({ statements });
         if (holdsSection('preset.kobold', singles) && !Object.hasOwn(singles, KOBOLD_GUI)) {
             statements = changed(statements, { set: { [KOBOLD_GUI]: false } });
             console.log(`  preset ${preset.key}: a KoboldAI preset, states ${KOBOLD_GUI} off`);
-            if (!changes.length) changes.push([PRESET_STATEMENTS, statements]);
         }
         out.set(preset.key, statements);
-        if (!changes.length) continue;
-        if (!changes.some(([field]) => field === PRESET_STATEMENTS)) changes.push([PRESET_STATEMENTS, statements]);
+        const unchanged = had ? sameList(statements, valueOf(had)) : statements.length === 0;
+        if (!overridden && unchanged) continue;
+        if (!unchanged) changes.push([PRESET_STATEMENTS, statements]);
         await write(lib, preset, changes, `preset ${preset.key}`);
     }
     return out;
@@ -675,19 +703,28 @@ async function convertChats(store) {
             const found = [];
             const root = stateMap(await lib.store.chatQuery('state', { tree }));
             const rootOwn = Object.fromEntries([...root].filter(([field]) => isOld(field)).map(([field, value]) => [field.slice(CHAT_SETTING.length), value]));
+            const rootSince = root.get(CHAT_STATEMENTS);
+            const rootNow = Array.isArray(rootSince) ? listNow(rootSince, `chat of ${owner.key}`) : [];
             if (Object.keys(rootOwn).length) {
-                const since = root.get(CHAT_STATEMENTS);
-                found.push({ at: null, key: null, list: changed(chatListOf(rootOwn, new Map()), { put: Array.isArray(since) ? since : [] }), taken: Object.keys(rootOwn).map(name => `${CHAT_SETTING}${name}`) });
-            }
+                found.push({ at: null, key: null, list: changed(chatListOf(rootOwn, new Map()), { put: rootNow }), taken: Object.keys(rootOwn).map(name => `${CHAT_SETTING}${name}`) });
+            } else if (Array.isArray(rootSince) && !sameList(rootNow, rootSince)) found.push({ at: null, key: null, list: rootNow, taken: [] });
             /** @type {(bigint | null)[]} */
             const queue = [null];
             while (queue.length) {
                 const parent = queue.shift() ?? null;
                 for (const message of await chats.children(tree, parent)) {
                     queue.push(message);
-                    const keys = [...new Set((await lib.store.chatQuery('activeChanges', { message })).map((/** @type {{ key: unknown }} */ c) => c.key).filter(isOld))];
-                    if (!keys.length) continue;
+                    const changedKeys = new Set((await lib.store.chatQuery('activeChanges', { message })).map((/** @type {{ key: unknown }} */ c) => c.key));
+                    const keys = [...changedKeys].filter(isOld);
+                    const listed = changedKeys.has(chatStatementsAt(message));
+                    if (!keys.length && !listed) continue;
                     const here = stateMap(await lib.store.chatQuery('state', { tree, at: message }));
+                    const since = here.get(chatStatementsAt(message));
+                    const sinceNow = Array.isArray(since) ? listNow(since, `chat of ${owner.key}`) : [];
+                    if (!keys.length) {
+                        if (Array.isArray(since) && !sameList(sinceNow, since)) found.push({ at: message, key: chats.externalId((await chats.stored([message])).get(message)), list: sinceNow, taken: [] });
+                        continue;
+                    }
                     const above = parent === null ? root : stateMap(await lib.store.chatQuery('state', { tree, at: parent }));
                     /** @type {Record<string, unknown>} */
                     const own = {};
@@ -696,18 +733,18 @@ async function convertChats(store) {
                         else console.warn(`  chat of ${owner.key}: a message takes ${key} back for what is under it, which a statement list can't say; left out`);
                     }
                     const stored = await chats.stored([message]);
-                    const since = here.get(chatStatementsAt(message));
-                    found.push({ at: message, key: chats.externalId(stored.get(message)), list: changed(chatListOf(own, above), { put: Array.isArray(since) ? since : [] }), taken: keys });
+                    found.push({ at: message, key: chats.externalId(stored.get(message)), list: changed(chatListOf(own, above), { put: sinceNow }), taken: keys });
                 }
             }
             for (const { at, key, list, taken } of found) {
                 const field = at === null ? CHAT_STATEMENTS : chatStatementsAt(at);
-                console.log(`  chat of ${owner.key}${at === null ? ', at its root' : `, at message ${key}`}: ${list.length} statements at ${field}, taking back ${taken.join(', ')}`);
+                console.log(`  chat of ${owner.key}${at === null ? ', at its root' : `, at message ${key}`}: ${list.length} statements at ${field}${taken.length ? `, taking back ${taken.join(', ')}` : ''}`);
                 if (dry) continue;
                 const set = list.length ? { [field]: list } : {};
-                const done = await chats.mergeMetadata({ tree, at: key, set, unset: at === null ? taken : [], actor });
+                const unset = [...(at === null ? taken : []), ...(list.length ? [] : [field])];
+                const done = await chats.mergeMetadata({ tree, at: key, set, unset, actor });
                 if (!done.ok) throw new Error(`the chat of ${owner.key} wasn't converted: ${done.reason}`);
-                if (key !== null) {
+                if (key !== null && taken.length) {
                     const reverted = await chats.revertStatements({ tree, at: key, keys: taken, actor });
                     if (!reverted.ok) throw new Error(`the chat of ${owner.key} wasn't converted: ${reverted.reason}`);
                 }
@@ -743,6 +780,7 @@ try {
     }
     for (const [name, count] of unconverted) console.warn(`No setting's name begins with ${JSON.stringify(name)}; ${count} statement(s) of it left out.`);
     for (const [name, count] of missingKobold) console.warn(`The KoboldAI preset ${JSON.stringify(name)} was chosen, which is no preset; ${count} choice(s) of it left out (KoboldAI's own settings stated off).`);
+    for (const [name, count] of removedNames) console.warn(`${JSON.stringify(name)} is a setting removed; ${count} statement(s) of it left out.`);
     for (const [name, count] of retired) console.warn(`${JSON.stringify(name)} held a section's choice, which presets switched on replace; ${count} statement(s) of it left out.`);
     for (const [name, count] of backendSwitches) console.warn(`${JSON.stringify(`on/${name}`)} switched one backend's settings; ${count} statement(s) of it now switch the one server setting, ${TEXT_URL}, too.`);
     for (const [name, count] of unknownNames) console.warn(`${JSON.stringify(name)} is no setting's name, nor the page's path of one; ${count} statement(s) of it kept as they were.`);
