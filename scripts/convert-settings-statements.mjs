@@ -10,7 +10,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USAGE = `Usage: bun scripts/convert-settings-statements.mjs --data-root <data folder> [--user <handle>] [--dry-run]
 Converts, in each user folder holding a store/ (or only --user's), the settings stored as overrides maps to statement
 lists: the user's settings and every character's and group's, each preset, and the statements at every tab, device,
-world, bookmark and chat. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
+world, bookmark and chat (a chat's as one list at its root and one at each message stating something), as
+the app now reads them. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const dataRoot = args['data-root'];
@@ -24,10 +25,12 @@ const { setConfigFilePath } = await import('../src/util.js');
 setConfigFilePath(path.join(ROOT, 'default', 'config.yaml'));
 const { loadEngine } = await import('../engine/load.js');
 const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('../src/user-stores.js');
-const { CHAT_SETTING, CHAT_STATEMENTS, STATEMENT_PREFIX, TYPE } = await import('../src/library-codes.js');
+const { CHAT_SETTING, CHAT_STATEMENTS, STATEMENT_PREFIX, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
 const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js');
-const { ORDER, VALUE, changed, nameIs, onAspect } = await import('../src/settings-cascade.js');
+const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect } = await import('../src/settings-cascade.js');
+const { VIEW_SETTINGS } = await import('../public/scripts/setting-schemas.js');
+const { SECTIONS } = await import('../src/settings-model/presets.js');
 const { processesHolding } = await import('../src/store-processes.js');
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
@@ -39,16 +42,34 @@ const SETTINGS_FIELD = `${STATEMENT_PREFIX}settings`;
 const PRESET_STATEMENTS = 'statements';
 const PAGE = 500;
 
+/** Each old name prefix the app grouped settings by, as the metadata the schema now gives them. */
+const PREFIX_SETS = new Map([
+    ['view/', VIEW_SETTINGS],
+    ['connection/', { has: 'connection' }],
+    ['regex/', { has: 'regex' }],
+    ...SECTIONS.map(section => /** @type {[string, import('../src/settings-cascade.js').Predicate]} */ ([`${section}/`, { key: 'sections', contains: section }])),
+]);
+
+/** The prefixes no set could be made of, each with how many statements of it were left out; reported at the end. */
+/** @type {Map<string, number>} */
+const unconverted = new Map();
+
 /**
  * The settings an old `on/…` or `order/…` name was about: `''` every setting, a name ending in `/` every setting under
- * that prefix, else the one setting. Predicates have no prefix test: a prefix becomes the settings whose name contains
- * it, which takes in a name holding it past its start too.
+ * that prefix, else the one setting. A prefix is the metadata it grouped by (`PREFIX_SETS`; `connection/<part>/` and
+ * `connection/<part>/<source>/` the connection settings of that part and source); null for any other prefix.
  * @param {string} name what follows `on/` or `order/`
- * @returns {import('../src/settings-cascade.js').Predicate}
+ * @returns {import('../src/settings-cascade.js').Predicate | null}
  */
 function predicateOf(name) {
     if (name === '') return true;
-    return name.endsWith('/') ? { key: 'name', contains: name } : nameIs(name);
+    if (!name.endsWith('/')) return nameIs(name);
+    const known = PREFIX_SETS.get(name);
+    if (known) return known;
+    const [top, part, source, ...rest] = name.slice(0, -1).split('/');
+    if (top !== 'connection' || part === undefined || rest.length) return null;
+    const ofPart = { key: 'connection', equals: part };
+    return source === undefined ? ofPart : { and: [ofPart, { key: 'source', equals: source }] };
 }
 
 /**
@@ -81,12 +102,18 @@ function statementsOf(overrides) {
     const bySpecificity = (/** @type {{ name: string }} */ a, /** @type {{ name: string }} */ b) => rankOf(b.name) - rankOf(a.name);
     orders.sort(bySpecificity);
     switches.sort(bySpecificity);
+    const settable = (/** @type {{ name: string }} */ { name }) => {
+        if (predicateOf(name) !== null) return true;
+        unconverted.set(name, (unconverted.get(name) ?? 0) + 1);
+        return false;
+    };
     /** @type {Statement[]} */
-    const out = [...values, ...orders.map(({ name, value }) => ({ set: predicateOf(name), aspect: ORDER, value }))];
-    switches.forEach(({ name, value }, i) => {
+    const out = [...values, ...orders.filter(settable).map(({ name, value }) => ({ set: /** @type {import('../src/settings-cascade.js').Predicate} */ (predicateOf(name)), aspect: ORDER, value }))];
+    const kept = switches.filter(settable);
+    kept.forEach(({ name, value }, i) => {
         if (!value || typeof value !== 'object' || Array.isArray(value)) return;
-        const closer = switches.slice(0, i).filter(other => rankOf(other.name) > rankOf(name)).map(other => predicateOf(other.name));
-        const own = predicateOf(name);
+        const closer = kept.slice(0, i).filter(other => rankOf(other.name) > rankOf(name)).map(other => /** @type {import('../src/settings-cascade.js').Predicate} */ (predicateOf(other.name)));
+        const own = /** @type {import('../src/settings-cascade.js').Predicate} */ (predicateOf(name));
         const set = closer.length ? { and: [own, { not: closer.length === 1 ? closer[0] : { or: closer } }] } : own;
         for (const [id, on] of Object.entries(value)) if (typeof on === 'boolean') out.push({ set, aspect: onAspect(id), value: on });
     });
@@ -231,44 +258,86 @@ async function convertPlaces(lib) {
 }
 
 /**
- * A chat's `on/…` and `order/…` statements, at its root and at each message stating one: there, the chat's statements
- * of other than one setting's value become the list at `setting:`, made of every one the state there holds (those
- * stated above included, as the list at a message replaces the one above it), and the message's own are taken back.
+ * A place's own chat statements in either former shape, as one list: a statement of one setting's value at
+ * `setting:<name>`, an `on/…` or `order/…` map at `setting:on/<name>` or `setting:order/<name>` (before statement
+ * lists), and the list at `setting:` (since). One setting's values first, then the orders and switches, then the list,
+ * as they were read. A map at a message replaced the one above it, so an id the map above switches and this one
+ * doesn't is switched as it is by default: a level on, a preset off.
+ * @param {Record<string, unknown>} own each `setting:` key the place itself states, without the prefix, to its value
+ * @param {Map<string, unknown>} above the state above the place, by key; empty at the root
+ * @returns {Statement[]}
+ */
+function chatListOf(own, above) {
+    const { '': list, ...rest } = own;
+    const out = statementsOf(rest);
+    for (const [name, map] of Object.entries(rest)) {
+        if (!name.startsWith(ON) || !map || typeof map !== 'object') continue;
+        const was = above.get(`${CHAT_SETTING}${name}`);
+        const set = predicateOf(name.slice(ON.length));
+        if (set === null || !was || typeof was !== 'object') continue;
+        for (const id of Object.keys(was)) {
+            if (!Object.hasOwn(map, id)) out.push({ set, aspect: onAspect(id), value: !id.startsWith(`${PRESET_LEVEL}:`) });
+        }
+    }
+    return [...out, ...(Array.isArray(list) ? list : [])];
+}
+
+/**
+ * The statements in a chat's state, former and current, by key.
+ * @param {{ field: string, json: string }[]} state
+ * @returns {Map<string, unknown>}
+ */
+const stateMap = state => new Map(state.filter(e => e.field.startsWith(CHAT_SETTING) || e.field.startsWith(CHAT_STATEMENTS)).map(e => [e.field, JSON.parse(e.json)]));
+
+/**
+ * Each chat's statements in either former shape (`chatListOf`), at its root and at each message stating one, as the
+ * list the app reads there now: the root's at `stmt:settings`, a message's own at `stmt:settings:<message>`. A list the
+ * app wrote there since goes first, as it is newer. The former keys are taken back: unset at the root, reverted at a
+ * message.
  * @param {any} store the user's store: `lib` and `chats`
  */
 async function convertChats(store) {
     const { lib, chats } = store;
     const actor = { user: store.handle, session: null };
-    const isOld = (/** @type {unknown} */ key) => typeof key === 'string' && (key.startsWith(`${CHAT_SETTING}${ON}`) || key.startsWith(`${CHAT_SETTING}${ORDER_NAMES}`));
-    /**
-     * @param {{ field: string, json: string }[]} state
-     */
-    const listOf = state => statementsOf(Object.fromEntries(state.filter(e => isOld(e.field)).map(e => [e.field.slice(CHAT_SETTING.length), JSON.parse(e.json)])));
+    const isOld = (/** @type {unknown} */ key) => typeof key === 'string' && key.startsWith(CHAT_SETTING);
     for (const type of [TYPE.character, TYPE.group]) {
         for await (const owner of entitiesOf(lib, type)) {
             const tree = owner.id;
             /** @type {{ at: bigint | null, key: string | null, list: Statement[], taken: string[] }[]} */
             const found = [];
-            const root = await lib.store.chatQuery('state', { tree });
-            if (root.some((/** @type {{ field: string }} */ e) => isOld(e.field))) {
-                found.push({ at: null, key: null, list: listOf(root), taken: root.filter((/** @type {{ field: string }} */ e) => isOld(e.field)).map((/** @type {{ field: string }} */ e) => e.field) });
+            const root = stateMap(await lib.store.chatQuery('state', { tree }));
+            const rootOwn = Object.fromEntries([...root].filter(([field]) => isOld(field)).map(([field, value]) => [field.slice(CHAT_SETTING.length), value]));
+            if (Object.keys(rootOwn).length) {
+                const since = root.get(CHAT_STATEMENTS);
+                found.push({ at: null, key: null, list: changed(chatListOf(rootOwn, new Map()), { put: Array.isArray(since) ? since : [] }), taken: Object.keys(rootOwn).map(name => `${CHAT_SETTING}${name}`) });
             }
             /** @type {(bigint | null)[]} */
             const queue = [null];
             while (queue.length) {
-                for (const message of await chats.children(tree, queue.shift() ?? null)) {
+                const parent = queue.shift() ?? null;
+                for (const message of await chats.children(tree, parent)) {
                     queue.push(message);
-                    const own = (await lib.store.chatQuery('activeChanges', { message })).filter((/** @type {{ key: unknown }} */ c) => isOld(c.key));
-                    if (!own.length) continue;
+                    const keys = [...new Set((await lib.store.chatQuery('activeChanges', { message })).map((/** @type {{ key: unknown }} */ c) => c.key).filter(isOld))];
+                    if (!keys.length) continue;
+                    const here = stateMap(await lib.store.chatQuery('state', { tree, at: message }));
+                    const above = parent === null ? root : stateMap(await lib.store.chatQuery('state', { tree, at: parent }));
+                    /** @type {Record<string, unknown>} */
+                    const own = {};
+                    for (const key of keys) {
+                        if (here.has(key)) own[key.slice(CHAT_SETTING.length)] = here.get(key);
+                        else console.warn(`  chat of ${owner.key}: a message takes ${key} back for what is under it, which a statement list can't say; left out`);
+                    }
                     const stored = await chats.stored([message]);
-                    const key = chats.externalId(stored.get(message));
-                    found.push({ at: message, key, list: listOf(await lib.store.chatQuery('state', { tree, at: message })), taken: own.map((/** @type {{ key: string }} */ c) => c.key) });
+                    const since = here.get(chatStatementsAt(message));
+                    found.push({ at: message, key: chats.externalId(stored.get(message)), list: changed(chatListOf(own, above), { put: Array.isArray(since) ? since : [] }), taken: keys });
                 }
             }
             for (const { at, key, list, taken } of found) {
-                console.log(`  chat of ${owner.key}${at === null ? ', at its root' : `, at message ${key}`}: ${list.length} statements at ${JSON.stringify(CHAT_STATEMENTS)}, taking back ${taken.join(', ')}`);
+                const field = at === null ? CHAT_STATEMENTS : chatStatementsAt(at);
+                console.log(`  chat of ${owner.key}${at === null ? ', at its root' : `, at message ${key}`}: ${list.length} statements at ${field}, taking back ${taken.join(', ')}`);
                 if (dry) continue;
-                const done = await chats.mergeMetadata({ tree, at: key, set: { [CHAT_STATEMENTS]: list }, unset: at === null ? taken : [], actor });
+                const set = list.length ? { [field]: list } : {};
+                const done = await chats.mergeMetadata({ tree, at: key, set, unset: at === null ? taken : [], actor });
                 if (!done.ok) throw new Error(`the chat of ${owner.key} wasn't converted: ${done.reason}`);
                 if (key !== null) {
                     const reverted = await chats.revertStatements({ tree, at: key, keys: taken, actor });
@@ -301,6 +370,7 @@ try {
         await convertPlaces(store.lib);
         await convertChats(store);
     }
+    for (const [name, count] of unconverted) console.warn(`The prefix ${JSON.stringify(name)} names no group of settings the schema has; ${count} statement(s) of it left out.`);
 } finally {
     await closeUserStores();
 }
