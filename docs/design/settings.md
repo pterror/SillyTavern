@@ -103,12 +103,13 @@ Each switch is as the first statement covering the setting has it, so switches s
   settings the preset states, so the preset's values show; a file the master import brings in is applied. Choosing a
   NovelAI model only switches its default preset on, so the level's own values still win.
 - Import: each upstream preset, template or theme file becomes a preset holding its values under the settings they
-  set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`, a chat completion preset's
-  connection as the connection settings), named as its file; upstream's choice of each (per API, per template, the
+  set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`; a chat completion preset's
+  connection is left out, a connection being a preset of its own), named as its file; upstream's choice of each (per API, per template, the
   theme) is switched on at the user's level, and no setting keeps the choice's name (upstream's older settings kept KoboldAI's choice in a top-level `preset_settings`, read as the newer; KoboldAI's `gui` is no preset but the setting `kobold/gui_settings`: KoboldAI generates with the settings of its own interface, sent no sampler, and the Horde refuses it; on by default, as upstream's, and off with a KoboldAI preset switched on, which states it off). A connection profile becomes a preset switching on the presets it names
   (on statements inside the preset),
   and the templates bound to its model for the kinds it names none of, and stating the settings the rest of it sets:
-  the API and source, that source's model and server, the proxy's address and password, the secret, the Plain
+  the API and source, that source's model and server, the proxy's address, the secret (a proxy's password, kept in
+  the secrets store), the Plain
   template where it had instruct mode off, the system prompt on or off, the tokenizer, stop strings, Start Reply With and prompt post-processing; its regex preset
   is one it switches on. A regex preset becomes a preset stating, per scope, the scripts it turns on (`regex/global`,
   `regex/scoped`, `regex/preset`, by script id); upstream's selected one is switched on at the user's level. The
@@ -126,14 +127,18 @@ Each switch is as the first statement covering the setting has it, so switches s
   (`connection/chat/source`) and each source's model and options (`connection/chat/<source>/model`), the text
   completion backend (`connection/text/source`) and each one's model, options and server
   (`connection/text/<type>/url`), Kobold's server, NovelAI's model, Horde's settings (`connection/horde/<key>`), the
-  proxy's address and password (`connection/proxy/url`, `/password`). The page and upstream hold them
+  proxy's address (`connection/proxy/url`). The page and upstream hold them
   at upstream's paths, which only the import and the page's settings map; the page is given them as its range
   resolves them, and keeps only a change of its own it hasn't sent. So are the other settings a preset switched on or
   off changes and the page shows outside the settings panel's fields: the formatting templates, NovelAI's and
   KoboldAI's, the chat and text completion settings (the prompt manager's prompts and order, logit bias) and the
   theme. The secret a request uses is
-  `connection/secret`, a stored secret's id; with none, or one that isn't the key's, the active one is used, and
-  secrets' values stay in the secrets store. A value the presets the user switches on give is the user's
+  `connection/secret`, a stored secret's id, and secrets' values stay in the secrets store. A proxy's password is a
+  secret of its own key (`api_key_proxy`; upstream's passwords are moved there on import), and a connection through
+  a proxy is sent only the one `connection/secret` names. So is a connection to any other URL the user gives (the
+  custom source, Azure OpenAI, the text completion servers the user runs): no key reaches a URL it wasn't chosen
+  for. Only a connection to its service's own URL, with no secret chosen or one that isn't the key's, is sent the
+  key's active one. A key typed for the connection in use becomes its chosen secret. A value the presets the user switches on give is the user's
   statement only when the user's is another.
 - No two presets have a name. A name files of several kinds have is followed by the kind ("Default (Chat
   Completion)"), and a profile's name a preset has by "(Connection Profile)", once, on import; a number follows if
