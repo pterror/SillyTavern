@@ -216,7 +216,6 @@ export function getNovelMaxResponseTokens(novelDataTier) {
 
 /**
  * @typedef {object} NovelSettings
- * @property {string} model_novel
  * @property {number} temperature
  * @property {number} min_length
  * @property {number} tail_free_sampling
@@ -243,6 +242,7 @@ export function getNovelMaxResponseTokens(novelDataTier) {
  * @typedef {object} CreateNovelGenerationDataParams
  * @property {string} finalPrompt
  * @property {NovelSettings} settings
+ * @property {string} model the connection's model
  * @property {number} maxLength
  * @property {boolean} [isImpersonate]
  * @property {boolean} [isContinue]
@@ -264,6 +264,7 @@ export function getNovelMaxResponseTokens(novelDataTier) {
 export async function createNovelGenerationData({
     finalPrompt,
     settings,
+    model,
     maxLength,
     isImpersonate = false,
     isContinue = false,
@@ -281,8 +282,8 @@ export async function createNovelGenerationData({
     if (typeof tokenizerType !== 'number') {
         throw new Error('createNovelGenerationData: tokenizerType is required');
     }
-    const isKayra = settings.model_novel.includes('kayra');
-    const isErato = settings.model_novel.includes('erato');
+    const isKayra = model.includes('kayra');
+    const isErato = model.includes('erato');
 
     const stoppingStrings = getStoppingStrings({
         ...stoppingStringsParams,
@@ -333,7 +334,7 @@ export async function createNovelGenerationData({
 
     const badWordIds = await getBadWordIds(settings.banned_tokens, tokenizerType, encodeTokens, dropped);
 
-    const prefix = selectPrefix(settings.prefix, finalPrompt, settings.model_novel);
+    const prefix = selectPrefix(settings.prefix, finalPrompt, model);
 
     const logitBias = (Array.isArray(settings.logit_bias) && settings.logit_bias.length)
         ? await calculateNovelLogitBias(settings.logit_bias, tokenizerType, encodeTokens, dropped)
@@ -347,7 +348,7 @@ export async function createNovelGenerationData({
 
     return {
         'input': finalPrompt,
-        'model': settings.model_novel,
+        'model': model,
         'use_string': true,
         'temperature': Number(settings.temperature),
         'max_length': maxLength < adjustedMaxLength ? maxLength : adjustedMaxLength,

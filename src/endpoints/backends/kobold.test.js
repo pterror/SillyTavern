@@ -78,6 +78,7 @@ async function writeCharacter(avatar, overrides = {}) {
 
 function buildSettingsFixture() {
     return {
+        main_api: 'kobold',
         username: 'Tester',
         amount_gen: 100,
         max_context: 4096,
@@ -127,14 +128,20 @@ const VERSIONS = {
     '/v1/model': { result: 'koboldcpp/test-model' },
 };
 
-async function startFakeBackend(handler) {
+/**
+ * A KoboldAI server whose API (`/api`) the handler answers, given each path within it.
+ * @param {(req: any, res: any, body: string) => any} handler
+ * @param {Record<string, object>} [versions] what it answers asked its versions, before the handler
+ */
+async function startFakeBackend(handler, versions = VERSIONS) {
     const server = http.createServer((req, res) => {
         let body = '';
+        req.url = String(req.url ?? '').replace(/^\/api(?=\/)/, '');
         req.on('data', chunk => { body += chunk; });
         req.on('end', () => {
-            if (Object.hasOwn(VERSIONS, req.url ?? '')) {
+            if (Object.hasOwn(versions, req.url ?? '')) {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
-                return res.end(JSON.stringify(VERSIONS[req.url]));
+                return res.end(JSON.stringify(versions[req.url]));
             }
             return handler(req, res, body);
         });
@@ -224,7 +231,7 @@ async function waitFor(check, { timeoutMs = 2000, intervalMs = 10 } = {}) {
 
 function pointKoboldBackendAt(url) {
     const settings = buildSettingsFixture();
-    settings.kai_settings.api_server = url;
+    settings.kai_settings.api_server = `${url}/api`;
     writeAllSettings(directories, settings);
 }
 
@@ -256,7 +263,7 @@ async function run() {
         assert.equal(built.name1, 'Tester');
         assert.equal(built.name2, 'Rex');
         assert.ok(built.anchorNodeId);
-        assert.equal(built.params.api_server, 'http://127.0.0.1:9/unused-in-this-assertion', 'api_server is resolved for real from kai_settings.api_server, via the orchestrator\'s own apiServer input - CONFIRMED settings-driven, not hardcoded');
+        assert.equal(built.params.api_server, 'http://127.0.0.1:9/unused-in-this-assertion/api', 'api_server is KoboldAI\'s API at the connection\'s URL');
         assert.equal(typeof built.params.prompt, 'string');
         assert.ok(built.params.prompt.includes('Hello there, traveler.'));
         assert.ok(built.params.prompt.includes('What happens next, Rex?'));
@@ -570,16 +577,16 @@ async function run() {
         const fakeBackend = await startFakeBackend((req, res, body) => {
             paths.push(req.url);
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            if (req.url === '/api/extra/version') return res.end(JSON.stringify({ result: 'KoboldCpp', version: '1.70' }));
-            if (req.url === '/api/v1/model') return res.end(JSON.stringify({ result: 'koboldcpp/some-model' }));
-            if (req.url === '/api/extra/tokencount') {
+            if (req.url === '/extra/version') return res.end(JSON.stringify({ result: 'KoboldCpp', version: '1.70' }));
+            if (req.url === '/v1/model') return res.end(JSON.stringify({ result: 'koboldcpp/some-model' }));
+            if (req.url === '/extra/tokencount') {
                 const prompt = JSON.parse(body).prompt;
                 tokenCountPrompts.push(prompt);
                 const ids = Array.from(prompt).map(ch => ch.codePointAt(0));
                 return res.end(JSON.stringify({ value: ids.length, ids }));
             }
             res.end('{}');
-        });
+        }, {});
         const settings = buildSettingsFixture();
         settings.kai_settings.api_server = `${fakeBackend.url}/api`;
         settings.textgenerationwebui_settings = {
@@ -601,7 +608,7 @@ async function run() {
             writeAllSettings(directories, buildSettingsFixture());
         }
 
-        assert.ok(paths.includes('/api/extra/version'), 'the KoboldCpp version was probed');
+        assert.ok(paths.includes('/extra/version'), 'the KoboldCpp version was probed');
         assert.ok(tokenCountPrompts.length > 0, 'counted with the backend\'s own tokenizer');
         assert.deepEqual(localEncodes, [], 'no local tokenizer used');
         assert.ok(!tokenCountPrompts.includes(' zebra'), 'the textgen logit_bias is not encoded for kobold');
@@ -614,16 +621,16 @@ async function run() {
     ]) {
         let tokenCountCalls = 0;
         const fakeBackend = await startFakeBackend((req, res) => {
-            if (req.url === '/api/extra/tokencount') {
+            if (req.url === '/extra/tokencount') {
                 tokenCountCalls++;
                 res.writeHead(500);
                 return res.end('tokencount failed');
             }
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            if (req.url === '/api/extra/version') return res.end(JSON.stringify({ result: 'KoboldCpp', version: '1.70' }));
-            if (req.url === '/api/v1/model') return res.end(JSON.stringify({ result: model }));
+            if (req.url === '/extra/version') return res.end(JSON.stringify({ result: 'KoboldCpp', version: '1.70' }));
+            if (req.url === '/v1/model') return res.end(JSON.stringify({ result: model }));
             res.end('{}');
-        });
+        }, {});
         const settings = buildSettingsFixture();
         settings.kai_settings.api_server = `${fakeBackend.url}/api`;
         writeAllSettings(directories, settings);

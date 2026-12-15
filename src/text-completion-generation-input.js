@@ -1,6 +1,7 @@
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 import { presetNamesOf } from './prompt-itemization.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
+import { connectionFor, koboldApiOf } from './connection.js';
 import { loadChatHistory } from './chat-request.js';
 import { readExtraBooks } from './endpoints/characters.js';
 import { resolveSpeakers } from './macro-scope.js';
@@ -143,6 +144,7 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
     } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, [
         'power_user', 'textgenerationwebui_settings', 'kai_settings', 'nai_settings', 'amount_gen', 'max_context',
     ]));
+    const connection = connectionFor(directories, settingsContext);
     const backend = mainApi === 'textgenerationwebui' ? resolveTextGenBackend(directories, settingsContext) : null;
     const context = powerUser.context;
     const instruct = /** @type {import('./instruct-template-format.js').InstructSettings & { user_alignment_message?: string }} */ (powerUser.instruct);
@@ -153,10 +155,12 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
         mainApi,
         settings: mainApi === 'kobold' ? koboldSettings : mainApi === 'novel' ? novelSettings : textgenSettings,
         presetNames: presetNamesOf(directories, settingsContext, [object, 'power_user', 'amount_gen', 'max_context']),
-        model: backend ? backend.model : undefined,
+        model: backend ? backend.model : mainApi === 'novel' ? connection.model : undefined,
+        textType: backend?.type,
+        connection,
         amountGen,
         maxContext,
-        thisMaxContext: promptTokenBudget(mainApi, maxContext, amountGen, /** @type {any} */ (novelSettings).model_novel),
+        thisMaxContext: promptTokenBudget(mainApi, maxContext, amountGen, connection.model),
         requestTokenProbabilities: Boolean(powerUser.request_token_probabilities),
         instructPreset: instruct,
         contextSettings: context,
@@ -168,7 +172,7 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
         globalBannedTokensRaw: textgenSettings.global_banned_tokens,
         sendBannedTokens: Boolean(textgenSettings.send_banned_tokens),
         logitBiasEntries: textgenSettings.logit_bias,
-        apiServer: mainApi === 'kobold' ? koboldSettings.api_server : undefined,
+        apiServer: mainApi === 'kobold' ? koboldApiOf(connection) : undefined,
     };
 }
 

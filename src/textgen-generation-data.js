@@ -1,7 +1,8 @@
 import { TEXTGEN_TYPES } from './constants.js';
 import { substituteNames } from './name-substitution.js';
 import { computeTextgenLogitBias } from './endpoints/tokenizers.js';
-import { TEXT_SAMPLERS_PRIORITIES } from '../public/scripts/settings.js';
+import { CONNECTION_OPENROUTER_ALLOW_FALLBACKS, CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, TEXT_SAMPLERS_PRIORITIES } from '../public/scripts/settings.js';
+import { read } from '../packages/areas/settings/setting.js';
 
 function toIntArray(value) {
     if (!value) return [];
@@ -33,8 +34,12 @@ const DYNATEMP_SUPPORTED_TYPES = [
     TEXTGEN_TYPES.TABBY, TEXTGEN_TYPES.LLAMACPP, TEXTGEN_TYPES.APHRODITE,
 ];
 
-function isDynamicTemperatureSupported(settings) {
-    return !!(settings.dynatemp && DYNATEMP_SUPPORTED_TYPES.includes(settings.type));
+/**
+ * @param {Record<string, any>} settings
+ * @param {string | undefined} textType
+ */
+function isDynamicTemperatureSupported(settings, textType) {
+    return !!(settings.dynatemp && textType !== undefined && DYNATEMP_SUPPORTED_TYPES.includes(textType));
 }
 
 export const APHRODITE_DEFAULT_ORDER = TEXT_SAMPLERS_PRIORITIES.schema.default;
@@ -51,6 +56,8 @@ const { OOBA, MANCER, VLLM, APHRODITE, TABBY, KOBOLDCPP, LLAMACPP, OLLAMA, INFER
  * @property {number} [maxContext]
  * @property {boolean} [requestTokenProbabilities]
  * @property {{name1?: string, name2?: string}} [macroContext]
+ * @property {string} [textType] the text completion type the connection is
+ * @property {import('./connection.js').Connection} [connection]
  */
 
 /**
@@ -75,6 +82,8 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         maxContext = 0,
         requestTokenProbabilities = false,
         macroContext = {},
+        textType,
+        connection,
     } = context;
 
     let logitBias = logitBiasOverride;
@@ -84,7 +93,7 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
     }
 
     const canMultiSwipe = !isContinue && !isImpersonate && type !== 'quiet';
-    const dynatemp = isDynamicTemperatureSupported(settings);
+    const dynatemp = isDynamicTemperatureSupported(settings, textType);
     const jsonSchema = isPlainObject(settings.json_schema)
         ? settings.json_schema_allow_empty
             ? settings.json_schema
@@ -96,7 +105,7 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         'model': model,
         'max_new_tokens': maxTokens,
         'max_tokens': maxTokens,
-        'logprobs': requestTokenProbabilities ? getLogprobsNumber(settings.type) : undefined,
+        'logprobs': requestTokenProbabilities ? getLogprobsNumber(textType) : undefined,
         'temperature': dynatemp ? (settings.min_temp + settings.max_temp) / 2 : settings.temp,
         'top_p': settings.top_p,
         'typical_p': settings.typical_p,
@@ -108,12 +117,12 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         'presence_penalty': settings.presence_pen,
         'top_k': settings.top_k,
         'skew': settings.skew,
-        'min_length': settings.type === OOBA ? settings.min_length : undefined,
-        'minimum_message_content_tokens': settings.type === DREAMGEN ? settings.min_length : undefined,
+        'min_length': textType === OOBA ? settings.min_length : undefined,
+        'minimum_message_content_tokens': textType === DREAMGEN ? settings.min_length : undefined,
         'min_tokens': settings.min_length,
-        'num_beams': settings.type === OOBA ? settings.num_beams : undefined,
-        'length_penalty': settings.type === OOBA ? settings.length_penalty : undefined,
-        'early_stopping': settings.type === OOBA ? settings.early_stopping : undefined,
+        'num_beams': textType === OOBA ? settings.num_beams : undefined,
+        'length_penalty': textType === OOBA ? settings.length_penalty : undefined,
+        'early_stopping': textType === OOBA ? settings.early_stopping : undefined,
         'add_bos_token': settings.add_bos_token,
         'dynamic_temperature': dynatemp ? true : undefined,
         'dynatemp_low': dynatemp ? settings.min_temp : undefined,
@@ -128,8 +137,8 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         'dry_sequence_breakers': substituteNames(settings.dry_sequence_breakers, macroContext),
         'dry_penalty_last_n': settings.dry_penalty_last_n,
         'max_tokens_second': settings.max_tokens_second,
-        'sampler_priority': settings.type === OOBA ? settings.sampler_priority : undefined,
-        'samplers': settings.type === LLAMACPP ? settings.samplers : undefined,
+        'sampler_priority': textType === OOBA ? settings.sampler_priority : undefined,
+        'samplers': textType === LLAMACPP ? settings.samplers : undefined,
         'stopping_strings': stoppingStrings,
         'stop': stoppingStrings,
         'truncation_length': maxContext,
@@ -138,14 +147,14 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         'include_reasoning': settings.include_reasoning,
         'top_a': settings.top_a,
         'tfs': settings.tfs,
-        'epsilon_cutoff': [OOBA, MANCER].includes(settings.type) ? settings.epsilon_cutoff : undefined,
-        'eta_cutoff': [OOBA, MANCER].includes(settings.type) ? settings.eta_cutoff : undefined,
+        'epsilon_cutoff': [OOBA, MANCER].includes(textType) ? settings.epsilon_cutoff : undefined,
+        'eta_cutoff': [OOBA, MANCER].includes(textType) ? settings.eta_cutoff : undefined,
         'mirostat_mode': settings.mirostat_mode,
         'mirostat_tau': settings.mirostat_tau,
         'mirostat_eta': settings.mirostat_eta,
-        'custom_token_bans': [APHRODITE, MANCER].includes(settings.type) ? toIntArray(bannedTokens) : bannedTokens,
+        'custom_token_bans': [APHRODITE, MANCER].includes(textType) ? toIntArray(bannedTokens) : bannedTokens,
         'banned_strings': bannedStrings,
-        'sampler_order': settings.type === KOBOLDCPP ? settings.sampler_order : undefined,
+        'sampler_order': textType === KOBOLDCPP ? settings.sampler_order : undefined,
         'xtc_threshold': settings.xtc_threshold,
         'xtc_probability': settings.xtc_probability,
         'nsigma': settings.nsigma,
@@ -167,19 +176,19 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
     const nonAphroditeParams = {
         'rep_pen': settings.rep_pen,
         'rep_pen_range': settings.rep_pen_range,
-        'repetition_decay': settings.type === TABBY ? settings.rep_pen_decay : undefined,
+        'repetition_decay': textType === TABBY ? settings.rep_pen_decay : undefined,
         'repetition_penalty_range': settings.rep_pen_range,
-        'encoder_repetition_penalty': settings.type === OOBA ? settings.encoder_rep_pen : undefined,
-        'no_repeat_ngram_size': settings.type === OOBA ? settings.no_repeat_ngram_size : undefined,
-        'penalty_alpha': settings.type === OOBA ? settings.penalty_alpha : undefined,
-        'temperature_last': (settings.type === OOBA || settings.type === APHRODITE || settings.type === TABBY) ? settings.temperature_last : undefined,
-        'speculative_ngram': settings.type === TABBY ? settings.speculative_ngram : undefined,
-        'do_sample': settings.type === OOBA ? settings.do_sample : undefined,
+        'encoder_repetition_penalty': textType === OOBA ? settings.encoder_rep_pen : undefined,
+        'no_repeat_ngram_size': textType === OOBA ? settings.no_repeat_ngram_size : undefined,
+        'penalty_alpha': textType === OOBA ? settings.penalty_alpha : undefined,
+        'temperature_last': (textType === OOBA || textType === APHRODITE || textType === TABBY) ? settings.temperature_last : undefined,
+        'speculative_ngram': textType === TABBY ? settings.speculative_ngram : undefined,
+        'do_sample': textType === OOBA ? settings.do_sample : undefined,
         'seed': settings.seed >= 0 ? settings.seed : undefined,
         'guidance_scale': cfgValues?.guidanceScale?.value ?? settings.guidance_scale ?? 1,
         'negative_prompt': cfgValues?.negativePrompt ?? substituteNames(settings.negative_prompt, macroContext) ?? '',
         'grammar_string': settings.grammar_string || undefined,
-        'json_schema': [TABBY, LLAMACPP].includes(settings.type) ? jsonSchema : undefined,
+        'json_schema': [TABBY, LLAMACPP].includes(textType) ? jsonSchema : undefined,
         'repeat_penalty': settings.rep_pen,
         'repeat_last_n': settings.rep_pen_range,
         'n_predict': maxTokens,
@@ -231,31 +240,31 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         'nsigma': settings.nsigma,
         'custom_token_bans': toIntArray(bannedTokens),
         'no_repeat_ngram_size': settings.no_repeat_ngram_size,
-        'sampler_priority': settings.type === APHRODITE && !arraysEqual(settings.samplers_priorities, APHRODITE_DEFAULT_ORDER)
+        'sampler_priority': textType === APHRODITE && !arraysEqual(settings.samplers_priorities, APHRODITE_DEFAULT_ORDER)
             ? settings.samplers_priorities
             : undefined,
     };
 
-    if (settings.type === OPENROUTER) {
-        params.provider = settings.openrouter_providers;
-        params.quantizations = settings.openrouter_quantizations;
-        params.allow_fallbacks = settings.openrouter_allow_fallbacks;
+    if (textType === OPENROUTER) {
+        params.provider = connection && read(CONNECTION_OPENROUTER_PROVIDERS, connection.values);
+        params.quantizations = connection && read(CONNECTION_OPENROUTER_QUANTIZATIONS, connection.values);
+        params.allow_fallbacks = connection && read(CONNECTION_OPENROUTER_ALLOW_FALLBACKS, connection.values);
     }
 
-    if (settings.type === KOBOLDCPP) {
+    if (textType === KOBOLDCPP) {
         params.grammar = settings.grammar_string || undefined;
         params.grammar_retain_state = (settings.grammar_string && !!isContinue) ? true : undefined;
         params.trim_stop = true;
         params.dry_sequence_breakers = params.parseSequenceBreakers();
     }
 
-    if (settings.type === HUGGINGFACE) {
+    if (textType === HUGGINGFACE) {
         params.top_p = Math.min(Math.max(Number(params.top_p), 0.0), 0.999);
         params.stop = Array.isArray(params.stop) ? params.stop.slice(0, 4) : [];
         nonAphroditeParams.seed = settings.seed >= 0 ? settings.seed : undefined;
     }
 
-    if (settings.type === MANCER) {
+    if (textType === MANCER) {
         params.n = canMultiSwipe ? settings.n : 1;
         params.epsilon_cutoff /= 1000;
         params.eta_cutoff /= 1000;
@@ -267,11 +276,11 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         params.dry_sequence_breakers = params.parseSequenceBreakers();
     }
 
-    if (settings.type === TABBY || settings.type === LLAMACPP) {
+    if (textType === TABBY || textType === LLAMACPP) {
         params.n = canMultiSwipe ? settings.n : 1;
     }
 
-    switch (settings.type) {
+    switch (textType) {
         case VLLM:
         case INFERMATICAI:
             params = Object.assign(params, vllmParams);
@@ -288,7 +297,7 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         params.logit_bias = logitBias;
     }
 
-    if (settings.type === LLAMACPP || settings.type === OLLAMA) {
+    if (textType === LLAMACPP || textType === OLLAMA) {
         const logitBiasArray = (params.logit_bias && typeof params.logit_bias === 'object' && Object.keys(params.logit_bias).length > 0)
             ? Object.entries(params.logit_bias).map(([key, value]) => [Number(key), value])
             : [];
@@ -307,7 +316,7 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         }
     }
 
-    if ([LLAMACPP, APHRODITE].includes(settings.type)) {
+    if ([LLAMACPP, APHRODITE].includes(textType)) {
         if (jsonSchema) {
             delete params.grammar_string;
             delete params.grammar;

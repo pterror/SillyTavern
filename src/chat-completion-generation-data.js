@@ -2,6 +2,16 @@ import { CHAT_COMPLETION_SOURCES, ZAI_ENDPOINT, POLLINATIONS_ENDPOINT, SILICONFL
 import { substituteNames } from './name-substitution.js';
 import { computeLogitBias } from './endpoints/tokenizers.js';
 import { createStoredEncoder } from './token-count-store.js';
+import { chatSourceOf } from './connection.js';
+import { read } from '../packages/areas/settings/setting.js';
+import {
+    CONNECTION_AZURE_OPENAI_API_VERSION, CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_NANOGPT_PAYG_OVERRIDE,
+    CONNECTION_NANOGPT_PROVIDER, CONNECTION_OPENAI_COMPATIBLE_EXCLUDE_BODY, CONNECTION_OPENAI_COMPATIBLE_INCLUDE_BODY,
+    CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, CONNECTION_OPENROUTER_ALLOW_FALLBACKS, CONNECTION_OPENROUTER_MIDDLEOUT,
+    CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_OPENROUTER_USE_FALLBACK, CONNECTION_POLLINATIONS_ENDPOINT,
+    CONNECTION_PROMPT_POST_PROCESSING, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_VERTEXAI_AUTH_MODE, CONNECTION_VERTEXAI_EXPRESS_PROJECT_ID,
+    CONNECTION_VERTEXAI_REGION, CONNECTION_WORKERS_AI_ACCOUNT_ID, CONNECTION_ZAI_ENDPOINT,
+} from '../public/scripts/settings.js';
 
 const openaiMaxStopStrings = 4;
 
@@ -50,13 +60,19 @@ export const verbosity_levels = { auto: 'auto', low: 'low', medium: 'medium', hi
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
-function getReasoningEffort(settings, model, { electronHubReasoningEfforts = null } = {}) {
-    if (!reasoningEffortSources.includes(settings.chat_completion_source)) {
+/**
+ * @param {Record<string, any>} settings
+ * @param {string} model
+ * @param {string | undefined} source the chat completion source the connection is
+ * @param {{ electronHubReasoningEfforts?: string[] | null }} [options]
+ */
+function getReasoningEffort(settings, model, source, { electronHubReasoningEfforts = null } = {}) {
+    if (!reasoningEffortSources.includes(source)) {
         return settings.reasoning_effort;
     }
 
     function resolveReasoningEffort() {
-        if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.DEEPSEEK) {
+        if (source === CHAT_COMPLETION_SOURCES.DEEPSEEK) {
             switch (settings.reasoning_effort) {
                 case reasoning_effort_types.auto: return undefined;
                 case reasoning_effort_types.min:
@@ -66,7 +82,7 @@ function getReasoningEffort(settings, model, { electronHubReasoningEfforts = nul
             }
         }
 
-        if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.FIREWORKS) {
+        if (source === CHAT_COMPLETION_SOURCES.FIREWORKS) {
             switch (settings.reasoning_effort) {
                 case reasoning_effort_types.auto: return undefined;
                 case reasoning_effort_types.min: return reasoning_effort_types.low;
@@ -74,7 +90,7 @@ function getReasoningEffort(settings, model, { electronHubReasoningEfforts = nul
             }
         }
 
-        if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM && /^koboldcpp\/(.+)$/.test(model)) {
+        if (source === CHAT_COMPLETION_SOURCES.CUSTOM && /^koboldcpp\/(.+)$/.test(model)) {
             switch (settings.reasoning_effort) {
                 case reasoning_effort_types.auto: return undefined;
                 case reasoning_effort_types.min: return 'minimal';
@@ -90,20 +106,20 @@ function getReasoningEffort(settings, model, { electronHubReasoningEfforts = nul
             case reasoning_effort_types.auto:
                 return undefined;
             case reasoning_effort_types.min:
-                if (CHAT_COMPLETION_SOURCES.OPENROUTER === settings.chat_completion_source && !settings.show_thoughts) {
+                if (CHAT_COMPLETION_SOURCES.OPENROUTER === source && !settings.show_thoughts) {
                     return 'none';
                 }
-                if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.AZURE_OPENAI].includes(settings.chat_completion_source)) {
+                if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.AZURE_OPENAI].includes(source)) {
                     if (/^(?:gpt-5\.(?:4|5|6)|gpt-6-(?:sol|luna)|gpt-6\.1-terra)/.test(model)) return 'none';
                     if (/^gpt-5/.test(model)) return reasoning_effort_types.min;
                 }
                 return reasoning_effort_types.low;
             case reasoning_effort_types.max:
-                if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.AZURE_OPENAI].includes(settings.chat_completion_source)
+                if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.AZURE_OPENAI].includes(source)
                     && /^gpt-6(?:\.\d+)?-/.test(model)) {
                     return reasoning_effort_types.max;
                 }
-                if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.AZURE_OPENAI].includes(settings.chat_completion_source)
+                if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.AZURE_OPENAI].includes(source)
                     && /^gpt-5\.6/.test(model)) {
                     return 'xhigh';
                 }
@@ -115,7 +131,7 @@ function getReasoningEffort(settings, model, { electronHubReasoningEfforts = nul
 
     const reasoningEffort = resolveReasoningEffort();
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.ELECTRONHUB) {
+    if (source === CHAT_COMPLETION_SOURCES.ELECTRONHUB) {
         if (Array.isArray(electronHubReasoningEfforts) && reasoningEffort) {
             return electronHubReasoningEfforts.includes(reasoningEffort) ? reasoningEffort : undefined;
         }
@@ -145,6 +161,7 @@ function getVerbosity(settings) {
  * @property {import('./users.js').UserDirectoryList} [directories]
  * @property {import('./llamacpp-props.js').LlamaCppPropsCheck} [llamaCppProps]
  * @property {import('./token-count-store.js').PendingTokenRows} [tokenCountRows]
+ * @property {import('./connection.js').Connection} connection the connection the request is sent with
  */
 
 /**
@@ -152,10 +169,10 @@ function getVerbosity(settings) {
  * @param {string} model
  * @param {string} type
  * @param {{role: string, content: any}[]} messages
- * @param {ChatCompletionGenerationContext} [context]
+ * @param {ChatCompletionGenerationContext} context
  * @returns {Promise<{generate_data: object, stream: boolean, canMultiSwipe: boolean}>}
  */
-export async function createGenerationParameters(settings, model, type, messages, context = {}) {
+export async function createGenerationParameters(settings, model, type, messages, context) {
     const {
         jsonSchema = null,
         logitBias: logitBiasOverride = undefined,
@@ -171,7 +188,11 @@ export async function createGenerationParameters(settings, model, type, messages
         directories = undefined,
         llamaCppProps = undefined,
         tokenCountRows = undefined,
+        connection,
     } = context;
+    const source = chatSourceOf(connection);
+    /** @type {(declaration: import('../packages/areas/settings/setting.js').SettingDeclaration) => any} */
+    const option = declaration => read(declaration, connection.values);
 
     if (!Array.isArray(messages)) {
         throw new Error('messages must be an array');
@@ -189,24 +210,24 @@ export async function createGenerationParameters(settings, model, type, messages
         });
     }
 
-    const isO1 = gptSources.includes(settings.chat_completion_source) && ['o1-2024-12-17', 'o1'].includes(model);
-    const isWorkersAIJsonMode = settings.chat_completion_source === CHAT_COMPLETION_SOURCES.WORKERS_AI && jsonSchema;
+    const isO1 = gptSources.includes(source) && ['o1-2024-12-17', 'o1'].includes(model);
+    const isWorkersAIJsonMode = source === CHAT_COMPLETION_SOURCES.WORKERS_AI && jsonSchema;
     const stream = settings.stream_openai && type !== 'quiet' && !isO1 && !isWorkersAIJsonMode;
 
     const noMultiSwipeTypes = ['quiet', 'impersonate', 'continue'];
-    const canMultiSwipe = settings.n > 1 && !noMultiSwipeTypes.includes(type) && multiswipeSources.includes(settings.chat_completion_source);
+    const canMultiSwipe = settings.n > 1 && !noMultiSwipeTypes.includes(type) && multiswipeSources.includes(source);
 
     let logit_bias = {};
     if (logitBiasOverride !== undefined) {
         logit_bias = logitBiasOverride;
-    } else if (Array.isArray(biasPresetEntries) && biasPresetEntries.length && logitBiasSources.includes(settings.chat_completion_source)) {
+    } else if (Array.isArray(biasPresetEntries) && biasPresetEntries.length && logitBiasSources.includes(source)) {
         const storedEncoder = tokenCountRows && directories
             ? createStoredEncoder({ directories, pending: tokenCountRows, llamaCppProps })
             : undefined;
-        const connection = settings.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM
-            ? { url: settings.custom_url, directories, customIncludeHeaders: substituteNames(settings.custom_include_headers, macroContext), llamaCppProps, storedEncoder }
+        const tokenizing = source === CHAT_COMPLETION_SOURCES.CUSTOM
+            ? { url: connection.url, directories, customIncludeHeaders: substituteNames(option(CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS), macroContext), llamaCppProps, storedEncoder }
             : { directories, storedEncoder };
-        logit_bias = await computeLogitBias(biasPresetEntries, model, droppedBiasEntries, settings.chat_completion_source, connection);
+        logit_bias = await computeLogitBias(biasPresetEntries, model, droppedBiasEntries, source, tokenizing);
     }
     if (Object.keys(logit_bias).length === 0) {
         logit_bias = undefined;
@@ -224,25 +245,25 @@ export async function createGenerationParameters(settings, model, type, messages
         'stream': stream,
         'logit_bias': logit_bias,
         'stop': getStoppingStrings(openaiMaxStopStrings),
-        'chat_completion_source': settings.chat_completion_source,
+        'chat_completion_source': source,
         'n': canMultiSwipe ? settings.n : undefined,
         'user_name': macroContext.name1,
         'char_name': macroContext.name2,
         'group_names': groupNames,
         'include_reasoning': Boolean(settings.show_thoughts),
-        'reasoning_effort': getReasoningEffort(settings, model, { electronHubReasoningEfforts }),
+        'reasoning_effort': getReasoningEffort(settings, model, source, { electronHubReasoningEfforts }),
         'enable_web_search': Boolean(settings.enable_web_search),
         'request_images': Boolean(settings.request_images),
         'request_image_resolution': String(settings.request_image_resolution),
         'request_image_aspect_ratio': String(settings.request_image_aspect_ratio),
-        'custom_prompt_post_processing': settings.custom_prompt_post_processing,
+        'custom_prompt_post_processing': option(CONNECTION_PROMPT_POST_PROCESSING),
         'verbosity': getVerbosity(settings),
     };
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.AZURE_OPENAI) {
-        generate_data.azure_base_url = settings.azure_base_url;
-        generate_data.azure_deployment_name = settings.azure_deployment_name;
-        generate_data.azure_api_version = settings.azure_api_version;
+    if (source === CHAT_COMPLETION_SOURCES.AZURE_OPENAI) {
+        generate_data.azure_base_url = connection.url;
+        generate_data.azure_deployment_name = option(CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME);
+        generate_data.azure_api_version = option(CONNECTION_AZURE_OPENAI_API_VERSION);
         if (/^gpt-[34]/.test(model)) {
             delete generate_data.reasoning_effort;
         }
@@ -256,29 +277,29 @@ export async function createGenerationParameters(settings, model, type, messages
         delete generate_data.stop;
     }
 
-    // The stored secret the settings choose; absent, the backends use the active one.
-    if (typeof settings.secret_id === 'string' && settings.secret_id !== '') generate_data.secret_id = settings.secret_id;
+    // The stored secret the connection chooses; none sends no key.
+    if (connection.secret !== null) generate_data.secret_id = connection.secret;
 
-    if (settings.reverse_proxy && proxySupportedSources.includes(settings.chat_completion_source)) {
+    if (connection.url && proxySupportedSources.includes(source)) {
         // Its password is the chosen secret (`secret_id`), from the secrets store.
-        generate_data.reverse_proxy = settings.reverse_proxy;
+        generate_data.reverse_proxy = connection.url;
     }
 
-    if (useLogprobs && logprobsSupportedSources.includes(settings.chat_completion_source)) {
+    if (useLogprobs && logprobsSupportedSources.includes(source)) {
         generate_data.logprobs = 5;
     }
 
     const isVision = (m) => ['gpt', 'vision'].every(x => typeof m === 'string' && m.includes(x));
-    if (gptSources.includes(settings.chat_completion_source) && isVision(model)) {
+    if (gptSources.includes(source) && isVision(model)) {
         delete generate_data.logit_bias;
         delete generate_data.stop;
         delete generate_data.logprobs;
     }
-    if (gptSources.includes(settings.chat_completion_source) && /gpt-4.5/.test(model)) {
+    if (gptSources.includes(source) && /gpt-4.5/.test(model)) {
         delete generate_data.logprobs;
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.CLAUDE) {
+    if (source === CHAT_COMPLETION_SOURCES.CLAUDE) {
         generate_data.top_k = Number(settings.top_k_openai);
         generate_data.use_sysprompt = settings.use_sysprompt;
         generate_data.stop = getStoppingStrings();
@@ -286,52 +307,52 @@ export async function createGenerationParameters(settings, model, type, messages
         if (type === 'impersonate') generate_data.assistant_prefill = substituteNames(settings.assistant_impersonation, macroContext);
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENROUTER) {
+    if (source === CHAT_COMPLETION_SOURCES.OPENROUTER) {
         generate_data.top_k = Number(settings.top_k_openai);
         generate_data.min_p = Number(settings.min_p_openai);
         generate_data.repetition_penalty = Number(settings.repetition_penalty_openai);
         generate_data.top_a = Number(settings.top_a_openai);
-        generate_data.use_fallback = settings.openrouter_use_fallback;
-        generate_data.provider = settings.openrouter_providers;
-        generate_data.quantizations = settings.openrouter_quantizations;
-        generate_data.allow_fallbacks = settings.openrouter_allow_fallbacks;
-        generate_data.middleout = settings.openrouter_middleout;
+        generate_data.use_fallback = option(CONNECTION_OPENROUTER_USE_FALLBACK);
+        generate_data.provider = option(CONNECTION_OPENROUTER_PROVIDERS);
+        generate_data.quantizations = option(CONNECTION_OPENROUTER_QUANTIZATIONS);
+        generate_data.allow_fallbacks = option(CONNECTION_OPENROUTER_ALLOW_FALLBACKS);
+        generate_data.middleout = option(CONNECTION_OPENROUTER_MIDDLEOUT);
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.NANOGPT) {
-        generate_data.nanogpt_provider = settings.nanogpt_provider;
-        generate_data.nanogpt_payg_override = settings.nanogpt_payg_override;
+    if (source === CHAT_COMPLETION_SOURCES.NANOGPT) {
+        generate_data.nanogpt_provider = option(CONNECTION_NANOGPT_PROVIDER);
+        generate_data.nanogpt_payg_override = option(CONNECTION_NANOGPT_PAYG_OVERRIDE);
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.FIREWORKS && type !== 'quiet') {
+    if (source === CHAT_COMPLETION_SOURCES.FIREWORKS && type !== 'quiet') {
         generate_data.chat_id = chatId;
     }
 
-    if ([CHAT_COMPLETION_SOURCES.MAKERSUITE, CHAT_COMPLETION_SOURCES.VERTEXAI].includes(settings.chat_completion_source)) {
+    if ([CHAT_COMPLETION_SOURCES.MAKERSUITE, CHAT_COMPLETION_SOURCES.VERTEXAI].includes(source)) {
         const stopStringsLimit = 5;
         generate_data.top_k = Number(settings.top_k_openai);
         generate_data.stop = getStoppingStrings(stopStringsLimit).slice(0, stopStringsLimit).filter(x => x.length >= 1 && x.length <= 16);
         generate_data.use_sysprompt = settings.use_sysprompt;
-        if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.VERTEXAI) {
-            generate_data.vertexai_auth_mode = settings.vertexai_auth_mode;
-            generate_data.vertexai_region = settings.vertexai_region;
-            generate_data.vertexai_express_project_id = settings.vertexai_express_project_id;
+        if (source === CHAT_COMPLETION_SOURCES.VERTEXAI) {
+            generate_data.vertexai_auth_mode = option(CONNECTION_VERTEXAI_AUTH_MODE);
+            generate_data.vertexai_region = option(CONNECTION_VERTEXAI_REGION);
+            generate_data.vertexai_express_project_id = option(CONNECTION_VERTEXAI_EXPRESS_PROJECT_ID);
         }
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.MISTRALAI) {
+    if (source === CHAT_COMPLETION_SOURCES.MISTRALAI) {
         generate_data.safe_prompt = false;
         generate_data.stop = getStoppingStrings();
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
-        generate_data.custom_url = settings.custom_url;
-        generate_data.custom_include_body = substituteNames(settings.custom_include_body, macroContext);
-        generate_data.custom_exclude_body = substituteNames(settings.custom_exclude_body, macroContext);
-        generate_data.custom_include_headers = substituteNames(settings.custom_include_headers, macroContext);
+    if (source === CHAT_COMPLETION_SOURCES.CUSTOM) {
+        generate_data.custom_url = connection.url;
+        generate_data.custom_include_body = substituteNames(option(CONNECTION_OPENAI_COMPATIBLE_INCLUDE_BODY), macroContext);
+        generate_data.custom_exclude_body = substituteNames(option(CONNECTION_OPENAI_COMPATIBLE_EXCLUDE_BODY), macroContext);
+        generate_data.custom_include_headers = substituteNames(option(CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS), macroContext);
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.COHERE) {
+    if (source === CHAT_COMPLETION_SOURCES.COHERE) {
         generate_data.top_p = clamp(Number(settings.top_p_openai), 0.01, 0.99);
         generate_data.top_k = Number(settings.top_k_openai);
         generate_data.frequency_penalty = clamp(Number(settings.freq_pen_openai), 0, 1);
@@ -339,24 +360,24 @@ export async function createGenerationParameters(settings, model, type, messages
         generate_data.stop = getStoppingStrings(5);
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.PERPLEXITY) {
+    if (source === CHAT_COMPLETION_SOURCES.PERPLEXITY) {
         generate_data.frequency_penalty = Number(settings.freq_pen_openai);
         generate_data.presence_penalty = Number(settings.pres_pen_openai);
         delete generate_data.stop;
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.GROQ) {
+    if (source === CHAT_COMPLETION_SOURCES.GROQ) {
         delete generate_data.logprobs;
         delete generate_data.logit_bias;
         delete generate_data.top_logprobs;
         delete generate_data.n;
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.DEEPSEEK) {
+    if (source === CHAT_COMPLETION_SOURCES.DEEPSEEK) {
         generate_data.top_p = generate_data.top_p || Number.EPSILON;
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.XAI) {
+    if (source === CHAT_COMPLETION_SOURCES.XAI) {
         if (model.includes('grok-3-mini')) {
             delete generate_data.presence_penalty;
             delete generate_data.frequency_penalty;
@@ -374,42 +395,42 @@ export async function createGenerationParameters(settings, model, type, messages
         }
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.ELECTRONHUB) {
+    if (source === CHAT_COMPLETION_SOURCES.ELECTRONHUB) {
         generate_data.top_k = Number(settings.top_k_openai);
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.CHUTES) {
+    if (source === CHAT_COMPLETION_SOURCES.CHUTES) {
         generate_data.min_p = Number(settings.min_p_openai);
         generate_data.top_k = settings.top_k_openai > 0 ? Number(settings.top_k_openai) : undefined;
         generate_data.repetition_penalty = Number(settings.repetition_penalty_openai);
         generate_data.stop = getStoppingStrings();
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.ZAI) {
+    if (source === CHAT_COMPLETION_SOURCES.ZAI) {
         generate_data.top_p = generate_data.top_p || 0.01;
         generate_data.stop = getStoppingStrings(1);
-        generate_data.zai_endpoint = settings.zai_endpoint || ZAI_ENDPOINT.COMMON;
+        generate_data.zai_endpoint = option(CONNECTION_ZAI_ENDPOINT) || ZAI_ENDPOINT.COMMON;
         delete generate_data.presence_penalty;
         delete generate_data.frequency_penalty;
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.POLLINATIONS) {
-        generate_data.pollinations_endpoint = settings.pollinations_endpoint || POLLINATIONS_ENDPOINT.AUTHENTICATED;
+    if (source === CHAT_COMPLETION_SOURCES.POLLINATIONS) {
+        generate_data.pollinations_endpoint = option(CONNECTION_POLLINATIONS_ENDPOINT) || POLLINATIONS_ENDPOINT.AUTHENTICATED;
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.SILICONFLOW) {
-        generate_data.siliconflow_endpoint = settings.siliconflow_endpoint || SILICONFLOW_ENDPOINT.GLOBAL;
+    if (source === CHAT_COMPLETION_SOURCES.SILICONFLOW) {
+        generate_data.siliconflow_endpoint = option(CONNECTION_SILICONFLOW_ENDPOINT) || SILICONFLOW_ENDPOINT.GLOBAL;
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.MINIMAX) {
-        generate_data.minimax_endpoint = settings.minimax_endpoint || MINIMAX_ENDPOINT.GLOBAL;
+    if (source === CHAT_COMPLETION_SOURCES.MINIMAX) {
+        generate_data.minimax_endpoint = option(CONNECTION_MINIMAX_ENDPOINT) || MINIMAX_ENDPOINT.GLOBAL;
         if (Number.isFinite(generate_data.temperature)) {
             generate_data.temperature = clamp(generate_data.temperature, Number.EPSILON, 1.0);
         }
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.WORKERS_AI) {
-        generate_data.workers_ai_account_id = settings.workers_ai_account_id;
+    if (source === CHAT_COMPLETION_SOURCES.WORKERS_AI) {
+        generate_data.workers_ai_account_id = option(CONNECTION_WORKERS_AI_ACCOUNT_ID);
         generate_data.top_k = settings.top_k_openai > 0 ? Math.min(Number(settings.top_k_openai), 50) : undefined;
         generate_data.repetition_penalty = Number(settings.repetition_penalty_openai);
         generate_data.seed = settings.seed >= 1 ? Number(settings.seed) : undefined;
@@ -418,14 +439,14 @@ export async function createGenerationParameters(settings, model, type, messages
         delete generate_data.logit_bias;
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.NANOGPT) {
+    if (source === CHAT_COMPLETION_SOURCES.NANOGPT) {
         generate_data.top_k = Number(settings.top_k_openai);
         generate_data.min_p = Number(settings.min_p_openai);
         generate_data.repetition_penalty = Number(settings.repetition_penalty_openai);
         generate_data.top_a = Number(settings.top_a_openai);
     }
 
-    if (settings.chat_completion_source === CHAT_COMPLETION_SOURCES.MOONSHOT) {
+    if (source === CHAT_COMPLETION_SOURCES.MOONSHOT) {
         if (/kimi-k2.5/.test(model)) {
             delete generate_data.temperature;
             delete generate_data.top_p;
@@ -434,12 +455,12 @@ export async function createGenerationParameters(settings, model, type, messages
         }
     }
 
-    if (seedSupportedSources.includes(settings.chat_completion_source) && settings.seed >= 0) {
+    if (seedSupportedSources.includes(source) && settings.seed >= 0) {
         generate_data.seed = settings.seed;
     }
 
-    if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.AZURE_OPENAI].includes(settings.chat_completion_source) && /^(o1|o3|o4)/.test(model) ||
-        (CHAT_COMPLETION_SOURCES.OPENROUTER === settings.chat_completion_source && /^openai\/(o1|o3|o4)/.test(model))) {
+    if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.AZURE_OPENAI].includes(source) && /^(o1|o3|o4)/.test(model) ||
+        (CHAT_COMPLETION_SOURCES.OPENROUTER === source && /^openai\/(o1|o3|o4)/.test(model))) {
         generate_data.max_completion_tokens = generate_data.max_tokens;
         delete generate_data.max_tokens;
         delete generate_data.logprobs;
@@ -462,7 +483,7 @@ export async function createGenerationParameters(settings, model, type, messages
         }
     }
 
-    if (gptSources.includes(settings.chat_completion_source) && /gpt-5/.test(model)) {
+    if (gptSources.includes(source) && /gpt-5/.test(model)) {
         generate_data.max_completion_tokens = generate_data.max_tokens;
         delete generate_data.max_tokens;
         delete generate_data.logprobs;
@@ -485,7 +506,7 @@ export async function createGenerationParameters(settings, model, type, messages
         }
     }
 
-    if (gptSources.includes(settings.chat_completion_source) && /gpt-6(?:\.\d+)?-/.test(model)) {
+    if (gptSources.includes(source) && /gpt-6(?:\.\d+)?-/.test(model)) {
         generate_data.max_completion_tokens = generate_data.max_tokens;
         delete generate_data.max_tokens;
         if (model.includes('gpt-6-astra') || model.includes('gpt-6.1-sol') || generate_data.reasoning_effort !== 'none') {
@@ -502,7 +523,7 @@ export async function createGenerationParameters(settings, model, type, messages
         delete generate_data.top_k;
         delete generate_data.frequency_penalty;
         delete generate_data.presence_penalty;
-        if (settings.chat_completion_source !== CHAT_COMPLETION_SOURCES.CLAUDE) {
+        if (source !== CHAT_COMPLETION_SOURCES.CLAUDE) {
             delete generate_data.reasoning_effort;
         }
     }

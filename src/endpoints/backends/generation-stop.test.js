@@ -51,6 +51,7 @@ async function writeCharacter(avatar, name) {
 
 function textSettings(type, url) {
     return {
+        main_api: 'textgenerationwebui',
         username: 'Tester', amount_gen: 100, max_context: 4096,
         power_user: { instruct: { enabled: false }, context: {}, reasoning: {}, sysprompt: {} },
         world_info: { globalSelect: [], charLore: [] }, world_info_settings: {},
@@ -72,6 +73,7 @@ function chatSettings(source, url) {
     if (source === 'custom') oai.custom_url = url;
     else { oai.reverse_proxy = url; oai.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-proxy-password'); }
     return {
+        main_api: 'openai',
         username: 'Tester',
         power_user: { pin_examples: false, request_token_probabilities: false },
         world_info: { globalSelect: [], charLore: [] },

@@ -2,12 +2,9 @@ import { CHAT_COMPLETION_SOURCES } from './constants.js';
 
 /**
  * @typedef {object} ChatCompletionToolCapabilitySettings
- * @property {string} [chat_completion_source]
- * @property {string} [openrouter_model]
  * @property {string} [tool_reasoning_mode]
  * @property {boolean} [show_thoughts]
  * @property {boolean} [function_calling]
- * @property {string} [custom_prompt_post_processing]
  * @typedef {object} ChatCompletionToolCapabilityModel
  */
 
@@ -63,12 +60,13 @@ export function getEffectiveToolReasoningMode(settings) {
 }
 
 /**
- * @param {ChatCompletionToolCapabilitySettings} settings
+ * @param {string | undefined} source the connection's chat completion source
+ * @param {string | undefined} model the model in use
  * @returns {boolean}
  */
-export function isReasoningSignatureSupported(settings) {
-    const isGoogle = [chat_completion_sources.VERTEXAI, chat_completion_sources.MAKERSUITE].includes(settings.chat_completion_source);
-    const isOpenRouterGemini = settings.chat_completion_source === chat_completion_sources.OPENROUTER && /google\/gemini/i.test(settings.openrouter_model);
+export function isReasoningSignatureSupported(source, model) {
+    const isGoogle = [chat_completion_sources.VERTEXAI, chat_completion_sources.MAKERSUITE].includes(String(source));
+    const isOpenRouterGemini = source === chat_completion_sources.OPENROUTER && /google\/gemini/i.test(String(model ?? ''));
     return isGoogle || isOpenRouterGemini;
 }
 
@@ -84,24 +82,26 @@ export function isInterleavedReasoningProvider(chatCompletionSource) {
  * @param {object} [options]
  * @param {string} [options.mainApi]
  * @param {ChatCompletionToolCapabilitySettings} options.settings
+ * @param {string} [options.source] the connection's chat completion source
+ * @param {string} [options.postProcessing] the connection's prompt post-processing
  * @param {string} [options.model]
  * @param {ChatCompletionToolCapabilityModel[]} [options.modelList]
  * @returns {boolean}
  */
-export function isToolCallingSupported({ mainApi, settings, model, modelList } = {}) {
+export function isToolCallingSupported({ mainApi, settings, source, postProcessing = '', model, modelList } = {}) {
     if (mainApi !== 'openai' || !settings.function_calling) {
         return false;
     }
 
     const { NONE, MERGE_TOOLS, SEMI_TOOLS, STRICT_TOOLS } = custom_prompt_post_processing_types;
     const allowedPromptPostProcessing = [NONE, MERGE_TOOLS, SEMI_TOOLS, STRICT_TOOLS];
-    if (!allowedPromptPostProcessing.includes(settings.custom_prompt_post_processing)) {
+    if (!allowedPromptPostProcessing.includes(postProcessing)) {
         return false;
     }
 
     const currentModel = Array.isArray(modelList) ? modelList.find(m => m.id === model) : null;
     if (currentModel) {
-        switch (settings.chat_completion_source) {
+        switch (source) {
             case chat_completion_sources.POLLINATIONS:
                 return currentModel.tools;
             case chat_completion_sources.FIREWORKS:
@@ -148,7 +148,7 @@ export function isToolCallingSupported({ mainApi, settings, model, modelList } =
         chat_completion_sources.WORKERS_AI,
         chat_completion_sources.MINIMAX,
     ];
-    return supportedSources.includes(settings.chat_completion_source);
+    return supportedSources.includes(String(source));
 }
 
 /**
@@ -156,12 +156,14 @@ export function isToolCallingSupported({ mainApi, settings, model, modelList } =
  * @param {string} [options.type]
  * @param {string} [options.mainApi]
  * @param {ChatCompletionToolCapabilitySettings} options.settings
+ * @param {string} [options.source]
+ * @param {string} [options.postProcessing]
  * @param {string} [options.model]
  * @param {ChatCompletionToolCapabilityModel[]} [options.modelList]
  * @returns {boolean}
  */
-export function canPerformToolCalls({ type, mainApi, settings, model, modelList } = {}) {
+export function canPerformToolCalls({ type, mainApi, settings, source, postProcessing, model, modelList } = {}) {
     const noToolCallTypes = ['impersonate', 'quiet', 'continue'];
-    const isSupported = isToolCallingSupported({ mainApi, settings, model, modelList });
+    const isSupported = isToolCallingSupported({ mainApi, settings, source, postProcessing, model, modelList });
     return isSupported && !noToolCallTypes.includes(type);
 }

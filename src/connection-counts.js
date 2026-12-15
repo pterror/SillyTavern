@@ -1,7 +1,8 @@
 import { readSettingsFor } from './settings-reads.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
-import { getChatCompletionModel } from './chat-completion-model.js';
-import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
+import { apiOf, chatModelOf, chatSourceOf, connectionFor, koboldApiOf } from './connection.js';
+import { read } from '../packages/areas/settings/setting.js';
+import { CONNECTION_HORDE_MODELS } from '../public/scripts/settings.js';
 import { describeTokenizer, tokenizerResponseWarnings } from './tokenizer-resolve.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 
@@ -14,11 +15,9 @@ import { openTokenizer } from './endpoints/tokenizers-current.js';
  * @returns {import('./tokenizer-resolve.js').TokenizerState|null}
  */
 export function tokenizerStateFor(directories, settingsContext, api = undefined, { model } = {}) {
-    const {
-        main_api: mainApi, power_user: powerUser = {}, kai_settings: koboldSettings = {}, nai_settings: novelSettings = {},
-        horde_settings: hordeSettings = {}, oai_settings: oaiSettings = {},
-    } = readSettingsFor(directories, settingsContext, ['main_api', 'power_user', 'kai_settings', 'nai_settings', 'horde_settings', 'oai_settings']);
-    const kind = api ?? mainApi;
+    const { power_user: powerUser = {} } = readSettingsFor(directories, settingsContext, ['power_user']);
+    const connection = connectionFor(directories, settingsContext);
+    const kind = api ?? apiOf(connection);
     const tokenizerSetting = powerUser.tokenizer;
     switch (kind) {
         case 'textgenerationwebui': {
@@ -26,15 +25,17 @@ export function tokenizerStateFor(directories, settingsContext, api = undefined,
             return { api: kind, type: backend.type, url: backend.serverUrl, model: backend.model ?? '', tokenizerSetting, secretId: backend.secretId };
         }
         case 'kobold':
-            return { api: kind, url: koboldSettings.api_server, model: '', tokenizerSetting };
+            return { api: kind, url: koboldApiOf(connection), model: '', tokenizerSetting };
         case 'novel':
-            return { api: kind, model: novelSettings.model_novel, tokenizerSetting };
-        case 'koboldhorde':
-            return { api: kind, hordeModels: Array.isArray(hordeSettings.models) ? hordeSettings.models : [], tokenizerSetting };
+            return { api: kind, model: connection.model, tokenizerSetting };
+        case 'koboldhorde': {
+            const hordeModels = read(CONNECTION_HORDE_MODELS, connection.values);
+            return { api: kind, hordeModels: Array.isArray(hordeModels) ? hordeModels : [], tokenizerSetting };
+        }
         case 'openai': {
-            const source = oaiSettings.chat_completion_source;
-            const chosen = model !== undefined ? model : getChatCompletionModel(chatCompletionSettingsWithDefaults(oaiSettings));
-            return { api: kind, source, url: oaiSettings.custom_url, model: chosen ?? '', tokenizerSetting };
+            const source = chatSourceOf(connection);
+            const chosen = model !== undefined ? model : chatModelOf(connection);
+            return { api: kind, source, url: source === 'custom' ? connection.url : undefined, model: chosen ?? '', tokenizerSetting };
         }
         default:
             return null;

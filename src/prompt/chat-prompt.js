@@ -161,6 +161,8 @@ function shouldTrigger(prompt, generationType) {
  * @property {import('../name-substitution.js').NameContext} [macroContext]
  * @property {string} [mainApi]
  * @property {any} [settings]
+ * @property {string} [source] the connection's chat completion source
+ * @property {string} [postProcessing] the connection's prompt post-processing
  * @property {string} [model]
  * @property {any[]} [modelList]
  * @property {boolean} [canUseToolsOverride]
@@ -199,7 +201,7 @@ export async function buildChatCompletionPrompt({
     squashSystemMessages = false, groupNudgePrompt, impersonationPrompt,
     personaDescription, personaDescriptionPosition, wiFormat = null,
     prompts = [], promptOrder = [], characterId, groupMemberNames = [], macroContext = {},
-    mainApi, settings = {}, model, modelList,
+    mainApi, settings = {}, source, postProcessing, model, modelList,
     canUseToolsOverride, includeSignatureOverride, toolReasoningModeOverride, includeToolReasoningOverride,
     imageInlining = false, videoInlining = false, audioInlining = false, imageQuality = 'auto', directories,
     toolBudgetTokens = 0, continuePrefill = false, namesInCompletion = false,
@@ -207,12 +209,12 @@ export async function buildChatCompletionPrompt({
 }) {
     if (!tokenHandler) throw new Error('buildChatCompletionPrompt: tokenHandler is required');
 
-    const canUseTools = canUseToolsOverride ?? isToolCallingSupported({ mainApi, settings, model, modelList });
-    const includeSignature = includeSignatureOverride ?? isReasoningSignatureSupported(settings);
-    const toolReasoningMode = toolReasoningModeOverride ?? (isInterleavedReasoningProvider(settings?.chat_completion_source) ? getEffectiveToolReasoningMode(settings) : TOOL_REASONING_MODES.DISABLED);
+    const canUseTools = canUseToolsOverride ?? isToolCallingSupported({ mainApi, settings, source, postProcessing, model, modelList });
+    const includeSignature = includeSignatureOverride ?? isReasoningSignatureSupported(source, model);
+    const toolReasoningMode = toolReasoningModeOverride ?? (isInterleavedReasoningProvider(String(source)) ? getEffectiveToolReasoningMode(settings) : TOOL_REASONING_MODES.DISABLED);
     const includeToolReasoning = includeToolReasoningOverride ?? (toolReasoningMode !== TOOL_REASONING_MODES.DISABLED);
-    const resolvedCanPerformToolCalls = canPerformToolCalls({ type, mainApi, settings, model, modelList });
-    const chatCompletionSource = settings?.chat_completion_source;
+    const resolvedCanPerformToolCalls = canPerformToolCalls({ type, mainApi, settings, source, postProcessing, model, modelList });
+    const chatCompletionSource = source;
     const generationType = String(type || 'normal').toLowerCase().trim();
     const isGroup = Boolean(historyOptions.isGroup);
 

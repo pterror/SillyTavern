@@ -500,7 +500,7 @@ export async function buildTextCompletionPrompt(input) {
         mainApi, settings, model, amountGen, maxContext: input.maxContext ?? input.thisMaxContext, thisMaxContext: input.thisMaxContext,
         requestTokenProbabilities, apiServer, instructPreset, contextSettings,
         namesAsStopStrings, singleLine, customStoppingStringsRaw, customStoppingStringsMacro,
-        bannedTokensRaw, globalBannedTokensRaw, sendBannedTokens, logitBiasEntries,
+        bannedTokensRaw, globalBannedTokensRaw, sendBannedTokens, logitBiasEntries, textType: input.textType, connection: input.connection,
     }, {
         prompt: combinedPrompt, type, isImpersonate, isContinue, name1, name2, chat, isGroup, groupMemberNames, ephemeralStoppingStrings,
         cfgValues: { guidanceScale: cfgGuidanceScale, negativePrompt: negativePrompt?.value }, thisMaxContext, macroContext,

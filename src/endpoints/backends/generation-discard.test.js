@@ -49,6 +49,7 @@ async function writeCharacter(avatar, name) {
 
 function textSettings(type, url) {
     return {
+        main_api: 'textgenerationwebui',
         username: 'Tester', amount_gen: 100, max_context: 4096,
         power_user: { instruct: { enabled: false }, context: {}, reasoning: {}, sysprompt: {} },
         world_info: { globalSelect: [], charLore: [] }, world_info_settings: {},
@@ -59,6 +60,7 @@ function textSettings(type, url) {
 
 function chatSettings(url) {
     return {
+        main_api: 'openai',
         username: 'Tester',
         power_user: { pin_examples: false, request_token_probabilities: false },
         world_info: { globalSelect: [], charLore: [] },

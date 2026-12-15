@@ -70,13 +70,14 @@ export async function createTextCompletionParameters(connection, {
         });
     } else if (mainApi === 'novel') {
         generate_data = await createNovelGenerationData({
-            finalPrompt: prompt, settings, maxLength: amountGen, isImpersonate, isContinue, type, novelDataTier, presetOrder,
+            finalPrompt: prompt, settings, model, maxLength: amountGen, isImpersonate, isContinue, type, novelDataTier, presetOrder,
             requestTokenProbabilities, stoppingStringsParams, tokenizerType: novelTokenizerType,
             encodeTokens: encodeTokensByType, dropped: droppedEntries, macroContext,
         });
     } else {
         generate_data = await createTextGenGenerationData(settings, model, prompt, amountGen, isImpersonate, isContinue, cfgValues, type, {
             stoppingStrings, bannedTokens, bannedStrings, logitBias, maxContext: thisMaxContext, requestTokenProbabilities, macroContext,
+            textType: connection.textType, connection: connection.connection,
         });
     }
     return { generate_data, droppedEntries, stoppingStrings, bannedTokens, bannedStrings, logitBias };

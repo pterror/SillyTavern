@@ -69,6 +69,7 @@ async function writeCharacter(avatar, overrides = {}) {
 
 function buildSettingsFixture() {
     return {
+        main_api: 'openai',
         username: 'Tester',
         power_user: {
             pin_examples: false,

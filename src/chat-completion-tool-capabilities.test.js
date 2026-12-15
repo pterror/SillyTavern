@@ -7,11 +7,21 @@ import {
     custom_prompt_post_processing_types,
     getToolReasoningMode,
     getEffectiveToolReasoningMode,
-    isReasoningSignatureSupported,
-    isToolCallingSupported,
-    canPerformToolCalls,
+    isReasoningSignatureSupported as signatureSupported,
+    isToolCallingSupported as toolCallingSupported,
+    canPerformToolCalls as performsToolCalls,
     isInterleavedReasoningProvider,
 } from './chat-completion-tool-capabilities.js';
+
+// The cases state the connection as upstream's settings held it: its source, OpenRouter's model, its post-processing.
+const isReasoningSignatureSupported = (settings) => signatureSupported(settings.chat_completion_source, settings.openrouter_model);
+const withConnection = (options) => ({
+    ...options,
+    source: options.settings?.chat_completion_source,
+    postProcessing: options.settings?.custom_prompt_post_processing,
+});
+const isToolCallingSupported = (options) => toolCallingSupported(withConnection(options));
+const canPerformToolCalls = (options) => performsToolCalls(withConnection(options));
 
 test('getToolReasoningMode returns a valid configured mode as-is', () => {
     assert.strictEqual(

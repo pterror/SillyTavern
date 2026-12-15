@@ -5,6 +5,7 @@ import { retryPersistReply, storedReplyRemover, unstoredReply } from '../assista
 import { readReasoningFormat } from '../reply-reasoning.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { cleanStatusUrl, fetchKoboldStatus, koboldCppAt } from '../backend-status.js';
+import { apiOf, connectionFor, koboldApiOf } from '../connection.js';
 import { buildRawActionChatCompletionRequest, chatCompletionParameters, generateChatCompletion } from './backends/chat-completions.js';
 import { buildRawActionTextCompletionRequest, generateTextCompletion, textgenRawRequest } from './backends/text-completions.js';
 import { buildRawActionKoboldRequest, generateKobold, koboldRawParameters } from './backends/kobold.js';
@@ -86,13 +87,14 @@ async function generationTarget(request, response, { needsOwner = true } = {}) {
         return null;
     }
     const context = await settingsContextOf(request.user.directories, { avatar, groupId, request });
-    let { main_api: api, 'kai_settings.api_server': koboldApi } = readSettingsFor(request.user.directories, context, ['main_api', 'kai_settings.api_server']);
+    let connection = connectionFor(request.user.directories, context);
     // A KoboldAI server not reached since this server started: KoboldCpp generates as a text completion server.
-    if (api === 'kobold' && typeof koboldApi === 'string' && koboldApi !== '' && koboldCppAt(koboldApi) === undefined) {
-        await fetchKoboldStatus(cleanStatusUrl('kobold', koboldApi));
-        ({ main_api: api } = readSettingsFor(request.user.directories, context, ['main_api']));
+    if (connection.type === 'kobold' && connection.url !== '' && koboldCppAt(connection.url) === undefined) {
+        await fetchKoboldStatus(cleanStatusUrl('kobold', koboldApiOf(connection)));
+        connection = connectionFor(request.user.directories, context);
     }
-    if (!Object.hasOwn(GENERATORS, api)) {
+    const api = apiOf(connection);
+    if (api === undefined || !Object.hasOwn(GENERATORS, api)) {
         response.status(400).send({ error: { message: 'No API is chosen to generate with: choose one in API Connections.' } });
         return null;
     }
@@ -157,8 +159,8 @@ router.post('/store/:id', async function (request, response) {
  */
 const RAW_REQUESTS = Object.freeze({
     openai: async (directories, { settingsContext, prompt, macroContext, responseLength, jsonSchema }) => {
-        const { params, settings, tokenCountRows } = await chatCompletionParameters(directories, { settingsContext, type: 'quiet', messages: prompt, macroContext, responseLength, jsonSchema });
-        return { body: { ...params, messages: prompt, stream: false, chat_completion_source: settings.chat_completion_source }, tokenCountRows };
+        const { params, tokenCountRows } = await chatCompletionParameters(directories, { settingsContext, type: 'quiet', messages: prompt, macroContext, responseLength, jsonSchema });
+        return { body: { ...params, messages: prompt, stream: false }, tokenCountRows };
     },
     textgenerationwebui: (directories, params) => textgenRawRequest(directories, params),
     novel: (directories, params) => novelRawRequest(directories, params),
@@ -168,8 +170,7 @@ const RAW_REQUESTS = Object.freeze({
     },
     koboldhorde: async (directories, params) => {
         const { params: koboldParams, tokenCountRows } = await koboldRawParameters(directories, { ...params, isHorde: true });
-        const { horde_settings: hordeSettings = {} } = readSettingsFor(directories, params.settingsContext, ['horde_settings']);
-        return { body: hordeJobOf(String(params.prompt), koboldParams, hordeSettings), tokenCountRows };
+        return { body: hordeJobOf(String(params.prompt), koboldParams, connectionFor(directories, params.settingsContext)), tokenCountRows };
     },
 });
 

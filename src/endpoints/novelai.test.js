@@ -96,6 +96,7 @@ let novelSecretId = '';
 
 function buildSettingsFixture() {
     return {
+        main_api: 'novel',
         username: 'Tester',
         oai_settings: { secret_id: novelSecretId },
         amount_gen: 100,

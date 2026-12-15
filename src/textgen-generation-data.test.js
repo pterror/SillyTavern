@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 
 
-const { createTextGenGenerationData, APHRODITE_DEFAULT_ORDER } = await import('./textgen-generation-data.js');
+const { createTextGenGenerationData: create, APHRODITE_DEFAULT_ORDER } = await import('./textgen-generation-data.js');
+const { connectionOfUpstream } = await import('./connection.js');
+
+/** Generates with the connection upstream's text completion settings choose, their `type` its text completion type. */
+const createTextGenGenerationData = (settings, ...rest) => {
+    const connection = connectionOfUpstream({ main_api: 'textgenerationwebui', textgenerationwebui_settings: settings });
+    const context = rest[7] ?? {};
+    rest[7] = { ...context, textType: settings.type, connection };
+    return create(settings, ...rest);
+};
 const { encodeTextByLocalTokenizerType } = await import('./endpoints/tokenizers.js');
 const { resolveTokenizer, encodeWithTokenizer, tokenizers } = await import('./tokenizer-resolve.js');
 

@@ -9,7 +9,10 @@ import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning
 import { startItemizing } from '../prompt-itemization.js';
 import { chatContext } from '../chat-request.js';
 import { generationIdFor, onGenerationStop, withGenerationStop } from '../generation-stop.js';
-import { chosenSecretFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { chosenSecretFor, settingsContextOf } from '../settings-reads.js';
+import { connectionFor } from '../connection.js';
+import { read } from '../../packages/areas/settings/setting.js';
+import { CONNECTION_HORDE_MODELS, CONNECTION_HORDE_TRUSTED_WORKERS_ONLY } from '../../public/scripts/settings.js';
 import {
     createGenerationRecord,
     createResumableWriter,
@@ -261,17 +264,17 @@ async function buildRawActionHordePayload(request, response) {
         : unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
 
     const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId, request });
-    const { horde_settings: hordeSettings = {} } = readSettingsFor(directories, settingsContext, ['horde_settings']);
-    return { body: hordeJobOf(built.params.prompt, built.params, hordeSettings), rawActionPersist, secretId: chosenSecretFor(directories, settingsContext) };
+    const connection = connectionFor(directories, settingsContext);
+    return { body: hordeJobOf(built.params.prompt, built.params, connection), rawActionPersist, secretId: connection.secret };
 }
 
 /**
  * The job the Horde is sent: the prompt, the Kobold parameters it takes, and which workers may take it.
  * @param {string} prompt
  * @param {Record<string, any>} koboldParams
- * @param {Record<string, any>} hordeSettings
+ * @param {import('../connection.js').Connection} connection
  */
-export function hordeJobOf(prompt, koboldParams, hordeSettings) {
+export function hordeJobOf(prompt, koboldParams, connection) {
     const params = { ...koboldParams };
     delete params.prompt;
     delete params.api_server;
@@ -281,8 +284,8 @@ export function hordeJobOf(prompt, koboldParams, hordeSettings) {
     params.frmtrmspch = false;
     params.frmttriminc = false;
     return {
-        prompt, params, trusted_workers: Boolean(hordeSettings.trusted_workers_only),
-        models: Array.isArray(hordeSettings.models) ? hordeSettings.models : [],
+        prompt, params, trusted_workers: Boolean(read(CONNECTION_HORDE_TRUSTED_WORKERS_ONLY, connection.values)),
+        models: Array.isArray(read(CONNECTION_HORDE_MODELS, connection.values)) ? read(CONNECTION_HORDE_MODELS, connection.values) : [],
     };
 }
 

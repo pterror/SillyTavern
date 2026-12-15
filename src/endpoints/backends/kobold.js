@@ -2,7 +2,8 @@ import express from 'express';
 
 import { delay } from '../../util.js';
 import { getOverrideHeaders, setAdditionalHeaders } from '../../additional-headers.js';
-import { readSettingsFor, settingsContextOf } from '../../settings-reads.js';
+import { settingsContextOf } from '../../settings-reads.js';
+import { connectionFor, koboldApiOf } from '../../connection.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../../token-count-store.js';
 import { fetchKoboldStatus, koboldCanUseTokenization, koboldFlagsFor, koboldFlagsOf, lookupBackendModel, rememberKoboldFlags, rememberRemoteTokenization } from '../../backend-status.js';
@@ -122,8 +123,7 @@ export async function buildRawActionKoboldRequest(directories, {
  * @param {object} [params.tokenizerOptions]
  */
 export async function koboldTokenizer(directories, { request, settingsContext, isHorde = false, tokenizerOptions = {} }) {
-    const { kai_settings: koboldSettings = {} } = readSettingsFor(directories, settingsContext, ['kai_settings']);
-    const url = koboldSettings.api_server;
+    const url = koboldApiOf(connectionFor(directories, settingsContext));
     const tokenizerState = /** @type {import('../../tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContext, isHorde ? 'koboldhorde' : 'kobold'));
     const koboldFlags = isHorde ? {} : await koboldFlagsFor(url);
     const resolvedTokenizer = await resolveTokenizer(tokenizerState, { directories });

@@ -7,7 +7,7 @@ import { resolveField, singles } from './settings-cascade.js';
 import { catalogOf } from './settings-model/settings-compat.js';
 import { FULL_RANGE } from '@st/settings/protocol';
 import { pagePathsOf, withPageDefaults } from '../public/scripts/setting-schemas.js';
-import { CONNECTION_SECRET } from '../public/scripts/settings.js';
+import { connectionFor } from './connection.js';
 
 /**
  * @typedef {object} SettingsContext
@@ -44,8 +44,10 @@ export function readSettingsFor(directories, context, paths) {
 export function resolveSettingsFor(directories, context, names) {
     const document = settingsDocumentOf(directories);
     if (document) return document.resolve(context.places ?? [], names);
-    const stored = readSettingsAtPaths(directories, names);
-    const user = { level: 'user', statements: singles(Object.fromEntries(names.map(name => [name, stored[name]]))) };
+    // Settings not yet held as a model are upstream's, at the page's paths.
+    const pathOf = (/** @type {string} */ name) => pagePathsOf(name)[0] ?? name;
+    const stored = readSettingsAtPaths(directories, names.map(pathOf));
+    const user = { level: 'user', statements: singles(Object.fromEntries(names.map(name => [name, stored[pathOf(name)]]))) };
     const places = [...context.places ?? [], user];
     const catalog = catalogOf(() => undefined);
     return Object.fromEntries(names.map(name => {
@@ -61,9 +63,7 @@ export function resolveSettingsFor(directories, context, names) {
  * @returns {string | null}
  */
 export function chosenSecretFor(directories, context) {
-    const [path] = pagePathsOf(CONNECTION_SECRET.name);
-    const id = readSettingsFor(directories, context, [path])[path];
-    return typeof id === 'string' && id !== '' ? id : null;
+    return connectionFor(directories, context).secret;
 }
 
 /**

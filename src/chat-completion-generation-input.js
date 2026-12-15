@@ -5,7 +5,9 @@ import { resolveSpeakers } from './macro-scope.js';
 import { getCharacterCardFields, getGroupCharacterDepthPrompts } from './character-card-fields.js';
 import { buildChatCompletionMessages, buildChatCompletionMessageExamples, character_names_behavior } from './chat-completion-messages.js';
 import { TokenHandler } from './prompt/chat-message.js';
-import { getChatCompletionModel } from './chat-completion-model.js';
+import { chatModelOf, chatSourceOf, connectionFor } from './connection.js';
+import { read } from '../packages/areas/settings/setting.js';
+import { CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, CONNECTION_PROMPT_POST_PROCESSING } from '../public/scripts/settings.js';
 import { tokenizerStateFor } from './connection-counts.js';
 import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
 import { activateWorldInfoEntries } from './world-info/activation.js';
@@ -274,7 +276,9 @@ export async function resolveChatCompletionGenerationInput(directories, {
         }));
     }
 
-    const model = modelOverride ?? getChatCompletionModel(oaiSettings);
+    const connection = connectionFor(directories, settingsContext);
+    const source = chatSourceOf(connection);
+    const model = modelOverride ?? chatModelOf(connection);
     const namesBehavior = oaiSettings.names_behavior;
     const imageQuality = oaiSettings.inline_image_quality;
 
@@ -289,7 +293,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
 
     const messages = buildChatCompletionMessages(/** @type {import('./chat-completion-messages.js').ChatMessage[]} */ (sentChat), {
         isGroup, name1, name2, namesBehavior,
-        currentApi: oaiSettings.chat_completion_source,
+        currentApi: source,
         currentModel: model ?? undefined,
         mediaDisplaySetting: powerUser.media_display,
     });
@@ -310,7 +314,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         const tokenizerState = /** @type {import('./tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContext, 'openai', { model: model ?? null }));
         const resolved = await resolveTokenizer(
             tokenizerState,
-            { directories, customIncludeHeaders: substituteNames(oaiSettings.custom_include_headers, macroContext), llamaCppProps },
+            { directories, customIncludeHeaders: substituteNames(String(read(CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, connection.values) ?? ''), macroContext), llamaCppProps },
         );
         countingTokenizer = () => describeTokenizer(tokenizerState, resolved, tokenizerOutcome);
         const tokenizerConnection = { llamaCppProps: llamaCppProps?.props };
@@ -432,6 +436,8 @@ export async function resolveChatCompletionGenerationInput(directories, {
 
         mainApi: 'openai',
         settings: oaiSettings,
+        source,
+        postProcessing: String(read(CONNECTION_PROMPT_POST_PROCESSING, connection.values) ?? ''),
         model: model ?? undefined, modelList,
         canUseToolsOverride: undefined,
         includeSignatureOverride: undefined,

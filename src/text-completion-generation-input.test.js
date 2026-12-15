@@ -64,13 +64,13 @@ async function writeCharacter(avatar, overrides = {}) {
     return avatar;
 }
 
-function buildSettingsFixture() {
+function buildSettingsFixture(mainApi = 'textgenerationwebui') {
     return {
         username: 'Tester',
         persona: 'Tester.png',
         amount_gen: 250,
         max_context: 4096,
-        main_api: 'koboldhorde',
+        main_api: mainApi,
         power_user: {
             token_padding: 8,
             pin_examples: false,
@@ -157,7 +157,7 @@ function buildSettingsFixture() {
             use_default_badwordsids: false,
             grammar: '',
             streaming_kobold: false,
-            api_server: 'http://localhost:5001',
+            api_server: 'http://localhost:5001/api',
             // KoboldAI's own interface's settings are on by default, which sends no sampler.
             gui_settings: false,
         },
@@ -241,7 +241,7 @@ async function run() {
 
     assert.equal(input.name1, 'Tester', 'name1 resolves from settings.json top-level username');
     assert.equal(input.name2, 'Rex', 'name2 resolves from the real character card, not guessed');
-    assert.equal(input.mainApi, 'textgenerationwebui', 'mainApi is hardcoded for this text-completion-only resolver, regardless of the live main_api setting');
+    assert.equal(input.mainApi, 'textgenerationwebui', 'mainApi defaults to text completion\'s');
     assert.equal(input.thisMaxContext, 4096 - 250, 'the prompt may take the context less the reply\'s length (upstream\'s getMaxContextSize())');
     assert.equal(input.maxContext, 4096, 'maxContext is the context size setting, for a backend that takes it');
     assert.equal(promptTokenBudget('kobold', 16384, 300), 16084, 'any text completion API: the context less the reply');
@@ -347,6 +347,7 @@ async function run() {
         'the real, auto-resolved world-info candidate (a constant entry) was activated and made it into the final assembled prompt',
     );
 
+    writeAllSettings(directories, buildSettingsFixture('kobold'));
     const koboldInput = await resolveTextCompletionGenerationInput(directories, {
         avatar, chatContext, nodeId: seeded.at(-1), mainApi: 'kobold', countTokens, encodeTokens,
     });
@@ -354,20 +355,21 @@ async function run() {
     assert.equal(koboldInput.settings.temp, 0.65, 'settings resolves from the real top-level kai_settings, not textgenerationwebui_settings');
     assert.equal(koboldInput.settings.rep_pen, 1.05);
     assert.equal(koboldInput.model, undefined, 'Kobold has no per-request model field - model stays undefined');
-    assert.equal(koboldInput.apiServer, 'http://localhost:5001', 'apiServer resolves from kai_settings.api_server');
+    assert.equal(koboldInput.apiServer, 'http://localhost:5001/api', 'apiServer is KoboldAI\'s API at the connection\'s URL');
     const koboldResult = await buildTextCompletionPrompt(koboldInput);
     assert.equal(koboldResult.generate_data.prompt, koboldResult.combinedPrompt, 'kobold dispatch produces createKoboldGenerationData()\'s own shape');
     assert.equal(koboldResult.generate_data.temperature, 0.65);
-    assert.equal(koboldResult.generate_data.api_server, 'http://localhost:5001');
+    assert.equal(koboldResult.generate_data.api_server, 'http://localhost:5001/api');
     assert.equal(koboldResult.generate_data.max_new_tokens, undefined, 'textgen-only field must not leak into the kobold payload');
 
+    writeAllSettings(directories, buildSettingsFixture('novel'));
     const novelInput = await resolveTextCompletionGenerationInput(directories, {
         avatar, chatContext, nodeId: seeded.at(-1), mainApi: 'novel', countTokens, encodeTokens,
         macroExtras: { encodeTokensByType: (_tokenizerType, text) => encodeTokens(text), novelTokenizerType: tokenizers.NERD },
     });
     assert.equal(novelInput.mainApi, 'novel');
     assert.equal(novelInput.settings.model_novel, 'clio-v1', 'settings resolves from the real top-level nai_settings, not textgenerationwebui_settings');
-    assert.equal(novelInput.model, undefined, 'model is a textgenerationwebui-only field - novel carries its own model via settings.model_novel');
+    assert.equal(novelInput.model, 'clio-v1', 'model is the connection\'s');
     const novelResult = await buildTextCompletionPrompt(novelInput);
     assert.equal(novelResult.generate_data.input, novelResult.combinedPrompt, 'novel dispatch produces createNovelGenerationData()\'s own shape');
     assert.equal(novelResult.generate_data.model, 'clio-v1');
@@ -377,6 +379,7 @@ async function run() {
         () => resolveTextCompletionGenerationInput(directories, { avatar, chatContext, nodeId: seeded.at(-1), mainApi: 'koboldhorde', countTokens, encodeTokens }),
         /unsupported mainApi/,
     );
+    writeAllSettings(directories, buildSettingsFixture());
 
     {
         const mainLeafId = input.chat[input.chat.length - 1].node_id;

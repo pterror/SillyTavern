@@ -62,10 +62,11 @@ import { substituteNames } from '../../name-substitution.js';
 import { refreshLlamaCppDetection } from '../../custom-llamacpp.js';
 import { createLlamaCppPropsCheck } from '../../llamacpp-props.js';
 import { writeBack } from '../../token-count-store.js';
-import { readSettingsFor, settingsContextOf } from '../../settings-reads.js';
+import { readSettingsFor, resolveSettingsFor, settingsContextOf } from '../../settings-reads.js';
 import { resolveChatCompletionGenerationInput } from '../../chat-completion-generation-input.js';
-import { getChatCompletionModel } from '../../chat-completion-model.js';
-import { chatCompletionSettingsWithDefaults } from '../../../public/scripts/chat-completion-defaults.js';
+import { chatModelOf, chatSourceOf, connectionFor } from '../../connection.js';
+import { read } from '../../../packages/areas/settings/setting.js';
+import { CHAT_LOGIT_BIAS, CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS } from '../../../public/scripts/settings.js';
 import { resolveTokenizer, sendTokenizerWarnings, createTokenizerOutcome } from '../../tokenizer-resolve.js';
 import { fetchOpenRouterModels, rememberOpenRouterModels } from '../../openrouter-models.js';
 import { buildChatCompletionPrompt } from '../../prompt/chat-prompt.js';
@@ -2412,17 +2413,17 @@ async function chatCompletionSendWarnings(source, model, droppedEntries, outcome
 }
 
 /**
- * @param {any} settings
+ * @param {import('../../connection.js').Connection} connection
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {object} macroContext
  * @param {import('../../llamacpp-props.js').LlamaCppPropsCheck} [llamaCppProps]
  * @returns {import('../../tokenizer-map-resolution.js').ChatCompletionConnection}
  */
-function chatCompletionConnection(settings, directories, macroContext, llamaCppProps = undefined) {
-    if (settings.chat_completion_source !== CHAT_COMPLETION_SOURCES.CUSTOM) {
+function chatCompletionConnection(connection, directories, macroContext, llamaCppProps = undefined) {
+    if (chatSourceOf(connection) !== CHAT_COMPLETION_SOURCES.CUSTOM) {
         return { directories };
     }
-    return { url: settings.custom_url, directories, customIncludeHeaders: substituteNames(settings.custom_include_headers, macroContext), llamaCppProps };
+    return { url: connection.url, directories, customIncludeHeaders: substituteNames(String(read(CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, connection.values) ?? ''), macroContext), llamaCppProps };
 }
 
 /**
@@ -2441,7 +2442,7 @@ function chatCompletionConnection(settings, directories, macroContext, llamaCppP
  * @param {import('../../llamacpp-props.js').LlamaCppPropsCheck} [params.llamaCppProps]
  * @param {import('../../token-count-store.js').PendingTokenRows} [params.tokenCountRows]
  * @param {import('../../tokenizer-resolve.js').TokenizerOutcome} [params.tokenizerOutcome]
- * @returns {Promise<{ params: Record<string, any>, settings: Record<string, any>, warnings: Array<{kind: string, key: string, message: string, entries?: string[]}>, tokenCountRows: import('../../token-count-store.js').PendingTokenRows }>}
+ * @returns {Promise<{ params: Record<string, any>, settings: Record<string, any>, connection: import('../../connection.js').Connection, warnings: Array<{kind: string, key: string, message: string, entries?: string[]}>, tokenCountRows: import('../../token-count-store.js').PendingTokenRows }>}
  */
 export async function chatCompletionParameters(directories, {
     settingsContext, type, messages, macroContext, model, responseLength, chatId, toolsPayload, jsonSchema = null,
@@ -2449,13 +2450,14 @@ export async function chatCompletionParameters(directories, {
 }) {
     const { oai_settings: savedSettings = {}, power_user: powerUser = {} } = readSettingsFor(directories, settingsContext, ['oai_settings', 'power_user']);
     const settings = responseLength === undefined ? savedSettings : { ...savedSettings, openai_max_tokens: responseLength };
-    const chosenModel = model === undefined ? (getChatCompletionModel(chatCompletionSettingsWithDefaults(settings)) ?? undefined) : model;
+    const connection = connectionFor(directories, settingsContext);
+    const chosenModel = model === undefined ? (chatModelOf(connection) ?? undefined) : model;
     /** @type {string[]} */
     const droppedBiasEntries = [];
     const { generate_data } = await createGenerationParameters(settings, chosenModel, type, messages, {
         directories,
         macroContext,
-        biasPresetEntries: settings.bias_preset_selected ? settings.bias_presets?.[settings.bias_preset_selected] : undefined,
+        biasPresetEntries: read(CHAT_LOGIT_BIAS, resolveSettingsFor(directories, settingsContext, [CHAT_LOGIT_BIAS.name]))?.value,
         droppedBiasEntries,
         useLogprobs: Boolean(powerUser.request_token_probabilities),
         getStoppingStrings: limit => getCustomStoppingStrings({
@@ -2469,10 +2471,11 @@ export async function chatCompletionParameters(directories, {
         jsonSchema,
         llamaCppProps,
         tokenCountRows,
+        connection,
     });
-    const warnings = await chatCompletionSendWarnings(settings.chat_completion_source, chosenModel, droppedBiasEntries, tokenizerOutcome,
-        chatCompletionConnection(settings, directories, macroContext, llamaCppProps));
-    return { params: generate_data, settings, warnings, tokenCountRows };
+    const warnings = await chatCompletionSendWarnings(chatSourceOf(connection), chosenModel, droppedBiasEntries, tokenizerOutcome,
+        chatCompletionConnection(connection, directories, macroContext, llamaCppProps));
+    return { params: generate_data, settings, connection, warnings, tokenCountRows };
 }
 
 /**
@@ -2495,7 +2498,7 @@ export async function chatCompletionParameters(directories, {
  * @param {number} [params.responseLength]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
  * @param {boolean} [params.dryRun] Builds the prompt without changing anything a send would.
- * @returns {Promise<{ params: object, prompt: object[], promptManagerParts?: () => { parts: import('../../prompt/chat-prompt.js').PromptManagerPart[], overridden: string[] }, settings: object, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, name1: string, name2: string, enabledClientToolNames: Set<string>, enabledStealthClientToolNames: Set<string>, warnings: Array<{kind: string, key: string, message: string, entries?: string[]}>, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
+ * @returns {Promise<{ params: object, prompt: object[], promptManagerParts?: () => { parts: import('../../prompt/chat-prompt.js').PromptManagerPart[], overridden: string[] }, settings: object, source: string|undefined, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, name1: string, name2: string, enabledClientToolNames: Set<string>, enabledStealthClientToolNames: Set<string>, warnings: Array<{kind: string, key: string, message: string, entries?: string[]}>, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionChatCompletionRequest(directories, {
     characterAvatar, groupId, chat, nodeId,
@@ -2585,7 +2588,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
     const toolsPayload = clientToolsByName.size > 0
         ? { tools: [...clientToolsByName.values()], tool_choice: 'auto' }
         : undefined;
-    const { params: generate_data, settings, warnings } = await chatCompletionParameters(directories, {
+    const { params: generate_data, settings, connection, warnings } = await chatCompletionParameters(directories, {
         settingsContext, type, messages, macroContext: orchestratorInput.macroContext, model: orchestratorInput.model, responseLength,
         chatId: anchorNodeId, toolsPayload, jsonSchema, llamaCppProps, tokenCountRows, tokenizerOutcome: orchestratorInput.tokenizerOutcome,
     });
@@ -2606,7 +2609,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
     });
 
     return {
-        params: generate_data, prompt: messages, promptManagerParts, settings, anchorNodeId, anchorContent, name1: orchestratorInput.macroContext.name1, name2: orchestratorInput.name2, enabledClientToolNames, enabledStealthClientToolNames, warnings, tokenCountRows, itemize,
+        params: generate_data, prompt: messages, promptManagerParts, settings, source: chatSourceOf(connection), anchorNodeId, anchorContent, name1: orchestratorInput.macroContext.name1, name2: orchestratorInput.name2, enabledClientToolNames, enabledStealthClientToolNames, warnings, tokenCountRows, itemize,
         countText: (/** @type {string} */ text) => orchestratorInput.tokenHandler.countTokenAsyncFn([{ content: text }]),
         activations: orchestratorInput.activations,
     };
@@ -3198,7 +3201,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
                     itemization: startItemizing(built.itemize),
                     countText: built.countText,
                     finish: await readReplyFinishSettings(directories, {
-                        mainApi: 'openai', source: built.settings.chat_completion_source, model: built.params?.model ?? null,
+                        mainApi: 'openai', source: built.source, model: built.params?.model ?? null,
                         avatar: characterAvatar, groupId, name1: built.name1, name2: built.name2,
                     }),
                 };
@@ -3213,7 +3216,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
                 pendingAssistantPersist = unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
             }
 
-            request.body = { ...built.params, stream: !isToolResult && Boolean(built.params.stream), chat_completion_source: built.settings.chat_completion_source };
+            request.body = { ...built.params, stream: !isToolResult && Boolean(built.params.stream), chat_completion_source: built.source };
         }
 
         const postProcessingType = request.body.custom_prompt_post_processing;

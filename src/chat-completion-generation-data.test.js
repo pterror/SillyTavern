@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { ZAI_ENDPOINT, POLLINATIONS_ENDPOINT, MINIMAX_ENDPOINT } from './constants.js';
 
 
-const { createGenerationParameters } = await import('./chat-completion-generation-data.js');
+const { createGenerationParameters: create } = await import('./chat-completion-generation-data.js');
+const { connectionOfUpstream } = await import('./connection.js');
+
+/** Generates with the connection upstream's chat completion settings choose. */
+const createGenerationParameters = (settings, model, type, messages, context = {}) =>
+    create(settings, model, type, messages, { ...context, connection: connectionOfUpstream({ main_api: 'openai', oai_settings: settings }) });
 
 function baseSettings(overrides = {}) {
     return {

@@ -285,6 +285,7 @@ test('createNovelGenerationData: returns tokenized field arrays for a known toke
 
 function create(params) {
     return createNovelGenerationData({
+        model: params.settings.model_novel,
         ...params,
         stoppingStringsParams: { instructPreset: {}, ...params.stoppingStringsParams },
     });

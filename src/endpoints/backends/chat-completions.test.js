@@ -133,6 +133,7 @@ async function writeCharacter(avatar, overrides = {}) {
 function buildSettingsFixture() {
     return {
         username: 'Tester',
+        main_api: 'openai',
         power_user: {
             pin_examples: false,
             request_token_probabilities: false,
@@ -732,8 +733,7 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.custom_url = fakeBackend.url;
         settings.oai_settings.custom_model = 'some-unheard-of-model';
-        settings.oai_settings.bias_preset_selected = 'Drop';
-        settings.oai_settings.bias_presets = { Drop: [{ id: 'a', text: 'hello', value: -5 }, { id: 'b', text: '[11, 12]', value: 2 }] };
+        settings.oai_settings.logit_bias = [{ id: 'a', text: 'hello', value: -5 }, { id: 'b', text: '[11, 12]', value: 2 }];
         writeAllSettings(directories, settings);
 
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, branchName);
@@ -765,8 +765,7 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.custom_url = fakeBackend.url;
         settings.oai_settings.custom_model = 'Mistral-Nemo-Instruct-2407';
-        settings.oai_settings.bias_preset_selected = 'Drop';
-        settings.oai_settings.bias_presets = { Drop: [{ id: 'a', text: 'hello', value: -5 }, { id: 'b', text: '[11, 12]', value: 2 }] };
+        settings.oai_settings.logit_bias = [{ id: 'a', text: 'hello', value: -5 }, { id: 'b', text: '[11, 12]', value: 2 }];
         writeAllSettings(directories, settings);
 
         tokenizerDownloadRequests.length = 0;
@@ -817,8 +816,7 @@ async function run() {
         settings.oai_settings.custom_url = fakeLlamaCpp.url;
         settings.oai_settings.custom_model = 'some-unheard-of-model';
         settings.oai_settings.custom_include_headers = 'X-User: "{{user}}"';
-        settings.oai_settings.bias_preset_selected = 'Bias';
-        settings.oai_settings.bias_presets = { Bias: [{ id: 'a', text: 'hi', value: -5 }] };
+        settings.oai_settings.logit_bias = [{ id: 'a', text: 'hi', value: -5 }];
         writeAllSettings(directories, settings);
 
         const app = buildTestApp();
@@ -866,8 +864,7 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.custom_url = fakeLlamaCpp.url;
         settings.oai_settings.custom_model = 'some-unheard-of-model';
-        settings.oai_settings.bias_preset_selected = 'Bias';
-        settings.oai_settings.bias_presets = { Bias: [{ id: 'a', text: 'hi', value: -5 }] };
+        settings.oai_settings.logit_bias = [{ id: 'a', text: 'hi', value: -5 }];
         writeAllSettings(directories, settings);
         let built;
         try {
@@ -947,8 +944,7 @@ async function run() {
         }, { servesProps: true });
         const settings = buildSettingsFixture();
         settings.oai_settings.custom_url = backend.url;
-        settings.oai_settings.bias_preset_selected = 'Bias';
-        settings.oai_settings.bias_presets = { Bias: [{ id: 'a', text: 'pear', value: -5 }] };
+        settings.oai_settings.logit_bias = [{ id: 'a', text: 'pear', value: -5 }];
         writeAllSettings(directories, settings);
         return {
             backend,

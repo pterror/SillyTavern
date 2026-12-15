@@ -1,6 +1,8 @@
 import { TEXTGEN_TYPES } from './constants.js';
 import { mergeObjectWithYaml, trimV1 } from './util.js';
-import { readSettingsFor } from './settings-reads.js';
+import { connectionFor } from './connection.js';
+import { read } from '../packages/areas/settings/setting.js';
+import { CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS } from '../public/scripts/settings.js';
 import { connectionSecret } from './endpoints/secrets.js';
 import { fetchTextgenStatus, knownModelName } from './backend-status.js';
 import { logBackendFailure } from './backend-unreachable.js';
@@ -121,16 +123,15 @@ export async function resolveCustomLlamaCppEndpoint(url, directories, includeHea
         return null;
     }
     let headerText = includeHeaders;
-    const read = directories ? readSettingsFor(directories, settingsContext, ['oai_settings.custom_include_headers', 'oai_settings.secret_id']) : {};
+    const connection = directories ? connectionFor(directories, settingsContext) : null;
     if (headerText === undefined) {
-        const saved = read['oai_settings.custom_include_headers'];
+        const saved = connection ? read(CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, connection.values) : undefined;
         headerText = typeof saved === 'string' ? saved : '';
         if (headerText.includes('{{')) {
             return null;
         }
     }
-    const secretId = read['oai_settings.secret_id'];
-    const headers = customEndpointHeaders(directories, headerText, typeof secretId === 'string' ? secretId : '');
+    const headers = customEndpointHeaders(directories, headerText, connection?.secret ?? '');
     const remembered = recallLlamaCppDetection(url);
     const isLlamaCpp = remembered ?? await refreshLlamaCppDetection(url, headers);
     return isLlamaCpp ? { url, headers } : null;

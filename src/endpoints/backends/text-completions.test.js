@@ -116,6 +116,7 @@ async function writeCharacter(avatar, overrides = {}) {
 
 function buildSettingsFixture() {
     return {
+        main_api: 'textgenerationwebui',
         username: 'Tester',
         amount_gen: 100,
         max_context: 4096,

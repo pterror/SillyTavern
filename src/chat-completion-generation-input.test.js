@@ -97,7 +97,7 @@ function buildSettingsFixture() {
     return {
         username: 'Tester',
         persona: 'Tester.png',
-        main_api: 'koboldhorde',
+        main_api: 'openai',
         power_user: {
             persona_data: {
                 'Tester.png': { description: 'A curious {{user}}.', position: 1 },
