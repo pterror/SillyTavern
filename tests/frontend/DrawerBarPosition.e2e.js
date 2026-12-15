@@ -88,8 +88,9 @@ test.describe('Drawer bar position', () => {
         const chat = await chatRect(page);
         expect(holder.left).toBeCloseTo(chat.left, 1);
         expect(holder.width).toBeCloseTo(chat.width, 1);
-        expect(sheld.left).toBeCloseTo(0, 1);
-        expect(sheld.width).toBeCloseTo(VIEWPORT.width, 1);
+        // Past the rail, as wide as the drawer bar
+        expect(sheld.left).toBeCloseTo(size, 1);
+        expect(sheld.width).toBeCloseTo(VIEWPORT.width - size, 1);
         expect(sheld.bottom).toBeCloseTo(VIEWPORT.height - 1, 1);
 
         await page.locator('#user-settings-button .drawer-icon').click();
@@ -229,13 +230,16 @@ function chWidthInSheld(page, n) {
 }
 
 /**
+ * The room between the rail and the drawer bar. The rail (`#rail`) lies along the left edge at desktop widths, as wide
+ * as the drawer bar (`--railWidth`).
  * @param {'left'|'right'} side
- * @param {number} size
+ * @param {number} size the drawer bar's
  */
 function spaceBeside(side, size) {
+    const rail = size;
     return side === 'left'
-        ? { left: size, right: VIEWPORT.width, width: VIEWPORT.width - size }
-        : { left: 0, right: VIEWPORT.width - size, width: VIEWPORT.width - size };
+        ? { left: rail + size, right: VIEWPORT.width, width: VIEWPORT.width - rail - size }
+        : { left: rail, right: VIEWPORT.width - size, width: VIEWPORT.width - rail - size };
 }
 
 /**
@@ -289,7 +293,8 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             for (const selector of ['#top-bar', '#top-settings-holder']) {
                 const bar = await rect(page, selector);
                 if (side === 'left') {
-                    expect(bar.left).toBeCloseTo(0, 1);
+                    // Past the rail, as wide as the drawer bar
+                    expect(bar.left).toBeCloseTo(size, 1);
                 } else {
                     expect(bar.left + bar.width).toBeCloseTo(VIEWPORT.width, 1);
                 }
@@ -464,12 +469,13 @@ function cornerRadii(page, selector) {
     });
 }
 
+// Above the rail, which lies along the bottom edge at narrow widths, as tall as the bar
 async function expectMobileBarAtBottom(page, viewport) {
     const size = await barSize(page);
     const holder = await rect(page, '#top-settings-holder');
     const bar = await rect(page, '#top-bar');
     for (const r of [holder, bar]) {
-        expect(r.bottom).toBeCloseTo(viewport.height, 1);
+        expect(r.bottom).toBeCloseTo(viewport.height - size, 1);
         expect(r.left).toBeCloseTo(0, 1);
         expect(r.width).toBeCloseTo(viewport.width, 1);
     }
@@ -522,7 +528,8 @@ test.describe('Drawer bar position, mobile', () => {
             expect(bar.left).toBeCloseTo(0, 1);
             expect(bar.width).toBeCloseTo(MOBILE_VIEWPORT.width, 1);
         }
-        expect((await rect(page, '#sheld')).bottom).toBeCloseTo(MOBILE_VIEWPORT.height - 1, 1);
+        // Above the rail along the bottom edge, as tall as the bar
+        expect((await rect(page, '#sheld')).bottom).toBeCloseTo(MOBILE_VIEWPORT.height - size - 1, 1);
 
         const drawer = await openByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
         expect(drawer.top).toBeCloseTo(size, 1);
@@ -591,7 +598,8 @@ test.describe('Drawer bar position, mobile setting on a wide window', () => {
         const size = await barSize(page);
         for (const selector of ['#top-bar', '#top-settings-holder']) {
             const bar = await rect(page, selector);
-            expect(bar.left).toBeCloseTo(0, 1);
+            // Past the rail, as wide as the bar
+            expect(bar.left).toBeCloseTo(size, 1);
             expect(bar.width).toBeCloseTo(size, 1);
             expect(bar.top).toBeCloseTo(0, 1);
             expect(bar.height).toBeCloseTo(VIEWPORT.height, 1);
@@ -713,29 +721,31 @@ function expectSameLayout(actual, expected) {
 
 const IPAD_VIEWPORT = { width: 1180, height: 820 };
 
+// What a browser tab outside iOS lays out: past the rail along the left edge (desktop) or above it along the bottom edge
+// (mobile), as wide or tall as the bar
 const IOS_BEFORE = {
     desktopTop: {
-        '#top-bar': { top: 0, bottom: 34.5, left: 0, width: 1180, height: 34.5 },
-        '#top-settings-holder': { top: 0, bottom: 35, left: 295, width: 590, height: 35 },
-        '#sheld': { top: 35, bottom: 819, left: 0, width: 1180, height: 784 },
+        '#top-bar': { top: 0, bottom: 34.5, left: 35, width: 1145, height: 34.5 },
+        '#top-settings-holder': { top: 0, bottom: 35, left: 321.25, width: 572.5, height: 35 },
+        '#sheld': { top: 35, bottom: 819, left: 35, width: 1145, height: 784 },
     },
     mobileTop: {
         '#top-bar': { top: 0, bottom: 34.5, left: 0, width: 412, height: 34.5 },
         '#top-settings-holder': { top: 0, bottom: 35, left: 0, width: 412, height: 35 },
-        '#sheld': { top: 35, bottom: 914, left: 0, width: 412, height: 879 },
-        '#user-settings-block': { top: 36, bottom: 881, left: 2.5, width: 407, height: 845 },
-        '#left-nav-panel': { top: 35, bottom: 880, left: 0, width: 412, height: 845 },
-        '#char-info-panel': { top: 71, bottom: 916, left: 0, width: 412, height: 845 },
-        '#right-nav-panel': { top: 35, bottom: 915, left: 0, width: 412, height: 880 },
+        '#sheld': { top: 35, bottom: 879, left: 0, width: 412, height: 844 },
+        '#user-settings-block': { top: 36, bottom: 846, left: 2.5, width: 407, height: 810 },
+        '#left-nav-panel': { top: 35, bottom: 845, left: 0, width: 412, height: 810 },
+        '#char-info-panel': { top: 71, bottom: 881, left: 0, width: 412, height: 810 },
+        '#right-nav-panel': { top: 35, bottom: 880, left: 0, width: 412, height: 845 },
     },
     mobileBottom: {
-        '#top-bar': { top: 880.5, bottom: 915, left: 0, width: 412, height: 34.5 },
-        '#top-settings-holder': { top: 880, bottom: 915, left: 0, width: 412, height: 35 },
-        '#sheld': { top: 0, bottom: 880, left: 0, width: 412, height: 880 },
-        '#user-settings-block': { top: 0, bottom: 846, left: 2.5, width: 407, height: 846 },
-        '#left-nav-panel': { top: 0, bottom: 846, left: 0, width: 412, height: 846 },
-        '#char-info-panel': { top: 0, bottom: 846, left: 0, width: 412, height: 846 },
-        '#right-nav-panel': { top: 0, bottom: 880, left: 0, width: 412, height: 880 },
+        '#top-bar': { top: 845.5, bottom: 880, left: 0, width: 412, height: 34.5 },
+        '#top-settings-holder': { top: 845, bottom: 880, left: 0, width: 412, height: 35 },
+        '#sheld': { top: 0, bottom: 845, left: 0, width: 412, height: 845 },
+        '#user-settings-block': { top: 0, bottom: 811, left: 2.5, width: 407, height: 811 },
+        '#left-nav-panel': { top: 0, bottom: 811, left: 0, width: 412, height: 811 },
+        '#char-info-panel': { top: 0, bottom: 811, left: 0, width: 412, height: 811 },
+        '#right-nav-panel': { top: 0, bottom: 845, left: 0, width: 412, height: 845 },
     },
 };
 
