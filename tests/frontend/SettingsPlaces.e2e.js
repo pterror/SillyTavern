@@ -73,6 +73,7 @@ test.describe('the settings interface built from places', () => {
         await statements.locator('.settings_statement_new_set').fill('chat/top_p');
         await statements.locator('.settings_statement_new_value').fill('0.42');
         await statements.locator('.settings_statement_new').click();
+        await expect(statements.locator('.settings_statement').first().locator('.settings_statement_set')).toHaveText('chat/top_p');
         await statements.locator('.settings_statement_new_set').fill('chat/top_k');
         await statements.locator('.settings_statement_new_value').fill('7');
         await statements.locator('.settings_statement_new').click();
