@@ -108,7 +108,11 @@
   renaming from a pen icon or double click on the name; closing and reopening loses its scroll position; on refresh it
   shows character management instead of an open chat; favoriting is slow to show and reload restores the favorite
   pill.
-- Messages: the edit bar is a separate UI with its own controls; buttons are small and inconsistently sized; the send
+- What should be a tab: settings, the character list, character info, editors, the swipe viewer, dialogs?
+- The menu and the command palette offer different sets of actions (Help is in both, others in one); both should be
+  views of one set of actions.
+- Messages: the edit bar is a separate UI with its own controls, its buttons unlike the app's other buttons; buttons
+  are small and inconsistently sized; the send
   buttons sit apart from the burger menu beside them. `<details>` doesn't stop click-to-edit. The formatting bar on
   the chat input overlaps quick replies / guided generations.
 - Next page should scroll to the top, previous page to the bottom (only when already at the edge).
@@ -231,6 +235,9 @@
   order (`document.elementsFromPoint`); it is asked, not imitated, or the engine goes.
 - `LibraryEngine.query` is unreadable.
 - Tokenizer leftovers: opt-in hosted count endpoints, request-time alias lookup, unresearched model families.
+- Native apps.
+- Cloud sync.
+- Import and export of cards as JPEG and other image formats, not only PNG.
 - Budget tracking, management, enforcement (money).
 - Encryption at rest (opt-in). A CLI for the engine and one for the app.
 - Auto-install and management of llama.cpp / koboldcpp / ollama and models (optionally TTS and image gen).
