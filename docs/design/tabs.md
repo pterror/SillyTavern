@@ -32,9 +32,12 @@ once, each generating on its own.
   page's surfaces (its drawers, menus and dialogs) are the chat tab's, whose session they act for; what is no tab's (the
   top bar, the palette) opens from the tab the window shows as the input is handled.
 - Showing a tab, the chat tab included, makes it visible: what covers the main area gives way, as a command palette
-  closes once it runs a command. Modal dialogs and light-dismissed popovers close, unpinned drawers close, and so does
-  a pinned side panel lying over the main area (shown fullscreen). A tab is shown by the strip's input, as it is
-  handled; by opening a chat (`tabs.open`) or a page, once its tab is the active one.
+  closes once it runs a command. Light-dismissed popovers close, unpinned drawers close, and so does a pinned side
+  panel lying over the main area (shown fullscreen). A modal dialog is the tab's it was opened in (a page tab's are
+  drawn in its body or asked from it, the old page's are the chat tab's): switching away from that tab hides it and
+  showing the tab again shows it again, unanswered (`parkTabDialogs`); one opened since the input that switches stays.
+  A tab is shown by the strip's input, as it is handled; by opening a chat (`tabs.open`) or a page, once its tab is the
+  active one.
 - No tab is permanent. An empty tab ("+" at the strip's end, or the "New tab" command) shows the launcher: "new chat
   with…", the keys that open things, and recent lines across all trees with pin, rename and delete. The window with no
   tabs at all shows the same. The launcher is drawn in the window's own session, so an empty tab has no session and

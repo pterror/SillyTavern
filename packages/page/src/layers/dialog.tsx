@@ -4,6 +4,10 @@ import { render } from '@solidjs/web';
 import { elementSetup } from '../element.ts';
 import { CountSlot } from '../text-box.tsx';
 import type { TextBoxPorts } from '../text-box.tsx';
+import { askedByInput } from './tab-dialogs.ts';
+
+export { parkTabDialogs } from './tab-dialogs.ts';
+export type { TabDialogs } from './tab-dialogs.ts';
 
 /** A composed native dialog; the caller owns its state and resolves its result when onAnswer runs. */
 export function DialogSurface(props: {
@@ -167,7 +171,10 @@ function dialog(
 
     return (
         <dialog
-            ref={(el: HTMLDialogElement) => (element = el)}
+            ref={(el: HTMLDialogElement) => {
+                element = el;
+                askedByInput(el);
+            }}
             class="popup"
             onCancel={(event) => {
                 event.preventDefault();

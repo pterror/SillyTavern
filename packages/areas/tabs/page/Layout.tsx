@@ -30,6 +30,8 @@ type Props = {
     sides: Record<Side, HTMLElement>;
     // Given each side area's size as `--layout<Side>` (px; 0 while it isn't drawn).
     root: HTMLElement;
+    // Given the tabs in sight, again as the tabs change: each drawn group's shown tab, at narrow widths the active one.
+    inSight: (tabs: readonly Tab[]) => void;
 };
 
 // The window's areas: the main area's groups here, each side area's in its own element, and a group's strip over the
@@ -76,6 +78,10 @@ export function Layout(props: Props) {
             if (props.chat.parentElement !== place) place.append(props.chat);
             props.chat.hidden = !shown;
         },
+    );
+    createEffect(
+        () => view()?.tabs.filter((tab) => visible(tab) && slotOf(tab) !== undefined) ?? [],
+        (tabs) => props.inSight(tabs),
     );
     // The tab as the list has it now: a body's `tab` is the one it was drawn for.
     const typed = (tab: Tab) => {

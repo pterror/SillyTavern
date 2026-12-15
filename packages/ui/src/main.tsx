@@ -28,7 +28,7 @@ import { PromptEditor, createPromptEditor, PromptInspect } from '@st/presets/pag
 import type { PromptEditView, PromptEditPorts, PromptMessages } from '@st/presets/page';
 import { ChatOverrides } from '@st/character-browser/page';
 import type { Overrides, OverridePorts } from '@st/character-browser/page';
-import { ask, DialogSurface } from '@st/page/dialog';
+import { ask, DialogSurface, parkTabDialogs } from '@st/page/dialog';
 import {
     CharacterField,
     CharacterFieldControls,
@@ -241,6 +241,13 @@ const RAIL_PAGES = [
 
 export function start(options: StartOptions) {
     hostPopoversInModals(document);
+    // The owner of the old page's dialogs: the chat tab, whichever it is.
+    const oldDialogs = 'old';
+    const tabDialogs = parkTabDialogs(
+        document,
+        (element) => element.closest<HTMLElement>('.page-tab[data-tab]')?.dataset['tab'] ?? null,
+        oldDialogs,
+    );
     const nameStyleSheet = documentNameStyleSheet(document);
     const pageWindow = createWindow({ headers: options.headers, home: options.home, nameStyleSheet });
     // Old code's surfaces show what its session shows.
@@ -801,6 +808,9 @@ export function start(options: StartOptions) {
                     chatHome={main}
                     sides={sides}
                     root={document.documentElement}
+                    inSight={(shown) =>
+                        tabDialogs.inSight(new Set(shown.map((tab) => (tab.kind === 'chat' ? oldDialogs : tab.id))))
+                    }
                 />
             );
         },

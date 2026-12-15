@@ -6131,14 +6131,11 @@ function closeUnpinnedDrawers() {
 
 /**
  * Shows the main area, where a tab was just shown: what was over it gives way, as a click outside it would, or Escape,
- * and as the command palette closes once it runs a command. The modal dialogs and the light-dismissed popovers close,
- * the unpinned drawers close, and so does a pinned one that lies over the main area (a side panel shown fullscreen):
- * a shown tab is visible.
+ * and as the command palette closes once it runs a command. The light-dismissed popovers close, the unpinned drawers
+ * close, and so does a pinned one that lies over the main area (a side panel shown fullscreen): a shown tab is
+ * visible. Modal dialogs stay: each is its tab's, hidden while that tab is (`parkTabDialogs`).
  */
 export function showMainArea() {
-    for (const dialog of [...document.querySelectorAll('dialog:modal')].reverse()) {
-        /** @type {HTMLDialogElement} */ (dialog).requestClose();
-    }
     for (const popover of document.querySelectorAll('[popover="auto"]:popover-open')) {
         /** @type {HTMLElement} */ (popover).hidePopover();
     }

@@ -29,6 +29,7 @@ export function PageTabs(props: {
                     <div
                         class="page-tab"
                         data-page={page}
+                        data-tab={id}
                         hidden={!props.visible(tab)}
                         onInput={() => props.typed(tab)}
                     >
