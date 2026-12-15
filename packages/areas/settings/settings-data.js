@@ -78,9 +78,11 @@ export const SETTINGS = Object.freeze({
         model: true,
         default: 'clio-v1',
     },
+    // The id of the stored key a request uses; none: the key of its kind made active.
     'connection/secret': {
         page: ['oai_settings.secret_id', 'textgenerationwebui_settings.secret_id'],
         connection: 'secret',
+        default: '',
     },
     'connection/chat/openai/model': {
         page: ['oai_settings.openai_model'],

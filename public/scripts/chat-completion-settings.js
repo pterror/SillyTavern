@@ -1110,6 +1110,8 @@ async function getStatusOpen() {
         reverse_proxy: oai_settings.reverse_proxy,
         proxy_password: oai_settings.proxy_password,
         chat_completion_source: oai_settings.chat_completion_source,
+        // The key generation uses, so that the check tests it.
+        secret_id: oai_settings.secret_id || undefined,
     };
 
     const validateProxySources = [

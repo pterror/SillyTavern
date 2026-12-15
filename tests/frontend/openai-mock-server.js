@@ -1,13 +1,14 @@
 import http from 'node:http';
 
 /**
+ * Each request is logged with its URL, body and `authorization` header.
  * @param {{ model?: string, reply?: string, reasoning?: string, models?: object[] }} [options] `reasoning` is answered as the
  *   reply's `reasoning_content`
- * @returns {Promise<{ url: string, log: { url: string, body: any }[], close: () => Promise<void> }>}
+ * @returns {Promise<{ url: string, log: { url: string, body: any, authorization?: string }[], close: () => Promise<void> }>}
  */
 export function startOpenAICompat({ model = 'mock-chat-model', reply = 'Mock reply.', reasoning = '', models = [{ id: model, object: 'model' }] } = {}) {
     const thought = reasoning ? { reasoning_content: reasoning } : {};
-    /** @type {{ url: string, body: any }[]} */
+    /** @type {{ url: string, body: any, authorization?: string }[]} */
     const log = [];
     const server = http.createServer((req, res) => {
         let raw = '';
@@ -15,7 +16,7 @@ export function startOpenAICompat({ model = 'mock-chat-model', reply = 'Mock rep
         req.on('end', () => {
             let body = {};
             try { body = JSON.parse(raw || '{}'); } catch { /* not JSON */ }
-            log.push({ url: req.url ?? '', body });
+            log.push({ url: req.url ?? '', body, authorization: req.headers.authorization });
             const path = (req.url ?? '').split('?')[0];
             if (path.endsWith('/models')) {
                 res.writeHead(200, { 'Content-Type': 'application/json' });

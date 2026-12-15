@@ -281,6 +281,8 @@ async function getStatusTextgen() {
             body: JSON.stringify({
                 api_server: endpoint,
                 api_type: textgenerationwebui_settings.type,
+                // The key generation uses, so that the check tests it.
+                secret_id: textgenerationwebui_settings.secret_id || undefined,
             }),
             signal: abortStatusCheck.signal,
         });
