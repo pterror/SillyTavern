@@ -61,6 +61,21 @@ export function pagePathsOf(name) {
 }
 
 /**
+ * A setting's key in one of the page's settings objects (`oai_settings`, `textgenerationwebui_settings`...): its one
+ * page path there, or `key`, one of its paths there, for a setting held at several (the connection's model, at one per
+ * type). Throws for a setting the object doesn't hold so.
+ * @param {import('../../packages/areas/settings/setting.js').SettingDeclaration} declaration
+ * @param {string} container
+ * @param {string} [key]
+ * @returns {string}
+ */
+export function pageKeyOf(declaration, container, key) {
+    const keys = (declaration.schema.page ?? []).filter(path => path.startsWith(`${container}.`)).map(path => path.slice(container.length + 1));
+    if (key === undefined ? keys.length !== 1 : !keys.includes(key)) throw new Error(`${declaration.name} has no key ${key ?? ''} in ${container}`);
+    return key ?? keys[0];
+}
+
+/**
  * The value a path of the page's settings shows when no place states its setting: the setting's default, or the path's
  * own where the setting gives its paths defaults of their own (`pageDefaults`, a connection type's model).
  * @param {SettingData} data

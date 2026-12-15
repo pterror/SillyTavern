@@ -62,8 +62,10 @@ declaration, not by a string: `read(X, values)` reads it from values by setting 
 change's), `X.name` names it where a call takes names, `X.schema` is its metadata. The pre-commit hook checks too
 (`scripts/settings-access.mjs`) that every path of the page's settings code reads is one a declaration holds, and that
 every declaration is read outside its module, allowing only what `.settings-access-baseline` lists: the settings read
-only by key lists, list views' families and the settings panel's fields, and the page's state its settings objects
-hold besides settings (the server history, the personas). No name is built from data: what upstream keeps
+only through list views' families, the settings panel's fields or the packages' TypeScript, and the page's state its
+settings objects hold besides settings (the server history, the personas). A list of a settings object's keys (the
+text completion controls', a chat completion preset file's) names each setting by its declaration, its key there
+`pageKeyOf(X, container)`. No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
 in a preset (each text completion server a preset upstream's settings import as one, stating its type and URL). Groupings are metadata, never part of
 a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it) and `file` (the key holding it there),
