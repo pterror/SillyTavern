@@ -37,7 +37,7 @@ const { basedOn, historyWrites, storedValues, valueRecords } = await import('../
 const { USER_LISTS } = await import('../src/settings-model/refs.js');
 const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js');
 const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, resolveField, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
-const { PLAIN_TEMPLATE, REMOVED_SETTING_PATHS, catalogOf, stopStringsOf } = await import('../src/settings-model/settings-compat.js');
+const { PLAIN_TEMPLATE, REMOVED_SETTING_PATHS, catalogOf } = await import('../src/settings-model/settings-compat.js');
 const { VIEW_SETTINGS, schemaOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
 const { holdsSection, presetDraft, presetsFromFiles, switchStatement } = await import('../src/settings-model/presets.js');
 const { keyOf } = await import('../src/settings-model/keys.js');
@@ -82,14 +82,16 @@ const GONE = Object.freeze({
     'instruct/system_same_as_user': { file: 'system_same_as_user', sections: ['template.instruct'], page: ['power_user.instruct.system_same_as_user'], default: false },
     'instruct/enabled': { page: ['power_user.instruct.enabled'], default: false },
     'context/always_force_name2': { file: 'always_force_name2', sections: ['template.context'], page: ['power_user.always_force_name2'], default: false },
-    'context/single_line': { file: 'single_line', sections: ['template.context'], page: ['power_user.single_line'], default: false },
     collapse_newlines: { page: ['power_user.collapse_newlines'], default: false },
     trim_spaces: { page: ['power_user.trim_spaces'], default: true },
 });
 
 /** @param {string} name */
 const isSetting = name => schemaOf(name) !== undefined || Object.hasOwn(GONE, name);
-const GONE_PAGES = new Map(Object.entries(GONE).flatMap(([name, { page }]) => page.map(at => /** @type {[string, string]} */ ([at, name]))));
+/** The page's paths settings had in the former format that they no longer have, by setting. */
+const MOVED_PAGES = Object.freeze({ 'context/single_line': ['power_user.single_line'] });
+const GONE_PAGES = new Map([...Object.entries(GONE).map(([name, { page }]) => /** @type {[string, string[]]} */ ([name, page])), ...Object.entries(MOVED_PAGES)]
+    .flatMap(([name, page]) => page.map(at => /** @type {[string, string]} */ ([at, name]))));
 /** @param {string} at a page's path */
 const settingAt = at => settingAtPage(at) ?? GONE_PAGES.get(at);
 
@@ -622,8 +624,6 @@ async function recoveredMap(lib, entity, field) {
  * @typedef {{ kind: 'user' | 'preset' | 'place' | 'chat', label: string, user: Statement[], presets: Map<string, Statement[]>, plain: { key: string, statements: Statement[] }, instructOn?: boolean, alwaysName?: boolean }} Where
  */
 
-const STOP_STRINGS = /** @type {string} */ (settingAtPage('power_user.custom_stopping_strings'));
-const SINGLE_LINE = 'context/single_line';
 /** The settings removed since statement lists that no other change reads: their statements are left out. */
 const REMOVED = new Set(['trim_spaces', 'collapse_newlines']);
 
@@ -806,26 +806,6 @@ const CHANGES = [
         const out = list.filter(statement => !REMOVED.has(/** @type {string} */ (singleOf(statement))));
         if (out.length !== list.length) note('statements of trim_spaces or collapse_newlines left out');
         return out.length === list.length ? list : out;
-    },
-    // One-line generation is a newline among the custom stop strings: stated wherever the list turned it on, also
-    // through a context template it switched on, and left out of every list.
-    (list, where) => {
-        const states = list.some(statement => singleOf(statement) === SINGLE_LINE);
-        const on = where.kind === 'user'
-            ? userResolved(where, SINGLE_LINE) === true
-            : where.kind !== 'preset' && placeValue(list, where, SINGLE_LINE) === true;
-        if (!states && !on) return list;
-        let out = list.filter(statement => singleOf(statement) !== SINGLE_LINE);
-        if (on) {
-            const strings = stopStringsOf(ownValue(out, STOP_STRINGS) ?? ownValue(where.user, STOP_STRINGS));
-            if (!strings.includes('\n')) {
-                const value = JSON.stringify(['\n', ...strings]);
-                out = [{ set: nameIs(STOP_STRINGS), aspect: VALUE, value }, ...out.filter(statement => singleOf(statement) !== STOP_STRINGS)];
-                note(`${where.kind}: one-line generation stated as a newline stop string`);
-            }
-        }
-        if (where.kind === 'preset' && states) note('context templates: one-line generation left out (stated at the user where switched on)');
-        return out;
     },
     // Chat completion's new chat, new example chat and Claude prefill texts, and its main and post-history prompts, are
     // the chat start, example separator, Start Reply With and system prompt settings text completion reads: a preset's
