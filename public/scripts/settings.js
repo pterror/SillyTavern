@@ -3525,6 +3525,8 @@ export const USER_PROMPT_BIAS = setting('user_prompt_bias', { page: ['power_user
 export const ACTIVE_CHARACTER = setting('active_character', { page: ['active_character'] });
 export const ACTIVE_GROUP = setting('active_group', { page: ['active_group'] });
 export const CHAR_INFO_TAB = setting('char_info/tab', { view: true, editsAt: 'first' });
+// The greeting a tab's character editor pages to: `{ avatar, id, order }` (src/tab-views.js, `showEditorGreeting`).
+export const CHAR_INFO_GREETING = setting('char_info/greeting', { view: true, editsAt: 'first' });
 export const DRAWER_ORDER = setting('drawer_order', { view: true, editsAt: 'first', default: [] });
 export const CHARACTER_LIST = listView('character_list');
 export const GROUP_CANDIDATES = listView('group_candidates');

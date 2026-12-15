@@ -13,7 +13,7 @@ import { greetingOfKey } from '@st/character-editor/protocol';
 
 /**
  * What the character editor's greetings need beyond the store: the writes that tell the pages of an edit, and the
- * setting `greeting`.
+ * tab's view setting `char_info/greeting`.
  * @typedef {object} GreetingPorts
  * @property {(user: User, actor: Actor, avatar: string, id: number,
  *   edit: (current: string) => { value: string } | { refused: string }) =>
@@ -21,7 +21,7 @@ import { greetingOfKey } from '@st/character-editor/protocol';
  * @property {Ports['changeGreetings']} change
  * @property {Ports['shownGreeting']} shown
  * @property {(context: import('@st/server-ui').ActionContext, avatar: string, id: number, order: number) =>
- *   Promise<boolean>} show `showGreeting` of src/tab-views.js
+ *   Promise<unknown>} show `showEditorGreeting` of src/tab-views.js
  */
 
 /**

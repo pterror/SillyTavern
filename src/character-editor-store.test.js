@@ -139,11 +139,11 @@ test('two tabs edit a card: writes merge or are refused with the text now; undo 
         .toEqual({ stale: 'A sly thief. Quick.' });
     expect(await edits('t2')).toMatchObject({ includes: { description: 'b1' } });
 
-    expect(await act('t1', 'characterEditor.undo', {})).not.toHaveProperty('rejected');
+    expect(await act('t1', 'characterEditor.undo', { field: 'description' })).not.toHaveProperty('rejected');
     expect((await card('t2')).text.description).toBe('A sly rogue. Quick.');
-    expect(await act('t1', 'characterEditor.undo', {})).not.toHaveProperty('rejected');
+    expect(await act('t1', 'characterEditor.undo', { field: 'description' })).not.toHaveProperty('rejected');
     expect((await card('t2')).text.description).toBe('A rogue. Quick.');
-    expect(await act('t1', 'characterEditor.redo', {})).not.toHaveProperty('rejected');
+    expect(await act('t1', 'characterEditor.redo', { field: 'description' })).not.toHaveProperty('rejected');
     expect((await card('t2')).text.description).toBe('A sly rogue. Quick.');
 
     const set = 'characterEditor.set';
@@ -151,7 +151,7 @@ test('two tabs edit a card: writes merge or are refused with the text now; undo 
         .toEqual({ stored: 'user' });
     expect(await outcome('t2', set, { field: 'depth_prompt_role', value: 'assistant', base: 'system' }))
         .toEqual({ stale: 'user' });
-    expect(await act('t1', 'characterEditor.undo', {})).not.toHaveProperty('rejected');
+    expect(await act('t1', 'characterEditor.undo', { field: 'depth_prompt_role' })).not.toHaveProperty('rejected');
     expect((await card('t2')).values.depth_prompt_role).toBe('system');
 
     await lib.deleteEntity(TYPE.character, 'rogue.png');
@@ -185,9 +185,9 @@ test('a greeting\'s text is written with history, held by the greeting rules, an
     const texts = async () => (await lib.greetingModel('bard.png')).greetings.map(g => g.text);
     expect(await texts()).toEqual(['Hi', 'Hello there, friend', 'Hey']);
 
-    expect(await act('t3', 'characterEditor.undo', {})).not.toHaveProperty('rejected');
+    expect(await act('t3', 'characterEditor.undo', { field: `greeting:${hello.id}` })).not.toHaveProperty('rejected');
     expect(await texts()).toEqual(['Hi', 'Hello', 'Hey']);
-    expect(await act('t3', 'characterEditor.redo', {})).not.toHaveProperty('rejected');
+    expect(await act('t3', 'characterEditor.redo', { field: `greeting:${hello.id}` })).not.toHaveProperty('rejected');
     expect(await texts()).toEqual(['Hi', 'Hello there, friend', 'Hey']);
     // The exact-text index follows the history's edits.
     expect(await outcome('t3', write, typedGreeting(hey.id, 'Hey', 'Hello', 'g5')))

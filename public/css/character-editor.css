@@ -192,3 +192,12 @@
 .character-editor-world-link > summary {
     cursor: pointer;
 }
+
+.character-editor-totals.neutral_warning {
+    opacity: 1;
+}
+
+.character-editor-token-warning {
+    margin-left: 0.5em;
+    color: inherit;
+}

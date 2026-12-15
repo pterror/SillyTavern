@@ -60,10 +60,12 @@ new text beside an opening that keeps the old text.
 ## The greeting character info shows
 
 The pager holds each greeting with its id, and every pager action names a greeting by its character, id and text hash.
-The shown greeting is the setting `greeting` stated at the character's level, so every tab shows it and it stays
-through closing the panel and a reload; a deleted one gives way to the card's first. A tab's moves may arrive out of
-order: each carries its place among that tab's, and one older than the tab's last stated is not kept. The pager and the chat keep separate positions, and
-two actions copy one to the other, each one request:
+The character editor page's pager shows the greeting of the tab's view setting `char_info/greeting` (with the
+character it is of), so two tabs page apart and each keeps its place through a reload; the old character panel's pager
+shows the setting `greeting` stated at the character's level, which the chat's open answers with. A deleted greeting
+gives way to the card's first. A tab's moves may arrive out of order: each carries its place among that tab's, and one
+older than the tab's last stated is not kept. The pager and the chat keep separate positions, and two actions copy one
+to the other, each one request:
 
 - **Use in chat** makes the shown greeting the open chat's opening, as swiping to it would; the opening the chat had
   keeps its replies. Disabled unless a chat with this character (or a group it is a member of) is open.

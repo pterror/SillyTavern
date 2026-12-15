@@ -1,8 +1,8 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { Component } from 'solid-js';
 import { useTab, useUi } from '@st/page/context';
-import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, TEXT_FIELDS } from '../protocol.ts';
-import type { CardView, EditsView, Field, GreetingsView, TextField } from '../protocol.ts';
+import { CARD_VIEW, EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, TEXT_FIELDS } from '../protocol.ts';
+import type { CardView, EditsView, GreetingsView, Part, StepOutcome, TextField } from '../protocol.ts';
 import { fieldWriter } from './writer.ts';
 import type { FieldWriter } from './writer.ts';
 import { FieldBox } from './FieldBox.tsx';
@@ -15,12 +15,8 @@ import type { OldPage } from './ports.ts';
 
 export type { EditorOptions, FieldEditor, FieldTab, OldPage } from './ports.ts';
 
-// Ctrl+Z and Ctrl+Shift+Z undo and redo the tab's newest step of any field ('tab'), or the newest of the field shown
-// ('field'). Which one is still to be settled.
-const UNDO_SCOPE: 'tab' | 'field' = 'tab';
-
 type TabSpec = { tab: string; label: string } & (
-    | { field: TextField; kind: 'notes' | 'literal'; placeholder: string }
+    | { field: TextField; kind: 'notes' | 'literal'; placeholder: string; find?: true }
     | { field: null }
 );
 
@@ -40,6 +36,7 @@ const TABS: TabSpec[] = [
         field: 'description',
         kind: 'notes',
         placeholder: "Describe your character's physical and mental traits here.",
+        find: true,
     },
     { tab: 'greeting', label: 'Greetings', field: null },
     {
@@ -83,6 +80,7 @@ const TABS: TabSpec[] = [
         field: 'mes_example',
         kind: 'literal',
         placeholder: '(Examples of chat dialog. Begin each example with <START> on a new line.)',
+        find: true,
     },
 ];
 const DEFAULT_TAB = 'creatorNotes';
@@ -130,6 +128,8 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
     const [shown, setShown] = createSignal(DEFAULT_TAB);
     // The tabs shown since the page was drawn: their editors are kept, with their caret and scroll.
     const [visited, setVisited] = createSignal(new Set<string>());
+    // The element of a part (`data-field`) focus was last in, which choosing a tab forgets.
+    const [lastIn, setLastIn] = createSignal<HTMLElement | null>(null);
     const show = (value: unknown) => {
         const next = TABS.some((each) => each.tab === value) ? (value as string) : DEFAULT_TAB;
         setShown(next);
@@ -140,6 +140,7 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
         return fieldTab.watch(show);
     });
     const choose = (value: string) => {
+        setLastIn(null);
         show(value);
         fieldTab.set(value);
     };
@@ -173,41 +174,53 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
         );
     }
 
+    // Undo and redo act on one part, as a text field's own do: the one holding focus, else the one focus was last in
+    // while it is shown, else the shown tab's field. Each element of a part is marked with it (`data-field`).
     let root: HTMLDivElement | undefined;
-    const focusedField = (): Field | undefined => {
-        const active = document.activeElement;
-        const panel = active instanceof Element ? active.closest<HTMLElement>('[data-field]') : null;
-        const field = panel?.dataset['field'] ?? TABS.find((each) => each.tab === shown())?.field;
-        return (field ?? undefined) as Field | undefined;
+    const partOf = (element: Element | null) => element?.closest<HTMLElement>('[data-field]') ?? null;
+    const shownField = (): Part | null => TABS.find((each) => each.tab === shown())?.field ?? null;
+    const lastPart = () => {
+        const last = lastIn();
+        return last?.isConnected === true && last.closest('[hidden]') === null ? (last.dataset['field'] as Part) : null;
     };
-    const step = (type: 'characterEditor.undo' | 'characterEditor.redo') => {
-        const field = UNDO_SCOPE === 'field' ? focusedField() : undefined;
-        void client.send(type, field === undefined ? {} : { field }).then((result) => {
+    const part = (): Part | null =>
+        (partOf(document.activeElement)?.dataset['field'] as Part | undefined) ?? lastPart() ?? shownField();
+    // The list of greetings undone or redone: the greeting its pager is to show.
+    const [reveal, setReveal] = createSignal<number | null>(null);
+    // A part with nothing to undo or redo is left as it is, as a text field's own undo leaves it.
+    const step = (which: 'undo' | 'redo') => {
+        const field = part();
+        if (field === null || !(edits()?.[which] ?? []).includes(field)) return;
+        void client.send(`characterEditor.${which}`, { field }).then((result) => {
             if (!result.ok) props.old.failed(result.error);
+            else if (field === GREETINGS_PART) {
+                const outcome = result.outcome as StepOutcome;
+                if (outcome) setReveal(outcome.show);
+            }
         });
     };
     const undo = () => {
-        step('characterEditor.undo');
+        step('undo');
     };
     const redo = () => {
-        step('characterEditor.redo');
+        step('redo');
     };
     const can = (which: 'undo' | 'redo') => {
-        const steps = edits()?.[which] ?? [];
-        if (UNDO_SCOPE === 'tab') return steps.length > 0;
-        const field = focusedField();
-        return field !== undefined && steps.includes(field);
+        const field = lastPart() ?? shownField();
+        return field !== null && (edits()?.[which] ?? []).includes(field);
     };
-    // A field's editor takes the keys as its tools (`editor.undo`, `editor.redo`); these are for the rest of the page.
+    // A field's editor takes the keys as its tools (`editor.undo`, `editor.redo`); these are for the rest of the page's
+    // parts, such as the greetings' pager. Elsewhere (the tags' input) the keys are the browser's.
     const outsideEditor = () => {
         const active = document.activeElement;
-        return tab.active() && !!root && !!active && root.contains(active) && !active.closest('.cm-editor');
+        if (!tab.active() || !root || !active || !root.contains(active) || active.closest('.cm-editor')) return false;
+        return partOf(active) !== null;
     };
     onCleanup(
         commands.register([
             {
                 id: 'characterEditor.undo',
-                label: t('Undo the last change to the character'),
+                label: t('Undo the last change to the field'),
                 category: t('Character'),
                 icon: 'fa-rotate-left',
                 keys: ['$mod+z'],
@@ -217,7 +230,7 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
             },
             {
                 id: 'characterEditor.redo',
-                label: t('Redo the last change to the character undone'),
+                label: t('Redo the last change to the field undone'),
                 category: t('Character'),
                 icon: 'fa-rotate-right',
                 keys: ['$mod+shift+z', 'ctrl+y'],
@@ -234,11 +247,17 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
             ref={(element: HTMLDivElement) => {
                 root = element;
             }}
+            onFocusIn={(event) => {
+                const now = partOf(event.target instanceof Element ? event.target : null);
+                if (now) setLastIn(now);
+            }}
         >
             <Header
                 avatar={props.avatar}
                 actions={props.old.actions}
                 totals={counts.totals()}
+                // As the old character panel warned (`RA_CountCharTokens` of public/scripts/RossAscends-mods.js).
+                warnAt={Math.max(props.old.contextSize() / 2, 1024)}
                 undo={undo}
                 redo={redo}
                 can={can}
@@ -309,6 +328,8 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
                                     name={card()?.card?.name ?? ''}
                                     page={PAGE}
                                     old={props.old}
+                                    reveal={reveal()}
+                                    revealed={() => setReveal(null)}
                                     undo={undo}
                                     redo={redo}
                                 />
@@ -331,6 +352,7 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
                                         kind={each.kind}
                                         label={t(each.label)}
                                         placeholder={t(each.placeholder)}
+                                        find={each.find === true}
                                         writer={writers.get(each.field)!}
                                         old={props.old}
                                         undo={undo}

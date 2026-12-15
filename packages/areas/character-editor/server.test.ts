@@ -41,7 +41,10 @@ const mergeApart = (base: string, current: string, saved: string) => {
 
 // Characters by avatar, each with its fields and the history of their changes, as the store keeps them.
 function stand() {
-    const cards = new Map<string, { name: string; values: Partial<Record<Part, CardValue>>; greetings: number[] }>();
+    const cards = new Map<
+        string,
+        { name: string; values: Partial<Record<Part, CardValue>>; greetings: number[]; next: number }
+    >();
     const history: { id: string; avatar: string; field: Part; value: CardValue; session: string | null }[] = [];
     let next = 0;
     const shown = new Map<string, number>();
@@ -111,10 +114,10 @@ function stand() {
             });
             return { list, defaultId: card.greetings[0] ?? null };
         },
-        shownGreeting: async (_context, avatar) => shown.get(avatar) ?? null,
-        showGreeting: async (_context, avatar, id, hash) => {
+        shownGreeting: async (context, avatar) => shown.get(`${context.session}/${avatar}`) ?? null,
+        showGreeting: async (context, avatar, id, hash) => {
             if (String(valueOf(avatar, greetingKey(id))).length !== hash) return false;
-            shown.set(avatar, id);
+            shown.set(`${context.session}/${avatar}`, id);
             return true;
         },
         changeGreetings: async (_context, avatar, change) => {
@@ -122,8 +125,8 @@ function stand() {
             if (change.op === 'add') {
                 const same = card.greetings.find((id) => valueOf(avatar, greetingKey(id)) === change.text);
                 if (same !== undefined) return { ok: false, reason: 'Same as another.', same };
-                const id = Math.max(-1, ...card.greetings) + 1;
-                card.greetings.push(id);
+                const id = card.next++;
+                card.greetings.splice(change.position ?? card.greetings.length, 0, id);
                 card.values[greetingKey(id)] = change.text;
                 return { ok: true, id };
             }
@@ -176,6 +179,7 @@ const withRogue = () => {
         name: 'Rogue',
         values: { description: 'A rogue.', [greetingKey(0)]: 'Hi.', [greetingKey(1)]: 'Hello.' },
         greetings: [0, 1],
+        next: 2,
     });
     return s;
 };
@@ -240,18 +244,18 @@ test('typing is one undo step per run; undo and redo lay the step over what othe
     expect((await edits('t1')).undo).toEqual(['description']);
     await act('t2', 'characterEditor.write', typed('A sly old rogue.', 'A sly old rogue. Quick.', 'b1'));
 
-    expect(rejected(await act('t2', 'characterEditor.redo', {}))).not.toBeNull();
-    expect(rejected(await act('t1', 'characterEditor.undo', {}))).toBeNull();
+    expect(rejected(await act('t2', 'characterEditor.redo', { field: 'description' }))).not.toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.undo', { field: 'description' }))).toBeNull();
     expect((await card('t1')).card?.text.description).toBe('A rogue. Quick.');
     expect(await edits('t1')).toMatchObject({ undo: [], redo: ['description'] });
-    expect(rejected(await act('t1', 'characterEditor.undo', {}))).not.toBeNull();
-    expect(rejected(await act('t1', 'characterEditor.redo', {}))).toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.undo', { field: 'description' }))).not.toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.redo', { field: 'description' }))).toBeNull();
     expect((await card('t1')).card?.text.description).toBe('A sly old rogue. Quick.');
     expect(await edits('t1')).toMatchObject({ undo: ['description'], redo: [] });
 
     // Another tab rewrote what the step wrote: the undo is refused and kept.
     await act('t2', 'characterEditor.write', typed('A sly old rogue. Quick.', 'A grey rogue. Quick.', 'b2'));
-    expect(rejected(await act('t1', 'characterEditor.undo', {}))).not.toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.undo', { field: 'description' }))).not.toBeNull();
     expect((await edits('t1')).undo).toEqual(['description']);
     expect((await card('t1')).card?.text.description).toBe('A grey rogue. Quick.');
 });
@@ -292,7 +296,7 @@ test('a written value that the history doesn’t hold is undone to what it was',
     } finally {
         Date.now = realNow;
     }
-    await act('t1', 'characterEditor.undo', {});
+    await act('t1', 'characterEditor.undo', { field: 'description' });
     expect((await card('t1')).card?.text.description).toBe('Imported.');
 });
 
@@ -314,7 +318,7 @@ test('a set is stored over the value its control showed, else refused with the v
     );
     expect((await card('t1')).card?.values.talkativeness).toBe(0.8);
     expect((await edits('t1')).undo).toEqual(['talkativeness']);
-    await act('t1', 'characterEditor.undo', {});
+    await act('t1', 'characterEditor.undo', { field: 'talkativeness' });
     expect((await card('t1')).card?.values.talkativeness).toBeNull();
 });
 
@@ -352,7 +356,7 @@ test('greetings: written as typed with history and undo, held when blank or anot
     expect((await greetings('t1')).greetings?.list[1]?.text).toBe('Hello there.');
     expect(rejected(await act('t1', 'characterEditor.greetingWrite', greetingTyped(7, 'x', 'y', 'g4')))).not.toBeNull();
 
-    expect(rejected(await act('t1', 'characterEditor.undo', {}))).toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.undo', { field: 'greeting:1' }))).toBeNull();
     expect((await greetings('t1')).greetings?.list[1]?.text).toBe('Hello.');
     expect(await edits('t1')).toMatchObject({ undo: [], redo: ['greeting:1'] });
 });
@@ -382,4 +386,97 @@ test('greetings: added with their first edit, deleted, moved, made default, and 
     expect(rejected(await act('t1', 'characterEditor.showGreeting', { id: 2, hash: 4, order: 1 }))).toBeNull();
     expect((await greetings('t1')).shown).toBe(2);
     expect(rejected(await act('t1', 'characterEditor.showGreeting', { id: 2, hash: 5, order: 2 }))).not.toBeNull();
+});
+
+test('undo and redo are per part: a new step of one part ends only that part’s redo', async () => {
+    const { act, edits } = withRogue();
+    await act('t1', 'characterEditor.open', { character: ROGUE });
+    await act('t1', 'characterEditor.write', typed('A rogue.', 'A sly rogue.', 'a1'));
+    await act('t1', 'characterEditor.write', typed('', 'Quiet.', 'a2', 'personality'));
+    expect(rejected(await act('t1', 'characterEditor.undo', { field: 'description' }))).toBeNull();
+    expect(await edits('t1')).toMatchObject({ undo: ['personality'], redo: ['description'] });
+    await act('t1', 'characterEditor.write', typed('Quiet.', 'Quiet!', 'a3', 'personality'));
+    expect((await edits('t1')).redo).toEqual(['description']);
+    await act('t1', 'characterEditor.write', typed('A rogue.', 'A rogue!', 'a4'));
+    expect((await edits('t1')).redo).toEqual([]);
+});
+
+test('the list of greetings has its own undo: adds, deletes and moves, apart from the greetings’ text', async () => {
+    const { act, edits, greetings } = withRogue();
+    await act('t1', 'characterEditor.open', { character: ROGUE });
+    const list = async () => (await greetings('t1')).greetings?.list.map((each) => each.text);
+    const undo = (field = 'greetings') => act('t1', 'characterEditor.undo', { field });
+    const redo = (field = 'greetings') => act('t1', 'characterEditor.redo', { field });
+
+    await act('t1', 'characterEditor.greetingAdd', { text: 'Hey.', change: 'a1' });
+    await act('t1', 'characterEditor.greetingWrite', greetingTyped(2, 'Hey.', 'Hey you.', 'a2'));
+    expect((await edits('t1')).undo).toEqual(['greeting:2', 'greetings']);
+    await act('t1', 'characterEditor.greeting', {
+        op: 'move',
+        id: 2,
+        hash: 8,
+        side: 'before',
+        target: 0,
+        targetHash: 3,
+    });
+    await act('t1', 'characterEditor.greeting', { op: 'delete', id: 0, hash: 3 });
+    expect(await list()).toEqual(['Hey you.', 'Hello.']);
+
+    // The delete undone adds "Hi." back where it was, as the default, under a new id.
+    const restored = await undo();
+    expect(outcome(restored)).toEqual({ show: 3 });
+    expect(await list()).toEqual(['Hey you.', 'Hi.', 'Hello.']);
+    expect(outcome(await undo())).toEqual({ show: 2 });
+    expect(await list()).toEqual(['Hi.', 'Hello.', 'Hey you.']);
+    // Undoing the add deletes the greeting with the text it has now; the text's own step is left.
+    expect(outcome(await undo())).toEqual({ show: 1 });
+    expect(await list()).toEqual(['Hi.', 'Hello.']);
+    expect(rejected(await undo())).not.toBeNull();
+    expect(await edits('t1')).toMatchObject({ undo: ['greeting:2'], redo: ['greetings'] });
+
+    await redo();
+    expect(await list()).toEqual(['Hi.', 'Hello.', 'Hey you.']);
+    await redo();
+    expect(await list()).toEqual(['Hey you.', 'Hi.', 'Hello.']);
+    await redo();
+    expect(await list()).toEqual(['Hey you.', 'Hello.']);
+    expect(rejected(await redo())).not.toBeNull();
+    // The text's step names a greeting that is gone: it is dropped.
+    expect(rejected(await undo('greeting:2'))).not.toBeNull();
+    expect((await edits('t1')).undo).toEqual(['greetings']);
+});
+
+test('a move is undone beside the greeting it was next to, and refused when neither is there', async () => {
+    const { act, cards, greetings } = withRogue();
+    await act('t1', 'characterEditor.open', { character: ROGUE });
+    await act('t1', 'characterEditor.greetingAdd', { text: 'Hey.', change: 'a1' });
+    await act('t1', 'characterEditor.greeting', {
+        op: 'move',
+        id: 0,
+        hash: 3,
+        side: 'after',
+        target: 2,
+        targetHash: 4,
+    });
+    const ids = async () => (await greetings('t1')).greetings?.list.map((each) => each.id);
+    expect(await ids()).toEqual([1, 2, 0]);
+    cards.get(ROGUE)!.greetings = [2, 0, 1];
+    await act('t1', 'characterEditor.undo', { field: 'greetings' });
+    expect(await ids()).toEqual([2, 0, 1]);
+    cards.get(ROGUE)!.greetings = [0, 2];
+    expect(rejected(await act('t1', 'characterEditor.redo', { field: 'greetings' }))).toBeNull();
+    // 1, after it when the undo moved it, is gone: it goes back after 2, before it then.
+    expect(await ids()).toEqual([2, 0]);
+    await act('t1', 'characterEditor.undo', { field: 'greetings' });
+    cards.get(ROGUE)!.greetings = [0];
+    expect(rejected(await act('t1', 'characterEditor.redo', { field: 'greetings' }))).not.toBeNull();
+});
+
+test('each tab’s pager shows its own greeting', async () => {
+    const { act, greetings } = withRogue();
+    await act('t1', 'characterEditor.open', { character: ROGUE });
+    await act('t2', 'characterEditor.open', { character: ROGUE });
+    await act('t1', 'characterEditor.showGreeting', { id: 1, hash: 6, order: 1 });
+    expect((await greetings('t1')).shown).toBe(1);
+    expect((await greetings('t2')).shown).toBeNull();
 });

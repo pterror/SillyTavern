@@ -10,12 +10,13 @@ export type FieldTab = {
 
 // What the page asks of the old page for a field's editor: the shared editor (chat-text/editor.js) over `text`,
 // drawn as the field's kind of card text, its macros filled in for the character `avatar`; it calls `edited` after each
-// edit, and its undo and redo keys run `undo` and `redo`.
+// edit, and its undo and redo keys run `undo` and `redo`. `find`: whether it has find and replace.
 export type EditorOptions = {
     avatar: string;
     kind: 'notes' | 'literal' | 'greeting';
     label: string;
     placeholder: string;
+    find: boolean;
     text: TextPort;
     edited(): void;
     undo: () => void;
@@ -34,6 +35,8 @@ export type OldPage = {
     // Holds the character in the old page while its editor is open; the returned function lets it go.
     hold(avatar: string): () => void;
     cardCounts: CardCounts;
+    // The context size of the API the old page uses now, in tokens.
+    contextSize(): number;
     actions: CardActions;
 };
 
@@ -48,6 +51,8 @@ export type CardActions = {
     duplicate(avatar: string): Promise<void>;
     toPersona(avatar: string): Promise<void>;
     openSource(avatar: string): Promise<void>;
+    // Whether the card names a source to open.
+    hasSource(avatar: string): Promise<boolean>;
     // Asks for a card, from a file or a URL, to replace the character with.
     replace(avatar: string): Promise<void>;
     importTags(avatar: string): Promise<void>;

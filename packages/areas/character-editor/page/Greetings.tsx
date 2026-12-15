@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal } from 'solid-js';
 import { useTab, useUi } from '@st/page/context';
-import { EDITS_VIEW, GREETINGS_VIEW, greetingKey } from '../protocol.ts';
+import type { Accessor } from 'solid-js';
+import { EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, greetingKey } from '../protocol.ts';
 import type { EditsView, Greeting, GreetingOutcome, GreetingsView } from '../protocol.ts';
 import { FieldBox } from './FieldBox.tsx';
 import type { OldPage } from './ports.ts';
@@ -8,16 +9,21 @@ import { fieldWriter } from './writer.ts';
 import type { FieldWriter, Held } from './writer.ts';
 
 // A greeting the pager edits: a stored one by its id, or (`id` null) a new one, added once its first edit is written.
-// A new one keeps its slot, and so its editor, once added.
-type Slot = { id: number | null; writer: FieldWriter };
+// A new one keeps its slot, and so its editor, once added. `held`: its text the server held back unsaved.
+type Slot = { id: Accessor<number | null>; held: Accessor<Held>; writer: FieldWriter };
 
-// The character's greetings, one at a time: paged through, written as typed, added, deleted and moved.
+// The character's greetings, one at a time: paged through, written as typed, added, deleted and moved. Each greeting
+// shown keeps its editor while it is in the list, so what it has unsaved (a text held back, a write refused as stale
+// and written again) stays with it when the pager moves away and back. `reveal`: a greeting to page to once the list
+// has it, which `revealed` then forgets.
 export function Greetings(props: {
     avatar: string;
     name: string;
     page: string;
     old: OldPage;
     count: (position: number) => number | null;
+    reveal: number | null;
+    revealed: () => void;
     undo: () => void;
     redo: () => void;
 }) {
@@ -40,7 +46,6 @@ export function Greetings(props: {
         },
     );
     const [draft, setDraft] = createSignal<Slot | null>(null);
-    const [held, setHeld] = createSignal<Held>(null);
 
     const shownId = () => {
         const wanted = paged() ?? view()?.shown ?? null;
@@ -57,7 +62,6 @@ export function Greetings(props: {
 
     const show = (greeting: Greeting | undefined) => {
         setDraft(null);
-        setHeld(null);
         if (!greeting) return;
         setPaged(greeting.id);
         const move = { id: greeting.id, hash: greeting.hash, order: nextOrder() };
@@ -72,24 +76,27 @@ export function Greetings(props: {
     };
 
     const slots = new Map<number, Slot>();
-    const slotFor = (id: number | null): Slot => {
-        const slot: Slot = { id, writer: null as unknown as FieldWriter };
-        slot.writer = fieldWriter({
+    const slotFor = (first: number | null): Slot => {
+        const [id, setId] = createSignal(first);
+        const [held, setHeld] = createSignal<Held>(null);
+        const writer = fieldWriter({
             page: props.page,
             read: () => {
-                if (slot.id === null) return { text: '', includes: undefined };
-                const greeting = list().find((each) => each.id === slot.id);
+                const now = id();
+                if (now === null) return { text: '', includes: undefined };
+                const greeting = list().find((each) => each.id === now);
                 return greeting ? { text: greeting.text, includes: edits()?.includes[greetingKey(greeting.id)] } : null;
             },
             send: async (payload) => {
-                if (slot.id !== null) return client.send('characterEditor.greetingWrite', { id: slot.id, ...payload });
+                const now = id();
+                if (now !== null) return client.send('characterEditor.greetingWrite', { id: now, ...payload });
                 const sent = await client.send('characterEditor.greetingAdd', {
                     text: payload.text,
                     change: payload.change,
                 });
                 const outcome = sent.ok ? (sent.outcome as GreetingOutcome) : null;
                 if (outcome && 'id' in outcome) {
-                    slot.id = outcome.id;
+                    setId(outcome.id);
                     slots.set(outcome.id, slot);
                     setPaged(outcome.id);
                     setDraft(null);
@@ -104,7 +111,8 @@ export function Greetings(props: {
             failed: (error) => props.old.failed(error),
             held: setHeld,
         });
-        if (id !== null) slots.set(id, slot);
+        const slot: Slot = { id, held, writer };
+        if (first !== null) slots.set(first, slot);
         return slot;
     };
     const current = (): Slot | null => {
@@ -113,25 +121,38 @@ export function Greetings(props: {
         const id = shownId();
         return id === null ? null : (slots.get(id) ?? slotFor(id));
     };
+    // The slots whose editors are drawn: each shown since the page was, while it is the draft or in the list.
+    const [drawn, setDrawn] = createSignal<Slot[]>([]);
     createEffect(
-        () => {
-            const slot = current();
-            const id = slot?.id ?? null;
-            if (id === null) return [slot];
-            return [slot, list().find((each) => each.id === id)?.text, edits()?.includes[greetingKey(id)]];
+        () => [current(), draft(), list()] as const,
+        ([shown, making, all]) => {
+            const kept = (slot: Slot) => {
+                const id = slot.id();
+                return slot === shown || slot === making || (id !== null && all.some((each) => each.id === id));
+            };
+            for (const [id, slot] of slots) if (!kept(slot)) slots.delete(id);
+            setDrawn((before) => {
+                const now = before.filter(kept);
+                return shown && !now.includes(shown) ? [...now, shown] : now;
+            });
         },
-        () => current()?.writer.heard(),
+    );
+    createEffect(
+        () => (props.reveal === null ? undefined : list().find((each) => each.id === props.reveal)),
+        (greeting) => {
+            if (!greeting) return;
+            props.revealed();
+            show(greeting);
+        },
     );
 
     const shownGreeting = () => list().find((each) => each.id === shownId());
     const add = () => {
-        setHeld(null);
         if (!draft()) setDraft(slotFor(null));
     };
     const remove = async () => {
         if (draft()) {
             setDraft(null);
-            setHeld(null);
             return;
         }
         const greeting = shownGreeting();
@@ -170,6 +191,7 @@ export function Greetings(props: {
                 if (!result.ok) props.old.failed(result.error);
             });
     };
+    const held = () => current()?.held() ?? null;
     const sameAt = () => {
         const now = held();
         return now && 'same' in now ? list().findIndex((each) => each.id === now.same) : -1;
@@ -177,7 +199,7 @@ export function Greetings(props: {
 
     return (
         <div class="character-editor-greetings">
-            <div class="character-editor-pager" role="group" aria-label={t('Greetings')}>
+            <div class="character-editor-pager" role="group" aria-label={t('Greetings')} data-field={GREETINGS_PART}>
                 <button
                     type="button"
                     class="menu_button fa-solid fa-chevron-left character-editor-greeting-prev"
@@ -253,23 +275,39 @@ export function Greetings(props: {
                     {t('Greetings')}
                 </button>
             </div>
-            <Show when={current()} fallback={<p class="character-editor-empty">{t('No greetings yet.')}</p>}>
-                {(slot) => (
-                    <For each={[slot()]}>
-                        {(each) => (
+            <For each={drawn()}>
+                {(slot) => {
+                    createEffect(
+                        () => {
+                            const id = slot.id();
+                            if (id === null) return [];
+                            return [list().find((each) => each.id === id)?.text, edits()?.includes[greetingKey(id)]];
+                        },
+                        () => slot.writer.heard(),
+                    );
+                    return (
+                        <div
+                            class="character-editor-greeting"
+                            data-field={slot.id() === null ? undefined : greetingKey(slot.id()!)}
+                            hidden={current() !== slot}
+                        >
                             <FieldBox
                                 avatar={props.avatar}
                                 kind="greeting"
                                 label={t('Greeting')}
                                 placeholder={t('This will be the greeting from the character that starts every chat.')}
-                                writer={each.writer}
+                                find
+                                writer={slot.writer}
                                 old={props.old}
                                 undo={props.undo}
                                 redo={props.redo}
                             />
-                        )}
-                    </For>
-                )}
+                        </div>
+                    );
+                }}
+            </For>
+            <Show when={!current()}>
+                <p class="character-editor-empty">{t('No greetings yet.')}</p>
             </Show>
             <Show when={held()}>
                 {(now) => (

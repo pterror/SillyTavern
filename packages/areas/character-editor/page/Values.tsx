@@ -40,7 +40,7 @@ export function NoteDepth(props: { old: OldPage }) {
     };
     return (
         <div class="character-editor-note-place">
-            <label>
+            <label data-field="depth_prompt_depth">
                 {t('@ Depth')}
                 <input
                     type="number"
@@ -56,7 +56,7 @@ export function NoteDepth(props: { old: OldPage }) {
                     }}
                 />
             </label>
-            <label>
+            <label data-field="depth_prompt_role">
                 {t('Role')}
                 <select
                     class="text_pole character-editor-role"
@@ -82,7 +82,7 @@ export function Talkativeness(props: { old: OldPage }) {
         return typeof number === 'number' && Number.isFinite(number) ? number : TALKATIVENESS_DEFAULT;
     };
     return (
-        <label class="character-editor-talkativeness">
+        <label class="character-editor-talkativeness" data-field="talkativeness">
             {t('Talkativeness')}
             <input
                 type="range"

@@ -9,13 +9,15 @@ import {
     adjustCharacterCrop, characterFieldBaseline, characterThumbnail, deleteCharacter, duplicateCharacter, importCharacterTags,
     openCharacterSource, removeCharacterAvatar, renameCharacter, replaceCharacter, saveCharacterField, uploadCharacterAvatar,
 } from '../script.js';
-import { characterSaved, getOneCharacter } from './character-list.js';
+import { characterSaved, getCharacterSource, getOneCharacter } from './character-list.js';
 import { cacheCharacter, charactersStore, retainCachedCharacters } from './character-store.js';
 import { convertCharacterToPersona } from './personas.js';
 import { openGlobalStylesPreferenceDialog } from './chats.js';
 import { characterTagsOf } from './tags.js';
 import { extraBooksOf, openCharacterBook, openWorld, sendAuxBooksOp, worldNames } from './world-links.js';
-import { getCharaFilename } from './utils.js';
+import { getCharaFilename, isValidUrl } from './utils.js';
+import { main_api, max_context } from './generation-params.js';
+import { oai_settings } from './chat-completion-settings.js';
 import { getTokenizerState } from './tokenizers.js';
 import { getRequestHeaders } from './request-headers.js';
 import { renderTemplateAsync } from './templates.js';
@@ -57,7 +59,7 @@ export const characterEditorPage = {
             refresh: () => view.refresh(),
         };
     },
-    editor(host, { avatar, kind, label, placeholder, text, edited, undo, redo }) {
+    editor(host, { avatar, kind, label, placeholder, find, text, edited, undo, redo }) {
         const values = new MacroValues(() => ({ avatar_url: avatar }));
         const scope = ownStyleScope();
         /** @type {import('./chat-text/editor.js').ChatEditor | null} */
@@ -81,6 +83,7 @@ export const characterEditorPage = {
                 initial,
                 text,
                 edit: () => edited(),
+                find,
                 tools: [
                     { id: 'undo', label: page.t`Undo`, run: () => (undo(), true) },
                     { id: 'redo', label: page.t`Redo`, run: () => (redo(), true) },
@@ -117,6 +120,7 @@ export const characterEditorPage = {
         };
     },
     tags: characterTagsOf,
+    contextSize: () => (main_api === 'openai' ? oai_settings.openai_max_context : max_context),
     async cardCounts(avatar) {
         const body = JSON.stringify({ state: getTokenizerState(), displayed_card: avatar });
         const response = await fetch('/api/tokenizers/current/tokenizer', { method: 'POST', headers: getRequestHeaders(), body });
@@ -167,6 +171,10 @@ export const characterEditorPage = {
             await convertCharacterToPersona(avatar);
         },
         openSource: async avatar => openCharacterSource(await loaded(avatar)),
+        async hasSource(avatar) {
+            const source = getCharacterSource(await loaded(avatar));
+            return Boolean(source) && isValidUrl(source);
+        },
         replace: avatar => replaceCharacter(avatar),
         async importTags(avatar) {
             await importCharacterTags(await loaded(avatar));

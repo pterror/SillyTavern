@@ -5,6 +5,7 @@ import {
     CARD_VIEW,
     EDITS_VIEW,
     FIELDS,
+    GREETINGS_PART,
     GREETINGS_VIEW,
     TEXT_FIELDS,
     VALUE_FIELDS,
@@ -25,6 +26,7 @@ import type {
     GreetingsView,
     Part,
     SetOutcome,
+    StepOutcome,
     ValueField,
     WriteOutcome,
 } from './protocol.ts';
@@ -76,16 +78,18 @@ export type Ports = {
     ): Promise<{ before: CardValue; after: CardValue } | null>;
     // The character's greetings, read through the store; null when there is no such character.
     readGreetings(user: User, avatar: string): Promise<{ list: Greeting[]; defaultId: number | null } | null>;
-    // The id of the greeting the character's pager shows, as the tab reads the setting `greeting`; null for none.
+    // The id of the greeting the tab's pager shows for the character, its view setting `char_info/greeting`; null for
+    // none.
     shownGreeting(context: ViewContext, avatar: string): Promise<number | null>;
-    // States the greeting the pager shows (`showGreeting` of src/tab-views.js); false when the greeting isn't the one
-    // `hash` names.
+    // States the greeting the tab's pager shows (`showEditorGreeting` of src/tab-views.js), unless a
+    // later move of the tab's is; false when the greeting isn't the one `hash` names.
     showGreeting(context: ActionContext, avatar: string, id: number, hash: number, order: number): Promise<boolean>;
-    // Adds, deletes, moves or makes default a greeting (`changeGreetings` of src/endpoints/characters.js).
+    // Adds (after the others, or at `position` of a list `expectedLength` long), deletes, moves or makes default a
+    // greeting (`changeGreetings` of src/endpoints/characters.js).
     changeGreetings(
         context: ActionContext,
         avatar: string,
-        change: GreetingOp | { op: 'add'; text: string },
+        change: GreetingOp | { op: 'add'; text: string; position?: number; expectedLength?: number },
     ): Promise<GreetingChanged>;
     // `src/draft-merge.js`'s.
     baseOf(text: string, changes: DraftChange[]): string | null;
@@ -98,23 +102,46 @@ export const TYPING_RUN = 1500;
 export const STEPS_KEPT = 200;
 
 const cardValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
-const part = v.union([v.picklist(FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/))]);
+const textPart = v.union([v.picklist(FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/))]);
+const greetingId = v.number();
 // The store history's changes `from` to `to`, each over the one before, made at `at` (ms) the latest; `before`: the
 // value before them when the history can't give it (`Written.before`).
-const step = v.object({
-    field: part,
+const textStep = v.object({
+    field: textPart,
     from: v.string(),
     to: v.string(),
     at: v.number(),
     before: v.optional(cardValue),
 });
+// A change the tab made to the list of greetings, at `at` (ms): an add; a delete, with where the greeting was and
+// whether it was the default; a move, with the greetings it was between before it (null past either end).
+const listChange = v.variant('kind', [
+    v.object({ kind: v.literal('added'), id: greetingId }),
+    v.object({
+        kind: v.literal('deleted'),
+        id: greetingId,
+        text: v.string(),
+        position: v.number(),
+        wasDefault: v.boolean(),
+    }),
+    v.object({
+        kind: v.literal('moved'),
+        id: greetingId,
+        prev: v.nullable(greetingId),
+        next: v.nullable(greetingId),
+    }),
+]);
+type ListChange = v.InferOutput<typeof listChange>;
+const listStep = v.object({ field: v.literal(GREETINGS_PART), at: v.number(), change: listChange });
+const step = v.union([listStep, textStep]);
 type Step = v.InferOutput<typeof step>;
+type ListStep = v.InferOutput<typeof listStep>;
 
 const editorState = v.object({
     subject: v.object({ character: v.pipe(v.string(), v.minLength(1)) }),
     undo: v.array(step),
     redo: v.array(step),
-    includes: v.record(part, v.string()),
+    includes: v.record(textPart, v.string()),
 });
 type EditorState = v.InferOutput<typeof editorState>;
 
@@ -190,23 +217,31 @@ export function characterEditorArea(ports: Ports) {
     };
 
     const kept = (steps: Step[]) => steps.slice(-STEPS_KEPT);
+    // A new step of a part ends what it could redo, as a text field's own edit does; the other parts' redo stays.
+    const redoWithout = (now: EditorState, field: Part) => now.redo.filter((each) => each.field !== field);
 
     // A stored write as a step of the tab's: the step on top of `undo` when it continues its run of typing.
     const stepped = (now: EditorState, field: Part, written: Written, run: boolean): EditorState => {
         if (written.change === null) return now;
         const at = Date.now();
         const top = now.undo.at(-1);
-        if (run && top?.field === field && written.previous === top.to && at - top.at < TYPING_RUN) {
-            return { ...now, undo: [...now.undo.slice(0, -1), { ...top, to: written.change, at }], redo: [] };
+        const redo = redoWithout(now, field);
+        const continues = top !== undefined && 'to' in top && top.field === field && written.previous === top.to;
+        if (run && continues && at - top.at < TYPING_RUN) {
+            return { ...now, undo: [...now.undo.slice(0, -1), { ...top, to: written.change, at }], redo };
         }
         const made: Step = {
-            field,
+            field: field as Exclude<Part, typeof GREETINGS_PART>,
             from: written.change,
             to: written.change,
             at,
             ...(written.before === undefined ? {} : { before: written.before }),
         };
-        return { ...now, undo: kept([...now.undo, made]), redo: [] };
+        return { ...now, undo: kept([...now.undo, made]), redo };
+    };
+    const listStepped = (now: EditorState, change: ListChange): EditorState => {
+        const made: ListStep = { field: GREETINGS_PART, at: Date.now(), change };
+        return { ...now, undo: kept([...now.undo, made]), redo: redoWithout(now, GREETINGS_PART) };
     };
 
     const opened = (session: string) => {
@@ -266,17 +301,135 @@ export function characterEditorArea(ports: Ports) {
             return { changed: [EDITS_VIEW], own: [CARD_VIEW, EDITS_VIEW], outcome };
         });
 
-    // Lays the reverse of `taken`, the newest step of `from` (of `field`, when given), over the part as it is, and
-    // moves it to `to` as the step that reverses it back.
-    const reverse = (context: ActionContext, field: Part | undefined, from: 'undo' | 'redo') =>
+    // Where the greeting `id` is in `list`, with the greetings before and after it (null past either end).
+    const placeOf = (list: Greeting[], id: number) => {
+        const at = list.findIndex((each) => each.id === id);
+        return { at, prev: list[at - 1]?.id ?? null, next: list[at + 1]?.id ?? null };
+    };
+
+    // Makes the reverse of a change to the list of greetings: what the reverse changed, as a change it can be reversed
+    // by in turn, and the greeting to show; else why it can't be, and whether the change can never be reversed now.
+    const reverseList = async (
+        context: ActionContext,
+        avatar: string,
+        change: ListChange,
+    ): Promise<{ done: ListChange; show: number | null } | { rejected: string; drop: boolean }> => {
+        const read = await ports.readGreetings(context.user, avatar);
+        if (read === null) return { rejected: GONE, drop: false };
+        const { list, defaultId } = read;
+        const hashOf = (id: number) => list.find((each) => each.id === id)?.hash;
+        const refused = (result: GreetingChanged) => ({
+            rejected: result.ok ? GREETING_GONE : result.reason,
+            drop: false,
+        });
+        if (change.kind === 'deleted') {
+            const position = Math.min(change.position, list.length);
+            const added = await ports.changeGreetings(context, avatar, {
+                op: 'add',
+                text: change.text,
+                position,
+                expectedLength: list.length,
+            });
+            if (!added.ok) return { rejected: added.same === undefined ? added.reason : WOULD_DUPLICATE, drop: false };
+            if (added.id === undefined) return refused(added);
+            if (change.wasDefault) {
+                const hash = (await ports.readGreetings(context.user, avatar))?.list.find(
+                    (g) => g.id === added.id,
+                )?.hash;
+                if (hash !== undefined)
+                    await ports.changeGreetings(context, avatar, { op: 'default', id: added.id, hash });
+            }
+            return { done: { kind: 'added', id: added.id }, show: added.id };
+        }
+        const place = placeOf(list, change.id);
+        const hash = hashOf(change.id);
+        if (place.at < 0 || hash === undefined) return { rejected: GREETING_GONE, drop: true };
+        if (change.kind === 'added') {
+            const deleted = await ports.changeGreetings(context, avatar, { op: 'delete', id: change.id, hash });
+            if (!deleted.ok) return refused(deleted);
+            const { id } = change;
+            const done: ListChange = {
+                kind: 'deleted',
+                id,
+                text: list[place.at]!.text,
+                position: place.at,
+                wasDefault: defaultId === id,
+            };
+            return { done, show: place.next ?? place.prev };
+        }
+        // Back before the greeting that was after it, else after the one that was before it.
+        const beside = [
+            { side: 'before', target: change.next },
+            { side: 'after', target: change.prev },
+        ] as const;
+        const back = beside.find(
+            ({ target }) => target !== null && target !== change.id && hashOf(target) !== undefined,
+        );
+        if (!back) return { rejected: CHANGED_SINCE, drop: false };
+        const target = back.target!;
+        const moved = await ports.changeGreetings(context, avatar, {
+            op: 'move',
+            id: change.id,
+            hash,
+            side: back.side,
+            target,
+            targetHash: hashOf(target)!,
+        });
+        if (!moved.ok) return refused(moved);
+        return { done: { kind: 'moved', id: change.id, prev: place.prev, next: place.next }, show: change.id };
+    };
+
+    // Reverses the newest step of the list of greetings in `from`, and moves it to the other as the step that reverses
+    // it back. A delete undone adds the greeting under a new id, which the list's other steps then name it by.
+    const reverseListStep = async (context: ActionContext, from: 'undo' | 'redo'): Promise<ActionResult> => {
+        const open = opened(context.session);
+        if (!open) return { rejected: NOTHING_OPEN, changed: [] };
+        const steps = open.now[from];
+        const at = steps.findLastIndex((each) => each.field === GREETINGS_PART);
+        if (at < 0) return { rejected: from === 'undo' ? NOTHING_TO_UNDO : NOTHING_TO_REDO, changed: [] };
+        const taken = steps[at] as ListStep;
+        const without = { ...open.now, [from]: steps.toSpliced(at, 1) };
+        const reversed = await reverseList(context, open.avatar, taken.change);
+        if ('rejected' in reversed) {
+            if (reversed.drop) state.set(context.session, without);
+            return { rejected: reversed.rejected, changed: reversed.drop ? [EDITS_VIEW] : [], own: [GREETINGS_VIEW] };
+        }
+        const { done, show } = reversed;
+        const renamed = (each: Step): Step => {
+            if (!('change' in each) || taken.change.kind !== 'deleted' || done.kind !== 'added') return each;
+            const was = taken.change.id;
+            const of = (id: number) => (id === was ? done.id : id);
+            const change = each.change;
+            if (change.kind === 'moved') {
+                const prev = change.prev === null ? null : of(change.prev);
+                const next = change.next === null ? null : of(change.next);
+                return { ...each, change: { ...change, id: of(change.id), prev, next } };
+            }
+            return { ...each, change: { ...change, id: of(change.id) } };
+        };
+        const other = from === 'undo' ? 'redo' : 'undo';
+        const back: ListStep = { field: GREETINGS_PART, at: Date.now(), change: done };
+        state.set(context.session, {
+            ...without,
+            [from]: without[from].map(renamed),
+            [other]: kept([...without[other].map(renamed), back]),
+        });
+        const outcome: StepOutcome = show === null ? undefined : { show };
+        return { changed: [EDITS_VIEW], own: [GREETINGS_VIEW, EDITS_VIEW], outcome };
+    };
+
+    // Lays the reverse of `taken`, the newest step of `field` in `from`, over the part as it is, and moves it to the
+    // other as the step that reverses it back.
+    const reverse = (context: ActionContext, field: Part, from: 'undo' | 'redo') =>
         inLane(context.session, async (): Promise<ActionResult> => {
+            if (field === GREETINGS_PART) return reverseListStep(context, from);
             const open = opened(context.session);
             if (!open) return { rejected: NOTHING_OPEN, changed: [] };
             const steps = open.now[from];
-            const at = steps.findLastIndex((each) => field === undefined || each.field === field);
+            const at = steps.findLastIndex((each) => each.field === field);
             const nothing = from === 'undo' ? NOTHING_TO_UNDO : NOTHING_TO_REDO;
             if (at < 0) return { rejected: nothing, changed: [] };
-            const taken = steps[at]!;
+            const taken = steps[at] as v.InferOutput<typeof textStep>;
             const target = taken.field as Part;
             const without = { ...open.now, [from]: steps.toSpliced(at, 1) };
             const around = await ports.around(context.user, open.avatar, target, taken.to, taken.from);
@@ -342,8 +495,8 @@ export function characterEditorArea(ports: Ports) {
                 }),
             'characterEditor.write': (context, { field, ...payload }) => write(context, field, payload),
             'characterEditor.set': set,
-            'characterEditor.undo': (context, { field }) => reverse(context, field as Part | undefined, 'undo'),
-            'characterEditor.redo': (context, { field }) => reverse(context, field as Part | undefined, 'redo'),
+            'characterEditor.undo': (context, { field }) => reverse(context, field as Part, 'undo'),
+            'characterEditor.redo': (context, { field }) => reverse(context, field as Part, 'redo'),
             'characterEditor.greetingWrite': (context, { id, ...payload }) => write(context, greetingKey(id), payload),
             'characterEditor.greetingAdd': (context, { text, change }) =>
                 inLane(context.session, async (): Promise<ActionResult> => {
@@ -357,24 +510,44 @@ export function characterEditorArea(ports: Ports) {
                     }
                     if (added.id === undefined) return { rejected: GREETING_GONE, changed: [] };
                     const includes = { ...open.now.includes, [greetingKey(added.id)]: change };
-                    state.set(context.session, { ...open.now, includes });
+                    state.set(context.session, listStepped({ ...open.now, includes }, { kind: 'added', id: added.id }));
                     const outcome: GreetingOutcome = { stored: text, id: added.id };
                     return { changed: [EDITS_VIEW], own: [GREETINGS_VIEW, EDITS_VIEW], outcome };
                 }),
-            'characterEditor.greeting': async (context, op) => {
-                const open = opened(context.session);
-                if (!open) return { rejected: NOTHING_OPEN, changed: [] };
-                const done = await ports.changeGreetings(context, open.avatar, op);
-                if (!done.ok) return { rejected: done.reason, changed: [], own: [GREETINGS_VIEW] };
-                return { changed: [], own: [GREETINGS_VIEW] };
-            },
-            'characterEditor.showGreeting': async (context, { id, hash, order }) => {
-                const open = opened(context.session);
-                if (!open) return { rejected: NOTHING_OPEN, changed: [] };
-                if (!(await ports.showGreeting(context, open.avatar, id, hash, order)))
-                    return { rejected: GREETING_GONE, changed: [GREETINGS_VIEW] };
-                return { changed: [GREETINGS_VIEW] };
-            },
+            'characterEditor.greeting': (context, op) =>
+                inLane(context.session, async (): Promise<ActionResult> => {
+                    const open = opened(context.session);
+                    if (!open) return { rejected: NOTHING_OPEN, changed: [] };
+                    const read =
+                        op.op === 'delete' || op.op === 'move'
+                            ? await ports.readGreetings(context.user, open.avatar)
+                            : null;
+                    const done = await ports.changeGreetings(context, open.avatar, op);
+                    if (!done.ok) return { rejected: done.reason, changed: [], own: [GREETINGS_VIEW] };
+                    const place = read && placeOf(read.list, op.id);
+                    if (!read || !place || place.at < 0) return { changed: [], own: [GREETINGS_VIEW] };
+                    const change: ListChange =
+                        op.op === 'move'
+                            ? { kind: 'moved', id: op.id, prev: place.prev, next: place.next }
+                            : {
+                                  kind: 'deleted',
+                                  id: op.id,
+                                  text: read.list[place.at]!.text,
+                                  position: place.at,
+                                  wasDefault: read.defaultId === op.id,
+                              };
+                    state.set(context.session, listStepped(open.now, change));
+                    return { changed: [EDITS_VIEW], own: [GREETINGS_VIEW, EDITS_VIEW] };
+                }),
+            // In the tab's lane: `ports.showGreeting` reads the tab's latest move before stating this one.
+            'characterEditor.showGreeting': (context, { id, hash, order }) =>
+                inLane(context.session, async (): Promise<ActionResult> => {
+                    const open = opened(context.session);
+                    if (!open) return { rejected: NOTHING_OPEN, changed: [] };
+                    if (!(await ports.showGreeting(context, open.avatar, id, hash, order)))
+                        return { rejected: GREETING_GONE, changed: [GREETINGS_VIEW] };
+                    return { changed: [GREETINGS_VIEW] };
+                }),
         },
     });
     return { area, subjectKey: keyOf };

@@ -25,8 +25,17 @@ const fieldTab = (page, tab) => editor(page).locator(`.character-editor-tab[data
  */
 async function field(page, tab) {
     await fieldTab(page, tab).click();
-    return editor(page).locator(`.character-editor-panel[data-tab="${tab}"] .cm-content`);
+    return editor(page).locator(`.character-editor-panel[data-tab="${tab}"] .cm-content`).filter({ visible: true });
 }
+
+/** @param {import('@playwright/test').Page} page */
+const pagerOf = page => editor(page).locator('.character-editor-greetings');
+
+/**
+ * The greeting the shown editor's pager shows: its editor, among those it keeps for the greetings shown before
+ * @param {import('@playwright/test').Page} page
+ */
+const shownGreeting = page => pagerOf(page).locator('.character-editor-greeting:not([hidden]) .cm-content');
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -289,7 +298,7 @@ test.describe('character editor page', () => {
         await expect(there).toHaveText(final);
     });
 
-    test('undo and redo step back and forth through the tab\'s changes, by key and by button', async ({ page }) => {
+    test('undo and redo step back and forth through the field\'s changes, by key and by button', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -331,7 +340,7 @@ test.describe('character editor page', () => {
         await pager.locator('.character-editor-greeting-add').click();
         await expect(pager.locator('.character-editor-greeting-total')).toHaveText('/ 2');
         await expect(pager.locator('.character-editor-greeting-number')).toHaveValue('2');
-        await pager.locator('.cm-content').click();
+        await shownGreeting(page).click();
         await page.keyboard.type('Second.');
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second.']);
         await page.keyboard.type(' More.');
@@ -341,12 +350,12 @@ test.describe('character editor page', () => {
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second. More.', 'Hello from Rogue.']);
         await expect(pager.locator('.character-editor-greeting-number')).toHaveValue('1');
         await pager.locator('.character-editor-greeting-next').click();
-        await expect(pager.locator('.cm-content')).toHaveText('Hello from Rogue.');
+        await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
 
         await pager.locator('.character-editor-greeting-delete').click();
         await page.locator('.popup-button-ok').click();
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second. More.']);
-        await expect(pager.locator('.cm-content')).toHaveText('Second. More.');
+        await expect(shownGreeting(page)).toHaveText('Second. More.');
         await expect(pager.locator('.character-editor-greeting-total')).toHaveText('/ 1');
     });
 
@@ -357,7 +366,7 @@ test.describe('character editor page', () => {
         await field(page, 'greeting');
         const pager = editor(page).locator('.character-editor-greetings');
         await pager.locator('.character-editor-greeting-add').click();
-        await pager.locator('.cm-content').click();
+        await shownGreeting(page).click();
         await page.keyboard.type('Hello from Rogue.');
         const held = pager.locator('.character-editor-held');
         await expect(held).toContainText('Not saved');
@@ -389,7 +398,7 @@ test.describe('character editor page', () => {
         await expect(editorTab(page, 'Rogue')).toHaveClass(/\bactive\b/);
         await expect(fieldTab(page, 'greeting')).toHaveAttribute('aria-selected', 'true');
         await expect(pager.locator('.character-editor-greeting-number')).toHaveValue('1');
-        await expect(pager.locator('.cm-content')).toHaveText('Hello from Rogue.');
+        await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
     });
 
     test('the character\'s note\'s depth and role, talkativeness, creator and version are saved', async ({ page }) => {
@@ -414,6 +423,12 @@ test.describe('character editor page', () => {
 
         await page.keyboard.press('Control+z');
         await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('');
+        // Undo in the creator field never reaches talkativeness, which focus isn't in.
+        await page.keyboard.press('Control+z');
+        await page.keyboard.type('Bo');
+        await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('Bo');
+        expect((await storedCard(page, avatar)).data.extensions.talkativeness).toBe(0.8);
+        await editor(page).locator('.character-editor-talkativeness input').focus();
         await page.keyboard.press('Control+z');
         await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.talkativeness).not.toBe(0.8);
     });
@@ -521,5 +536,240 @@ test.describe('character editor page', () => {
         await page.locator('dialog.popup[open] .popup-button-ok').click();
         expect((await cropped).postDataJSON()).toMatchObject({ avatar_url: avatar });
         await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.avatar_crop).toBeTruthy();
+    });
+
+    test('undo and redo act on the field focus is in, never on another', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        const description = await field(page, 'description');
+        await caretAtEnd(description);
+        await page.keyboard.type(' Sly.');
+        await expect.poll(() => storedDescription(page, avatar)).toBe('A rogue. Sly.');
+        await caretAtEnd(await field(page, 'personality'));
+        await page.keyboard.type('Quiet.');
+        await expect.poll(async () => (await storedCard(page, avatar)).data.personality).toBe('Quiet.');
+
+        await caretAtEnd(await field(page, 'description'));
+        await page.keyboard.press('Control+z');
+        await expect(description).toHaveText('A rogue.');
+        await expect.poll(() => storedDescription(page, avatar)).toBe('A rogue.');
+        // Nothing of the description is left to undo: the personality, typed later, is left too.
+        await page.keyboard.press('Control+z');
+        await expect(editor(page).locator('.character-editor-undo')).toBeDisabled();
+        await expect(editor(page).locator('.character-editor-redo')).toBeEnabled();
+        expect((await storedCard(page, avatar)).data.personality).toBe('Quiet.');
+
+        // The header's buttons act on the shown tab's field once another tab is chosen.
+        await fieldTab(page, 'personality').click();
+        await editor(page).locator('.character-editor-undo').click();
+        await expect.poll(async () => (await storedCard(page, avatar)).data.personality).toBe('');
+        expect(await storedDescription(page, avatar)).toBe('A rogue.');
+    });
+
+    test('adding, moving and deleting greetings are undone from the pager, apart from their text', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        await field(page, 'greeting');
+        const pager = pagerOf(page);
+        const number = pager.locator('.character-editor-greeting-number');
+        await pager.locator('.character-editor-greeting-add').click();
+        await shownGreeting(page).click();
+        await page.keyboard.type('Second.');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second.']);
+        await pager.locator('.character-editor-greeting-earlier').click();
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second.', 'Hello from Rogue.']);
+
+        await number.focus();
+        await page.keyboard.press('Control+z');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second.']);
+        await expect(number).toHaveValue('2');
+        await page.keyboard.press('Control+z');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.']);
+        await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
+        await number.focus();
+        await page.keyboard.press('Control+y');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second.']);
+        await expect(shownGreeting(page)).toHaveText('Second.');
+        await page.keyboard.press('Control+Shift+z');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second.', 'Hello from Rogue.']);
+
+        await pager.locator('.character-editor-greeting-delete').click();
+        await page.locator('.popup-button-ok').click();
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.']);
+        await number.focus();
+        await page.keyboard.press('Control+z');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second.', 'Hello from Rogue.']);
+        await expect(shownGreeting(page)).toHaveText('Second.');
+
+        // A greeting's text has its own undo, which the list's leaves: this undoes the move, the text stays.
+        await caretAtEnd(shownGreeting(page));
+        await page.keyboard.type(' Hi.');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second. Hi.', 'Hello from Rogue.']);
+        await number.focus();
+        await page.keyboard.press('Control+z');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second. Hi.']);
+    });
+
+    test('a greeting\'s text held unsaved is there still when the pager comes back to it', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.']);
+        await edit(page, avatar);
+        await field(page, 'greeting');
+        const pager = pagerOf(page);
+        await pager.locator('.character-editor-greeting-next').click();
+        await shownGreeting(page).click();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type('Hello from Rogue.');
+        const held = pager.locator('.character-editor-held');
+        await expect(held).toContainText('Not saved');
+
+        await pager.locator('.character-editor-greeting-prev').click();
+        await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
+        await expect(held).toHaveCount(0);
+        await pager.locator('.character-editor-greeting-next').click();
+        await expect(pager.locator('.character-editor-greeting-number')).toHaveValue('2');
+        await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
+        await expect(held).toContainText('Not saved');
+        expect((await storedGreetings(page, avatar))[1]).not.toBe('Hello from Rogue.');
+    });
+
+    test('a greeting\'s write refused as stale is written again after the pager moved away', async ({ page, context }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.']);
+        const other = await context.newPage();
+        await testSetup.awaitST({ page: other });
+        await edit(page, avatar);
+        await edit(other, avatar);
+        for (const each of [page, other]) {
+            await each.bringToFront();
+            await field(each, 'greeting');
+            await pagerOf(each).locator('.character-editor-greeting-next').click();
+            await expect(shownGreeting(each)).toHaveText('Second.');
+        }
+
+        // This window's write waits until the other's, made over the same word, is stored
+        /** @type {(() => void) | null} */
+        let release = null;
+        const released = new Promise(resolve => { release = () => resolve(undefined); });
+        let held = 0;
+        /** @type {string[]} */
+        const outcomes = [];
+        await page.route('**/api/ui/action', async (route) => {
+            if (route.request().postDataJSON()?.type !== 'characterEditor.greetingWrite') return route.continue();
+            if (held++ === 0) await released;
+            const response = await route.fetch();
+            outcomes.push(Object.keys((await response.json()).outcome ?? {})[0] ?? '');
+            await route.fulfill({ response });
+        });
+        /**
+         * Types `word` over "Second" in the window's shown greeting
+         * @param {import('@playwright/test').Page} where
+         * @param {string} word
+         */
+        const retype = async (where, word) => {
+            await where.bringToFront();
+            await shownGreeting(where).click();
+            await where.keyboard.press('Control+Home');
+            for (let i = 0; i < 6; i++) await where.keyboard.press('Shift+ArrowRight');
+            await where.keyboard.type(word);
+        };
+        await retype(page, 'Last');
+        await expect.poll(() => held).toBe(1);
+        await pagerOf(page).locator('.character-editor-greeting-prev').click();
+        await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
+
+        await retype(other, 'First');
+        await expect.poll(async () => (await storedGreetings(page, avatar))[1]).toBe('First.');
+        /** @type {() => void} */ (/** @type {unknown} */ (release))();
+
+        await expect.poll(async () => (await storedGreetings(page, avatar))[1]).toMatch(/^(LastFirst|FirstLast)\.$/);
+        expect(outcomes[0]).toBe('stale');
+        const final = (await storedGreetings(page, avatar))[1];
+        await page.bringToFront();
+        await pagerOf(page).locator('.character-editor-greeting-next').click();
+        await expect(shownGreeting(page)).toHaveText(final);
+    });
+
+    test('two windows page through the greetings each on its own, and each keeps its place', async ({ page, context }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.', 'Third.']);
+        const other = await context.newPage();
+        await testSetup.awaitST({ page: other });
+        await edit(page, avatar);
+        await edit(other, avatar);
+        await field(page, 'greeting');
+        await pagerOf(page).locator('.character-editor-greeting-next').click();
+        await expect(shownGreeting(page)).toHaveText('Second.');
+        await other.bringToFront();
+        await field(other, 'greeting');
+        await pagerOf(other).locator('.character-editor-greeting-prev').click();
+        await expect(shownGreeting(other)).toHaveText('Third.');
+
+        for (const each of [page, other]) {
+            await each.bringToFront();
+            await each.reload();
+            await testSetup.awaitST({ page: each });
+            await showEditor(each, 'Rogue');
+        }
+        await page.bringToFront();
+        await expect(shownGreeting(page)).toHaveText('Second.');
+        await other.bringToFront();
+        await expect(shownGreeting(other)).toHaveText('Third.');
+    });
+
+    test('"Link to source" is offered only for a card that names its source', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const plain = await newCharacter(page, 'Rogue', 'A rogue.');
+        const sourced = await newCharacter(page, 'Bard', 'A bard.');
+        await page.evaluate(async (avatar) => {
+            // @ts-ignore
+            const context = stTest.context();
+            const body = JSON.stringify({ avatar, data: { extensions: { github_repo: 'example/bard' } } });
+            const response = await fetch('/api/characters/merge-attributes', { method: 'POST', headers: context.getRequestHeaders(), body });
+            if (!response.ok) throw new Error(`merge failed: ${response.status}`);
+            await context.getCharacters();
+        }, sourced);
+        await edit(page, plain);
+        const source = editor(page).locator('.character-editor-more option[value="source"]');
+        await expect(source).toBeDisabled();
+        await edit(page, sourced);
+        await expect(editor(page).locator('.character-editor-name')).toHaveText('Bard');
+        await expect(source).toBeEnabled();
+    });
+
+    test('the header warns of a card past half the context size', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const small = await newCharacter(page, 'Rogue', 'A rogue.');
+        const large = await newCharacter(page, 'Sage', 'The sage speaks at length. '.repeat(4000));
+        await edit(page, small);
+        await expect(editor(page).locator('.character-editor-totals')).toContainText('Tokens');
+        await expect(editor(page).locator('.character-editor-token-warning')).toHaveCount(0);
+        await edit(page, large);
+        await expect(editor(page).locator('.character-editor-name')).toHaveText('Sage');
+        await expect(editor(page).locator('.character-editor-token-warning')).toBeVisible();
+        await expect(editor(page).locator('.character-editor-totals')).toHaveClass(/\bneutral_warning\b/);
+    });
+
+    test('find and replace is in the formatting bar of the long fields only', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await page.evaluate(async (avatar) => {
+            // @ts-ignore
+            const context = stTest.context();
+            const body = JSON.stringify({ avatar, data: { personality: 'Calm.', mes_example: '<START>Hi.' } });
+            await fetch('/api/characters/merge-attributes', { method: 'POST', headers: context.getRequestHeaders(), body });
+        }, avatar);
+        await edit(page, avatar);
+        const bar = page.locator('.format-bar');
+        for (const [tab, find] of /** @type {const} */ ([['description', true], ['personality', false], ['exampleMessages', true], ['greeting', true]])) {
+            const content = await field(page, tab);
+            await expect(content).not.toHaveText('');
+            await caretAtEnd(content);
+            await page.keyboard.press('Shift+Home');
+            await expect(bar.locator('button[data-tool="bold"]'), tab).toBeVisible();
+            await expect(bar.locator('button[data-tool="find"]'), tab).toHaveCount(find ? 1 : 0);
+        }
     });
 });

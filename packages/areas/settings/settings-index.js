@@ -368,6 +368,7 @@ export const { SETTINGS, GROUPS, PLACES } = collect([
     public_scripts_settings.ACTIVE_CHARACTER,
     public_scripts_settings.ACTIVE_GROUP,
     public_scripts_settings.CHAR_INFO_TAB,
+    public_scripts_settings.CHAR_INFO_GREETING,
     public_scripts_settings.DRAWER_ORDER,
     public_scripts_settings.CHARACTER_LIST,
     public_scripts_settings.GROUP_CANDIDATES,

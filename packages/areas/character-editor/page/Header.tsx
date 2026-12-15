@@ -1,4 +1,4 @@
-import { Show, createSignal } from 'solid-js';
+import { Show, createEffect, createSignal } from 'solid-js';
 import { useTab, useUi } from '@st/page/context';
 import { CARD_VIEW } from '../protocol.ts';
 import type { CardView } from '../protocol.ts';
@@ -11,6 +11,8 @@ export function Header(props: {
     avatar: string;
     actions: CardActions;
     totals: { total: number; permanent: number } | null;
+    // The total past which the card is warned of as large, in tokens.
+    warnAt: number;
     undo: () => void;
     redo: () => void;
     can: (which: 'undo' | 'redo') => boolean;
@@ -38,6 +40,14 @@ export function Header(props: {
     };
     // Changes with each change of the image, so the thumbnail is read again.
     const [shot, setShot] = createSignal(0);
+    // Whether the card names a source, read again as the card changes (a replace or update gives it another).
+    const [hasSource, setHasSource] = createSignal(false);
+    createEffect(
+        () => card()?.card,
+        () => {
+            void props.actions.hasSource(props.avatar).then(setHasSource);
+        },
+    );
     const run = (action: Promise<void>) => {
         void action.finally(() => setShot((n) => n + 1));
     };
@@ -94,9 +104,19 @@ export function Header(props: {
                 </Show>
                 <Show when={props.totals}>
                     {(totals) => (
-                        <small class="character-editor-totals">
+                        <small class={['character-editor-totals', { neutral_warning: totals().total > props.warnAt }]}>
                             {t('~${0} Tokens').replace('${0}', String(totals().total))} (
                             {t('${0} Permanent').replace('${0}', String(totals().permanent))})
+                            <Show when={totals().total > props.warnAt}>
+                                <a
+                                    class="fa-solid fa-triangle-exclamation character-editor-token-warning"
+                                    href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#character-tokens"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={t("About Token 'Limits'")}
+                                    aria-label={t("About Token 'Limits'")}
+                                />
+                            </Show>
                         </small>
                     )}
                 </Show>
@@ -179,7 +199,9 @@ export function Header(props: {
                 >
                     <option value="">{t('More…')}</option>
                     {more.map((each) => (
-                        <option value={each.value}>{t(each.label)}</option>
+                        <option value={each.value} disabled={each.value === 'source' && !hasSource()}>
+                            {t(each.label)}
+                        </option>
                     ))}
                 </select>
                 <button

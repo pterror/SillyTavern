@@ -114,7 +114,7 @@ async function expectEditorOn(page, name, number, text) {
     await expect(editor.locator('.character-editor-name')).toHaveText(name, { timeout: 10000 });
     await expect(editor.locator('.character-editor-tab[data-tab="greeting"]')).toHaveAttribute('aria-selected', 'true');
     await expect(editor.locator('.character-editor-greeting-number')).toHaveValue(String(number));
-    await expect(editor.locator('.character-editor-greetings .cm-content')).toHaveText(text);
+    await expect(editor.locator('.character-editor-greeting:not([hidden]) .cm-content')).toHaveText(text);
 }
 
 /**
