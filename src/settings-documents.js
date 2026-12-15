@@ -33,7 +33,8 @@ import path from 'node:path';
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string, value: unknown) => Promise<string | null>} writeAt
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, entries: [string, unknown][]) => Promise<string | null>} writeAll
  *   writes each entry where `route` sends it, or none when one has no place to go; answers why, or null
- * @property {(holder: string, change: import('./settings-cascade.js').PlaceChange) => Promise<void>} writeLevel
+ * @property {(holder: string, change: import('./settings-places.js').PlaceChange) => Promise<boolean>} writeLevel
+ *   changes the statements of a character's or a group's level; answers whether it did (not when `change.unless` held)
  * @property {() => import('./settings-model/presets.js').Preset[]} presets
  * @property {(change: { put?: import('./settings-model/presets.js').Preset[], delete?: string[] }) => Promise<void>} writePresets
  *   stores each preset given whole, by its key, and deletes the presets named

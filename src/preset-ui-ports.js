@@ -11,8 +11,9 @@ import { pageSettings } from './settings-hash.js';
 import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
 import { CONNECTION, SECTIONS, holdsSection, inSection } from './settings-model/presets.js';
-import { CONNECTION_PROFILE, pagePathsOf } from './settings-model/settings-compat.js';
-import { connectionIdOf } from '../public/scripts/connection-settings.js';
+import { CONNECTION_PROFILE } from './settings-model/settings-compat.js';
+import { pagePathsOf } from '../public/scripts/setting-schemas.js';
+import { SERVER_URLS, connectionIdOf } from '../public/scripts/connection-settings.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 
 const fields = {
@@ -114,6 +115,13 @@ async function landed(document, context, range, writes) {
 }
 
 /**
+ * The setting a path of the connection holds: a backend's server is `connection/text/url`, the backend in use's.
+ * @param {string} path
+ * @returns {string | undefined}
+ */
+const connectionAt = path => connectionIdOf(path) ?? (path.startsWith(`${SERVER_URLS}.`) ? 'connection/text/url' : undefined);
+
+/**
  * The connection settings among settings, by their paths.
  * @param {Record<string, any>} settings
  * @returns {Record<string, unknown>}
@@ -122,7 +130,7 @@ function connectionIn(settings) {
     /** @type {Record<string, unknown>} */
     const found = {};
     const visit = (/** @type {unknown} */ value, /** @type {string} */ path, /** @type {number} */ depth) => {
-        if (path !== '' && connectionIdOf(path) !== undefined) found[path] = value;
+        if (path !== '' && connectionAt(path) !== undefined) found[path] = value;
         else if (depth < 3 && value && typeof value === 'object' && !Array.isArray(value)) {
             for (const [key, inner] of Object.entries(value)) visit(inner, path === '' ? key : `${path}.${key}`, depth + 1);
         }
@@ -330,7 +338,7 @@ function connectionFile(settings) {
     /** @type {Record<string, unknown>} */
     const file = {};
     for (const [path, value] of Object.entries(connectionIn(settings))) {
-        const id = /** @type {string} */ (connectionIdOf(path));
+        const id = /** @type {string} */ (connectionAt(path));
         const parts = id.split('/');
         const ofApi = id === 'connection/api' || id === 'connection/secret' || (API_SETTINGS[api] ?? []).some((/** @type {string} */ prefix) => id.startsWith(prefix));
         // `connection/<chat|text>/<source>/<key>`: one source's; `connection/<chat|text>/<key>`: the family's.

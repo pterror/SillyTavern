@@ -14,9 +14,6 @@ export const DEVICE_FIELDS = Object.freeze({ name: 'device:name', mobile: 'devic
 
 const DEVICES_PAGE = 500;
 
-/** Followed by a character's avatar: the greeting a tab's character info shows for it, `{ id, order }`. */
-export const SHOWN_GREETING = 'view/greeting/';
-
 const WORLD_INFO = 'world_info';
 const GROUP_PLACE = 'group:';
 const LINK = '\u0001';

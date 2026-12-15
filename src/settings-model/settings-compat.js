@@ -4,13 +4,13 @@ import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, presetId, readAlong, resolveField, singleOf, singles, singlesOf, switchesOf } from '../settings-cascade.js';
-import { schemaOf } from '../../public/scripts/setting-schemas.js';
+import { pagePathsOf, schemaOf, settingAtPage } from '../../public/scripts/setting-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { CONNECTION, SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement, switchingIn } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { modelPathOf } from './connections.js';
-import { SERVER_URLS, connectionDefaults, connectionIdOf, connectionPathsOf } from '../../public/scripts/connection-settings.js';
+import { SERVER_URLS, connectionDefaults } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { tokenizers } from '../tokenizer-ids.js';
@@ -28,6 +28,9 @@ const FAMILIES = Object.freeze({
 const TEMPLATE_SELECTED = Object.freeze({ instruct: 'preset', context: 'preset', sysprompt: 'name', reasoning: 'name' });
 
 const KOBOLD_NO_PRESET = 'gui';
+
+/** The server of the text completion backend in use; upstream's settings hold each backend's (`SERVER_URLS`). */
+const TEXT_URL = 'connection/text/url';
 
 /** The page's path of the connection profile in use, by name. */
 export const CONNECTION_PROFILE = 'connection_profile';
@@ -67,8 +70,6 @@ export const DERIVED_PATHS = Object.freeze([
 ]);
 
 const ELSEWHERE = Object.freeze(['tags', 'tag_map']);
-
-const TOP_PREFERENCES = Object.freeze(['firstRun', 'currentVersion', 'active_character', 'active_group', 'persona', 'main_api']);
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
@@ -244,7 +245,7 @@ function profileSettings(profile, proxies, warn) {
         else warn(`its model ${JSON.stringify(profile.model)} is for no API's model setting; left out`);
     }
     if (given('api-url')) {
-        const setting = family === 'textgenerationwebui' ? `${SERVER_URLS}.${source}`
+        const setting = family === 'textgenerationwebui' ? TEXT_URL
             : family === 'openai' && source !== undefined && Object.hasOwn(CC_URL_SETTINGS, source) ? `oai_settings.${CC_URL_SETTINGS[source]}`
                 : family === 'kobold' ? 'kai_settings.api_server' : undefined;
         if (setting) overrides[setting] = profile['api-url'];
@@ -270,7 +271,7 @@ function profileSettings(profile, proxies, warn) {
     if (given('stop-strings')) overrides['power_user.custom_stopping_strings'] = profile['stop-strings'];
     if (given('start-reply-with')) overrides['power_user.user_prompt_bias'] = profile['start-reply-with'];
     if (given('prompt-post-processing')) overrides['oai_settings.custom_prompt_post_processing'] = profile['prompt-post-processing'] === 'none' ? '' : profile['prompt-post-processing'];
-    return { overrides: Object.fromEntries(Object.entries(overrides).map(([path, value]) => [connectionIdOf(path) ?? path, value])), family };
+    return { overrides: Object.fromEntries(Object.entries(overrides).map(([path, value]) => [settingAtPage(path) ?? path, value])), family };
 }
 
 const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context' });
@@ -343,6 +344,34 @@ function profilePresets(manager, bindings, presets, newKey, proxies, regexPreset
 }
 
 /**
+ * Upstream's text completion servers, each backend's, as presets: each states its backend and server
+ * (`connection/text/url`), the server of whichever backend is in use. A name taken is followed by a number.
+ * @param {unknown} urls upstream's `server_urls`, by backend
+ * @param {unknown} backend the backend in use
+ * @param {Presets} presets
+ * @param {(hint: string) => string} newKey
+ * @returns {{ drafts: EntityDraft[], selected: string | undefined }} `selected`: the key of the backend in use's
+ */
+function textServerPresets(urls, backend, presets, newKey) {
+    /** @type {EntityDraft[]} */
+    const drafts = [];
+    /** @type {string | undefined} */
+    let selected;
+    if (!urls || typeof urls !== 'object') return { drafts, selected };
+    const taken = (/** @type {string} */ name) => presets.has(name) || drafts.some(d => presetOf(d).name === name);
+    for (const [type, url] of Object.entries(urls)) {
+        if (typeof url !== 'string' || url === '') continue;
+        const base = `${type} server`;
+        let name = base;
+        for (let n = 2; taken(name); n++) name = `${base} ${n}`;
+        const key = newKey(`preset:server:${type}`);
+        drafts.push(presetDraft(key, name, singles({ 'connection/text/source': type, [TEXT_URL]: url })));
+        if (type === backend) selected = key;
+    }
+    return { drafts, selected };
+}
+
+/**
  * Upstream's settings as this app's model: upstream's older shapes converted, its connection profiles made presets,
  * then read as the app's own settings (`modelOf`). Only upstream's data goes through here.
  * @param {Record<string, any>} upstream
@@ -404,7 +433,12 @@ export function importUpstream(upstream, { presets, newKey }) {
     delete settings.user_avatar;
     if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
 
-    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: selected.map(key => switchStatement(key)), stateDefaults: true });
+    const servers = textServerPresets(at(settings, SERVER_URLS), at(settings, 'textgenerationwebui_settings.type'), withDrafts(presets, entities), newKey);
+    entities.push(...servers.drafts);
+    if (servers.selected !== undefined) selected.push(servers.selected);
+    drop(settings, SERVER_URLS);
+
+    const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: selected.map(key => switchStatement(key)), stateDefaults: true, keepsUnknown: false });
     return { ...model, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
 }
 
@@ -417,11 +451,12 @@ export function importUpstream(upstream, { presets, newKey }) {
  * they are, but for those of one setting's value alone: one of a value now another goes first, one of a value the page
  * no longer states goes.
  * @param {Record<string, any>} own
- * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[], stateDefaults?: boolean }} options
- *   stateDefaults: for upstream's settings, whose every value the user had
+ * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[], stateDefaults?: boolean, keepsUnknown?: boolean }} options
+ *   stateDefaults: for upstream's settings, whose every value the user had; keepsUnknown: whether a value at a path
+ *   naming no setting is kept as it came, else dropped (an imported file's)
  * @returns {UserModel}
  */
-export function modelOf(own, { presets, newKey, statements: before = [], stateDefaults = false }) {
+export function modelOf(own, { presets, newKey, statements: before = [], stateDefaults = false, keepsUnknown = true }) {
     const settings = structuredClone(own);
     /** @type {string[]} */
     const warnings = [];
@@ -434,6 +469,10 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
     /** @type {Record<string, unknown>} the values the page holds at paths naming no setting, by path */
     const unknown = {};
     const keepUnknown = (/** @type {string} */ path, /** @type {unknown} */ value) => {
+        if (!keepsUnknown) {
+            warnings.push(`${path} isn't a setting this app knows; dropped`);
+            return;
+        }
         unknown[path] = value;
         warnings.push(`${path} isn't a setting this app knows; kept as it came`);
     };
@@ -514,12 +553,13 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
         }
         values[id] = value;
     };
-    /** A page's path: its connection setting's name, else the path. */
-    const stateAt = (/** @type {string} */ path, /** @type {unknown} */ value) => state(connectionIdOf(path) ?? path, value, path);
+    /** A page's path: the setting it holds, else the path, which then holds no setting. */
+    const stateAt = (/** @type {string} */ path, /** @type {unknown} */ value) => state(settingAtPage(path) ?? path, value, path);
 
     const ext = settings.extension_settings ?? {};
     const urls = at(settings, SERVER_URLS);
-    if (urls && typeof urls === 'object') for (const [type, url] of Object.entries(urls)) stateAt(`${SERVER_URLS}.${type}`, url);
+    const backend = at(settings, 'textgenerationwebui_settings.type');
+    if (urls && typeof urls === 'object' && typeof backend === 'string' && Object.hasOwn(urls, backend)) state(TEXT_URL, urls[backend], `${SERVER_URLS}.${backend}`);
     drop(settings, SERVER_URLS);
     for (const key of ['apiUrl', 'autoConnect']) if (Object.hasOwn(ext, key)) stateAt(`extension_settings.${key}`, ext[key]);
     statements.secrets = typeof ext.apiKey === 'string' && ext.apiKey !== '' ? [{ value: ext.apiKey }] : [];
@@ -596,19 +636,18 @@ export function modelOf(own, { presets, newKey, statements: before = [], stateDe
         }
     }
     for (const [key, value] of Object.entries(settings)) {
-        if (TOP_PREFERENCES.includes(key)) {
+        if (settingAtPage(key) !== undefined) {
             stateAt(key, value);
         } else if (value && typeof value === 'object' && !Array.isArray(value) && PREFERENCE_CONTAINERS.includes(key)) {
             for (const [inner, innerValue] of Object.entries(value)) {
                 if (key === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, inner) && innerValue && typeof innerValue === 'object') {
-                    for (const [k, v] of Object.entries(innerValue)) state(`power_user.${inner}.${k}`, v);
+                    for (const [k, v] of Object.entries(innerValue)) stateAt(`power_user.${inner}.${k}`, v);
                     continue;
                 }
                 stateAt(`${key}.${inner}`, innerValue);
             }
         } else {
-            unknown[key] = value;
-            warnings.push(`${key} isn't a setting this app knows; kept as it came`);
+            keepUnknown(key, value);
         }
     }
     const had = singlesOf({ statements: kept });
@@ -637,32 +676,6 @@ export function userConnections(model) {
  */
 export function catalogOf(presets) {
     return { schemaOf, preset: presets };
-}
-
-/**
- * The page's paths of a setting no section has: a connection setting's, or the one its name is.
- * @param {string} id
- * @returns {string[]}
- */
-export function pagePathsOf(id) {
-    if (id.startsWith('connection/')) return connectionPathsOf(id);
-    return id.includes('/') ? [] : [id];
-}
-
-/**
- * The section a setting named `<section>/<key>` belongs to, and where upstream's settings hold it.
- * @param {string} id
- * @returns {string | undefined}
- */
-function upstreamPathOf(id) {
-    const section = SECTIONS.find(s => id.startsWith(`${s}/`));
-    if (section === undefined) return undefined;
-    const field = id.slice(section.length + 1);
-    if (field === 'name') return undefined;
-    const family = section.startsWith('preset.') ? FAMILIES[section.slice('preset.'.length)] : undefined;
-    if (family && section !== 'preset.openai') return `${family.object}.${field}`;
-    if (section.startsWith('template.')) return `power_user.${section.slice('template.'.length)}.${field}`;
-    return undefined;
 }
 
 /**
@@ -704,11 +717,6 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     };
     const { order, along } = readAlong(stating, ANY_SETTING, catalog);
     const layoutPaths = new Map(fields.map(([group, field, path]) => [`${group}/${field}`, path]));
-    for (const id of order.read.flatMap(place => Object.keys(singlesOf(place)))) {
-        if (layoutPaths.has(id)) continue;
-        const path = upstreamPathOf(id);
-        if (path !== undefined) layoutPaths.set(id, path);
-    }
     for (const [id, path] of layoutPaths) {
         const value = resolved(id, path);
         if (value !== undefined && !isAppDefault(value)) put(settings, path, structuredClone(value));
@@ -725,19 +733,18 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
         if (value !== undefined && !isAppDefault(value)) settings[setting] = value;
     }
 
-    for (const path of new Set(order.read.flatMap(place => Object.keys(singlesOf(place))))) {
-        if (path.startsWith('connection/')) {
-            for (const at of connectionPathsOf(path)) {
-                const value = resolved(path, at);
-                if (value !== undefined && !isAppDefault(value)) put(settings, at, structuredClone(value));
-            }
-            continue;
+    const lengths = Object.values(TEXT_PRESET_LENGTH_KEYS);
+    for (const id of new Set(order.read.flatMap(place => Object.keys(singlesOf(place))))) {
+        if (layoutPaths.has(id) || lengths.includes(id)) continue;
+        for (const at of pagePathsOf(id)) {
+            const value = resolved(id, at);
+            if (value !== undefined && !isAppDefault(value)) put(settings, at, structuredClone(value));
         }
-        // Stores may still hold `ext:variables`, the retired global variables' other settings.
-        if (path.includes('/') || path.startsWith('ext:') || Object.values(TEXT_PRESET_LENGTH_KEYS).includes(path)) continue;
-        const value = resolved(path, path);
-        if (value === undefined) continue;
-        put(settings, path, structuredClone(value));
+    }
+    const backend = at(settings, 'textgenerationwebui_settings.type');
+    if (typeof backend === 'string') {
+        const url = resolved(TEXT_URL, `${SERVER_URLS}.${backend}`);
+        if (url !== undefined && !isAppDefault(url)) settings.textgenerationwebui_settings.server_urls[backend] = structuredClone(url);
     }
 
     const { proxies, selected_proxy } = proxiesToUpstream(byType(TYPE.proxy), statements.proxy);
@@ -790,8 +797,7 @@ const CATALOG_PATHS = Object.freeze([
 export function unitOfPath(keys) {
     const dotted = keys.join('.');
     if ((keys.length === 1 && [...PREFERENCE_CONTAINERS, 'extension_settings'].includes(keys[0]))
-        || (keys.length === 2 && keys[0] === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, keys[1]))
-        || dotted === SERVER_URLS) {
+        || (keys.length === 2 && keys[0] === 'power_user' && Object.hasOwn(TEMPLATE_SELECTED, keys[1]))) {
         return { kind: 'container' };
     }
     const under = (/** @type {string} */ path) => dotted === path || dotted.startsWith(`${path}.`);
@@ -799,30 +805,16 @@ export function unitOfPath(keys) {
     for (const path of CATALOG_PATHS) if (under(path)) return { kind: 'catalog', path };
     const { selections } = bundleLayout({});
     for (const [group, path] of selections) if (dotted === path) return { kind: 'selection', group, path };
-    const [top, second, third] = keys;
-    if (Object.values(TEXT_PRESET_LENGTH_KEYS).includes(top) && keys.length === 1) return { kind: 'field', field: top, path: top };
-    const connection = connectionIdOf(dotted);
-    if (connection !== undefined) return { kind: 'field', field: connection, path: dotted };
-    if (top === 'oai_settings' && second !== undefined) {
-        const presetKey = Object.keys(CC_PRESET_KEYS).find(key => CC_PRESET_KEYS[key] === second);
-        if (presetKey) return { kind: 'field', field: `preset.openai/${presetKey}`, path: `oai_settings.${second}` };
-    }
-    const family = Object.keys(FAMILIES).find(f => f !== 'openai' && FAMILIES[f].object === top);
-    if (family && second !== undefined && !PRESET_EXCLUDED_KEYS.includes(second)) return { kind: 'field', field: `preset.${family}/${second}`, path: `${top}.${second}` };
-    if (top === 'power_user' && second !== undefined) {
-        if (Object.hasOwn(TEMPLATE_SELECTED, second) && third !== undefined && !PRESET_EXCLUDED_KEYS.includes(third) && third !== 'name') {
-            return { kind: 'field', field: `template.${second}/${third}`, path: `power_user.${second}.${third}` };
-        }
-        if (Object.hasOwn(TEMPLATE_SELECTED, second) && third !== undefined) return { kind: 'field', field: `power_user.${second}.${third}`, path: `power_user.${second}.${third}` };
-        if (CONTEXT_TEMPLATE_POWER_USER_KEYS.includes(second)) return { kind: 'field', field: `template.context/${second}`, path: `power_user.${second}` };
-        if (THEME_FIELDS.includes(second)) return { kind: 'field', field: `theme/${second}`, path: `power_user.${second}` };
-    }
+    const setting = settingAtPage(dotted);
+    if (setting !== undefined) return { kind: 'field', field: setting, path: dotted };
+    // A backend's server is the setting `connection/text/url` when the backend is the one in use, which the whole
+    // settings say.
+    if (under(SERVER_URLS)) return { kind: 'connection', path: SERVER_URLS };
+    const [top, second] = keys;
     if (top === 'extension_settings' && second !== undefined) {
         if (second === 'apiKey') return { kind: 'connection', path: 'extension_settings.apiKey' };
         return { kind: 'ext', key: second };
     }
-    if (PREFERENCE_CONTAINERS.includes(top) && second !== undefined) return { kind: 'field', field: `${top}.${second}`, path: `${top}.${second}` };
-    if (TOP_PREFERENCES.includes(top)) return { kind: 'field', field: top, path: top };
     if (ELSEWHERE.includes(top)) return { kind: 'ignored', path: top };
     return { kind: 'unknown', key: top };
 }

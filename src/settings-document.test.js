@@ -147,12 +147,12 @@ test('picks a connection profile as a section\'s preset is picked: its connectio
     const user = { handle, directories };
     const document = settingsDocumentOf(directories);
     await document.writePresets({ put: [
-        { key: 'profile-local', name: 'Local', statements: singles({ 'connection/api': 'textgenerationwebui', 'connection/text/source': 'koboldcpp', 'connection/text/koboldcpp/url': 'http://kobold' }) },
+        { key: 'profile-local', name: 'Local', statements: singles({ 'connection/api': 'textgenerationwebui', 'connection/text/source': 'koboldcpp', 'connection/text/url': 'http://kobold' }) },
         { key: 'profile-claude', name: 'Claude', statements: singles({ 'connection/api': 'openai', 'connection/chat/source': 'claude', 'connection/chat/claude/model': 'claude-x' }) },
     ] });
     const listed = await presetPorts.list(userScope(user), 'connection');
     assert.deepEqual([listed.selected, listed.presets.map(p => p.name)], ['', ['Claude', 'Local']], 'a chat completion preset holding a connection is no profile');
-    assert.deepEqual(listed.presets[1].data, { api: 'textgenerationwebui', 'text/source': 'koboldcpp', 'text/koboldcpp/url': 'http://kobold' });
+    assert.deepEqual(listed.presets[1].data, { api: 'textgenerationwebui', 'text/source': 'koboldcpp', 'text/url': 'http://kobold' });
 
     assert.equal(await presetPorts.select(userScope(user), 'connection', 'Local'), null);
     let settings = document.view({}).settings;

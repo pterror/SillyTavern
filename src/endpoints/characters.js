@@ -49,6 +49,7 @@ import { droppedOf } from '../chat-request.js';
 import { draftFrames } from '../chat-drafts.js';
 import { deviceIdOf, requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { settingsContextOf } from '../settings-reads.js';
+import { settingsDocumentOf } from '../settings-documents.js';
 import { pageNameStyles, tabs, ui, uiUser } from '../ui-wiring.js';
 import { tagNameStyles } from './tags.js';
 import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
@@ -1418,7 +1419,9 @@ router.post('/greetings/select', validateAvatarUrlMiddleware, async function (re
         const store = await requestStore(request);
         const greeting = await store.lib.readGreeting(avatar, id);
         if (!greeting || hashGreetingText(greeting.text) !== expectedHash) return response.status(409).send({ ok: false, reason: 'the greeting changed or is gone' });
-        await showGreeting(store, { user: request.user.profile.handle, session: tab }, avatar, id, order);
+        const document = settingsDocumentOf(request.user.directories);
+        if (!document) throw new Error('the settings aren\'t open');
+        await showGreeting(document, { user: request.user.profile.handle, session: tab }, avatar, id, order);
         return response.send({ ok: true, greeting_selected: { id } });
     } catch (error) {
         console.error('Error saving the selected greeting:', error);
