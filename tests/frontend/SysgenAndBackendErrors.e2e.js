@@ -139,6 +139,27 @@ test.describe('quiet generation and backend errors', () => {
         expect(prompt.trimEnd()).toMatch(/<start_of_turn>model(\n.*)?$/);
     });
 
+    test('the Plain template names the reply until Name the Reply is off', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await createCharacter(page, 'Unnamed');
+        await openCharacter(page, avatar);
+        await connectLlamaCpp(page, mock.url, false);
+        const generate = async () => {
+            const before = mock.state.prompts.length;
+            // @ts-ignore
+            await page.evaluate(async () => { await stTest.context().generate('normal'); });
+            await expect.poll(() => mock.state.prompts.length).toBeGreaterThan(before);
+            return mock.state.prompts.at(-1);
+        };
+        expect(await generate()).toMatch(/\nUnnamed:$/);
+        await page.locator('#advanced-formatting-button .drawer-toggle').click();
+        await page.locator('#instruct_name_reply').uncheck();
+        await page.locator('#advanced-formatting-button .drawer-toggle').click();
+        const unnamed = await generate();
+        expect(unnamed).not.toMatch(/Unnamed:$/);
+        expect(unnamed).toMatch(/\nUnnamed: [^\n]*[^:]$/);
+    });
+
     for (const streaming of [true, false]) {
         test(`shows one error toast when the backend drops the connection (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
             await testSetup.awaitST({ page });
