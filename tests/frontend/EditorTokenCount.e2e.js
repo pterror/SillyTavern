@@ -137,7 +137,7 @@ async function holdAnswers(page, paths) {
 }
 
 /**
- * Holds the modifier that shows the toolbar's keys while `root`'s boxes are compared
+ * Holds the modifier that shows the formatting bar's keys while `root`'s boxes are compared
  * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').Locator} root
  * @param {import('@playwright/test').Locator} toolbar
@@ -194,20 +194,26 @@ test.describe('an editor keeps its layout', () => {
     });
 
     test('while the keys of its tools are shown', async ({ page }) => {
+        const bar = page.locator('.format-bar');
         await chatBox(page).focus();
-        await expectHoldingKeysMovesNothing(page, page.locator('#form_sheld'), page.locator('#chat_box .chat-editor-toolbar'));
+        await page.keyboard.insertText('Held.');
+        await page.keyboard.press('ControlOrMeta+a');
+        await expectHoldingKeysMovesNothing(page, page.locator('#form_sheld'), bar);
 
         const mes = await chatWithUserMessage(page, 'A message to edit.');
         await mes.locator('.mes_edit').click();
         await mes.locator('.mes_editor .cm-content').focus();
-        await expectHoldingKeysMovesNothing(page, page.locator('#chat'), mes.locator('.chat-editor-toolbar'));
+        await page.keyboard.press('ControlOrMeta+a');
+        await expectHoldingKeysMovesNothing(page, page.locator('#chat'), bar);
         await mes.locator('.mes_edit_cancel').click();
 
         await createCharacter(page);
         await openInfoTab(page, 'description');
         await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
         await cardFieldEditor(page, 'description_textarea').focus();
-        await expectHoldingKeysMovesNothing(page, page.locator('#rm_ch_create_block'), page.locator('#charInfoTab_description .chat-editor-toolbar'));
+        await page.keyboard.insertText('Held.');
+        await page.keyboard.press('ControlOrMeta+a');
+        await expectHoldingKeysMovesNothing(page, page.locator('#rm_ch_create_block'), bar);
     });
 
     test('while an edit of a character field starts and ends', async ({ page }) => {

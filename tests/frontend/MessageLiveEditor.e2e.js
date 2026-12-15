@@ -104,7 +104,8 @@ test.describe('message live editor', () => {
         expect(await editor.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
         const edited = await mes.locator('.cm-content').evaluate(textAt);
         expect(Math.abs(edited.left - textPosition.left)).toBeLessThan(1);
-        const icon = mes.locator('.chat-editor-toolbar button[data-tool="bold"] i');
+        await page.keyboard.press('ControlOrMeta+a');
+        const icon = page.locator('.format-bar button[data-tool="bold"] i');
         await expect(icon).toBeVisible();
         expect(await icon.evaluate(element => getComputedStyle(element, '::before').content)).not.toBe('none');
         await mes.locator('.mes_edit_cancel').click();

@@ -44,7 +44,6 @@ export const characterEditorPage = {
                 initial,
                 text,
                 edit: () => edited(),
-                toolbar: false,
                 tools: [
                     { id: 'undo', label: page.t`Undo`, run: () => (undo(), true) },
                     { id: 'redo', label: page.t`Redo`, run: () => (redo(), true) },

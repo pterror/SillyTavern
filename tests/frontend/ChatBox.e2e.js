@@ -87,15 +87,56 @@ test.describe('chat box', () => {
         expect(await style('#chat_box .cm-content')).toEqual({ fontSize: message.fontSize, textAlign: 'start' });
     });
 
-    test('runs every toolbar command on its text', async ({ page }) => {
+    test('shows the formatting bar above the selected text, and runs its tools on it', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
-        const buttons = page.locator('#chat_box .chat-editor-toolbar button');
-        await expect(buttons).toHaveCount(12);
+        const bar = page.locator('.format-bar');
         await chatBox(page).click();
-        await page.locator('#chat_box .chat-editor-toolbar button[data-tool="bold"]').click();
         await page.keyboard.type('loud');
+        await expect(bar).toBeHidden();
+        await page.keyboard.press('ControlOrMeta+a');
+        await expect(bar).toBeVisible();
+        await expect(bar.locator('button')).toHaveCount(12);
+        const line = await page.locator('#chat_box .cm-line').first().boundingBox();
+        const shown = await bar.boundingBox();
+        if (!line || !shown) throw new Error('The line or the bar has no box');
+        expect(shown.y + shown.height).toBeLessThanOrEqual(line.y + 2);
+        expect(line.y - (shown.y + shown.height)).toBeLessThan(24);
+        expect(shown.x).toBeLessThan(line.x + line.width);
+        await bar.locator('button[data-tool="bold"]').click();
         expect(await boxText(page)).toBe('**loud**');
+        await expect(chatBox(page)).toBeFocused();
+        await page.keyboard.press('End');
+        await expect(bar).toBeHidden();
+    });
+
+    test.describe('on a touch screen', () => {
+        test.use({ hasTouch: true });
+
+        test('pins the formatting bar above the keyboard while the box has focus', async ({ page }) => {
+            await testSetup.awaitST({ page });
+            await openSeraphina(page);
+            const bar = page.locator('.format-bar');
+            await chatBox(page).tap();
+            await expect(bar).toBeVisible();
+            const size = page.viewportSize();
+            const shown = await bar.boundingBox();
+            if (!size || !shown) throw new Error('The page or the bar has no box');
+            expect(shown.x).toBe(0);
+            expect(shown.width).toBe(size.width);
+            expect(Math.abs(shown.y + shown.height - size.height)).toBeLessThan(1);
+            const input = await page.locator('#chat_box .cm-editor').boundingBox();
+            expect(input && input.y + input.height).toBeLessThanOrEqual(shown.y + 1);
+            await bar.locator('button[data-tool="bold"]').tap();
+            await page.keyboard.type('loud');
+            expect(await boxText(page)).toBe('**loud**');
+            await expect(bar).toBeVisible();
+            await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).blur());
+            await expect(bar).toBeHidden();
+            await expect(page.locator('#chat_box .cm-editor')).toBeVisible();
+            const unpinned = await page.locator('#chat_box .cm-editor').boundingBox();
+            expect(unpinned && unpinned.y + unpinned.height).toBeGreaterThan(shown.y);
+        });
     });
 
     test('makes the selection inline code on Ctrl+E', async ({ page }) => {

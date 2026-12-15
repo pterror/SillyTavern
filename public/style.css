@@ -4453,24 +4453,9 @@ input[type="range"]::-webkit-slider-thumb {
     opacity: 0.45;
 }
 
-/* The chat box's count keeps its size whatever it shows, so the toolbar beside it is laid out the same whatever the count
- * is. */
 .chat-editor-bar {
     display: flex;
-    align-items: flex-start;
-    gap: 2px;
-}
-
-.chat-editor-bar > .chat-editor-toolbar {
-    flex: 1 1 0;
-    min-width: 0;
-}
-
-.chat-editor-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    min-height: calc(var(--mainFontSize) * 2);
+    justify-content: flex-end;
 }
 
 /* A text's count keeps one size whatever it shows, so nothing beside it moves as it changes. */
@@ -4521,7 +4506,51 @@ input[type="range"]::-webkit-slider-thumb {
     text-align: end;
 }
 
-.chat-editor-toolbar button {
+/* The window's one formatting bar (chat-text/format-bar.js): by the selection with a mouse, pinned above the keyboard on
+ * touch. Placed by its inline left, top and bottom. */
+.format-bar {
+    position: fixed;
+    inset: auto;
+    box-sizing: border-box;
+    max-width: calc(100vw - 16px);
+    margin: 0;
+    padding: 2px;
+    gap: 2px;
+    flex-wrap: wrap;
+    overflow: visible;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    background-color: var(--SmartThemeBlurTintColor);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    box-shadow: 0 2px 10px var(--black50a);
+    color: var(--SmartThemeBodyColor);
+    font-size: var(--mainFontSize);
+}
+
+.format-bar:popover-open {
+    display: flex;
+}
+
+/* One row the width of the window, scrolled sideways when the tools don't fit. */
+.format-bar.format-bar-pinned {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.format-bar-pinned button {
+    flex: none;
+    min-width: 2.75em;
+    min-height: 2.75em;
+}
+
+.format-bar button {
     position: relative;
     padding: 0.2em 0.5em;
     border: 1px solid transparent;
@@ -4532,19 +4561,19 @@ input[type="range"]::-webkit-slider-thumb {
     opacity: 0.7;
 }
 
-.chat-editor-toolbar button:hover,
-.chat-editor-toolbar button[aria-pressed="true"] {
+.format-bar button:hover,
+.format-bar button[aria-pressed="true"] {
     opacity: 1;
     border-color: var(--SmartThemeBorderColor);
 }
 
-.chat-editor-toolbar button[aria-disabled="true"] {
+.format-bar button[aria-disabled="true"] {
     opacity: 0.3;
     cursor: default;
 }
 
 /* A held modifier's keys are drawn over what is below the button, taking no room. */
-.chat-editor-toolbar button[data-keys]::after {
+.format-bar button[data-keys]::after {
     content: attr(data-keys);
     position: absolute;
     inset-block-start: 100%;

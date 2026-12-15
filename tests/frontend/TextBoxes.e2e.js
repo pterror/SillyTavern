@@ -63,7 +63,8 @@ test.describe('prompt text boxes', () => {
         const box = page.locator('#notes_text + .text_box');
         await box.locator('.text_box_view').click();
         await expect(box.locator('.cm-editor')).toBeVisible();
-        await expect(box.locator('.chat-editor-toolbar button[data-tool="bold"]')).toBeVisible();
+        await page.keyboard.press('ControlOrMeta+a');
+        await expect(page.locator('.format-bar button[data-tool="bold"]')).toBeVisible();
         await expect(box.locator('.text_box_view')).toBeHidden();
         await page.keyboard.press('Control+End');
         await page.keyboard.type('!');
@@ -149,7 +150,8 @@ test.describe('prompt text boxes', () => {
         await page.locator('.editor_maximize[data-for="notes_text"]').click();
         const expanded = page.locator('.expanded_editor');
         await expect(expanded.locator('.cm-editor')).toBeVisible();
-        await expect(expanded.locator('.chat-editor-toolbar button[data-tool="bold"]')).toBeVisible();
+        await page.keyboard.press('ControlOrMeta+a');
+        await expect(page.locator('.format-bar button[data-tool="bold"]')).toBeVisible();
         await expect(expanded.locator('textarea')).toHaveCount(0);
         await page.keyboard.press('Control+End');
         await page.keyboard.type(' more {{user}}');

@@ -1,21 +1,17 @@
 import {
     commands as cmCommands,
     grammarLanguage,
-    keyHints,
     lookChanged,
     lookDecorations,
     markdownFormat,
-    modifierHeld,
     overlays as drawnOverlays,
     overtype,
     search as cmSearch,
     state as cmState,
     suggestions,
     textEditor,
-    toolbar,
     view as cmView,
     formatKey,
-    isMac,
     formatSteps,
 } from '../../live-editor-lib.js';
 import { DOMPurify } from '../../lib.js';
@@ -33,6 +29,7 @@ import { mentionSuggestions } from './suggest.js';
 import { renderedText, grammarOf, lookOf, redrawEditor, textClasses } from './surface.js';
 import { escapePastPendingSuggestions } from './escape.js';
 import { editorTooltips } from './tooltips.js';
+import { formatBar } from './format-bar.js';
 
 const { EditorView, drawSelection, placeholder: placeholderText, keymap } = cmView;
 const { history, historyKeymap, defaultKeymap, deleteCharForward, undo, redo, selectAll } = cmCommands;
@@ -69,9 +66,6 @@ export const BROWSER_TEXT_AIDS = { spellcheck: 'true', autocorrect: 'on', autoca
 
 /** Find and replace, which an editor may not have */
 const SEARCH_TOOLS = ['find'];
-
-/** @type {ReturnType<typeof modifierHeld> | undefined} one for every editor, so an editor taken out with its message holds nothing on the window */
-let shortcutsVisible;
 
 /** Keys the page has for an editor (Mod+Enter accepts an edit or sends), which CodeMirror's own keys would take first */
 const PAGE_KEYS = new Set(['Mod-Enter']);
@@ -288,30 +282,23 @@ export function visibleTools(byId) {
 }
 
 /**
- * The toolbar of an editor, in the space it reserves, its buttons naming their keys
- * @param {View} view
- * @param {import('@pterror/interact-editor/toolbar').Watched<readonly Tool[]>} tools
- * @returns {{ element: HTMLElement, stop: () => void }}
+ * A tool's key, as the page binds its command
+ * @param {string} id the tool's id
+ * @returns {readonly string[] | undefined}
  */
-export function toolbarFor(view, tools) {
-    shortcutsVisible ??= modifierHeld({ modifier: isMac ? 'Meta' : 'Control' });
-    /** @param {string} id */
-    const keyOf = id => {
-        if (!newUiStarted()) return undefined;
-        const binding = newUi().commands.all().find(command => command.id === commandIdOfTool(id))?.keys?.[0];
-        return binding ? formatSteps(binding, step => formatKey(step)) : undefined;
-    };
-    const bar = toolbar({ view, tools });
-    const stopHints = keyHints({ buttons: bar.buttons, keyOf, held: shortcutsVisible });
-    bar.element.classList.add('chat-editor-toolbar');
-    bar.element.setAttribute('aria-label', page.t`Formatting`);
-    return {
-        element: bar.element,
-        stop() {
-            stopHints();
-            bar.stop();
-        },
-    };
+function keyOf(id) {
+    if (!newUiStarted()) return undefined;
+    const binding = newUi().commands.all().find(command => command.id === commandIdOfTool(id))?.keys?.[0];
+    return binding ? formatSteps(binding, step => formatKey(step)) : undefined;
+}
+
+/**
+ * The window's formatting bar, serving an editor while it has focus with the tools `visibleTools` gives of its own
+ * @param {ReadonlyMap<string, Tool>} byId the editor's tools by id
+ * @returns {import('@codemirror/state').Extension}
+ */
+export function formatBarOf(byId) {
+    return formatBar({ tools: () => visibleTools(byId).get(), label: () => page.t`Formatting`, keyOf });
 }
 
 /**
@@ -387,7 +374,7 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
 
 /**
  * @typedef {object} ChatEditorOptions
- * @property {Element} parent where the editor and its toolbar go
+ * @property {Element} parent where the editor goes
  * @property {TextSetup} setup how the text is drawn
  * @property {(source: string) => string | null | undefined} macroValue a macro's value, as the text came with it
  * @property {import('./macros.js').MacroValueRequester} [macroValues] where the value of a macro the text has none for is
@@ -402,9 +389,9 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  *   latest of the editor's edits it includes: the editor shows it with the edits it doesn't include laid over it, and
  *   `save` isn't used
  * @property {import('@pterror/interact-editor/text-editor').Edit} [edit] hears each edit, with the id `text` names it by
- * @property {boolean} [toolbar] whether the editor has its toolbar; it has by default
+ * @property {boolean} [find] whether the editor has find and replace; it has by default
  * @property {readonly Tool[]} [tools] tools of its own, in place of the default tool of the same id (`undo`, `redo`)
- * @property {string} [className] classes of the element holding the editor and its toolbar
+ * @property {string} [className] classes of the element holding the editor
  * @property {string} [label] what the field is, for assistive technology
  * @property {string} [placeholder]
  * @property {() => import('./search.js').PresetContext} [presetContext]
@@ -429,12 +416,12 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
 
 /**
  * An editor over chat text: the reader's grammar and look with macros as pills, markdown formatting from the keys and
- * the toolbar, find and replace with its presets, suggestions for mentions, and pasted
+ * the formatting bar, find and replace with its presets, suggestions for mentions, and pasted
  * HTML as markdown. Each edit is handed on; `save` stores the text through the page's own save.
  * @param {ChatEditorOptions} options
  * @returns {ChatEditor}
  */
-export function chatEditor({ parent, setup, macroValue, macroValues, speaker, person = name => page.person(name, speaker), initial, edited = () => {}, save = async () => {}, text: elsewhere, edit: onEdit = () => {}, toolbar: hasToolbar = true, tools: ownTools = [], className, label, placeholder, presetContext, extensions = [], overlays = [] }) {
+export function chatEditor({ parent, setup, macroValue, macroValues, speaker, person = name => page.person(name, speaker), initial, edited = () => {}, save = async () => {}, text: elsewhere, edit: onEdit = () => {}, find = true, tools: ownTools = [], className, label, placeholder, presetContext, extensions = [], overlays = [] }) {
     const asOpened = editorText(initial);
     let current = asOpened;
     let changed = false;
@@ -467,9 +454,9 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
     const tools = [
         ...formatTools(),
         macroTool(toggleMacros, () => rawMacros),
-        findTool(),
+        ...(find ? [findTool()] : []),
         ...editTools(),
-        { id: 'presets', label: page.t`Find and replace presets`, icon: icon('fa-wand-magic-sparkles'), run: v => (showPresets(v), true) },
+        ...(find ? [{ id: 'presets', label: page.t`Find and replace presets`, icon: icon('fa-wand-magic-sparkles'), run: (/** @type {View} */ v) => (showPresets(v), true) }] : []),
         ...ownTools,
     ];
     const byId = new Map(tools.map(tool => [tool.id, tool]));
@@ -505,15 +492,13 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
             EditorView.contentAttributes.of({ ...BROWSER_TEXT_AIDS, 'aria-multiline': 'true', ...(label ? { 'aria-label': label } : {}) }),
             ...(placeholder ? [placeholderText(placeholder)] : []),
             drawnOverlays(overlays),
+            formatBarOf(byId),
             extensions,
         ],
     });
     view = made.view;
     redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill, authorship)) }));
 
-    // After the text, so opening the editor moves and covers nothing of what the person was pointing at.
-    const bar = hasToolbar ? toolbarFor(view, visibleTools(byId)) : null;
-    if (bar) holder.append(bar.element);
     const stopKeys = commandKeys(view, byId);
 
     return {
@@ -544,7 +529,6 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         latest: () => latest,
         stop() {
             stopKeys();
-            bar?.stop();
             made.stop();
             holder.remove();
         },

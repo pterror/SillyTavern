@@ -101,15 +101,12 @@ test.describe('worlds page', () => {
             return { left, top };
         });
         const reader = pane(page).getByRole('textbox', { name: 'Content' });
-        const read = await reader.boundingBox();
         const before = await firstLetter(reader);
         await reader.dblclick();
         await expect(pane(page).locator('.cm-editor')).toBeVisible();
         const after = await firstLetter(pane(page).locator('.cm-content'));
         expect(Math.abs(after.left - before.left)).toBeLessThan(1);
         expect(Math.abs(after.top - before.top)).toBeLessThan(1);
-        const bar = await pane(page).locator('.chat-editor-toolbar').boundingBox();
-        expect(read && bar && bar.y >= read.y + read.height - 1).toBe(true);
     });
 
     test('draws an entry text in the editor every text field uses, in the same font as a character field', async ({ page }) => {

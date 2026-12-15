@@ -11,7 +11,7 @@ import {
 import { boxSize } from './box-size.js';
 import { caretInTextColor } from './caret.js';
 import { displayedKeysOf } from './key-names.js';
-import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, editorPage, findTool, formatTools, macroTool, pasteFor, visibleTools, toolbarFor } from './editor.js';
+import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, editorPage, findTool, formatBarOf, formatTools, macroTool, pasteFor } from './editor.js';
 import { liveSearch } from './search.js';
 import { macroCursorTooltip, macroPills, macroValueRequests, openableMacros } from './macros.js';
 import { mentionSuggestions } from './suggest.js';
@@ -39,7 +39,7 @@ const { completionStatus } = cmAutocomplete;
  *   asked, when it is typed or pasted
  * @property {string} label what the field is, for assistive technology
  * @property {string} maxHeight how tall the box grows, a CSS length
- * @property {Element} [beside] shown beside the toolbar, in the room the bar keeps
+ * @property {Element} [beside] shown above the box, at its end
  * @property {(text: string) => void} [changed] hears the text after each change, typed or written into it
  */
 
@@ -56,7 +56,7 @@ const { completionStatus } = cmAutocomplete;
 
 /**
  * The chat box: an editor over the box's text, drawn as messages are, with suggestions for mentions,
- * formatting on keys and its toolbar, overtype and pasted HTML as markdown, sized to its text
+ * formatting on keys and the formatting bar, overtype and pasted HTML as markdown, sized to its text
  * @param {ChatBoxEditorOptions} options
  * @returns {ChatBoxEditor}
  */
@@ -73,6 +73,12 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     const editorHolder = document.createElement('div');
     editorHolder.className = 'chat-box-editor';
     parent.append(editorHolder);
+    const toggleMacros = () => {
+        rawMacros = !rawMacros;
+        view.dispatch({ effects: lookChanged.of(undefined) });
+        return true;
+    };
+    const byId = new Map([...formatTools(), macroTool(toggleMacros, () => rawMacros), findTool(), ...editTools()].map(tool => [tool.id, tool]));
     const made = textEditor({
         parent: editorHolder,
         text: text.port,
@@ -96,6 +102,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
             ...(macroValues ? [macroValueRequests({ values: valueSource, requester: macroValues, redraw: () => view.dispatch({ effects: lookChanged.of(undefined) }) })] : []),
             escapePastPendingSuggestions(),
             placeholders.of([]),
+            formatBarOf(byId),
             EditorView.updateListener.of((update) => {
                 if (update.docChanged) changed(update.state.doc.toString());
             }),
@@ -103,17 +110,10 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     });
     view = made.view;
     redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill)) }));
-    const toggleMacros = () => {
-        rawMacros = !rawMacros;
-        view.dispatch({ effects: lookChanged.of(undefined) });
-        return true;
-    };
-    const byId = new Map([...formatTools(), macroTool(toggleMacros, () => rawMacros), findTool(), ...editTools()].map(tool => [tool.id, tool]));
     const stopKeys = commandKeys(view, byId);
-    const bar = toolbarFor(view, visibleTools(byId));
     const row = document.createElement('div');
     row.className = 'chat-editor-bar';
-    row.append(bar.element, ...(beside ? [beside] : []));
+    if (beside) row.append(beside);
     parent.prepend(row);
     return {
         view,
@@ -140,7 +140,6 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
         },
         stop() {
             stopKeys();
-            bar.stop();
             made.stop();
             row.remove();
             editorHolder.remove();

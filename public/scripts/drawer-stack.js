@@ -11,6 +11,8 @@ const OPEN_SELECTOR = ':popover-open, dialog[open]';
 const ORDERED_SELECTOR = `${DRAWER_SELECTOR}, ${FLOATING_SELECTOR}`;
 const EDITING_SELECTOR = '.field_editing:not(.field_edit_saving), .mes_editor, .reasoning_editor';
 const HOLE_SOURCE = 'drawer-stack';
+/** Surfaces that cut nothing behind them: strips of controls over what they serve, as the formatting bar */
+const COVERS_NOTHING_SELECTOR = '[data-covers-nothing]';
 const REPLACED_SELECTOR = 'img, video, canvas, svg, iframe';
 const MAX_ORDER = 1000;
 /** The view setting keeping the drawers' order: their elements' ids, the lowest first. */
@@ -464,7 +466,7 @@ function updateDrawerStack() {
             changed = (surfaceSet.has(el)
                 ? cutSurface(el, box, layersAbove.flat())
                 : cutLayer(el, box, painted, layersAbove, isFullscreenDrawer(el, box, chatBox) ? barBoxes : null)) || changed;
-            if (!el.classList.contains('stackCovered')) above.push({ el, covers: painted });
+            if (!el.classList.contains('stackCovered') && !el.matches(COVERS_NOTHING_SELECTOR)) above.push({ el, covers: painted });
         }
         // Cut, never hidden whole: hiding it would take focus from the chat's input
         if (main) setHoles(main, HOLE_SOURCE, holesIn(main.getBoundingClientRect(), above.flatMap(a => a.covers)));
