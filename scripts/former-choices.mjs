@@ -150,8 +150,9 @@ export async function formerRecords(lib, entitiesOf) {
  * The preset a former choice chose: the section's preset with the record's name (as it is, or told apart by the
  * section's label), else one made of the record's file as an import of that file makes it.
  * @param {FormerRecord} record
- * @param {{ names: Map<string, string>, presets: Map<string, any[]>, taken: Set<string>, newKey: (hint: string) => string }} into
- *   the presets there are: their keys by name and lists by key, and the names taken, all three added to
+ * @param {{ names: Map<string, string>, presets: Map<string, any[]>, taken: Set<string>, newKey: (hint: string) => string, biasKeyOf?: (name: string) => string | undefined }} into
+ *   the presets there are: their keys by name and lists by key, and the names taken, all three added to; the key of the
+ *   logit bias preset a chat completion file's choice of a list names (`presetsFromFiles`)
  * @returns {{ key: string, draft?: import('../src/settings-model/entity-draft.js').EntityDraft, name?: string, warnings: string[] }}
  */
 export function presetOfRecord(record, into) {
@@ -160,7 +161,7 @@ export function presetOfRecord(record, into) {
         const key = into.names.get(candidate);
         if (key !== undefined && holdsSection(section, singlesOf({ statements: into.presets.get(key) ?? [] }))) return { key, warnings: [] };
     }
-    const made = presetsFromFiles(each => (each === section ? [{ name, file }] : []), into.newKey, into.taken);
+    const made = presetsFromFiles(each => (each === section ? [{ name, file }] : []), into.newKey, into.taken, into.biasKeyOf);
     const [draft] = made.drafts;
     const madeName = String(draft.values.name);
     into.taken.add(madeName);

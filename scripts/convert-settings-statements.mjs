@@ -16,7 +16,9 @@ library, and each chat's setting: keys at its root and at its messages. A statem
 first, as it is newer. Where a save by the app since deleted the user's or a preset's o: fields or replaced a place's
 map, the newest values they had are read from the store's history and converted too, and the save's statement of the
 same setting gives way to them where it says the default. A proxy password stated becomes a secret in secrets.json,
-and a connection to a URL the user gives states its key's active secret, which it no longer falls back to. What else each conversion does is said where it is made below. Only data in the former format
+and a connection to a URL the user gives states its key's active secret, which it no longer falls back to. Each logit bias list becomes a preset stating its entries,
+switched on where a level chose it (where a save by the app since 337ba42b0 deleted the lists or the user's choice,
+from history), and the world the lorebook editor last opened becomes the user's world_info/last_opened. What else each conversion does is said where it is made below. Only data in the former format
 is converted, and it is deleted once converted, so running it again changes nothing. --dry-run prints what would
 change and writes nothing. Run it with the server stopped.`;
 
@@ -41,6 +43,7 @@ const { PLAIN_TEMPLATE, REMOVED_SETTING_PATHS, catalogOf } = await import('../sr
 const { VIEW_SETTINGS, schemaOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
 const { holdsSection, presetDraft, presetsFromFiles, switchStatement } = await import('../src/settings-model/presets.js');
 const { CHAT_CHOICE, formerRecords, presetOfRecord } = await import('./former-choices.mjs');
+const { DEFAULT_LIST, biasKeyOf, biasKeys, biasLists, biasPresetsOf, deletedSelection, deletions, givesBias, lastOpened, putBack, withBiasSwitches } = await import('./logit-bias-presets.mjs');
 const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
@@ -89,6 +92,8 @@ const GONE_SETTINGS = Object.freeze({
     'context/always_force_name2': { file: 'always_force_name2', sections: ['template.context'], page: ['power_user.always_force_name2'], default: false },
     collapse_newlines: { page: ['power_user.collapse_newlines'], default: false },
     trim_spaces: { page: ['power_user.trim_spaces'], default: true },
+    // Read by `withBiasSwitches` (337ba42b0).
+    'chat/bias_preset_selected': { file: 'bias_preset_selected', sections: ['preset.openai'], page: ['oai_settings.bias_preset_selected'], default: 'Default (none)' },
 });
 /**
  * The connection settings as statement lists had them before a connection was its type, mode, URL, model, secret and
@@ -207,6 +212,8 @@ const GREETING = 'greeting';
 /** Names stored for a section's choice, which no setting has now (presets are switched on): the order of each
  * section's preset list. Their statements are left out. */
 const RETIRED = Object.freeze(['power_user.preset_order', 'preset_order']);
+/** The world the lorebook editor last opened, the user's `world_info/last_opened` now (a353618c0). */
+const LAST_EDITOR_BOOK = 'power_user.wi_last_editor_book';
 /** KoboldAI's preset choice, `gui` (KoboldAI's own settings: `KOBOLD_GUI` on) or a preset's name (the preset
  * switched on, `KOBOLD_GUI` off), at the page's path and, before it, at the top level. */
 const KOBOLD_CHOICES = Object.freeze(['kai_settings.preset_settings', 'preset_settings']);
@@ -335,7 +342,7 @@ const rankOf = name => (name === '' ? 0 : name.endsWith('/') ? name.length : Num
 
 /**
  * The user being converted: the server presets made for it, by backend and server, and its KoboldAI presets by name.
- * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[], kobold: Map<string, string>, presets?: Map<string, Statement[]>, names?: Map<string, string>, former?: Awaited<ReturnType<typeof formerRecords>> }}
+ * @type {{ handle: string, taken: Set<string>, keys: Map<string, string>, drafts: import('../src/settings-model/entity-draft.js').EntityDraft[], kobold: Map<string, string>, presets?: Map<string, Statement[]>, names?: Map<string, string>, former?: Awaited<ReturnType<typeof formerRecords>>, biasKeyOf?: (name: string) => string | undefined }}
  */
 let made = { handle: '', taken: new Set(), keys: new Map(), drafts: [], kobold: new Map() };
 
@@ -488,7 +495,8 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
                 else switched.push(switchStatement(key));
                 values.push({ set: nameIs(KOBOLD_GUI), aspect: VALUE, value: false });
             }
-        } else if (RETIRED.includes(field)) note(`${field} held a section's choice, which presets switched on replace: left out`);
+        } else if (field === LAST_EDITOR_BOOK) note(`${label}: the world the lorebook editor last opened, stated elsewhere than at the user, left out`);
+        else if (RETIRED.includes(field)) note(`${field} held a section's choice, which presets switched on replace: left out`);
         else if (filter) {
             const [, list, tag, actionable] = filter;
             const name = TAG_FILTERS[/** @type {keyof typeof TAG_FILTERS} */ (list)];
@@ -548,7 +556,7 @@ function bundlePreset(section, ref, label) {
         note(`${label}: a choice of ${section} made before presets names nothing there: left out`);
         return undefined;
     }
-    const found = presetOfRecord(record, { names: made.names, presets: made.presets, taken: made.taken, newKey: hint => keyOf(made.handle, hint) });
+    const found = presetOfRecord(record, { names: made.names, presets: made.presets, taken: made.taken, newKey: hint => keyOf(made.handle, hint), biasKeyOf: made.biasKeyOf });
     for (const warning of found.warnings) note(warning);
     if (found.draft) {
         made.drafts.push(found.draft);
@@ -1104,6 +1112,8 @@ const CHANGES = [
     // A sampler preset's connection is a connection preset of its own: a list switching the sampler preset on
     // switches that one on right after it.
     (list) => withConnectionSwitches(list),
+    // A choice of a logit bias list is the switch of its preset (337ba42b0).
+    (list, where) => biasSwitched(list, where.label),
 ];
 
 /** The proxy password's names: statement lists' and the page's. */
@@ -1131,6 +1141,20 @@ function withConnectionSwitches(list) {
     if (more) note('a list switching a sampler preset on: its connection preset switched on after it');
     return more ? out : list;
 }
+
+/**
+ * A list with each choice of a logit bias list the switch of its preset (`withBiasSwitches`).
+ * @param {Statement[]} list
+ * @param {string} label
+ */
+const biasSwitched = (list, label) => withBiasSwitches(list, made.biasKeyOf ?? (() => undefined), name => note(`${label}: a choice of the logit bias list ${JSON.stringify(name)}, which is no list, left out`));
+
+/**
+ * A list the app wrote since, with the changes since that apply to it.
+ * @param {unknown} stored
+ * @param {string} label
+ */
+const sweptList = (stored, label) => (Array.isArray(stored) ? biasSwitched(withConnectionSwitches(stored), label) : stored);
 
 /** The sections of sampler presets. */
 const SAMPLER_SECTIONS = Object.freeze(['preset.openai', 'preset.textgenerationwebui', 'preset.novel', 'preset.kobold']);
@@ -1548,17 +1572,24 @@ async function convertStore(store, handle) {
         if (plain !== name && !made.kobold.has(plain)) made.kobold.set(plain, preset.key);
     }
 
+    // The logit bias lists' presets' keys, before any list choosing one is converted.
+    const lists = await biasLists(lib, entitiesOf, presets);
+    const biasKeyed = biasKeys(lists, handle);
+    made.biasKeyOf = biasKeyOf(biasKeyed, presets, made.names);
+
     // The user's map, behind the list the app wrote since.
     const userEntity = await lib.entity(TYPE.user, handle);
     const userRecovered = userEntity ? await recoveredOFields(lib, userEntity, SETTINGS_FIELD) : {};
     if (Object.keys(userRecovered).length) console.log(`  user ${handle}: recovered from history ${Object.keys(userRecovered).join(', ')}`);
     const userOld = userEntity ? { ...userRecovered, ...oFields(userEntity), ...bFields(userEntity) } : {};
+    // The world the lorebook editor last opened, read with its former record (`lastOpened`).
+    const formerLastOpened = userOld[LAST_EDITOR_BOOK];
     const userSince = listNow(/** @type {Statement[]} */ (valueAt(userEntity, SETTINGS_FIELD) ?? []), `user ${handle}`);
     let user = userSince;
     if (Object.keys(userOld).length) {
         /** @type {Record<string, string>} */
         let urls = {};
-        const listed = statementsOf(userOld, { label: `user ${handle}`, servers: found => ((urls = found), []) });
+        const listed = statementsOf({ ...userOld, [LAST_EDITOR_BOOK]: undefined }, { label: `user ${handle}`, servers: found => ((urls = found), []) });
         // The switch of the backend in use's server goes first, as an import puts the switches of what it selects.
         const own = [...(Object.keys(urls).length ? userServers(urls, userOld) : []), ...listed];
         // A recovered value a switched-on preset gives is left out, and still replaces a default the page saved.
@@ -1596,7 +1627,7 @@ async function convertStore(store, handle) {
             if (type === TYPE.character) characters.set(entity.key, Array.isArray(stored) ? stored : []);
             const recovered = isMap(stored) ? null : await recoveredMap(lib, entity, PLACE_FIELD);
             if (!isMap(stored) && !recovered) {
-                const swept = Array.isArray(stored) ? withConnectionSwitches(stored) : stored;
+                const swept = sweptList(stored, label);
                 if (swept !== stored) await write(lib, entity, [[PLACE_FIELD, swept]], label);
                 continue;
             }
@@ -1621,7 +1652,7 @@ async function convertStore(store, handle) {
             const label = `bookmark ${field}`;
             const recovered = isMap(stored) ? null : await recoveredMap(lib, marks, field);
             if (!isMap(stored) && !recovered) {
-                const swept = Array.isArray(stored) ? withConnectionSwitches(stored) : stored;
+                const swept = sweptList(stored, label);
                 if (swept !== stored) changes.push([field, swept]);
                 continue;
             }
@@ -1635,26 +1666,61 @@ async function convertStore(store, handle) {
     await convertChats(store, where);
 
     // The user's and the presets' lists last: the places above were converted against them as the former format had them.
+    const biasDrafts = biasPresetsOf(lists, biasKeyed, { presets, names: /** @type {Map<string, string>} */ (made.names), taken: made.taken });
+    for (const draft of biasDrafts) console.log(`  preset ${draft.key}: "${draft.values.name}", a logit bias list${lists.find(list => biasKeyed.get(list.name) === draft.key)?.recovered ? ', recovered from history' : ''}`);
+    made.drafts.push(...biasDrafts);
     if (!dry && made.drafts.length) await writeDrafts(lib, made.drafts, { actor });
+    /** @type {Map<string, Statement[]>} each preset's list as written, by key */
+    const presetsWritten = new Map(presets);
     for (const preset of presetEntities) {
+        const label = `preset ${preset.key}`;
         if (!oldPresets.has(preset.key)) {
             const stored = valueAt(preset, PRESET_STATEMENTS);
-            const swept = Array.isArray(stored) ? withConnectionSwitches(stored) : stored;
-            if (swept !== stored) await write(lib, preset, [[PRESET_STATEMENTS, swept]], `preset ${preset.key}`);
+            const swept = sweptList(stored, label);
+            if (Array.isArray(swept)) presetsWritten.set(preset.key, swept);
+            if (swept !== stored) await write(lib, preset, [[PRESET_STATEMENTS, swept]], label);
             continue;
         }
         const now = withConnectionSwitches(/** @type {Statement[]} */ (presetsNow.get(preset.key)));
-        await write(lib, preset, [...Object.keys(oFields(preset)).map(name => /** @type {[string, unknown]} */ ([`${OVERRIDE}${name}`, undefined])), [PRESET_STATEMENTS, now]], `preset ${preset.key}`);
+        presetsWritten.set(preset.key, now);
+        await write(lib, preset, [...Object.keys(oFields(preset)).map(name => /** @type {[string, unknown]} */ ([`${OVERRIDE}${name}`, undefined])), [PRESET_STATEMENTS, now]], label);
+    }
+    const listIds = lists.flatMap(list => list.ids);
+    if (listIds.length) {
+        console.log(`  the logit bias lists ${lists.filter(list => list.ids.length).map(list => JSON.stringify(list.name)).join(', ')}, presets now: deleted`);
+        if (!dry) {
+            /** @type {object[]} */
+            const records = [];
+            records.push(...deletions(listIds, await lib.stamper(actor, records)));
+            await lib.store.commit(records);
+        }
     }
     if (userEntity) {
+        const label = `user ${handle}`;
         /** @type {[string, unknown][]} */
         const changes = Object.keys(userOld).map(name => [name.startsWith(BUNDLE) ? name : `${OVERRIDE}${name}`, undefined]);
-        if (Object.keys(userOld).length) changes.push([SETTINGS_FIELD, held(converted(user, await where('user', `user ${handle}`)))]);
-        else {
-            const stored = valueAt(userEntity, SETTINGS_FIELD);
-            const swept = Array.isArray(stored) ? withConnectionSwitches(stored) : stored;
-            if (swept !== stored) changes.push([SETTINGS_FIELD, swept]);
+        const stored = valueAt(userEntity, SETTINGS_FIELD);
+        let list = /** @type {Statement[]} */ (Object.keys(userOld).length ? converted(user, await where('user', label)) : sweptList(stored, label) ?? []);
+        // The user's choice of a list a save of the page's settings deleted since 337ba42b0.
+        const back = Array.isArray(list) ? await deletedSelection(lib, userEntity.id, SETTINGS_FIELD, list, presetsWritten) : undefined;
+        if (back) {
+            console.log(`  ${label}: its choice of the logit bias list ${JSON.stringify(back.statement.value)}, recovered from history`);
+            list = biasSwitched(putBack(list, back), label);
         }
+        // Upstream used "Default (none)" where nothing chose a list.
+        const fallback = lists.length && !givesBias(list, presetsWritten) ? made.biasKeyOf?.(DEFAULT_LIST) : undefined;
+        if (fallback !== undefined) {
+            console.log(`  ${label}: the logit bias preset ${fallback}, of the list "${DEFAULT_LIST}", switched on`);
+            list = [...list, switchStatement(fallback)];
+        }
+        const opened = await lastOpened(lib, userEntity.id, list, formerLastOpened);
+        if (opened) {
+            if (opened.list !== list) console.log(`  ${label}: the world the lorebook editor last opened, ${JSON.stringify(opened.key)}, stated as world_info/last_opened`);
+            if (opened.clear) console.log(`  ${label}: the former record of the world the lorebook editor last opened cleared`);
+            list = opened.list;
+        }
+        if (Object.keys(userOld).length) changes.push([SETTINGS_FIELD, held(list)]);
+        else if (JSON.stringify(list) !== JSON.stringify(stored ?? [])) changes.push([SETTINGS_FIELD, held(list)]);
         if (oldOrphans) {
             const next = structuredClone(orphans);
             for (const orphan of next ?? []) {
@@ -1664,8 +1730,19 @@ async function convertStore(store, handle) {
                 orphan.says.settings = { statements: converted(statementsOf(mapOf(settings), { label }), await where('place', label)) };
             }
             changes.push([ORPHANS, next]);
+        } else if (Array.isArray(orphans)) {
+            let more = false;
+            const next = orphans.map(orphan => {
+                const statements = orphan?.says?.settings?.statements;
+                const swept = sweptList(statements, `settings kept for ${orphan?.key}, not in the library`);
+                if (swept === statements) return orphan;
+                more = true;
+                return { ...orphan, says: { ...orphan.says, settings: { ...orphan.says.settings, statements: swept } } };
+            });
+            if (more) changes.push([ORPHANS, next]);
         }
-        await write(lib, userEntity, changes, `user ${handle}`);
+        await write(lib, userEntity, changes, label);
+        if (opened?.clear && !dry) await lib.store.commit([opened.clear]);
         await listOwners(lib, handle, owners);
     }
 }
@@ -1758,6 +1835,9 @@ async function convertChats(store, where) {
             const rootOld = ownList(rootOwn, new Map(), label);
             if (Object.keys(rootOwn).length) {
                 found.push({ at: null, key: null, list: converted(behind(rootOld, rootSince), await where('chat', label)), taken: rootKeys });
+            } else {
+                const swept = sweptList(rootSince, label);
+                if (swept !== rootSince) found.push({ at: null, key: null, list: swept, taken: [] });
             }
             // Each message with what a list above it turned instruct mode and always-add-name to.
             /** @type {[bigint | null, Partial<Where>][]} */
@@ -1765,9 +1845,15 @@ async function convertChats(store, where) {
             while (queue.length) {
                 const [parent, above] = queue.shift() ?? [null, {}];
                 for (const message of await chats.children(tree, parent)) {
-                    const keys = (await lib.store.chatQuery('activeChanges', { message })).map((/** @type {{ key: unknown }} */ c) => c.key).filter(isOld);
+                    const active = (await lib.store.chatQuery('activeChanges', { message })).map((/** @type {{ key: unknown }} */ c) => c.key);
+                    const keys = active.filter(isOld);
                     if (!keys.length) {
                         queue.push([message, above]);
+                        if (active.includes(chatStatementsAt(message))) {
+                            const since = stateMap(await lib.store.chatQuery('state', { tree, at: message })).get(chatStatementsAt(message));
+                            const swept = sweptList(since, label);
+                            if (swept !== since) found.push({ at: message, key: chats.externalId((await chats.stored([message])).get(message)), list: /** @type {Statement[]} */ (swept), taken: [] });
+                        }
                         continue;
                     }
                     const here = stateMap(await lib.store.chatQuery('state', { tree, at: message }));
@@ -1789,13 +1875,13 @@ async function convertChats(store, where) {
             }
             for (const { at, key, list, taken } of found) {
                 const field = at === null ? CHAT_STATEMENTS : chatStatementsAt(at);
-                console.log(`  ${label}${at === null ? ', at its root' : `, at message ${key}`}: ${list.length} statements at ${field}, taking back ${taken.join(', ')}`);
+                console.log(`  ${label}${at === null ? ', at its root' : `, at message ${key}`}: ${list.length} statements at ${field}${taken.length ? `, taking back ${taken.join(', ')}` : ''}`);
                 if (dry) continue;
                 const set = list.length ? { [field]: list } : {};
                 const unset = [...(at === null ? taken : []), ...(list.length ? [] : [field])];
                 const done = await chats.mergeMetadata({ tree, at: key, set, unset, actor: { user: actor.user, session: null } });
                 if (!done.ok) throw new Error(`the ${label} wasn't converted: ${done.reason}`);
-                if (key !== null) {
+                if (key !== null && taken.length) {
                     const reverted = await chats.revertStatements({ tree, at: key, keys: taken, actor: { user: actor.user, session: null } });
                     if (!reverted.ok) throw new Error(`the ${label} wasn't converted: ${reverted.reason}`);
                 }
