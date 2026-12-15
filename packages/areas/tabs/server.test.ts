@@ -348,7 +348,8 @@ test('a page opened again shows the tab it has, and its title names no chat', as
     expect(opened).toMatchObject({ outcome: { session: page.session } });
     expect(page).toMatchObject({ kind: 'page', page: 'backgrounds', actsOn: chat.id, target: null, title: null });
     expect((await list(home)).active).toBe(page.id);
-    expect(statements.get(page.session!)).toBe('chat statements');
+    // A page tab starts from the levels below it, unless it is another tab of the page it came from
+    expect(statements.has(page.session!)).toBe(false);
 
     await act(home, 'tabs.new', {});
     const empty = (await list(home)).tabs[2]!;
@@ -564,17 +565,19 @@ test('closing several tabs leaves the pinned ones, which close one by one', asyn
     expect(await ids()).toEqual([]);
 });
 
-test('a page opened as new gets a tab of its own beside the one showing it', async () => {
-    const { tabs, act, list } = stand();
+test('a page opened as new gets a tab of its own beside the one showing it, a copy of it', async () => {
+    const { tabs, act, list, statements } = stand();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.openPage', { page: 'help', from: (await list(home)).tabs[0]!.id });
     const first = (await list(home)).tabs[0]!;
+    statements.set(first.session!, 'first statements');
     const opened = await act(home, 'tabs.openPage', { page: 'help', from: first.id, new: true });
     const view = await list(home);
     expect(view.tabs.map((tab) => tab.page)).toEqual(['help', 'help']);
     expect(view.tabs[1]!.session).not.toBe(first.session);
     expect(opened).toMatchObject({ outcome: { session: view.tabs[1]!.session } });
     expect(view.active).toBe(view.tabs[1]!.id);
+    expect(statements.get(view.tabs[1]!.session!)).toBe('first statements');
 });
 
 test('a page opens in its own area, then where its tab was last; a side area goes with its last tab', async () => {

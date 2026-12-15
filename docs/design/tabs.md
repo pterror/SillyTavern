@@ -62,7 +62,9 @@ once, each generating on its own.
 - Ctrl, Alt or middle click opens a new permanent tab.
 - A tree already shown in a tab focuses that tab. Two tabs may show one tree ("open in new tab" forks the session,
   `forkSession`); each has its own place.
-- A new tab copies the opener's tab-level settings statements (`copyTabStatements`), and opens right of it.
+- A new chat tab copies the opener's tab-level settings statements (`copyTabStatements`), and opens right of it. A new
+  page tab copies them only from a tab of the same page ("Open another tab of this page"); else it starts from what the
+  levels below the tab give.
 
 ### Closing and deleting
 

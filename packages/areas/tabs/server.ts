@@ -366,7 +366,10 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                     if (!tab) {
                         const target = into ?? window.placed[page] ?? spec.area ?? 'main';
                         tab = { id: newId(), kind: 'page', session: ports.newSession(), page, target: null };
-                        await ports.copyTabStatements(user, statementsFrom(session, opener), tab.session);
+                        // Another tab of a page is a copy of the one it came from; else it starts from the levels below
+                        if (opener?.kind === 'page' && opener.page === page) {
+                            await ports.copyTabStatements(user, opener.session, tab.session);
+                        }
                         const group = groupIn(window, target, newId);
                         const at = from === null ? null : findTab(window, from);
                         place(group, tab, from === null ? null : at?.group === group ? at.tab : activeIn(group));
