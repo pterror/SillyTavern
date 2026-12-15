@@ -123,12 +123,12 @@ test.describe('personas', () => {
         await openPersonas(page);
         await row(page, ed).click();
         await expect(editor(page)).toHaveAttribute('data-avatar', ed);
-        await editor(page).locator('button[title="Rename Persona"]').click();
+        await editor(page).locator('button[title="Rename the persona"]').click();
         await dialog(page).locator('.popup-input').fill('Edda');
         await dialog(page).locator('.popup-button-ok').click();
         await expect(row(page, ed).locator('.persona-name')).toHaveText('Edda');
 
-        await editor(page).locator('button[title="Duplicate Persona"]').click();
+        await editor(page).locator('button[title="Duplicate the persona"]').click();
         await dialog(page).locator('.popup-button-ok').click();
         await expect(personasPage(page).locator('.persona-row', { hasText: 'Edda' })).toHaveCount(2);
         // The copy is opened.
@@ -137,7 +137,7 @@ test.describe('personas', () => {
 
         await row(page, ed).click();
         await expect(editor(page)).toHaveAttribute('data-avatar', ed);
-        await editor(page).locator('button[title="Delete Persona"]').click();
+        await editor(page).locator('button[title="Delete the persona"]').click();
         await dialog(page).locator('.popup-button-ok').click();
         await expect(row(page, ed)).toHaveCount(0);
         await expect(personasPage(page).locator('.persona-row', { hasText: 'Edda' })).toHaveCount(1);
