@@ -70,7 +70,10 @@ export function Layout(props: Props) {
             return { slot: tab ? slotOf(tab) : undefined, shown: tab !== undefined && visible(tab) };
         },
         ({ slot, shown }) => {
-            (slot ?? props.chatHome).append(props.chat);
+            // Moved only when it changes places: appending removes it first, and the browser then sends no
+            // `mouseout` to what was under the pointer in it, so a hover over the chat would never end.
+            const place = slot ?? props.chatHome;
+            if (props.chat.parentElement !== place) place.append(props.chat);
             props.chat.hidden = !shown;
         },
     );
