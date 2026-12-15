@@ -44,7 +44,7 @@ const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
-const { SECRET_KEYS, SecretManager } = await import('../src/endpoints/secrets.js');
+const { SECRET_KEYS, SecretManager, upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
 const { CONNECTION_TYPES, hasModes, typeOfPickers } = await import('../public/scripts/connection-settings.js');
 const { FOLDED_CC_KEYS, foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
 const { SETTINGS } = await import('../packages/areas/settings/settings-data.js');
@@ -356,6 +356,8 @@ function serverPreset(type, url, hint) {
     made.presets?.set(key, singles({ [TEXT_SOURCE]: type, [TEXT_URL]: url }));
     const picked = typeOfPickers('textgenerationwebui', undefined, type);
     const now = picked ? { [TYPE_NOW]: picked.type, ...(hasModes(picked.type) ? { [MODE_NOW]: picked.mode } : {}), [URL_NOW]: url } : {};
+    const active = picked ? secrets.activeOf(secretKeyOf(picked.type, picked.mode, undefined), undefined) : undefined;
+    if (active !== undefined) now[SECRET] = active;
     made.drafts.push(presetDraft(key, name, singles(now)));
     console.log(`  preset ${key}: "${name}", the server of ${type}`);
     return key;
@@ -1126,6 +1128,19 @@ function connectionPresetsOf(entities, lists) {
     }
 }
 
+/** The secrets key a type's key is kept under (the importer's `secretKeyOf`). */
+const SECRET_KEY_OF_TYPE = Object.freeze({ openai_compatible: 'api_key_custom', kobold: 'api_key_koboldcpp' });
+/**
+ * @param {string} type
+ * @param {string | undefined} mode
+ * @param {unknown} vertexAuth Vertex AI's auth mode
+ */
+function secretKeyOf(type, mode, vertexAuth) {
+    if (type === 'vertexai' && vertexAuth === 'full') return 'vertexai_service_account_json';
+    if (type === 'openai_compatible' && mode === 'text') return 'api_key_generic';
+    return SECRET_KEY_OF_TYPE[type] ?? `api_key_${type}`;
+}
+
 /** @param {unknown} name */
 const isOldConnection = name => typeof name === 'string' && Object.hasOwn(OLD_CONNECTION, name) && !PASSWORDS.includes(name);
 /** The former names of a type's addresses, and of its models. */
@@ -1198,7 +1213,8 @@ function pickedOf(api, source, textType) {
  * the three resolve to there; its URL and model are the type's in that mode (a model the type's default is none, ''),
  * stated there too, but in a preset, which states them where it states them itself;
  * another type's address or model is left out. An option is its setting now, the copy of the mode in use where a list
- * states both.
+ * states both. Where the type needs a key and the connection chooses none of that key's secrets, the level stating the
+ * type states the secret upstream marked active under it, which the connection sent before.
  * @param {Statement[]} list
  * @param {Where} where
  * @returns {Statement[]}
@@ -1265,6 +1281,20 @@ function connectionNow(list, where) {
     let out = list.filter(statement => !isOldConnection(singleOf(statement))).map(statement => (named.includes(statement) ? { ...statement, set: predicateNow(statement.set) } : statement));
     for (const [option, statement] of options) out = [statement, ...out.filter(s => singleOf(s) !== option)];
     for (const [name, value] of now.reverse()) out = stating(out, name, value);
+    if (typeStated && picked) {
+        const proxied = picked.url === PROXY_URL && typeof read(PROXY_URL) === 'string' && read(PROXY_URL) !== '';
+        const chosen = ownValue(out, SECRET) ?? read(SECRET);
+        const active = proxied ? undefined : secrets.activeOf(secretKeyOf(picked.type, picked.mode, read('connection/chat/vertexai/auth_mode')), chosen);
+        if (active !== undefined) {
+            out = stating(out, SECRET, active);
+            note(active ? `${where.kind}: the secret upstream marked active under the type's key stated, which the connection sent` : `${where.kind}: no secret stated, as the type's key has none active and the secret resolved is another key's`);
+        } else if (!proxied && (where.kind === 'place' || where.kind === 'chat') && ownValue(out, SECRET) === undefined) {
+            // Which places a place's connection resolves through is known only when read: one stating a type states
+            // its secret too, so that another place's, perhaps another key's, isn't sent in its stead.
+            out = stating(out, SECRET, typeof chosen === 'string' ? chosen : '');
+            note(`${where.kind}: the secret the connection sent stated with the type`);
+        }
+    }
     note(`${where.kind}: connection settings stated as they are now`);
     return out;
 }
@@ -1280,9 +1310,11 @@ function userMode(where) {
 
 /**
  * The user's secrets (`secrets.json`), as the conversions read and write them: set per user.
- * @type {{ proxy: (password: string, url: string) => string }}
+ * `activeOf`: the secret a connection with a key's type sent where the secret it names (`stated`) is not one of that
+ * key's: upstream's active one of the key's, else none (''); undefined where it sends the one it names.
+ * @type {{ proxy: (password: string, url: string) => string, activeOf: (key: string, stated: unknown) => string | undefined }}
  */
-let secrets = { proxy: () => '' };
+let secrets = { proxy: () => '', activeOf: () => undefined };
 
 /**
  * @param {string} root the user's folder
@@ -1300,6 +1332,12 @@ function secretsAt(root) {
                 console.log(`  secret ${written.get(id)}: the proxy password of ${url || 'no proxy URL'}, written`);
             }
             return /** @type {string} */ (written.get(id));
+        },
+        activeOf: (key, stated) => {
+            const own = /** @type {Record<string, { id: string }[]>} */ (fs.existsSync(manager.filePath) ? manager.getAllSecrets() : {})[key];
+            if (Array.isArray(own) && own.some(secret => secret.id === stated)) return undefined;
+            // With none active, the connection sent no secret: another key's it names now it would send.
+            return upstreamActiveSecret({ root }, key) ?? (typeof stated === 'string' && stated !== '' ? '' : undefined);
         },
     };
 }
