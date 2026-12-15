@@ -7,6 +7,7 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { CHAT_LINKS_NAME_STYLES } from '../public/scripts/name-scopes.js';
 import { TYPE } from './library-codes.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
+import { personaRecordsOf } from './persona-records.js';
 import { onUserStoreOpened, userStore } from './user-stores.js';
 import { reading } from '../engine/reads.js';
 import { getCharacterWorldLink } from './world-info-files.js';
@@ -42,8 +43,8 @@ export async function chatWorlds(directories, store, tree, metadata) {
     const taking = await chatMembers(store, tree);
     if (!taking) return [];
     const { group, members } = taking;
-    const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar: group === null ? members[0] : null, groupId: group, chat: { tree } }), ['power_user', 'world_info_settings', 'persona']);
-    const persona = settings.power_user?.persona_data?.[settings.persona]?.lorebook;
+    const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar: group === null ? members[0] : null, groupId: group, chat: { tree } }), ['world_info_settings', 'persona']);
+    const persona = typeof settings.persona === 'string' ? personaRecordsOf(directories)[settings.persona]?.lorebook : undefined;
     /** @type {Set<string>} */
     const names = new Set(settings.world_info_settings?.world_info?.globalSelect ?? []);
     const cards = members.length ? await store.lib.cardWorlds(members) : [];

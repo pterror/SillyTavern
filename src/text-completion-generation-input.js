@@ -1,4 +1,5 @@
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
+import { personaRecordsOf } from './persona-records.js';
 import { presetNamesOf } from './prompt-itemization.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
 import { connectionFor, koboldApiOf } from './connection.js';
@@ -37,7 +38,6 @@ import { persona_description_defaults, persona_description_positions } from '../
 
 /**
  * @typedef {object} PowerUserSettingsBundle
- * @property {Record<string, import('./settings-model/personas.js').PersonaRecord>} [persona_data]
  * @property {string} [user_prompt_bias]
  * @property {number} [token_padding]
  * @property {boolean} [request_token_probabilities]
@@ -238,7 +238,8 @@ export async function resolveTextCompletionGenerationInput(directories, {
         'power_user', 'world_info_settings', 'extension_settings', 'username', 'persona',
     ]));
     const connection = readTextCompletionConnection(directories, settingsContext, mainApi, amountGen);
-    const activePersona = powerUser.persona_data?.[userAvatar] ?? {};
+    const personas = personaRecordsOf(directories);
+    const activePersona = (typeof userAvatar === 'string' && Object.hasOwn(personas, userAvatar) ? personas[userAvatar] : null) ?? {};
     const worldInfoSelection = worldInfoSettings.world_info ?? {};
     const worldInfoGlobals = worldInfoGlobalsOf(worldInfoSettings);
 
@@ -285,7 +286,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     const resolved = {
         ...connection,
         type, isImpersonate, isContinue, isSwipe, isGroup,
-        name1, name2, ownName2, macroPersonas: powerUser,
+        name1, name2, ownName2, macroPersonas: personas,
 
         directories, avatar, groupId,
         resolvedNodeId,

@@ -1,4 +1,5 @@
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
+import { personaRecordsOf } from './persona-records.js';
 import { loadChatHistory } from './chat-request.js';
 import { readExtraBooks } from './endpoints/characters.js';
 import { resolveSpeakers } from './macro-scope.js';
@@ -93,7 +94,6 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
  * @typedef {object} PowerUserSettingsShape
  * @property {boolean} [prefer_character_prompt]
  * @property {boolean} [prefer_character_jailbreak]
- * @property {Record<string, import('./settings-model/personas.js').PersonaRecord>} [persona_data]
  * @property {string} [user_prompt_bias]
  * @property {boolean} [pin_examples]
  * @property {string} [media_display]
@@ -225,7 +225,8 @@ export async function resolveChatCompletionGenerationInput(directories, {
     const oaiSettings = responseLength === undefined ? withDefaults : { ...withDefaults, openai_max_tokens: responseLength };
     const worldInfoSelection = /** @type {WorldInfoSelectionShape} */ (worldInfoSettings.world_info ?? {});
     const worldInfoGlobals = worldInfoGlobalsOf(worldInfoSettings);
-    const activePersona = powerUser.persona_data?.[userAvatar] ?? {};
+    const personas = personaRecordsOf(directories);
+    const activePersona = (typeof userAvatar === 'string' && Object.hasOwn(personas, userAvatar) ? personas[userAvatar] : null) ?? {};
 
     const isGroup = Boolean(groupId);
 
@@ -286,7 +287,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     const macroContext = { name1, name2, isGroup, groupMembers: groupMemberNames };
 
     const ownName2 = typeof groupId === 'string' && groupId !== '' ? (await resolveSpeakers(directories, { avatar: null, groupId }, { namesOnly: true })).name2 : name2;
-    const sentChat = await Promise.all(filledChat(promptChatBeforeFileInline, macroContext, powerUser, ownName2).map(async msg => ({
+    const sentChat = await Promise.all(filledChat(promptChatBeforeFileInline, macroContext, personas, ownName2).map(async msg => ({
         ...msg,
         mes: await appendFileAttachments(msg.extra ?? null, msg.mes ?? '', { directories }),
     })));

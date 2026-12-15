@@ -21,12 +21,12 @@ export function messageScopeOf(message) {
 }
 
 /**
- * @param {Record<string, any>} powerUser the settings the personas are in (`power_user`)
+ * @param {Readonly<Record<string, { name?: unknown }>>} personas the person's, by avatar (`personaRecordsOf`)
  * @param {string | null} persona
  * @returns {string | null} the persona, when it is one of the person's
  */
-export function knownPersona(powerUser, persona) {
-    const name = persona === null ? undefined : powerUser?.personas?.[persona];
+export function knownPersona(personas, persona) {
+    const name = persona === null || !Object.hasOwn(personas, persona) ? undefined : personas[persona]?.name;
     return typeof name === 'string' && name !== '' ? persona : null;
 }
 
@@ -35,14 +35,14 @@ export function knownPersona(powerUser, persona) {
  * `{{user}}`. A persona no longer among the person's is the chat's now.
  * @param {import('./name-substitution.js').NameContext} context the chat's or card's, for its persona now
  * @param {TextScope} scope
- * @param {Record<string, any>} powerUser the settings the personas are in (`power_user`)
+ * @param {Readonly<Record<string, { name?: unknown }>>} personas the person's, by avatar (`personaRecordsOf`)
  * @param {string | undefined} [ownName2] `{{char}}` for the person's texts: the chat's or card's own
  * @returns {import('./name-substitution.js').NameContext}
  */
-export function scopedContext(context, scope, powerUser, ownName2 = context.name2) {
+export function scopedContext(context, scope, personas, ownName2 = context.name2) {
     const name2 = scope.speaker ?? ownName2;
-    const avatar = knownPersona(powerUser, scope.persona);
-    return avatar === null ? { ...context, name2 } : { ...context, name1: powerUser.personas[avatar], name2 };
+    const avatar = knownPersona(personas, scope.persona);
+    return avatar === null ? { ...context, name2 } : { ...context, name1: String(personas[avatar].name), name2 };
 }
 
 /**
@@ -51,14 +51,14 @@ export function scopedContext(context, scope, powerUser, ownName2 = context.name
  * @template {Record<string, any>} M
  * @param {M[]} messages
  * @param {import('./name-substitution.js').NameContext} context the prompt's
- * @param {Record<string, any>} powerUser the settings the personas are in (`power_user`)
+ * @param {Readonly<Record<string, { name?: unknown }>>} personas the person's, by avatar (`personaRecordsOf`)
  * @param {string | undefined} ownName2 `{{char}}` for the person's texts: the chat's own
  * @returns {M[]}
  */
-export function filledChat(messages, context, powerUser, ownName2) {
+export function filledChat(messages, context, personas, ownName2) {
     return messages.map((message) => {
         if (typeof message?.mes !== 'string') return message;
-        const scoped = scopedContext(context, messageScopeOf(message), powerUser, ownName2);
+        const scoped = scopedContext(context, messageScopeOf(message), personas, ownName2);
         return { ...message, mes: filledMessageText(message, text => substituteNames(withoutBiasMarkers(text), scoped)) };
     });
 }

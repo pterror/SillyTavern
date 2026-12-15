@@ -10,7 +10,7 @@ import { getConfigValue, generateTimestamp, isPlainObject, removeOldBackups } fr
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
 import { CHAR_LORE_PATH, getStringHash, seedKeyHashes, setAtPath, settingsWithoutCharLore } from '../../public/scripts/hash-utils.js';
-import { pageSettings, pageSettingsHash, pageWrite, withServerOwned } from '../settings-hash.js';
+import { pageSettings, pageSettingsHash, pageWrite, sentToPage, withServerOwned } from '../settings-hash.js';
 import {
     readAllSettings,
     valuesAtPaths,
@@ -26,6 +26,7 @@ import { openSettingsDocument } from '../settings-document.js';
 import { cardTokenCounts } from '../card-token-counts.js';
 import { settingsTexts, shownTextCounts, textCounts } from '../text-token-counts.js';
 import { readSettingsFor, settingsContextOf, stateSettingFor } from '../settings-reads.js';
+import { personaRecordsOf } from '../persona-records.js';
 import { deviceHeaderOf, deviceIdOf } from '../request-session.js';
 import { LEVELS } from '../settings-cascade.js';
 import { changeDevice, deviceSeen, listDevices, registerDevice } from '../settings-places.js';
@@ -451,10 +452,10 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     const { lib } = await requestStore(request);
     const device = deviceHeaderOf(request);
     if (device) deviceSeen(lib, device, request.get('User-Agent') ?? '').catch(error => console.error('Could not mark the device seen:', error));
-    const filled = JSON.stringify(await withCharLore(lib, JSON.parse(settings)), null, 4);
+    const filled = JSON.stringify(await withCharLore(lib, sentToPage(JSON.parse(settings))), null, 4);
     const document = settingsDocumentOf(directories);
     const view = document ? document.resolve((await settingsContextOf(directories, { request })).places ?? [], [...PAGE_SETTINGS], VIEW_SETTINGS) : {};
-    const counts = await textCounts(directories, {}, settingsTexts(JSON.parse(settings))).catch((error) => {
+    const counts = await textCounts(directories, {}, settingsTexts(JSON.parse(settings), personaRecordsOf(directories))).catch((error) => {
         console.error('Could not count the shown texts:', error);
         return null;
     });

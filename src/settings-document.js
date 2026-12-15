@@ -54,7 +54,7 @@ function answerOf(r) {
  * @typedef {{ avatar?: string | null, groupId?: string | null, places?: import('./settings-cascade.js').Place[] }} SettingsView
  */
 
-const BOOK_CHOICE_PATHS = Object.freeze(['world_info_settings', 'power_user.persona_data']);
+const BOOK_CHOICE_PATHS = Object.freeze(['world_info_settings']);
 
 /**
  * The settings level of a place the cascade reads: a group's place is at the group level, a preset's is its own.

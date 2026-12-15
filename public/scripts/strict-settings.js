@@ -7,12 +7,12 @@ import { STRICT } from './settings-strictness.js';
 // `constructor`...), which serializing, awaiting and inspecting read; and DYNAMIC_KEYS.
 
 /**
- * What the page's settings objects hold that is no setting: state their areas don't keep yet (the server history, the
- * personas); what the page still sends of upstream's (the gallery view, the theme's name, the
+ * What the page's settings objects hold that is no setting: state their areas don't keep yet (the server history);
+ * what the page still sends of upstream's (the gallery view, the theme's name, the
  * text completion preset's name and stop strings); and upstream's markdown fixing, which reads as off for extensions.
  */
 const DYNAMIC_KEYS = Object.freeze({
-    power_user: ['servers', 'charGalleryView', 'theme', 'auto_fix_generated_markdown', 'persona_data', 'personas', 'persona_descriptions'],
+    power_user: ['servers', 'charGalleryView', 'theme', 'auto_fix_generated_markdown'],
     textgenerationwebui_settings: ['preset', 'stopping_strings'],
 });
 

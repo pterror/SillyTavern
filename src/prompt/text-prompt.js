@@ -58,7 +58,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {object} [chatMetadata]
  * @property {object[]} chat
  * @property {object|null} [sentMessage]
- * @property {Record<string, any>} [macroPersonas] the settings the personas are in (`power_user`), for the persona each
+ * @property {Readonly<Record<string, { name?: unknown }>>} [macroPersonas] the person's personas, by avatar (`personaRecordsOf`), for the persona each
  *   message's macros are filled in with
  * @property {string} [ownName2] `{{char}}` in the person's messages: the chat's own; `name2` when none
  * @property {string} [textareaText]

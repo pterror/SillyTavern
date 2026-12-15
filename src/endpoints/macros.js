@@ -6,6 +6,7 @@ import { characterAbout, resolveSpeakers } from '../macro-scope.js';
 import { knownPersona, scopedContext } from '../message-scope.js';
 import { baseChatReplace, substituteNames } from '../name-substitution.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { personaRecordsOf } from '../persona-records.js';
 import { storeRoute } from '../user-stores.js';
 import { carriedSettings } from './settings.js';
 import { nameMacroOf, nameMacrosIn } from '../../public/scripts/name-macros.js';
@@ -63,13 +64,12 @@ export async function previewNames(request, body = request.body ?? {}, { withCha
 export async function scopeNamesOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, persona = null }) {
     const speakers = await resolveSpeakers(directories, { avatar, groupId }, { namesOnly: true });
     const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat, nodeId: at });
-    const { power_user: powerUser = {}, username, persona: userAvatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, settingsContext, [
-        'power_user', 'username', 'persona',
-    ]));
+    const { username, persona: userAvatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, settingsContext, ['username', 'persona']));
     const name1 = typeof username === 'string' && username !== '' ? username : 'User';
     const own = { name1, name2: speakers.name2, isGroup: groupId !== null, groupMembers: speakers.groupMembers };
-    const names = scopedContext(own, { speaker: typeof speaker === 'string' ? speaker : null, persona }, powerUser);
-    const personaAvatar = knownPersona(powerUser, persona) ?? userAvatar;
+    const personas = personaRecordsOf(directories);
+    const names = scopedContext(own, { speaker: typeof speaker === 'string' ? speaker : null, persona }, personas);
+    const personaAvatar = knownPersona(personas, persona) ?? userAvatar;
     /** @param {Record<string, any> | null | undefined} card */
     const aboutOf = card => baseChatReplace(characterAbout(card), { ...names, name2: card?.name || undefined }) ?? '';
     const member = speakers.memberCards.find(card => card.name === names.name2);
@@ -80,7 +80,7 @@ export async function scopeNamesOf(directories, { avatar, groupId, chat = null, 
     return {
         names,
         about: {
-            user: baseChatReplace(powerUser.persona_data?.[personaAvatar]?.description?.trim(), { ...names, name2: character?.name || undefined }) ?? '',
+            user: baseChatReplace(personas[personaAvatar]?.description?.trim(), { ...names, name2: character?.name || undefined }) ?? '',
             char: charNamesGroup ? members : aboutOf(character),
             group: members,
         },

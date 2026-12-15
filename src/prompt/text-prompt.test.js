@@ -200,7 +200,7 @@ test('fills user macros in history from each message scope', async () => {
         { name: 'Aria', mes: 'A model wrote {{user}}.', is_user: false, extra: { api: 'openai' } },
         { name: 'User', mes: 'And {{char}}?', is_user: true, extra: {} },
     ];
-    const { combinedPrompt } = await buildTextCompletionPrompt(input({ chat: written, macroPersonas: { personas: { 'sam.png': 'Sam' } } }));
+    const { combinedPrompt } = await buildTextCompletionPrompt(input({ chat: written, macroPersonas: { 'sam.png': { name: 'Sam' } } }));
     assert.ok(combinedPrompt.endsWith('Aria: Welcome, User.\nSam: I am Sam, I rolled {{roll:d20}}.\nDepth note: Aria is tired.\nAria: A model wrote {{user}}.\nUser: And Aria?\nAria:'), combinedPrompt);
 });
 

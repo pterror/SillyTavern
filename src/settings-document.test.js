@@ -572,6 +572,10 @@ test('imports upstream books before converting upstream settings', async () => {
     assert.deepEqual(JSON.parse(/** @type {string} */ ((await lib.store.meta([UPSTREAM_CHAR_LORE_META]))[0])), charLore);
     assert.equal(settings.power_user.persona_data['me.png'].lorebook, 'Lore');
     assert.equal(settings.power_user.persona_data['you.png'].lorebook, '');
+    const { personaRecordsOf } = await import('./persona-records.js');
+    const { sentToPage } = await import('./settings-hash.js');
+    assert.deepEqual(Object.fromEntries(Object.entries(personaRecordsOf(directories)).map(([avatar, record]) => [avatar, [record.name, record.lorebook]])), { 'me.png': ['Me', 'Lore'], 'you.png': ['You', ''] }, 'the personas as their entities hold them');
+    assert.deepEqual(['persona_data', 'personas', 'persona_descriptions'].filter(key => Object.hasOwn(sentToPage(settings).power_user, key)), [], 'upstream\'s maps of them are no part of what the page is sent');
     assert.deepEqual(warned.filter(w => w.includes('Missing')), [
         '[settings] upstream-books: world_info_settings.world_info.globalSelect names "Missing", which is no lorebook; left out',
         '[settings] upstream-books: persona "you.png": its lorebook "Missing" is no lorebook; left out',

@@ -987,6 +987,9 @@ export function assemble(model, { places: closer = [], within = () => true, view
     return { settings, warnings, sources };
 }
 
+/** Upstream's maps of the personas, which `assemble` builds from the persona entities for upstream's format alone. */
+export const PERSONA_MAP_PATHS = Object.freeze(['power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data']);
+
 const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'horde_settings', 'world_info_settings', 'background', 'personas']);
 
 const CATALOG_PATHS = Object.freeze([

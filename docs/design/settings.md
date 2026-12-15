@@ -63,7 +63,10 @@ change's), `X.name` names it where a call takes names, `X.schema` is its metadat
 (`scripts/settings-access.mjs`) that every path of the page's settings code reads is one a declaration holds, and that
 every declaration is read outside its module, allowing only what `.settings-access-baseline` lists: the settings read
 only through list views' families, the settings panel's fields or the packages' TypeScript, and the page's state its
-settings objects hold besides settings (the server history, the personas). A list of a settings object's keys (the
+settings objects hold besides settings (the server history). Upstream's maps of the personas (`power_user.personas`,
+`persona_descriptions`, `persona_data`) are its format alone: `assemble` builds them from the persona entities for
+backups and snapshots, the page isn't sent them, and the server reads a persona as its entity holds it
+(`personaRecordsOf`). A list of a settings object's keys (the
 text completion controls', a chat completion preset file's) names each setting by its declaration, its key there
 `pageKeyOf(X, container)`. Under test settings are strict (`ST_STRICT_SETTINGS=1`, which the test harnesses set;
 `public/scripts/strict-settings.js`): the page's settings objects, and the settings the server resolves by name, throw on

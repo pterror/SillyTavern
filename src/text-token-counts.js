@@ -1,4 +1,5 @@
 import { readSettingsFor } from './settings-reads.js';
+import { personaRecordsOf } from './persona-records.js';
 import { countWithConnection } from './connection-counts.js';
 import { textCountKey } from '../public/scripts/text-count-key.js';
 
@@ -49,13 +50,14 @@ function textsIn(value, into = []) {
 }
 
 /**
- * The texts of settings the page shows in its text boxes
+ * The texts of settings the page shows in its text boxes, and the description of the persona in use
  * @param {Record<string, any>} settings as stored
+ * @param {Readonly<Record<string, { description?: unknown }>>} personas the person's, by avatar (`personaRecordsOf`)
  * @returns {string[]}
  */
-export function settingsTexts(settings) {
+export function settingsTexts(settings, personas) {
     const read = (/** @type {string} */ path) => path.split('.').reduce((at, key) => at?.[key], settings);
-    const persona = settings.power_user?.persona_data?.[settings.persona]?.description;
+    const persona = typeof settings.persona === 'string' && Object.hasOwn(personas, settings.persona) ? personas[settings.persona]?.description : undefined;
     const prompts = Array.isArray(settings.oai_settings?.prompts) ? settings.oai_settings.prompts.map((/** @type {any} */ prompt) => prompt?.content) : [];
     return [...SETTINGS_TEXT_ROOTS.flatMap(path => textsIn(read(path))), ...textsIn(prompts), ...(typeof persona === 'string' ? [persona] : [])];
 }
@@ -108,5 +110,5 @@ export async function textCounts(directories, settingsContext, texts) {
 export async function shownTextCounts(directories, settingsContext, more = []) {
     const roots = [...new Set([...SETTINGS_TEXT_ROOTS.map(path => path.split('.')[0]), 'persona', 'power_user', 'oai_settings'])];
     const settings = readSettingsFor(directories, settingsContext, roots);
-    return textCounts(directories, settingsContext, [...settingsTexts(settings), ...more]);
+    return textCounts(directories, settingsContext, [...settingsTexts(settings, personaRecordsOf(directories)), ...more]);
 }

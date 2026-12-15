@@ -2,15 +2,18 @@ import { FIELDS, SERVER_FAMILIES } from '@st/settings/protocol';
 import { getAtPath, getStringHash, setAtPath } from '../public/scripts/hash-utils.js';
 import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
 import { pagePathsOf } from '../public/scripts/setting-schemas.js';
+import { PERSONA_MAP_PATHS } from './settings-model/settings-compat.js';
 
 export const SERVER_OWNED_PATHS = ['background', ...FIELDS.filter(field => SERVER_FAMILIES.includes(field.family)).map(field => field.path)];
 
 // Settings only the server's own actions change, never a save from the page: the worlds used in every chat, the
 // personas with the one in use and the personas page's options, which the personas area keeps.
 const SERVER_WRITTEN_PATHS = [
-    'world_info_settings.world_info', 'power_user.persona_data', 'power_user.personas', 'power_user.persona_descriptions',
-    'persona', 'username', 'personas',
+    'world_info_settings.world_info', ...PERSONA_MAP_PATHS, 'persona', 'username', 'personas',
 ];
+// What of the server's only upstream's settings format holds (backups, snapshots): the page isn't sent it, reading the
+// personas from their area.
+const UPSTREAM_FORMAT_PATHS = [...PERSONA_MAP_PATHS];
 const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS.flatMap(name => pagePathsOf(name))];
 
 /**
@@ -67,6 +70,16 @@ export function withServerOwned(saved, current) {
  */
 export function pageSettingsHash(settings) {
     return getStringHash(JSON.stringify(pageSettings(settings), null, 4));
+}
+
+/**
+ * The settings as the page is sent them: without what only upstream's format holds.
+ * @param {Record<string, any>} settings
+ */
+export function sentToPage(settings) {
+    const page = structuredClone(settings);
+    for (const path of UPSTREAM_FORMAT_PATHS) deleteAtPath(page, path);
+    return page;
 }
 
 /**
