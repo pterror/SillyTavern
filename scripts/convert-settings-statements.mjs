@@ -31,6 +31,7 @@ const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js'
 const { VALUE, nameIs, resolveField, singleOf } = await import('../src/settings-cascade.js');
 const { catalogOf, stopStringsOf } = await import('../src/settings-model/settings-compat.js');
 const { processesHolding } = await import('../src/store-processes.js');
+const { FOLDED_CC_KEYS, foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
 
@@ -52,6 +53,56 @@ const note = (/** @type {string} */ what) => report.set(what, (report.get(what) 
 
 /** The settings removed, by name: their statements are left out. */
 const REMOVED = new Set(['trim_spaces', 'collapse_newlines']);
+
+/** Chat completion's copies of texts both modes now read, by their old setting: the setting now and upstream's default. */
+const FOLDED = Object.fromEntries(Object.entries(FOLDED_CC_KEYS).map(([key, folded]) => [`chat/${key}`, folded]));
+const PROMPTS = 'chat/prompts';
+/** What `chat/prompts` held at `main` and `jailbreak` where nothing stated it, by the setting holding each now. */
+const SHIPPED_TEXTS = foldedPrompts([{ identifier: 'main', content: "Write {{char}}'s next reply in a fictional chat between {{group}} and {{user}}." }, { identifier: 'jailbreak', content: '' }]).texts;
+
+/**
+ * A list with its own statement of a setting replaced by one of the value given, first.
+ * @param {Statement[]} list
+ * @param {string} name
+ * @param {unknown} value
+ */
+const stating = (list, name, value) => [{ set: nameIs(name), aspect: VALUE, value }, ...list.filter(statement => singleOf(statement) !== name)];
+
+/**
+ * Whether a list states chat completion's copies of the texts both modes read, or a prompt list whose `main` or
+ * `jailbreak` isn't a marker.
+ * @param {Statement[]} list
+ */
+const touchesFolded = list => list.some(statement => {
+    const name = singleOf(statement);
+    return name !== undefined && (Object.hasOwn(FOLDED, name) || (name === PROMPTS && Object.keys(foldedPrompts(statement.value).texts).length > 0));
+});
+
+/**
+ * A preset's list with chat completion's copies of the texts both modes read stated as those settings where they
+ * aren't upstream's defaults (and the preset doesn't state the setting already), and its prompt list's `main` and
+ * `jailbreak` made markers.
+ * @param {Statement[]} list
+ * @returns {Statement[]}
+ */
+function foldedPreset(list) {
+    let out = list;
+    for (const statement of list) {
+        const name = singleOf(statement);
+        if (name === undefined) continue;
+        if (Object.hasOwn(FOLDED, name)) {
+            out = out.filter(s => s !== statement);
+            const { setting, shipped } = FOLDED[name];
+            if (statement.value !== shipped && typeof statement.value === 'string' && ownValue(list, setting) === undefined) out = [{ set: nameIs(setting), aspect: VALUE, value: statement.value }, ...out];
+        } else if (name === PROMPTS) {
+            const folded = foldedPrompts(statement.value);
+            if (!Object.keys(folded.texts).length) continue;
+            out = out.map(s => (s === statement ? { ...s, value: folded.prompts } : s));
+            for (const [setting, text] of Object.entries(folded.changed)) if (ownValue(list, setting) === undefined) out = [{ set: nameIs(setting), aspect: VALUE, value: text }, ...out];
+        }
+    }
+    return out;
+}
 
 /**
  * The value of one setting a list states for itself alone (no condition), or undefined.
@@ -89,6 +140,72 @@ const CHANGES = [
             }
         }
         if (where.kind === 'preset' && states) note('context templates: one-line generation left out (stated at the user where switched on)');
+        return out;
+    },
+    // Chat completion's new chat, new example chat and Claude prefill texts, and its main and post-history prompts, are
+    // the chat start, example separator, Start Reply With and system prompt settings text completion reads: a preset's
+    // become those where they aren't upstream's defaults; the user's place states what the mode the user generates
+    // with read before wherever the settings would now resolve otherwise (a preset's chat completion text switched on
+    // before a template); where that is chat completion, any other place's own become those, elsewhere they are left
+    // out. The prompt lists' `main` and `jailbreak` are markers.
+    (list, where) => {
+        const touches = touchesFolded(list);
+        if (where.kind === 'preset') {
+            const out = touches ? foldedPreset(list) : list;
+            if (out !== list) note('presets: chat completion texts stated as the settings both modes read');
+            return out;
+        }
+        const before = catalogOf(key => where.presets.get(key));
+        const userPlace = [{ level: 'user', statements: where.user }];
+        const chat = resolveField(userPlace, 'connection/api', before).value === 'openai';
+        // Once no list states them, the user's has been converted.
+        if (!touches && (where.kind !== 'user' || ![...where.presets.values()].some(touchesFolded))) return list;
+        let out = list;
+        if (where.kind === 'user') {
+            const old = (/** @type {string} */ name) => resolveField(userPlace, name, before).value;
+            const oldTexts = chat ? { ...SHIPPED_TEXTS, ...foldedPrompts(old(PROMPTS)).texts } : {};
+            /** @type {Record<string, unknown>} */
+            const wanted = chat ? { ...oldTexts } : Object.fromEntries([...Object.keys(SHIPPED_TEXTS), ...Object.values(FOLDED).map(({ setting }) => setting)].map(setting => [setting, old(setting)]));
+            for (const [name, { setting, shipped }] of chat ? Object.entries(FOLDED) : []) {
+                const value = old(name) ?? shipped;
+                if (setting !== 'user_prompt_bias') wanted[setting] = value;
+                else if (value !== '' && old('connection/chat/source') === 'claude') {
+                    const bias = old(setting);
+                    if (typeof bias === 'string' && bias !== '' && bias !== value) note('user: Claude prefill left out, Start Reply With already starting the reply');
+                    else wanted[setting] = value;
+                }
+            }
+            out = out.filter(statement => !Object.hasOwn(FOLDED, /** @type {string} */ (singleOf(statement))));
+            const prompts = ownValue(out, PROMPTS);
+            if (prompts !== undefined) out = stating(out, PROMPTS, foldedPrompts(prompts).prompts);
+            const presetsNow = new Map([...where.presets].map(([key, statements]) => [key, foldedPreset(statements)]));
+            const after = catalogOf(key => presetsNow.get(key));
+            for (const [setting, value] of Object.entries(wanted)) {
+                if (JSON.stringify(resolveField([{ level: 'user', statements: out }], setting, after).value) === JSON.stringify(value)) continue;
+                out = stating(out, setting, value);
+                note(`user: ${setting} stated as ${chat ? 'chat' : 'text'} completion read it`);
+            }
+            if (Object.keys(oldTexts).length && resolveField([{ level: 'user', statements: out }], 'sysprompt/enabled', after).value !== true) {
+                out = stating(out, 'sysprompt/enabled', true);
+                note('user: the system prompt switched on, as chat completion sent it');
+            }
+            return JSON.stringify(out) === JSON.stringify(list) ? list : out;
+        }
+        for (const statement of list) {
+            const name = singleOf(statement);
+            if (name === undefined) continue;
+            if (Object.hasOwn(FOLDED, name)) {
+                out = out.filter(s => s !== statement);
+                if (chat && typeof statement.value === 'string') out = stating(out, FOLDED[name].setting, statement.value);
+                note(`${where.kind}: ${name} ${chat ? 'stated as the setting both modes read' : 'left out'}`);
+            } else if (name === PROMPTS) {
+                const folded = foldedPrompts(statement.value);
+                if (!Object.keys(folded.texts).length) continue;
+                out = stating(out, PROMPTS, folded.prompts);
+                if (chat) for (const [setting, text] of Object.entries(folded.texts)) out = stating(out, setting, text);
+                note(`${where.kind}: chat completion's main and post-history prompts ${chat ? 'stated as the system prompt' : 'made markers'}`);
+            }
+        }
         return out;
     },
 ];
