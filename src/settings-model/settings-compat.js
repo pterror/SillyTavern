@@ -418,14 +418,14 @@ export function importUpstream(upstream, { presets, newKey }) {
     if (settings.extension_settings) delete settings.extension_settings.connectionManager;
     drop(settings, 'power_user.model_templates_mappings');
 
-    // Upstream's KoboldAI choice `gui` (its older settings kept the choice at the top level) used KoboldAI's own
-    // settings, the setting `kobold/gui_settings` now; any other choice, a preset, didn't: stated off, unless the preset
-    // switched on gives that.
-    const koboldChoice = at(settings, 'kai_settings.preset_settings') ?? settings.preset_settings;
-    if (koboldChoice === 'gui') {
-        put(settings, 'kai_settings.gui_settings', true);
-        if (settings.preset_settings === 'gui') delete settings.preset_settings;
-    } else if (typeof koboldChoice === 'string' && koboldChoice !== '') put(settings, 'kai_settings.gui_settings', false);
+    // Upstream's older settings kept the KoboldAI choice at the top level: read as the newer.
+    if (typeof settings.preset_settings === 'string' && at(settings, 'kai_settings.preset_settings') === undefined) put(settings, 'kai_settings.preset_settings', settings.preset_settings);
+    delete settings.preset_settings;
+    // Upstream's KoboldAI choice `gui` used KoboldAI's own settings, the setting `kobold/gui_settings` now; any other
+    // choice, a preset (switched on below), didn't: stated off, unless the preset gives that.
+    const koboldChoice = at(settings, 'kai_settings.preset_settings');
+    if (koboldChoice === 'gui') put(settings, 'kai_settings.gui_settings', true);
+    else if (typeof koboldChoice === 'string' && koboldChoice !== '') put(settings, 'kai_settings.gui_settings', false);
 
     // Each preset upstream had chosen is switched on before the profile, so what the user chose since wins, unless what
     // the profile switches on has it already.

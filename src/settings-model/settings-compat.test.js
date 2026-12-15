@@ -438,3 +438,16 @@ test('reads a KoboldAI preset chosen as KoboldAI\'s own settings off, which the 
     gone.kai_settings.preset_settings = 'Gone';
     assert.equal(singlesOf(roundTrip(gone).model.user)['kobold/gui_settings'], false, 'a preset of no file still wasn\'t KoboldAI\'s own settings');
 });
+
+test('switches on the KoboldAI preset an older top-level choice names', () => {
+    assert.equal(SHIPPED.preset_settings, 'RecoveredRuins');
+    assert.equal(SHIPPED.kai_settings.preset_settings, undefined);
+    const { model, back, warnings } = roundTrip(SHIPPED);
+    assert.equal(selected(model)['preset.kobold'], 'RecoveredRuins');
+    assert.equal(back.kai_settings.gui_settings, false);
+    assert.equal(back.preset_settings, undefined);
+    assert.ok(!warnings.some(w => w.includes('preset_settings')));
+    const newer = structuredClone(SHIPPED);
+    newer.kai_settings.preset_settings = 'Neutral';
+    assert.equal(selected(roundTrip(newer).model)['preset.kobold'], 'Neutral (KoboldAI)', 'the newer choice wins');
+});
