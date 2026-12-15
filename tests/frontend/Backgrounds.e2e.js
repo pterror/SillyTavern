@@ -237,13 +237,15 @@ test.describe('backgrounds', () => {
     test('keeps its level range as its own, and picks nothing at the defaults', async ({ page }) => {
         await openPage(page);
         const to = backgroundsPage(page).locator('.settings_level_to');
-        await expect(to).toHaveValue('2');
+        await expect(backgroundsPage(page).locator('.settings_level_label[data-level="user"]')).toBeVisible();
+        const user = (await backgroundsPage(page).locator('.settings_level_label').evaluateAll(labels => labels.map(label => label.getAttribute('data-level')))).indexOf('user');
+        await expect(to).toHaveValue(String(user));
         await to.evaluate(input => {
             /** @type {HTMLInputElement} */ (input).value = '0';
             input.dispatchEvent(new Event('change', { bubbles: true }));
         });
         await expect(backgroundsPage(page).locator('.settings_level_label[data-level="user"]')).not.toHaveClass(/settings_level_in_range/);
-        await expect(page.locator('#settings_levels .settings_level_to')).toHaveValue('2');
+        await expect(page.locator('#settings_levels .settings_level_label[data-level="user"]')).toHaveClass(/settings_level_in_range/);
 
         const before = await currentBackground(page);
         const file = await anotherBackground(page);

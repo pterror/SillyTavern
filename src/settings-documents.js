@@ -26,6 +26,14 @@ import path from 'node:path';
  *   where a write of the setting goes: to the range's top level the context has, else the next one down that holds it
  * @property {(context: import('./settings-document.js').WriteContext, level: string) => Promise<import('./settings-cascade.js').Statement[] | null>} statementsAt
  *   the statements the level the context has makes, null when the context hasn't it
+ * @property {(context: import('./settings-document.js').WriteContext, level: string) => Promise<import('./settings-cascade.js').Statement[] | null>} listAt
+ *   the list of statements a change at the level edits: `statementsAt`'s, but at the chat level its line's own
+ *   (the message's, or the root's)
+ * @property {(context: import('./settings-document.js').WriteContext, level: string, change: import('./settings-places.js').PlaceChange) => Promise<string | null>} editAt
+ *   changes the list of the level the context has (`listAt`'s); answers why not, or null
+ * @property {(context: import('./settings-document.js').WriteContext, places: Readonly<Record<string, unknown>>) => Promise<{ members: Record<string, string[]>, touching: Record<string, string[]>, metaOf: (name: string) => Record<string, unknown> }>} interfaceOf
+ *   for the places' predicates, by id: the settings each covers as their metadata resolves for the context, every
+ *   setting's metadata, and the places each level's statements touch
  * @property {(context: import('./settings-document.js').SettingsView, range: { from: string, to: string }, paths: string[], except?: string[]) => string[]} presetsGiving
  *   the names of the presets read within the range, closest first, that give a value at or under any of the page's
  *   paths, but for those at or under `except`

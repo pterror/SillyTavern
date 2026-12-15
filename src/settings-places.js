@@ -357,6 +357,22 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
 }
 
 /**
+ * The list of statements a chat statement at the line changes (`writePlace`): its message's own, or the root's.
+ * @param {import('./chat-engine.js').ChatEngine} chats
+ * @param {{ tree: bigint, at: string | null }} line the tree and the message (its key)
+ * @returns {Promise<Statement[]>}
+ */
+export async function chatListAt(chats, line) {
+    const [message] = line.at === null ? [null] : await chats.messageIds([line.at]);
+    const key = message === null || message === undefined ? CHAT_STATEMENTS : chatStatementsAt(message);
+    /** @type {{ field: string, json: string }[]} */
+    const state = await chats.store.chatQuery('state', { tree: line.tree, ...(line.at === null ? {} : { at: line.at }) });
+    const json = state.find(e => e.field === key)?.json;
+    const parsed = json === undefined ? [] : JSON.parse(json);
+    return Array.isArray(parsed) ? parsed : [];
+}
+
+/**
  * Gives a tab that states nothing the statements another tab makes, as one change by the tab given.
  * @param {Stores} stores
  * @param {string} from the tab (session) whose statements are copied

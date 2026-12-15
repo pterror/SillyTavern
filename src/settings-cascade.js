@@ -198,15 +198,49 @@ export function singlesOf(place) {
 export const singles = values => Object.entries(values).filter(([, value]) => value !== undefined).map(([field, value]) => ({ set: nameIs(field), aspect: VALUE, value }));
 
 /**
- * A change to a place's statements: `put`, each first, replacing the one about the same set and aspect; `set`, a value
- * for each setting alone, first, replacing its statement of it alone; `remove`, the statements about the set and
- * aspect given; `delete`, the statements of each setting alone.
+ * A change to a place's statements: `list`, an edit of the whole list, made first; `put`, each first, replacing the
+ * one about the same set and aspect; `set`, a value for each setting alone, first, replacing its statement of it alone;
+ * `remove`, the statements about the set and aspect given; `delete`, the statements of each setting alone.
  * @typedef {object} PlaceChange
+ * @property {ListEdit} [list]
  * @property {Statement[]} [put]
  * @property {Record<string, unknown>} [set]
  * @property {{ set: Predicate, aspect: string }[]} [remove]
  * @property {string[]} [delete]
  */
+
+/**
+ * An edit of a place's list of statements, made only on the list its maker saw: `move` the statement at `from` to
+ * `to`, or `remove` the one `at`; `saw` is that statement as its maker saw it there.
+ * @typedef {{ move: { from: number, to: number, saw: Statement } } | { remove: { at: number, saw: Statement } }} ListEdit
+ */
+
+/** The list a `ListEdit` was made on isn't the place's now. */
+export class StaleStatements extends Error {
+    constructor() {
+        super('The statements changed since they were shown; look again.');
+    }
+}
+
+/**
+ * A list with an edit made.
+ * @param {Statement[]} statements
+ * @param {ListEdit} edit
+ * @returns {Statement[]}
+ * @throws {StaleStatements} when the statement edited isn't the one its maker saw there
+ */
+export function editedList(statements, edit) {
+    const at = 'move' in edit ? edit.move.from : edit.remove.at;
+    const saw = 'move' in edit ? edit.move.saw : edit.remove.saw;
+    const found = statements[at];
+    if (!found || found.aspect !== saw.aspect || !sameValue(found.set, saw.set) || !sameValue(found.value, saw.value)) throw new StaleStatements();
+    const out = statements.filter((_, i) => i !== at);
+    if ('move' in edit) {
+        if (!Number.isInteger(edit.move.to) || edit.move.to < 0 || edit.move.to > out.length) throw new StaleStatements();
+        out.splice(edit.move.to, 0, found);
+    }
+    return out;
+}
 
 /**
  * @param {Statement} a
@@ -223,7 +257,8 @@ const sameSubject = (a, b) => a.aspect === b.aspect && sameValue(a.set, b.set);
 export function changed(statements, change) {
     const put = [...(change.put ?? []), ...singles(change.set ?? {})];
     const gone = new Set(change.delete ?? []);
-    const kept = (statements ?? []).filter(statement => {
+    const listed = change.list ? editedList(statements ?? [], change.list) : statements ?? [];
+    const kept = listed.filter(statement => {
         if (put.some(p => sameSubject(statement, p))) return false;
         if (change.remove?.some(r => sameSubject(statement, r))) return false;
         const field = singleOf(statement);

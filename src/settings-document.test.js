@@ -562,3 +562,27 @@ test('keeps only real books in a book choice', async () => {
     assert.deepEqual(back.world_info_settings.world_info, { globalSelect: ['Here'] });
     assert.equal(back.power_user.persona_data['me.png'].lorebook, 'Here');
 });
+
+test('places a setting by its metadata as it resolves, and lists the places each level touches', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const { PLACES } = await import('../packages/areas/settings/settings-data.js');
+    const handle = 'interface-places';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const document = settingsDocumentOf(directories);
+    await document.writePresets({ put: [{ key: 'warm', name: 'Warm', statements: singles({ 'chat/temperature': 1.6 }) }] });
+    let shown = await document.interfaceOf({}, PLACES);
+    assert.ok(shown.members.ccUtility.includes('chat/seed'));
+    assert.ok(shown.touching['preset:warm'].includes('ccSamplers'), 'a preset off still touches the place it states about');
+    assert.ok(!shown.touching['preset:warm'].includes('backgrounds'));
+    const seed = { set: { key: 'name', equals: 'chat/seed' }, aspect: 'meta:category', value: 'sampling' };
+    assert.equal(await document.editAt({}, 'user', { put: [seed] }), null);
+    shown = await document.interfaceOf({}, PLACES);
+    assert.ok(!shown.members.ccUtility.includes('chat/seed'), 'a statement of metadata moves it out');
+    assert.equal(shown.members.ccSamplers.at(-1), 'chat/seed', 'and in');
+    assert.deepEqual((await document.listAt({}, 'user'))?.[0], seed, 'a new statement goes first');
+    assert.match(String(await document.editAt({}, 'user', { list: { remove: { at: 0, saw: { ...seed, value: 'x' } } } })), /changed/);
+    assert.equal(await document.editAt({}, 'user', { list: { remove: { at: 0, saw: seed } } }), null);
+    assert.ok((await document.interfaceOf({}, PLACES)).members.ccUtility.includes('chat/seed'));
+    assert.equal(await document.editAt({}, 'default', { put: [seed] }), 'Defaults can’t be changed.');
+});

@@ -13,7 +13,19 @@ import {
     errorOf,
     positionOf,
 } from './protocol.ts';
-import type { HeldSettings, Level, LevelRange, PresentLevel, Range, SamplerSelect, SettingsView } from './protocol.ts';
+import type {
+    Field,
+    HeldSettings,
+    Level,
+    LevelRange,
+    Predicate,
+    PresentLevel,
+    Range,
+    SamplerSelect,
+    SettingsView,
+    Statement,
+} from './protocol.ts';
+import { SETTINGS } from './settings-data.js';
 import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
 import { defineArea } from '@st/server-ui';
@@ -53,6 +65,30 @@ export type Ports = {
     ownerOf(user: User, chat: ChatRef): Promise<ChatOwner | null>;
     models(user: User, source: string): readonly ModelRecord[];
     defaults(): Record<string, unknown>;
+    // For the interface's places (PLACES): the settings each covers as their metadata resolves for the tab, in
+    // settings-data.js's order, and the places each level the tab has touches.
+    places(
+        context: ViewContext,
+        owner: ChatOwner | null,
+    ): Promise<{ members: Record<string, string[]>; touching: Record<string, string[]> }>;
+    // The settings a set covers, as their metadata resolves for the tab.
+    covered(context: ViewContext, owner: ChatOwner | null, set: Predicate): Promise<string[]>;
+    // The statements a level the tab has makes, as an edit there changes them; null when the tab hasn't it.
+    statements(context: ViewContext, owner: ChatOwner | null, level: Level): Promise<Statement[] | null>;
+    // Edits a level's statements: `list`, one moved or taken away, on the list as `saw` was at its index; `put`,
+    // statements first. Answers why not, or null.
+    editStatements(
+        context: ViewContext,
+        owner: ChatOwner | null,
+        level: Level,
+        change:
+            | {
+                  list:
+                      | { move: { from: number; to: number; saw: Statement } }
+                      | { remove: { at: number; saw: Statement } };
+              }
+            | { put: Statement[] },
+    ): Promise<string | null>;
     // A tab's view state: the view settings, stated at the tab's place unless their order says otherwise.
     viewState(context: ViewContext, name: string): Promise<unknown>;
     setViewState(context: ViewContext, name: string, value: unknown): Promise<void>;
@@ -168,6 +204,39 @@ function samplerSelectsOf(settings: Record<string, unknown>): Record<string, Sam
     return selects;
 }
 
+// Why a value can't be every covered setting's, or null: a setting with a field takes what its field takes; another,
+// a value of its default's type.
+function valueError(names: readonly string[], value: unknown): string | null {
+    if (names.length === 0) return 'The set covers no setting.';
+    const byName = new Map(FIELDS.map((field) => [field.setting, field]));
+    for (const name of names) {
+        const field: Field | undefined = byName.get(name);
+        if (field !== undefined) {
+            const error = errorOf(field, value, { min: field.min, max: field.max, step: field.step });
+            if (error !== null) return error;
+            continue;
+        }
+        const shipped = SETTINGS[name]?.default;
+        if (shipped === undefined || shipped === null) continue;
+        const kind = (x: unknown) => (Array.isArray(x) ? 'array' : x === null ? 'null' : typeof x);
+        if (kind(shipped) !== kind(value)) return `${name} takes a value of type ${kind(shipped)}.`;
+    }
+    return null;
+}
+
+// Why a statement can't be made, or null.
+async function statementError(statement: Statement, covered: () => Promise<string[]>): Promise<string | null> {
+    const { aspect, value } = statement;
+    if (aspect === 'value') return valueError(await covered(), value);
+    if (aspect === 'order')
+        return Array.isArray(value) && value.every((id) => typeof id === 'string')
+            ? null
+            : 'An order is a list of levels.';
+    if (aspect.startsWith('on:')) return typeof value === 'boolean' ? null : 'A level is switched on or off.';
+    if (aspect === 'meta:name') return 'A setting’s name can’t be changed.';
+    return null;
+}
+
 const isSource = (value: string): value is Exclude<Level, 'default'> => isLevel(value) && value !== 'default';
 
 // `followRange`: other areas' views that read the tab's range (through `tabRange`), sent again when it changes. The
@@ -191,9 +260,11 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
     const read = async (context: ViewContext): Promise<SettingsView> => {
         const owner = await ownerOf(context);
         const { range, levels } = await presentRange(context);
-        const [settingsView, whole] = await Promise.all([
+        const [settingsView, whole, places, statements] = await Promise.all([
             ports.view(context, owner, range),
             ports.view(context, owner, FULL_RANGE),
+            ports.places(context, owner),
+            range.to === 'default' ? null : ports.statements(context, owner, range.to),
         ]);
         const values: SettingsView['values'] = {};
         const sources: SettingsView['sources'] = {};
@@ -210,6 +281,9 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
         }
         return {
             levels,
+            places: places.members,
+            touches: places.touching,
+            statements,
             range,
             values,
             sources,
@@ -227,6 +301,9 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
 
     const changed: ActionResult = { changed: [VIEW] };
     const written = (refused: string | null): ActionResult => (refused === null ? changed : { rejected: refused });
+    // A change of statements can switch presets and move settings between places: the views following the range too.
+    const restated = (refused: string | null): ActionResult =>
+        refused === null ? { changed: [VIEW, ...followRange] } : { rejected: refused };
 
     const area = defineArea({
         schemas: actions,
@@ -330,6 +407,32 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 return taken
                     ? written(await ports.write(context, null, USER_RANGE, [[SAMPLER_SELECT, selects]]))
                     : changed;
+            },
+            'settings.statements.move': async (context, { from, to, saw }) => {
+                const range = await tabRange(context);
+                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
+                return restated(
+                    await ports.editStatements(context, await ownerOf(context), range.to, {
+                        list: { move: { from, to, saw } },
+                    }),
+                );
+            },
+            'settings.statements.remove': async (context, { at, saw }) => {
+                const range = await tabRange(context);
+                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
+                return restated(
+                    await ports.editStatements(context, await ownerOf(context), range.to, {
+                        list: { remove: { at, saw } },
+                    }),
+                );
+            },
+            'settings.statements.add': async (context, { statement }) => {
+                const range = await tabRange(context);
+                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
+                const owner = await ownerOf(context);
+                const error = await statementError(statement, () => ports.covered(context, owner, statement.set));
+                if (error !== null) return { rejected: error };
+                return restated(await ports.editStatements(context, owner, range.to, { put: [statement] }));
             },
             'settings.switch': async (context, { level, on }) => {
                 const range = await tabRange(context);

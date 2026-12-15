@@ -7,11 +7,13 @@ import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsArea } from '@st/backgrounds/server';
 import { settingsArea } from '@st/settings/server';
-import { FULL_RANGE } from '@st/settings/protocol';
+import { FULL_RANGE, PLACES } from '@st/settings/protocol';
 import { presetsArea } from '@st/presets/server';
 import { VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
 import { heldOf } from './settings-held.js';
+import { coveredBy } from './settings-model/interface-places.js';
+import { settingNames } from '../public/scripts/setting-schemas.js';
 import { swipesArea } from '@st/swipes/server';
 import { activationsArea } from '@st/activations/server';
 import { worldbuildingArea } from '@st/worldbuilding/server';
@@ -324,6 +326,27 @@ const settingsPorts = {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error(`The settings of ${context.user.handle} aren't open`);
         return document.switchAt(settingsWriteContextOf(context, owner), range, key, on);
+    },
+    async places(context, owner) {
+        const document = settingsDocumentOf(context.user.directories);
+        if (!document) return { members: Object.fromEntries(Object.keys(PLACES).map(id => [id, []])), touching: {} };
+        const { members, touching } = await document.interfaceOf(settingsWriteContextOf(context, owner), PLACES);
+        return { members, touching };
+    },
+    async covered(context, owner, set) {
+        const document = settingsDocumentOf(context.user.directories);
+        if (!document) return [];
+        const { metaOf } = await document.interfaceOf(settingsWriteContextOf(context, owner), PLACES);
+        return coveredBy(set, settingNames(), metaOf);
+    },
+    async statements(context, owner, level) {
+        const document = settingsDocumentOf(context.user.directories);
+        return document ? document.listAt(settingsWriteContextOf(context, owner), level) : null;
+    },
+    async editStatements(context, owner, level, change) {
+        const document = settingsDocumentOf(context.user.directories);
+        if (!document) throw new Error(`The settings of ${context.user.handle} aren't open`);
+        return document.editAt(settingsWriteContextOf(context, owner), level, /** @type {any} */ (change));
     },
     held: heldOf,
     async ownerOf(user, chat) {

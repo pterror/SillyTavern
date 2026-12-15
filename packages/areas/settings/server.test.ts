@@ -1,6 +1,6 @@
 import type { ChatOwner } from '@st/protocol';
 import { LEVELS, LIMITS, levelsIn, rangeWithin, samplerSelectOf } from './protocol.ts';
-import type { HeldSettings, Level, LevelRange, PresentLevel, SettingsView } from './protocol.ts';
+import type { HeldSettings, Level, LevelRange, PresentLevel, SettingsView, Statement } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { settingsArea } from './server.ts';
 import type { Ports } from './server.ts';
@@ -17,7 +17,14 @@ const held = (settings: Record<string, unknown>): HeldSettings => ({
     theme: {},
     hashes: {},
 });
-const unswitchable: Pick<Ports, 'switchPreset' | 'held'> = { switchPreset: async () => 'No.', held };
+const unswitchable: Pick<Ports, 'switchPreset' | 'held' | 'places' | 'covered' | 'statements' | 'editStatements'> = {
+    switchPreset: async () => 'No.',
+    held,
+    places: async () => ({ members: {}, touching: {} }),
+    covered: async () => [],
+    statements: async () => [],
+    editStatements: async () => 'No.',
+};
 
 function world() {
     type Shipped = (typeof LEVELS)[number];
@@ -47,6 +54,7 @@ function world() {
         }
         return out;
     };
+    const lists: Partial<Record<Level, Statement[]>> = {};
     const ports: Ports = {
         async view(_context, _owner, range) {
             const inRange = levelsIn(range, LEVELS);
@@ -77,6 +85,35 @@ function world() {
             return null;
         },
         held,
+        // Settings named in a set, by `{ key: 'name' }` or `or`s of them; a place's predicate covers its members.
+        places: async () => ({
+            members: { ccSamplers: ['chat/temperature', 'chat/top_p'] },
+            touching: { user: ['ccSamplers'] },
+        }),
+        covered: async (_context, _owner, set) => {
+            const names = (p: unknown): string[] => {
+                const q = p as { key?: string; equals?: unknown; or?: unknown[] };
+                if (q.key === 'name') return [String(q.equals)];
+                return q.or?.flatMap(names) ?? [];
+            };
+            return names(set);
+        },
+        statements: async (_context, _owner, level) => lists[level] ?? null,
+        editStatements: async (_context, _owner, level, change) => {
+            const list = (lists[level] ??= []);
+            if ('put' in change) {
+                list.unshift(...change.put);
+                return null;
+            }
+            const edit = change.list;
+            const at = 'move' in edit ? edit.move.from : edit.remove.at;
+            const saw = 'move' in edit ? edit.move.saw : edit.remove.saw;
+            if (JSON.stringify(list[at]) !== JSON.stringify(saw))
+                return 'The statements changed since they were shown.';
+            const [moved] = list.splice(at, 1);
+            if ('move' in edit) list.splice(edit.move.to, 0, moved!);
+            return null;
+        },
         ownerOf: async (_user, chat) => ({ avatar: `${chat.tree}.png` }),
         models: (_user, source) => models[source] ?? [],
         defaults: () => ({
@@ -96,7 +133,7 @@ function world() {
     });
     const view = (session?: string) => area.views['settings']!(context(session)) as Promise<SettingsView>;
     const act = (type: string, payload: unknown, session?: string) => area.actions[type]!(context(session), payload);
-    return { levels, writes, batches, switches, models, view, act };
+    return { levels, writes, batches, switches, models, lists, view, act };
 }
 
 // A tab's levels: its own, and its chat's and the chat owner's with a chat open.
@@ -434,4 +471,54 @@ test("switches a preset at the range's top level, resending the views that follo
     });
     expect(w.switches).toHaveLength(1);
     expect((await w.view()).held.connection).toEqual({ main_api: 'openai' });
+});
+
+test("states for a set at the range's top level, refusing a value one of its settings can't take", async () => {
+    const w = world();
+    await w.act('settings.range', { from: 'default', to: 'user' });
+    const set = {
+        or: [
+            { key: 'name', equals: 'chat/temperature' },
+            { key: 'name', equals: 'chat/top_p' },
+        ],
+    };
+    expect(
+        await w.act('settings.statements.add', { statement: { set, aspect: 'value', value: 'warm' } }),
+    ).toMatchObject({ rejected: expect.any(String) });
+    expect(await w.act('settings.statements.add', { statement: { set, aspect: 'value', value: 0.9 } })).toEqual({
+        changed: ['settings'],
+    });
+    expect(
+        await w.act('settings.statements.add', { statement: { set, aspect: 'on:preset:p1', value: 'yes' } }),
+    ).toMatchObject({ rejected: expect.any(String) });
+    expect(
+        await w.act('settings.statements.add', { statement: { set, aspect: 'meta:name', value: 'x' } }),
+    ).toMatchObject({ rejected: expect.any(String) });
+    expect(await w.act('settings.statements.add', { statement: { set, aspect: 'meta:category', value: 'x' } })).toEqual(
+        { changed: ['settings'] },
+    );
+    const view = await w.view();
+    expect(view.statements?.map((s) => s.aspect)).toEqual(['meta:category', 'value']);
+    expect(view.places).toEqual({ ccSamplers: ['chat/temperature', 'chat/top_p'] });
+    expect(view.touches).toEqual({ user: ['ccSamplers'] });
+});
+
+test('moves and removes a statement only on the list as it was shown', async () => {
+    const w = world();
+    await w.act('settings.range', { from: 'default', to: 'user' });
+    const first: Statement = { set: { key: 'name', equals: 'chat/top_p' }, aspect: 'value', value: 0.5 };
+    const second: Statement = { set: { key: 'name', equals: 'chat/temperature' }, aspect: 'value', value: 1 };
+    w.lists.user = [first, second];
+    expect(await w.act('settings.statements.move', { from: 0, to: 1, saw: second })).toMatchObject({
+        rejected: expect.any(String),
+    });
+    expect(await w.act('settings.statements.move', { from: 0, to: 1, saw: first })).toEqual({ changed: ['settings'] });
+    expect(w.lists.user).toEqual([second, first]);
+    expect(await w.act('settings.statements.remove', { at: 1, saw: first })).toEqual({ changed: ['settings'] });
+    expect(w.lists.user).toEqual([second]);
+    await w.act('settings.range', { from: 'default', to: 'default' });
+    expect(await w.act('settings.statements.remove', { at: 0, saw: second })).toEqual({
+        rejected: 'Defaults can’t be changed.',
+    });
+    expect((await w.view()).statements).toBeNull();
 });

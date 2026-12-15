@@ -416,7 +416,7 @@ export function start(options: StartOptions) {
         body: () => (
             <Backgrounds
                 options={backgroundsOptions}
-                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
+                levels={<LevelSlider place="backgrounds" chat={<ChatTarget home={pageWindow.home} />} />}
             />
         ),
     };
@@ -440,7 +440,7 @@ export function start(options: StartOptions) {
     });
     mount(settingsLevels, () => (
         <>
-            <LevelSlider />
+            <LevelSlider place="aiResponse" />
             <PresetList />
         </>
     ));
@@ -506,7 +506,7 @@ export function start(options: StartOptions) {
         body: () => (
             <Personas
                 old={options.personas}
-                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
+                levels={<LevelSlider place="personas" chat={<ChatTarget home={pageWindow.home} />} />}
                 worlds={() => worldbuilding.worlds()?.map((world) => world.name) ?? []}
                 openWorld={(world) => void worldbuilding.openWorld(world)}
                 openUsageStats={async (open) => {

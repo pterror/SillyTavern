@@ -1,7 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { LEVELS, ORDER, VALUE, changed, covers, editField, metaAspect, nameIs, onAspect, orderOf, resolveField, singlesOf } from './settings-cascade.js';
+import { LEVELS, ORDER, StaleStatements, VALUE, changed, covers, editField, metaAspect, nameIs, onAspect, orderOf, resolveField, singlesOf } from './settings-cascade.js';
 
 /** @typedef {import('./settings-cascade.js').Statement} Statement */
 
@@ -297,4 +297,15 @@ test('a change puts statements first, replacing the same set and aspect, and rem
     const after = changed(before, { set: { b: 3 }, delete: ['a'], put: [{ set: sampler, aspect: VALUE, value: 0.6 }] });
     assert.deepEqual(after, [{ set: sampler, aspect: VALUE, value: 0.6 }, ...st({ b: 3 })]);
     assert.deepEqual(changed(after, { remove: [{ set: sampler, aspect: VALUE }] }), st({ b: 3 }));
+});
+
+test('a list edit moves or takes away a statement only where it was seen', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map(name => ({ set: nameIs(name), aspect: VALUE, value: 1 }));
+    assert.deepEqual(changed([a, b, c], { list: { move: { from: 0, to: 2, saw: a } } }), [b, c, a]);
+    assert.deepEqual(changed([a, b, c], { list: { remove: { at: 1, saw: b } } }), [a, c]);
+    assert.throws(() => changed([a, b, c], { list: { remove: { at: 1, saw: a } } }), StaleStatements);
+    assert.throws(() => changed([a, b, c], { list: { remove: { at: 1, saw: { ...b, value: 2 } } } }), StaleStatements);
+    assert.throws(() => changed([a, b], { list: { move: { from: 0, to: 5, saw: a } } }), StaleStatements);
+    const put = { set: nameIs('d'), aspect: VALUE, value: 0 };
+    assert.deepEqual(changed([a, b], { list: { remove: { at: 0, saw: a } }, put: [put] }), [put, b]);
 });

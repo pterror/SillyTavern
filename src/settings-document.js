@@ -8,7 +8,7 @@ import { TYPE } from './library-codes.js';
 import { SECRET_KEYS, readSecret, writeSecret } from './endpoints/secrets.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
 import { assemble, catalogOf, importUpstream, modelOf, unitOfPath } from './settings-model/settings-compat.js';
-import { ANY_SETTING, PRESET_LEVEL, changed, covers, editField, orderIdOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
+import { ANY_SETTING, PRESET_LEVEL, StaleStatements, changed, covers, editField, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
@@ -20,7 +20,9 @@ import { serverDirectory } from './server-directory.js';
 import { withinAllowed } from '@st/settings/model-limits';
 import { FULL_RANGE } from '@st/settings/protocol';
 import { modelListOf, modelListsVersion } from './model-lists.js';
-import { placesFor, statingPlaces, writePlace } from './settings-places.js';
+import { chatListAt, placesFor, statingPlaces, writePlace } from './settings-places.js';
+import { membersOf, touchedBy } from './settings-model/interface-places.js';
+import { settingNames } from '../public/scripts/setting-schemas.js';
 import { reading } from '../engine/reads.js';
 
 
@@ -435,6 +437,9 @@ async function open(directories, handle) {
     };
     /** @type {WeakMap<object, { version: number, settings: Record<string, any> }>} */
     const bounded = new WeakMap();
+    /** The last `interfaceOf` answer, for the model and the places read it was made for. */
+    /** @type {{ model: object, key: string, members: Record<string, string[]>, touching: Record<string, string[]>, metaOf: (name: string) => Record<string, unknown> } | null} */
+    let interfaceMemo = null;
 
     let writing = Promise.resolve();
     /**
@@ -490,6 +495,44 @@ async function open(directories, handle) {
             const { read } = await statingOf(context);
             const place = read.find(p => levelOfPlace(p) === level);
             return place ? structuredClone(place.statements ?? []) : null;
+        },
+        async listAt(context, level) {
+            if (level !== 'chat') return document.statementsAt(context, level);
+            const { line } = await levelsAt(context);
+            return line ? chatListAt(store.chats, line) : null;
+        },
+        async editAt(context, level, change) {
+            const { at, line } = await levelsAt(context);
+            const place = at.find(p => (p.level === PRESET_LEVEL ? presetId(/** @type {string} */ (p.id)) : p.level) === level);
+            if (!place || place.level === 'default') return 'Defaults can’t be changed.';
+            if (place.level === PRESET_LEVEL && !catalog().preset?.(/** @type {string} */ (place.id))) return 'The preset no longer exists.';
+            try {
+                if (place.level === 'user' || place.level === PRESET_LEVEL) await document.statePlace(place, change, { actor: context.actor ?? null });
+                else await statePlaceOf(/** @type {import('./settings-places.js').StatingPlace} */ (place), change, { actor: context.actor ?? null, line });
+            } catch (error) {
+                if (error instanceof StaleStatements) return error.message;
+                throw error;
+            }
+            return null;
+        },
+        async interfaceOf(context, places) {
+            const { levels, read } = await levelsAt(context);
+            const stating = [...read, userPlace()];
+            const key = JSON.stringify([stating, places]);
+            if (interfaceMemo?.model !== current || interfaceMemo.key !== key) {
+                const metas = new Map(settingNames().map(name => [name, orderOf(stating, name, catalog()).meta]));
+                const metaOf = (/** @type {string} */ name) => metas.get(name) ?? { name };
+                const members = membersOf(places, settingNames(), metaOf);
+                /** @type {Record<string, import('./settings-cascade.js').Statement[]>} */
+                const lists = {};
+                for (const level of levels) {
+                    if (level === 'user') lists[level] = current.user.statements;
+                    else if (level.startsWith(`${PRESET_LEVEL}:`)) lists[level] = catalog().preset?.(level.slice(PRESET_LEVEL.length + 1)) ?? [];
+                    else lists[level] = read.filter(place => levelOfPlace(place) === level).flatMap(place => place.statements ?? []);
+                }
+                interfaceMemo = { model: current, key, members, touching: touchedBy(lists, members, metaOf), metaOf };
+            }
+            return interfaceMemo;
         },
         presetsGiving(context, range, paths, except = []) {
             const { sources } = document.view(context, range);

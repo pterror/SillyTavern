@@ -85,7 +85,7 @@ export type FieldState = ReturnType<typeof useField>;
 export function FieldBlock(props: {
     id: string;
     class?: string;
-    blockId?: string;
+    blockId?: string | undefined;
     children: (field: FieldState) => JSX.Element;
 }) {
     const state = useField(props.id);
@@ -258,7 +258,7 @@ export function Select(props: {
     field: FieldState;
     class?: string;
     keys?: Record<string, string>;
-    disabled?: boolean;
+    disabled?: boolean | undefined;
 }) {
     const { t } = useUi();
     const field = () => props.field;
@@ -286,8 +286,8 @@ export function Select(props: {
 export function TextArea(props: {
     field: FieldState;
     class?: string;
-    rows?: number;
-    placeholder?: string;
+    rows?: number | undefined;
+    placeholder?: string | undefined;
     name?: string | undefined;
 }) {
     const field = () => props.field;
@@ -327,7 +327,12 @@ export function Radio(props: { field: FieldState; index: number; name: string })
     );
 }
 
-export function JsonArea(props: { field: FieldState; class?: string; rows?: number; placeholder?: string }) {
+export function JsonArea(props: {
+    field: FieldState;
+    class?: string;
+    rows?: number;
+    placeholder?: string | undefined;
+}) {
     const { t } = useUi();
     const field = () => props.field;
     const [invalid, setInvalid] = createSignal(false);

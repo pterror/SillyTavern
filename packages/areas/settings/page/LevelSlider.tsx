@@ -4,14 +4,28 @@ import { DEFAULT_RANGE, VIEW, isPresetLevel } from '../protocol.ts';
 import type { Level, PresentLevel, SettingsView } from '../protocol.ts';
 import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
+import { Statements } from './statements.tsx';
 
 // `chat`: on a page acting on a chat, what names the chat tab its chat's levels are, and picks another. Each preset's
-// position has a switch, which switches it on or off at the range's top level.
-export function LevelSlider(props: { chat?: JSX.Element }) {
+// position has a switch, which switches it on or off at the range's top level. `place`: the place of the interface
+// (PLACES) the slider is in, which shows the tab's levels and only the presets that state something about its
+// settings, on or off; a preset a range end is on shows too, so the handles stay on positions.
+export function LevelSlider(props: { chat?: JSX.Element; place?: string }) {
     const { client } = useTab();
     const { t } = useUi();
     const view = client.view<SettingsView>(VIEW);
-    const levels = (): PresentLevel[] => view()?.levels ?? [];
+    const levels = (): PresentLevel[] => {
+        const current = view();
+        if (!current) return [];
+        if (props.place === undefined) return current.levels;
+        return current.levels.filter(
+            (present) =>
+                !isPresetLevel(present.level) ||
+                current.touches[present.level]?.includes(props.place ?? '') === true ||
+                present.level === current.range.from ||
+                present.level === current.range.to,
+        );
+    };
     const index = (level: Level) => levels().findIndex((present) => present.level === level);
     const from = () => index(view()?.range.from ?? DEFAULT_RANGE.from);
     const to = () => index(view()?.range.to ?? DEFAULT_RANGE.to);
@@ -82,6 +96,7 @@ export function LevelSlider(props: { chat?: JSX.Element }) {
                     )}
                 </For>
             </div>
+            <Statements />
         </div>
     );
 }

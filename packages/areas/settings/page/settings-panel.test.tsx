@@ -3,8 +3,9 @@ import { createRoot, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { render } from '@solidjs/web';
 import { expect, test, vi } from 'vite-plus/test';
-import { FIELDS } from '../protocol.ts';
-import type { SettingsView } from '../protocol.ts';
+import { FIELDS, PLACES } from '../protocol.ts';
+import type { Predicate, SettingsView } from '../protocol.ts';
+import { SETTINGS } from '../settings-data.js';
 import type { Client } from '@st/page/client';
 import { TabProvider, UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
@@ -17,8 +18,30 @@ import { isVisible } from './fields.tsx';
 import { settingsCompat } from './compat.ts';
 import { WorldInfoSettings } from './world-info.tsx';
 
+// The cascade's `covers` (src/settings-cascade.js), for the settings' shipped metadata.
+function covers(predicate: Predicate, meta: Record<string, unknown>): boolean {
+    if (typeof predicate === 'boolean') return predicate;
+    if ('and' in predicate) return predicate.and.every((p) => covers(p, meta));
+    if ('or' in predicate) return predicate.or.some((p) => covers(p, meta));
+    if ('not' in predicate) return !covers(predicate.not, meta);
+    if ('has' in predicate) return predicate.has in meta;
+    const value = meta[predicate.key];
+    if ('equals' in predicate) return value === predicate.equals;
+    return Array.isArray(value) && value.includes(predicate.contains);
+}
+
+const SHIPPED_PLACES = Object.fromEntries(
+    Object.entries(PLACES).map(([id, predicate]) => [
+        id,
+        Object.keys(SETTINGS).filter((name) => covers(predicate, { ...SETTINGS[name], name })),
+    ]),
+);
+
 function viewOf(over: Partial<SettingsView> = {}): SettingsView {
     return {
+        places: SHIPPED_PLACES,
+        touches: {},
+        statements: null,
         levels: [
             { level: 'default', name: null },
             { level: 'preset:p1', name: 'Warm', on: true },
@@ -433,4 +456,99 @@ test("reads a setting's value from the view for the old page", () => {
     setCurrent(worldInfo({ 'world_info_settings.world_info_overflow_alert': true }));
     flushSync();
     expect(settings.value('world_info_settings.world_info_overflow_alert')).toBe(true);
+});
+
+test("shows on a place's slider the tab's levels and only the presets stating about its settings", () => {
+    const labels = (host: HTMLElement) =>
+        [...host.querySelectorAll('.settings_level_label')].map((label) => label.getAttribute('data-level'));
+    const touched = viewOf({ touches: { 'preset:p2': ['aiResponse'], 'preset:p1': ['backgrounds'] } });
+    expect(labels(mount(touched, () => <LevelSlider place="aiResponse" />).host)).toEqual([
+        'default',
+        'preset:p2',
+        'user',
+        'device',
+        'character',
+        'chat',
+        'tab',
+    ]);
+    const onEnd = viewOf({ touches: {}, range: { from: 'preset:p1', to: 'user' } });
+    expect(labels(mount(onEnd, () => <LevelSlider place="aiResponse" />).host)).toContain('preset:p1');
+    expect(labels(mount(viewOf(), () => <LevelSlider />).host)).toHaveLength(8);
+});
+
+test("lists the top level's statements, moving and removing one as it was shown", () => {
+    const first = { set: { key: 'name', equals: 'chat/top_p' }, aspect: 'value', value: 0.5 };
+    const second = {
+        set: {
+            or: [
+                { key: 'name', equals: 'chat/temperature' },
+                { key: 'name', equals: 'chat/top_k' },
+            ],
+        },
+        aspect: 'on:preset:p1',
+        value: true,
+    };
+    const { host, sent } = mount(viewOf({ statements: [first, second] }), () => <LevelSlider />);
+    host.querySelector<HTMLElement>('.settings_statements_toggle')?.click();
+    flushSync();
+    const rows = [...host.querySelectorAll('.settings_statement')];
+    expect(rows.map((row) => row.querySelector('.settings_statement_set')?.textContent)).toEqual([
+        'chat/top_p',
+        'chat/temperature, chat/top_k',
+    ]);
+    rows[0]!.querySelector<HTMLElement>('.settings_statement_down')?.click();
+    flushSync();
+    expect(sent.at(-1)).toEqual({ type: 'settings.statements.move', payload: { from: 0, to: 1, saw: first } });
+    rows[1]!.querySelector<HTMLElement>('.settings_statement_remove')?.click();
+    flushSync();
+    expect(sent.at(-1)).toEqual({ type: 'settings.statements.remove', payload: { at: 1, saw: second } });
+    const input = (selector: string, value: string) => {
+        const element = host.querySelector<HTMLInputElement>(selector)!;
+        element.value = value;
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    input('.settings_statement_new_set', 'chat/top_a');
+    input('.settings_statement_new_value', 'warm');
+    flushSync();
+    host.querySelector<HTMLElement>('.settings_statement_new')?.click();
+    flushSync();
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.statements.add',
+        payload: { statement: { set: { key: 'name', equals: 'chat/top_a' }, aspect: 'value', value: 'warm' } },
+    });
+});
+
+test("states for the settings selected: the place's predicate for all shown, else their names", () => {
+    const { host, sent } = mount(viewOf(), () => <CcSamplers />);
+    host.querySelector<HTMLElement>('.settings_select_toggle')?.click();
+    flushSync();
+    host.querySelector<HTMLInputElement>('.settings_pick_all')?.click();
+    flushSync();
+    const value = host.querySelector<HTMLInputElement>('.settings_state_value')!;
+    value.value = '0.7';
+    value.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    host.querySelector<HTMLElement>('.settings_state')?.click();
+    flushSync();
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.statements.add',
+        payload: { statement: { set: PLACES['ccSamplers'], aspect: 'value', value: 0.7 } },
+    });
+    host.querySelector<HTMLInputElement>('[data-pick="chat/top_p"]')?.click();
+    flushSync();
+    host.querySelector<HTMLElement>('.settings_state')?.click();
+    flushSync();
+    const set = (sent.at(-1)!.payload as { statement: { set: { or: { equals: string }[] } } }).statement.set;
+    expect(set.or.map((p) => p.equals)).not.toContain('chat/top_p');
+    expect(set.or.map((p) => p.equals)).toContain('chat/temperature');
+    const key = host.querySelector<HTMLInputElement>('.settings_meta_key')!;
+    key.value = 'category';
+    key.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    host.querySelector<HTMLElement>('.settings_meta')?.click();
+    flushSync();
+    expect((sent.at(-1)!.payload as { statement: { aspect: string; value: unknown } }).statement).toMatchObject({
+        aspect: 'meta:category',
+        value: '',
+    });
 });
