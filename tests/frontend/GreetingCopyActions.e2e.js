@@ -75,25 +75,24 @@ async function showInCharacterInfo(page) {
     const show = page.locator('#chat .mes[mesid="0"] .mes_show_greeting');
     await expect(show).not.toHaveClass(/disabled/, { timeout: 10000 });
     await page.locator('#chat .mes[mesid="0"]').hover();
-    await page.locator('#chat .mes[mesid="0"] .extraMesButtonsHint').click();
-    const showResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/select', { timeout: 10000 });
+    const hint = page.locator('#chat .mes[mesid="0"] .extraMesButtonsHint');
+    if (await hint.isVisible()) await hint.click();
     await show.click();
-    expect((await showResponse).ok()).toBe(true);
 }
 
 /**
- * The character editor is shown, and nothing covers its greeting pager
+ * The character editor page is shown on the character's greeting
  * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @param {number} number the greeting's, from 1
+ * @param {string} text
  */
-async function expectEditorInFront(page) {
-    await expect(page.locator('#char-info-panel')).toBeVisible();
-    await expect.poll(() => page.evaluate(() => {
-        const use = document.querySelector('.greeting-pager-use');
-        if (!use) return 'no pager';
-        const box = use.getBoundingClientRect();
-        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-        return hit?.closest('#char-info-panel') ? 'editor' : (hit?.closest('[id]')?.id ?? 'nothing');
-    }), { timeout: 10000 }).toBe('editor');
+async function expectEditorOn(page, name, number, text) {
+    const editor = page.locator('.page-tab[data-page="character"]:not([hidden]) .character-editor-page');
+    await expect(editor.locator('.character-editor-name')).toHaveText(name, { timeout: 10000 });
+    await expect(editor.locator('.character-editor-tab[data-tab="greeting"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(editor.locator('.character-editor-greeting-number')).toHaveValue(String(number));
+    await expect(editor.locator('.character-editor-greetings .cm-content')).toHaveText(text);
 }
 
 test.describe('greeting copy actions', () => {
@@ -172,12 +171,8 @@ test.describe('greeting copy actions', () => {
         await openCharactersPage(page);
         await expect(page.locator('.characters-page-rows')).toBeVisible();
         await expect(page.locator('#chat .mes[mesid="0"]')).toBeVisible();
-        const sent = page.waitForRequest(r => new URL(r.url()).pathname === '/api/characters/greetings/select');
         await showInCharacterInfo(page);
-        expect((await sent).postDataJSON()).toMatchObject({ avatar_url: avatar, greeting_id: ids[2] });
-        await expect(page.locator('.greeting-pager-input')).toHaveValue('3');
-        await expect(page.locator('#greeting_field')).toHaveValue(g[2]);
-        await expectEditorInFront(page);
+        await expectEditorOn(page, 'Copy', 3, g[2]);
     });
 
     test('keeps a duplicate greeting edit or add open in the greetings list', async ({ page }) => {

@@ -7472,41 +7472,17 @@ export function canShowFirstMessageInCharacterInfo(mesId) {
 }
 
 /**
+ * Opens the opening's character in the character editor, on the greeting the opening is linked to.
  * @param {number} mesId
+ * @param {Event} [event] the input that asked: with Ctrl, Alt or Cmd, or a middle click, the editor opens in a
+ *   tab of its own
  */
-export async function showFirstMessageInCharacterInfo(mesId) {
+export async function showFirstMessageInCharacterInfo(mesId, event) {
     const link = firstMessageGreetingLink(mesId);
-    if (!link || blockWhileFieldEditing()) return;
-    let greetingDisplay = null;
-    try {
-        const response = await fetch('/api/characters/greetings/select', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: link.avatar, greeting_id: link.id, expected_hash: link.hash, order: nextGreetingSelectionOrder() }),
-        });
-        greetingDisplay = response.ok ? await response.json() : null;
-    } catch (error) {
-        console.error('[greetings] Could not show the greeting in character info:', error);
-    }
-    if (!greetingDisplay?.greeting_selected) {
-        toastr.error(t`This opening's greeting could not be shown. It may have changed meanwhile.`, t`Greeting not shown`);
-        return;
-    }
-    takeSelectedGreeting(link.avatar, greetingDisplay.greeting_selected);
-    if (selected_group && getCurrentCharacter()?.avatar !== link.avatar && !is_group_generating && charactersStore.has(link.avatar)) setCharacterId(link.avatar);
-    if (getCurrentCharacter()?.avatar !== link.avatar) return;
-    if (menu_type !== 'character_edit' || greetingPagerState.owner !== link.avatar) {
-        selected_button = 'character_edit';
-        select_selected_character(link.avatar);
-    }
-    greetingPagerState.index = selectedGreetingIndex({ owner: link.avatar, index: 0, id: greetingDisplay.greeting_selected.id }, link.avatar, greetingPagerState.ids, greetingPagerState.greetings.length);
-    renderGreetingPager();
-    const tab = document.querySelector('#charInfoTabs input[name="charInfoTabs_tab"][value="greeting"]');
-    if (tab instanceof HTMLInputElement && !tab.checked) {
-        tab.checked = true;
-        tab.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    ensureDrawerOpen('charInfoHolder');
+    if (!link) return;
+    const error = await newUi().characterEditor.open(link.avatar, event, { id: link.id, hash: link.hash });
+    if (error === null) return;
+    toastr.error(t`This opening's greeting could not be shown. It may have changed meanwhile.`, t`Greeting not shown`);
 }
 
 /**
@@ -9166,8 +9142,8 @@ jQuery(async function () {
 
     $('.greeting-pager-use').on('click', () => void useSelectedGreetingInChat());
 
-    $(document).on('click', '.mes_show_greeting', function () {
-        void showFirstMessageInCharacterInfo(messageIdOf(this));
+    $(document).on('click', '.mes_show_greeting', function (event) {
+        void showFirstMessageInCharacterInfo(messageIdOf(this), event.originalEvent);
     });
 
     eventSource.on(event_types.CHAT_CHANGED, refreshUseInChat);

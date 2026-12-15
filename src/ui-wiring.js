@@ -70,7 +70,8 @@ import { koboldFlavorsVersion } from './backend-status.js';
 import { default_settings as chatCompletionDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { readAllSettings } from './settings-store.js';
 import { readCardGreetings } from './first-message-state.js';
-import { changeGreetings } from './endpoints/characters.js';
+import { changeGreetings, writeGreeting } from './endpoints/characters.js';
+import { selectedGreeting, showGreeting } from './tab-views.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { readTokenizerState } from './connection-state-header.js';
 import { TOKEN_KEY_KINDS, readCount, tokenKeyHash } from './token-count-store.js';
@@ -708,7 +709,30 @@ const usageStats = usageStatsArea({
 });
 
 export const nameStyles = nameStylesArea(nameStylesPorts({ libOf }));
-export const characterEditor = characterEditorArea(characterEditorPorts({ libOf }));
+export const characterEditor = characterEditorArea(characterEditorPorts({ libOf, greetings: {
+    async write(user, actor, avatar, id, edit) {
+        const directories = directoriesOf(user);
+        const store = await userStore(directories, user.handle);
+        return writeGreeting({ directories, store, avatar, id, edit, actor });
+    },
+    async change(context, avatar, change) {
+        const directories = directoriesOf(context.user);
+        const store = await userStore(directories, context.user.handle);
+        const { result } = await changeGreetings({ directories, store, actor: null, avatar, change });
+        if (result.ok) return { ok: true, ...(Number.isInteger(result.id) ? { id: result.id } : {}) };
+        const same = Number.isInteger(result.sameId) ? { same: result.sameId } : {};
+        return { ok: false, reason: result.reason ?? 'The greetings changed.', ...same };
+    },
+    async shown(context, avatar) {
+        const directories = directoriesOf(context.user);
+        return selectedGreeting(directories, await settingsContextOf(directories, { avatar, tab: context }));
+    },
+    async show(context, avatar, id, order) {
+        const document = settingsDocumentOf(context.user.directories);
+        if (!document) throw new Error('the settings aren\'t open');
+        await showGreeting(document, { user: context.user.handle, session: context.actsFor }, avatar, id, order);
+    },
+} }));
 resolveChatLinkNameStyles((context, scope, things, o) => nameStyles.nameStylesOf(context, scope, things, o));
 
 /**

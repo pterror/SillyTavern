@@ -1,43 +1,18 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import { useTab, useUi } from '@st/page/context';
-import { elementSetup } from '@st/page/element';
 import { CARD_VIEW, EDITS_VIEW } from '../protocol.ts';
 import type { CardView, EditsView, Field, TextField } from '../protocol.ts';
 import { fieldWriter } from './writer.ts';
-import type { Edited, FieldWriter, TextPort } from './writer.ts';
+import type { FieldWriter } from './writer.ts';
+import { FieldBox } from './FieldBox.tsx';
+import { Greetings } from './Greetings.tsx';
+import type { OldPage } from './ports.ts';
+
+export type { EditorOptions, FieldEditor, FieldTab, OldPage } from './ports.ts';
 
 // Ctrl+Z and Ctrl+Shift+Z undo and redo the tab's newest step of any field ('tab'), or the newest of the field shown
 // ('field'). Which one is still to be settled.
 const UNDO_SCOPE: 'tab' | 'field' = 'tab';
-
-// The field's tab shown: the setting `char_info/tab`, the tab's own (`watch` hears another value it resolves to).
-export type FieldTab = {
-    get(): unknown;
-    set(tab: string): void;
-    watch(take: (tab: unknown) => void): () => void;
-    refresh(): Promise<void>;
-};
-
-// What the page asks of the old page for a field's editor: the shared editor (chat-text/editor.js) over `text`,
-// drawn as the field's kind of card text, its macros filled in for the character `avatar`; it calls `edited` after each
-// edit, and its undo and redo keys run `undo` and `redo`.
-export type EditorOptions = {
-    avatar: string;
-    kind: 'notes' | 'literal';
-    label: string;
-    placeholder: string;
-    text: TextPort;
-    edited(): void;
-    undo: () => void;
-    redo: () => void;
-};
-export type FieldEditor = Edited & { stop(): void };
-
-export type OldPage = {
-    fieldTab(session: string): FieldTab;
-    editor(host: HTMLElement, options: EditorOptions): FieldEditor;
-    failed(message: string): void;
-};
 
 type TabSpec = { tab: string; label: string } & (
     | { field: TextField; kind: 'notes' | 'literal'; placeholder: string }
@@ -156,13 +131,12 @@ function Editing(props: { avatar: string; old: OldPage }) {
     for (const { field } of TABS) {
         if (field === null) continue;
         const writer = fieldWriter({
-            field,
             page: PAGE,
             read: () => {
                 const now = card()?.card;
                 return now ? { text: now.text[field], includes: edits()?.includes[field] } : null;
             },
-            send: (payload) => client.send('characterEditor.write', payload),
+            send: (payload) => client.send('characterEditor.write', { field, ...payload }),
             failed: (error) => {
                 props.old.failed(error);
             },
@@ -289,14 +263,23 @@ function Editing(props: { avatar: string; old: OldPage }) {
                         hidden={shown() !== each.tab}
                     >
                         {each.field === null ? (
-                            <p class="character-editor-later">
-                                {t('Greetings are edited in the character panel for now.')}
-                            </p>
+                            <Show when={visited().has(each.tab)}>
+                                <Greetings
+                                    avatar={props.avatar}
+                                    name={card()?.card?.name ?? ''}
+                                    page={PAGE}
+                                    old={props.old}
+                                    undo={undo}
+                                    redo={redo}
+                                />
+                            </Show>
                         ) : (
                             <Show when={visited().has(each.tab)}>
                                 <FieldBox
                                     avatar={props.avatar}
-                                    spec={each}
+                                    kind={each.kind}
+                                    label={t(each.label)}
+                                    placeholder={t(each.placeholder)}
                                     writer={writers.get(each.field)!}
                                     old={props.old}
                                     undo={undo}
@@ -308,38 +291,5 @@ function Editing(props: { avatar: string; old: OldPage }) {
                 )}
             </For>
         </div>
-    );
-}
-
-function FieldBox(props: {
-    avatar: string;
-    spec: Extract<TabSpec, { field: TextField }>;
-    writer: FieldWriter;
-    old: OldPage;
-    undo: () => void;
-    redo: () => void;
-}) {
-    const { t } = useUi();
-    return (
-        <div
-            class="character-editor-field"
-            ref={elementSetup<HTMLDivElement>((host) => {
-                const editor = props.old.editor(host, {
-                    avatar: props.avatar,
-                    kind: props.spec.kind,
-                    label: t(props.spec.label),
-                    placeholder: t(props.spec.placeholder),
-                    text: props.writer.port,
-                    edited: () => props.writer.edited(),
-                    undo: props.undo,
-                    redo: props.redo,
-                });
-                props.writer.attach(editor);
-                return () => {
-                    props.writer.detach();
-                    editor.stop();
-                };
-            })}
-        />
     );
 }

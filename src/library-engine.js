@@ -1584,6 +1584,103 @@ export class LibraryEngine {
     }
 
     /**
+     * Changes one greeting's text as `edit` decides from its text now, in the character's lane, keeping the change in
+     * the store's history with `actor` as its maker, as `editCardField` does a card field. The greeting rules hold: no
+     * blank text, and no text another greeting of the card has.
+     * @template R
+     * @param {string} avatar
+     * @param {number} greetingId
+     * @param {(current: string) => { value: string } | { refused: R }} edit
+     * @param {import('./world-info-engine.js').Actor | null} actor
+     * @returns {Promise<'missing' | 'gone' | { refused: R } | { blank: true } | { same: number }
+     *   | CardFieldWritten & { card: bigint, baseRevision: string, revision: string }>}
+     *   `gone`: the character has no such greeting. `same`: the id of the greeting that has the text already.
+     *   Otherwise as `editCardField`'s, with the revisions the write is between.
+     */
+    writeGreeting(avatar, greetingId, edit, actor) {
+        const { store } = this;
+        return this.serialized(TYPE.character, avatar, async () => {
+            const [id] = await this.ids(TYPE.character, [avatar]);
+            if (id === null) return 'missing';
+            const field = await store.chatQuery('greetingField', { card: id, id: greetingId });
+            if (field === null) return 'gone';
+            const [stored] = await this.entities([id], { fields: [field, FIELD.first_mes_item], lists: [] });
+            if (!stored) return 'missing';
+            const raw = stored.values.find(v => v.field === field);
+            const current = raw?.text ?? '';
+            const decided = edit(current);
+            if ('refused' in decided) return decided;
+            const text = decided.value;
+            const baseRevision = String(stored.version);
+            const { changes: [last] } = await store.worldQuery('history', { entity: id, field, limit: 1 });
+            if (text === current) {
+                const previous = last?.id ?? null;
+                return { change: null, previous, value: current, card: id, baseRevision, revision: baseRevision };
+            }
+            if (text === '') return { blank: true };
+            const same = (await store.chatQuery('greetingsMatchingText', { card: id, text })).find(f => f !== field);
+            if (same !== undefined) {
+                const defaultId = JSON.parse(stored.values.find(v => v.field === FIELD.first_mes_item)?.json ?? '0');
+                return { same: same === FIELD.first_mes ? defaultId : (same - 1024) / 8 };
+            }
+            /** @type {{ value: string } | null} */
+            const had = last ? await store.worldQuery('historyValue', { entity: id, field, id: last.id }) : null;
+            const ends = had !== null && had.value === raw?.text;
+            /** @type {object[]} */
+            const keyed = [];
+            const stamp = await this.stamper(actor, keyed);
+            /** @type {bigint | null} */
+            let change = null;
+            const writes = historyWrites(() => {
+                const made = stamp();
+                change = made.id;
+                return made;
+            });
+            // An edit is laid over the history's last value: where that isn't the text written over, the whole is set.
+            const record = ends ? writes.edit(id, field, textEdit(current, text)) : writes.text(id, field, text);
+            const records = [...keyed, ...basedOn(stored, [record])];
+            // The chat's views hear of a greeting's edit through the `greeting-edited` event its caller sends.
+            Object.assign(records, { greetingEdit: true });
+            await this.commitWithCardFigures(id, records);
+            const revision = String(await store.version(id));
+            return ends
+                ? { change, previous: last?.id ?? null, value: text, card: id, baseRevision, revision }
+                : { change, previous: null, value: text, before: current, card: id, baseRevision, revision };
+        });
+    }
+
+    /**
+     * A greeting's text as a change of its history made it, and as it was before `from` (`cardFieldChange`'s, for a
+     * greeting where its text is now).
+     * @param {string} avatar
+     * @param {number} greetingId
+     * @param {bigint} change
+     * @param {bigint} [from]
+     * @returns {Promise<{ before: string, after: string } | null>} null when the character, the greeting or that change
+     *   of its text is gone
+     */
+    async greetingChange(avatar, greetingId, change, from = change) {
+        const [id] = await this.ids(TYPE.character, [avatar]);
+        if (id === null) return null;
+        const field = await this.store.chatQuery('greetingField', { card: id, id: greetingId });
+        if (field === null) return null;
+        const at = async (/** @type {bigint} */ c) => {
+            /** @type {{ value: string } | null} */
+            const got = await this.store.worldQuery('historyValue', { entity: id, field, id: c });
+            return got?.value ?? '';
+        };
+        let after;
+        try {
+            after = await at(change);
+        } catch {
+            return null;
+        }
+        const page = { entity: id, field, before: from, limit: 1 };
+        const { changes: [before] } = await this.store.worldQuery('history', page);
+        return { before: before ? await at(before.id) : '', after };
+    }
+
+    /**
      * Commits `records`, which write the character's own book, together with the character's identity hash and data
      * size as its card reads once they are written: one commit, so the figures never stand for another book. Runs in
      * the character's lane.

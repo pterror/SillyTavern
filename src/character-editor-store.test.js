@@ -18,7 +18,14 @@ const user = await emptyUser('st-character-editor-store-test-');
 afterAll(() => user.close());
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
-const editor = characterEditorArea(characterEditorPorts({ libOf: async () => lib }));
+const notUsed = () => { throw new Error('not used here'); };
+const editor = characterEditorArea(characterEditorPorts({
+    libOf: async () => lib,
+    greetings: {
+        write: (_user, actor, avatar, id, edit) => lib.writeGreeting(avatar, id, edit, actor),
+        change: notUsed, shown: async () => null, show: notUsed,
+    },
+}));
 const TAB = { user: 'u', session: 'tab-1' };
 
 /** @param {string} session */
@@ -150,4 +157,39 @@ test('two tabs edit a card: writes merge or are refused with the text now; undo 
     await lib.deleteEntity(TYPE.character, 'rogue.png');
     expect(await editor.area.subject(uiUser, 't1')).toBe('gone');
     expect(await act('t1', write, typed('A sly rogue. Quick.', 'x', 'a3'))).toHaveProperty('rejected');
+});
+
+test('a greeting\'s text is written with history, held by the greeting rules, and undone', async () => {
+    const data = {
+        name: 'Bard', description: '', personality: '', scenario: '', mes_example: '', first_mes: 'Hi',
+        alternate_greetings: ['Hello', 'Hey'], tags: [], extensions: {},
+    };
+    const json = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data });
+    await writeLibraryCard(user, 'bard.png', json, image);
+    const [, hello, hey] = (await lib.greetingModel('bard.png')).greetings;
+    await act('t3', 'characterEditor.open', { character: 'bard.png' });
+    /** @param {number} id @param {string} from @param {string} to @param {string} change */
+    const typedGreeting = (id, from, to, change) => {
+        const { text, changes } = typed(from, to, change);
+        return { id, text, changes, change };
+    };
+    const write = 'characterEditor.greetingWrite';
+    expect(await outcome('t3', write, typedGreeting(hello.id, 'Hello', 'Hello there', 'g1')))
+        .toEqual({ stored: 'Hello there', id: hello.id });
+    expect(await outcome('t3', write, typedGreeting(hello.id, 'Hello there', 'Hello there, friend', 'g2')))
+        .toEqual({ stored: 'Hello there, friend', id: hello.id });
+    expect(await outcome('t3', write, typedGreeting(hey.id, 'Hey', 'Hello there, friend', 'g3')))
+        .toEqual({ same: hello.id });
+    expect(await outcome('t3', write, typedGreeting(hey.id, 'Hey', '', 'g4'))).toEqual({ blank: true });
+    expect(await edits('t3')).toMatchObject({ includes: { [`greeting:${hello.id}`]: 'g2' } });
+    const texts = async () => (await lib.greetingModel('bard.png')).greetings.map(g => g.text);
+    expect(await texts()).toEqual(['Hi', 'Hello there, friend', 'Hey']);
+
+    expect(await act('t3', 'characterEditor.undo', {})).not.toHaveProperty('rejected');
+    expect(await texts()).toEqual(['Hi', 'Hello', 'Hey']);
+    expect(await act('t3', 'characterEditor.redo', {})).not.toHaveProperty('rejected');
+    expect(await texts()).toEqual(['Hi', 'Hello there, friend', 'Hey']);
+    // The exact-text index follows the history's edits.
+    expect(await outcome('t3', write, typedGreeting(hey.id, 'Hey', 'Hello', 'g5')))
+        .toEqual({ stored: 'Hello', id: hey.id });
 });

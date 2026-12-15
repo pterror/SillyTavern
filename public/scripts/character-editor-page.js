@@ -3,20 +3,42 @@ import { loadChatEditor } from './chat-text/editors.js';
 import { cardTextSetup, ownStyleScope } from './message-text.js';
 import { MacroValues } from './macro-values.js';
 import { withFilledAbout } from './macro-pill.js';
+import { POPUP_TYPE, callGenericPopup } from './popup.js';
+import { newUi } from './new-ui-page.js';
 
 // The old page's side of the character editor's page tab (packages/areas/character-editor): the field tab each tab
 // shows, and the shared editor its fields are typed in.
 
 /** @typedef {import('/ui/entry.js').StartOptions['characterEditor']} CharacterEditorOldPage */
 
+/**
+ * By session, who watches its field tab: a setting's watchers hear only what the server resolves, and the page's
+ * field tab is set from outside it too (`open` on a greeting).
+ * @type {Map<string, Set<(tab: unknown) => void>>}
+ */
+const fieldTabWatchers = new Map();
+
 /** @type {CharacterEditorOldPage} */
 export const characterEditorPage = {
     fieldTab(session) {
         const view = viewHandle('char_info', { session });
+        const local = fieldTabWatchers.get(session) ?? new Set();
+        fieldTabWatchers.set(session, local);
         return {
             get: () => view.get('tab'),
-            set: tab => view.set('tab', tab),
-            watch: take => view.watch('tab', take),
+            set(tab) {
+                view.set('tab', tab);
+                for (const take of local) take(tab);
+            },
+            watch(take) {
+                local.add(take);
+                const stop = view.watch('tab', take);
+                return () => {
+                    local.delete(take);
+                    stop();
+                    if (local.size === 0) fieldTabWatchers.delete(session);
+                };
+            },
             refresh: () => view.refresh(),
         };
     },
@@ -68,4 +90,6 @@ export const characterEditorPage = {
         };
     },
     failed: message => toastr.warning(message),
+    confirm: async message => Boolean(await callGenericPopup(message, POPUP_TYPE.CONFIRM)),
+    openGreetings: (avatar, name) => newUi().swipes.openGreetings(avatar, name),
 };

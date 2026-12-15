@@ -31,22 +31,24 @@ async function field(page, tab) {
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  * @param {string} description
+ * @param {string[]} [alternates] its alternate greetings
  * @returns {Promise<string>} its avatar
  */
-async function newCharacter(page, name, description) {
-    return page.evaluate(async ({ name, description }) => {
+async function newCharacter(page, name, description, alternates = []) {
+    return page.evaluate(async ({ name, description, alternates }) => {
         // @ts-ignore
         const context = stTest.context();
         const form = new FormData();
         form.set('ch_name', name);
         form.set('description', description);
         form.set('first_mes', `Hello from ${name}.`);
+        for (const text of alternates) form.append('alternate_greetings', text);
         const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         const avatar = await response.text();
         await context.getCharacters();
         return avatar;
-    }, { name, description });
+    }, { name, description, alternates });
 }
 
 /**
@@ -61,6 +63,23 @@ async function storedDescription(page, avatar) {
         const context = stTest.context();
         const response = await fetch('/api/characters/get', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
         return (await response.json()).data.description;
+    }, avatar);
+}
+
+/**
+ * The character's greetings as stored, in order
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ * @returns {Promise<string[]>}
+ */
+async function storedGreetings(page, avatar) {
+    return page.evaluate(async (avatar) => {
+        // @ts-ignore
+        const context = stTest.context();
+        const body = JSON.stringify({ avatar_url: avatar });
+        const headers = context.getRequestHeaders();
+        const response = await fetch('/api/characters/greetings/get', { method: 'POST', headers, body });
+        return (await response.json()).greetings;
     }, avatar);
 }
 
@@ -275,5 +294,85 @@ test.describe('character editor page', () => {
         await editor(page).locator('.character-editor-redo').click();
         await expect(description).toHaveText('A rogue. Sly.');
         await expect.poll(() => storedDescription(page, avatar)).toBe('A rogue. Sly.');
+    });
+
+    test('greetings are paged, typed with undo, added, moved and deleted', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        const greeting = await field(page, 'greeting');
+        const pager = editor(page).locator('.character-editor-greetings');
+        await expect(greeting).toHaveText('Hello from Rogue.');
+        await expect(pager.locator('.character-editor-greeting-total')).toHaveText('/ 1');
+
+        await caretAtEnd(greeting);
+        await page.keyboard.type(' Hi.');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue. Hi.']);
+        await page.keyboard.press('Control+z');
+        await expect(greeting).toHaveText('Hello from Rogue.');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.']);
+
+        await pager.locator('.character-editor-greeting-add').click();
+        await expect(pager.locator('.character-editor-greeting-total')).toHaveText('/ 2');
+        await expect(pager.locator('.character-editor-greeting-number')).toHaveValue('2');
+        await pager.locator('.cm-content').click();
+        await page.keyboard.type('Second.');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second.']);
+        await page.keyboard.type(' More.');
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second. More.']);
+
+        await pager.locator('.character-editor-greeting-earlier').click();
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second. More.', 'Hello from Rogue.']);
+        await expect(pager.locator('.character-editor-greeting-number')).toHaveValue('1');
+        await pager.locator('.character-editor-greeting-next').click();
+        await expect(pager.locator('.cm-content')).toHaveText('Hello from Rogue.');
+
+        await pager.locator('.character-editor-greeting-delete').click();
+        await page.locator('.popup-button-ok').click();
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second. More.']);
+        await expect(pager.locator('.cm-content')).toHaveText('Second. More.');
+        await expect(pager.locator('.character-editor-greeting-total')).toHaveText('/ 1');
+    });
+
+    test('a greeting typed to another\'s text is held, unsaved, with a link to that one', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        await field(page, 'greeting');
+        const pager = editor(page).locator('.character-editor-greetings');
+        await pager.locator('.character-editor-greeting-add').click();
+        await pager.locator('.cm-content').click();
+        await page.keyboard.type('Hello from Rogue.');
+        const held = pager.locator('.character-editor-held');
+        await expect(held).toContainText('Not saved');
+        await expect(held.locator('a')).toHaveText('1');
+        // The greeting was added with its first letter; the text that is another's is held.
+        expect(await storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'H']);
+        await page.keyboard.type(' Again.');
+        await expect(held).toHaveCount(0);
+        const again = ['Hello from Rogue.', 'Hello from Rogue. Again.'];
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(again);
+    });
+
+    test('"Show in character info" opens the editor on the opening\'s greeting', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.']);
+        await edit(page, avatar);
+        await field(page, 'greeting');
+        const pager = editor(page).locator('.character-editor-greetings');
+        await pager.locator('.character-editor-greeting-next').click();
+        await expect(pager.locator('.character-editor-greeting-number')).toHaveValue('2');
+        await fieldTab(page, 'description').click();
+        await page.evaluate(async (avatar) => {
+            // @ts-ignore
+            await stTest.context().openCharacterChat(avatar);
+        }, avatar);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello from Rogue.');
+        await page.locator('#chat .mes[mesid="0"]').hover();
+        await page.locator('#chat .mes[mesid="0"] .mes_show_greeting').click();
+        await expect(editorTab(page, 'Rogue')).toHaveClass(/\bactive\b/);
+        await expect(fieldTab(page, 'greeting')).toHaveAttribute('aria-selected', 'true');
+        await expect(pager.locator('.character-editor-greeting-number')).toHaveValue('1');
+        await expect(pager.locator('.cm-content')).toHaveText('Hello from Rogue.');
     });
 });

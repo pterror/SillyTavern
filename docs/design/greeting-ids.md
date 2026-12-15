@@ -67,5 +67,5 @@ two actions copy one to the other, each one request:
 
 - **Use in chat** makes the shown greeting the open chat's opening, as swiping to it would; the opening the chat had
   keeps its replies. Disabled unless a chat with this character (or a group it is a member of) is open.
-- **Show in character info**, in the opening's message menu, pages the pager to the greeting the opening is linked to
-  and opens character info on it. Disabled when the opening has no live link.
+- **Show in character info**, in the opening's message menu, opens the character's editor page on its greetings,
+  paged to the greeting the opening is linked to. Disabled when the opening has no live link.

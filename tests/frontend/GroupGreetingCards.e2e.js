@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { openInfoTab, testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -97,25 +97,24 @@ async function showInCharacterInfo(page) {
     const show = page.locator('#chat .mes[mesid="0"] .mes_show_greeting');
     await expect(show).not.toHaveClass(/disabled/, { timeout: 10000 });
     await page.locator('#chat .mes[mesid="0"]').hover();
-    await page.locator('#chat .mes[mesid="0"] .extraMesButtonsHint').click();
-    const showResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/select', { timeout: 10000 });
+    const hint = page.locator('#chat .mes[mesid="0"] .extraMesButtonsHint');
+    if (await hint.isVisible()) await hint.click();
     await show.click();
-    expect((await showResponse).ok()).toBe(true);
 }
 
 /**
- * The character editor is shown, and nothing covers its greeting pager
+ * The character editor page is shown on the character's greeting
  * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @param {number} number the greeting's, from 1
+ * @param {string} text
  */
-async function expectEditorInFront(page) {
-    await expect(page.locator('#char-info-panel')).toBeVisible();
-    await expect.poll(() => page.evaluate(() => {
-        const use = document.querySelector('.greeting-pager-use');
-        if (!use) return 'no pager';
-        const box = use.getBoundingClientRect();
-        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-        return hit?.closest('#char-info-panel') ? 'editor' : (hit?.closest('[id]')?.id ?? 'nothing');
-    }), { timeout: 10000 }).toBe('editor');
+async function expectEditorOn(page, name, number, text) {
+    const editor = page.locator('.page-tab[data-page="character"]:not([hidden]) .character-editor-page');
+    await expect(editor.locator('.character-editor-name')).toHaveText(name, { timeout: 10000 });
+    await expect(editor.locator('.character-editor-tab[data-tab="greeting"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(editor.locator('.character-editor-greeting-number')).toHaveValue(String(number));
+    await expect(editor.locator('.character-editor-greetings .cm-content')).toHaveText(text);
 }
 
 /**
@@ -145,9 +144,19 @@ test.describe('group chat greeting cards', () => {
         await swipeTo(page, 3);
 
         await showInCharacterInfo(page);
+        await expectEditorOn(page, 'InfoBo', 2, bo[1]);
+
+        // The character panel's pager, on the member's greeting, until "Use in chat" moves to the chat's menu
+        await page.evaluate(async (avatar) => {
+            const { select_selected_character } = await import('/script.js');
+            const { setCharacterId } = await import('/scripts/character-store.js');
+            setCharacterId(avatar);
+            select_selected_character(avatar);
+        }, boAvatar);
+        await openInfoTab(page, 'greeting');
+        await page.locator('.greeting-pager-input').fill('2');
+        await page.locator('.greeting-pager-input').press('Enter');
         await expect(page.locator('#greeting_field')).toHaveValue(bo[1], { timeout: 10000 });
-        await expect(page.locator('.greeting-pager-input')).toHaveValue('2');
-        await expectEditorInFront(page);
 
         await swipeTo(page, 0);
         expect((await firstMessage(page)).original_avatar).toBe(annAvatar);

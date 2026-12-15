@@ -6,6 +6,8 @@ export const PAGE: PageSpec = { id: 'character', actsOnChat: false, area: 'right
 // The card the tab edits (`CardView`), and what of it the tab wrote and can undo (`EditsView`).
 export const CARD_VIEW = 'characterEditor.card';
 export const EDITS_VIEW = 'characterEditor.edits';
+// The character's greetings, and the one its pager shows (`GreetingsView`).
+export const GREETINGS_VIEW = 'characterEditor.greetings';
 
 // Text written as typed, with the write protocol (`characterEditor.write`). `depth_prompt`: the character's note.
 export const TEXT_FIELDS = [
@@ -28,6 +30,16 @@ export type TextField = (typeof TEXT_FIELDS)[number];
 export type ValueField = (typeof VALUE_FIELDS)[number];
 export type Field = (typeof FIELDS)[number];
 
+// A greeting's text, as undo and redo and `EditsView` name it.
+export type GreetingKey = `greeting:${number}`;
+export const greetingKey = (id: number): GreetingKey => `greeting:${id}`;
+export const greetingOfKey = (key: string): number | null => {
+    const found = /^greeting:(\d+)$/.exec(key);
+    return found ? Number(found[1]) : null;
+};
+// What a step of undo and redo changed, and what `EditsView.includes` is kept for: a field, or a greeting's text.
+export type Part = Field | GreetingKey;
+
 // A value as the card holds it: null for one it lacks.
 export type CardValue = string | number | boolean | null;
 
@@ -48,18 +60,33 @@ export type Card = {
 // `card`: null while the tab edits nothing.
 export type CardView = { card: Card | null };
 
-// `includes`: by field, the latest of the page's edits (a write's `change`) the stored text holds. `undo`, `redo`: the
-// fields of the steps the tab can undo or redo, the next one's first, each once; empty when there is none.
-export type EditsView = { includes: Partial<Record<Field, string>>; undo: Field[]; redo: Field[] };
+// `includes`: by part, the latest of the page's edits (a write's `change`) the stored text holds. `undo`, `redo`: the
+// parts of the steps the tab can undo or redo, the next one's first, each once; empty when there is none.
+export type EditsView = { includes: Partial<Record<Part, string>>; undo: Part[]; redo: Part[] };
+
+// A greeting by its id (docs/design/greeting-ids.md), with its text's hash, which its operations name it by.
+export type Greeting = { id: number; text: string; hash: number };
+// `list`: the character's greetings in the card's order; `defaultId`: the default's id, null for none. `shown`: the id
+// of the greeting the pager shows, the character-level setting `greeting`; null for the first.
+export type GreetingsView = {
+    greetings: { avatar: string; list: Greeting[]; defaultId: number | null } | null;
+    shown: number | null;
+};
 
 // A write's outcome: the field's text as stored, which holds the write; or, refused, the text it holds now, over which
 // the page rebases what it wrote and writes again.
 export type WriteOutcome = { stored: string } | { stale: string };
 // A set's outcome: the value stored; or, refused, the value now, which the control shows instead.
 export type SetOutcome = { stored: CardValue } | { stale: CardValue };
+// A greeting write's outcome, as `WriteOutcome` (`id`: the greeting's), or held: refused for being blank, or for
+// being the text of the greeting `same`; the page keeps such a text unwritten.
+export type GreetingOutcome = { stored: string; id: number } | { stale: string } | { same: number } | { blank: true };
 
 const id = v.pipe(v.string(), v.minLength(1));
 const cardValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
+const greetingId = v.pipe(v.number(), v.integer(), v.minValue(0));
+const hash = v.pipe(v.number(), v.finite());
+const part = v.union([v.picklist(FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/))]);
 
 // One replacement, in the positions of the text it applies to, with the text it removes (`src/draft-merge.js`).
 const draftChange = v.object({
@@ -69,6 +96,21 @@ const draftChange = v.object({
     deleted: v.string(),
 });
 export type DraftChange = v.InferOutput<typeof draftChange>;
+
+const greetingOp = v.variant('op', [
+    v.object({ op: v.literal('delete'), id: greetingId, hash }),
+    v.object({
+        op: v.literal('move'),
+        id: greetingId,
+        hash,
+        side: v.picklist(['before', 'after']),
+        target: greetingId,
+        targetHash: hash,
+    }),
+    v.object({ op: v.literal('default'), id: greetingId, hash }),
+    v.object({ op: v.literal('undefault'), id: greetingId, hash }),
+]);
+export type GreetingOp = v.InferOutput<typeof greetingOp>;
 
 export const actions = {
     // The tab edits the character; a tab that edited it already keeps its undo and redo.
@@ -85,9 +127,23 @@ export const actions = {
     // The field is to be `value`, set by a control showing `base`: stored if the field is `base` still, else refused
     // (`SetOutcome`).
     'characterEditor.set': v.object({ field: v.picklist(VALUE_FIELDS), value: cardValue, base: cardValue }),
-    // Undoes the tab's newest step, or with `field` its newest step of that field: its reverse laid over the field as
-    // it is, refused when the field's text was changed since where the step changed it.
-    'characterEditor.undo': v.object({ field: v.optional(v.picklist(FIELDS)) }),
+    // Undoes the tab's newest step, or with `field` its newest step of that part: its reverse laid over the part as
+    // it is, refused when the part's text was changed since where the step changed it.
+    'characterEditor.undo': v.object({ field: v.optional(part) }),
     // Redoes the tab's newest undone step, or its newest of `field`, as `characterEditor.undo` undoes.
-    'characterEditor.redo': v.object({ field: v.optional(v.picklist(FIELDS)) }),
+    'characterEditor.redo': v.object({ field: v.optional(part) }),
+    // The greeting's text is to be `text`, as `characterEditor.write` writes a field (`GreetingOutcome`).
+    'characterEditor.greetingWrite': v.object({
+        id: greetingId,
+        text: v.string(),
+        changes: v.array(draftChange),
+        change: id,
+    }),
+    // Adds a greeting of `text` after the others, `change` its first edit (`GreetingOutcome`).
+    'characterEditor.greetingAdd': v.object({ text: v.string(), change: id }),
+    // Deletes, moves or makes default a greeting, named by its id and its text's hash (docs/design/greeting-ids.md).
+    'characterEditor.greeting': greetingOp,
+    // The pager shows the greeting (the character's setting `greeting`), unless a later move of the tab's is kept
+    // already: `order`, increasing, places the move among the tab's.
+    'characterEditor.showGreeting': v.object({ id: greetingId, hash, order: v.pipe(v.number(), v.safeInteger()) }),
 } satisfies ActionSchemas;

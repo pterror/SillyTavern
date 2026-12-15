@@ -1241,14 +1241,48 @@ async function runGreetingOperation(directories, avatar, op) {
  */
 const greetingChangeQueues = new Map();
 
-/** @param {GreetingChangeRequest} p */
-export function changeGreetings(p) {
-    const key = p.directories.root + '\0' + p.avatar;
-    const task = (greetingChangeQueues.get(key) ?? Promise.resolve()).then(() => changeGreetingsNow(p));
+/**
+ * Runs `run` after the character's greeting changes before it, each to its end.
+ * @template T
+ * @param {{ directories: import('../users.js').UserDirectoryList, avatar: string }} p
+ * @param {() => Promise<T>} run
+ * @returns {Promise<T>}
+ */
+function inGreetingQueue({ directories, avatar }, run) {
+    const key = directories.root + '\0' + avatar;
+    const task = (greetingChangeQueues.get(key) ?? Promise.resolve()).then(run);
     const tail = task.then(() => {}, () => {});
     greetingChangeQueues.set(key, tail);
     void tail.then(() => { if (greetingChangeQueues.get(key) === tail) greetingChangeQueues.delete(key); });
     return task;
+}
+
+/** @param {GreetingChangeRequest} p */
+export function changeGreetings(p) {
+    return inGreetingQueue(p, () => changeGreetingsNow(p));
+}
+
+/**
+ * Writes a greeting's text as `edit` decides, with history (`LibraryEngine.writeGreeting`), in the character's
+ * greeting queue; the openings linked to its old text are linked to the new, and the pages hear of it as of an edit.
+ * @template R
+ * @param {{ directories: import('../users.js').UserDirectoryList, store: import('../user-stores.js').UserStore,
+ *   avatar: string, id: number, edit: (current: string) => { value: string } | { refused: R },
+ *   actor: import('../world-info-engine.js').Actor | null }} p
+ */
+export function writeGreeting(p) {
+    return inGreetingQueue(p, async () => {
+        const { store, avatar, id } = p;
+        const written = await store.lib.writeGreeting(avatar, id, p.edit, p.actor);
+        if (typeof written === 'string' || !('change' in written) || written.change === null) return written;
+        const text = String(written.value);
+        const moves = await store.chats.linkGreetingMatches(written.card, { id, text }, { user: store.handle });
+        store.events.emit('greeting-edited', {
+            avatar, card: written.card, edit: { id, text, hash: hashGreetingText(text) },
+            base_revision: written.baseRevision, revision: written.revision, moves,
+        });
+        return written;
+    });
 }
 
 /** @param {GreetingChangeRequest} p */

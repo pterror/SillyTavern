@@ -1,5 +1,5 @@
 import type { ActionResult } from '@st/page/client';
-import type { DraftChange, TextField, WriteOutcome } from '../protocol.ts';
+import type { DraftChange, GreetingOutcome, WriteOutcome } from '../protocol.ts';
 
 // The text a field's editor is over, and the latest of the editor's edits it includes (interact-editor's `Text`).
 export type Heard = { text: string; includes: string | undefined };
@@ -13,7 +13,9 @@ export type Edited = {
     latest(): string | undefined;
 };
 
-export type WritePayload = { field: TextField; text: string; changes: DraftChange[]; change: string };
+export type WritePayload = { text: string; changes: DraftChange[]; change: string };
+// A write the server held back (a greeting that would be blank, or another's text), or null once one is stored.
+export type Held = Exclude<GreetingOutcome, { stored: string } | { stale: string }> | null;
 
 // The editor's text holds each line break as `\n`, as CodeMirror's document does.
 const editorText = (text: string) => text.replace(/\r\n?/g, '\n');
@@ -24,11 +26,11 @@ const editorText = (text: string) => text.replace(/\r\n?/g, '\n');
 // `page`: this page's own, before its edits' ids, so an id an earlier page of the tab gave is never taken for one of its
 // own. `read`: the field's text as the card view has it, and the change of the page's its edits view says it includes.
 export function fieldWriter(options: {
-    field: TextField;
     page: string;
     read(): { text: string; includes: string | undefined } | null;
     send(payload: WritePayload): Promise<ActionResult>;
     failed(error: string): void;
+    held?(held: Held): void;
 }) {
     const own = `${options.page}/`;
     const listeners = new Set<() => void>();
@@ -68,14 +70,19 @@ export function fieldWriter(options: {
             const text = at.shown();
             // A stored text with `\r` differs from the editor's by them: the write replaces it whole, from what it is.
             const sent = raw === base ? changes : [{ from: 0, to: raw.length, insert: text, deleted: raw }];
-            const result = await options.send({ field: options.field, text, changes: sent, change: own + latest });
+            const result = await options.send({ text, changes: sent, change: own + latest });
             if (!result.ok) {
                 options.failed(result.error);
                 return;
             }
-            const outcome = result.outcome as WriteOutcome;
+            const outcome = result.outcome as WriteOutcome | GreetingOutcome;
+            if ('same' in outcome || 'blank' in outcome) {
+                options.held?.(outcome);
+                return;
+            }
             if ('stored' in outcome) {
                 stored = latest;
+                options.held?.(null);
             } else if (editorText(outcome.stale) === base) {
                 options.failed(
                     'The field was not saved: it changed elsewhere, and its text here could not be updated.',

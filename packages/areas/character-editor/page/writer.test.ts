@@ -29,7 +29,6 @@ function setup(initial: string) {
         return base;
     };
     const writer = fieldWriter({
-        field: 'description',
         page: 'p',
         read: () => views,
         async send(payload): Promise<ActionResult> {
@@ -94,7 +93,6 @@ test('writes what is typed, with its changes from the text heard and its edit na
     await field.settled();
     expect(field.writes).toEqual([
         {
-            field: 'description',
             text: 'Hello world',
             changes: [{ from: 5, to: 5, insert: ' world', deleted: '' }],
             change: expect.stringMatching(/^p\//),

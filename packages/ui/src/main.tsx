@@ -308,15 +308,25 @@ export function start(options: StartOptions) {
     };
 
     // Opens the character's editor from the tab the window shows: the tab already editing it, else the group's preview
-    // tab, or with `permanent` a tab of its own; why it couldn't, or null.
-    const openCharacterEditor = async (avatar: string, { permanent = false } = {}): Promise<string | null> => {
+    // tab, or with `permanent` a tab of its own; with `greeting`, on that greeting (the greeting tab, paged to it).
+    // Why it couldn't, or null.
+    const openCharacterEditor = async (
+        avatar: string,
+        { permanent = false, greeting }: { permanent?: boolean; greeting?: { id: number; hash: number } } = {},
+    ): Promise<string | null> => {
         const opened = await tabs.openPageFromShown(CHARACTER_EDITOR_PAGE.id, {
             subject: characterSubject(avatar),
             preview: !permanent,
         });
         if ('error' in opened) return opened.error;
         const shown = await opened.client.send('characterEditor.open', { character: avatar });
-        return shown.ok ? null : shown.error;
+        if (!shown.ok) return shown.error;
+        if (!greeting) return null;
+        const fieldTab = options.characterEditor.fieldTab(opened.session);
+        await fieldTab.refresh();
+        fieldTab.set('greeting');
+        const paged = await opened.client.send('characterEditor.showGreeting', { ...greeting, order: Date.now() });
+        return paged.ok ? null : paged.error;
     };
     // An open with Ctrl, Alt, Cmd or the middle button, which opens a permanent tab (docs/design/tabs.md, "Opening").
     const heldOpen = (event: Event | undefined) =>
@@ -915,8 +925,9 @@ export function start(options: StartOptions) {
         backgrounds,
         characterEditor: {
             // Opens the character's editor (`openCharacterEditor`), permanent when `event` held Ctrl, Alt or Cmd or was
-            // a middle click; why it couldn't, or null.
-            open: (avatar: string, event?: Event) => openCharacterEditor(avatar, { permanent: heldOpen(event) }),
+            // a middle click, on `greeting` when given; why it couldn't, or null.
+            open: (avatar: string, event?: Event, greeting?: { id: number; hash: number }) =>
+                openCharacterEditor(avatar, { permanent: heldOpen(event), ...(greeting ? { greeting } : {}) }),
         },
         personas: personasCompat(client),
         presets,

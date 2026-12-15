@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
-import { CARD_VIEW, EDITS_VIEW } from './protocol.ts';
-import type { CardValue, CardView, DraftChange, EditsView, Field } from './protocol.ts';
+import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, greetingKey, greetingOfKey } from './protocol.ts';
+import type { CardValue, CardView, DraftChange, EditsView, Field, GreetingsView, Part } from './protocol.ts';
 import { TYPING_RUN, characterEditorArea } from './server.ts';
 import type { Ports, Written } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
@@ -41,13 +41,14 @@ const mergeApart = (base: string, current: string, saved: string) => {
 
 // Characters by avatar, each with its fields and the history of their changes, as the store keeps them.
 function stand() {
-    const cards = new Map<string, { name: string; values: Partial<Record<Field, CardValue>> }>();
-    const history: { id: string; avatar: string; field: Field; value: CardValue; session: string | null }[] = [];
+    const cards = new Map<string, { name: string; values: Partial<Record<Part, CardValue>>; greetings: number[] }>();
+    const history: { id: string; avatar: string; field: Part; value: CardValue; session: string | null }[] = [];
     let next = 0;
-    const valueOf = (avatar: string, field: Field) =>
+    const shown = new Map<string, number>();
+    const valueOf = (avatar: string, field: Part) =>
         cards.get(avatar)?.values[field] ?? (field === 'talkativeness' ? null : '');
     // A write that isn't the editor's, kept without history.
-    const overwrite = (avatar: string, field: Field, value: CardValue) => {
+    const overwrite = (avatar: string, field: Part, value: CardValue) => {
         cards.get(avatar)!.values[field] = value;
     };
     const ports: Ports = {
@@ -64,9 +65,19 @@ function stand() {
         },
         edit: async (who, avatar, field, decide) => {
             if (!cards.has(avatar)) return 'missing';
+            const greeting = greetingOfKey(field);
+            const greetings = cards.get(avatar)!.greetings;
+            if (greeting !== null && !greetings.includes(greeting)) return 'gone';
             const current = valueOf(avatar, field);
             const decided = decide(current);
             if ('refused' in decided) return decided;
+            if (greeting !== null && decided.value !== current) {
+                if (decided.value === '') return { blank: true };
+                const same = greetings.find(
+                    (each) => each !== greeting && valueOf(avatar, greetingKey(each)) === decided.value,
+                );
+                if (same !== undefined) return { same };
+            }
             const last = history.findLast((each) => each.avatar === avatar && each.field === field);
             const ends = last === undefined || JSON.stringify(last.value) === JSON.stringify(current);
             const previous = ends ? (last?.id ?? null) : null;
@@ -85,6 +96,42 @@ function stand() {
             if (!after || at < 0) return null;
             return { after: after.value, before: at === 0 ? '' : of[at - 1]!.value };
         },
+        readGreetings: async (_user, avatar) => {
+            const card = cards.get(avatar);
+            if (!card) return null;
+            const list = card.greetings.map((id) => {
+                const text = String(valueOf(avatar, greetingKey(id)));
+                return { id, text, hash: text.length };
+            });
+            return { list, defaultId: card.greetings[0] ?? null };
+        },
+        shownGreeting: async (_context, avatar) => shown.get(avatar) ?? null,
+        showGreeting: async (_context, avatar, id, hash) => {
+            if (String(valueOf(avatar, greetingKey(id))).length !== hash) return false;
+            shown.set(avatar, id);
+            return true;
+        },
+        changeGreetings: async (_context, avatar, change) => {
+            const card = cards.get(avatar)!;
+            if (change.op === 'add') {
+                const same = card.greetings.find((id) => valueOf(avatar, greetingKey(id)) === change.text);
+                if (same !== undefined) return { ok: false, reason: 'Same as another.', same };
+                const id = Math.max(-1, ...card.greetings) + 1;
+                card.greetings.push(id);
+                card.values[greetingKey(id)] = change.text;
+                return { ok: true, id };
+            }
+            if (String(valueOf(avatar, greetingKey(change.id))).length !== change.hash)
+                return { ok: false, reason: 'Changed.' };
+            const without = card.greetings.filter((id) => id !== change.id);
+            if (change.op === 'delete') card.greetings = without;
+            if (change.op === 'move') {
+                const at = without.indexOf(change.target) + (change.side === 'after' ? 1 : 0);
+                card.greetings = without.toSpliced(at, 0, change.id);
+            }
+            if (change.op === 'default') card.greetings = [change.id, ...without];
+            return { ok: true };
+        },
         baseOf,
         mergeApart,
     };
@@ -101,7 +148,9 @@ function stand() {
         editor.area.actions[type]!(context(session), payload);
     const card = async (session: string) => (await editor.area.views[CARD_VIEW]!(context(session))) as CardView;
     const edits = async (session: string) => (await editor.area.views[EDITS_VIEW]!(context(session))) as EditsView;
-    return { editor, cards, history, overwrite, act, card, edits };
+    const greetings = async (session: string) =>
+        (await editor.area.views[GREETINGS_VIEW]!(context(session))) as GreetingsView;
+    return { editor, cards, history, overwrite, act, card, edits, greetings };
 }
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
@@ -117,7 +166,11 @@ const typed = (from: string, to: string, change: string, field: Field = 'descrip
 const ROGUE = 'rogue.png';
 const withRogue = () => {
     const s = stand();
-    s.cards.set(ROGUE, { name: 'Rogue', values: { description: 'A rogue.' } });
+    s.cards.set(ROGUE, {
+        name: 'Rogue',
+        values: { description: 'A rogue.', [greetingKey(0)]: 'Hi.', [greetingKey(1)]: 'Hello.' },
+        greetings: [0, 1],
+    });
     return s;
 };
 
@@ -257,4 +310,70 @@ test('a set is stored over the value its control showed, else refused with the v
     expect((await edits('t1')).undo).toEqual(['talkativeness']);
     await act('t1', 'characterEditor.undo', {});
     expect((await card('t1')).card?.values.talkativeness).toBeNull();
+});
+
+// What a page sends for a greeting's text `to`, typed over `from`.
+const greetingTyped = (id: number, from: string, to: string, change: string) => {
+    const { field: _, ...rest } = typed(from, to, change);
+    return { id, ...rest };
+};
+
+test('greetings: written as typed with history and undo, held when blank or another greeting’s text', async () => {
+    const { act, edits, greetings, history } = withRogue();
+    await act('t1', 'characterEditor.open', { character: ROGUE });
+    expect(await greetings('t1')).toEqual({
+        greetings: {
+            avatar: ROGUE,
+            list: [
+                { id: 0, text: 'Hi.', hash: 3 },
+                { id: 1, text: 'Hello.', hash: 6 },
+            ],
+            defaultId: 0,
+        },
+        shown: null,
+    });
+    const written = await act('t1', 'characterEditor.greetingWrite', greetingTyped(1, 'Hello.', 'Hello there.', 'g1'));
+    expect(outcome(written)).toEqual({ stored: 'Hello there.', id: 1 });
+    expect(history.at(-1)).toMatchObject({ field: 'greeting:1', session: 't1' });
+    expect(await edits('t1')).toMatchObject({ includes: { 'greeting:1': 'g1' }, undo: ['greeting:1'] });
+
+    expect(
+        outcome(await act('t1', 'characterEditor.greetingWrite', greetingTyped(1, 'Hello there.', 'Hi.', 'g2'))),
+    ).toEqual({ same: 0 });
+    expect(
+        outcome(await act('t1', 'characterEditor.greetingWrite', greetingTyped(1, 'Hello there.', '', 'g3'))),
+    ).toEqual({ blank: true });
+    expect((await greetings('t1')).greetings?.list[1]?.text).toBe('Hello there.');
+    expect(rejected(await act('t1', 'characterEditor.greetingWrite', greetingTyped(7, 'x', 'y', 'g4')))).not.toBeNull();
+
+    expect(rejected(await act('t1', 'characterEditor.undo', {}))).toBeNull();
+    expect((await greetings('t1')).greetings?.list[1]?.text).toBe('Hello.');
+    expect(await edits('t1')).toMatchObject({ undo: [], redo: ['greeting:1'] });
+});
+
+test('greetings: added with their first edit, deleted, moved, made default, and the one shown kept', async () => {
+    const { act, edits, greetings } = withRogue();
+    await act('t1', 'characterEditor.open', { character: ROGUE });
+    expect(outcome(await act('t1', 'characterEditor.greetingAdd', { text: 'Hi.', change: 'a0' }))).toEqual({ same: 0 });
+    expect(outcome(await act('t1', 'characterEditor.greetingAdd', { text: '', change: 'a0' }))).toEqual({
+        blank: true,
+    });
+    const added = await act('t1', 'characterEditor.greetingAdd', { text: 'Hey.', change: 'a1' });
+    expect(outcome(added)).toEqual({ stored: 'Hey.', id: 2 });
+    expect((await edits('t1')).includes).toEqual({ 'greeting:2': 'a1' });
+    const ids = async () => (await greetings('t1')).greetings?.list.map((each) => each.id);
+    expect(await ids()).toEqual([0, 1, 2]);
+
+    const move = { op: 'move', id: 2, hash: 4, side: 'before', target: 0, targetHash: 3 };
+    expect(rejected(await act('t1', 'characterEditor.greeting', move))).toBeNull();
+    expect(await ids()).toEqual([2, 0, 1]);
+    expect(rejected(await act('t1', 'characterEditor.greeting', { op: 'delete', id: 0, hash: 99 }))).not.toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.greeting', { op: 'delete', id: 0, hash: 3 }))).toBeNull();
+    expect(await ids()).toEqual([2, 1]);
+    expect(rejected(await act('t1', 'characterEditor.greeting', { op: 'default', id: 1, hash: 6 }))).toBeNull();
+    expect((await greetings('t1')).greetings?.defaultId).toBe(1);
+
+    expect(rejected(await act('t1', 'characterEditor.showGreeting', { id: 2, hash: 4, order: 1 }))).toBeNull();
+    expect((await greetings('t1')).shown).toBe(2);
+    expect(rejected(await act('t1', 'characterEditor.showGreeting', { id: 2, hash: 5, order: 2 }))).not.toBeNull();
 });
