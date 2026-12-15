@@ -19,8 +19,8 @@ stores.setStoreEngine(() => engineBinding);
 afterAll(() => stores.closeUserStores());
 
 const presets = path.join(__dirname, '..', '..', 'default', 'content', 'presets');
-// The goldens' "instruct off" cases, which the Plain template writes now.
-const PLAIN = JSON.parse(fs.readFileSync(path.join(presets, 'instruct', 'Plain.json'), 'utf8'));
+// The goldens' "instruct off" cases, which the Plain template writes now, the reply unnamed as always-add-name off had it.
+const PLAIN = { ...JSON.parse(fs.readFileSync(path.join(presets, 'instruct', 'Plain.json'), 'utf8')), name_reply: false };
 const avatarPng = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'img', 'ai4.png'));
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-story-string-test-'));
@@ -119,15 +119,7 @@ async function assertGolden(name, context, instructs) {
                 const input = await inputFor(on, context, instruct, position);
                 const { combinedPrompt } = await buildTextCompletionPrompt({ ...input, prompts: context.prompts, promptOrder: context.prompt_order });
                 const where = `${name}, instruct ${instruct?.name ?? 'off'}, position ${position}, on: ${FIELDS.filter(field => on[field]).join(' ') || 'none'}`;
-                // The goldens were captured with instruct mode off leaving the reply's line unnamed, which the Plain template
-                // names, and heading {{mesExamplesRaw}}'s blocks with the separator, which any template heads `<START>`.
-                const off = (/** @type {string} */ text) => {
-                    const at = text.indexOf('Raw:\n');
-                    const raw = at === -1 ? text : text.slice(0, at) + text.slice(at).replace('***\n', '<START>\n').replace('***\n', '<START>\n');
-                    return raw + '\nAria:';
-                };
-                const expected = instruct ? golden.prompts[golden.cases[where]] : off(golden.prompts[golden.cases[where]]);
-                assert.equal(combinedPrompt, expected, where);
+                assert.equal(combinedPrompt, golden.prompts[golden.cases[where]], where);
             }
         }
     }

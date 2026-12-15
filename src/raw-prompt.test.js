@@ -21,9 +21,9 @@ test('builds name-prefixed text completion lines with the prefill last, leaving 
     assert.equal(prompt, 'Ann: Hi.\nRex: Hey.\nSo');
 });
 
-test('writes text completion lines through the template', () => {
+test('writes the Plain template\'s lines as upstream wrote them with instruct mode off', () => {
     const prompt = rawPrompt('textgenerationwebui', { prompt: [{ role: 'user', content: 'Hi.' }, { role: 'assistant', content: 'Hey.' }], prefill: 'So' }, context);
-    assert.ok(prompt.startsWith('Ann: Hi.\nRex: Hey.\n'), prompt);
+    assert.equal(prompt, 'Ann: Hi.\nRex: Hey.\nSo');
 });
 
 test('wraps the NovelAI instruction in braces', () => {

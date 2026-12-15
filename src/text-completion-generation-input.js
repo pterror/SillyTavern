@@ -202,6 +202,7 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {number} [params.amountGen]
  * @param {object} [params.macroExtras]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
+ * @param {boolean} [params.forceName2] The reply's line starts with the character's name, whatever the template says.
  * @returns {Promise<import('./prompt/text-prompt.js').TextCompletionPromptInput>}
  */
 export async function resolveTextCompletionGenerationInput(directories, {
@@ -209,7 +210,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     type, isImpersonate = false, isContinue = false, isSwipe = false,
     textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra,
     worldInfoCandidates: worldInfoCandidatesOverride, countTokens, encodeTokens, countPromptTokens, amountGen, macroExtras = {},
-    skipWorldInfoAndNote = false,
+    skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (typeof countTokens !== 'function') {
         throw new Error('resolveTextCompletionGenerationInput: countTokens is required (real tokenizer resolution is caller-owned - see module doc comment)');
@@ -287,6 +288,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         personaDescription: activePersona.description,
         chatMetadata, chat, sentMessage, textareaText,
         userPromptBias: powerUser.user_prompt_bias,
+        forceName2Override: forceName2,
         skipWorldInfoAndNote,
 
         reasoningAddToPrompts: Boolean(reasoning.add_to_prompts),

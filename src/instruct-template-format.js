@@ -69,6 +69,7 @@ export function resolvedTemplateOfFile(file) {
  * @property {boolean} [wrap]
  * @property {boolean} [macro]
  * @property {string} [names_behavior]
+ * @property {boolean} [name_reply] false: the reply's line leaves out the character's name the names would give it
  * @property {string} [input_sequence]
  * @property {string} [output_sequence]
  * @property {string} [first_input_sequence]
@@ -154,11 +155,12 @@ export function formatInstructModeChat(name, mes, isUser, isNarrator, isGroup, f
  * @param {boolean} isGroup
  * @param {InstructSettings} instructPreset
  * @param {import('./name-substitution.js').NameContext} [macroContext]
+ * @param {boolean} [forceName] the character's reply is named even where the template leaves its name out
  * @returns {string}
  */
-export function formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, isQuietToLoud, isGroup, instructPreset, macroContext = {}) {
+export function formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, isQuietToLoud, isGroup, instructPreset, macroContext = {}, forceName = false) {
     const instruct = structuredClone(instructPreset);
-    const includeNames = name && (instruct.names_behavior === names_behavior_types.ALWAYS || (!!isGroup && instruct.names_behavior === names_behavior_types.FORCE)) && !(isQuiet && !isQuietToLoud);
+    const includeNames = replyIsNamed({ name, isImpersonate, isQuiet, isQuietToLoud, isGroup, forceName }, instruct);
 
     function getSequence() {
         if (isImpersonate) return instruct.last_input_sequence ?? instruct.input_sequence;
@@ -202,22 +204,43 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
 }
 
 /**
+ * Whether the reply's line starts with the speaker's name.
+ * @param {{ name?: string, isImpersonate?: boolean, isQuiet?: boolean, isQuietToLoud?: boolean, isGroup?: boolean, forceName?: boolean }} turn
+ * @param {InstructSettings} instruct
+ * @returns {boolean}
+ */
+export function replyIsNamed({ name, isImpersonate = false, isQuiet = false, isQuietToLoud = false, isGroup = false, forceName = false }, instruct) {
+    const names = instruct.names_behavior === names_behavior_types.ALWAYS || (isGroup && instruct.names_behavior === names_behavior_types.FORCE);
+    return Boolean(name) && names && !(isQuiet && !isQuietToLoud) && (isImpersonate || instruct.name_reply !== false || forceName);
+}
+
+/**
+ * Whether the template writes plain lines: it neither wraps nor marks a message's start (no input and no output
+ * sequence), as the Plain template, which writes upstream's instruct-off format (`Name: text` lines) and so takes on
+ * its line breaks and example headings. Shipped templates without sequences (Adventure, Story) wrap.
+ * @param {InstructSettings} instruct
+ * @returns {boolean}
+ */
+export function writesPlainLines(instruct) {
+    return !instruct.wrap && !instruct.input_sequence && !instruct.output_sequence;
+}
+
+/**
+ * Whether the story string, not ending in a newline, gets one before the chat: where the template gives it no suffix
+ * and either wraps or writes plain lines, which would run the chat on.
+ * @param {InstructSettings} instruct
+ * @returns {boolean}
+ */
+export function storyStringEndsLine(instruct) {
+    return !instruct.story_string_suffix && (Boolean(instruct.wrap) || writesPlainLines(instruct));
+}
+
+/**
  * @param {string} storyString
  * @param {InstructSettings} instructPreset
  * @param {{story_string_position?: number, name1?: string, name2?: string, macroContext?: import('./name-substitution.js').NameContext}} [contextSettings]
  * @returns {string}
  */
-/**
- * Whether the story string, not ending in a newline, gets one before the chat: where the template gives it no suffix
- * and either wraps, or marks no message's start (no sequences: the Plain template), which would run the chat on.
- * @param {InstructSettings} instruct
- * @returns {boolean}
- */
-export function storyStringEndsLine(instruct) {
-    const marksNoStart = !instruct.input_sequence && !instruct.output_sequence;
-    return !instruct.story_string_suffix && (Boolean(instruct.wrap) || marksNoStart);
-}
-
 export function formatInstructModeStoryString(storyString, instructPreset, contextSettings = {}) {
     if (!storyString) return '';
 

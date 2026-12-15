@@ -137,6 +137,15 @@ for (const [name, overrides] of Object.entries(CASES)) {
     });
 }
 
+test('names the reply as the template says, unless a message\'s bias, NovelAI or the turn names it', async () => {
+    const build = async (/** @type {Record<string, any>} */ overrides) => (await buildTextCompletionPrompt(input({ instructPreset: { ...plain, name_reply: false }, ...overrides }))).combinedPrompt;
+    assert.ok((await build({ instructPreset: plain })).endsWith('Any danger?\nAria:'));
+    assert.ok((await build({})).endsWith('Any danger?'), 'an unnamed reply goes on from the last line');
+    assert.ok((await build({ userPromptBias: 'Well,' })).endsWith('Any danger? Well,'), 'Start Reply With after a space');
+    assert.ok((await build({ forceName2Override: true })).endsWith('Any danger?\nAria:'));
+    assert.ok((await build({ textareaText: '{{bias "Hm"}}' })).endsWith('\nAria: Hm'));
+});
+
 test('adds the alignment message only to an instruct chat not starting with the user', async () => {
     const opened = await buildTextCompletionPrompt(input({ instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.' }));
     assert.ok(opened.combinedPrompt.includes('Aria.### FirstIn:User: Let us begin.### First:Aria: Hello there!'), opened.combinedPrompt);

@@ -3459,6 +3459,15 @@ export const SETTINGS = Object.freeze({
         file: 'names_behavior',
         default: 'always',
     },
+    'instruct/name_reply': {
+        page: ['power_user.instruct.name_reply'],
+        sections: ['template.instruct'],
+        file: 'name_reply',
+        default: true,
+        label: 'Name the reply',
+        description:
+            "Start the reply's line with the character's name, where the names are included. A reply a {{bias}} starts is named anyway, as is NovelAI's.",
+    },
     'instruct/sequences_as_stop_strings': {
         page: ['power_user.instruct.sequences_as_stop_strings'],
         sections: ['template.instruct'],

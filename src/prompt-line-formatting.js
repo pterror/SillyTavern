@@ -1,5 +1,5 @@
 import { substituteNames } from './name-substitution.js';
-import { formatInstructModeChat, formatInstructModePrompt } from './instruct-template-format.js';
+import { formatInstructModeChat, formatInstructModePrompt, writesPlainLines, replyIsNamed } from './instruct-template-format.js';
 
 const system_message_types = {
     NARRATOR: 'narrator',
@@ -132,13 +132,15 @@ export function plainHistoryLine(chatItem, name2) {
  * @property {string} [promptBias]
  * @property {boolean} [isContinue]
  * @property {boolean} [isGroup]
+ * @property {boolean} [forceName] the character's reply is named even where the template leaves its name out
  * @property {import('./instruct-template-format.js').InstructSettings} instructPreset
  */
 
 /**
- * The reply's start as the template writes it, as the parts that join the prompt's last chat item.
+ * The reply's start as the template writes it, as the parts that join the prompt's last chat item. `trimNewline`: the
+ * part continues the last item's line.
  * @param {ModifyLastPromptLineParams} params
- * @returns {{ text: string, breakBefore?: boolean }[]}
+ * @returns {{ text: string, breakBefore?: boolean, trimNewline?: boolean }[]}
  */
 export function lastPromptLineParts({
     quiet_prompt,
@@ -151,10 +153,11 @@ export function lastPromptLineParts({
     promptBias,
     isContinue,
     isGroup = false,
+    forceName = false,
     instructPreset,
     macroContext = {},
 }) {
-    /** @type {{ text: string, breakBefore?: boolean }[]} */
+    /** @type {{ text: string, breakBefore?: boolean, trimNewline?: boolean }[]} */
     const parts = [];
     if (quiet_prompt && quiet_prompt.length) {
         parts.push({ text: formatInstructModeChat(name1, quiet_prompt, false, true, isGroup, '', name1, name2, false, instructPreset, macroContext) });
@@ -163,7 +166,15 @@ export function lastPromptLineParts({
     if (!isContinue) {
         const name = (quiet_prompt && !quietToLoud && !isImpersonate) ? (quietName ?? 'System') : (isImpersonate ? name1 : name2);
         const isQuiet = Boolean(quiet_prompt) && type == 'quiet';
-        parts.push({ text: formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, quietToLoud, isGroup, instructPreset, macroContext) });
+        const named = replyIsNamed({ name, isImpersonate, isQuiet, isQuietToLoud: quietToLoud, isGroup, forceName }, instructPreset);
+        if (writesPlainLines(instructPreset) && !named) {
+            // Upstream's instruct-off format: an unnamed reply goes on from the last line, after a space.
+            const last = parts.at(-1);
+            if (last) last.text = last.text.replace(/\n$/, '');
+            parts.push({ text: !isImpersonate && promptBias ? ` ${promptBias.trimStart()}` : '', trimNewline: !last });
+        } else {
+            parts.push({ text: formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, quietToLoud, isGroup, instructPreset, macroContext, forceName) });
+        }
     }
 
     return parts;

@@ -16,7 +16,7 @@ import { withOriginal } from '../../public/scripts/name-macros.js';
 import { filledChat } from '../message-scope.js';
 import { createTextCompletionParameters } from '../text-completion-parameters.js';
 import { formatInstructModeExampleBlocks } from '../instruct-mode-examples.js';
-import { formatInstructModeStoryString, force_output_sequence, storyStringEndsLine } from '../instruct-template-format.js';
+import { formatInstructModeStoryString, force_output_sequence, writesPlainLines, storyStringEndsLine } from '../instruct-template-format.js';
 import { inject_ids, persona_description_defaults, persona_description_positions } from '../../public/scripts/constants.js';
 import { promptParts, samplerConfigOf } from '../prompt-itemization.js';
 import { exampleBlocks } from '../example-blocks.js';
@@ -63,6 +63,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} [ownName2] `{{char}}` in the person's messages: the chat's own; `name2` when none
  * @property {string} [textareaText]
  * @property {string} [userPromptBias]
+ * @property {boolean} [forceName2Override] The reply's line starts with the character's name, whatever the template says.
  * @property {boolean} [skipWorldInfoAndNote] No lorebook entries and no author's note go in.
  * @property {boolean} [reasoningAddToPrompts]
  * @property {number} [reasoningMaxAdditions]
@@ -210,7 +211,7 @@ export async function buildTextCompletionPrompt(input) {
         name1 = '', name2 = '',
         directories, avatar, groupId, preferCharacterPrompt = false, preferCharacterJailbreak = false,
         personaDescription, chatMetadata = {}, chat, sentMessage = null, textareaText = '', userPromptBias = '',
-        skipWorldInfoAndNote = false,
+        forceName2Override = false, skipWorldInfoAndNote = false,
         reasoningAddToPrompts = false, reasoningMaxAdditions = 999999, reasoningPrefix = '', reasoningSeparator = '', reasoningSuffix = '',
         tokenPadding = 0, countTokens, countPromptTokens = countTokens, encodeTokens, encodeTokensByType, novelTokenizerType, amountGen = 0, requestTokenProbabilities = false,
         chatGuidanceScale, groupchatIndividualChars = false, charaCfg, globalCfg, promptCombine = [], promptSeparator, promptInsertionDepth = 1, chatMetadataPrompts = {},
@@ -316,6 +317,11 @@ export async function buildTextCompletionPrompt(input) {
     });
     const formattedExampleBlocks = formatInstructModeExampleBlocks(rawExampleBlocks, name1, name2, { instructPreset, contextSettings, isGroup, macroContext }).map(block => block.join(''));
     const mesExamples = formattedExampleBlocks.join('');
+    // Upstream's instruct-off format headed its raw examples with the example separator.
+    const separatorHeading = contextSettings.example_separator ? `${substituteNames(contextSettings.example_separator, macroContext)}\n` : '';
+    const rawExamples = writesPlainLines(instructPreset)
+        ? rawExampleBlocks.map(block => separatorHeading + block.replace(/^<START>\n/, '')).join('')
+        : rawExampleBlocks.join('');
 
     let system = '';
     if (mainApi !== 'openai' && sysPromptEnabled) {
@@ -361,7 +367,7 @@ export async function buildTextCompletionPrompt(input) {
         anchorBefore: { id: 'anchor-before', join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' },
         anchorAfter: { id: 'anchor-after', join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' },
         dialogueExamples: { id: 'story:examples', text: mesExamples },
-        dialogueExamplesRaw: { id: 'story:examples:raw', text: rawExampleBlocks.join('') },
+        dialogueExamplesRaw: { id: 'story:examples:raw', text: rawExamples },
     }));
     lore.worldInfoBeforeEntries.forEach((text, i) => sections.push({ id: `lore:before:${i}`, parent: 'lore-before', order: i, text, part: 'world_info' }));
     lore.worldInfoAfterEntries.forEach((text, i) => sections.push({ id: `lore:after:${i}`, parent: 'lore-after', order: i, text, part: 'world_info' }));
@@ -411,8 +417,10 @@ export async function buildTextCompletionPrompt(input) {
         });
     }
 
+    // A template leaving out the reply's name still names it where a message's {{bias}} starts it, and for NovelAI.
+    const forceName = Boolean((promptBias && !isUserPromptBias) || mainApi === 'novel' || forceName2Override);
     const lastLine = lastPromptLineParts({
-        quiet_prompt, name1, name2, quietToLoud, type, quietName, isImpersonate, promptBias,
+        quiet_prompt, name1, name2, quietToLoud, type, quietName, isImpersonate, promptBias, forceName,
         isContinue, isGroup, instructPreset, macroContext,
     });
     const trimNewline = type !== 'continue' && instructWrap && type !== 'quiet';
@@ -420,7 +428,7 @@ export async function buildTextCompletionPrompt(input) {
     (lastLine.length ? lastLine : [{ text: '' }]).forEach((part, i) => {
         sections.push({
             id: `reply-start:${i}`, parent: 'history', at: lastLineAt, order: 200 + i, text: part.text, part: 'chat_history',
-            joins: { trimNewline: i === 0 && trimNewline, breakBefore: part.breakBefore },
+            joins: { trimNewline: i === 0 && (trimNewline || Boolean(part.trimNewline)), breakBefore: part.breakBefore },
         });
     });
 

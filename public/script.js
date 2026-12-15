@@ -3150,6 +3150,7 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
         quiet_prompt: quietPrompt ?? '',
         quietToLoud: quietToLoud ?? false,
         skipWIAN: skipWIAN ?? false,
+        force_name2: true,
         quietImage: quietImage ?? null,
         quietName: quietName ?? null,
         force_avatar: forceAvatar,
@@ -3654,7 +3655,7 @@ export function removeLastMessage() {
  *
  * @typedef {object} GenerateOptions
  * @property {boolean} [automatic_trigger] If the generation was triggered automatically (e.g. group auto mode).
- * @property {boolean} [force_name2] Has no effect: text completion's template writes the reply's start.
+ * @property {boolean} [force_name2] The prompt's last line starts with the character's name even where the template leaves it out (Text Completion).
  * @property {string} [quiet_prompt] A system instruction to use for the quiet prompt.
  * @property {boolean} [quietToLoud] Whether the system instruction should be sent in background (quiet) or a foreground (loud) mode.
  * @property {boolean} [skipWIAN] Skip adding World Info and Author's Note to the prompt.

@@ -141,7 +141,7 @@ export function responseLengthOf(body) {
  * @param {import('express').Response} response
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {any} body
- * @returns {Promise<{ nodeId: string|null|undefined, userMessageText: string|undefined, userMessageExtra: object, userMessage: Record<string, any>|null, quiet: QuietPrompt, responseLength: number|undefined, skipWorldInfoAndNote: boolean }|null>}
+ * @returns {Promise<{ nodeId: string|null|undefined, userMessageText: string|undefined, userMessageExtra: object, userMessage: Record<string, any>|null, quiet: QuietPrompt, responseLength: number|undefined, skipWorldInfoAndNote: boolean, forceName2: boolean }|null>}
  */
 export async function generateTurnOf(response, chat, body) {
     const written = await applyPageWrites(response, chat, body, { waitForReply: true });
@@ -156,6 +156,7 @@ export async function generateTurnOf(response, chat, body) {
         quiet: quietOf(body),
         responseLength: responseLengthOf(body),
         skipWorldInfoAndNote: body?.skip_wian === true,
+        forceName2: body?.force_name2 === true,
     };
 }
 

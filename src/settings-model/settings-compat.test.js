@@ -112,6 +112,12 @@ test('only upstream settings are converted: the app’s own keep what they state
     assert.deepEqual(switchesOf(own.user), {});
 });
 
+test('reads always-add-name off as the template\'s unnamed reply where instruct mode was off', () => {
+    assert.equal(singlesOf(imported({ power_user: { always_force_name2: false } }).user)['instruct/name_reply'], false);
+    assert.equal(singlesOf(imported({ power_user: { always_force_name2: true } }).user)['instruct/name_reply'], undefined);
+    assert.equal(singlesOf(imported({ power_user: { always_force_name2: false, instruct: { enabled: true, input_sequence: '<u>' } } }).user)['instruct/name_reply'], undefined, 'no effect with instruct mode on');
+});
+
 test('reads upstream\'s background animation as the animated thumbnails', () => {
     assert.equal(singlesOf(imported({ background: { animation: false } }).user)['background/animated_thumbnails'], false);
     assert.equal(singlesOf(imported({ background: { animation: true, animatedThumbnails: false } }).user)['background/animated_thumbnails'], false, 'the app\'s own setting first');

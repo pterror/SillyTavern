@@ -1,5 +1,5 @@
 import { substituteNames } from './name-substitution.js';
-import { formatInstructModeChat, formatInstructModePrompt, formatInstructModeStoryString, storyStringEndsLine } from './instruct-template-format.js';
+import { formatInstructModeChat, formatInstructModePrompt, formatInstructModeStoryString, writesPlainLines, storyStringEndsLine } from './instruct-template-format.js';
 
 /**
  * @typedef {object} RawPromptInput
@@ -31,7 +31,8 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
     const name2 = String(macroContext.name2 ?? '');
     const isGroup = Boolean(macroContext.isGroup);
     const preset = powerUser.instruct ?? {};
-    const templated = api !== 'openai' && api !== 'novel' && instruct;
+    // A template writing plain lines writes upstream's instruct-off lines, as without one.
+    const templated = api !== 'openai' && api !== 'novel' && instruct && !writesPlainLines(preset);
     const substitute = (/** @type {string} */ text) => substituteNames(text ?? '', macroContext);
 
     const given = typeof prompt === 'string' ? [{ role: 'user', content: prompt.trim() }] : prompt;
