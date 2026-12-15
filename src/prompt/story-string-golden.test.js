@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { resolvedTemplateOfFile } from '../instruct-template-format.js';
 import { afterAll, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -98,7 +99,7 @@ async function inputFor(on, context, instruct, position) {
         personaDescription: on.persona ? '{{user}} is tall.' : '', personaDescriptionPosition: 0,
         contextSettings: { ...context, story_string_position: position }, chatStart: context.chat_start ?? '',
         storyStringPosition: position, storyStringDepth: context.story_string_depth ?? 1, storyStringRole: context.story_string_role ?? 0,
-        instructPreset: instruct ?? PLAIN, instructWrap: Boolean((instruct ?? PLAIN).wrap),
+        instructPreset: resolvedTemplateOfFile(instruct ?? PLAIN), instructWrap: Boolean((instruct ?? PLAIN).wrap),
     };
 }
 

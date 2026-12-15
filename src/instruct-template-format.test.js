@@ -4,14 +4,11 @@ import { formatInstructModeChat, formatInstructModePrompt, formatInstructModeSto
 const preset = {
     input_sequence: '<|im_start|>user\n',
     output_sequence: '<|im_start|>assistant\n',
-    first_output_sequence: '',
     last_output_sequence: '<|im_start|>assistant\n',
     system_sequence: '<|im_start|>system\n',
-    system_same_as_user: false,
     input_suffix: '<|im_end|>\n',
     output_suffix: '<|im_end|>\n',
     system_suffix: '<|im_end|>\n',
-    last_system_sequence: '',
     names_behavior: 'always',
     wrap: false,
     macro: true,
@@ -155,14 +152,13 @@ assert.equal(
 console.log('instruct-template-format.test.js: all assertions passed');
 
 {
-    const sequences = {
-        input_sequence: '[U]', output_sequence: '[A]', first_input_sequence: '', last_input_sequence: '',
-        first_output_sequence: '', last_output_sequence: '', last_system_sequence: '',
-    };
-    const notSet = { ...preset, ...sequences, names_behavior: 'none' };
+    // Not set, a standing-in sequence is the plain one; set empty, it is nothing.
+    const unset = { ...preset };
+    delete unset.last_output_sequence;
+    const notSet = { ...unset, input_sequence: '[U]', output_sequence: '[A]', names_behavior: 'none' };
     const empty = {
-        ...notSet, first_input_sequence: null, last_input_sequence: null,
-        first_output_sequence: null, last_output_sequence: null, last_system_sequence: null,
+        ...notSet, first_input_sequence: '', last_input_sequence: '',
+        first_output_sequence: '', last_output_sequence: '', last_system_sequence: '',
     };
     const chat = (/** @type {any} */ p, /** @type {boolean} */ isUser, /** @type {number} */ force) => formatInstructModeChat('X', 'm', isUser, false, false, undefined, 'U', 'A', force, p);
     const prompt = (/** @type {any} */ p, /** @type {boolean} */ isImpersonate, /** @type {boolean} */ isQuiet) => formatInstructModePrompt('X', isImpersonate, '', 'U', 'A', isQuiet, false, false, p);
@@ -184,7 +180,7 @@ console.log('instruct-template-format.test.js: all assertions passed');
     assert.equal(prompt(empty, false, true), '');
     assert.equal(chat(empty, false, undefined), '[A]m<|im_end|>\n');
 
-    const stopPreset = { ...empty, enabled: true, sequences_as_stop_strings: true, stop_sequence: '' };
+    const stopPreset = { ...empty, sequences_as_stop_strings: true, stop_sequence: '' };
     const stops = getInstructStoppingSequences(stopPreset, {});
     assert.deepEqual(stops, ['[U]', '[A]', '<|im_start|>system']);
 }

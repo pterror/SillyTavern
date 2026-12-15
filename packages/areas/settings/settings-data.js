@@ -3343,7 +3343,8 @@ export const SETTINGS = Object.freeze({
     'kobold/seed': { page: ['kai_settings.seed'], family: 'kobold', default: -1 },
     'kobold/gui_settings': { page: ['kai_settings.gui_settings'], family: 'kobold', default: true },
     // The instruct defaults are the Plain template's: with no template stated the chat is written as `Name: text`
-    // lines, as upstream wrote it by default, with instruct mode off.
+    // lines, as upstream wrote it by default, with instruct mode off. A sequence or suffix standing in for another
+    // (the system message's, the first and last messages', the quiet reply's start) is that one unless stated.
     'instruct/wrap': {
         page: ['power_user.instruct.wrap'],
         sections: ['template.instruct'],
@@ -3396,19 +3397,19 @@ export const SETTINGS = Object.freeze({
         page: ['power_user.instruct.system_sequence'],
         sections: ['template.instruct'],
         file: 'system_sequence',
-        default: '',
+        defaultFrom: 'instruct/input_sequence',
     },
     'instruct/system_suffix': {
         page: ['power_user.instruct.system_suffix'],
         sections: ['template.instruct'],
         file: 'system_suffix',
-        default: '\n',
+        defaultFrom: 'instruct/input_suffix',
     },
     'instruct/last_system_sequence': {
         page: ['power_user.instruct.last_system_sequence'],
         sections: ['template.instruct'],
         file: 'last_system_sequence',
-        default: '',
+        defaultFrom: 'instruct/output_sequence',
     },
     'instruct/user_alignment_message': {
         page: ['power_user.instruct.user_alignment_message'],
@@ -3426,25 +3427,25 @@ export const SETTINGS = Object.freeze({
         page: ['power_user.instruct.first_output_sequence'],
         sections: ['template.instruct'],
         file: 'first_output_sequence',
-        default: '',
+        defaultFrom: 'instruct/output_sequence',
     },
     'instruct/last_output_sequence': {
         page: ['power_user.instruct.last_output_sequence'],
         sections: ['template.instruct'],
         file: 'last_output_sequence',
-        default: '',
+        defaultFrom: 'instruct/output_sequence',
     },
     'instruct/first_input_sequence': {
         page: ['power_user.instruct.first_input_sequence'],
         sections: ['template.instruct'],
         file: 'first_input_sequence',
-        default: '',
+        defaultFrom: 'instruct/input_sequence',
     },
     'instruct/last_input_sequence': {
         page: ['power_user.instruct.last_input_sequence'],
         sections: ['template.instruct'],
         file: 'last_input_sequence',
-        default: '',
+        defaultFrom: 'instruct/input_sequence',
     },
     'instruct/skip_examples': {
         page: ['power_user.instruct.skip_examples'],
@@ -3457,12 +3458,6 @@ export const SETTINGS = Object.freeze({
         sections: ['template.instruct'],
         file: 'names_behavior',
         default: 'always',
-    },
-    'instruct/system_same_as_user': {
-        page: ['power_user.instruct.system_same_as_user'],
-        sections: ['template.instruct'],
-        file: 'system_same_as_user',
-        default: false,
     },
     'instruct/sequences_as_stop_strings': {
         page: ['power_user.instruct.sequences_as_stop_strings'],

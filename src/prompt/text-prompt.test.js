@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { resolvedTemplateOfFile } from '../instruct-template-format.js';
 import { afterAll, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,16 +61,16 @@ const chat = [
 const chatEndsAssistant = [...chat, { name: 'Aria', mes: 'Wolves, sometimes. And', is_user: false }];
 const plain = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'default', 'content', 'presets', 'instruct', 'Plain.json'), 'utf8'));
 
-const chatml = {
-    enabled: true, input_sequence: '<|im_start|>user', output_sequence: '<|im_start|>assistant', last_output_sequence: '', system_sequence: '<|im_start|>system',
-    stop_sequence: '<|im_end|>', wrap: true, macro: true, names_behavior: 'force', first_output_sequence: '', skip_examples: false,
-    output_suffix: '<|im_end|>\n', input_suffix: '<|im_end|>\n', system_suffix: '<|im_end|>\n', system_same_as_user: false,
-    last_system_sequence: '', first_input_sequence: '', last_input_sequence: '', story_string_prefix: '<|im_start|>system', story_string_suffix: '<|im_end|>\n',
-};
+// The first and last sequences not stated, as the settings resolve them: the plain ones.
+const chatml = resolvedTemplateOfFile({
+    input_sequence: '<|im_start|>user', output_sequence: '<|im_start|>assistant', system_sequence: '<|im_start|>system',
+    stop_sequence: '<|im_end|>', wrap: true, macro: true, names_behavior: 'force', skip_examples: false,
+    output_suffix: '<|im_end|>\n', input_suffix: '<|im_end|>\n', system_suffix: '<|im_end|>\n', story_string_prefix: '<|im_start|>system', story_string_suffix: '<|im_end|>\n',
+});
 const alpaca = {
-    enabled: true, input_sequence: '### Instruction:', output_sequence: '### Response:', last_output_sequence: '### Final:', first_output_sequence: '### First:',
-    first_input_sequence: '### FirstIn:', last_input_sequence: '### LastIn:', system_sequence: '### System:', system_suffix: '', input_suffix: '', output_suffix: '',
-    wrap: false, macro: true, names_behavior: 'always', skip_examples: false, system_same_as_user: false, story_string_prefix: '', story_string_suffix: '',
+    input_sequence: '### Instruction:', output_sequence: '### Response:', last_output_sequence: '### Final:', first_output_sequence: '### First:',
+    first_input_sequence: '### FirstIn:', last_input_sequence: '### LastIn:', last_system_sequence: '### Response:', system_sequence: '### System:', system_suffix: '', input_suffix: '', output_suffix: '',
+    wrap: false, macro: true, names_behavior: 'always', skip_examples: false, story_string_prefix: '', story_string_suffix: '',
 };
 const lore = (/** @type {number} */ position, /** @type {string} */ content, extra = {}) => ({ uid: content, world: 'w', key: ['x'], constant: true, content, order: 100, position, ...extra });
 const note = (/** @type {number} */ position, depth = 1) => ({ note_prompt: 'Note: {{char}} hears a sound.', note_interval: 1, note_position: position, note_depth: depth, note_role: 0 });
@@ -194,12 +195,12 @@ test('fills user macros in history from each message scope', async () => {
     assert.ok(combinedPrompt.endsWith('Aria: Welcome, User.\nSam: I am Sam, I rolled {{roll:d20}}.\nDepth note: Aria is tired.\nAria: A model wrote {{user}}.\nUser: And Aria?\nAria:'), combinedPrompt);
 });
 
-test('falls back to the output sequence for a last output sequence not set, and sends nothing for one set to empty', async () => {
-    const build = async (/** @type {string|null} */ last_output_sequence) => (await buildTextCompletionPrompt(input({
+test('the output sequence is the last output sequence not set, and nothing is sent for one set to empty', async () => {
+    const build = async (/** @type {string|undefined} */ last_output_sequence) => (await buildTextCompletionPrompt(input({
         instructPreset: { ...alpaca, last_output_sequence }, instructWrap: false,
     }))).combinedPrompt;
-    const notSet = await build('');
-    const empty = await build(null);
+    const notSet = await build(undefined);
+    const empty = await build('');
     assert.ok(notSet.endsWith('### LastIn:User: Any danger?### Response:Aria:'), notSet);
     assert.ok(empty.endsWith('### LastIn:User: Any danger?Aria:'), empty);
 });

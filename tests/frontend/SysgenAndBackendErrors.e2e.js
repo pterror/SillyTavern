@@ -110,7 +110,7 @@ test.describe('quiet generation and backend errors', () => {
     test.afterAll(async () => { await mock.close(); });
     test.beforeEach(() => { mock.state.reject = false; });
 
-    test('wraps a quiet instruction in template turns in instruct mode', async ({ page }) => {
+    test('wraps a quiet instruction in template turns', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'SysgenInstruct');
         await openCharacter(page, avatar);
@@ -118,11 +118,10 @@ test.describe('quiet generation and backend errors', () => {
         await page.evaluate(async () => {
             // @ts-ignore
             Object.assign(stTest.context().powerUserSettings.instruct, {
-                enabled: true, preset: 'Gemma 2', wrap: true, macro: true, names_behavior: 'force',
+                preset: 'Gemma 2', wrap: true, macro: true, names_behavior: 'force',
                 input_sequence: '<start_of_turn>user', output_sequence: '<start_of_turn>model', system_sequence: '<start_of_turn>system',
                 input_suffix: '<end_of_turn>\n', output_suffix: '<end_of_turn>\n', system_suffix: '<end_of_turn>\n',
-                stop_sequence: '<end_of_turn>', system_same_as_user: true, last_output_sequence: '', first_output_sequence: '',
-                last_system_sequence: '', first_input_sequence: '', last_input_sequence: '', user_alignment_message: '',
+                stop_sequence: '<end_of_turn>', user_alignment_message: '',
                 story_string_prefix: '<start_of_turn>user', story_string_suffix: '<end_of_turn>\n', skip_examples: false,
                 sequences_as_stop_strings: true, activation_regex: '',
             });

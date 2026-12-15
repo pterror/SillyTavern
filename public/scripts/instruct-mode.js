@@ -18,28 +18,10 @@ export async function instructFromServer(values) {
         const element = $(`#${control.id}`);
         if (control.isCheckbox) element.prop('checked', power_user.instruct[control.property]);
         else element.val(power_user.instruct[control.property]);
-        showEmptySequence(control);
         if (!CSS.supports('field-sizing', 'content') && element.is('textarea')) await resetScrollHeight(element);
     }
-    updateSystemSequenceControls(power_user.instruct.system_same_as_user);
 }
 
-/**
- * @param {{ id: string, property: string, canBeEmpty?: boolean }} control
- */
-function showEmptySequence(control) {
-    if (control.canBeEmpty) $(`#${control.id}_empty`).prop('checked', instructValues()[control.property] === null);
-}
-
-/** @returns {Record<string, unknown>} */
-function instructValues() {
-    return power_user.instruct;
-}
-
-function updateSystemSequenceControls(state) {
-    $('#instruct_system_sequence_block, #instruct_system_suffix_block').toggleClass('disabled', !!state);
-    $('#instruct_system_sequence, #instruct_system_suffix').prop('readOnly', !!state);
-}
 /**
  * Shows the instruct mode settings the page loaded.
  */
@@ -58,7 +40,6 @@ export async function loadInstructMode() {
         } else {
             $element.val(power_user.instruct[control.property]);
         }
-        showEmptySequence(control);
 
         $element.on('input', async function () {
             const value = control.isCheckbox ? !!$(this).prop('checked') : $(this).val();
@@ -66,7 +47,6 @@ export async function loadInstructMode() {
                 return;
             }
             power_user.instruct[control.property] = value;
-            showEmptySequence(control);
             if (!CSS.supports('field-sizing', 'content') && $(this).is('textarea')) {
                 await resetScrollHeight($(this));
             }
@@ -76,22 +56,10 @@ export async function loadInstructMode() {
         if (control.trigger) {
             $element.trigger('input');
         }
-
-        if (control.canBeEmpty) {
-            $(`#${control.id}_empty`).on('input', function () {
-                instructValues()[control.property] = $(this).prop('checked') ? null : '';
-                $element.val('');
-                saveSettingsDebounced('power_user.instruct');
-            });
-        }
     });
 }
 
 jQuery(() => {
-    $('#instruct_system_same_as_user').on('input', function () {
-        updateSystemSequenceControls($(this).prop('checked'));
-    });
-
     if (!CSS.supports('field-sizing', 'content')) {
         $('#InstructSequencesColumn details').on('toggle', function () {
             if ($(this).prop('open')) {

@@ -5,13 +5,63 @@ export const force_output_sequence = { FIRST: 1, LAST: 2 };
 const extension_prompt_types = { IN_PROMPT: 0, IN_CHAT: 1 };
 
 /**
- * A sequence that stands in for another one: '' (or absent) is not set and gives `fallback`, null is set to nothing.
- * @param {string|null|undefined} sequence
- * @param {string|undefined} fallback
- * @returns {string|undefined}
+ * The sequences and suffixes standing in for another one, by the one they are unless stated (the settings' derived
+ * defaults); a template resolved from settings has them all.
  */
-function sequenceOr(sequence, fallback) {
-    return sequence === null ? '' : sequence || fallback;
+export const DERIVED_SEQUENCES = Object.freeze({
+    system_sequence: 'input_sequence', system_suffix: 'input_suffix',
+    first_input_sequence: 'input_sequence', last_input_sequence: 'input_sequence',
+    first_output_sequence: 'output_sequence', last_output_sequence: 'output_sequence', last_system_sequence: 'output_sequence',
+});
+
+/**
+ * A template file as the settings read it: upstream's files give a standing-in sequence as '' for the other one and
+ * null for nothing, and the system message's as the user's with `system_same_as_user`; here a sequence not given is
+ * the other one. Keys of the file's not given stay absent.
+ * @param {Record<string, any>} file
+ * @returns {Record<string, any>}
+ */
+export function templateOfFile(file) {
+    const out = { ...file };
+    delete out.system_same_as_user;
+    if (file.system_same_as_user === true) {
+        delete out.system_sequence;
+        delete out.system_suffix;
+    }
+    for (const key of Object.keys(DERIVED_SEQUENCES)) {
+        if (key === 'system_sequence' || key === 'system_suffix') continue;
+        if (out[key] === '') delete out[key];
+        else if (out[key] === null) out[key] = '';
+    }
+    return out;
+}
+
+/**
+ * A template's settings as upstream's file gives them (`templateOfFile` undone): a standing-in sequence of nothing
+ * is null, the system message's not given is the user's.
+ * @param {Record<string, any>} template
+ * @returns {Record<string, any>}
+ */
+export function fileOfTemplate(template) {
+    const out = { ...template };
+    for (const key of Object.keys(DERIVED_SEQUENCES)) if (key !== 'system_sequence' && key !== 'system_suffix' && out[key] === '') out[key] = null;
+    out.system_same_as_user = out.system_sequence === undefined && out.system_suffix === undefined;
+    if (!out.system_same_as_user) {
+        out.system_sequence ??= out.input_sequence ?? '';
+        out.system_suffix ??= out.input_suffix ?? '';
+    }
+    return out;
+}
+
+/**
+ * A template file's values, each standing-in sequence resolved: what formatting reads.
+ * @param {Record<string, any>} file
+ * @returns {InstructSettings}
+ */
+export function resolvedTemplateOfFile(file) {
+    const out = templateOfFile(file);
+    for (const [key, from] of Object.entries(DERIVED_SEQUENCES)) out[key] ??= out[from];
+    return out;
 }
 
 /**
@@ -21,16 +71,15 @@ function sequenceOr(sequence, fallback) {
  * @property {string} [names_behavior]
  * @property {string} [input_sequence]
  * @property {string} [output_sequence]
- * @property {string|null} [first_input_sequence]
- * @property {string|null} [last_input_sequence]
- * @property {string|null} [first_output_sequence]
- * @property {string|null} [last_output_sequence]
+ * @property {string} [first_input_sequence]
+ * @property {string} [last_input_sequence]
+ * @property {string} [first_output_sequence]
+ * @property {string} [last_output_sequence]
  * @property {string} [input_suffix]
  * @property {string} [output_suffix]
  * @property {string} [system_sequence]
  * @property {string} [system_suffix]
- * @property {boolean} [system_same_as_user]
- * @property {string|null} [last_system_sequence]
+ * @property {string} [last_system_sequence]
  * @property {string} [story_string_prefix]
  * @property {string} [story_string_suffix]
  */
@@ -59,20 +108,20 @@ export function formatInstructModeChat(name, mes, isUser, isNarrator, isGroup, f
 
     function getPrefix() {
         if (isNarrator) {
-            return instruct.system_same_as_user ? instruct.input_sequence : instruct.system_sequence;
+            return instruct.system_sequence ?? instruct.input_sequence;
         }
         if (isUser) {
-            if (forceOutputSequence === force_output_sequence.FIRST) return sequenceOr(instruct.first_input_sequence, instruct.input_sequence);
-            if (forceOutputSequence === force_output_sequence.LAST) return sequenceOr(instruct.last_input_sequence, instruct.input_sequence);
+            if (forceOutputSequence === force_output_sequence.FIRST) return instruct.first_input_sequence ?? instruct.input_sequence;
+            if (forceOutputSequence === force_output_sequence.LAST) return instruct.last_input_sequence ?? instruct.input_sequence;
             return instruct.input_sequence;
         }
-        if (forceOutputSequence === force_output_sequence.FIRST) return sequenceOr(instruct.first_output_sequence, instruct.output_sequence);
-        if (forceOutputSequence === force_output_sequence.LAST) return sequenceOr(instruct.last_output_sequence, instruct.output_sequence);
+        if (forceOutputSequence === force_output_sequence.FIRST) return instruct.first_output_sequence ?? instruct.output_sequence;
+        if (forceOutputSequence === force_output_sequence.LAST) return instruct.last_output_sequence ?? instruct.output_sequence;
         return instruct.output_sequence;
     }
 
     function getSuffix() {
-        if (isNarrator) return instruct.system_same_as_user ? instruct.input_suffix : instruct.system_suffix;
+        if (isNarrator) return instruct.system_suffix ?? instruct.input_suffix;
         if (isUser) return instruct.input_suffix;
         return instruct.output_suffix;
     }
@@ -112,10 +161,10 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
     const includeNames = name && (instruct.names_behavior === names_behavior_types.ALWAYS || (!!isGroup && instruct.names_behavior === names_behavior_types.FORCE)) && !(isQuiet && !isQuietToLoud);
 
     function getSequence() {
-        if (isImpersonate) return sequenceOr(instruct.last_input_sequence, instruct.input_sequence);
-        if (isQuiet && !isQuietToLoud) return sequenceOr(instruct.last_system_sequence, instruct.output_sequence);
-        if (isQuiet && isQuietToLoud) return sequenceOr(instruct.last_output_sequence, instruct.output_sequence);
-        return sequenceOr(instruct.last_output_sequence, instruct.output_sequence);
+        if (isImpersonate) return instruct.last_input_sequence ?? instruct.input_sequence;
+        if (isQuiet && !isQuietToLoud) return instruct.last_system_sequence ?? instruct.output_sequence;
+        if (isQuiet && isQuietToLoud) return instruct.last_output_sequence ?? instruct.output_sequence;
+        return instruct.last_output_sequence ?? instruct.output_sequence;
     }
 
     let sequence = getSequence() || '';

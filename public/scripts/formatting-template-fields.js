@@ -4,9 +4,6 @@ const names_behavior_types = {
     ALWAYS: 'always',
 };
 
-/**
- * `canBeEmpty`: a sequence that stands in for another one; '' is not set (the other one is used), null is set to nothing.
- */
 export const instructControls = [
     { id: 'instruct_wrap', property: 'wrap', isCheckbox: true },
     { id: 'instruct_macro', property: 'macro', isCheckbox: true },
@@ -18,16 +15,15 @@ export const instructControls = [
     { id: 'instruct_output_suffix', property: 'output_suffix', isCheckbox: false },
     { id: 'instruct_system_sequence', property: 'system_sequence', isCheckbox: false },
     { id: 'instruct_system_suffix', property: 'system_suffix', isCheckbox: false },
-    { id: 'instruct_last_system_sequence', property: 'last_system_sequence', isCheckbox: false, canBeEmpty: true },
+    { id: 'instruct_last_system_sequence', property: 'last_system_sequence', isCheckbox: false },
     { id: 'instruct_user_alignment_message', property: 'user_alignment_message', isCheckbox: false },
     { id: 'instruct_stop_sequence', property: 'stop_sequence', isCheckbox: false },
-    { id: 'instruct_first_output_sequence', property: 'first_output_sequence', isCheckbox: false, canBeEmpty: true },
-    { id: 'instruct_last_output_sequence', property: 'last_output_sequence', isCheckbox: false, canBeEmpty: true },
-    { id: 'instruct_first_input_sequence', property: 'first_input_sequence', isCheckbox: false, canBeEmpty: true },
-    { id: 'instruct_last_input_sequence', property: 'last_input_sequence', isCheckbox: false, canBeEmpty: true },
+    { id: 'instruct_first_output_sequence', property: 'first_output_sequence', isCheckbox: false },
+    { id: 'instruct_last_output_sequence', property: 'last_output_sequence', isCheckbox: false },
+    { id: 'instruct_first_input_sequence', property: 'first_input_sequence', isCheckbox: false },
+    { id: 'instruct_last_input_sequence', property: 'last_input_sequence', isCheckbox: false },
     { id: 'instruct_skip_examples', property: 'skip_examples', isCheckbox: true },
     { id: 'instruct_names_behavior', property: 'names_behavior', isCheckbox: false },
-    { id: 'instruct_system_same_as_user', property: 'system_same_as_user', isCheckbox: true, trigger: true },
     { id: 'instruct_sequences_as_stop_strings', property: 'sequences_as_stop_strings', isCheckbox: true },
 ];
 
@@ -54,14 +50,8 @@ export function migrateInstructModeSettings(settings) {
 
     const defaults = {
         input_suffix: '',
-        system_sequence: '',
-        system_suffix: '',
         user_alignment_message: '',
-        last_system_sequence: '',
-        first_input_sequence: '',
-        last_input_sequence: '',
         skip_examples: false,
-        system_same_as_user: false,
         names_behavior: names_behavior_types.FORCE,
         sequences_as_stop_strings: true,
         story_string_prefix: '',

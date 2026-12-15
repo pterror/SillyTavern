@@ -1,4 +1,5 @@
 import { afterAll, test } from 'bun:test';
+import { DERIVED_SEQUENCES } from '../instruct-template-format.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -134,5 +135,7 @@ test('keeps an instruct sequence not set apart from one set to empty', async () 
     assert.ok(read);
     const { name, ...rest } = file;
     assert.equal(name, 'OpenAI Harmony (Thinking)');
-    assert.deepEqual(sectionFile('template.instruct', singlesOf(presetOf(read))), rest);
+    // A sequence not set (upstream's '') stays not set: the file leaves it out, which upstream reads as ''.
+    const notSet = (/** @type {string} */ key, /** @type {unknown} */ value) => Object.hasOwn(DERIVED_SEQUENCES, key) && !key.startsWith('system_') && value === '';
+    assert.deepEqual(sectionFile('template.instruct', singlesOf(presetOf(read))), Object.fromEntries(Object.entries(rest).filter(([key, value]) => !notSet(key, value))));
 });

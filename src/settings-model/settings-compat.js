@@ -1,4 +1,5 @@
 import { TYPE } from '../library-codes.js';
+import { DERIVED_SEQUENCES, templateOfFile } from '../instruct-template-format.js';
 import { canonicalStringify } from '../../public/scripts/hash-utils.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
@@ -429,7 +430,10 @@ export function importUpstream(upstream, { presets, newKey }) {
     // template's values it held were in no use.
     const instruct = at(settings, 'power_user.instruct');
     if (!instruct || typeof instruct !== 'object' || instruct.enabled !== true) put(settings, 'power_user.instruct', { preset: PLAIN_TEMPLATE });
-    else delete instruct.enabled;
+    else {
+        delete instruct.enabled;
+        put(settings, 'power_user.instruct', templateOfFile(instruct));
+    }
     // The reply's line always starts with the character's name, as the template writes it.
     drop(settings, 'power_user.always_force_name2');
 
@@ -876,6 +880,8 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'extension_settings.connectionManager': 'read as presets',
     ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'read as the preset switched on at the user\'s level'])),
     'power_user.always_force_name2': 'the template always starts the reply\'s line with the character\'s name',
+    'power_user.instruct.system_same_as_user': 'read as the system sequence and suffix not stated, which are the user\'s',
+    ...Object.fromEntries(Object.keys(DERIVED_SEQUENCES).map(key => [`power_user.instruct.${key}`, 'read as not stated where it stood in for another sequence (\'\'), as stated empty where null'])),
     ...Object.fromEntries(Object.keys(FOLDED_CC_KEYS).map(key => [`oai_settings.${key}`, 'read as the setting text completion reads too, when upstream generated with chat completion'])),
 });
 

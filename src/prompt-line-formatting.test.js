@@ -19,7 +19,6 @@ const instructPreset = {
     output_suffix: '',
     system_sequence: '### System:',
     system_suffix: '',
-    system_same_as_user: false,
     last_system_sequence: '',
 };
 
