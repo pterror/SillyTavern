@@ -1825,7 +1825,9 @@ async function run() {
         const promptStart = tokenizeBodies.filter(body => body.add_special === true);
         const fields = tokenizeBodies.filter(body => !('add_special' in body));
         assert.equal(promptStart.length + fields.length, tokenizeBodies.length, 'add_special is only ever true');
-        assert.deepEqual(promptStart.map(body => body.content), ['Tester: Tell me one.'], 'what\'s always sent (here the message being continued) is counted once, as the prompt\'s start');
+        assert.deepEqual(promptStart.map(body => body.content), [
+            'Write BosCount\'s next reply in a fictional chat between BosCount and Tester.\nBosCount tells stories.\n***\nTester: Tell me one.',
+        ], 'what\'s always sent (the story string, the chat start and the message being continued) is counted once, as the prompt\'s start');
         assert.deepEqual(fields, [{ model: 'gemma-2-9b-it', content: 'BosCount: Hi.\n' }], 'a message is counted with upstream\'s { model, content }');
         assert.ok(built.params.prompt.endsWith('Tell me one.'));
         assert.deepEqual(built.warnings ?? [], []);
