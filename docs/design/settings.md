@@ -74,15 +74,19 @@ Each switch is as the first statement covering the setting has it, so switches s
   own order and switches included). A preset that switches itself on adds nothing; one that isn't there does nothing.
 - A preset is edited as any level is, by putting the slider's handle on it. The slider lists each preset switched on
   where the cascade reads it, and each one no place switches on broader than those, past the defaults; a range with
-  an end on one of those reads it as though it were on.
-- Beside the slider, one list of every preset: each is switched on or off at the range's top level (switched on, it
-  goes first among that level's, so it is read before the presets the level switched on before), renamed, deleted
-  (switches naming it then do nothing), or exported as a file `{ name, settings }`, which the list imports; a new one
-  is empty or copies what a level of the slider states itself.
+  an end on one of those reads it as though it were on. Each preset's position has a checkbox switching it on or off
+  at the range's top level (switched on, it goes first among that level's, so it is read before the presets the level
+  switched on before); it is checked when a place the tab reads switches the preset on.
+- Beside the slider, one list of every preset: each is renamed, deleted (switches naming it then do nothing), or
+  exported as a file `{ name, settings }`, which the list imports; a new one is empty or copies what a level of the
+  slider states itself.
+- Applying a preset switches it on at the range's top level and takes back that level's own statements of the
+  settings the preset states, so the preset's values show. Choosing a NovelAI model applies its default preset, and
+  a file the master import brings in is applied.
 - Import: each upstream preset, template or theme file becomes a preset holding its values under the settings they
   set (`<section>/<key>`, a text preset's lengths as `amount_gen` and `max_context`, a chat completion preset's
   connection as the connection settings), named as its file; upstream's choice of each (per API, per template, the
-  theme) is switched on at the user's level. A connection profile becomes a preset switching on the presets it names
+  theme) is switched on at the user's level, and no setting keeps the choice's name (KoboldAI's `gui` is no preset). A connection profile becomes a preset switching on the presets it names
   (on statements inside the preset),
   and the templates bound to its model for the kinds it names none of, and stating the settings the rest of it sets:
   the API and source, that source's model and server, the proxy's address and password, the secret, instruct and
@@ -90,7 +94,14 @@ Each switch is as the first statement covering the setting has it, so switches s
   is one it switches on. A regex preset becomes a preset stating, per scope, the scripts it turns on (`regex/global`,
   `regex/scoped`, `regex/preset`, by script id); upstream's selected one is switched on at the user's level. The
   profile upstream had selected is switched on there last, so what the user chose since wins. Bindings to a model no profile has are left out with a warning. What reads settings
-  for generation and prompt building reads them resolved, presets included, and never a preset's file.
+  for generation and prompt building reads them resolved, presets included, and never a preset's file. A prompt's
+  itemization names the presets that gave its settings (any the generation reads but the theme's), in the order read.
+- Advanced Formatting's master import and export are upstream's files. A master file, or one of upstream's single
+  instruct, context, system prompt, reasoning or text completion files, is imported as above, into the preset with
+  the file's name, which is then applied at the range's top level; Start Reply With is written as the setting it is.
+  An export holds each kind chosen as the range resolves it, keyed as upstream's file is (a context template with the
+  settings upstream keeps beside it, a text completion preset with the lengths), named by the first preset read that
+  gives any of it, else by the kind.
 - The connection is settings like any other, under `connection/`: `connection/api`, the chat completion source
   (`connection/chat/source`) and each source's model and options (`connection/chat/<source>/model`), the text
   completion backend (`connection/text/source`) and each one's model, options and server
@@ -104,16 +115,10 @@ Each switch is as the first statement covering the setting has it, so switches s
 - No two presets have a name. A name files of several kinds have is followed by the kind ("Default (Chat
   Completion)"), and a profile's name a preset has by "(Connection Profile)", once, on import; a number follows if
   that is taken too.
-- A section is the settings of one of upstream's preset kinds. Its picker lists the presets holding any of its
-  settings. Picking one switches it on at the range's top level, its on statement first, before the presets that level
-  switched on already, and the others holding the section off (each an on statement of `false`), and takes back that level's own statements of the section's settings so
-  the preset's show. The connection profiles have a picker of their own, a section's: it lists the
-  presets holding connection settings and no section's, and picking one writes what it states at the user level, or
-  takes that level's statements of it back elsewhere. They are managed as a section's presets are: saving one stores
-  the connection in use (the API, its source's or backend's settings, the secret, and for chat completion the proxy),
-  and one is renamed, imported, exported, and deleted whole. Saving writes the section's values into the preset with the name, which
-  then holds them if it didn't, and leaves its other settings. The response and context lengths are settings like any
-  other: whichever preset read first states them gives them.
+- There are no sections and no pickers of them: a preset holding upstream's text completion preset and one holding a
+  connection are presets alike. The response and context lengths are settings like any other: whichever preset read
+  first states them gives them. The theme alone is still chosen by name (`power_user.theme`), switching on the preset
+  holding it.
 
 - **No level is barred from any setting.** A theme can be stated per chat and per character, presets per device. A schema's order is only that setting's default order.
 - **Every level keeps history the same way.** Statements at every level are changes in the version store, a tab's and
