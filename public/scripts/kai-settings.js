@@ -68,6 +68,17 @@ export function koboldFromServer(values) {
     loadKoboldSettingsFromPreset(values);
 }
 
+/**
+ * Greys out and disables the samplers, which a request using KoboldAI's own settings doesn't send.
+ * @param {boolean} gui
+ */
+function showKoboldGuiSettings(gui) {
+    const samplers = $('#kobold_api-settings').children().not('#kobold_gui_settings_block');
+    samplers.find('input, textarea').prop('disabled', gui);
+    samplers.css('opacity', gui ? 0.5 : '');
+    $('#kobold_order').sortable(gui ? 'disable' : 'enable');
+}
+
 function loadKoboldSettingsFromPreset(preset) {
     for (const name of Object.keys(kai_settings)) {
         if (name === 'extensions') {
@@ -87,6 +98,10 @@ function loadKoboldSettingsFromPreset(preset) {
         $(slider.sliderId).val(value);
         $(slider.counterId).val(formattedValue);
     }
+
+    kai_settings.gui_settings = preset.gui_settings ?? defaultValues.gui_settings;
+    $('#kobold_gui_settings').prop('checked', kai_settings.gui_settings);
+    showKoboldGuiSettings(kai_settings.gui_settings);
 
     if (Object.hasOwn(preset, 'use_default_badwordsids')) {
         kai_settings.use_default_badwordsids = preset.use_default_badwordsids;
@@ -307,6 +322,12 @@ export function initKoboldSettings() {
     $('#use_default_badwordsids').on('input', function () {
         const value = !!$(this).prop('checked');
         kai_settings.use_default_badwordsids = value;
+        saveSettingsDebounced('kai_settings');
+    });
+
+    $('#kobold_gui_settings').on('input', function () {
+        kai_settings.gui_settings = !!$(this).prop('checked');
+        showKoboldGuiSettings(kai_settings.gui_settings);
         saveSettingsDebounced('kai_settings');
     });
 

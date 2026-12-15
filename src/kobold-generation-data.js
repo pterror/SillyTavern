@@ -22,6 +22,7 @@ import { substituteNames } from './name-substitution.js';
  * @property {boolean} [streaming_kobold]
  * @property {number[]} [sampler_order]
  * @property {string} [api_server]
+ * @property {boolean} [gui_settings] KoboldAI's own settings are used: no sampler is sent
  */
 
 /**
@@ -67,6 +68,17 @@ export function createKoboldGenerationData({
     stoppingStringsParams = {},
     macroContext = {},
 }) {
+    if (koboldSettings.gui_settings === true) {
+        // KoboldAI then uses the samplers set in its own interface; the Horde has none to use.
+        if (isHorde) throw new Error('KoboldAI’s own settings can’t be used on the Horde: turn off “Use KoboldAI’s own settings”.');
+        return {
+            prompt: finalPrompt,
+            gui_settings: true,
+            max_length: maxLength,
+            max_context_length: Number(maxContextLength),
+            api_server: apiServer,
+        };
+    }
     const isImpersonate = type === 'impersonate';
     const isContinue = type === 'continue';
     const sampler_order = koboldSettings.sampler_order || settings.sampler_order;

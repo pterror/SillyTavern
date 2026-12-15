@@ -288,4 +288,11 @@ function baseArgs(overrides = {}) {
     console.log('ok - grammar_retain_state AND gate');
 }
 
+{
+    const gui = createKoboldGenerationData(baseArgs({ koboldSettings: { ...baseArgs().koboldSettings, gui_settings: true } }));
+    assert.deepEqual(gui, { prompt: 'Hello world', gui_settings: true, max_length: 100, max_context_length: 2048, api_server: 'http://localhost:5000/api' });
+    assert.throws(() => createKoboldGenerationData(baseArgs({ isHorde: true, koboldSettings: { gui_settings: true } })), /Horde/);
+    console.log('ok - KoboldAI\'s own settings send no sampler, and are refused on the Horde');
+}
+
 console.log('All kobold-generation-data tests passed.');

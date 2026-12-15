@@ -29,7 +29,7 @@ const TEMPLATE_KINDS = Object.freeze(['instruct', 'context', 'sysprompt', 'reaso
 
 /**
  * Where upstream's settings name the preset or template of each section it had chosen: read on import as the preset
- * switched on at the user's level. KoboldAI's `gui` is none.
+ * switched on at the user's level. KoboldAI's `gui` is none: it is the setting `kobold/gui_settings`.
  */
 const UPSTREAM_SELECTIONS = Object.freeze([
     ['preset.openai', 'oai_settings.preset_settings_openai'],
@@ -417,6 +417,13 @@ export function importUpstream(upstream, { presets, newKey }) {
     const selected = /** @type {string[]} */ ([regex.selected, profiles.selected].filter(key => key !== undefined));
     if (settings.extension_settings) delete settings.extension_settings.connectionManager;
     drop(settings, 'power_user.model_templates_mappings');
+
+    // Upstream's KoboldAI choice `gui` (its older settings kept the choice at the top level) used KoboldAI's own
+    // settings: the setting `kobold/gui_settings` now.
+    if ((at(settings, 'kai_settings.preset_settings') ?? settings.preset_settings) === 'gui') {
+        put(settings, 'kai_settings.gui_settings', true);
+        if (settings.preset_settings === 'gui') delete settings.preset_settings;
+    }
 
     // Each preset upstream had chosen is switched on before the profile, so what the user chose since wins, unless what
     // the profile switches on has it already.

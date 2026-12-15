@@ -2164,6 +2164,7 @@ export const SETTINGS = Object.freeze({
     },
     'kobold/streaming': { page: ['kai_settings.streaming_kobold'], family: 'kobold', api: ['kobold'], default: false },
     'kobold/seed': { page: ['kai_settings.seed'], family: 'kobold', default: -1 },
+    'kobold/gui_settings': { page: ['kai_settings.gui_settings'], family: 'kobold', default: false },
     amount_gen: {
         page: ['amount_gen'],
         sections: ['preset.textgenerationwebui', 'preset.novel', 'preset.kobold'],

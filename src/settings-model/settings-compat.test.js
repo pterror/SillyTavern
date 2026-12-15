@@ -326,13 +326,25 @@ test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['someday']), { kind: 'unknown', key: 'someday' });
 });
 
-test('reads the KoboldAI \'gui\' choice as no preset, without a warning', () => {
+test('reads the KoboldAI \'gui\' choice as no preset but KoboldAI\'s own settings, without a warning', () => {
     const gui = structuredClone(SHIPPED);
     gui.kai_settings.preset_settings = 'gui';
     const { model, back } = roundTrip(gui);
     assert.equal(back.kai_settings?.preset_settings, undefined);
+    assert.equal(back.kai_settings?.gui_settings, true);
+    assert.equal(singlesOf(model.user)['kobold/gui_settings'], true);
     assert.equal(selected(model)['preset.kobold'], undefined);
     assert.ok(!model.warnings.some(w => w.includes('"gui"')));
+});
+
+test('reads an older top-level \'gui\' KoboldAI choice as KoboldAI\'s own settings', () => {
+    const older = structuredClone(SHIPPED);
+    delete older.kai_settings.preset_settings;
+    older.preset_settings = 'gui';
+    const { back } = roundTrip(older);
+    assert.equal(back.kai_settings?.gui_settings, true);
+    assert.equal(back.preset_settings, undefined);
+    assert.equal(roundTrip(SHIPPED).back.kai_settings?.gui_settings, false);
 });
 
 test('keeps the page default for a missing field', () => {
