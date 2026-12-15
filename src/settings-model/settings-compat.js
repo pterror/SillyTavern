@@ -478,6 +478,11 @@ export function importUpstream(upstream, { presets, newKey }) {
     if (settings.extension_settings) delete settings.extension_settings.connectionManager;
     drop(settings, 'power_user.model_templates_mappings');
 
+    // Upstream's background `animation` played the backgrounds' thumbnails: the setting of that here.
+    const animation = at(settings, 'background.animation');
+    drop(settings, 'background.animation');
+    if (typeof animation === 'boolean' && at(settings, 'background.animatedThumbnails') === undefined) put(settings, 'background.animatedThumbnails', animation);
+
     // Upstream's older settings kept the KoboldAI choice at the top level: read as the newer.
     if (typeof settings.preset_settings === 'string' && at(settings, 'kai_settings.preset_settings') === undefined) put(settings, 'kai_settings.preset_settings', settings.preset_settings);
     delete settings.preset_settings;
@@ -879,6 +884,7 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'power_user.model_templates_mappings': 'read as the selections of the connection profiles\' presets',
     'extension_settings.connectionManager': 'read as presets',
     ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'read as the preset switched on at the user\'s level'])),
+    'background.animation': 'read as background/animated_thumbnails',
     'power_user.always_force_name2': 'the template always starts the reply\'s line with the character\'s name',
     'power_user.instruct.system_same_as_user': 'read as the system sequence and suffix not stated, which are the user\'s',
     ...Object.fromEntries(Object.keys(DERIVED_SEQUENCES).map(key => [`power_user.instruct.${key}`, 'read as not stated where it stood in for another sequence (\'\'), as stated empty where null'])),

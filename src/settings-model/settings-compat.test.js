@@ -112,6 +112,11 @@ test('only upstream settings are converted: the app’s own keep what they state
     assert.deepEqual(switchesOf(own.user), {});
 });
 
+test('reads upstream\'s background animation as the animated thumbnails', () => {
+    assert.equal(singlesOf(imported({ background: { animation: false } }).user)['background/animated_thumbnails'], false);
+    assert.equal(singlesOf(imported({ background: { animation: true, animatedThumbnails: false } }).user)['background/animated_thumbnails'], false, 'the app\'s own setting first');
+});
+
 test('selects the shipped template for default reasoning settings', () => {
     const model = imported({ power_user: { reasoning: {
         prefix: '<think>', suffix: '</think>', separator: '\n',
