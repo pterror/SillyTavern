@@ -63,22 +63,31 @@ test('a statement at a message holds under it, on that branch only', async () =>
     await writePlace(store, { level: 'chat' }, { delete: ['theme'] }, { actor, line: { tree, at: left } });
     assert.equal((await resolveAt(leftChild, 'theme')).value, 'at top');
     const shown = await store.chats.metadata(tree, (await lineAt(leftChild)).at);
-    assert.equal(Object.keys(shown).some(key => key.startsWith('setting:')), false);
+    assert.equal(Object.keys(shown).some(key => key.startsWith('stmt:')), false);
 });
 
-test('a chat holds statements of several settings, read after its statements of one, under their message only', async () => {
+test('a message’s statements are one list in their order, read before those above it, which still hold below it', async () => {
     const top = await append(null, 'shared top');
     const below = await append(top, 'shared below');
+    const under = await append(below, 'shared under');
     const moods = { set: { key: 'name', contains: 'mood' }, aspect: VALUE, value: 'shared' };
-    await writePlace(store, { level: 'chat' }, { put: [moods], set: { 'mood/b': 'own' } }, { actor, line: { tree, at: below } });
-    const [chat] = (await readPlaces(store, model, { line: await lineAt(below) })).filter(p => p.level === 'chat');
-    assert.deepEqual(chat.statements, [...singles({ 'mood/b': 'own' }), moods]);
-    assert.equal((await resolveAt(below, 'mood/a')).value, 'shared');
-    assert.equal((await resolveAt(below, 'mood/b')).value, 'own');
+    await writePlace(store, { level: 'chat' }, { put: [moods] }, { actor, line: { tree, at: below } });
+    await writePlace(store, { level: 'chat' }, { set: { 'mood/b': 'own' } }, { actor, line: { tree, at: below } });
+    const [chat] = (await readPlaces(store, model, { line: await lineAt(under) })).filter(p => p.level === 'chat');
+    assert.deepEqual(chat.statements, [...singles({ 'mood/b': 'own' }), moods], 'one list, the last edit first');
+    assert.equal((await resolveAt(under, 'mood/a')).value, 'shared');
+    assert.equal((await resolveAt(under, 'mood/b')).value, 'own');
     assert.equal((await resolveAt(top, 'mood/a')).value, 'user', 'above its message it isn’t made');
-    assert.equal(Object.keys(await store.chats.metadata(tree, (await lineAt(below)).at)).some(key => key.startsWith('setting:')), false, 'no reader takes it as metadata');
+    assert.equal(Object.keys(await store.chats.metadata(tree, (await lineAt(below)).at)).some(key => key.startsWith('stmt:')), false, 'no reader takes it as metadata');
+
+    await writePlace(store, { level: 'chat' }, { set: { 'mood/a': 'at top', voice: 'at top' } }, { actor, line: { tree, at: top } });
+    assert.equal((await resolveAt(under, 'voice')).value, 'at top', 'a statement made above later holds below');
+    assert.equal((await resolveAt(under, 'mood/a')).value, 'shared', 'the nearer message’s statements are read first');
     await writePlace(store, { level: 'chat' }, { remove: [moods] }, { actor, line: { tree, at: below } });
-    assert.equal((await resolveAt(below, 'mood/a')).value, 'user');
+    assert.equal((await resolveAt(under, 'mood/a')).value, 'at top', 'taken back, the statement above holds again');
+    await writePlace(store, { level: 'chat' }, { delete: ['mood/b'] }, { actor, line: { tree, at: below } });
+    const [after] = (await readPlaces(store, model, { line: await lineAt(under) })).filter(p => p.level === 'chat');
+    assert.deepEqual(after.statements, singles({ 'mood/a': 'at top', voice: 'at top' }));
 });
 
 test('a pinned bookmark’s statements hold below it on its branch; a following one’s do not', async () => {
@@ -238,4 +247,18 @@ test('the bookmarks level is read in as many store calls however many bookmarks 
     }
     assert.equal(await storeCalls(read), few);
     assert.deepEqual(await read(), { places, stating });
+});
+
+test('an imported chat’s locked background and persona are its statements at its last message', async () => {
+    const done = await store.chats.importChat({
+        tree, treeSpeaker, name: 'imported', actor, bookmark: false,
+        messages: [{ name: 'User', is_user: true, mes: 'one' }, { name: 'Aria', is_user: false, mes: 'two' }],
+        metadata: { custom_background: 'url("backgrounds/inn.png")', persona: 'ann.png', note_prompt: 'kept' },
+    });
+    assert.ok(done.ok);
+    const last = done.node_ids[done.node_ids.length - 1];
+    assert.equal((await resolveAt(last, 'background.name')).value, 'inn.png');
+    assert.equal((await resolveAt(last, 'persona')).value, 'ann.png');
+    assert.equal((await resolveAt(done.node_ids[0], 'persona')).value, 'user', 'above its last message it isn’t made');
+    assert.equal((await store.chats.metadata(tree, (await lineAt(last)).at)).note_prompt, 'kept');
 });

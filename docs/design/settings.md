@@ -39,9 +39,10 @@ in order and each level's statements in order; the first statement covering the 
 - Storage: every level stores its list as JSON, `Statement[]`. A tab view, a device and a world's book hold it in
   `stmt:settings`, a bookmark in its tree's bookmark settings under `stmt:settings:<bookmark>`, the user's entity and a
   character's or a group's in `stmt:settings` too, a preset's entity in `statements` (beside its `name`). The user's
-  statement of the lorebook selection is stored without its names, which are the user's book choices. A chat's state is
-  keyed and held at a message: a statement of one setting's value is at `setting:<name>`, read first; the chat's other
-  statements are one list at `setting:`, in order, read after them.
+  statement of the lorebook selection is stored without its names, which are the user's book choices. A chat holds a
+  list at its root (`stmt:settings` in its state) and one at each message stating something (`stmt:settings:<message>`),
+  which holds at the message and under it, on that branch; the chat level at a message reads each list on its path,
+  nearest message first, then the root's (one more read, of the path, when a message on it states something).
 - A save from the page holds values only: the user's statements of one setting's value follow it (a changed one goes
   first, an unchanged one stays where it is, one the page no longer holds goes), and every other statement of the
   user's stays where it is.

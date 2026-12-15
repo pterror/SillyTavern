@@ -6,7 +6,7 @@ import { textEdit } from './text-edit.js';
 import { baseOf, draftAfterSend, mergeDraft } from './draft-merge.js';
 import { META, TOP, decodeMessage, encodeMessage, messageRecords, speakerIdOf } from './chat-codec.js';
 import { avatarRefString, RESOLVED_AVATAR, RESOLVED_AVATAR_STILL, resolveAvatars, withoutResolvedAvatar } from './avatar-refs.js';
-import { CHAT_BUNDLE, CHAT_SETTING, TYPE } from './library-codes.js';
+import { CHAT_BUNDLE, CHAT_SETTING, CHAT_STATEMENTS, STATEMENT_PREFIX, TYPE, chatStatementsAt } from './library-codes.js';
 import { ITEMIZED_PROMPT_FLAG } from './prompt-itemization.js';
 import { jsonHash } from '../public/scripts/hash-utils.js';
 import { bookKey } from './world-info-keys.js';
@@ -2787,8 +2787,12 @@ export class ChatEngine {
             return this.externalIds(chosen);
         });
         const last = pathNodeIds.length ? pathNodeIds[pathNodeIds.length - 1] : null;
-        const kept = fromUpstreamMetadata({ ...(metadata && typeof metadata === 'object' ? metadata : {}) });
+        const { metadata: kept, statements } = fromUpstreamMetadata({ ...(metadata && typeof metadata === 'object' ? metadata : {}) });
         delete kept.variables;
+        if (statements.length) {
+            const [message] = last === null ? [null] : await this.messageIds([last]);
+            kept[message === null || message === undefined ? CHAT_STATEMENTS : chatStatementsAt(message)] = statements;
+        }
         if (Object.keys(kept).length > 0) {
             await this.mergeMetadata({ tree, at: last, set: kept, unset: [], actor });
         }
@@ -2962,7 +2966,7 @@ export class ChatEngine {
         /** @type {Record<string, unknown>} */
         const out = {};
         for (const e of state) {
-            if (e.field.startsWith(CHAT_SETTING) || e.field.startsWith(CHAT_BUNDLE)) continue;
+            if (e.field.startsWith(STATEMENT_PREFIX) || e.field.startsWith(CHAT_SETTING) || e.field.startsWith(CHAT_BUNDLE)) continue;
             out[e.field] = JSON.parse(e.json);
         }
         if (session !== null) out.integrity = session;

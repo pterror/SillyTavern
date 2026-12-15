@@ -1,16 +1,10 @@
-import { CHAT_SETTING } from './library-codes.js';
+import { singles } from './settings-cascade.js';
 
 /** Upstream's chat metadata key for the chat's locked background, a CSS `url(...)`. */
 export const UPSTREAM_BACKGROUND_KEY = 'custom_background';
 
-/** The chat state key of a chat statement of the background setting. */
-export const BACKGROUND_STATEMENT_KEY = `${CHAT_SETTING}background.name`;
-
 /** Upstream's chat metadata key for the chat's locked persona, the persona's avatar file. */
 export const UPSTREAM_PERSONA_KEY = 'persona';
-
-/** The chat state key of a chat statement of the persona in use. */
-export const PERSONA_STATEMENT_KEY = `${CHAT_SETTING}persona`;
 
 /**
  * @param {string} text
@@ -39,9 +33,9 @@ export function backgroundOfCss(css) {
 
 /**
  * Upstream chat metadata as this app keeps it: the locked background as the chat's statement of `background.name`,
- * the locked persona as its statement of the persona in use (`persona`).
+ * the locked persona as its statement of the persona in use (`persona`), and the rest as metadata.
  * @param {Record<string, unknown>} metadata
- * @returns {Record<string, unknown>}
+ * @returns {{ metadata: Record<string, unknown>, statements: import('./settings-cascade.js').Statement[] }}
  */
 export function fromUpstreamMetadata(metadata) {
     const {
@@ -51,8 +45,10 @@ export function fromUpstreamMetadata(metadata) {
     } = metadata;
     const background = backgroundOfCss(css);
     return {
-        ...rest,
-        ...(background === null ? {} : { [BACKGROUND_STATEMENT_KEY]: background }),
-        ...(typeof persona === 'string' && persona !== '' ? { [PERSONA_STATEMENT_KEY]: persona } : {}),
+        metadata: rest,
+        statements: singles({
+            'background.name': background ?? undefined,
+            persona: typeof persona === 'string' && persona !== '' ? persona : undefined,
+        }),
     };
 }

@@ -1,7 +1,7 @@
-import { CHAT_SETTING, CHAT_STATEMENTS, FIELD, STATEMENT_PREFIX, TYPE } from './library-codes.js';
+import { CHAT_STATEMENTS, FIELD, STATEMENT_PREFIX, TYPE, chatStatementsAt } from './library-codes.js';
 import { basedOn, historyWrites } from './entity-values.js';
 import { GROUP_LIST, groupObject } from './library-engine.js';
-import { changed, singleOf, singles } from './settings-cascade.js';
+import { changed } from './settings-cascade.js';
 
 /** On a tab's view, a device and a world's book: the statements made there, `Statement[]`. */
 export const PLACE_FIELD = `${STATEMENT_PREFIX}settings`;
@@ -58,23 +58,29 @@ function jsonOf(entity, field) {
 }
 
 /**
- * A chat's statements as its state at a message holds them: each one of a setting's value alone at its own key, those
- * first, then the others, in their order, at `CHAT_STATEMENTS`.
- * @param {{ field: string, json: string }[]} state
- * @returns {{ statements: Statement[] }}
+ * A chat's statements at its line: each message's own on the line's path, nearest first, then the root's. Reads the
+ * path only when a message on it states something.
+ * @param {import('./chat-engine.js').ChatEngine} chats
+ * @param {{ tree: bigint, at: bigint | null }} line
+ * @param {{ field: string, json: string }[]} state the chat's state at the line
+ * @returns {Promise<{ statements?: Statement[] }>}
  */
-function chatStatements(state) {
-    /** @type {Record<string, unknown>} */
-    const values = {};
+async function chatStatements(chats, line, state) {
     /** @type {Statement[]} */
-    let others = [];
+    let root = [];
+    /** @type {Map<string, Statement[]>} */
+    const own = new Map();
+    const list = (/** @type {string} */ json) => {
+        const parsed = JSON.parse(json);
+        return Array.isArray(parsed) ? parsed : [];
+    };
     for (const e of state) {
-        if (e.field === CHAT_STATEMENTS) {
-            const parsed = JSON.parse(e.json);
-            others = Array.isArray(parsed) ? parsed : [];
-        } else if (e.field.startsWith(CHAT_SETTING)) values[e.field.slice(CHAT_SETTING.length)] = JSON.parse(e.json);
+        if (e.field === CHAT_STATEMENTS) root = list(e.json);
+        else if (e.field.startsWith(`${CHAT_STATEMENTS}:`)) own.set(e.field.slice(CHAT_STATEMENTS.length + 1), list(e.json));
     }
-    return { statements: [...singles(values), ...others] };
+    const path = own.size && line.at !== null ? /** @type {bigint[]} */ (await chats.store.chatQuery('path', { tree: line.tree, at: line.at })) : [];
+    const statements = [...[...path].reverse().flatMap(message => own.get(String(message)) ?? []), ...root];
+    return statements.length ? { statements } : {};
 }
 
 /**
@@ -107,7 +113,7 @@ export async function readPlaces({ lib, chats }, model, context) {
     /** @type {Place[]} */
     const places = [];
     if (tab) places.push({ level: 'tab', id: session ?? undefined, ...statementsOf(jsonOf(tab, PLACE_FIELD)) });
-    if (line) places.push({ level: 'chat', id: String(line.tree), ...chatStatements(state) });
+    if (line) places.push({ level: 'chat', id: String(line.tree), ...(await chatStatements(chats, line, state)) });
     places.push(...bookmarks);
     const levels = model.statements.levels ?? {};
     const [card] = avatar ? await lib.entities(await lib.ids(TYPE.character, [avatar]), { fields: [FIELD.name], lists: [] }) : [null];
@@ -338,35 +344,16 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
     if (place.level === 'chat') {
         if (!line) throw new Error('a chat statement needs the message it is made at');
         if (change.unless) throw new Error('a chat statement is made unconditionally');
-        /** @type {Record<string, unknown>} */
-        const set = {};
-        /** @type {string[]} */
-        const taken = [];
-        for (const [field, value] of Object.entries(change.set ?? {})) set[`${CHAT_SETTING}${field}`] = value;
-        for (const field of change.delete ?? []) taken.push(`${CHAT_SETTING}${field}`);
-        if (change.put?.length || change.remove?.length) {
-            // A statement of one setting's value alone is at its own key, as `set` and `delete` have it.
-            for (const statement of change.put ?? []) {
-                const field = singleOf(statement);
-                if (field !== undefined) set[`${CHAT_SETTING}${field}`] = statement.value;
-            }
-            for (const subject of change.remove ?? []) {
-                const field = singleOf({ ...subject, value: undefined });
-                if (field !== undefined) taken.push(`${CHAT_SETTING}${field}`);
-            }
-            const [at] = line.at ? await chats.messageIds([line.at]) : [null];
-            const state = await chats.store.chatQuery('state', { tree: line.tree, ...(at === null || at === undefined ? {} : { at }) });
-            const was = /** @type {{ field: string, json: string }[]} */ (state).find(e => e.field === CHAT_STATEMENTS)?.json;
-            const parsed = was === undefined ? [] : JSON.parse(was);
-            const others = changed(Array.isArray(parsed) ? parsed : [], { put: (change.put ?? []).filter(statement => singleOf(statement) === undefined), remove: change.remove });
-            if (JSON.stringify(others) !== JSON.stringify(parsed)) set[CHAT_STATEMENTS] = others;
-        }
-        const by = actor ?? { user: '', session: null };
-        const done = await chats.mergeMetadata({ tree: line.tree, at: line.at, set, unset: line.at === null ? taken : [], actor: by });
+        // The message's own list, or the root's, changed as it is when it is written.
+        const [message] = line.at === null ? [null] : await chats.messageIds([line.at]);
+        if (message === null && line.at !== null) throw new Error(`no message ${line.at} to state at`);
+        const key = message === null ? CHAT_STATEMENTS : chatStatementsAt(message);
+        const edit = (/** @type {Record<string, unknown>} */ state) => {
+            const next = changed(Array.isArray(state[key]) ? /** @type {Statement[]} */ (state[key]) : [], change);
+            return next.length ? { set: { [key]: next } } : { unset: [key] };
+        };
+        const done = await chats.mergeMetadata({ tree: line.tree, at: line.at, set: {}, unset: [], actor: actor ?? { user: '', session: null }, edit });
         if (!done.ok) throw new Error(`the chat statement wasn't made: ${done.reason}`);
-        if (line.at === null || taken.length === 0) return;
-        const reverted = await chats.revertStatements({ tree: line.tree, at: line.at, keys: taken, actor: by });
-        if (!reverted.ok) throw new Error(`the chat statement wasn't taken back: ${reverted.reason}`);
         return;
     }
     throw new Error(`no place ${place.level} written here`);

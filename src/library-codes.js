@@ -44,13 +44,20 @@ export const TAG_KEY_PREFIX = 'tag:';
 
 export const STATEMENT_PREFIX = 'stmt:';
 
-// Chat state keys holding a statement at a message: a setting's value. Chats may still hold the retired `bundle:`
-// keys (CHAT_BUNDLE), which no reader takes as metadata.
+// Chats may still hold the retired `setting:` (CHAT_SETTING) and `bundle:` (CHAT_BUNDLE) keys, which no reader takes as
+// metadata.
 export const CHAT_SETTING = 'setting:';
 export const CHAT_BUNDLE = 'bundle:';
-// The chat state key holding a chat's statements other than those of one setting's value alone (`Statement[]`, in the
-// order they are read, after those): the setting key of no setting's name, so readers skipping CHAT_SETTING skip it.
-export const CHAT_STATEMENTS = CHAT_SETTING;
+// The chat state key holding the statements made at a chat's root (`Statement[]`, in the order they are read). A
+// message's own are at `chatStatementsAt(message)`, which the state at it and under it holds; a chat's statements at a
+// message are each message's on its path, nearest first, then the root's.
+export const CHAT_STATEMENTS = `${STATEMENT_PREFIX}settings`;
+
+/**
+ * The chat state key holding a message's own statements.
+ * @param {bigint} message the stored message's id
+ */
+export const chatStatementsAt = message => `${CHAT_STATEMENTS}:${message}`;
 
 /**
  * @param {string} name
