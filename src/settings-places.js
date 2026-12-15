@@ -378,10 +378,13 @@ export async function chatListAt(chats, line) {
  * @param {string} from the tab (session) whose statements are copied
  * @param {string} to the tab that takes them
  * @param {import('./world-info-engine.js').Actor | null} actor
+ * @param {{ keep?: (statement: import('./settings-cascade.js').Statement) => boolean }} [options] `keep`: which of
+ *   `from`'s statements are copied; all when absent
  * @returns {Promise<boolean>} whether `to` took them: false when it states something already, or `from` states nothing
  */
-export async function copyTabStatements(stores, from, to, actor) {
-    const { statements = [] } = statementsOf(jsonOf(await stores.lib.entity(TYPE.tabView, from), PLACE_FIELD));
+export async function copyTabStatements(stores, from, to, actor, { keep = () => true } = {}) {
+    const { statements: stated = [] } = statementsOf(jsonOf(await stores.lib.entity(TYPE.tabView, from), PLACE_FIELD));
+    const statements = stated.filter(keep);
     if (!statements.length) return false;
     let took = false;
     await writePlace(stores, { level: 'tab', id: to }, {

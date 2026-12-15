@@ -20,7 +20,8 @@
 // - `samplers`: the samplers (`sampler_select`) whose being shown shows the setting;
 // - `css`: the stylesheet's variable the setting sets, which takes its default from here;
 // - `view: true`: how the page is shown (a panel open, a list's page size, filters and sorts), stated where it is edited
-//   (`editsAt: 'first'`: the tab, unless an order says otherwise);
+//   (`editsAt: 'first'`: the tab, unless an order says otherwise); `copied: false`: a tab opened from another
+//   doesn't take over its statement of the setting;
 // - `category`: what a generation setting is about: `length` (the context and response sizes), `streaming`, `replies`
 //   (how many are asked for), `sampling`, `seed`, `request` (what else the request asks of the model), `prompt` (a
 //   text put in the prompt), `prefill`, `constraint` (grammars, schemas and banned tokens), `guidance` (CFG), and

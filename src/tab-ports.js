@@ -1,6 +1,7 @@
 import { userStore } from './user-stores.js';
 import { newSessionKey } from './chat-engine.js';
 import { copyTabStatements } from './settings-places.js';
+import { schemaOf } from '../public/scripts/setting-schemas.js';
 import { useTab } from './tab-use.js';
 import { startSource } from './tab-start.js';
 import { readWindow, windowHomes, writeWindow } from './windows.js';
@@ -13,6 +14,15 @@ import { openReading } from '../engine/reads.js';
 
 /** @param {User} user */
 const storeOf = user => userStore(/** @type {any} */ (user.directories), user.handle);
+
+/**
+ * Whether a tab opened from another takes over the statement: not one of a single setting declared `copied: false`.
+ * @param {import('./settings-cascade.js').Statement} statement
+ */
+const copied = (statement) => {
+    const set = /** @type {any} */ (statement.set);
+    return !(set && set.key === 'name' && typeof set.equals === 'string' && schemaOf(set.equals)?.copied === false);
+};
 
 /** @type {import('@st/tabs/server').Ports} */
 export const tabPorts = {
@@ -27,7 +37,7 @@ export const tabPorts = {
         return forked.ok ? forked.session : null;
     },
     async copyTabStatements(user, from, to) {
-        await copyTabStatements(await storeOf(user), from, to, { user: user.handle, session: to });
+        await copyTabStatements(await storeOf(user), from, to, { user: user.handle, session: to }, { keep: copied });
     },
     async copyTabState(user, from, to) {
         await copyTabStates((await storeOf(user)).lib, from, to);

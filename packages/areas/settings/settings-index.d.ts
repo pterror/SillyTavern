@@ -35,6 +35,7 @@ export type SettingData = {
     readonly api?: readonly string[];
     readonly css?: string;
     readonly view?: true;
+    readonly copied?: false;
     readonly default?: unknown;
     readonly category?: string;
     readonly subject?: string;

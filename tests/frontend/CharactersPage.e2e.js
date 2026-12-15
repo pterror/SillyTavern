@@ -150,8 +150,8 @@ test.describe('the Characters page', () => {
         await expect(row(shown(page), avatar)).toBeVisible();
     });
 
-    test('a tab opened from another starts as its copy', async ({ page }) => {
-        await createCharacters(page, numbered('Copied', 12));
+    test('a tab opened from another starts as its copy, without its bulk selection', async ({ page }) => {
+        const avatars = await createCharacters(page, numbered('Copied', 12));
         await openFromRail(page);
         const first = shown(page);
         await search(first, 'Copied');
@@ -160,6 +160,16 @@ test.describe('the Characters page', () => {
         await expect(pageNav(first)).toContainText('11-12');
         await sortBy(page, first, 'Z-A');
         await expect(pageNav(first)).toContainText('1-10');
+        await first.locator('[id$="-bulkEditButton"]').click();
+        await row(first, avatars[11]).locator('input[type=checkbox]').check();
+        await expect(first.locator('[id$="-bulkSelectedCount"]')).toContainText('1');
+        await expect.poll(() => page.evaluate(async () => {
+            const { characterLists } = await import('/scripts/character-list.js');
+            const { resolveSettings } = await import('/scripts/settings-state.js');
+            const { VIEW_SETTINGS } = await import('/scripts/setting-schemas.js');
+            const session = characterLists().find(list => list.view.session !== undefined)?.view.session;
+            return (await resolveSettings({ set: VIEW_SETTINGS, session }))['character_list/selection']?.value?.selecting;
+        })).toBe(true);
 
         await openAnother(page);
         await expect(rightTabs(page)).toHaveCount(2);
@@ -168,6 +178,12 @@ test.describe('the Characters page', () => {
         await expect(second.locator('[id$="-character_sort_order"]')).toContainText('Z-A');
         await expect(second.locator('[id$="-character-page-size"]')).toContainText('10');
         await expect(rows(second).first().locator('.ch_name')).toHaveText('Copied 12');
+        await expect(second.locator('[id$="-bulkEditButton"]')).toHaveAttribute('aria-pressed', 'false');
+        await expect(row(second, avatars[11]).locator('input[type=checkbox]')).toHaveCount(0);
+
+        await rightTabs(page).first().click();
+        await expect(shown(page).locator('[id$="-bulkEditButton"]')).toHaveAttribute('aria-pressed', 'true');
+        await expect(shown(page).locator('[id$="-bulkSelectedCount"]')).toContainText('1');
     });
 
     test('two tabs keep their own search, sort and page', async ({ page }) => {

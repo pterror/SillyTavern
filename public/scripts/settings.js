@@ -8,7 +8,7 @@ import { setting } from '../../packages/areas/settings/setting.js';
 // and members): what it searches (text and conditions) and filters, its sort, page, place, saved view and selection,
 // and how it is shown, all stated at the tab; how far each search was read, the user's. `selection`: the bulk selection
 // (`{ selecting, queryKey, all, ranges, excludeRanges, include, exclude }`, include and exclude as [avatar, position]
-// pairs); `grid`: rows drawn as a grid in the gallery; `search_sort`: sorted by relevance while searching.
+// pairs), which a tab opened from another doesn't take over (`copied: false`); `grid`: rows drawn as a grid in the gallery; `search_sort`: sorted by relevance while searching.
 // `sortField`: the sort it shows until one is chosen; the group members' is their order in the group (`member`).
 const listView = (/** @type {string} */ family, { sortField = 'name' } = {}) => [
     setting(`${family}/search`, { view: true, editsAt: 'first', default: '' }),
@@ -28,7 +28,7 @@ const listView = (/** @type {string} */ family, { sortField = 'name' } = {}) => 
     setting(`${family}/view_name`, { view: true, editsAt: 'first' }),
     setting(`${family}/view_draft`, { view: true, editsAt: 'first' }),
     setting(`${family}/view_applied`, { view: true, editsAt: 'first' }),
-    setting(`${family}/selection`, { view: true, editsAt: 'first' }),
+    setting(`${family}/selection`, { view: true, editsAt: 'first', copied: false }),
     setting(`${family}/grid`, { view: true, editsAt: 'first', default: true }),
     setting(`${family}/tag_bar_shown`, { view: true, editsAt: 'first', default: false }),
     setting(`${family}/search_form_visible`, { view: true, editsAt: 'first', default: false }),
