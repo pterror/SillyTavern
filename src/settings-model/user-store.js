@@ -336,7 +336,7 @@ export async function readUserModel(lib, handle) {
         if (says.settings) (statements.levels ??= {})[`${type === TYPE.group ? 'group' : 'character'}:${key}`] = says.settings;
     }
     const chosen = await storedChoices(lib, handle, level, entities);
-    return { user: level, entities, ext, unknown, elsewhere: {}, statements, secrets: [], warnings: chosen.warnings, kept: orphans.map(o => o.key), choicesByName: chosen.byName };
+    return { user: level, entities, ext, unknown, elsewhere: {}, statements, warnings: chosen.warnings, kept: orphans.map(o => o.key), choicesByName: chosen.byName };
 }
 
 /**

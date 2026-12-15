@@ -663,12 +663,6 @@ function insertMissingArrayItems(source, target) {
 }
 
 function setSettingByName(setting, value, trigger) {
-    if ('extensions' === setting) {
-        value = value || {};
-        textgenerationwebui_settings.extensions = value;
-        return;
-    }
-
     if ('json_schema' === setting) {
         textgenerationwebui_settings.json_schema = value ?? null;
         $('#tabby_json_schema').val(value ? JSON.stringify(textgenerationwebui_settings.json_schema, null, 2) : '');

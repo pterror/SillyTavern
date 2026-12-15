@@ -60,13 +60,10 @@ test('states each connection value as a setting of its own, each source its own 
     assert.deepEqual(unitOfPath(['main_api']), { kind: 'field', field: 'connection/api', path: 'main_api' });
 });
 
-test('keeps the Extras key in secrets and its address as settings', () => {
+test('leaves out the Extras API\'s settings, as it is gone', () => {
     const made = model({ extension_settings: { apiUrl: 'http://extras', apiKey: 'k', autoConnect: true } });
-    assert.deepEqual(made.secrets, [{ value: 'k' }]);
-    assert.equal(singlesOf(made.user)['connection/extras/url'], 'http://extras');
-    assert.equal(singlesOf(made.user)['connection/extras/auto_connect'], true);
-    const back = assemble(JSON.parse(JSON.stringify(made)), { extrasApiKey: 'k' }).settings;
-    assert.deepEqual([back.extension_settings.apiUrl, back.extension_settings.apiKey, back.extension_settings.autoConnect], ['http://extras', 'k', true]);
+    assert.deepEqual(made.ext, {});
+    assert.deepEqual(Object.keys(singlesOf(made.user)).filter(name => name.includes('extras')), []);
 });
 
 test('takes the connection a selected preset states, unless the user states another', () => {

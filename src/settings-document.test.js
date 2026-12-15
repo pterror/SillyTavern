@@ -145,12 +145,12 @@ test('exports each kind as the range resolves it, keyed as upstream\'s file is a
     await openSettingsDocument(directories, handle);
     const user = { handle, directories };
     const document = settingsDocumentOf(directories);
-    await settingsStore.writeSettingsKeys(directories, { 'power_user.trim_sentences': true, amount_gen: 222, max_context: 4444 });
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.single_line': true, amount_gen: 222, max_context: 4444 });
     await presetPorts.importUpstream(user, 'reasoning', 'Reasons', { prefix: '<r>', suffix: '</r>', separator: '\n' });
     assert.equal(await presetPorts.applyPreset(tabScope(user), 'Reasons', true), null);
     const exported = await presetPorts.exportUpstream(tabScope(user), ['context', 'preset', 'reasoning']);
     assert.deepEqual([exported.reasoning?.name, exported.reasoning?.prefix], ['Reasons', '<r>']);
-    assert.equal(exported.context?.trim_sentences, true, 'a context template holds the settings kept on power_user');
+    assert.equal(exported.context?.single_line, true, 'a context template holds the settings kept on power_user');
     assert.ok(typeof exported.context?.name === 'string');
     const preset = /** @type {Record<string, unknown>} */ (exported.preset);
     assert.ok(preset.temp !== undefined);

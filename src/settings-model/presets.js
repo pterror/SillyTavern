@@ -106,6 +106,9 @@ export function instructFile(file) {
     return Object.fromEntries(Object.entries(migrated).filter(([key]) => held.has(key)));
 }
 
+/** Keys of upstream's files whose settings were removed, as no code read them: left out without a word. */
+const REMOVED_FILE_KEYS = Object.freeze(['extensions', 'trim_sentences']);
+
 /**
  * A section's file as the settings it states; its name is the preset's. A key naming no setting (none the schema
  * has) is left out.
@@ -119,7 +122,7 @@ export function sectionStatements(section, file, leftOut = () => {}) {
     /** @type {Record<string, unknown>} */
     const out = {};
     for (const [key, value] of Object.entries(file)) {
-        if (key === 'name') continue;
+        if (key === 'name' || REMOVED_FILE_KEYS.includes(key)) continue;
         const setting = lengths[key] ?? BY_FILE_KEY.get(section)?.get(key);
         if (setting === undefined || schemaOf(setting) === undefined) leftOut(key);
         else out[setting] = value;

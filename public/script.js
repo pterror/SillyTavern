@@ -418,7 +418,6 @@ export let swipeState = SWIPE_STATE.NONE;
 let importFlashTimeout;
 let firstRun = false;
 let settingsReady = false;
-let currentVersion = '0.0.0';
 export let displayVersion = 'SillyTavern';
 
 charactersStore.onChange(() => invalidateCharactersFuseIndex());
@@ -1017,7 +1016,6 @@ async function getClientVersion() {
         const response = await fetch('/version');
         const data = await response.json();
         displayVersion = `SillyTavern ${data.pkgVersion}`;
-        currentVersion = data.pkgVersion;
 
         if (data.gitRevision && data.gitBranch) {
             displayVersion += ` '${data.gitBranch}' (${data.gitRevision})`;
@@ -5094,7 +5092,6 @@ async function runSettingsSave({ full }) {
 function settingsPayload() {
     return {
         firstRun: firstRun,
-        currentVersion: currentVersion,
         active_character: active_character,
         active_group: active_group,
         amount_gen: amount_gen,

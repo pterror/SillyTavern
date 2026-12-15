@@ -116,7 +116,7 @@ Each switch is as the first statement covering the setting has it, so switches s
   (`connection/chat/source`) and each source's model and options (`connection/chat/<source>/model`), the text
   completion backend (`connection/text/source`) and each one's model, options and server
   (`connection/text/<type>/url`), Kobold's server, NovelAI's model, Horde's settings (`connection/horde/<key>`), the
-  proxy's address and password (`connection/proxy/url`, `/password`), Extras' address. The page and upstream hold them
+  proxy's address and password (`connection/proxy/url`, `/password`). The page and upstream hold them
   at upstream's paths, which only the import and the page's settings map; the page is given them as its range
   resolves them, and keeps only a change of its own it hasn't sent. So are the other settings a preset switched on or
   off changes and the page shows outside the settings panel's fields: the formatting templates, NovelAI's and

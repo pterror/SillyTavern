@@ -213,7 +213,6 @@ export const settingsToUpdate = {
     azure_deployment_name: ['#azure_deployment_name', 'azure_deployment_name', false, true],
     azure_api_version: ['#azure_api_version', 'azure_api_version', false, true],
     azure_openai_model: ['#azure_openai_model', 'azure_openai_model', false, true],
-    extensions: ['#NULL_SELECTOR', 'extensions', false, false],
 };
 
 /**

@@ -62,6 +62,23 @@ export function isAppDefault(value) {
     return Boolean(value) && typeof value === 'object' && /** @type {any} */ (value).$default === true && Object.keys(/** @type {object} */ (value)).length === 1;
 }
 
+/** The Extras API's settings, under `extension_settings`. */
+const EXTRAS_KEYS = Object.freeze(['apiUrl', 'apiKey', 'autoConnect']);
+
+/** The page's paths of the settings removed because no code read them, and the Extras API's settings. */
+export const REMOVED_SETTING_PATHS = Object.freeze([
+    'power_user.allow_name1_display', 'power_user.allow_name2_display', 'power_user.experimental_macro_engine',
+    'power_user.lazy_load', 'power_user.macro_text_color', 'power_user.message_token_count_enabled',
+    'power_user.never_resize_avatars', 'power_user.trim_sentences', 'power_user.auto_fix_generated_markdown',
+    'power_user.console_log_prompts', 'power_user.removeXML', 'power_user.smooth_streaming',
+    'power_user.smooth_streaming_no_think', 'power_user.smooth_streaming_speed', 'power_user.image_overswipe',
+    'power_user.instruct.extensions', 'power_user.context.extensions', 'power_user.sysprompt.extensions',
+    'power_user.reasoning.extensions', 'oai_settings.extensions', 'textgenerationwebui_settings.extensions',
+    'kai_settings.extensions', 'nai_settings.extensions', 'oai_settings.api_url_scale', 'currentVersion',
+    'background.animated', 'background.color', 'background.file', 'background.folders', 'background.thumbnail',
+    'background.title', ...EXTRAS_KEYS.map(key => `extension_settings.${key}`),
+]);
+
 export const DEAD_PATHS = Object.freeze([
     'selected_button', 'background.thumbnailColumns', 'extension_settings.note.wiAddition', 'extension_settings.quickReply', 'extension_settings.quickReplyV2', 'extension_settings.variables',
     'power_user.auto_sort_tags', 'power_user.charGalleryView', 'power_user.guidance_scale', 'power_user.import_card_tags',
@@ -74,6 +91,7 @@ export const DEAD_PATHS = Object.freeze([
     'power_user.persona_auto_lock', 'power_user.model_templates_mappings', 'extension_settings.connectionManager',
     'power_user.instruct_derived', 'power_user.context_derived', 'power_user.instruct.activation_regex',
     'power_user.instruct.bind_to_context', 'oai_settings.bind_preset_to_connection', 'power_user.preset_order',
+    ...REMOVED_SETTING_PATHS,
 ]);
 
 export const DERIVED_PATHS = Object.freeze([
@@ -95,7 +113,6 @@ const ELSEWHERE = Object.freeze(['tags', 'tag_map']);
  * @property {Record<string, unknown>} unknown
  * @property {Record<string, unknown>} elsewhere
  * @property {Record<string, any>} statements
- * @property {{ value: string }[]} secrets the Extras API key the settings give, kept in the secrets store
  * @property {string[]} warnings
  * @property {string[]} [kept]
  * @property {boolean} [choicesByName]
@@ -559,9 +576,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     const backend = at(settings, 'textgenerationwebui_settings.type');
     if (urls && typeof urls === 'object' && typeof backend === 'string' && Object.hasOwn(urls, backend)) state(TEXT_URL, urls[backend], `${SERVER_URLS}.${backend}`);
     drop(settings, SERVER_URLS);
-    for (const key of ['apiUrl', 'autoConnect']) if (Object.hasOwn(ext, key)) stateAt(`extension_settings.${key}`, ext[key]);
-    statements.secrets = typeof ext.apiKey === 'string' && ext.apiKey !== '' ? [{ value: ext.apiKey }] : [];
-    for (const key of ['apiUrl', 'apiKey', 'autoConnect']) delete ext[key];
+    for (const key of EXTRAS_KEYS) delete ext[key];
     const fromCapabilities = capabilitiesFromUpstream(ext, entities, newKey);
     entities.push(...fromCapabilities.connections);
     statements.capabilities = fromCapabilities.capabilities;
@@ -656,7 +671,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
             delete: Object.keys(had).filter(id => !Object.hasOwn(values, id)),
         }),
     });
-    return { user, entities, ext: extOut, unknown, elsewhere, statements, secrets: statements.secrets, warnings };
+    return { user, entities, ext: extOut, unknown, elsewhere, statements, warnings };
 }
 
 /**
@@ -678,12 +693,12 @@ export function catalogOf(presets) {
 
 /**
  * @param {UserModel} model
- * @param {{ extrasApiKey?: string, places?: import('../settings-cascade.js').Place[], within?: (place: import('../settings-cascade.js').Place) => boolean, viewing?: string[] }} [options]
+ * @param {{ places?: import('../settings-cascade.js').Place[], within?: (place: import('../settings-cascade.js').Place) => boolean, viewing?: string[] }} [options]
  *   places: every place but the user's and the presets', at the levels of the cascade; within: the places whose
  *   statements of values are read, all when absent; viewing: the presets read though no place switches them on
  * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string> }}
  */
-export function assemble(model, { extrasApiKey, places: closer = [], within = () => true, viewing = [] } = {}) {
+export function assemble(model, { places: closer = [], within = () => true, viewing = [] } = {}) {
     /** @type {string[]} */
     const warnings = [];
     /** @type {Record<string, any>} */
@@ -694,7 +709,7 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     const connections = userConnections(model);
     for (const object of ['oai_settings', 'textgenerationwebui_settings', 'kai_settings', 'nai_settings', 'horde_settings']) settings[object] = {};
     settings.textgenerationwebui_settings.server_urls = {};
-    settings.extension_settings = extrasApiKey === undefined ? {} : { apiKey: extrasApiKey };
+    settings.extension_settings = {};
 
     const { fields } = bundleLayout({});
     const catalog = { ...catalogOf(presetsIn(entities).statements), viewing };
@@ -799,7 +814,6 @@ export function unitOfPath(keys) {
     if (under(SERVER_URLS)) return { kind: 'connection', path: SERVER_URLS };
     const [top, second] = keys;
     if (top === 'extension_settings' && second !== undefined) {
-        if (second === 'apiKey') return { kind: 'connection', path: 'extension_settings.apiKey' };
         return { kind: 'ext', key: second };
     }
     if (ELSEWHERE.includes(top)) return { kind: 'ignored', path: top };

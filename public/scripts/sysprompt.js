@@ -33,7 +33,6 @@ export async function sysPromptFromServer(prompt) {
     toggleSystemPromptDisabledControls();
     power_user.sysprompt.content = prompt.content || '';
     power_user.sysprompt.post_history = prompt.post_history || '';
-    power_user.sysprompt.extensions = structuredClone(prompt.extensions ?? {});
     $content.val(power_user.sysprompt.content);
     $postHistory.val(power_user.sysprompt.post_history);
     if (!CSS.supports('field-sizing', 'content')) {

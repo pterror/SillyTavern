@@ -13,7 +13,6 @@ const ELSEWHERE = {
     'textgenerationwebui_settings.bypass_status_check': 'the connection panel',
     'textgenerationwebui_settings.openrouter_allow_fallbacks': 'the connection panel',
     'textgenerationwebui_settings.generic_model': 'the connection panel',
-    'textgenerationwebui_settings.extensions': 'the backend extensions list, not a field',
 };
 
 describe('settings declarations', () => {

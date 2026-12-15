@@ -9,7 +9,7 @@
 // - `sections`: the upstream preset kinds whose files hold the setting (`preset.openai`, `template.instruct`, `theme`...);
 //   `file` the key that holds it in such a file, for a setting one kind's files hold under a key of their own;
 // - `family`: the API family a preset's setting is for: `cc`, `textgen`, `novel` or `kobold`; `worldInfo` for lorebooks;
-// - `connection`: which part of the connection: `api`, `chat`, `text`, `kobold`, `novel`, `horde`, `proxy`, `extras`
+// - `connection`: which part of the connection: `api`, `chat`, `text`, `kobold`, `novel`, `horde`, `proxy`
 //   or `secret`; `source` the chat completion source or text completion backend it is one of; `model: true` a
 //   source's model;
 // - `regex`: the scope of the regex scripts a setting lists: `global`, `scoped` or `preset`;
@@ -78,8 +78,6 @@ export const SETTINGS = Object.freeze({
         model: true,
         default: 'clio-v1',
     },
-    'connection/extras/url': { page: ['extension_settings.apiUrl'], connection: 'extras' },
-    'connection/extras/auto_connect': { page: ['extension_settings.autoConnect'], connection: 'extras' },
     'connection/secret': {
         page: ['oai_settings.secret_id', 'textgenerationwebui_settings.secret_id'],
         connection: 'secret',
@@ -589,7 +587,6 @@ export const SETTINGS = Object.freeze({
         family: 'cc',
         default: false,
     },
-    'chat/api_url_scale': { page: ['oai_settings.api_url_scale'], family: 'cc' },
     amount_gen: {
         page: ['amount_gen'],
         sections: ['preset.textgenerationwebui', 'preset.novel', 'preset.kobold'],
@@ -3028,13 +3025,6 @@ export const SETTINGS = Object.freeze({
         family: 'cc',
         default: [],
     },
-    'chat/extensions': {
-        page: ['oai_settings.extensions'],
-        sections: ['preset.openai'],
-        file: 'extensions',
-        family: 'cc',
-        default: {},
-    },
     'text/sampler_order': {
         page: ['textgenerationwebui_settings.sampler_order'],
         sections: ['preset.textgenerationwebui'],
@@ -3117,13 +3107,6 @@ export const SETTINGS = Object.freeze({
         file: 'logit_bias',
         family: 'textgen',
         default: [],
-    },
-    'text/extensions': {
-        page: ['textgenerationwebui_settings.extensions'],
-        sections: ['preset.textgenerationwebui'],
-        file: 'extensions',
-        family: 'textgen',
-        default: {},
     },
     'novel/temperature': {
         page: ['nai_settings.temperature'],
@@ -3293,13 +3276,6 @@ export const SETTINGS = Object.freeze({
         family: 'novel',
         default: [],
     },
-    'novel/extensions': {
-        page: ['nai_settings.extensions'],
-        sections: ['preset.novel'],
-        file: 'extensions',
-        family: 'novel',
-        default: {},
-    },
     'kobold/temp': {
         page: ['kai_settings.temp'],
         sections: ['preset.kobold'],
@@ -3411,13 +3387,6 @@ export const SETTINGS = Object.freeze({
         file: 'grammar',
         family: 'kobold',
         default: '',
-    },
-    'kobold/extensions': {
-        page: ['kai_settings.extensions'],
-        sections: ['preset.kobold'],
-        file: 'extensions',
-        family: 'kobold',
-        default: {},
     },
     'kobold/seed': { page: ['kai_settings.seed'], family: 'kobold', default: -1 },
     'kobold/gui_settings': { page: ['kai_settings.gui_settings'], family: 'kobold', default: true },
@@ -3546,11 +3515,6 @@ export const SETTINGS = Object.freeze({
         file: 'sequences_as_stop_strings',
         default: true,
     },
-    'instruct/extensions': {
-        page: ['power_user.instruct.extensions'],
-        sections: ['template.instruct'],
-        file: 'extensions',
-    },
     'instruct/enabled': { page: ['power_user.instruct.enabled'], default: false },
     'context/example_separator': {
         page: ['power_user.context.example_separator'],
@@ -3670,16 +3634,6 @@ export const SETTINGS = Object.freeze({
             },
         ],
     },
-    'context/trim_sentences': {
-        page: ['power_user.trim_sentences'],
-        sections: ['template.context'],
-        file: 'trim_sentences',
-    },
-    'context/extensions': {
-        page: ['power_user.context.extensions'],
-        sections: ['template.context'],
-        file: 'extensions',
-    },
     'sysprompt/content': {
         page: ['power_user.sysprompt.content'],
         sections: ['template.sysprompt'],
@@ -3691,11 +3645,6 @@ export const SETTINGS = Object.freeze({
         sections: ['template.sysprompt'],
         file: 'post_history',
         default: '',
-    },
-    'sysprompt/extensions': {
-        page: ['power_user.sysprompt.extensions'],
-        sections: ['template.sysprompt'],
-        file: 'extensions',
     },
     'sysprompt/enabled': { page: ['power_user.sysprompt.enabled'], default: true },
     'reasoning/prefix': {
@@ -3715,11 +3664,6 @@ export const SETTINGS = Object.freeze({
         sections: ['template.reasoning'],
         file: 'separator',
         default: '\n',
-    },
-    'reasoning/extensions': {
-        page: ['power_user.reasoning.extensions'],
-        sections: ['template.reasoning'],
-        file: 'extensions',
     },
     'reasoning/auto_parse': { page: ['power_user.reasoning.auto_parse'], default: false },
     'reasoning/add_to_prompts': { page: ['power_user.reasoning.add_to_prompts'], default: false },
@@ -3865,8 +3809,6 @@ export const SETTINGS = Object.freeze({
     'regex/global': { regex: 'global' },
     'regex/scoped': { regex: 'scoped' },
     'regex/preset': { regex: 'preset' },
-    allow_name1_display: { page: ['power_user.allow_name1_display'] },
-    allow_name2_display: { page: ['power_user.allow_name2_display'] },
     always_allow_custom_css: { page: ['power_user.always_allow_custom_css'], default: false },
     auto_connect: { page: ['power_user.auto_connect'], default: false },
     auto_continue: {
@@ -3874,7 +3816,6 @@ export const SETTINGS = Object.freeze({
         combine: 'merge',
         default: { enabled: false, allow_chat_completions: false, target_length: 400 },
     },
-    auto_fix_generated_markdown: { page: ['power_user.auto_fix_generated_markdown'] },
     auto_save_msg_edits: { page: ['power_user.auto_save_msg_edits'], default: false },
     auto_swipe: { page: ['power_user.auto_swipe'], default: false },
     auto_swipe_blacklist: { page: ['power_user.auto_swipe_blacklist'], default: [] },
@@ -3888,42 +3829,31 @@ export const SETTINGS = Object.freeze({
     chat_truncation: { page: ['power_user.chat_truncation'], default: 100 },
     collapse_newlines: { page: ['power_user.collapse_newlines'], default: false },
     confirm_message_delete: { page: ['power_user.confirm_message_delete'], default: true },
-    console_log_prompts: { page: ['power_user.console_log_prompts'] },
     continue_on_send: { page: ['power_user.continue_on_send'], default: false },
     custom_stopping_strings: { page: ['power_user.custom_stopping_strings'], default: '' },
     custom_stopping_strings_macro: { page: ['power_user.custom_stopping_strings_macro'], default: true },
     editor_toolbar: { page: ['power_user.editor_toolbar'], default: [] },
     enable_md_hotkeys: { page: ['power_user.enable_md_hotkeys'], default: false },
     encode_tags: { page: ['power_user.encode_tags'], default: false },
-    experimental_macro_engine: { page: ['power_user.experimental_macro_engine'] },
     external_media_allowed_overrides: { page: ['power_user.external_media_allowed_overrides'], default: [] },
     external_media_forbidden_overrides: { page: ['power_user.external_media_forbidden_overrides'], default: [] },
     fastui_bg_color: { page: ['power_user.fastui_bg_color'] },
     forbid_external_media: { page: ['power_user.forbid_external_media'], default: true },
     forbid_linked_lorebooks: { page: ['power_user.forbid_linked_lorebooks'], default: true },
     fuzzy_search: { page: ['power_user.fuzzy_search'], default: false },
-    image_overswipe: { page: ['power_user.image_overswipe'], default: 'generate' },
     keybindings: { page: ['power_user.keybindings'], default: {} },
-    lazy_load: { page: ['power_user.lazy_load'] },
-    macro_text_color: { page: ['power_user.macro_text_color'] },
     markdown_escape_strings: { page: ['power_user.markdown_escape_strings'], default: '' },
     media_autoplay: { page: ['power_user.media_autoplay'], default: false },
     media_volume: { page: ['power_user.media_volume'], default: 50 },
-    message_token_count_enabled: { page: ['power_user.message_token_count_enabled'] },
-    never_resize_avatars: { page: ['power_user.never_resize_avatars'] },
     pin_examples: { page: ['power_user.pin_examples'], default: false },
     play_message_sound: { page: ['power_user.play_message_sound'], default: false },
     play_sound_unfocused: { page: ['power_user.play_sound_unfocused'], default: true },
     prefer_character_jailbreak: { page: ['power_user.prefer_character_jailbreak'], default: true },
     prefer_character_prompt: { page: ['power_user.prefer_character_prompt'], default: true },
-    removeXML: { page: ['power_user.removeXML'] },
     request_token_probabilities: { page: ['power_user.request_token_probabilities'], default: false },
     sampler_select: { page: ['power_user.sampler_select'] },
     send_on_enter: { page: ['power_user.send_on_enter'], default: 0 },
     show_tag_filters: { page: ['power_user.show_tag_filters'], default: false },
-    smooth_streaming: { page: ['power_user.smooth_streaming'], default: false },
-    smooth_streaming_no_think: { page: ['power_user.smooth_streaming_no_think'], default: false },
-    smooth_streaming_speed: { page: ['power_user.smooth_streaming_speed'], default: 50 },
     sort_field: { page: ['power_user.sort_field'], default: 'name' },
     sort_order: { page: ['power_user.sort_order'], default: 'asc' },
     sort_rule: { page: ['power_user.sort_rule'], default: null },
@@ -3939,12 +3869,6 @@ export const SETTINGS = Object.freeze({
     user_prompt_bias: { page: ['power_user.user_prompt_bias'], default: '' },
     'world_info/books': { page: ['world_info_settings.world_info'], family: 'worldInfo' },
     'background/name': { page: ['background.name'], subject: 'background' },
-    'background/animated': { page: ['background.animated'], subject: 'background' },
-    'background/color': { page: ['background.color'], subject: 'background' },
-    'background/file': { page: ['background.file'], subject: 'background' },
-    'background/folders': { page: ['background.folders'], subject: 'background' },
-    'background/thumbnail': { page: ['background.thumbnail'], subject: 'background' },
-    'background/title': { page: ['background.title'], subject: 'background' },
     // The Backgrounds page's options; their values are @st/backgrounds' FITTINGS, SORT_ORDERS and TILE_SIZE.
     'background/fitting': {
         page: ['background.fitting'],
@@ -3996,7 +3920,6 @@ export const SETTINGS = Object.freeze({
         whole: true,
     },
     firstRun: { page: ['firstRun'] },
-    currentVersion: { page: ['currentVersion'] },
     active_character: { page: ['active_character'] },
     active_group: { page: ['active_group'] },
     persona: { page: ['persona'], subject: 'persona' },

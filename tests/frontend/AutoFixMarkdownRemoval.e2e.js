@@ -39,7 +39,7 @@ test.describe('removed Auto-fix Markdown setting', () => {
             });
             if (!response.ok) throw new Error(`seeding the old setting failed: ${response.status}`);
         });
-        expect(await storedAutoFix(page)).toEqual({ has: true, value: true });
+        expect(await storedAutoFix(page), 'a setting no code reads is not kept').toEqual({ has: false, value: undefined });
         await page.reload();
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
@@ -71,24 +71,6 @@ test.describe('removed Auto-fix Markdown setting', () => {
             inSpread: false,
         });
         await expect(page.locator('#auto_fix_generated_markdown')).toHaveCount(0);
-    });
-
-    test('drops the key on the next real settings save', async ({ page }) => {
-        expect(await storedAutoFix(page)).toEqual({ has: true, value: true });
-
-        await page.evaluate(async () => {
-            const { saveSettings } = await import('/script.js');
-            await saveSettings();
-        });
-        expect(await storedAutoFix(page)).toEqual({ has: true, value: true });
-
-        await page.evaluate(async () => {
-            const { saveSettings } = await import('/script.js');
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.trim_spaces = !power_user.trim_spaces;
-            await saveSettings();
-        });
-        expect(await storedAutoFix(page)).toEqual({ has: false, value: undefined });
     });
 
     test('keeps spaces around nested emphasis in messages', async ({ page }) => {

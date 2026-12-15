@@ -316,7 +316,8 @@ test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'text/streaming', path: 'textgenerationwebui_settings.streaming' });
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'input_sequence']), { kind: 'field', field: 'instruct/input_sequence', path: 'power_user.instruct.input_sequence' });
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'enabled']), { kind: 'field', field: 'instruct/enabled', path: 'power_user.instruct.enabled' });
-    assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'field', field: 'context/trim_sentences', path: 'power_user.trim_sentences' });
+    assert.deepEqual(unitOfPath(['power_user', 'single_line']), { kind: 'field', field: 'context/single_line', path: 'power_user.single_line' });
+    assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'ignored', path: 'power_user.trim_sentences' }, 'a setting no code read');
     assert.deepEqual(unitOfPath(['power_user', 'main_text_color']), { kind: 'field', field: 'theme/main_text_color', path: 'power_user.main_text_color' });
     assert.deepEqual(unitOfPath(['power_user', 'stscript', 'autocomplete', 'state']), { kind: 'ignored', path: 'power_user.stscript' });
     assert.deepEqual(unitOfPath(['extension_settings', 'dice', 'x']), { kind: 'ext', key: 'dice' });

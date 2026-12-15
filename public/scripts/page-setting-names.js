@@ -18,7 +18,7 @@ const MEDIA = Object.freeze(['media_volume', 'media_autoplay']);
 const EXTERNAL_MEDIA = Object.freeze(['forbid_external_media', 'external_media_allowed_overrides', 'external_media_forbidden_overrides']);
 
 /** How a streamed reply is drawn: how often, and how smoothly. */
-const STREAMING = Object.freeze(['stream_fade_in', 'streaming_fps', 'smooth_streaming', 'smooth_streaming_no_think', 'smooth_streaming_speed']);
+const STREAMING = Object.freeze(['stream_fade_in', 'streaming_fps']);
 
 /** What Enter and an empty send do. */
 const SENDING = Object.freeze(['send_on_enter', 'continue_on_send']);
@@ -32,8 +32,6 @@ const CONFIRM_DELETE = Object.freeze(['confirm_message_delete']);
 /** Whether a card's styles are applied without asking. */
 const CARD_STYLES = Object.freeze(['always_allow_custom_css']);
 
-/** What swiping past the last image of a message does: generate another, or go back to the first. */
-const IMAGE_OVERSWIPE = Object.freeze(['image_overswipe']);
 
 /** Whether an API URL is used as given, rather than with the path its API is known to have. */
 
@@ -43,4 +41,4 @@ const KEYS = Object.freeze(['enable_md_hotkeys']);
 /** The buttons a text editor's toolbar shows. */
 const EDITOR_TOOLBAR = Object.freeze(['editor_toolbar']);
 
-export const PAGE_SETTINGS = Object.freeze(['aux_field', ...EDITOR_TOOLBAR, ...KEYS, ...IMAGE_OVERSWIPE, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);
+export const PAGE_SETTINGS = Object.freeze(['aux_field', ...EDITOR_TOOLBAR, ...KEYS, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

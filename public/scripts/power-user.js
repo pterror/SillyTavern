@@ -32,7 +32,6 @@ import { loadSystemPrompts } from './sysprompt.js';
 import { fuzzySearchCategories } from './filters.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
-import { IMAGE_OVERSWIPE } from './constants.js';
 import { t } from './i18n.js';
 import { initKeySettings } from './key-settings.js';
 import { applyMacroColors, macroColorsOf } from './macro-colors.js';
@@ -55,7 +54,6 @@ const SEND_ON_ENTER = 'send_on_enter';
 const AUTO_SAVE_EDITS = 'auto_save_msg_edits';
 const CONFIRM_DELETE = 'confirm_message_delete';
 const ALWAYS_ALLOW_CARD_CSS = 'always_allow_custom_css';
-const IMAGE_OVERSWIPE_SETTING = 'image_overswipe';
 const MARKDOWN_HOTKEYS = 'enable_md_hotkeys';
 const EDITOR_TOOLBAR = 'editor_toolbar';
 const CONTINUE_ON_SEND = 'continue_on_send';
@@ -731,7 +729,6 @@ export async function loadPowerUserSettings(settings) {
     $('#play_message_sound').prop('checked', viewState(MESSAGE_SOUND, false) === true);
     $('#play_sound_unfocused').prop('checked', viewState(MESSAGE_SOUND_UNFOCUSED, true) === true);
     showMedia();
-    //$("#removeXML").prop("checked", power_user.removeXML);
     $('#prefer_character_prompt').prop('checked', power_user.prefer_character_prompt);
     $('#prefer_character_jailbreak').prop('checked', power_user.prefer_character_jailbreak);
     $(`input[name="avatar_style"][value="${power_user.avatar_style}"]`).prop('checked', true);
@@ -762,7 +759,6 @@ export async function loadPowerUserSettings(settings) {
     $('#allow_external_media').prop('checked', !externalMediaForbidden());
     $('#download_linked_lorebooks').prop('checked', !power_user.forbid_linked_lorebooks);
     $('#media_display').val(power_user.media_display);
-    showImageOverswipe();
 
     refreshCharacterSearchControls();
     updateRandomSortRerollVisibility();
@@ -855,7 +851,6 @@ export function getContextSettings() {
  */
 export async function contextFromServer(values) {
     const settings = structuredClone(values);
-    /** @type {Record<string, any>} */ (power_user.context).extensions = structuredClone(settings.extensions ?? {});
     for (const key of CONTEXT_PROMPT_KEYS) power_user.context[key] = structuredClone(settings[key] ?? []);
     for (const control of contextControls) {
         const value = settings[control.property] ?? control.defaultValue;
@@ -1254,10 +1249,6 @@ export function markdownHotkeys() {
     return pageBoolean(MARKDOWN_HOTKEYS, false);
 }
 
-function showImageOverswipe() {
-    $('#image_overswipe').val(String(viewState(IMAGE_OVERSWIPE_SETTING, IMAGE_OVERSWIPE.GENERATE)));
-}
-
 /** @returns {boolean} whether a card's styles are applied without asking first */
 export function alwaysAllowsCardStyles() {
     return pageBoolean(ALWAYS_ALLOW_CARD_CSS, false);
@@ -1646,9 +1637,6 @@ jQuery(() => {
 
     bindPageControl(STREAMING_FPS, '#streaming_fps', 30, { counter: '#streaming_fps_counter' });
     bindPageControl(STREAM_FADE_IN, '#stream_fade_in', false);
-    bindPageControl('smooth_streaming', '#smooth_streaming', false);
-    bindPageControl('smooth_streaming_no_think', '#smooth_streaming_no_think', false);
-    bindPageControl('smooth_streaming_speed', '#smooth_streaming_speed', 50);
 
     $('input[name="font_scale"]').on('input', async function (e, data) {
         const applyMode = data?.forced ? 'forced' : 'normal';
@@ -1890,10 +1878,6 @@ jQuery(() => {
         }
     });
 
-    watchViewState(IMAGE_OVERSWIPE_SETTING, showImageOverswipe);
-    $('#image_overswipe').on('input', function () {
-        setViewState(IMAGE_OVERSWIPE_SETTING, String($(this).val()));
-    });
 
     $(document).on('click', '#debug_table [data-debug-function]', function () {
         const functionId = $(this).data('debug-function');

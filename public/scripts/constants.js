@@ -99,15 +99,6 @@ export const MEDIA_DISPLAY = {
 
 /**
  * @readonly
- * @enum {string}
- */
-export const IMAGE_OVERSWIPE = {
-    GENERATE: 'generate',
-    ROLLOVER: 'rollover',
-};
-
-/**
- * @readonly
  */
 export const MEDIA_TYPE = {
     getFromMime: (/** @type {string} */ mimeType) => {

@@ -696,7 +696,6 @@ export function reasoningFromServer(template) {
         power_user.reasoning[key] = template[key] ?? '';
         UI[`$${key}`].val(power_user.reasoning[key]);
     }
-    power_user.reasoning.extensions = structuredClone(template.extensions ?? {});
     textSettingsChanged();
 }
 

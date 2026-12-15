@@ -5,7 +5,6 @@ import { setSettingsDocument, settingsDocumentOf } from './settings-documents.js
 import { FILES_ASIDE, legacySettingsPath, readAllSettings, settingsDirPath } from './settings-store.js';
 import { userStore } from './user-stores.js';
 import { TYPE } from './library-codes.js';
-import { SECRET_KEYS, readSecret, writeSecret } from './endpoints/secrets.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
 import { assemble, catalogOf, importUpstream, modelOf, unitOfPath } from './settings-model/settings-compat.js';
 import { ANY_SETTING, PRESET_LEVEL, StaleStatements, changed, covers, editField, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
@@ -198,7 +197,6 @@ async function open(directories, handle) {
         const files = presetsFromFiles(folderFiles(directories, warnings), newKey);
         const made = importUpstream(upstream, { presets: files.presets, newKey });
         made.entities.unshift(...files.drafts);
-        for (const { value } of made.secrets) writeSecret(directories, SECRET_KEYS.EXTRAS, value);
         const written = await writeUserModel(lib, handle, made);
         for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
         await takeUpstreamLastOpened(lib, handle, upstream);
@@ -238,7 +236,6 @@ async function open(directories, handle) {
     }
     /** @type {import('./settings-model/settings-compat.js').UserModel} */
     let current = model;
-    const extrasKey = () => readSecret(directories, SECRET_KEYS.EXTRAS) ?? undefined;
 
     /** @type {{ model: object, catalog: import('./settings-cascade.js').Catalog } | null} */
     let catalogMemo = null;
@@ -261,8 +258,8 @@ async function open(directories, handle) {
     const contexts = new Map();
     /** @type {Record<string, string> | null} */
     let userSourcesMemo = null;
-    const userSources = () => (userSourcesMemo ??= assemble(current, { extrasApiKey: extrasKey() }).sources);
-    const assembleUser = () => assemble(current, { extrasApiKey: extrasKey() }).settings;
+    const userSources = () => (userSourcesMemo ??= assemble(current).sources);
+    const assembleUser = () => assemble(current).settings;
     const userPlace = () => ({ level: 'user', statements: current.user.statements });
 
     /**
@@ -428,7 +425,7 @@ async function open(directories, handle) {
         const key = JSON.stringify([range.from, range.to, closer, viewing]);
         let found = contexts.get(key);
         if (!found) {
-            const assembled = assemble(current, { extrasApiKey: extrasKey(), places: closer, within, viewing });
+            const assembled = assemble(current, { places: closer, within, viewing });
             found = { settings: assembled.settings, sources: assembled.sources };
             if (contexts.size >= VIEWS_KEPT) contexts.delete(/** @type {string} */ (contexts.keys().next().value));
             contexts.set(key, found);
@@ -703,7 +700,6 @@ async function open(directories, handle) {
                 const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
                 nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === TYPE.preset && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
-                for (const { value } of nextModel.secrets) if (value !== extrasKey()) writeSecret(directories, SECRET_KEYS.EXTRAS, value);
                 await commit({ ...nextModel, elsewhere: {} });
                 if (mine === latest) document.settings = assembleUser();
             });

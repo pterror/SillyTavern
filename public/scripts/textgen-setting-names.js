@@ -12,5 +12,5 @@ export const setting_names = [
     'spaces_between_special_tokens', 'speculative_ngram', 'sampler_order', 'sampler_priority',
     'samplers', 'samplers_priorities', 'n', 'logit_bias', 'custom_model', 'bypass_status_check',
     'openrouter_allow_fallbacks', 'xtc_threshold', 'xtc_probability', 'nsigma', 'min_keep',
-    'generic_model', 'extensions', 'json_schema_allow_empty', 'adaptive_target', 'adaptive_decay',
+    'generic_model', 'json_schema_allow_empty', 'adaptive_target', 'adaptive_decay',
 ];
