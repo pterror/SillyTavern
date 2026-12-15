@@ -14,8 +14,9 @@ world, bookmark and chat (a chat's as one list at its root and one at each messa
 the app now reads them, under the settings' names now, the view settings' values as their types (a list's tag
 filters one value). Each text completion backend's server stated becomes a preset of its own: the user's backend in
 use's switched on at the user, a place's for a backend it doesn't state switched on at that place; the greeting a tab
-showed for a character is stated at the character; KoboldAI's 'gui' choice is the setting kobold/gui_settings on, and
-each KoboldAI preset states it off. A user's value the presets the user switches on give already is left out. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
+showed for a character is stated at the character; KoboldAI's 'gui' choice is the setting kobold/gui_settings on,
+another choice (older ones at the top level) switches on the KoboldAI preset of its name, and each KoboldAI preset
+states the setting off. A user's value the presets the user switches on give already is left out. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const dataRoot = args['data-root'];
@@ -56,11 +57,17 @@ const OLD_TEXT_URL = /^connection\/text\/([^/]+)\/url$/;
 /** The greeting a tab showed for a character, before the setting `greeting` at the character: `view/greeting/<avatar>`. */
 const OLD_GREETING = 'view/greeting/';
 const GREETING = 'greeting';
-/** Names stored for a section's choice, which no setting has now (presets are switched on): KoboldAI's preset choice
- * and the order of each section's preset list. Their statements are left out, but KoboldAI's `gui` choice's. */
-const RETIRED = Object.freeze(['kai_settings.preset_settings', 'power_user.preset_order', 'preset_order']);
-/** KoboldAI's `gui` choice of its preset (`kai_settings.preset_settings`) used KoboldAI's own settings: this setting. */
+/** Names stored for a section's choice, which no setting has now (presets are switched on): the order of each
+ * section's preset list. Their statements are left out. */
+const RETIRED = Object.freeze(['power_user.preset_order', 'preset_order']);
+/** KoboldAI's preset choice, `gui` (KoboldAI's own settings: `KOBOLD_GUI` on) or a preset's name (the preset
+ * switched on, `KOBOLD_GUI` off), at the page's path and, before it, at the top level. */
+const KOBOLD_CHOICES = Object.freeze(['kai_settings.preset_settings', 'preset_settings']);
 const KOBOLD_GUI = 'kobold/gui_settings';
+/** The KoboldAI presets of the user being converted, by name. @type {Map<string, string>} */
+let koboldPresets = new Map();
+/** The KoboldAI preset names chosen that no preset has, with how many statements chose each. @type {Map<string, number>} */
+const missingKobold = new Map();
 
 /** Each view setting's former name, and how its value was kept then: as it is, or as text of a number, a boolean or
  * JSON; `folder` text where 'none' stated none. */
@@ -254,6 +261,8 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
     const switches = [];
     /** @type {Record<string, string>} */
     const urls = {};
+    /** @type {Statement[]} the KoboldAI preset chosen, switched on */
+    const switched = [];
     /** @type {Map<string, { selected: string[], excluded: string[], favorites?: string, groups?: string }>} each list's tag filters */
     const filters = new Map();
     for (const [field, value] of Object.entries(overrides)) {
@@ -266,8 +275,16 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
         else if (backend !== undefined) {
             if (typeof value === 'string' && value !== '') urls[backend] = value;
         } else if (field.startsWith(OLD_GREETING) && greetings) greetings(field.slice(OLD_GREETING.length), value);
-        else if (field === 'kai_settings.preset_settings' && value === 'gui') values.push({ set: nameIs(KOBOLD_GUI), aspect: VALUE, value: true });
-        else if (RETIRED.includes(field)) count(retired, field);
+        else if (KOBOLD_CHOICES.includes(field)) {
+            if (field === 'preset_settings' && Object.hasOwn(overrides, 'kai_settings.preset_settings')) continue;
+            if (value === 'gui') values.push({ set: nameIs(KOBOLD_GUI), aspect: VALUE, value: true });
+            else if (typeof value === 'string' && value !== '') {
+                const key = koboldPresets.get(value);
+                if (key === undefined) count(missingKobold, value);
+                else switched.push(switchStatement(key));
+                values.push({ set: nameIs(KOBOLD_GUI), aspect: VALUE, value: false });
+            }
+        } else if (RETIRED.includes(field)) count(retired, field);
         else if (filter) {
             const [, list, tag, actionable] = filter;
             const name = TAG_FILTERS[/** @type {keyof typeof TAG_FILTERS} */ (list)];
@@ -294,7 +311,7 @@ function statementsOf(overrides, { label = 'a place', servers: serversOf = urls 
         return false;
     };
     /** @type {Statement[]} */
-    const out = [...values, ...orders.filter(settable).map(({ name, value }) => ({ set: /** @type {import('../src/settings-cascade.js').Predicate} */ (predicateOf(name)), aspect: ORDER, value }))];
+    const out = [...switched, ...values, ...orders.filter(settable).map(({ name, value }) => ({ set: /** @type {import('../src/settings-cascade.js').Predicate} */ (predicateOf(name)), aspect: ORDER, value }))];
     const kept = switches.filter(settable);
     kept.forEach(({ name, value }, i) => {
         if (!value || typeof value !== 'object' || Array.isArray(value)) return;
@@ -393,6 +410,26 @@ function userServers(urls, overrides) {
             out.push(switchStatement(key));
             console.log(`  preset ${key} switched on at the user, the backend in use's`);
         }
+    }
+    return out;
+}
+
+/**
+ * The KoboldAI presets, by name.
+ * @param {any} lib
+ * @param {Map<string, Statement[]>} presets each preset's statements as converted, by key
+ * @returns {Promise<Map<string, string>>}
+ */
+async function koboldPresetsOf(lib, presets) {
+    const out = new Map();
+    for await (const preset of entitiesOf(lib, TYPE.preset)) {
+        if (!holdsSection('preset.kobold', singlesOf({ statements: presets.get(preset.key) ?? [] }))) continue;
+        const found = preset.values.find((/** @type {{ field: unknown }} */ v) => v.field === 'name');
+        const name = found ? String(valueOf(found)) : preset.key;
+        out.set(name, preset.key);
+        // A file's name other kinds' files had too was told apart by its kind's label (`presetsFromFiles`).
+        const plain = name.replace(/ \(KoboldAI\)( \d+)?$/, '');
+        if (plain !== name && !out.has(plain)) out.set(plain, preset.key);
     }
     return out;
 }
@@ -673,12 +710,15 @@ try {
         console.log(`${handle}${dry ? ' (dry run)' : ''}`);
         const store = await userStore({ root: path.join(dataRoot, handle) }, handle);
         servers = { handle, taken: await presetNames(store.lib), keys: new Map(), drafts: [] };
-        await convertUser(store.lib, handle, await convertPresets(store.lib));
+        const presets = await convertPresets(store.lib);
+        koboldPresets = await koboldPresetsOf(store.lib, presets);
+        await convertUser(store.lib, handle, presets);
         await convertPlaces(store.lib);
         await convertChats(store);
         if (!dry) await writeDrafts(store.lib, servers.drafts);
     }
     for (const [name, count] of unconverted) console.warn(`No setting's name begins with ${JSON.stringify(name)}; ${count} statement(s) of it left out.`);
+    for (const [name, count] of missingKobold) console.warn(`The KoboldAI preset ${JSON.stringify(name)} was chosen, which is no preset; ${count} choice(s) of it left out (KoboldAI's own settings stated off).`);
     for (const [name, count] of retired) console.warn(`${JSON.stringify(name)} held a section's choice, which presets switched on replace; ${count} statement(s) of it left out.`);
     for (const [name, count] of backendSwitches) console.warn(`${JSON.stringify(`on/${name}`)} switched one backend's settings; ${count} statement(s) of it now switch the one server setting, ${TEXT_URL}, too.`);
     for (const [name, count] of unknownNames) console.warn(`${JSON.stringify(name)} is no setting's name, nor the page's path of one; ${count} statement(s) of it kept as they were.`);
