@@ -25,6 +25,9 @@ import { helpArea } from '@st/help/server';
 import { recentHistoryArea } from '@st/recent-history/server';
 import { recentHistoryPorts } from './recent-history-ports.js';
 import { tabsArea } from '@st/tabs/server';
+import { characterEditorArea } from '@st/character-editor/server';
+import { PAGE as CHARACTER_EDITOR_PAGE } from '@st/character-editor/protocol';
+import { characterEditorPorts } from './character-editor-store.js';
 import { PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
 import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
@@ -705,6 +708,7 @@ const usageStats = usageStatsArea({
 });
 
 export const nameStyles = nameStylesArea(nameStylesPorts({ libOf }));
+export const characterEditor = characterEditorArea(characterEditorPorts({ libOf }));
 resolveChatLinkNameStyles((context, scope, things, o) => nameStyles.nameStylesOf(context, scope, things, o));
 
 /**
@@ -922,11 +926,12 @@ export const tabs = tabsArea(tabPorts, [
     pageOf(NAME_STYLES_PAGE, nameStyles.area),
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
     pageOf(PERSONAS_PAGE, personas.area),
+    pageOf(CHARACTER_EDITOR_PAGE, characterEditor.area),
     // No area of its own: the character list is read through the character routes.
     CHARACTERS_PAGE,
 ]);
 
-export const ui = createUi([backgrounds, settings, personas.area, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuilding, nameStyles.area, usageStats.area, help, recentHistory.area, tabs.area], {
+export const ui = createUi([backgrounds, settings, personas.area, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuilding, nameStyles.area, characterEditor.area, usageStats.area, help, recentHistory.area, tabs.area], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

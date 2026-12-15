@@ -9,7 +9,9 @@ import { TAG_COLOR_KEYS, tagNameStyleForWrite } from './tag-name-styles.js';
 import { LibraryTags } from './library-engine-tags.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { textEdit, wtf8Length } from './text-edit.js';
-import { basedOn, itemField, pushAll, storedValues, valueRecords, withoutNameStyle, withoutStatements } from './entity-values.js';
+import {
+    basedOn, historyWrites, itemField, pushAll, storedValues, valueRecords, withoutNameStyle, withoutStatements,
+} from './entity-values.js';
 import { GREETING_LIST, collapseGreetings, removedGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
 import { SPACE, actorIds } from './actor-ids.js';
 import { LINKS, characterLinks, linkList, linkListRecords } from './character-links.js';
@@ -119,6 +121,64 @@ const PAIRS = Object.freeze({ indexing: 4, indexed: 5 });
 export const SORT_KEYS = Object.freeze({ name: 0, create_date: 1, date_added: 2, date_last_chat: 3, chat_size: 4, data_size: 5 });
 
 const EXTENSION_PREFIX = 'ext:';
+
+/**
+ * The card values written one at a time with history (`LibraryEngine.editCardField`), by name: a text value of the
+ * card (`code`), or the value at `key` of one of its extensions' JSON (`code`, an `ext:` field).
+ * @typedef {{ code: number | string, key?: string }} CardField
+ * @type {Readonly<Record<string, CardField>>}
+ */
+export const CARD_FIELDS = Object.freeze({
+    description: { code: FIELD.description },
+    personality: { code: FIELD.personality },
+    scenario: { code: FIELD.scenario },
+    mes_example: { code: FIELD.mes_example },
+    creator_notes: { code: FIELD.creator_notes },
+    system_prompt: { code: FIELD.system_prompt },
+    post_history_instructions: { code: FIELD.post_history_instructions },
+    creator: { code: FIELD.creator },
+    character_version: { code: FIELD.character_version },
+    depth_prompt: { code: `${EXTENSION_PREFIX}depth_prompt`, key: 'prompt' },
+    depth_prompt_depth: { code: `${EXTENSION_PREFIX}depth_prompt`, key: 'depth' },
+    depth_prompt_role: { code: `${EXTENSION_PREFIX}depth_prompt`, key: 'role' },
+    talkativeness: { code: `${EXTENSION_PREFIX}talkativeness` },
+});
+
+/** @typedef {string | number | boolean | null} CardValue */
+/**
+ * @typedef {{ change: bigint | null, previous: bigint | null, value: CardValue, before?: CardValue }} CardFieldWritten
+ */
+
+/**
+ * A card field's value as `stored` holds it: '' for a text field it lacks, null for a JSON value it lacks.
+ * @param {CardField} spec
+ * @param {{ text?: string, json?: string } | undefined} stored the field's stored value
+ * @returns {CardValue}
+ */
+export function cardFieldValue(spec, stored) {
+    if (typeof spec.code === 'number') {
+        return stored?.text ?? (stored?.json === undefined ? '' : String(JSON.parse(stored.json)));
+    }
+    const whole = stored?.json === undefined ? null : JSON.parse(stored.json);
+    if (spec.key === undefined) return whole;
+    const value = whole !== null && typeof whole === 'object' ? whole[spec.key] : undefined;
+    return value === undefined ? null : value;
+}
+
+/**
+ * The stored value that gives a card field `value`, the rest of a JSON value it is part of kept.
+ * @param {CardField} spec
+ * @param {{ text?: string, json?: string } | undefined} stored
+ * @param {CardValue} value
+ * @returns {{ text: string } | { json: string }}
+ */
+function cardFieldStored(spec, stored, value) {
+    if (typeof spec.code === 'number') return { text: String(value ?? '') };
+    if (spec.key === undefined) return { json: JSON.stringify(value) };
+    const whole = stored?.json === undefined ? null : JSON.parse(stored.json);
+    const object = whole !== null && typeof whole === 'object' && !Array.isArray(whole) ? whole : {};
+    return { json: JSON.stringify({ ...object, [spec.key]: value }) };
+}
 
 /**
  * @returns {{ fields: (number | string)[], lists: number[] }}
@@ -1430,6 +1490,97 @@ export class LibraryEngine {
     async identityRecord(e, world) {
         const values = e.link ? e.values : e.values.filter(v => v.field !== FIELD.world);
         return this.identityHashRecord({ ...e, values, link: { book: e.link?.book ?? 0n, version: e.link?.version ?? 0n, key: world } });
+    }
+
+    /**
+     * Changes one card field (`CARD_FIELDS`) as `edit` decides from its value now, in the character's lane, keeping the
+     * change in the store's history with `actor` as its maker, as world entries' writes do.
+     * @template R
+     * @param {string} avatar
+     * @param {string} field
+     * @param {(current: CardValue) => { value: CardValue } | { refused: R }} edit
+     * @param {import('./world-info-engine.js').Actor | null} actor
+     * @returns {Promise<'missing' | { refused: R } | CardFieldWritten>}
+     *   `change`: the history's id for the write, null when the value was already that. `previous`: the field's change
+     *   the value written over is, null when the history doesn't end at that value (it has none yet, or a write without
+     *   history came since). `before`: then the value written over, which the history can't give
+     *   (`cardFieldChange`); the store refuses a change that changes nothing, so it can't be put there first.
+     */
+    editCardField(avatar, field, edit, actor) {
+        const { store } = this;
+        const spec = CARD_FIELDS[field];
+        if (!spec) throw new Error(`editCardField(): no card field ${field}`);
+        return this.serialized(TYPE.character, avatar, async () => {
+            const stored = await this.entity(TYPE.character, avatar);
+            if (!stored) return 'missing';
+            const raw = stored.values.find(v => v.field === spec.code);
+            const current = cardFieldValue(spec, raw);
+            const decided = edit(current);
+            if ('refused' in decided) return decided;
+            const { id } = stored;
+            const { changes: [last] } = await store.worldQuery('history', { entity: id, field: spec.code, limit: 1 });
+            if (JSON.stringify(decided.value) === JSON.stringify(current)) {
+                return { change: null, previous: last?.id ?? null, value: current };
+            }
+            /** @type {object[]} */
+            const keyed = [];
+            /** @type {object[]} */
+            const records = [];
+            /** @type {{ value: string } | null} */
+            const had = last
+                ? await store.worldQuery('historyValue', { entity: id, field: spec.code, id: last.id })
+                : null;
+            const ends = (had?.value ?? undefined) === (raw?.text ?? raw?.json);
+            const stamp = await this.stamper(actor, keyed);
+            /** @type {bigint | null} */
+            let change = null;
+            const writes = historyWrites(() => {
+                const made = stamp();
+                change = made.id;
+                return made;
+            });
+            const next = cardFieldStored(spec, raw, decided.value);
+            // An edit is laid over the history's last value: where that isn't the value written over, the whole is set.
+            const over = ends && had !== null ? raw : undefined;
+            if (!('text' in next)) pushAll(records, writes.json(id, spec.code, next.json, over?.json));
+            else if (over?.text === undefined) records.push(writes.text(id, spec.code, next.text));
+            else records.push(writes.edit(id, spec.code, textEdit(over.text, next.text)));
+            await this.commitWithCardFigures(id, [...keyed, ...basedOn(stored, records)]);
+            return ends
+                ? { change, previous: last?.id ?? null, value: decided.value }
+                : { change, previous: null, value: decided.value, before: current };
+        });
+    }
+
+    /**
+     * A card field's value as a change of its history made it, and as it was before `from` (by default that change),
+     * as the change before it in the history made it.
+     * @param {string} avatar
+     * @param {string} field
+     * @param {bigint} change
+     * @param {bigint} [from]
+     * @returns {Promise<{ before: CardValue, after: CardValue } | null>} null when the character, or that change of the
+     *   field, is gone
+     */
+    async cardFieldChange(avatar, field, change, from = change) {
+        const spec = CARD_FIELDS[field];
+        const [id] = await this.ids(TYPE.character, [avatar]);
+        if (!spec || id === null) return null;
+        const at = async (/** @type {bigint} */ c) => {
+            /** @type {{ json: boolean, value: string } | null} */
+            const got = await this.store.worldQuery('historyValue', { entity: id, field: spec.code, id: c });
+            if (got === null) return cardFieldValue(spec, undefined);
+            return cardFieldValue(spec, got.json ? { json: got.value } : { text: got.value });
+        };
+        let after;
+        try {
+            after = await at(change);
+        } catch {
+            return null;
+        }
+        const page = { entity: id, field: spec.code, before: from, limit: 1 };
+        const { changes: [before] } = await this.store.worldQuery('history', page);
+        return { before: before ? await at(before.id) : cardFieldValue(spec, undefined), after };
     }
 
     /**
