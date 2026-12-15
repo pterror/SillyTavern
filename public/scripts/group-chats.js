@@ -23,7 +23,7 @@ import { heldTagIdsRead, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
 import { normalizeFav } from './hash-utils.js';
 import { addLayer } from './drawer-stack.js';
 import { RA_CountCharTokens, dragElement } from './RossAscends-mods.js';
-import { externalMediaForbidden, power_user, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
+import { externalMediaForbidden, sortEntitiesList, invalidateGroupsFuseIndex } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { getRandomSortSeed } from './random-sort.js';
 import { characterRepository, buildCharacterQuery } from './character-repository.js';
@@ -71,7 +71,7 @@ import {
     _snapshotMessages,
     removeMessageElements,
 } from '../script.js';
-import { getCharacters, printCharactersDebounced, queryWithSortFallback } from './character-list.js';
+import { getCharacterListSort, getCharacters, printCharactersDebounced, queryWithSortFallback } from './character-list.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, cacheCharacter, setCharacterId, setOpenGroupId } from './character-store.js';
@@ -1095,14 +1095,16 @@ export function buildGroupCandidateQuery(excludeIds, { doFilter = false } = {}) 
     if (isFilterState(favState, FILTER_STATES.SELECTED)) fav = true;
     else if (isFilterState(favState, FILTER_STATES.EXCLUDED)) fav = false;
 
-    const isRandom = !searchTerm && power_user.sort_order === 'random';
+    // The candidates are sorted as the character list is.
+    const listSort = getCharacterListSort();
+    const isRandom = !searchTerm && listSort.order === 'random';
     const { filter, sort } = buildCharacterQuery({
         searchTerm,
         tagsInclude: tagFilterData.selected ?? [],
         tagsExclude: tagFilterData.excluded ?? [],
         fav,
-        sortField: searchTerm ? 'search' : (isRandom ? 'random' : power_user.sort_field),
-        sortOrder: power_user.sort_order === 'desc' ? 'desc' : 'asc',
+        sortField: searchTerm ? 'search' : (isRandom ? 'random' : listSort.field),
+        sortOrder: listSort.order === 'desc' ? 'desc' : 'asc',
         randomSeed: isRandom ? getRandomSortSeed(viewStore) : undefined,
     });
     filter.excludeIds = excludeIds;

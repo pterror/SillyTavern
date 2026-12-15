@@ -33,6 +33,36 @@
 //   its elements, the page's scripts and stylesheets find them by: `element`, `block`, `counter`.
 // A place (`PLACES`) shows the settings with a field its predicate covers, in this file's order.
 
+// A list of characters' view settings, the same keys for each list (the character list, the group editor's candidates
+// and members): what it searches (text and conditions) and filters, its sort, page, place, saved view and selection,
+// and how it is shown, all stated at the tab; how far each search was read, the user's. `selection`: the bulk selection
+// (`{ selecting, queryKey, all, ranges, excludeRanges, include, exclude }`, include and exclude as [avatar, position]
+// pairs); `grid`: rows drawn as a grid in the gallery; `search_sort`: sorted by relevance while searching.
+const listView = (/** @type {string} */ family) => ({
+    [`${family}/search`]: { view: true, editsAt: 'first', default: '' },
+    [`${family}/search_sort`]: { view: true, editsAt: 'first' },
+    [`${family}/tag_filters`]: { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
+    [`${family}/tag_mode`]: { view: true, editsAt: 'first', default: 'and' },
+    [`${family}/ranges`]: { view: true, editsAt: 'first' },
+    [`${family}/folder_case`]: { view: true, editsAt: 'first' },
+    [`${family}/sort_field`]: { view: true, editsAt: 'first', default: 'name' },
+    [`${family}/sort_order`]: { view: true, editsAt: 'first', default: 'asc' },
+    [`${family}/sort_rule`]: { view: true, editsAt: 'first', default: null },
+    [`${family}/random_seed`]: { view: true, editsAt: 'first' },
+    [`${family}/page`]: { view: true, editsAt: 'first' },
+    [`${family}/page_size`]: { view: true, editsAt: 'first' },
+    [`${family}/place`]: { view: true, editsAt: 'first' },
+    [`${family}/view_id`]: { view: true, editsAt: 'first' },
+    [`${family}/view_name`]: { view: true, editsAt: 'first' },
+    [`${family}/view_draft`]: { view: true, editsAt: 'first' },
+    [`${family}/view_applied`]: { view: true, editsAt: 'first' },
+    [`${family}/selection`]: { view: true, editsAt: 'first' },
+    [`${family}/grid`]: { view: true, editsAt: 'first', default: true },
+    [`${family}/tag_bar_shown`]: { view: true, editsAt: 'first', default: false },
+    [`${family}/search_form_visible`]: { view: true, editsAt: 'first', default: false },
+    [`${family}/search_read_progress`]: { view: true, default: [] },
+});
+
 export const SETTINGS = Object.freeze({
     'connection/api': { page: ['main_api'], connection: 'api' },
     'connection/chat/source': {
@@ -3720,7 +3750,6 @@ export const SETTINGS = Object.freeze({
     auto_swipe_minimum_length: { page: ['power_user.auto_swipe_minimum_length'], default: 0 },
     aux_field: { page: ['power_user.aux_field'], default: 'character_version' },
     charGalleryFullscreen: { page: ['power_user.charGalleryFullscreen'], default: true },
-    charGalleryGrid: { page: ['power_user.charGalleryGrid'], default: true },
     charInfoFullscreen: { page: ['power_user.charInfoFullscreen'], default: false },
     charListGrid: { page: ['power_user.charListGrid'], default: false },
     chat_truncation: { page: ['power_user.chat_truncation'], default: 100 },
@@ -3749,14 +3778,10 @@ export const SETTINGS = Object.freeze({
     request_token_probabilities: { page: ['power_user.request_token_probabilities'], default: false },
     sampler_select: { page: ['power_user.sampler_select'] },
     send_on_enter: { page: ['power_user.send_on_enter'], default: 0 },
-    show_tag_filters: { page: ['power_user.show_tag_filters'], default: false },
     show_tag_filters_group_candidates: { page: ['power_user.show_tag_filters_group_candidates'], default: false },
     show_tag_filters_group_members: { page: ['power_user.show_tag_filters_group_members'], default: false },
     // Whether the context size is the one the text completion backend reports, whenever it reports one.
     context_size_derived: { page: ['power_user.context_size_derived'], default: false },
-    sort_field: { page: ['power_user.sort_field'], default: 'name' },
-    sort_order: { page: ['power_user.sort_order'], default: 'asc' },
-    sort_rule: { page: ['power_user.sort_rule'], default: null },
     stream_fade_in: { page: ['power_user.stream_fade_in'], default: false },
     streaming_fps: { page: ['power_user.streaming_fps'], default: 30 },
     strip_examples: { page: ['power_user.strip_examples'], default: false },
@@ -3858,23 +3883,9 @@ export const SETTINGS = Object.freeze({
     'char_info/tab': { view: true, editsAt: 'first' },
     drawer_order: { view: true, editsAt: 'first', default: [] },
     'settings_panel/range': { view: true, editsAt: 'first' },
-    'character_list/place': { view: true, editsAt: 'first' },
-    'character_list/page_size': { view: true, editsAt: 'first' },
-    'character_list/search_form_visible': { view: true, editsAt: 'first', default: false },
-    'character_list/tag_mode': { view: true, editsAt: 'first', default: 'and' },
-    'character_list/ranges': { view: true, editsAt: 'first' },
-    'character_list/folder_case': { view: true, editsAt: 'first' },
-    'character_list/random_seed': { view: true, editsAt: 'first' },
-    'character_list/search_read_progress': { view: true, editsAt: 'first', default: [] },
-    'character_list/view_id': { view: true, editsAt: 'first' },
-    'character_list/view_name': { view: true, editsAt: 'first' },
-    'character_list/view_draft': { view: true, editsAt: 'first' },
-    'character_list/view_applied': { view: true, editsAt: 'first' },
-    'character_list/tag_filters': { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
-    'group_candidates/page_size': { view: true, editsAt: 'first' },
-    'group_candidates/tag_filters': { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
-    'group_members/page_size': { view: true, editsAt: 'first' },
-    'group_members/tag_filters': { view: true, editsAt: 'first', default: { selected: [], excluded: [] } },
+    ...listView('character_list'),
+    ...listView('group_candidates'),
+    ...listView('group_members'),
     'featherless_models/page_size': { view: true, editsAt: 'first' },
 });
 

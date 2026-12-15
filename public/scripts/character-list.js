@@ -3,7 +3,7 @@ import { showHotswapFavs } from './RossAscends-mods.js';
 import { characters, charactersStore, this_avatar } from './character-store.js';
 import { getGroupAvatarView, applyCachedGroupChanges } from './group-chats.js';
 import { groupsStore, cacheGroup } from './group-store.js';
-import { auxiliaryField, power_user, sortEntitiesList } from './power-user.js';
+import { auxiliaryField, sortEntitiesList } from './power-user.js';
 import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
 import { debounce_timeout } from './constants.js';
@@ -18,14 +18,47 @@ import { getRandomSortSeed, rerollRandomSortSeed } from './random-sort.js';
 import { t } from './i18n.js';
 import { takePersonaChanges } from './personas.js';
 import { Popup } from './popup.js';
-import { setViewState, viewState, viewStore } from './view-state.js';
+import { setViewState, viewHandle, viewState, viewStore } from './view-state.js';
 import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
 import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
-import { characterThumbnail, per_page_default, selectCharacterByAvatar, saveSettingsDebounced, characterGroupOverlay } from '../script.js';
+import { characterThumbnail, per_page_default, selectCharacterByAvatar, characterGroupOverlay } from '../script.js';
 import { setNameStyles } from './names.js';
 import { LIST_NAME_STYLES } from './name-scopes.js';
 import { newUi, newUiStarted, onceStarted } from './new-ui-page.js';
+
+/** The character list's view settings, as the old page's session resolves them. */
+const listView = viewHandle('character_list');
+
+/**
+ * The list's sort as kept, apart from relevance while searching: `order` 'random' for a random order.
+ * @returns {{ field: string, order: string, rule: string | null }}
+ */
+export function getCharacterListSort() {
+    const rule = listView.get('sort_rule', null);
+    return { field: String(listView.get('sort_field', 'name')), order: String(listView.get('sort_order', 'asc')), rule: typeof rule === 'string' ? rule : null };
+}
+
+/**
+ * @param {string} field
+ * @param {string} order 'random' for a random order
+ * @param {string | null | undefined} rule
+ */
+function keepCharacterListSort(field, order, rule) {
+    listView.set('sort_field', field);
+    listView.set('sort_order', order);
+    listView.set('sort_rule', rule ?? undefined);
+}
+
+/** Draws the gallery's rows as a grid or a list, as the list's view says. */
+export function showCharacterGalleryGrid() {
+    document.body.classList.toggle('charGalleryGrid', listView.get('grid', true) !== false);
+}
+
+export function toggleCharacterGalleryGrid() {
+    listView.set('grid', listView.get('grid', true) === false);
+    showCharacterGalleryGrid();
+}
 
 let saveCharactersPage = 0;
 
@@ -154,20 +187,16 @@ const rangeLabels = { create_date: 'Created', date_last_chat: 'Last chat', chat_
 function showViewInSearchBox() {
     if (!newUiStarted()) return;
     const view = pendingSearchView ?? getCharacterView();
-    newUi().characterBrowser.controls.showSearch({ view, sort: view.sort.field === 'search' ? 'search:desc' : power_user.sort_order === 'random' ? 'name:random' : `${power_user.sort_field}:${power_user.sort_order}`,
-        searchSort: searchSortAvailable, random: power_user.sort_order === 'random' });
+    const kept = getCharacterListSort();
+    newUi().characterBrowser.controls.showSearch({ view, sort: view.sort.field === 'search' ? 'search:desc' : kept.order === 'random' ? 'name:random' : `${kept.field}:${kept.order}`,
+        searchSort: searchSortAvailable, random: kept.order === 'random' });
 }
 export function refreshCharacterSearchControls() { showViewInSearchBox(); }
 export function setCharacterSort(value) {
     const sort = characterSorts.find(sort => sort.value === value);
     if (!sort) return;
     searchSortSelected = sort.search;
-    if (!sort.search) {
-        power_user.sort_field = sort.field;
-        power_user.sort_order = sort.order;
-        power_user.sort_rule = sort.rule;
-        saveSettingsDebounced('power_user.sort_field', 'power_user.sort_order', 'power_user.sort_rule');
-    }
+    if (!sort.search) keepCharacterListSort(sort.field, sort.order, sort.rule);
     resetListPositionOnNextPrint = true;
     showViewInSearchBox();
     refreshSavedViewState();
@@ -734,9 +763,10 @@ export function getCharacterView() {
     const { text, conditions } = parseSearchText(entitiesFilter.getFilterData(FILTER_TYPES.SEARCH) ?? '');
     const isSearchSort = hasActiveCharacterSearch() && isSearchSortSelected();
     /** @type {{ field: string, order: 'asc'|'desc', seed?: number }} */
-    const listSort = power_user.sort_order === 'random'
+    const kept = getCharacterListSort();
+    const listSort = kept.order === 'random'
         ? { field: 'random', order: 'asc', seed: getRandomSortSeed(viewStore) }
-        : { field: power_user.sort_field, order: power_user.sort_order === 'desc' ? 'desc' : 'asc' };
+        : { field: kept.field, order: kept.order === 'desc' ? 'desc' : 'asc' };
     /** @type {import('./character-view.js').CharacterViewSort} */
     const sort = isSearchSort ? { field: 'search', order: 'asc', tie: listSort } : listSort;
     return {
@@ -778,9 +808,7 @@ export function setCharacterView(view, { fromSearchBox = false } = {}) {
         searchSortSelected = next.sort.field === 'search';
         if (!searchSortSelected) {
             const random = next.sort.field === 'random';
-            power_user.sort_field = random ? 'name' : next.sort.field;
-            power_user.sort_order = random ? 'random' : next.sort.order;
-            power_user.sort_rule = next.sort.field === 'fav' ? 'boolean' : undefined;
+            keepCharacterListSort(random ? 'name' : next.sort.field, random ? 'random' : next.sort.order, next.sort.field === 'fav' ? 'boolean' : undefined);
         }
     }
     resetListPositionOnNextPrint = true;
@@ -808,13 +836,14 @@ const HOTSWAP_FAVS_LIMIT = 25;
  * @returns {import('./character-repository.js').FavsQuery}
  */
 function hotswapQuery(fallback) {
-    const isRandom = power_user.sort_order === 'random';
+    const kept = getCharacterListSort();
+    const isRandom = kept.order === 'random';
     const { filter, sort } = buildCharacterQuery({
         fav: true,
         includeGroups: true,
         searchTerm: entitiesFilter.getFilterData(FILTER_TYPES.SEARCH) || '',
-        sortField: isRandom ? 'random' : power_user.sort_field,
-        sortOrder: power_user.sort_order === 'desc' ? 'desc' : 'asc',
+        sortField: isRandom ? 'random' : kept.field,
+        sortOrder: kept.order === 'desc' ? 'desc' : 'asc',
         randomSeed: isRandom ? getRandomSortSeed(viewStore) : undefined,
     });
     return { filter, sort: fallback ? fallbackSort(filter) : sort, pageSize: HOTSWAP_FAVS_LIMIT };

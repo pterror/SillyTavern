@@ -19,7 +19,10 @@ function createFakeLocalforageInstance() {
     };
 }
 
-const powerUser = { fuzzy_search: false, sort_field: 'name', sort_order: 'asc', sort_rule: undefined };
+const powerUser = { fuzzy_search: false };
+/** The view settings the list reads, by whole name. */
+const viewSettings = new Map();
+const sortView = { set sort_field(value) { viewSettings.set('character_list/sort_field', value); }, set sort_order(value) { viewSettings.set('character_list/sort_order', value); } };
 
 mock.module('../public/lib.js', () => ({
     localforage: { createInstance: createFakeLocalforageInstance },
@@ -75,6 +78,16 @@ mock.module('../public/scripts/tags.js', () => ({
     cachedTagsForIds: () => [],
     isTagAssignedToKey: () => { throw new Error('the list never reads tag assignments in the browser'); },
 }));
+mock.module('../public/scripts/view-state.js', () => {
+    const get = (name, fallback) => (viewSettings.has(name) ? viewSettings.get(name) : fallback);
+    const set = (name, value) => (value === undefined ? viewSettings.delete(name) : viewSettings.set(name, value));
+    const handle = (family) => {
+        const name = key => `${family}/${key}`;
+        return { family, name, get: (key, fallback) => get(name(key), fallback), set: (key, value) => set(name(key), value),
+            watch: () => noop, refresh: async () => {}, store: { get: key => get(name(key)), set: (key, value) => set(name(key), value) } };
+    };
+    return { viewState: get, setViewState: set, viewStore: { get: name => get(name), set }, watchViewState: () => noop, viewHandle: handle };
+});
 mock.module('../public/scripts/random-sort.js', () => ({ getRandomSortSeed: () => 42, rerollRandomSortSeed: () => 43 }));
 mock.module('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw(strings, ...values) }));
 mock.module('../public/scripts/personas.js', () => ({ updatePersonaConnectionsAvatarList: noop, takePersonaChanges: async () => {} }));
@@ -149,8 +162,8 @@ beforeEach(async () => {
     user = await fixture.emptyUser('st-character-list-sort-fallback-test-');
     directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
-    powerUser.sort_field = 'name';
-    powerUser.sort_order = 'asc';
+    sortView.sort_field = 'name';
+    sortView.sort_order = 'asc';
     searchOptionSelected = false;
     const { FILTER_TYPES } = filters;
     const filter = characterList.entitiesFilter;
@@ -315,7 +328,7 @@ describe('findCharacterListPage', () => {
         expect(await characterList.findCharacterListPage(byAvatar('nobody.png'), 10)).toBe(-1);
         expect(queryRequests.every(body => body.sort?.field === 'name' && body.sort.order === 'asc' && body.filter.includeGroups === true)).toBe(true);
 
-        powerUser.sort_order = 'desc';
+        sortView.sort_order = 'desc';
         expect(await characterList.findCharacterListPage(byAvatar('c24.png'), 10)).toBe(1);
         expect(await characterList.findCharacterListPage(byAvatar('c00.png'), 10)).toBe(3);
         expect(warnings).toEqual([]);
@@ -353,8 +366,8 @@ describe('findCharacterListPage', () => {
 
     test('uses name order with a warning for a rejected saved sort', async () => {
         for (let i = 0; i < 5; i++) await seedCharacter(`c${i}.png`);
-        powerUser.sort_field = 'nonsense-find';
-        powerUser.sort_order = 'desc';
+        sortView.sort_field = 'nonsense-find';
+        sortView.sort_order = 'desc';
 
         expect(await characterList.findCharacterListPage(byAvatar('c3.png'), 2)).toBe(2);
         expect(queryRequests.map(body => body.sort)).toEqual([{ field: 'nonsense-find', order: 'desc' }, NAME_ASC]);
@@ -365,7 +378,7 @@ describe('findCharacterListPage', () => {
     test('uses the saved sort for "Search" without a term', async () => {
         for (let i = 0; i < 3; i++) await seedCharacter(`c${i}.png`);
         searchOptionSelected = true;
-        powerUser.sort_order = 'desc';
+        sortView.sort_order = 'desc';
 
         expect(await characterList.findCharacterListPage(byAvatar('c2.png'), 1)).toBe(1);
         expect(queryRequests.map(body => body.sort)).toEqual([{ field: 'name', order: 'desc' }]);

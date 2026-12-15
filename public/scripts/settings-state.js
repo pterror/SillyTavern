@@ -27,30 +27,33 @@ function ownerBody({ avatar = null, groupId = null } = {}) {
 /**
  * @param {string} route
  * @param {Record<string, unknown>} body
+ * @param {string} [session] the session whose tab level the request reads and states at; the old page's when absent
  */
-async function post(route, body) {
-    const response = await fetch(`/api/settings/${route}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+async function post(route, body, session) {
+    const headers = { ...getRequestHeaders(), ...(session === undefined ? {} : { 'X-ST-Session': session }) };
+    const response = await fetch(`/api/settings/${route}`, { method: 'POST', headers, body: JSON.stringify(body) });
     const answer = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(typeof answer?.error === 'string' ? answer.error : `The settings ${route} failed (${response.status})`);
     return answer;
 }
 
 /**
- * @param {{ names?: string[], set?: unknown } & SettingsOwner} what the settings named, and every one stated whose
- *   metadata `set` (a predicate, docs/design/settings.md) covers
+ * @param {{ names?: string[], set?: unknown, session?: string } & SettingsOwner} what the settings named, and every one
+ *   stated whose metadata `set` (a predicate, docs/design/settings.md) covers; `session` the tab's they resolve for
  * @returns {Promise<Record<string, SettingAnswer>>}
  */
-export async function resolveSettings({ names = [], set = false, ...owner }) {
-    return (await post('resolve', { names, set, ...ownerBody(owner) })).values;
+export async function resolveSettings({ names = [], set = false, session, ...owner }) {
+    return (await post('resolve', { names, set, ...ownerBody(owner) }, session)).values;
 }
 
 /**
  * States a setting at a level, else where the cascade edits it; `undefined` takes the statement back.
  * @param {string} name
  * @param {unknown} value
- * @param {{ level?: string, place?: string } & SettingsOwner} [where]
+ * @param {{ level?: string, place?: string, session?: string } & SettingsOwner} [where] `session`: the tab whose
+ *   levels it is stated at
  * @returns {Promise<SettingAnswer>}
  */
-export async function stateSetting(name, value, { level, place, ...owner } = {}) {
-    return (await post('state', { name, ...(value === undefined ? {} : { value }), ...(level ? { level } : {}), ...(place ? { place } : {}), ...ownerBody(owner) })).value;
+export async function stateSetting(name, value, { level, place, session, ...owner } = {}) {
+    return (await post('state', { name, ...(value === undefined ? {} : { value }), ...(level ? { level } : {}), ...(place ? { place } : {}), ...ownerBody(owner) }, session)).value;
 }

@@ -81,7 +81,8 @@ export function stopStringsOf(raw) {
 /** The Extras API's settings, under `extension_settings`. */
 const EXTRAS_KEYS = Object.freeze(['apiUrl', 'apiKey', 'autoConnect']);
 
-/** The page's paths of the settings removed: those no code read, the reply cleanup ones and the Extras API's. */
+/** The page's paths of the settings removed: those no code read, the reply cleanup ones, the Extras API's, and the
+ * character list's account settings that became its view settings. */
 export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.allow_name1_display', 'power_user.allow_name2_display', 'power_user.experimental_macro_engine',
     'power_user.lazy_load', 'power_user.macro_text_color', 'power_user.message_token_count_enabled',
@@ -93,6 +94,8 @@ export const REMOVED_SETTING_PATHS = Object.freeze([
     'kai_settings.extensions', 'nai_settings.extensions', 'oai_settings.api_url_scale', 'currentVersion',
     'background.animated', 'background.color', 'background.file', 'background.folders', 'background.thumbnail',
     'background.title', 'power_user.collapse_newlines', 'power_user.trim_spaces',
+    'power_user.sort_field', 'power_user.sort_order', 'power_user.sort_rule', 'power_user.charGalleryGrid',
+    'power_user.show_tag_filters',
     ...EXTRAS_KEYS.map(key => `extension_settings.${key}`),
 ]);
 

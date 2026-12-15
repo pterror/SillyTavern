@@ -31,8 +31,11 @@ mock.module('../public/scripts/new-ui-page.js', () => ({ newUiStarted: () => fal
 mock.module('../public/lib.js', () => ({ Fuse: class {} }));
 mock.module('../public/scripts/text-box-editor.js', () => ({ textBox: jest.fn() }));
 
+/** The character list's sort, which the group candidates follow. */
+const listSort = { field: 'name', order: 'asc', rule: null };
+
 mock.module('../public/scripts/power-user.js', () => ({
-    power_user: { sort_order: 'asc', sort_field: 'name' },
+    power_user: {},
     sortEntitiesList: jest.fn(),
     invalidateGroupsFuseIndex: jest.fn(),
     externalMediaForbidden: () => true,
@@ -157,6 +160,7 @@ mock.module('../public/scripts/character-field-editor.js', () => ({
 
 mock.module('../public/scripts/character-list.js', () => ({
     getCharacters: jest.fn(),
+    getCharacterListSort: () => listSort,
     printCharactersDebounced: jest.fn(),
     showCharacterSyncFailedToast: jest.fn(),
     SYNC_REQUEST_TIMEOUT_MS: 60000,

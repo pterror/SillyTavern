@@ -204,11 +204,11 @@ test.describe('folders', () => {
         const setTiles = (/** @type {boolean} */ on) => page.evaluate(async (on) => {
             const { power_user } = await import('/scripts/power-user.js');
             const { saveSettingsDebounced } = await import('/script.js');
-            for (const layout of ['charListGrid', 'charGalleryGrid']) {
-                power_user[layout] = on;
-                document.body.classList.toggle(layout, on);
-            }
-            saveSettingsDebounced('power_user.charListGrid', 'power_user.charGalleryGrid');
+            const { setViewState } = await import('/scripts/view-state.js');
+            power_user.charListGrid = on;
+            for (const layout of ['charListGrid', 'charGalleryGrid']) document.body.classList.toggle(layout, on);
+            saveSettingsDebounced('power_user.charListGrid');
+            setViewState('character_list/grid', on);
         }, on);
         await setTiles(true);
         await setSearchTerm(page, 'Tile');

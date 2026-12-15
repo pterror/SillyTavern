@@ -264,21 +264,12 @@ export const tag_filter_type = {
 };
 
 /**
- * Gets the power_user setting key for tag filter visibility for a given context.
+ * The power_user setting keeping whether a group list's tag bar is shown; the character list keeps its own in its view.
  * @param {number} type - The tag_filter_type
- * @returns {string} The power_user setting key
+ * @returns {string}
  */
 function getTagFilterVisibilitySetting(type) {
-    switch (type) {
-        case tag_filter_type.character:
-            return 'show_tag_filters';
-        case tag_filter_type.group_candidates_list:
-            return 'show_tag_filters_group_candidates';
-        case tag_filter_type.group_members_list:
-            return 'show_tag_filters_group_members';
-        default:
-            return 'show_tag_filters';
-    }
+    return type === tag_filter_type.group_members_list ? 'show_tag_filters_group_members' : 'show_tag_filters_group_candidates';
 }
 
 /**
@@ -287,6 +278,7 @@ function getTagFilterVisibilitySetting(type) {
  * @returns {boolean} Whether tag filters should be shown
  */
 function getTagFilterVisibility(type) {
+    if (type === tag_filter_type.character) return viewState('character_list/tag_bar_shown', false) === true;
     const settingKey = getTagFilterVisibilitySetting(type);
     return power_user[settingKey] ?? false;
 }
@@ -296,6 +288,10 @@ function getTagFilterVisibility(type) {
  * @param {boolean} visible
  */
 function setTagFilterVisibility(type, visible) {
+    if (type === tag_filter_type.character) {
+        setViewState('character_list/tag_bar_shown', visible);
+        return;
+    }
     const settingKey = getTagFilterVisibilitySetting(type);
     if (power_user[settingKey] === visible) return;
     power_user[settingKey] = visible;

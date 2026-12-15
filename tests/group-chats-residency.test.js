@@ -38,8 +38,11 @@ mock.module('../public/scripts/new-ui-page.js', () => ({
 mock.module('../public/lib.js', () => ({ Fuse: class {} }));
 mock.module('../public/scripts/text-box-editor.js', () => ({ textBox: jest.fn() }));
 
+/** The character list's sort, which the group candidates follow. */
+const listSort = { field: 'name', order: 'asc', rule: null };
+
 mock.module('../public/scripts/power-user.js', () => ({
-    power_user: { sort_order: 'asc', sort_field: 'name' },
+    power_user: {},
     sortEntitiesList: jest.fn(),
     invalidateGroupsFuseIndex: jest.fn(),
     externalMediaForbidden: () => true,
@@ -172,6 +175,7 @@ mock.module('../public/scripts/character-field-editor.js', () => ({
 const unsupportedSortWarnings = [];
 mock.module('../public/scripts/character-list.js', () => ({
     getCharacters: jest.fn(),
+    getCharacterListSort: () => listSort,
     printCharactersDebounced: jest.fn(),
     queryWithSortFallback: async (filter, sort, request) => {
         if (!(sort?.field === 'search' && !filter.search)) {
@@ -298,12 +302,9 @@ let buildGroupCandidateQuery;
 let printGroupCandidates;
 /** @type {typeof import('../public/scripts/group-chats.js').applyCachedGroupChanges} */
 let applyCachedGroupChanges;
-/** @type {typeof import('../public/scripts/power-user.js').power_user} */
-let power_user;
 
 beforeAll(async () => {
     ({ validateGroup, getGroupMembers, groupsStore, buildGroupCandidateQuery, printGroupCandidates, applyCachedGroupChanges } = await import('../public/scripts/group-chats.js'));
-    ({ power_user } = await import('../public/scripts/power-user.js'));
 });
 
 beforeEach(() => {
@@ -431,13 +432,13 @@ describe('getGroupMembers()', () => {
 
 describe('buildGroupCandidateQuery()', () => {
     beforeEach(() => {
-        power_user.sort_field = 'name';
-        power_user.sort_order = 'asc';
+        listSort.field = 'name';
+        listSort.order = 'asc';
     });
 
     test('excludes the given member ids and maps the current sort state', () => {
-        power_user.sort_field = 'name';
-        power_user.sort_order = 'asc';
+        listSort.field = 'name';
+        listSort.order = 'asc';
 
         const { filter, sort } = buildGroupCandidateQuery(['alice.png', 'bob.png']);
 
@@ -458,8 +459,8 @@ describe('add-member picker', () => {
     });
 
     beforeEach(() => {
-        power_user.sort_field = 'name';
-        power_user.sort_order = 'asc';
+        listSort.field = 'name';
+        listSort.order = 'asc';
         queryMock.mockReset();
         unsupportedSortWarnings.length = 0;
         searchOptionSelected = false;
@@ -509,7 +510,7 @@ describe('add-member picker', () => {
     });
 
     test('retries a rejected sort in name order with a warning', async () => {
-        power_user.sort_field = 'made_up_field';
+        listSort.field = 'made_up_field';
         queryMock
             .mockRejectedValueOnce(new CharacterQueryError('bad field', { status: 400, reason: 'invalid-sort-field' }))
             .mockResolvedValue({ rows: [], total: 7 });
@@ -557,7 +558,7 @@ describe('add-member picker', () => {
     });
 
     test('uses the server\'s seeded order for random sort', async () => {
-        power_user.sort_order = 'random';
+        listSort.order = 'random';
         const a = { avatar: 'a.png', name: 'A' };
         const b = { avatar: 'b.png', name: 'B' };
         queryMock.mockResolvedValue({ rows: [a, b], total: 2 });

@@ -10,7 +10,7 @@ import {
     ANIMATION_DURATION_DEFAULT,
     extension_prompt_types,
 } from '../script.js';
-import { printCharactersDebounced, entitiesFilter, getCharacterView, refreshCharacterSearchControls } from './character-list.js';
+import { printCharactersDebounced, entitiesFilter, getCharacterView, getCharacterListSort, refreshCharacterSearchControls, showCharacterGalleryGrid } from './character-list.js';
 import { chat } from './chat-state.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { characters } from './character-store.js';
@@ -775,7 +775,7 @@ function toggleMDHotkeyIconDisplay() {
 
 function loadCharListState() {
     document.body.classList.toggle('charListGrid', power_user.charListGrid);
-    document.body.classList.toggle('charGalleryGrid', power_user.charGalleryGrid);
+    showCharacterGalleryGrid();
     document.body.classList.add('charGalleryView');
     const panel = document.getElementById('right-nav-panel');
     if (panel) {
@@ -1052,16 +1052,18 @@ export function fuzzySearchGroups(searchValue, fuzzySearchCaches = null) {
     return results;
 }
 
-const sortFunc = (a, b) => power_user.sort_order == 'asc' ? compareFunc(a, b) : compareFunc(b, a);
-const compareFunc = (first, second) => {
-    const a = first[power_user.sort_field];
-    const b = second[power_user.sort_field];
+/** @param {{ field: string, order: string, rule: string | null }} sort */
+const sortFunc = (sort, a, b) => sort.order == 'asc' ? compareFunc(sort, a, b) : compareFunc(sort, b, a);
+/** @param {{ field: string, order: string, rule: string | null }} sort */
+const compareFunc = (sort, first, second) => {
+    const a = first[sort.field];
+    const b = second[sort.field];
 
-    if (power_user.sort_field === 'create_date') {
+    if (sort.field === 'create_date') {
         return sortMoments(timestampToMoment(b), timestampToMoment(a));
     }
 
-    switch (power_user.sort_rule) {
+    switch (sort.rule) {
         case 'boolean': {
             const favA = normalizeFav(a);
             const favB = normalizeFav(b);
@@ -1088,12 +1090,13 @@ function updateRandomSortRerollVisibility() {
  */
 export function sortEntitiesList(entities, forceSearch, filterHelper = null) {
     filterHelper = filterHelper ?? entitiesFilter;
-    if (power_user.sort_field == undefined || entities.length === 0) {
+    if (entities.length === 0) {
         return;
     }
 
+    const sort = getCharacterListSort();
     const isSearch = forceSearch || getCharacterView().sort.field === 'search';
-    const isRandom = !isSearch && power_user.sort_order === 'random';
+    const isRandom = !isSearch && sort.order === 'random';
     const randomSeed = isRandom ? getRandomSortSeed({ get: key => accountStorage.getItem(key), set: (key, seed) => accountStorage.setItem(key, String(seed)) }, 'CharacterListRandomSortSeed') : null;
 
     entities.sort((a, b) => {
@@ -1114,7 +1117,7 @@ export function sortEntitiesList(entities, forceSearch, filterHelper = null) {
             return compareByRandomSeed(`${a.type}.${a.id}`, `${b.type}.${b.id}`, randomSeed);
         }
 
-        return sortFunc(a.item, b.item);
+        return sortFunc(sort, a.item, b.item);
     });
 }
 
