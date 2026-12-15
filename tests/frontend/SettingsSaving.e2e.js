@@ -96,8 +96,8 @@ test('exports the formatting files under the names given', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(() => { window['$']('#af_master_export').trigger('click'); });
     const instruct = page.locator('dialog[open] input[data-name-for="instruct"]');
-    // The instruct template switched on in the seeded store.
-    await expect(instruct).toHaveValue('Alpaca (Instruct)');
+    // The seeded store has instruct mode off, which the Plain template is.
+    await expect(instruct).toHaveValue('Plain');
     await page.locator('dialog[open] input[type="checkbox"][value="context"]').uncheck();
     await page.locator('dialog[open] input[type="checkbox"][value="sysprompt"]').uncheck();
     await page.locator('dialog[open] input[type="checkbox"][value="reasoning"]').uncheck();
