@@ -10,7 +10,7 @@ import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js
 import { assemble, catalogOf, importUpstream, modelOf, unitOfPath } from './settings-model/settings-compat.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, covers, editField, orderIdOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
-import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement, switchingIn } from './settings-model/presets.js';
+import { SECTION_LABELS, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
 import { CHOICE, readChoices, takeUpstreamLastOpened } from './settings-model/book-choices.js';
@@ -101,7 +101,7 @@ function withinRange(levels, { from, to }) {
 
 /**
  * Where a write of `path` goes: to the first level of `levels`, the range's levels the context has from its top down,
- * that holds it. A place or a preset holds a field or a section's selection. The user's level holds every setting,
+ * that holds it. A place or a preset holds a field. The user's level holds every setting,
  * among them what only the user's model holds (catalogs, extension settings and the like). The defaults hold none.
  * Nothing holding it, the answer is why the top level doesn't.
  * @param {string} path
@@ -116,7 +116,7 @@ function routeOf(path, levels) {
         if (at.level === 'user') return { to: 'user' };
         if (at.level === 'default') {
             refused ??= 'Defaults can’t be changed.';
-        } else if (unit.kind === 'field' || unit.kind === 'selection') {
+        } else if (unit.kind === 'field') {
             return at.level === PRESET_LEVEL ? { to: 'preset', key: /** @type {string} */ (at.id), unit } : { to: 'place', place: /** @type {import('./settings-places.js').StatingPlace} */ (at), unit };
         } else {
             refused ??= 'Only the User level holds this setting.';
@@ -345,8 +345,7 @@ async function open(directories, handle) {
     };
 
     /**
-     * Writes every entry where `routeOf` sends it, or none of them when one has no place to go. A section's selection
-     * written at a place or a preset switches its preset on there, and the others holding the section off (`switchingIn`).
+     * Writes every entry where `routeOf` sends it, or none of them when one has no place to go.
      * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
      * @param {[string, unknown][]} entries an entry going elsewhere than the user's place names its setting whole
@@ -357,7 +356,6 @@ async function open(directories, handle) {
         const routed = entries.map(([path, value]) => ({ path, value, route: /** @type {Route} */ (routes.get(path)) }));
         const refused = routed.find(({ route }) => route.to === 'none');
         if (refused?.route.to === 'none') return refused.route.why;
-        const presets = presetsIn(current.entities);
         /** @typedef {{ set: Record<string, unknown>, delete: string[], put: import('./settings-cascade.js').Statement[] }} Change */
         /** @type {Map<string, Change & { place: import('./settings-places.js').StatingPlace }>} */
         const changes = new Map();
@@ -378,11 +376,7 @@ async function open(directories, handle) {
                 ? changes.get(id) ?? { place: route.place, set: {}, delete: [], put: [] }
                 : presetChanges.get(id) ?? { set: {}, delete: [], put: [] };
             const { unit } = route;
-            if (unit.kind === 'selection') {
-                const key = typeof value === 'string' && value !== '' ? presets.named(unit.group, value) : undefined;
-                if (key === undefined && typeof value === 'string' && value !== '') return `No preset of its kind is named “${value}”.`;
-                change.put = changed(change.put, switchingIn(unit.group, key, presets));
-            } else if (value === undefined) change.delete.push(unit.field);
+            if (value === undefined) change.delete.push(unit.field);
             else change.set[unit.field] = value;
             if (route.to === 'place') changes.set(id, /** @type {any} */ (change));
             else presetChanges.set(id, change);

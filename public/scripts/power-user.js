@@ -13,7 +13,6 @@ import {
 import { printCharactersDebounced, entitiesFilter, getCharacterView, refreshCharacterSearchControls } from './character-list.js';
 import { chat } from './chat-state.js';
 import { textSettingsChanged } from './chat-text/surface.js';
-import { getRequestHeaders } from './request-headers.js';
 import { characters } from './character-store.js';
 import { isMobile, renderHotswap, countCharTokensWhenVisible, onStackedDrawersChanged } from './RossAscends-mods.js';
 import { drawerStackChanged } from './drawer-stack.js';
@@ -38,7 +37,7 @@ import { t } from './i18n.js';
 import { initKeySettings } from './key-settings.js';
 import { applyMacroColors, macroColorsOf } from './macro-colors.js';
 import { THEME_FIELDS } from './theme-fields.js';
-import { SERVER_OWNED, newUiStarted } from './new-ui-page.js';
+import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
 import { pageDefaults, pagePathsOf, schemaOf } from './setting-schemas.js';
@@ -172,7 +171,6 @@ Object.defineProperty(power_user, 'auto_fix_generated_markdown', {
 });
 
 
-let themes = [];
 /** @type {(ContextSettings & { name: string })[]} */
 
 import { CONTEXT_PROMPT_KEYS, contextControls } from './formatting-template-fields.js';
@@ -490,13 +488,11 @@ const themeColorPickers = [
     { key: 'border_color', selector: '#border-color-picker', type: 'border' },
 ];
 
-function applyTheme(name) {
-    const theme = themes.find(x => x.name == name);
-
-    if (!theme) {
-        return;
-    }
-
+/**
+ * Shows the theme's values as the server resolves them for the window's range: each value changed set and applied.
+ * @param {Record<string, any>} theme the theme's settings, by their keys in `power_user`
+ */
+export function themeFromServer(theme) {
     const themeProperties = [
         ...themeColorPickers,
         {
@@ -600,23 +596,16 @@ function applyTheme(name) {
         },
     ];
 
-    const changedKeys = [];
     for (const { key, selector, type, action } of themeProperties) {
-        if (theme[key] !== undefined) {
-            const oldValue = power_user[key];
-            const newValue = theme[key];
-            power_user[key] = newValue;
-            if (selector) $(selector).attr('color', newValue);
-            if (type) applyThemeColor(type);
-            if (action) action(oldValue, newValue);
-            if (oldValue !== newValue) changedKeys.push(`power_user.${key}`);
-        } else {
-            console.debug(`Empty theme key: ${key}`);
-        }
+        if (theme[key] === undefined) continue;
+        const oldValue = power_user[key];
+        const newValue = theme[key];
+        if (JSON.stringify(oldValue) === JSON.stringify(newValue)) continue;
+        power_user[key] = newValue;
+        if (selector) $(selector).attr('color', newValue);
+        if (type) applyThemeColor(type);
+        if (action) action(oldValue, newValue);
     }
-    if (changedKeys.length) saveSettingsDebounced(...changedKeys);
-
-    console.log('theme applied: ' + name);
 }
 
 /**
@@ -659,7 +648,7 @@ function getExampleMessagesBehavior() {
 }
 
 //MARK: loadPowerUser
-export async function loadPowerUserSettings(settings, data) {
+export async function loadPowerUserSettings(settings) {
     // Load from settings.json
     if (settings.power_user !== undefined) {
         if (Object.hasOwn(settings.power_user, 'auto_sort_tags') && !Object.hasOwn(settings.power_user, 'tag_sort_mode')) {
@@ -673,11 +662,6 @@ export async function loadPowerUserSettings(settings, data) {
             power_user[key] = value;
         }
     }
-
-    if (data.themes !== undefined) {
-        themes = data.themes;
-    }
-
 
     if (typeof power_user.chat_display !== 'number') {
         power_user.chat_display = chat_styles.DEFAULT;
@@ -763,15 +747,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#download_linked_lorebooks').prop('checked', !power_user.forbid_linked_lorebooks);
     $('#media_display').val(power_user.media_display);
     showImageOverswipe();
-
-    for (const theme of themes) {
-        const option = document.createElement('option');
-        option.value = theme.name;
-        option.innerText = theme.name;
-        option.selected = theme.name == power_user.theme;
-        $('#themes').append(option);
-    }
-
 
     refreshCharacterSearchControls();
     updateRandomSortRerollVisibility();
@@ -1160,178 +1135,6 @@ export function sortEntitiesList(entities, forceSearch, filterHelper = null) {
 }
 
 /**
- * Updates the current UI theme file.
- */
-async function updateTheme() {
-    await saveTheme(power_user.theme);
-    toastr.success('Theme saved.');
-}
-
-async function deleteTheme() {
-    const themeName = power_user.theme;
-
-    if (!themeName) {
-        toastr.info('No theme selected.');
-        return;
-    }
-
-    const template = $(await renderTemplateAsync('themeDelete', { themeName }));
-    const confirm = await callGenericPopup(template, POPUP_TYPE.CONFIRM);
-
-    if (!confirm) {
-        return;
-    }
-
-    const response = await fetch('/api/themes/delete', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: themeName }),
-    });
-
-    if (!response.ok) {
-        toastr.error('Failed to delete theme. Check the console for more information.');
-        return;
-    }
-
-    const themeIndex = themes.findIndex(x => x.name == themeName);
-
-    if (themeIndex !== -1) {
-        themes.splice(themeIndex, 1);
-        $(`#themes option[value="${themeName}"]`).remove();
-        power_user.theme = themes[0]?.name;
-        saveSettingsDebounced('power_user.theme');
-        if (power_user.theme) {
-            applyTheme(power_user.theme);
-        }
-    }
-}
-
-/**
- * Exports the current theme to a file.
- */
-async function exportTheme() {
-    const themeFile = await saveTheme(power_user.theme);
-    const fileName = `${themeFile.name}.json`;
-    download(JSON.stringify(themeFile, null, 4), fileName, 'application/json');
-}
-
-/**
- * Imports a theme from a file.
- * @param {File} file File to import.
- * @returns {Promise<void>} A promise that resolves when the theme is imported.
- */
-async function importTheme(file) {
-    if (!file) {
-        return;
-    }
-
-    const fileText = await getFileText(file);
-    const parsed = JSON.parse(fileText);
-
-    if (!parsed.name) {
-        throw new Error('Missing name');
-    }
-
-    if (themes.some(t => t.name === parsed.name)) {
-        throw new Error('Theme with that name already exists');
-    }
-
-    if (typeof parsed.custom_css === 'string' && parsed.custom_css.includes('@import')) {
-        const template = $(await renderTemplateAsync('themeImportWarning'));
-        const confirm = await callGenericPopup(template, POPUP_TYPE.CONFIRM);
-        if (!confirm) {
-            throw new Error('Theme contains @import lines');
-        }
-    }
-
-    themes.push(parsed);
-    await saveThemeRaw(parsed.name, getNewTheme(parsed));
-    const option = document.createElement('option');
-    option.selected = false;
-    option.value = parsed.name;
-    option.innerText = parsed.name;
-    $('#themes').append(option);
-    toastr.success(parsed.name, 'Theme imported');
-}
-
-function registerSavedTheme(name, theme) {
-    const themeIndex = themes.findIndex(x => x.name == name);
-
-    if (themeIndex == -1) {
-        themes.push(theme);
-        const option = document.createElement('option');
-        option.selected = true;
-        option.value = name;
-        option.innerText = name;
-        $('#themes').append(option);
-    } else {
-        themes[themeIndex] = theme;
-        $(`#themes option[value="${name}"]`).prop('selected', true);
-    }
-
-    power_user.theme = name;
-    saveSettingsDebounced('power_user.theme');
-}
-
-/**
- * Saves the current theme to the server. The server composes the theme body from its own stored
- * power_user settings.
- * @param {string|undefined} name Theme name. If undefined, a popup will be shown to enter a name.
- * @returns {Promise<object>} A promise that resolves when the theme is saved.
- */
-async function saveTheme(name = undefined) {
-    if (typeof name !== 'string') {
-        const newName = await callGenericPopup('Enter a theme preset name:', POPUP_TYPE.INPUT, power_user.theme);
-
-        if (!newName) {
-            return;
-        }
-
-        name = await getSanitizedFilename(String(newName));
-    }
-
-    const response = await fetch('/api/themes/save-from-settings', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name }),
-    });
-
-    if (!response.ok) {
-        toastr.error('Check the server connection and reload the page to prevent data loss.', 'Theme could not be saved');
-        console.error('Theme could not be saved', response);
-        throw new Error('Theme could not be saved');
-    }
-
-    const { theme } = await response.json();
-    registerSavedTheme(name, theme);
-
-    return theme;
-}
-
-/**
- * @param {string} name
- * @param {object} theme
- * @returns {Promise<object>}
- */
-async function saveThemeRaw(name, theme) {
-    const response = await fetch('/api/themes/save', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify(theme),
-    });
-
-    if (!response.ok) {
-        toastr.error('Check the server connection and reload the page to prevent data loss.', 'Theme could not be saved');
-        console.error('Theme could not be saved', response);
-        throw new Error('Theme could not be saved');
-    }
-
-    registerSavedTheme(name, theme);
-
-    return theme;
-}
-
-/**
  * Gets a snapshot of the current theme settings.
  * @param {string} name Name of the theme
  */
@@ -1340,18 +1143,34 @@ export function getThemeObject(name) {
 }
 
 /**
- * Applies imported theme properties to the theme object.
- * @param {object} parsed Parsed object to get the theme from.
- * @returns {Theme} Theme assigned to the parsed object.
+ * Imports a theme file as the preset with its name, which is then switched on at the top of the window's range, with
+ * that level's own theme settings taken back.
+ * @param {File} file
  */
-function getNewTheme(parsed) {
-    const theme = getThemeObject(parsed.name);
-    for (const key in parsed) {
-        if (Object.hasOwn(theme, key)) {
-            theme[key] = parsed[key];
-        }
+async function importTheme(file) {
+    if (!file) return;
+    const parsed = JSON.parse(await getFileText(file));
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.name !== 'string' || parsed.name === '') throw new Error('Missing name');
+    if (typeof parsed.custom_css === 'string' && parsed.custom_css.includes('@import')) {
+        const template = $(await renderTemplateAsync('themeImportWarning'));
+        const confirm = await callGenericPopup(template, POPUP_TYPE.CONFIRM);
+        if (!confirm) throw new Error('Theme contains @import lines');
     }
-    return theme;
+    const warnings = await newUi().presets.importUpstream('theme', parsed.name, parsed);
+    if (warnings.length) toastr.warning(warnings.join('\n'), t`Not imported`, { timeOut: 0, extendedTimeOut: 0, closeButton: true });
+    toastr.success(parsed.name, 'Theme imported');
+}
+
+/**
+ * Exports the theme as the window's range resolves it, named by the preset giving it, which the user may rename.
+ */
+async function exportTheme() {
+    const { theme } = await newUi().presets.exportUpstream(['theme']);
+    if (!theme) return;
+    const name = await callGenericPopup(t`Theme name:`, POPUP_TYPE.INPUT, String(theme.name ?? ''));
+    if (!name) return;
+    const file = { ...theme, name: String(name) };
+    download(JSON.stringify(file, null, 4), `${await getSanitizedFilename(String(name))}.json`, 'application/json');
 }
 
 /**
@@ -1832,17 +1651,6 @@ jQuery(() => {
         });
     }
 
-    $('#themes').on('change', function () {
-        const themeSelected = String($(this).find(':selected').val());
-        power_user.theme = themeSelected;
-        applyTheme(themeSelected);
-        saveSettingsDebounced('power_user.theme');
-    });
-
-    $('#ui-preset-save-button').on('click', () => saveTheme());
-    $('#ui-preset-update-button').on('click', () => updateTheme());
-    $('#ui-preset-delete-button').on('click', () => deleteTheme());
-
     $('#play_message_sound').on('input', function () {
         setViewState(MESSAGE_SOUND, !!$(this).prop('checked'));
     });
@@ -2044,7 +1852,11 @@ jQuery(() => {
     });
 
     $('#ui_preset_export_button').on('click', async function () {
-        await exportTheme();
+        try {
+            await exportTheme();
+        } catch (error) {
+            toastr.error(String(error), 'Failed to export UI theme');
+        }
     });
 
     $('#media_display').on('input', async function () {

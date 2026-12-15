@@ -156,6 +156,28 @@ test('exports each kind as the range resolves it, keyed as upstream\'s file is a
     assert.deepEqual([preset.genamt, preset.max_length], [222, 4444], 'and a text completion preset the lengths');
     for (const key of ['server_urls', 'type', 'streaming', 'llamacpp_model', 'preset']) assert.equal(Object.hasOwn(preset, key), false, key);
     assert.deepEqual(document.presetsGiving({}, { from: 'default', to: 'user' }, ['power_user.reasoning']), ['Reasons']);
+
+    assert.deepEqual(await presetPorts.importUpstream(user, 'theme', 'Mine', { name: 'Mine', main_text_color: 'rgb(1, 2, 3)' }), { warnings: [] });
+    assert.equal(await presetPorts.applyPreset(tabScope(user), 'Mine', true), null);
+    const { theme } = await presetPorts.exportUpstream(tabScope(user), ['theme']);
+    assert.deepEqual([theme?.name, theme?.main_text_color], ['Mine', 'rgb(1, 2, 3)'], 'a theme too');
+});
+
+test('gives the page what a preset switched on changes besides the panel\'s fields', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const { heldOf } = await import('./settings-held.js');
+    const handle = 'held';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const document = settingsDocumentOf(directories);
+    await document.writePresets({ put: [{ key: 'look', name: 'Look', statements: singles({ 'theme/main_text_color': 'rgb(4, 5, 6)' }) }] });
+    assert.equal(await document.switchAt({}, { from: 'default', to: 'user' }, 'look', true), null);
+    const held = heldOf(document.view({}).settings);
+    assert.equal(held.theme.main_text_color, 'rgb(4, 5, 6)');
+    assert.ok(Array.isArray(held.completions.oai_settings.prompts), 'the prompt manager\'s prompts');
+    assert.equal(Object.hasOwn(held.completions.oai_settings, 'chat_completion_source'), false, 'but not the connection');
+    assert.equal(Object.hasOwn(held.completions.textgenerationwebui_settings, 'server_urls'), false);
+    assert.equal(typeof held.hashes['power_user.main_text_color'], 'number');
 });
 
 test('converts, moves aside and reads the files on open', async () => {
@@ -168,8 +190,8 @@ test('converts, moves aside and reads the files on open', async () => {
     assert.deepEqual(fs.readdirSync(directories.openAI_Settings), []);
     const settings = settingsStore.readAllSettings(directories);
     assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'preset.openai', 'Default (Chat Completion)')}`], true, 'the preset upstream chose, switched on at the user\'s level');
-    assert.equal(settings.power_user.theme, SHIPPED.power_user.theme);
-    assert.equal(settingsStore.readSettingsAtPaths(directories, ['power_user.theme'])['power_user.theme'], SHIPPED.power_user.theme);
+    assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'theme', SHIPPED.power_user.theme)}`], true, 'and the theme upstream chose');
+    assert.equal(settings.power_user.theme, undefined);
     setSettingsDocument(directories, undefined);
     assert.throws(() => settingsStore.readAllSettings(directories), /settings model/);
     await openSettingsDocument(directories, 'fresh');

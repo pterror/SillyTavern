@@ -47,6 +47,8 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
             connection: {},
             templates: { instruct: {}, context: {}, sysprompt: {}, reasoning: {} },
             apis: { nai_settings: {}, kai_settings: {} },
+            completions: { oai_settings: {}, textgenerationwebui_settings: {} },
+            theme: {},
             hashes: {},
         },
         ...over,

@@ -725,6 +725,18 @@ class PromptManager {
             this.saveServiceSettings().then(() => this.renderDebounced());
         });
 
+        // A preset switched on or off may change the prompts and their order; `keys`: the settings it changed.
+        eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, (/** @type {{ keys?: string[] } | undefined} */ event) => {
+            if (event?.keys && !event.keys.some(key => key === 'prompts' || key === 'prompt_order')) return;
+            this.sanitizeServiceSettings();
+            for (const identifier of ['main', 'nsfw', 'jailbreak']) {
+                const prompt = this.getPromptById(identifier);
+                if (prompt && document.getElementById(`${identifier}_prompt_quick_edit_textarea`)) this.updateQuickEdit(identifier, prompt);
+            }
+            this.closePromptSurface();
+            this.clearEditor();
+            this.renderDebounced();
+        });
 
         this.closePromptSurface();
     }

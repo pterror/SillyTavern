@@ -196,6 +196,20 @@ export async function loadTextGenSettings(loadedSettings) {
 }
 
 /**
+ * Shows text completion settings as the server resolves them for the window's range, as a preset switched on or off
+ * changes them, firing no save handlers.
+ * @param {Record<string, any>} values the settings changed, by key in `textgenerationwebui_settings`, but for the
+ *   connection's
+ */
+export function textGenFromServer(values) {
+    for (const [key, value] of Object.entries(values)) {
+        if (setting_names.includes(key)) setSettingByName(key, value);
+        else textgenerationwebui_settings[key] = value;
+    }
+    if ('logit_bias' in values) displayLogitBias(textgenerationwebui_settings.logit_bias, BIAS_KEY, 'textgenerationwebui_settings');
+}
+
+/**
  * Sorts the sampler items by the given order.
  * @param {any[]} orderArray Sampler order array.
  */

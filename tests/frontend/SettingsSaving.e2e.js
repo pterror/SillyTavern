@@ -1,6 +1,20 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, awaitPowerUserSettingStored } from './frontent-test-utils.js';
 
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} type
+ * @param {unknown} payload
+ */
+async function act(page, type, payload) {
+    return page.evaluate(async ({ type, payload }) => {
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const response = await fetch('/api/ui/action', { method: 'POST', headers, body: JSON.stringify({ type, payload }) });
+        return response.json();
+    }, { type, payload });
+}
+
 /** @param {import('@playwright/test').Page} page */
 function recordSaves(page) {
     const saves = [];
@@ -27,21 +41,19 @@ test('saves settings on a change but not on page load', async ({ page }) => {
     expect(saves[0]).toContain('main_text_color');
 });
 
-test('stores theme colors and settings when a theme is applied', async ({ page }) => {
+test('shows a theme switched on, and after a reload', async ({ page }) => {
     await testSetup.awaitST({ page });
-    await page.locator('#user-settings-button .drawer-toggle').click();
-    await page.locator('#themes').selectOption('Azure');
-    // @ts-ignore
-    expect(await page.evaluate(() => stTest.context().powerUserSettings.main_text_color)).toBe('rgba(171, 198, 223, 1)');
-    for (const key of ['theme', 'main_text_color', 'shadow_width']) await awaitPowerUserSettingStored(page, key);
+    const shownTheme = () => page.evaluate(() => {
+        // @ts-ignore
+        const { main_text_color, shadow_width } = stTest.context().powerUserSettings;
+        return { main_text_color, shadow_width, css: document.documentElement.style.getPropertyValue('--SmartThemeBodyColor') };
+    });
+    expect((await act(page, 'presets.all.switchOn', { name: 'Azure' })).ok).toBe(true);
+    const azure = { main_text_color: 'rgba(171, 198, 223, 1)', shadow_width: 5, css: 'rgba(171, 198, 223, 1)' };
+    await expect.poll(shownTheme).toEqual(azure);
     await page.reload();
     await testSetup.awaitST({ page });
-    const after = await page.evaluate(() => {
-        // @ts-ignore
-        const { theme, main_text_color, shadow_width } = stTest.context().powerUserSettings;
-        return { theme, main_text_color, shadow_width };
-    });
-    expect(after).toEqual({ theme: 'Azure', main_text_color: 'rgba(171, 198, 223, 1)', shadow_width: 5 });
+    expect(await shownTheme()).toEqual(azure);
 });
 
 test('shows stored colors after a reload', async ({ page }) => {
@@ -57,4 +69,25 @@ test('shows stored colors after a reload', async ({ page }) => {
     await page.reload();
     await testSetup.awaitST({ page });
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--SmartThemeBodyColor'))).toBe(color);
+});
+
+test('imports a theme file, and exports the theme under the name given', async ({ page }) => {
+    await testSetup.awaitST({ page });
+    await page.locator('#user-settings-button .drawer-toggle').click();
+    const theme = { name: 'E2E Theme', main_text_color: 'rgba(9, 8, 7, 1)', shadow_width: 3 };
+    await page.locator('#ui_preset_import_file').setInputFiles({ name: 'E2E Theme.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(theme)) });
+    // @ts-ignore
+    await expect.poll(() => page.evaluate(() => stTest.context().powerUserSettings.main_text_color)).toBe(theme.main_text_color);
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--SmartThemeBodyColor'))).toBe(theme.main_text_color);
+
+    await page.locator('#ui_preset_export_button').click();
+    const input = page.locator('dialog[open] .popup-input');
+    await expect(input).toHaveValue('E2E Theme');
+    await input.fill('Renamed');
+    const downloaded = page.waitForEvent('download');
+    await page.locator('dialog[open] .popup-button-ok').click();
+    const download = await downloaded;
+    expect(download.suggestedFilename()).toBe('Renamed.json');
+    const file = JSON.parse(await (await download.createReadStream()).toArray().then(chunks => Buffer.concat(chunks).toString('utf8')));
+    expect(file).toMatchObject({ name: 'Renamed', main_text_color: theme.main_text_color, shadow_width: 3 });
 });

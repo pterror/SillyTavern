@@ -80,4 +80,83 @@ test.describe('settings actions', () => {
             await mock.close();
         }
     });
+
+    test('shows the prompts, their order and logit bias as a preset is switched off and on', async ({ page }) => {
+        const shown = () => page.evaluate(() => {
+            // @ts-ignore
+            const { chatCompletionSettings, textCompletionSettings } = stTest.context();
+            const order = chatCompletionSettings.prompt_order.find(entry => String(entry.character_id) === '100001')?.order ?? [];
+            return {
+                main: chatCompletionSettings.prompts.find(prompt => prompt.identifier === 'main')?.content,
+                quickEdit: /** @type {HTMLTextAreaElement | null} */ (document.getElementById('main_prompt_quick_edit_textarea'))?.value,
+                listed: [...document.querySelectorAll('#completion_prompt_manager_list [data-pm-identifier]')].map(item => item.getAttribute('data-pm-identifier')),
+                ordered: order.map(entry => entry.identifier),
+                bias: textCompletionSettings.logit_bias.map(entry => entry.text),
+                biasShown: [...document.querySelectorAll('#textgenerationwebui_api-settings .logit_bias_list input.logit_bias_text')].map(input => /** @type {HTMLInputElement} */ (input).value),
+            };
+        });
+        // The prompt manager lists the prompts with chat completion chosen and its panel open.
+        await page.evaluate(async () => {
+            // @ts-ignore
+            const headers = stTest.context().getRequestHeaders();
+            const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys: { main_api: 'openai' } }) });
+            if (!response.ok) throw new Error(`choosing the API failed: ${response.status}`);
+        });
+        await page.reload();
+        await testSetup.awaitST({ page });
+        await page.locator('#ai-config-button .drawer-toggle').click();
+        await expect(page.locator('#completion_prompt_manager_list [data-pm-identifier]').first()).toBeVisible();
+        const before = await shown();
+        const { settings, keys } = await page.evaluate(async () => {
+            const { settingAtPage } = await import('/scripts/setting-schemas.js');
+            // @ts-ignore
+            const { chatCompletionSettings } = stTest.context();
+            const prompts = structuredClone(chatCompletionSettings.prompts);
+            prompts.find(prompt => prompt.identifier === 'main').content = 'From the preset.';
+            const promptOrder = structuredClone(chatCompletionSettings.prompt_order);
+            const global = promptOrder.find(entry => String(entry.character_id) === '100001');
+            global.order = [...global.order].reverse();
+            const logitBias = [{ id: 'b1', text: 'lantern', value: -5 }];
+            return {
+                settings: {
+                    [settingAtPage('oai_settings.prompts')]: prompts,
+                    [settingAtPage('oai_settings.prompt_order')]: promptOrder,
+                    [settingAtPage('textgenerationwebui_settings.logit_bias')]: logitBias,
+                },
+                keys: { 'oai_settings.prompts': prompts, 'oai_settings.prompt_order': promptOrder, 'textgenerationwebui_settings.logit_bias': logitBias },
+            };
+        });
+        expect((await act(page, 'presets.all.import', { name: 'Prompts', settings, overwrite: false })).ok).toBe(true);
+        expect((await act(page, 'presets.all.switchOn', { name: 'Prompts' })).ok).toBe(true);
+        // The user's level states these settings itself, so switching the preset on doesn't show it; the user's
+        // statements of what the preset now gives are taken back by a save of the same values, sent past the page.
+        await page.evaluate(async (keys) => {
+            // @ts-ignore
+            const headers = stTest.context().getRequestHeaders();
+            const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
+            if (!response.ok) throw new Error(`saving failed: ${response.status}`);
+        }, keys);
+        const fromPreset = {
+            main: 'From the preset.',
+            quickEdit: 'From the preset.',
+            ordered: [...before.ordered].reverse(),
+            bias: ['lantern'],
+            biasShown: ['lantern'],
+        };
+        await expect.poll(shown).toMatchObject(fromPreset);
+        await expect.poll(async () => (await shown()).listed).toEqual(fromPreset.ordered.filter(identifier => before.listed.includes(identifier)));
+
+        await act(page, 'view.open', { key: 'settings' });
+        await expect.poll(async () => (await shownSettings(page))?.levels.some(({ name }) => name === 'Prompts')).toBe(true);
+        const level = (await shownSettings(page)).levels.find(({ name }) => name === 'Prompts').level;
+        expect((await act(page, 'settings.switch', { level, on: false })).ok).toBe(true);
+        await expect.poll(async () => (await shown()).main).toBe(before.main);
+        const off = await shown();
+        expect(off).toMatchObject({ quickEdit: before.main, ordered: before.ordered, bias: before.bias, biasShown: before.biasShown });
+        await expect.poll(async () => (await shown()).listed).toEqual(before.listed);
+
+        expect((await act(page, 'settings.switch', { level, on: true })).ok).toBe(true);
+        await expect.poll(shown).toMatchObject(fromPreset);
+        await expect.poll(async () => (await shown()).listed).toEqual(fromPreset.ordered.filter(identifier => before.listed.includes(identifier)));
+    });
 });

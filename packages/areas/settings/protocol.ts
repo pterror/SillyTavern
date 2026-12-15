@@ -1343,14 +1343,18 @@ export function rangeWithin(range: LevelRange, present: readonly Level[]): Level
 // preset: whether the tab reads it.
 export type PresentLevel = { level: Level; name: string | null; on?: boolean };
 
-// The settings the page holds that no field shows, as the range resolves them: the connection settings by their paths
-// in the page's settings; each template's values by its kind (`power_user.<kind>`, the context template's with its
-// settings on `power_user`); NovelAI's and KoboldAI's settings (`nai_settings`, `kai_settings`); and the key hashes
-// of all these, which the page's saves are checked against.
+// The settings the page holds and shows outside the panel's fields, as the range resolves them: the connection settings
+// by their paths in the page's settings; each template's values by its kind (`power_user.<kind>`, the context template's
+// with its settings on `power_user`); NovelAI's and KoboldAI's settings; the chat and text completion settings; the
+// theme's; and the key hashes of all these, which the page's saves are checked against.
 export type HeldSettings = {
     connection: Record<string, unknown>;
     templates: Record<'instruct' | 'context' | 'sysprompt' | 'reasoning', Record<string, unknown>>;
     apis: Record<'nai_settings' | 'kai_settings', Record<string, unknown>>;
+    // The chat and text completion settings, by key, but for the connection's.
+    completions: Record<'oai_settings' | 'textgenerationwebui_settings', Record<string, unknown>>;
+    // The theme's settings, by their keys in `power_user`.
+    theme: Record<string, unknown>;
     hashes: Record<string, number>;
 };
 

@@ -214,17 +214,3 @@ export function presetsFromFiles(list, newKey, taken = new Set()) {
         warnings,
     };
 }
-
-/**
- * The change to a place picking the theme's preset (the one section the page still picks a preset of): it switched on, first, so that it is read before the presets the
- * place switched on before, and every other preset holding the section switched off; `key` undefined switches them
- * all off.
- * @param {string} section
- * @param {string | undefined} key
- * @param {Pick<Presets, 'keys' | 'values'>} presets
- * @returns {{ put: Statement[] }}
- */
-export function switchingIn(section, key, presets) {
-    const off = presets.keys().filter(k => k !== key && holdsSection(section, presets.values(k) ?? {})).map(k => switchStatement(k, false));
-    return { put: key === undefined ? off : [switchStatement(key), ...off] };
-}

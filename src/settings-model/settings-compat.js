@@ -3,10 +3,10 @@ import { canonicalStringify } from '../../public/scripts/hash-utils.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
-import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, presetId, readAlong, resolveField, singleOf, singles, singlesOf, switchesOf } from '../settings-cascade.js';
+import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, readAlong, resolveField, singleOf, singles, singlesOf } from '../settings-cascade.js';
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
-import { SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement, switchingIn } from './presets.js';
+import { SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { modelPathOf } from './connections.js';
@@ -147,15 +147,13 @@ function same(a, b) {
 }
 
 /**
- * The sections' settings at the page's paths, and the selections the page makes: the theme's.
+ * The sections' settings at the page's paths.
  * @param {Record<string, any>} settings
- * @returns {{ fields: [string, string, string][], selections: [string, string, string][] }}
+ * @returns {{ fields: [string, string, string][] }}
  */
 function bundleLayout(settings) {
     /** @type {[string, string, string][]} */
     const fields = [];
-    /** @type {[string, string, string][]} */
-    const selections = [];
     for (const [family, { object }] of Object.entries(FAMILIES)) {
         const group = `preset.${family}`;
         if (family === 'openai') {
@@ -175,9 +173,8 @@ function bundleLayout(settings) {
             for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) fields.push([group, key, `power_user.${key}`]);
         }
     }
-    selections.push(['theme', 'power_user.theme', 'theme']);
     for (const key of THEME_FIELDS) fields.push(['theme', key, `power_user.${key}`]);
-    return { fields, selections };
+    return { fields };
 }
 
 /** @typedef {import('./presets.js').Presets} Presets */
@@ -196,23 +193,6 @@ function withDrafts(presets, drafts) {
         has: name => presets.has(name) || made.has(name),
         keys: () => [...new Set([...presets.keys(), ...made.keys()])],
     };
-}
-
-/**
- * The closest preset read that holds a section's settings.
- * @param {import('../settings-cascade.js').Place[]} places
- * @param {string} section
- * @param {import('../settings-cascade.js').Catalog} catalog
- * @param {(place: import('../settings-cascade.js').Place) => boolean} [within]
- * @returns {{ key: string, index: number, place: import('../settings-cascade.js').Place } | null} `index`: in the places read
- */
-export function sectionPreset(places, section, catalog, within = () => true) {
-    const { order, along } = readAlong(places, ANY_SETTING, catalog);
-    for (const index of along) {
-        const place = order.read[index];
-        if (place.level === PRESET_LEVEL && place.id !== undefined && within(place) && holdsSection(section, singlesOf(place))) return { key: place.id, index, place };
-    }
-    return null;
 }
 
 const PROFILE_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context', sysprompt: 'template.sysprompt', 'reasoning-template': 'template.reasoning' });
@@ -469,13 +449,11 @@ export function importUpstream(upstream, { presets, newKey }) {
 }
 
 /**
- * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. The theme's
- * selection, unless a preset the user switches on already gives it, switches its preset on at the user's place, first,
- * and the others holding the theme off (`switchingIn`); a value is the user's statement of it alone when it isn't
- * the one the presets switched on give, nor the setting's default when the user doesn't state it: the page is given
- * every default. The user's statements before (`statements`, which the page doesn't hold) stay where
- * they are, but for those of one setting's value alone: one of a value now another goes first, one of a value the page
- * no longer states goes.
+ * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. A value is
+ * the user's statement of it alone when it isn't the one the presets switched on give, nor the setting's default when
+ * the user doesn't state it: the page is given every default. The user's statements before (`statements`, which the
+ * page doesn't hold) stay where they are, but for those of one setting's value alone: one of a value now another goes
+ * first, one of a value the page no longer states goes.
  * @param {Record<string, any>} own
  * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[], keepsUnknown?: boolean }} options
  *   keepsUnknown: whether a value at a path naming no setting is kept as it came, else dropped (an imported file's)
@@ -508,23 +486,10 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     for (const path of [...DERIVED_PATHS, ...FORMER_SELECTIONS]) drop(settings, path);
 
     const catalog = catalogOf(presets.statements);
-    let kept = structuredClone(before);
+    const kept = structuredClone(before);
+    const { fields } = bundleLayout(settings);
     // What the presets and the user's other statements give, which a value of the page's is stated alone against.
-    const selecting = () => [{ level: 'user', statements: kept.filter(statement => singleOf(statement) === undefined) }];
-    const { fields, selections } = bundleLayout(settings);
-    for (const [section, path] of selections) {
-        const name = at(settings, path);
-        drop(settings, path);
-        if (typeof name !== 'string') continue;
-        const key = name === '' ? undefined : presets.named(section, name);
-        if (key === undefined && name !== '') {
-            warnings.push(`${path} names ${JSON.stringify(name)}, which is no preset of its kind; dropped`);
-            continue;
-        }
-        if ((sectionPreset(selecting(), section, catalog)?.key ?? undefined) === key) continue;
-        kept = changed(kept, switchingIn(section, key, presets));
-    }
-    const places = selecting();
+    const places = [{ level: 'user', statements: kept.filter(statement => singleOf(statement) === undefined) }];
     const stated = singlesOf({ statements: before });
     /** Whether the user's place gives a value without stating it: a preset switched on gives it, or the default, which the user doesn't state otherwise. */
     const given = (/** @type {string} */ id, /** @type {unknown} */ value) => {
@@ -716,9 +681,8 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
     settings.textgenerationwebui_settings.server_urls = {};
     settings.extension_settings = extrasApiKey === undefined ? {} : { apiKey: extrasApiKey };
 
-    const { fields, selections } = bundleLayout({});
+    const { fields } = bundleLayout({});
     const catalog = { ...catalogOf(presetsIn(entities).statements), viewing };
-    const names = new Map(byType(TYPE.preset).map(e => [e.key, presetOf(e).name]));
     const stating = [...closer, { level: 'user', statements: user.statements }];
     /** @type {Record<string, string>} */
     const sources = {};
@@ -732,18 +696,10 @@ export function assemble(model, { extrasApiKey, places: closer = [], within = ()
         if (path && r.index !== -1 && !isAppDefault(r.value)) sources[path] = sourceOf(r.order.read[r.index]);
         return r.value;
     };
-    const { order, along } = readAlong(stating, ANY_SETTING, catalog);
     const layoutPaths = new Map(fields.map(([group, field, path]) => [`${group}/${field}`, path]));
     for (const [id, path] of layoutPaths) {
         const value = resolved(id, path);
         if (value !== undefined && !isAppDefault(value)) put(settings, path, structuredClone(value));
-    }
-    for (const [section, path] of selections) {
-        const chosen = sectionPreset(stating, section, catalog, within);
-        if (chosen === null) continue;
-        put(settings, path, names.get(chosen.key) ?? chosen.key);
-        const selector = along.map(index => order.read[index]).find(place => switchesOf(place)[presetId(chosen.key)] === true);
-        if (selector) sources[path] = sourceOf(selector);
     }
     for (const setting of Object.values(TEXT_PRESET_LENGTH_KEYS)) {
         const value = resolved(setting, setting);
@@ -810,7 +766,7 @@ const CATALOG_PATHS = Object.freeze([
 
 /**
  * @param {string[]} keys
- * @returns {{ kind: 'field', field: string, path: string } | { kind: 'selection', group: string, path: string } | { kind: 'connection', path: string } | { kind: 'catalog', path: string } | { kind: 'ext', key: string } | { kind: 'ignored', path: string } | { kind: 'unknown', key: string } | { kind: 'container' }}
+ * @returns {{ kind: 'field', field: string, path: string } | { kind: 'connection', path: string } | { kind: 'catalog', path: string } | { kind: 'ext', key: string } | { kind: 'ignored', path: string } | { kind: 'unknown', key: string } | { kind: 'container' }}
  */
 export function unitOfPath(keys) {
     const dotted = keys.join('.');
@@ -821,8 +777,6 @@ export function unitOfPath(keys) {
     const under = (/** @type {string} */ path) => dotted === path || dotted.startsWith(`${path}.`);
     for (const path of [...DEAD_PATHS, ...DERIVED_PATHS, ...FORMER_SELECTIONS]) if (under(path)) return { kind: 'ignored', path };
     for (const path of CATALOG_PATHS) if (under(path)) return { kind: 'catalog', path };
-    const { selections } = bundleLayout({});
-    for (const [group, path] of selections) if (dotted === path) return { kind: 'selection', group, path };
     const setting = settingAtPage(dotted);
     if (setting !== undefined) return { kind: 'field', field: setting, path: dotted };
     // A backend's server is the setting `connection/text/url` when the backend is the one in use, which the whole

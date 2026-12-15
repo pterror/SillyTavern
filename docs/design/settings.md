@@ -62,7 +62,7 @@ dropped with a warning, and one the page holds is kept as it came. (The page's v
 decision about their names; until then any name under `view/` is one.)
 
 An entry's `default` is the setting's one default. The page builds its settings objects from them
-(`pageDefaults`), giving only what isn't a setting (a section's selection) itself; the theme colors' entries name
+(`pageDefaults`), giving only what isn't a setting itself; the theme colors' entries name
 the stylesheet's variable they set (`css`), and the server serves their defaults as `css/theme-defaults.css`. A
 save states no value the place already gets without stating it: one a preset switched on gives, or the default when
 the place didn't state the setting before.
@@ -109,14 +109,18 @@ Each switch is as the first statement covering the setting has it, so switches s
   the file's name, which is then applied at the range's top level; Start Reply With is written as the setting it is.
   An export holds each kind chosen as the range resolves it, keyed as upstream's file is (a context template with the
   settings upstream keeps beside it, a text completion preset with the lengths), named by the first preset read that
-  gives any of it, else by the kind.
+  gives any of it, else by the kind. A theme file is imported and
+  exported the same way, from the User Settings.
 - The connection is settings like any other, under `connection/`: `connection/api`, the chat completion source
   (`connection/chat/source`) and each source's model and options (`connection/chat/<source>/model`), the text
   completion backend (`connection/text/source`) and each one's model, options and server
   (`connection/text/<type>/url`), Kobold's server, NovelAI's model, Horde's settings (`connection/horde/<key>`), the
   proxy's address and password (`connection/proxy/url`, `/password`), Extras' address. The page and upstream hold them
   at upstream's paths, which only the import and the page's settings map; the page is given them as its range
-  resolves them, and keeps only a change of its own it hasn't sent. The secret a request uses is
+  resolves them, and keeps only a change of its own it hasn't sent. So are the other settings a preset switched on or
+  off changes and the page shows outside the settings panel's fields: the formatting templates, NovelAI's and
+  KoboldAI's, the chat and text completion settings (the prompt manager's prompts and order, logit bias) and the
+  theme. The secret a request uses is
   `connection/secret`, a stored secret's id; with none, or one that isn't the key's, the active one is used, and
   secrets' values stay in the secrets store. A value the presets the user switches on give is the user's
   statement only when the user's is another.
@@ -125,8 +129,7 @@ Each switch is as the first statement covering the setting has it, so switches s
   that is taken too.
 - There are no sections and no pickers of them: a preset holding upstream's text completion preset and one holding a
   connection are presets alike. The response and context lengths are settings like any other: whichever preset read
-  first states them gives them. The theme alone is still chosen by name (`power_user.theme`), switching on the preset
-  holding it.
+  first states them gives them. A theme is a preset like any other, switched on at the slider.
 
 - **No level is barred from any setting.** A theme can be stated per chat and per character, presets per device. A schema's order is only that setting's default order.
 - **Every level keeps history the same way.** Statements at every level are changes in the version store, a tab's and

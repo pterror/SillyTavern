@@ -375,8 +375,9 @@ test('reads every setting at the closer places before the user’s', () => {
     const { settings, sources } = assemble(model, { places: [character, group] });
     assert.equal(settings.oai_settings.temp_openai, 1.25);
     assert.equal(settings.oai_settings.top_p_openai, 0.5);
-    assert.equal(settings.power_user.theme, 'Azure');
-    assert.equal(sources['power_user.theme'], 'character');
+    assert.equal(settings.power_user.main_text_color, shippedFile('theme', 'Azure')?.main_text_color, 'the theme switched on gives its settings');
+    assert.equal(sources['power_user.main_text_color'], `preset:${keyOf('Azure')}`);
+    assert.equal(settings.power_user.theme, undefined, 'and no setting names it');
     assert.notEqual(userTemp, 1.25);
     const shown = assemble(model, { places: [{ level: 'device', statements: [value('theme/chat_display', 1)] }] });
     assert.equal(shown.settings.power_user.chat_display, 1);

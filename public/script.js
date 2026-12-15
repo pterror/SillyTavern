@@ -25,6 +25,7 @@ import {
     initTextGenSettings,
     bindTextGenSettings,
     showTextGenConnection,
+    textGenFromServer,
 } from './scripts/textgen-settings.js';
 
 import {
@@ -86,6 +87,7 @@ import {
     editorToolbar,
     invalidateCharactersFuseIndex,
     contextFromServer,
+    themeFromServer,
 } from './scripts/power-user.js';
 
 import {
@@ -99,6 +101,7 @@ import {
     initOpenAI,
     bindChatCompletionSettings,
     showChatCompletionConnection,
+    chatCompletionFromServer,
 } from './scripts/chat-completion-settings.js';
 
 import {
@@ -4986,7 +4989,7 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         loadHordeSettings(settings);
 
         // Load power user settings
-        await loadPowerUserSettings(settings, data);
+        await loadPowerUserSettings(settings);
 
         // Apply theme toggles from power user settings
         applyPowerUserSettings();
@@ -5180,7 +5183,7 @@ const heldShown = new Map();
 /**
  * Takes the settings the page holds outside the settings panel's fields as the server resolves them for the window's
  * range (`HeldSettings`), and shows them; a part the page changed and hasn't sent yet is kept, until a view after.
- * @param {{ connection: Record<string, unknown>, templates: Record<string, Record<string, any>>, apis: Record<string, Record<string, any>>, hashes: Record<string, number> }} held
+ * @param {{ connection: Record<string, unknown>, templates: Record<string, Record<string, any>>, apis: Record<string, Record<string, any>>, completions: Record<'oai_settings' | 'textgenerationwebui_settings', Record<string, unknown>>, theme: Record<string, unknown>, hashes: Record<string, number> }} held
  */
 async function heldFromServer(held) {
     const taken = connectionFromServer(held.connection, held.hashes);
@@ -5200,6 +5203,22 @@ async function heldFromServer(held) {
         heldShown.set(part, json);
         settingsHashesStored(held.hashes, paths);
         await show(values);
+        taken.push(...paths);
+    }
+    // The completion settings and the theme are taken key by key: those the page holds otherwise and hasn't changed.
+    const payload = settingsPayload();
+    /** @type {[string, Record<string, unknown>, (values: Record<string, any>) => unknown][]} */
+    const keyed = [
+        ['oai_settings', held.completions.oai_settings, chatCompletionFromServer],
+        ['textgenerationwebui_settings', held.completions.textgenerationwebui_settings, textGenFromServer],
+        ['power_user', held.theme, themeFromServer],
+    ];
+    for (const [object, values, show] of keyed) {
+        const keys = Object.keys(values).filter(key => JSON.stringify(getAtPath(payload, `${object}.${key}`)) !== JSON.stringify(values[key]) && !settingsPending([`${object}.${key}`]));
+        if (keys.length === 0) continue;
+        const paths = keys.map(key => `${object}.${key}`);
+        settingsHashesStored(held.hashes, paths);
+        await show(Object.fromEntries(keys.map(key => [key, structuredClone(values[key])])));
         taken.push(...paths);
     }
     settingsTaken(taken);

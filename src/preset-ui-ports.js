@@ -5,19 +5,20 @@ import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LEN
 import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 import { connectionAt, templateOf } from './settings-held.js';
+import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
 
 /** @typedef {import('@st/presets/protocol').UpstreamKind} UpstreamKind */
 
-/** The section of upstream's files of each kind a master file names. */
+/** The section of upstream's files of each kind. */
 const SECTION_OF = Object.freeze({
     instruct: 'template.instruct', context: 'template.context', sysprompt: 'template.sysprompt', reasoning: 'template.reasoning',
-    preset: 'preset.textgenerationwebui',
+    preset: 'preset.textgenerationwebui', theme: 'theme',
 });
 
 /** A file's name when no preset gives its values: what upstream's master files call the kind. */
 const KIND_LABELS = Object.freeze({
     instruct: 'Instruct Template', context: 'Context Template', sysprompt: 'System Prompt', reasoning: 'Reasoning Formatting',
-    preset: 'Text Completion Preset',
+    preset: 'Text Completion Preset', theme: 'Theme',
 });
 
 /** @param {import('@st/presets/server').Scope} scope */
@@ -60,6 +61,9 @@ function upstreamFileOf(settings, kind) {
             paths.push(setting);
         }
         return { file, paths };
+    }
+    if (kind === 'theme') {
+        return { file: Object.fromEntries(THEME_FIELDS.map(field => [field, structuredClone(settings.power_user?.[field])])), paths: THEME_FIELDS.map(field => `power_user.${field}`) };
     }
     const file = templateOf(settings, kind);
     for (const key of PRESET_EXCLUDED_KEYS) delete file[key];

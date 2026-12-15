@@ -217,7 +217,12 @@ test('keeps names and marks rendered across theme and display changes', async ({
         };
         await expectMarks();
 
-        await page.evaluate(() => { window['$']('#themes').val('Celestial Macaron').trigger('change'); });
+        await page.evaluate(async () => {
+            // @ts-ignore
+            const headers = stTest.context().getRequestHeaders();
+            const body = JSON.stringify({ type: 'presets.all.switchOn', payload: { name: 'Celestial Macaron' } });
+            await fetch('/api/ui/action', { method: 'POST', headers, body });
+        });
         await expect(page.locator('body')).toHaveClass(/bubblechat/);
         await expectMarks();
 

@@ -2,12 +2,15 @@ import { SERVER_URLS, connectionIdOf } from '../public/scripts/connection-settin
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from '../public/scripts/preset-file-keys.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
 import { seedKeyHashes } from '../public/scripts/hash-utils.js';
+import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
 
-// What of the settings the page holds that no field of the settings panel shows, which it takes as its range resolves
-// them (`HeldSettings` of the settings view).
+// What of the settings the page holds and shows outside the settings panel's fields, which it takes as its range
+// resolves them (`HeldSettings` of the settings view): what a preset switched on or off changes besides the fields.
 
 const TEMPLATE_KINDS = /** @type {const} */ (['instruct', 'context', 'sysprompt', 'reasoning']);
 const APIS = /** @type {const} */ (['nai_settings', 'kai_settings']);
+/** The objects of the chat and text completion settings, whose connection settings are `connection`'s. */
+const COMPLETIONS = /** @type {const} */ (['oai_settings', 'textgenerationwebui_settings']);
 
 /**
  * The setting a path of the connection holds: a backend's server is `connection/text/url`, the backend in use's.
@@ -56,11 +59,19 @@ export function heldOf(settings) {
     const connection = structuredClone(connectionIn(settings));
     const templates = /** @type {import('@st/settings/protocol').HeldSettings['templates']} */ (Object.fromEntries(TEMPLATE_KINDS.map(kind => [kind, templateOf(settings, kind)])));
     const apis = /** @type {import('@st/settings/protocol').HeldSettings['apis']} */ (Object.fromEntries(APIS.map(object => [object, structuredClone(settings[object] ?? {})])));
+    /** @param {string} object */
+    const notConnection = object => Object.fromEntries(Object.entries(settings[object] ?? {})
+        .filter(([key]) => connectionAt(`${object}.${key}`) === undefined && `${object}.${key}` !== SERVER_URLS)
+        .map(([key, value]) => [key, structuredClone(value)]));
+    const completions = /** @type {import('@st/settings/protocol').HeldSettings['completions']} */ (Object.fromEntries(COMPLETIONS.map(object => [object, notConnection(object)])));
+    const theme = Object.fromEntries(THEME_FIELDS.map(field => [field, structuredClone(settings.power_user?.[field])]));
     /** @type {Record<string, number>} */
     const hashes = {};
     for (const [path, value] of Object.entries(connection)) seedKeyHashes(hashes, value, path);
     for (const kind of TEMPLATE_KINDS) seedKeyHashes(hashes, settings.power_user?.[kind], `power_user.${kind}`);
     for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) seedKeyHashes(hashes, settings.power_user?.[key], `power_user.${key}`);
     for (const object of APIS) seedKeyHashes(hashes, settings[object], object);
-    return { connection, templates, apis, hashes };
+    for (const [object, values] of Object.entries(completions)) for (const [key, value] of Object.entries(values)) seedKeyHashes(hashes, value, `${object}.${key}`);
+    for (const field of THEME_FIELDS) seedKeyHashes(hashes, settings.power_user?.[field], `power_user.${field}`);
+    return { connection, templates, apis, completions, theme, hashes };
 }

@@ -11,9 +11,9 @@ export type PresetsView = {
     all: AnyPreset[];
 };
 
-// The kinds of upstream's formatting files, as a master import or export file names its parts: the instruct, context,
-// system prompt and reasoning templates, and a text completion preset.
-export const UPSTREAM_KINDS = ['instruct', 'context', 'sysprompt', 'reasoning', 'preset'] as const;
+// The kinds of upstream's files imported and exported here: those a master import or export file names its parts by
+// (the instruct, context, system prompt and reasoning templates, and a text completion preset), and a theme.
+export const UPSTREAM_KINDS = ['instruct', 'context', 'sysprompt', 'reasoning', 'preset', 'theme'] as const;
 export type UpstreamKind = (typeof UPSTREAM_KINDS)[number];
 
 const name = v.pipe(v.string(), v.trim(), v.minLength(1));

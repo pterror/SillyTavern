@@ -984,50 +984,34 @@ function groupModelsByVendor(array, source) {
 }
 
 /**
- * @param {ChatCompletionSettings} settings
+ * Shows a setting's value in its control, if it has one, firing no handler.
+ * @param {string} key of `oai_settings`
  */
-function loadOpenAISettings(settings) {
-    migrateChatCompletionSettings(settings);
-
-    for (const key of Object.keys(default_settings)) {
-        if (SERVER_OWNED.has(`oai_settings.${key}`)) {
-            if (!newUiStarted()) oai_settings[key] = settings[key] ?? default_settings[key];
-            continue;
-        }
-        oai_settings[key] = settings[key] ?? default_settings[key];
-        const settingToUpdate = Object.values(settingsToUpdate).find(([_, k]) => k === key);
-        if (settingToUpdate) {
-            const [selector] = settingToUpdate;
-            const $element = $(selector);
-
-            if ($element.length === 0) {
-                continue;
-            }
-
-            if ($element.is('input[type="checkbox"]')) {
-                $element.prop('checked', oai_settings[key]);
-            } else if ($element.is('select')) {
-                $element.val(oai_settings[key]);
-                $element.find(`option[value="${CSS.escape(oai_settings[key])}"]`).prop('selected', true);
-            } else {
-                $element.val(oai_settings[key]);
-                if ($element.is('input[type="range"]')) {
-                    const id = $element.attr('id');
-                    const $counter = $(`input[type="number"][data-for="${id}"]`);
-                    if ($counter.length > 0) {
-                        $counter.val(Number(oai_settings[key]));
-                    }
-                }
+function showControlOf(key) {
+    const settingToUpdate = Object.values(settingsToUpdate).find(([_, k]) => k === key);
+    if (!settingToUpdate) return;
+    const [selector] = settingToUpdate;
+    const $element = $(selector);
+    if ($element.length === 0) return;
+    if ($element.is('input[type="checkbox"]')) {
+        $element.prop('checked', oai_settings[key]);
+    } else if ($element.is('select')) {
+        $element.val(oai_settings[key]);
+        $element.find(`option[value="${CSS.escape(oai_settings[key])}"]`).prop('selected', true);
+    } else {
+        $element.val(oai_settings[key]);
+        if ($element.is('input[type="range"]')) {
+            const id = $element.attr('id');
+            const $counter = $(`input[type="number"][data-for="${id}"]`);
+            if ($counter.length > 0) {
+                $counter.val(Number(oai_settings[key]));
             }
         }
     }
+}
 
-    $('#openai_external_category').toggle(oai_settings.show_external_models);
-    $('.reverse_proxy_warning').toggle(oai_settings.reverse_proxy !== '');
-
-    $('#vertexai_service_account_json').val('');
-    updateVertexAIServiceAccountStatus();
-
+/** Lists the logit bias presets, the one chosen selected, and shows its entries. */
+function showBiasPresets() {
     $('#openai_logit_bias_preset').empty();
     for (const preset of Object.keys(oai_settings.bias_presets)) {
         if (Array.isArray(oai_settings.bias_presets[preset])) {
@@ -1044,6 +1028,47 @@ function loadOpenAISettings(settings) {
         $('#openai_logit_bias_preset').append(option);
     }
     $('#openai_logit_bias_preset').trigger('change');
+}
+
+/**
+ * Shows chat completion settings as the server resolves them for the window's range, as a preset switched on or off
+ * changes them, firing no save handlers; the prompt manager and extensions are told which (`OAI_PRESET_CHANGED_AFTER`).
+ * @param {Record<string, any>} values the settings changed, by key in `oai_settings`, but for the connection's
+ */
+export async function chatCompletionFromServer(values) {
+    for (const [key, value] of Object.entries(values)) {
+        oai_settings[key] = value;
+        showControlOf(key);
+    }
+    if ('bias_presets' in values || 'bias_preset_selected' in values) showBiasPresets();
+    if ('show_external_models' in values) $('#openai_external_category').toggle(oai_settings.show_external_models);
+    if ('reverse_proxy' in values) $('.reverse_proxy_warning').toggle(oai_settings.reverse_proxy !== '');
+    if ('tool_call_recurse_limit' in values) ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit;
+    await eventSource.emit(event_types.OAI_PRESET_CHANGED_AFTER, { keys: Object.keys(values) });
+}
+
+/**
+ * @param {ChatCompletionSettings} settings
+ */
+function loadOpenAISettings(settings) {
+    migrateChatCompletionSettings(settings);
+
+    for (const key of Object.keys(default_settings)) {
+        if (SERVER_OWNED.has(`oai_settings.${key}`)) {
+            if (!newUiStarted()) oai_settings[key] = settings[key] ?? default_settings[key];
+            continue;
+        }
+        oai_settings[key] = settings[key] ?? default_settings[key];
+        showControlOf(key);
+    }
+
+    $('#openai_external_category').toggle(oai_settings.show_external_models);
+    $('.reverse_proxy_warning').toggle(oai_settings.reverse_proxy !== '');
+
+    $('#vertexai_service_account_json').val('');
+    updateVertexAIServiceAccountStatus();
+
+    showBiasPresets();
 
     ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit;
 

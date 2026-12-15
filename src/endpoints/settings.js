@@ -21,7 +21,6 @@ import {
     settingsExist,
 } from '../settings-store.js';
 import { requestStore, storeRoute, userStore } from '../user-stores.js';
-import { listBundles } from '../bundle-store.js';
 import { settingsDocumentOf } from '../settings-documents.js';
 import { openSettingsDocument } from '../settings-document.js';
 import { cardTokenCounts } from '../card-token-counts.js';
@@ -446,7 +445,6 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
 
     const { directories } = request.user;
     const world_names = (await (await requestStore(request)).lib.books.list()).map(book => book.file_id);
-    const themes = (await listBundles(directories, 'theme')).map(entry => entry.file);
 
     const keyHashes = {};
     seedKeyHashes(keyHashes, pageSettings(JSON.parse(settings)));
@@ -468,7 +466,6 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
         keyHashes,
         libraryChangesSeq: await lib.changesEnd(),
         world_names,
-        themes,
         ...(counts ? { text_counts: counts } : {}),
         enable_accounts: ENABLE_ACCOUNTS,
         request_compression: {

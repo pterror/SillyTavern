@@ -13,7 +13,6 @@ import { router as editorPresetsRouter } from './endpoints/editor-presets.js';
 import { router as itemizedPromptsRouter } from './endpoints/itemized-prompts.js';
 import { router as macrosRouter } from './endpoints/macros.js';
 import { router as avatarsRouter } from './endpoints/avatars.js';
-import { router as themesRouter } from './endpoints/themes.js';
 import { router as tokenizersRouter } from './endpoints/tokenizers.js';
 import { router as currentTokenizersRouter } from './endpoints/tokenizers-current.js';
 import { router as secretsRouter } from './endpoints/secrets.js';
@@ -67,7 +66,6 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/itemized-prompts', itemizedPromptsRouter);
     app.use('/api/macros', macrosRouter);
     app.use('/api/avatars', avatarsRouter);
-    app.use('/api/themes', themesRouter);
     app.use('/api/tokenizers', tokenizersRouter);
     app.use('/api/tokenizers', currentTokenizersRouter);
     app.use('/api/secrets', secretsRouter);

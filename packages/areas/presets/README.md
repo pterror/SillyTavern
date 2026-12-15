@@ -7,9 +7,10 @@ win. The NovelAI model's default preset is switched on so. A file `presets.upstr
 the same way, and that level's own statements of the settings it states are taken back, so what it gives shows.
 
 `presets.upstream.import` and `presets.upstream.export` are Advanced Formatting's master import and export
-(`public/scripts/preset-manager.js`): upstream's formatting files and text completion preset. A file imported writes
-its values into the preset with its name, which is then applied; an export holds each kind's settings as the tab's
-range resolves them, named by the first preset read that gives them.
+(`public/scripts/preset-manager.js`), upstream's formatting files and text completion preset, and the User Settings'
+theme import and export (`public/scripts/power-user.js`). A file imported writes its values into the preset with its
+name, which is then applied; an export holds each kind's settings as the tab's range resolves them, named by the
+first preset read that gives them.
 
 Prompt-manager editing and inspection are composed native Solid dialogs. Editor fields and trigger choices are
 local data; Save returns a value snapshot to the controller, while Reset only changes that draft. Quick edits sync
