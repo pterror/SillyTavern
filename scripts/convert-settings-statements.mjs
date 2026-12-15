@@ -38,6 +38,7 @@ const { keyOf } = await import('../src/settings-model/keys.js');
 const { schemaOf } = await import('../public/scripts/setting-schemas.js');
 const { SETTINGS } = await import('../packages/areas/settings/settings-data.js');
 const { PLAIN_TEMPLATE } = await import('../src/settings-model/settings-compat.js');
+const { DERIVED_SEQUENCES } = await import('../src/instruct-template-format.js');
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
 
@@ -123,15 +124,37 @@ const ENABLED = 'instruct/enabled';
 const SWITCH = 'on:preset:';
 const ALWAYS_NAME = 'context/always_force_name2';
 const INSTRUCT_FIELDS = Object.keys(SETTINGS).filter(name => name.startsWith('instruct/'));
-/** The instruct settings' defaults before they were the Plain template's; `skip_examples` had none, read as false. */
+const SAME = 'instruct/system_same_as_user';
+const SYSTEM = ['instruct/system_sequence', 'instruct/system_suffix'];
+/** The sequences that stood in for another: '' was the other one, null nothing; now not stated is the other one. */
+const STANDING_IN = Object.fromEntries(Object.entries(DERIVED_SEQUENCES).filter(([key]) => !key.startsWith('system_')).map(([key, from]) => [`instruct/${key}`, `instruct/${from}`]));
+/**
+ * The instruct settings' defaults before they were the Plain template's and before a sequence standing in for another
+ * was that one unless stated; `skip_examples` had none, read as false.
+ */
 const OLD_DEFAULTS = Object.freeze({
-    [ENABLED]: false, 'instruct/wrap': true, 'instruct/input_sequence': '### Instruction:', 'instruct/output_sequence': '### Response:',
-    'instruct/input_suffix': '', 'instruct/output_suffix': '', 'instruct/system_suffix': '', 'instruct/names_behavior': 'force',
-    'instruct/skip_examples': false,
+    [ENABLED]: false, [SAME]: false, 'instruct/wrap': true, 'instruct/input_sequence': '### Instruction:', 'instruct/output_sequence': '### Response:',
+    'instruct/input_suffix': '', 'instruct/output_suffix': '', 'instruct/system_sequence': '', 'instruct/system_suffix': '', 'instruct/names_behavior': 'force',
+    'instruct/skip_examples': false, ...Object.fromEntries(Object.keys(STANDING_IN).map(name => [name, ''])),
 });
+
+/**
+ * A list's instruct statements read as the derived sequences are: the system's not stated where it was the user's, a
+ * standing-in sequence of '' not stated, one of null stated empty.
+ * @param {Statement[]} list
+ * @returns {Statement[]}
+ */
+function derivedSequences(list) {
+    const same = ownValue(list, SAME) === true;
+    const out = list
+        .filter(statement => singleOf(statement) !== SAME && !(same && SYSTEM.includes(/** @type {string} */ (singleOf(statement)))))
+        .filter(statement => !(Object.hasOwn(STANDING_IN, /** @type {string} */ (singleOf(statement))) && statement.value === ''))
+        .map(statement => (Object.hasOwn(STANDING_IN, /** @type {string} */ (singleOf(statement))) && statement.value === null ? { ...statement, value: '' } : statement));
+    return out.length === list.length && out.every((statement, i) => statement === list[i]) ? list : out;
+}
 /** @param {Map<string, Statement[]>} presets */
 const oldCatalog = presets => ({
-    schemaOf: (/** @type {string} */ name) => (Object.hasOwn(OLD_DEFAULTS, name) ? { ...schemaOf(name), default: OLD_DEFAULTS[name] } : schemaOf(name)),
+    schemaOf: (/** @type {string} */ name) => (Object.hasOwn(OLD_DEFAULTS, name) ? { ...schemaOf(name), default: OLD_DEFAULTS[name], defaultFrom: undefined } : schemaOf(name)),
     preset: (/** @type {string} */ key) => presets.get(key),
 });
 /** @param {Statement[]} list */
@@ -150,10 +173,21 @@ function oldInstruct(where, on) {
     const userPlace = [{ level: 'user', statements: where.user }];
     const catalog = oldCatalog(where.presets);
     if (!(on ?? resolveField(userPlace, ENABLED, catalog).value === true)) return plainValues(where);
-    return Object.fromEntries(INSTRUCT_FIELDS.map(name => [name, resolveField(userPlace, name, catalog).value]));
+    /** @type {Record<string, any>} */
+    const values = Object.fromEntries(INSTRUCT_FIELDS.map(name => [name, resolveField(userPlace, name, catalog).value]));
+    if (resolveField(userPlace, SAME, catalog).value === true) for (const name of SYSTEM) values[name] = values[name.replace('system_', 'input_')];
+    for (const [name, from] of Object.entries(STANDING_IN)) values[name] = values[name] === null ? '' : values[name] || values[from];
+    return values;
 }
-/** @param {Where} where */
-const plainValues = where => Object.fromEntries(INSTRUCT_FIELDS.map(name => [name, ownValue(where.plain.statements, name) ?? schemaOf(name)?.default]));
+/**
+ * The Plain template's values, each derived sequence resolved.
+ * @param {Where} where
+ */
+const plainValues = where => {
+    const userPlace = [{ level: 'user', statements: [switchStatement(where.plain.key)] }];
+    const catalog = catalogOf(key => (key === where.plain.key ? where.plain.statements : undefined));
+    return Object.fromEntries(INSTRUCT_FIELDS.map(name => [name, resolveField(userPlace, name, catalog).value]));
+};
 /**
  * A preset as the instruct change leaves it: instruct mode off is the Plain template switched on, on states nothing;
  * a template states the old defaults it relied on where they changed.
@@ -161,11 +195,13 @@ const plainValues = where => Object.fromEntries(INSTRUCT_FIELDS.map(name => [nam
  * @param {Where} where
  */
 function instructPreset(list, where) {
-    let out = list.filter(statement => singleOf(statement) !== ENABLED);
+    let out = derivedSequences(list.filter(statement => singleOf(statement) !== ENABLED));
     if (ownValue(list, ENABLED) === false) out = [switchStatement(where.plain.key), ...out];
     if (isTemplate(list)) {
+        const same = ownValue(list, SAME) === true;
         for (const [name, value] of Object.entries(OLD_DEFAULTS)) {
-            if (name === ENABLED || ownValue(out, name) !== undefined || JSON.stringify(schemaOf(name)?.default) === JSON.stringify(value)) continue;
+            if (name === ENABLED || name === SAME || Object.hasOwn(STANDING_IN, name) || (same && SYSTEM.includes(name))) continue;
+            if (ownValue(out, name) !== undefined || JSON.stringify(schemaOf(name)?.default) === JSON.stringify(value)) continue;
             out = [...out, { set: nameIs(name), aspect: VALUE, value }];
         }
     }
@@ -291,7 +327,7 @@ const CHANGES = [
         if (where.kind === 'user') {
             const userOn = resolveField([{ level: 'user', statements: where.user }], ENABLED, oldCatalog(where.presets)).value === true;
             const wanted = oldInstruct(where);
-            let out = list.filter(statement => singleOf(statement) !== ENABLED);
+            let out = derivedSequences(list.filter(statement => singleOf(statement) !== ENABLED));
             if (!userOn) {
                 // The Plain template is switched on where the first template was.
                 const switchesTemplate = (/** @type {Statement} */ statement) => statement.set === true && statement.value === true && statement.aspect.startsWith(SWITCH)
@@ -314,15 +350,25 @@ const CHANGES = [
         }
         const own = ownValue(list, ENABLED);
         const on = where.instructOn ?? resolveField([{ level: 'user', statements: where.user }], ENABLED, oldCatalog(where.presets)).value === true;
-        if (own === undefined && (on || !list.some(instructOwn))) return list;
-        let out = list.filter(statement => singleOf(statement) !== ENABLED);
+        if (own === undefined && on) {
+            // Where the list made the system's sequences the user's, it states the user's, as a list above may state them.
+            let out = derivedSequences(list);
+            if (ownValue(list, SAME) === true) {
+                const read = oldInstruct(where, true);
+                for (const name of SYSTEM) out = [...out, { set: nameIs(name), aspect: VALUE, value: ownValue(list, name.replace('system_', 'input_')) ?? read[name.replace('system_', 'input_')] }];
+            }
+            if (out !== list) note(`${where.kind}: instruct sequences standing in for others read as derived`);
+            return out;
+        }
+        if (own === undefined && !list.some(statement => instructOwn(statement) || singleOf(statement) === SAME)) return list;
+        let out = derivedSequences(list.filter(statement => singleOf(statement) !== ENABLED));
         if (own === true) {
             const read = oldInstruct(where, true);
             for (const name of INSTRUCT_FIELDS) if (ownValue(out, name) === undefined && read[name] !== undefined) out = [...out, { set: nameIs(name), aspect: VALUE, value: read[name] }];
             note(`${where.kind}: instruct mode on stated as the template's values it read`);
         } else {
             out = out.filter(statement => !instructOwn(statement));
-            if (own === false) out = [...out, ...Object.entries(plainValues(where)).map(([name, value]) => ({ set: nameIs(name), aspect: VALUE, value }))];
+            if (own === false) out = [...out, ...Object.entries(plainValues(where)).filter(([, value]) => value !== undefined).map(([name, value]) => ({ set: nameIs(name), aspect: VALUE, value }))];
             note(`${where.kind}: ${own === false ? 'instruct mode off stated as the Plain template' : 'instruct values in no use (instruct mode off) left out'}`);
         }
         return out;
