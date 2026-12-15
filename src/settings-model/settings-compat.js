@@ -56,6 +56,12 @@ const UPSTREAM_SELECTIONS = Object.freeze([
 /** Paths the page held a section's choice at, which are no setting: a save holding one writes nothing of it. */
 const FORMER_SELECTIONS = Object.freeze([...UPSTREAM_SELECTIONS.map(([, path]) => path), 'connection_profile', 'oai_settings.bias_preset_selected']);
 
+/**
+ * Settings removed whose statements a store converted before keeps until its one-off conversion moves them (the logit
+ * bias list chosen, a switch of the list's preset now): a save of the page's settings leaves them as they are.
+ */
+export const UNCONVERTED_SETTINGS = Object.freeze(['chat/bias_preset_selected']);
+
 /** Paths the page held lists of presets of at, presets now: a save holding one writes nothing of it. */
 const FORMER_CATALOGS = Object.freeze(['oai_settings.bias_presets']);
 
@@ -858,7 +864,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         level: 'user',
         statements: changed(kept, {
             set: Object.fromEntries(Object.entries(values).filter(([id, value]) => !Object.hasOwn(had, id) || !same(had[id], value))),
-            delete: Object.keys(had).filter(id => !Object.hasOwn(values, id) && !(schemaOf(id)?.view === true && pagePathsOf(id).length === 0)),
+            delete: Object.keys(had).filter(id => !Object.hasOwn(values, id) && !(schemaOf(id)?.view === true && pagePathsOf(id).length === 0) && !UNCONVERTED_SETTINGS.includes(id)),
         }),
     });
     return { user, entities, ext: extOut, unknown, elsewhere, statements, warnings };

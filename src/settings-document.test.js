@@ -243,6 +243,33 @@ test('warns once about statements at a missing character', async () => {
     }
 });
 
+test('a save of the page\'s settings keeps a store\'s unconverted logit bias lists and its choice of one', async () => {
+    const { userStore } = await import('./user-stores.js');
+    const { readUserModel, writeUserModel } = await import('./settings-model/user-store.js');
+    const { biasListFromUpstream } = await import('./settings-model/sampler-presets.js');
+    const { changed } = await import('./settings-cascade.js');
+    const handle = 'unconverted-bias';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const { lib } = await userStore(directories, handle);
+    const previous = /** @type {any} */ (await readUserModel(lib, handle));
+    const { list } = biasListFromUpstream('Old', [{ id: 'b1', text: 'hi', value: 5 }]);
+    await writeUserModel(lib, handle, {
+        ...previous,
+        entities: [...previous.entities, list],
+        user: { ...previous.user, statements: changed(previous.user.statements, { set: { 'chat/bias_preset_selected': 'Old' } }) },
+    }, { previous });
+    await reopen(directories, handle);
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.auto_swipe': true });
+    await reopen(directories, handle);
+    const after = /** @type {any} */ (await readUserModel(lib, handle));
+    const kept = after.entities.find((/** @type {any} */ e) => e.key === 'Old' && e.type === list.type);
+    assert.ok(kept, 'the list');
+    assert.deepEqual(kept.lists?.[0]?.map((/** @type {any} */ part) => part.values.text), ['hi'], 'its entries');
+    assert.equal(singlesOf(after.user)['chat/bias_preset_selected'], 'Old');
+    assert.equal(singlesOf(after.user).auto_swipe, true, 'the save');
+});
+
 test('lists, saves and deletes bundles in the store', async () => {
     const directories = seedUser('bundles');
     await openSettingsDocument(directories, 'bundles');

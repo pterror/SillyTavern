@@ -773,7 +773,8 @@ async function open(directories, handle) {
                 // The page holds no statement but values of one setting each; the user's others stay, unless upstream's
                 // settings replace them.
                 const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
-                nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === TYPE.preset && d.key === e.key)));
+                // A store converted before keeps its logit bias lists until its one-off conversion makes them presets.
+                nextModel.entities.push(...current.entities.filter(e => (e.type === TYPE.preset || e.type === TYPE.biasList) && !nextModel.entities.some(d => d.type === e.type && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
                 await commit({ ...nextModel, elsewhere: {} });
                 if (mine === latest) document.settings = assembleUser();
