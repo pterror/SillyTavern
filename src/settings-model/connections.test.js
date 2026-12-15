@@ -84,7 +84,7 @@ test('takes the connection a selected preset states, unless the user states anot
 test('reads a chat completion preset\'s connection as the connection settings', () => {
     const statements = sectionStatements('preset.openai', { temperature: 0.5, chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' });
     assert.deepEqual(statements, {
-        'preset.openai/temperature': 0.5, 'connection/chat/source': 'custom', 'connection/chat/custom/url': 'http://local/v1', 'connection/chat/custom/model': 'qwen',
+        'chat/temperature': 0.5, 'connection/chat/source': 'custom', 'connection/chat/custom/url': 'http://local/v1', 'connection/chat/custom/model': 'qwen',
     });
     assert.deepEqual(sectionFile('preset.openai', statements), { temperature: 0.5, chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' });
     assert.equal(modelPathOf('openai', 'claude'), 'oai_settings.claude_model');

@@ -3,6 +3,7 @@
 export type SettingData = {
     readonly page?: readonly string[];
     readonly sections?: readonly string[];
+    readonly file?: string;
     readonly family?: string;
     readonly connection?: string;
     readonly source?: string;

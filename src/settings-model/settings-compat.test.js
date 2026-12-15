@@ -95,7 +95,7 @@ test('converts unnamed custom reasoning settings to a template', () => {
     } } }, filesWith([{ section: 'template.reasoning', name: '[Migrated] Custom', file: { name: '[Migrated] Custom', prefix: '<existing>', suffix: '</existing>', separator: '' } }]));
     assert.equal(selected(model)['template.reasoning'], '[Migrated] Custom (1)');
     assert.deepEqual(singlesOf(presetNamed(model, '[Migrated] Custom (1)') ?? {}), {
-        'template.reasoning/prefix': '<custom>', 'template.reasoning/suffix': '</custom>', 'template.reasoning/separator': 'custom separator',
+        'reasoning/prefix': '<custom>', 'reasoning/suffix': '</custom>', 'reasoning/separator': 'custom separator',
     });
 });
 
@@ -190,8 +190,8 @@ test('stores live values the preset lacks as overrides', () => {
     delete settings.textgenerationwebui_settings.max_length;
     settings.textgenerationwebui_settings.temp = 1.234;
     const { model, back } = roundTrip(settings);
-    const textOverrides = Object.keys(singlesOf(model.user)).filter(k => k.startsWith('preset.textgenerationwebui/'));
-    assert.deepEqual(textOverrides, ['preset.textgenerationwebui/temp']);
+    const textOverrides = Object.keys(singlesOf(model.user)).filter(k => holdsSection('preset.textgenerationwebui', { [k]: true }));
+    assert.deepEqual(textOverrides, ['text/temp']);
     assert.deepEqual(lost(settings, back), []);
 });
 
@@ -307,16 +307,16 @@ test('states a connection profile\'s connection and options as the settings they
 });
 
 test('maps upstream paths to model units', () => {
-    assert.deepEqual(unitOfPath(['oai_settings', 'temp_openai']), { kind: 'field', field: 'preset.openai/temperature', path: 'oai_settings.temp_openai' });
+    assert.deepEqual(unitOfPath(['oai_settings', 'temp_openai']), { kind: 'field', field: 'chat/temperature', path: 'oai_settings.temp_openai' });
     assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'field', field: 'connection/chat/claude/model', path: 'oai_settings.claude_model' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'ooba']), { kind: 'connection', path: 'textgenerationwebui_settings.server_urls' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'secret_id']), { kind: 'field', field: 'connection/secret', path: 'textgenerationwebui_settings.secret_id' });
     assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'ignored', path: 'oai_settings.preset_settings_openai' });
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'preset.textgenerationwebui/temp', path: 'textgenerationwebui_settings.temp' });
+    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'text/temp', path: 'textgenerationwebui_settings.temp' });
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'text/streaming', path: 'textgenerationwebui_settings.streaming' });
-    assert.deepEqual(unitOfPath(['power_user', 'instruct', 'input_sequence']), { kind: 'field', field: 'template.instruct/input_sequence', path: 'power_user.instruct.input_sequence' });
+    assert.deepEqual(unitOfPath(['power_user', 'instruct', 'input_sequence']), { kind: 'field', field: 'instruct/input_sequence', path: 'power_user.instruct.input_sequence' });
     assert.deepEqual(unitOfPath(['power_user', 'instruct', 'enabled']), { kind: 'field', field: 'instruct/enabled', path: 'power_user.instruct.enabled' });
-    assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'field', field: 'template.context/trim_sentences', path: 'power_user.trim_sentences' });
+    assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'field', field: 'context/trim_sentences', path: 'power_user.trim_sentences' });
     assert.deepEqual(unitOfPath(['power_user', 'main_text_color']), { kind: 'field', field: 'theme/main_text_color', path: 'power_user.main_text_color' });
     assert.deepEqual(unitOfPath(['power_user', 'stscript', 'autocomplete', 'state']), { kind: 'ignored', path: 'power_user.stscript' });
     assert.deepEqual(unitOfPath(['extension_settings', 'dice', 'x']), { kind: 'ext', key: 'dice' });
@@ -370,8 +370,8 @@ test('reads every setting at the closer places before the user’s', () => {
     const keyOf = (/** @type {string} */ name) => presetNamed(model, name)?.key;
     const on = (/** @type {string} */ name) => ({ set: true, aspect: `on:preset:${keyOf(name)}`, value: true });
     const value = (/** @type {string} */ name, /** @type {unknown} */ v) => ({ set: nameIs(name), aspect: 'value', value: v });
-    const character = { level: 'character', statements: [on('Azure'), value('preset.openai/temperature', 1.25)] };
-    const group = { level: 'character', statements: [on('Default (Chat Completion)'), value('preset.openai/temperature', 0.1), value('preset.openai/top_p', 0.5)] };
+    const character = { level: 'character', statements: [on('Azure'), value('chat/temperature', 1.25)] };
+    const group = { level: 'character', statements: [on('Default (Chat Completion)'), value('chat/temperature', 0.1), value('chat/top_p', 0.5)] };
     const { settings, sources } = assemble(model, { places: [character, group] });
     assert.equal(settings.oai_settings.temp_openai, 1.25);
     assert.equal(settings.oai_settings.top_p_openai, 0.5);

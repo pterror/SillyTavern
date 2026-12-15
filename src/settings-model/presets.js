@@ -3,14 +3,15 @@ import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
 import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
 import { draft } from './entity-draft.js';
 import { onAspect, presetId, singles, singlesOf } from '../settings-cascade.js';
-import { schemaOf, settingAtPage } from '../../public/scripts/setting-schemas.js';
+import { schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
 import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 
 /**
- * The sections of settings upstream keeps in files of their own, each a folder of presets of one kind: a section's
- * settings are named `<section>/<key>`, but for the response and context lengths of the text presets and the
- * connection a chat completion preset holds, which are the settings of their own.
+ * The sections of settings upstream keeps in files of their own, each a folder of presets of one kind: a setting a
+ * section's files hold under a key of its own has the section among its `sections` and the key as its `file`; the
+ * response and context lengths of the text presets and the connection a chat completion preset holds are told apart
+ * by their keys (`lengthsOf`).
  */
 export const SECTIONS = Object.freeze([
     'preset.openai', 'preset.textgenerationwebui', 'preset.novel', 'preset.kobold',
@@ -64,6 +65,24 @@ const CC_CONNECTION = Object.freeze(Object.fromEntries(Object.entries(settingsTo
     .filter(([, [, , , isConnection]]) => isConnection)
     .map(([presetKey, [, settingKey]]) => [presetKey, settingAtPage(`oai_settings.${settingKey}`) ?? `oai_settings.${settingKey}`])));
 
+/** The setting a section's files hold under a key, by section and key. @type {Map<string, Map<string, string>>} */
+const BY_FILE_KEY = new Map();
+for (const name of settingNames()) {
+    const { file, sections = [] } = schemaOf(name) ?? {};
+    if (file === undefined) continue;
+    for (const section of sections) BY_FILE_KEY.set(section, (BY_FILE_KEY.get(section) ?? new Map()).set(file, name));
+}
+
+/**
+ * Whether a section's files hold a setting under a key of its own.
+ * @param {string} section
+ * @param {string} field
+ */
+function ofSection(section, field) {
+    const meta = schemaOf(field);
+    return meta?.file !== undefined && (meta.sections ?? []).includes(section);
+}
+
 /**
  * The keys of a section's file that are settings of their own, and the settings.
  * @param {string} section
@@ -101,8 +120,8 @@ export function sectionStatements(section, file, leftOut = () => {}) {
     const out = {};
     for (const [key, value] of Object.entries(file)) {
         if (key === 'name') continue;
-        const setting = lengths[key] ?? `${section}/${key}`;
-        if (schemaOf(setting) === undefined) leftOut(key);
+        const setting = lengths[key] ?? BY_FILE_KEY.get(section)?.get(key);
+        if (setting === undefined || schemaOf(setting) === undefined) leftOut(key);
         else out[setting] = value;
     }
     return out;
@@ -117,19 +136,19 @@ export function sectionStatements(section, file, leftOut = () => {}) {
 export function sectionFile(section, overrides) {
     /** @type {Record<string, unknown>} */
     const file = {};
-    for (const [field, value] of Object.entries(overrides)) if (field.startsWith(`${section}/`)) file[field.slice(section.length + 1)] = value;
+    for (const [field, value] of Object.entries(overrides)) if (ofSection(section, field)) file[/** @type {string} */ (schemaOf(field)?.file)] = value;
     for (const [key, setting] of Object.entries(lengthsOf(section, file))) if (Object.hasOwn(overrides, setting)) file[key] = overrides[setting];
     return file;
 }
 
 /**
- * The settings of a section: those named under it, and the lengths of a text preset's or the connection of a chat
- * completion preset's.
+ * The settings of a section: those its files hold under keys of their own, and the lengths of a text preset's or the
+ * connection of a chat completion preset's.
  * @param {string} section
  * @param {string} field
  */
 export function inSection(section, field) {
-    if (field.startsWith(`${section}/`)) return true;
+    if (ofSection(section, field)) return true;
     return Object.values(lengthsOf(section, undefined)).includes(field);
 }
 
@@ -140,7 +159,7 @@ export function inSection(section, field) {
  * @returns {boolean}
  */
 export function holdsSection(section, overrides) {
-    return Object.keys(overrides).some(field => field.startsWith(`${section}/`));
+    return Object.keys(overrides).some(field => ofSection(section, field));
 }
 
 

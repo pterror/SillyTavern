@@ -58,9 +58,9 @@ test('keeps text and JSON values apart', async () => {
 test('replaces only what changed on rewrite', async () => {
     const lib = await open('rewrite');
     const prompts = [{ identifier: 'a', content: 'A' }, { identifier: 'b', content: 'B' }, { identifier: 'c', content: 'C' }];
-    const first = presetDraft('P', 'P', singles({ 'preset.openai/temperature': 1, 'preset.openai/prompts': prompts, 'preset.openai/top_p': 1 }));
+    const first = presetDraft('P', 'P', singles({ 'chat/temperature': 1, 'chat/prompts': prompts, 'chat/top_p': 1 }));
     await writeDrafts(lib, [first]);
-    const second = presetDraft('P', 'P', singles({ 'preset.openai/temperature': 0.5, 'preset.openai/prompts': [prompts[2], { identifier: 'a', content: 'A2' }] }));
+    const second = presetDraft('P', 'P', singles({ 'chat/temperature': 0.5, 'chat/prompts': [prompts[2], { identifier: 'a', content: 'A2' }] }));
     await writeDrafts(lib, [second]);
     assert.deepEqual(await readDraft(lib, TYPE.preset, 'P'), json(second));
 });

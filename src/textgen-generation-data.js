@@ -37,7 +37,7 @@ function isDynamicTemperatureSupported(settings) {
     return !!(settings.dynatemp && DYNATEMP_SUPPORTED_TYPES.includes(settings.type));
 }
 
-export const APHRODITE_DEFAULT_ORDER = schemaOf('preset.textgenerationwebui/samplers_priorities')?.default;
+export const APHRODITE_DEFAULT_ORDER = schemaOf('text/samplers_priorities')?.default;
 
 const { OOBA, MANCER, VLLM, APHRODITE, TABBY, KOBOLDCPP, LLAMACPP, OLLAMA, INFERMATICAI, DREAMGEN, OPENROUTER, HUGGINGFACE } = TEXTGEN_TYPES;
 

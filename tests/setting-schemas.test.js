@@ -77,7 +77,7 @@ describe('the settings schema', () => {
         expect(pageDefaults('power_user.reasoning')).toEqual({ prefix: '<think>', suffix: '</think>', separator: '\n', auto_parse: false, add_to_prompts: false, auto_expand: false, show_hidden: false, max_additions: 1 });
         const one = pageDefaults('nai_settings');
         expect(one.mirostat_lr).toBe(1);
-        expect(one.order).toEqual(/** @type {any} */ (schemaOf('preset.novel/order')).default);
+        expect(one.order).toEqual(/** @type {any} */ (schemaOf('novel/order')).default);
         one.order.push(9);
         expect(pageDefaults('nai_settings').order).not.toContain(9);
     });

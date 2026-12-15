@@ -6,7 +6,7 @@ import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, presetId, readAlong, resolveField, singleOf, singles, singlesOf, switchesOf } from '../settings-cascade.js';
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
-import { SECTIONS, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement, switchingIn } from './presets.js';
+import { holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement, switchingIn } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { modelPathOf } from './connections.js';
@@ -419,7 +419,7 @@ export function importUpstream(upstream, { presets, newKey }) {
             let suffix = 1;
             while (presets.has(name)) name = `[Migrated] Custom (${suffix++})`;
             entities.push(presetDraft(newKey(`preset:${section}:${name}`), name, singles({
-                [`${section}/prefix`]: values.prefix, [`${section}/suffix`]: values.suffix, [`${section}/separator`]: values.separator,
+                'reasoning/prefix': values.prefix, 'reasoning/suffix': values.suffix, 'reasoning/separator': values.separator,
             })));
             reasoning.name = name;
         }
@@ -532,24 +532,23 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     };
     /** @type {Set<string>} */
     const seen = new Set();
-    for (const [section, field, path] of fields) {
+    for (const [, , path] of fields) {
         const value = at(settings, path);
         if (value === undefined) continue;
-        const id = `${section}/${field}`;
-        seen.add(id);
+        const id = settingAtPage(path);
         drop(settings, path);
-        if (schemaOf(id) === undefined) {
+        if (id === undefined) {
             keepUnknown(path, value);
             continue;
         }
+        seen.add(id);
         if (!given(id, value)) values[id] = value;
     }
     const { order, along } = readAlong(places, ANY_SETTING, catalog);
     for (const place of along.map(index => order.read[index]).filter(place => place.level === PRESET_LEVEL)) {
         for (const id of Object.keys(singlesOf(place))) {
-            const section = SECTIONS.find(s => id.startsWith(`${s}/`));
-            if (section === undefined || seen.has(id) || id === `${section}/name`) continue;
-            if (schemaOf(id) === undefined) continue;
+            // A setting a section's files hold under a key of its own, which the page gives no value of.
+            if (schemaOf(id)?.file === undefined || seen.has(id)) continue;
             values[id] = APP_DEFAULT;
         }
     }

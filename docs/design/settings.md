@@ -54,7 +54,7 @@ Every setting the app knows has an entry under its whole, fixed name, with its m
 `public/scripts/setting-schemas.js` and by the settings area's fields). No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
 in a preset (each backend's server a preset upstream's settings import as one). Groupings are metadata, never part of
-a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it),
+a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it) and `file` (the key holding it there),
 `family` (`cc`, `textgen`, `novel`, `kobold`, `worldInfo`), `connection` and `source`, `regex` (a scope), and what
 the settings area shows it for (`sources`, `textgen`, `api`, `samplers`). A place showing a set of settings shows those
 a predicate over this metadata matches. A name no entry has is no setting: a key of an imported file naming none is
