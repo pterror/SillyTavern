@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setClipBehindOverlays, setStackedDrawers, stackMismatches } from './frontent-test-utils.js';
+import { testSetup, openCharacterChatFromList, setClipBehindOverlays, setStackedDrawers, stackMismatches } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -21,12 +21,7 @@ const LAYERS = '#sheld, .drawer-content, #movingDivs > *, body > .draggable';
 
 /** @param {import('@playwright/test').Page} page */
 async function openAliceChat(page) {
-    await openCharacterManagementDrawer(page);
-    await page.locator('.character_select', { hasText: 'Alice' }).first().click();
-    if (await page.locator('#right-nav-panel').evaluate(el => el.classList.contains('openDrawer'))) {
-        await page.locator('#rightNavDrawerIcon').click();
-    }
-    await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
+    await openCharacterChatFromList(page, 'Alice');
 }
 
 /** @param {import('@playwright/test').Page} page */

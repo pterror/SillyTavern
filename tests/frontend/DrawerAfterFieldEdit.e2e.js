@@ -29,11 +29,9 @@ async function openNewCharacter(page) {
         await selectCharacterByAvatar(avatar);
     }, avatar);
     await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
+    // Showing the chat closes the management panel, once the chat tab is shown (`showMainArea`)
+    await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
     await expect(page.locator('#char-info-panel')).toHaveClass(/openDrawer/);
-    if (await page.locator('#right-nav-panel').evaluate(el => el.classList.contains('openDrawer'))) {
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
-    }
 }
 
 /** @param {import('@playwright/test').Locator} layer */
@@ -116,8 +114,9 @@ test.describe('stacked drawers after a field edit', () => {
         await page.locator('#rightNavDrawerIcon').click();
         await expect(page.locator('#right-nav-panel')).toHaveClass(/openDrawer/);
         const panel = page.locator('.char_info_tab_panel', { has: page.locator('#description_textarea') });
-        await page.locator('#charInfoTabs .tab-title', { has: page.locator('input[value="description"]') }).click();
-        await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
+        // Character management, opened last, lies over character info, so the edit starts without a pointer
+        await page.locator('#charInfoTabs .tab-title', { has: page.locator('input[value="description"]') }).evaluate(el => el.click());
+        await page.locator('.field_edit_toggle[data-for="description_textarea"]').evaluate(el => el.click());
         await expect(panel).toHaveClass(/\bfield_editing\b/);
 
         await page.locator('#rightNavDrawerIcon').click();

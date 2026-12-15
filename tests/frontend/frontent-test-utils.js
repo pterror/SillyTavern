@@ -102,6 +102,19 @@ export async function openCharacterManagementDrawer(page) {
 }
 
 /**
+ * Opens a character's chat from Character Management, and waits for the drawers to settle: once the chat tab is shown
+ * (`showMainArea`) the management panel has closed, and character info opens after that.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ */
+export async function openCharacterChatFromList(page, name) {
+    await openCharacterManagementDrawer(page);
+    await page.locator('.character_select', { hasText: name }).first().click();
+    await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
+    await expect(page.locator('#char-info-panel')).toHaveClass(/openDrawer/);
+}
+
+/**
  * @param {import('@playwright/test').Page} page
  * @param {string} tab
  */

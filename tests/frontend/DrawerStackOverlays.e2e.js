@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers, setClipBehindOverlays, stackMismatches } from './frontent-test-utils.js';
+import { testSetup, openCharacterChatFromList, setStackedDrawers, setClipBehindOverlays, stackMismatches } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -35,10 +35,7 @@ test.describe('stacked drawers', () => {
         await loadApp(page);
         await setStackedDrawers(page, true);
         await setClipBehindOverlays(page, true);
-        await openCharacterManagementDrawer(page);
-        await page.locator('.character_select', { hasText: 'Alice' }).first().click();
-        await page.locator('#rightNavDrawerIcon').click();
-        await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
+        await openCharacterChatFromList(page, 'Alice');
     });
 
     test('cuts character info under the talkativeness popover', async ({ page }) => {
