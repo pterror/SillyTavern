@@ -260,8 +260,8 @@ export async function createGenerationParameters(settings, model, type, messages
     if (typeof settings.secret_id === 'string' && settings.secret_id !== '') generate_data.secret_id = settings.secret_id;
 
     if (settings.reverse_proxy && proxySupportedSources.includes(settings.chat_completion_source)) {
+        // Its password is the chosen secret (`secret_id`), from the secrets store.
         generate_data.reverse_proxy = settings.reverse_proxy;
-        generate_data.proxy_password = settings.proxy_password;
     }
 
     if (useLogprobs && logprobsSupportedSources.includes(settings.chat_completion_source)) {

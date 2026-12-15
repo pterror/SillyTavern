@@ -119,12 +119,13 @@ async function askProps(backend, key, reuse) {
  * @param {string} url
  * @param {string} model
  * @param {import('./users.js').UserDirectoryList|undefined} directories
+ * @param {string} [secretId] the stored secret the connection's settings choose
  * @returns {LlamaCppPropsBackend}
  */
-export function textgenLlamaCppBackend(url, model, directories) {
+export function textgenLlamaCppBackend(url, model, directories, secretId = undefined) {
     const headers = {};
     if (directories) {
-        setAdditionalHeadersByType(headers, TEXTGEN_TYPES.LLAMACPP, trimV1(url), directories);
+        setAdditionalHeadersByType(headers, TEXTGEN_TYPES.LLAMACPP, trimV1(url), directories, secretId ?? null);
     }
     return { api: 'textgenerationwebui', type: TEXTGEN_TYPES.LLAMACPP, url, model, headers };
 }

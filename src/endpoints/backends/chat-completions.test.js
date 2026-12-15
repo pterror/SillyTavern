@@ -422,7 +422,7 @@ async function run() {
         settings.oai_settings.chat_completion_source = 'claude';
         settings.oai_settings.claude_model = 'claude-test-model';
         settings.oai_settings.reverse_proxy = url;
-        settings.oai_settings.proxy_password = 'test-claude-proxy-password';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-claude-proxy-password');
         writeAllSettings(directories, settings);
     }
 
@@ -431,7 +431,7 @@ async function run() {
         settings.oai_settings.chat_completion_source = 'makersuite';
         settings.oai_settings.google_model = 'gemini-test-model';
         settings.oai_settings.reverse_proxy = url;
-        settings.oai_settings.proxy_password = 'test-makersuite-proxy-password';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-makersuite-proxy-password');
         writeAllSettings(directories, settings);
     }
 
@@ -440,7 +440,7 @@ async function run() {
         settings.oai_settings.chat_completion_source = 'mistralai';
         settings.oai_settings.mistralai_model = 'mistral-test-model';
         settings.oai_settings.reverse_proxy = url;
-        settings.oai_settings.proxy_password = 'test-mistral-proxy-password';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-mistral-proxy-password');
         writeAllSettings(directories, settings);
     }
 
@@ -458,7 +458,7 @@ async function run() {
         settings.oai_settings.chat_completion_source = 'deepseek';
         settings.oai_settings.deepseek_model = 'deepseek-test-model';
         settings.oai_settings.reverse_proxy = url;
-        settings.oai_settings.proxy_password = 'test-deepseek-proxy-password';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-deepseek-proxy-password');
         writeAllSettings(directories, settings);
     }
 
@@ -467,7 +467,7 @@ async function run() {
         settings.oai_settings.chat_completion_source = 'xai';
         settings.oai_settings.xai_model = 'grok-test-model';
         settings.oai_settings.reverse_proxy = url;
-        settings.oai_settings.proxy_password = 'test-xai-proxy-password';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-xai-proxy-password');
         writeAllSettings(directories, settings);
     }
 
@@ -523,8 +523,9 @@ async function run() {
         settings.oai_settings.azure_base_url = url;
         settings.oai_settings.azure_deployment_name = 'test-deployment';
         settings.oai_settings.azure_api_version = '2024-02-01';
+        // A URL the user gives gets only the key the settings choose.
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.AZURE_OPENAI, 'test-azure-openai-key');
         writeAllSettings(directories, settings);
-        writeSecret(directories, SECRET_KEYS.AZURE_OPENAI, 'test-azure-openai-key');
     }
 
     {
@@ -808,9 +809,11 @@ async function run() {
             }
             res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }));
         }, { servesProps: true });
-        writeSecret(directories, SECRET_KEYS.CUSTOM, 'custom-key');
+        // A URL the user gives gets only the key the settings choose.
+        const customSecret = writeSecret(directories, SECRET_KEYS.CUSTOM, 'custom-key');
         writeSecret(directories, SECRET_KEYS.LLAMACPP, 'textgen-llamacpp-key');
         const settings = buildSettingsFixture();
+        settings.oai_settings.secret_id = customSecret;
         settings.oai_settings.custom_url = fakeLlamaCpp.url;
         settings.oai_settings.custom_model = 'some-unheard-of-model';
         settings.oai_settings.custom_include_headers = 'X-User: "{{user}}"';
@@ -1021,7 +1024,7 @@ async function run() {
             res.end(JSON.stringify({ content: [{ type: 'text', text: 'Open all day.' }] }));
         });
         const settings = buildSettingsFixture();
-        Object.assign(settings.oai_settings, { chat_completion_source: 'claude', claude_model: 'gpt-4o', reverse_proxy: backend.url, proxy_password: 'test-claude-proxy-password' });
+        Object.assign(settings.oai_settings, { chat_completion_source: 'claude', claude_model: 'gpt-4o', reverse_proxy: backend.url, secret_id: writeSecret(directories, SECRET_KEYS.PROXY, 'test-claude-proxy-password') });
         writeAllSettings(directories, settings);
         try {
             const before = await storedRowsUnder(identity);

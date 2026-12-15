@@ -1856,7 +1856,7 @@ async function run() {
     }
 
     let propsChats = 0;
-    async function buildOnPropsLlamaCpp(backend, model) {
+    async function buildOnPropsLlamaCpp(backend, model, secretId = '') {
         const name = `PropsCheck${++propsChats}`;
         const avatar = await writeCharacter(`${name}.png`, { name, data: { name, first_mes: 'Hi.' } });
         await saveBranch(user.store, { avatar: avatar }, 'props-chat', [
@@ -1871,6 +1871,8 @@ async function run() {
             type: 'llamacpp',
             llamacpp_model: model,
             server_urls: { llamacpp: backend.url },
+            // A server the user gives gets only the key the settings choose.
+            secret_id: secretId,
         });
         writeAllSettings(directories, settings);
         try {
@@ -1894,10 +1896,10 @@ async function run() {
     });
 
     await tokenizerCase('raw-action on llama.cpp, a model setting (router mode): one /props?model=, with the llama.cpp key, no /v1/models', async () => {
-        writeSecret(directories, SECRET_KEYS.LLAMACPP, 'props-llamacpp-key');
+        const secretId = writeSecret(directories, SECRET_KEYS.LLAMACPP, 'props-llamacpp-key');
         const backend = await startPropsLlamaCpp({ props: { model_path: '/m/a.gguf', build_info: 'b1' } });
         try {
-            await buildOnPropsLlamaCpp(backend, 'gemma 2');
+            await buildOnPropsLlamaCpp(backend, 'gemma 2', secretId);
         } finally {
             deleteSecret(directories, SECRET_KEYS.LLAMACPP);
         }

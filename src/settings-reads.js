@@ -54,6 +54,17 @@ export function resolveSettingsFor(directories, context, names) {
 }
 
 /**
+ * The stored secret a connection's settings choose (`connection/secret`) as they resolve in the context, or null.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {SettingsContext} context
+ * @returns {string | null}
+ */
+export function chosenSecretFor(directories, context) {
+    const id = resolveSettingsFor(directories, context, ['connection/secret'])['connection/secret']?.value;
+    return typeof id === 'string' && id !== '' ? id : null;
+}
+
+/**
  * The names of the presets read for the context, closest first, that give a value at or under any of the page's paths,
  * but for those at or under `except`; none before the settings are a model.
  * @param {import('./users.js').UserDirectoryList} directories

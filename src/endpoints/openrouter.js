@@ -1,5 +1,6 @@
 import express from 'express';
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { chosenSecretFor, settingsContextOf } from '../settings-reads.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 
 export const router = express.Router();
@@ -33,7 +34,7 @@ router.post('/models/providers', async (req, res) => {
 
 router.post('/credits', async (req, res) => {
     try {
-        const key = readSecret(req.user.directories, SECRET_KEYS.OPENROUTER);
+        const key = readSecret(req.user.directories, SECRET_KEYS.OPENROUTER, chosenSecretFor(req.user.directories, await settingsContextOf(req.user.directories, { request: req })));
 
         if (!key) {
             console.warn('OpenRouter API key not found');

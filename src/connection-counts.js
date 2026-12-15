@@ -23,7 +23,7 @@ export function tokenizerStateFor(directories, settingsContext, api = undefined,
     switch (kind) {
         case 'textgenerationwebui': {
             const backend = resolveTextGenBackend(directories, settingsContext);
-            return { api: kind, type: backend.type, url: backend.serverUrl, model: backend.model ?? '', tokenizerSetting };
+            return { api: kind, type: backend.type, url: backend.serverUrl, model: backend.model ?? '', tokenizerSetting, secretId: backend.secretId };
         }
         case 'kobold':
             return { api: kind, url: koboldSettings.api_server, model: '', tokenizerSetting };

@@ -8,6 +8,7 @@
  * @property {number} [tokenizerSetting]
  * @property {string[]} [hordeModels]
  * @property {number} [explicitTokenizer]
+ * @property {string} [secretId] the stored secret the connection's settings choose (`connection/secret`)
  */
 
 /**
@@ -27,6 +28,7 @@ export function readTokenizerState(state) {
         source: optionalString(state.source),
         tokenizerSetting: Number.isInteger(state.tokenizerSetting) ? state.tokenizerSetting : undefined,
         hordeModels: Array.isArray(state.hordeModels) ? state.hordeModels.map(String) : undefined,
+        secretId: optionalString(state.secretId),
     };
 }
 

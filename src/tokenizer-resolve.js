@@ -361,10 +361,10 @@ export async function resolveTokenizer(state, deps = {}) {
         return local ? localResolution(local, local) : estimateResolution('unknown');
     }
 
-    const backend = { api, type, url, directories: deps.directories };
+    const backend = { api, type, url, directories: deps.directories, secretId: state.secretId };
     const reachable = Boolean(url);
     const props = reachable && api === 'textgenerationwebui' && type === TEXTGEN_TYPES.LLAMACPP && deps.llamaCppProps
-        ? await deps.llamaCppProps.ask(textgenLlamaCppBackend(url, state.model ?? '', deps.directories))
+        ? await deps.llamaCppProps.ask(textgenLlamaCppBackend(url, state.model ?? '', deps.directories, state.secretId))
         : undefined;
     const propsName = state.model ? undefined : llamaCppPropsModelName(props);
     const model = state.model || (propsName !== undefined ? propsName : reachable ? await lookupBackendModel(backend) : null);

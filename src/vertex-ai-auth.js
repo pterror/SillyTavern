@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import crypto from 'node:crypto';
 
-import { readSecret, SECRET_KEYS } from './endpoints/secrets.js';
+import { connectionSecret, readSecret, SECRET_KEYS } from './endpoints/secrets.js';
 import { fetchOutgoing } from './outgoing-fetch.js';
 
 /**
@@ -14,13 +14,13 @@ export async function getVertexAIAuth(request) {
 
     if (request.body.reverse_proxy) {
         return {
-            authHeader: `Bearer ${request.body.proxy_password}`,
+            authHeader: `Bearer ${connectionSecret(request.user.directories, SECRET_KEYS.VERTEXAI, request.body.secret_id, { proxy: request.body.reverse_proxy })}`,
             authType: 'proxy',
         };
     }
 
     if (authMode === 'express') {
-        const apiKey = readSecret(request.user.directories, SECRET_KEYS.VERTEXAI);
+        const apiKey = readSecret(request.user.directories, SECRET_KEYS.VERTEXAI, request.body.secret_id);
         if (apiKey) {
             return {
                 authHeader: `Bearer ${apiKey}`,
@@ -30,7 +30,7 @@ export async function getVertexAIAuth(request) {
         throw new Error('API key is required for Vertex AI Express mode');
     } else if (authMode === 'full') {
         // Get service account JSON from backend storage
-        const serviceAccountJson = readSecret(request.user.directories, SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT);
+        const serviceAccountJson = readSecret(request.user.directories, SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT, request.body.secret_id);
 
         if (serviceAccountJson) {
             try {

@@ -42,7 +42,7 @@ test('round-trips a chat completion preset with prompts and orders', async () =>
     const leftOut = [];
     const preset = presetDraft('p1', 'Default', singles(sectionStatements('preset.openai', file, key => leftOut.push(key))));
     // Upstream's per-source model list options, which no setting holds.
-    assert.deepEqual(leftOut, ['openrouter_group_models', 'openrouter_sort_models', 'chutes_sort_models', 'electronhub_sort_models', 'electronhub_group_models'].filter(key => Object.hasOwn(file, key)));
+    assert.deepEqual(leftOut, ['openrouter_group_models', 'openrouter_sort_models', 'chutes_sort_models', 'electronhub_sort_models', 'electronhub_group_models', 'proxy_password'].filter(key => Object.hasOwn(file, key)));
     for (const key of leftOut) delete file[key];
     // Texts both modes read, which a preset states only where they aren't upstream's defaults.
     for (const [key, { shipped }] of Object.entries(FOLDED_CC_KEYS)) if (file[key] === shipped) delete file[key];

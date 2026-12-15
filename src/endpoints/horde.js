@@ -9,7 +9,7 @@ import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning
 import { startItemizing } from '../prompt-itemization.js';
 import { chatContext } from '../chat-request.js';
 import { generationIdFor, onGenerationStop, withGenerationStop } from '../generation-stop.js';
-import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { chosenSecretFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import {
     createGenerationRecord,
     createResumableWriter,
@@ -214,7 +214,7 @@ async function cancelHordeJob(jobId, agent) {
 /**
  * @param {import('express').Request} request
  * @param {import('express').Response} response
- * @returns {Promise<{ body: object, rawActionPersist: object|null }>}
+ * @returns {Promise<{ body: object, rawActionPersist: object|null, secretId: string|null }>}
  */
 async function buildRawActionHordePayload(request, response) {
     const {
@@ -260,8 +260,9 @@ async function buildRawActionHordePayload(request, response) {
         }
         : unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
 
-    const { horde_settings: hordeSettings = {} } = readSettingsFor(directories, await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId, request }), ['horde_settings']);
-    return { body: hordeJobOf(built.params.prompt, built.params, hordeSettings), rawActionPersist };
+    const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId, request });
+    const { horde_settings: hordeSettings = {} } = readSettingsFor(directories, settingsContext, ['horde_settings']);
+    return { body: hordeJobOf(built.params.prompt, built.params, hordeSettings), rawActionPersist, secretId: chosenSecretFor(directories, settingsContext) };
 }
 
 /**
@@ -407,10 +408,13 @@ export const generateHorde = withGenerationStop(async (request, response) => {
     let rawActionPersist = response.locals.unstoredReply ?? null;
     /** @type {Array<{kind: string, key: string, message: string, entries?: string[]}>} */
     const warnings = [];
+    /** @type {string | null} the stored secret the settings choose, read where the turn is built */
+    let secretId = null;
     if (request.body.owner_id && (request.body.character_avatar || request.body.group_id)) {
         try {
             const built = await buildRawActionHordePayload(request, response);
             request.body = built.body;
+            secretId = built.secretId;
             rawActionPersist = built.rawActionPersist
                 ? { ...built.rawActionPersist, warnings, generationStop: response.locals.generationStop }
                 : null;
@@ -420,7 +424,7 @@ export const generateHorde = withGenerationStop(async (request, response) => {
         }
     }
 
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.HORDE) || ANONYMOUS_KEY;
+    const apiKey = readSecret(request.user.directories, SECRET_KEYS.HORDE, secretId ?? chosenSecretFor(request.user.directories, await settingsContextOf(request.user.directories, { request }))) || ANONYMOUS_KEY;
     const url = 'https://aihorde.net/api/v2/generate/text/async';
     const agent = await getClientAgent();
 
@@ -458,7 +462,7 @@ export const generateHorde = withGenerationStop(async (request, response) => {
 
 
 router.post('/user-info', async (request, response) => {
-    const api_key_horde = readSecret(request.user.directories, SECRET_KEYS.HORDE);
+    const api_key_horde = readSecret(request.user.directories, SECRET_KEYS.HORDE, chosenSecretFor(request.user.directories, await settingsContextOf(request.user.directories, { request })));
 
     if (!api_key_horde) {
         return response.send({ anonymous: true });

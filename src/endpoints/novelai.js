@@ -1,7 +1,7 @@
 import express from 'express';
 
 import { readSecret, SECRET_KEYS } from './secrets.js';
-import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { chosenSecretFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
 import { tokenizers } from '../tokenizer-ids.js';
@@ -131,7 +131,7 @@ export const router = express.Router();
 
 router.post('/status', async function (req, res) {
     if (!req.body) return res.sendStatus(400);
-    const api_key_novel = readSecret(req.user.directories, SECRET_KEYS.NOVEL);
+    const api_key_novel = readSecret(req.user.directories, SECRET_KEYS.NOVEL, chosenSecretFor(req.user.directories, await settingsContextOf(req.user.directories, { request: req })));
 
     if (!api_key_novel) {
         console.warn('NovelAI Access Token is missing.');
@@ -246,6 +246,7 @@ export async function buildRawActionNovelRequest(directories, {
 
     return {
         params: { ...assembled.generate_data, streaming: Boolean(naiSettings.streaming_novel) && type !== 'quiet' },
+        secretId: chosenSecretFor(directories, settingsContext),
         prompt: assembled.combinedPrompt,
         anchorNodeId, anchorContent, activations: assembled.activations, tokenCountRows: tokenizer.pending,
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
@@ -313,6 +314,8 @@ export const generateNovel = withGenerationStop(async function (req, res) {
     const warnings = [];
     /** @type {import('../token-count-store.js').PendingTokenRows | null} */
     let tokenCountRows = null;
+    /** @type {string | null} the stored secret the settings choose, read where the turn is built */
+    let secretId = null;
     if (req.body.owner_id && (req.body.character_avatar || req.body.group_id)) {
         const {
             character_avatar: characterAvatar, group_id: groupId,
@@ -343,6 +346,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         }
         warnings.push(...built.warnings);
         tokenCountRows = built.tokenCountRows;
+        secretId = built.secretId;
 
         const skipPersistence = isImpersonate || type === 'quiet';
         let replyAnchorNodeId = built.anchorNodeId;
@@ -378,7 +382,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         req.body = built.params;
     }
 
-    const api_key_novel = readSecret(req.user.directories, SECRET_KEYS.NOVEL);
+    const api_key_novel = readSecret(req.user.directories, SECRET_KEYS.NOVEL, secretId ?? chosenSecretFor(req.user.directories, await settingsContextOf(req.user.directories, { request: req })));
 
     if (!api_key_novel) {
         console.warn('NovelAI Access Token is missing.');

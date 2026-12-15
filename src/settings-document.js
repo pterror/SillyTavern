@@ -23,6 +23,7 @@ import { chatListAt, placesFor, statingPlaces, writePlace } from './settings-pla
 import { membersOf, touchedBy } from './settings-model/interface-places.js';
 import { settingNames } from '../public/scripts/setting-schemas.js';
 import { reading } from '../engine/reads.js';
+import { writeSecret } from './endpoints/secrets.js';
 
 
 /** @type {Map<string, Promise<void>>} */
@@ -195,7 +196,7 @@ async function open(directories, handle) {
         /** @type {string[]} */
         const warnings = [];
         const files = presetsFromFiles(folderFiles(directories, warnings), newKey);
-        const made = importUpstream(upstream, { presets: files.presets, newKey });
+        const made = importUpstream(upstream, { presets: files.presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label) });
         made.entities.unshift(...files.drafts);
         const written = await writeUserModel(lib, handle, made);
         for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
@@ -697,7 +698,7 @@ async function open(directories, handle) {
                 const presets = presetsIn(current.entities);
                 // The page holds no statement but values of one setting each; the user's others stay, unless upstream's
                 // settings replace them.
-                const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
+                const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
                 nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === TYPE.preset && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
                 await commit({ ...nextModel, elsewhere: {} });

@@ -15,7 +15,7 @@ import { setAdditionalHeaders } from '../../additional-headers.js';
 import { createHash } from 'node:crypto';
 import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { resolveTextGenBackend } from '../../textgen-backend-resolve.js';
-import { readSettingsFor, settingsContextOf } from '../../settings-reads.js';
+import { chosenSecretFor, readSettingsFor, settingsContextOf } from '../../settings-reads.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createLlamaCppPropsCheck, llamaCppPropsModelName } from '../../llamacpp-props.js';
 import { createStoredCounter, writeBack } from '../../token-count-store.js';
@@ -297,6 +297,17 @@ export async function forwardAndPersistCompactStream(fetchResponse, response, pe
  * @param {string} url Server base URL
  * @returns {Promise<void>} Promise resolving when we are done
  */
+/**
+ * Gives a request the page sent without the connection's chosen secret the one its tab's settings choose: a server the
+ * user gives gets no other.
+ * @param {import('express').Request} request
+ */
+async function withChosenSecret(request) {
+    if (request.body.secret_id !== undefined) return;
+    const { directories } = request.user;
+    request.body.secret_id = chosenSecretFor(directories, await settingsContextOf(directories, { request })) ?? undefined;
+}
+
 async function abortKoboldCppRequest(request, url) {
     try {
         const args = {
@@ -362,6 +373,7 @@ router.post('/props', async function (request, response) {
     if (!request.body.api_server) return response.sendStatus(400);
 
     try {
+        await withChosenSecret(request);
         const baseUrl = trimV1(request.body.api_server);
         const args = {
             headers: {},
@@ -483,7 +495,7 @@ export async function buildRawActionTextCompletionRequest(directories, {
         stream: Boolean(textgenSettings.streaming) && type !== 'quiet',
         model: backend.model
             ?? (llamaCppProps.props ? llamaCppPropsModelName(llamaCppProps.props) : undefined)
-            ?? lookupBackendModel({ api: 'textgenerationwebui', type: backend.type, url: backend.serverUrl, directories }),
+            ?? lookupBackendModel({ api: 'textgenerationwebui', type: backend.type, url: backend.serverUrl, directories, secretId: backend.secretId }),
         tokenCountRows: tokenizer.pending,
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
@@ -638,6 +650,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
             const backend = resolveTextGenBackend(request.user.directories);
             request.body.api_type = backend.type;
             request.body.api_server = backend.serverUrl;
+            request.body.secret_id = backend.secretId;
             if (backend.model !== undefined) {
                 request.body.model = backend.model;
             }
@@ -880,6 +893,7 @@ tabby.post('/download', async function (request, response) {
             body: JSON.stringify(request.body),
         };
 
+        await withChosenSecret(request);
         setAdditionalHeaders(request, args, baseUrl);
 
         // Check key permissions

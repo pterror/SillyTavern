@@ -278,16 +278,17 @@ export async function fetchKoboldStatus(apiServer) {
  * @property {string} [type]
  * @property {string} url
  * @property {import('./users.js').UserDirectoryList} [directories]
+ * @property {string} [secretId] the stored secret the connection's settings choose
  */
 
 /**
  * @param {BackendRef} backend
  */
-async function fetchTextgenStatusFor({ type, url, directories }) {
+async function fetchTextgenStatusFor({ type, url, directories, secretId }) {
     const baseUrl = cleanStatusUrl('textgenerationwebui', url);
     const args = { headers: { 'Content-Type': 'application/json' } };
     if (directories) {
-        setAdditionalHeadersByType(args.headers, type, baseUrl, directories);
+        setAdditionalHeadersByType(args.headers, type, baseUrl, directories, secretId ?? null);
     }
     return fetchTextgenStatus(baseUrl, type, args);
 }

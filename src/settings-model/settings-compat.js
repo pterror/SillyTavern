@@ -228,6 +228,8 @@ function withDrafts(presets, drafts) {
 
 /** The shipped instruct template writing the chat as `Name: text` lines, as upstream did with instruct mode off. */
 export const PLAIN_TEMPLATE = 'Plain';
+/** The secrets store's key of proxy passwords (`SECRET_KEYS.PROXY`). */
+const PROXY_SECRET_KEY = 'api_key_proxy';
 
 const PROFILE_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context', sysprompt: 'template.sysprompt', 'reasoning-template': 'template.reasoning' });
 
@@ -277,10 +279,11 @@ function profileSettings(profile, proxies, warn) {
     }
     if (given('proxy')) {
         const proxy = proxies.find(p => p && p.name === profile.proxy);
-        if (proxy) Object.assign(overrides, { 'oai_settings.reverse_proxy': proxy.url ?? '', 'oai_settings.proxy_password': proxy.password ?? '' });
+        if (proxy) Object.assign(overrides, { 'oai_settings.reverse_proxy': proxy.url ?? '', ...(proxy.secret_id ? { 'oai_settings.secret_id': proxy.secret_id } : {}) });
         else warn(`its proxy ${JSON.stringify(profile.proxy)} is no saved proxy; left out`);
     }
-    if (given('secret-id')) {
+    // With a proxy, its password is the secret sent.
+    if (given('secret-id') && !Object.hasOwn(overrides, 'oai_settings.secret_id')) {
         if (family === 'openai' || family === 'textgenerationwebui') overrides[`${FAMILIES[family].object}.secret_id`] = profile['secret-id'];
         else warn('its secret is for an API that reads no chosen secret; left out');
     }
@@ -294,6 +297,50 @@ function profileSettings(profile, proxies, warn) {
     if (given('start-reply-with')) overrides['power_user.user_prompt_bias'] = profile['start-reply-with'];
     if (given('prompt-post-processing')) overrides['oai_settings.custom_prompt_post_processing'] = profile['prompt-post-processing'] === 'none' ? '' : profile['prompt-post-processing'];
     return { overrides: Object.fromEntries(Object.entries(overrides).map(([path, value]) => [settingAtPage(path) ?? path, value])), family };
+}
+
+/**
+ * Stores a secret and gives its id.
+ * @callback NewSecret
+ * @param {string} key the secret key
+ * @param {string} value
+ * @param {string} label
+ * @returns {string}
+ */
+
+/**
+ * Upstream's proxy passwords, its saved proxies' and the one in use, as stored secrets (`api_key_proxy`): a saved
+ * proxy keeps the id as `secret_id`, and the proxy in use is the connection's chosen secret.
+ * @param {Record<string, any>} settings upstream's, changed in place
+ * @param {NewSecret | undefined} newSecret
+ * @param {string[]} warnings
+ */
+function proxyPasswordsAsSecrets(settings, newSecret, warnings) {
+    /** @type {Map<string, string>} */
+    const stored = new Map();
+    const secretOf = (/** @type {unknown} */ password, /** @type {string} */ label) => {
+        if (typeof password !== 'string' || password === '') return undefined;
+        if (!newSecret) {
+            warnings.push(`the proxy password of ${JSON.stringify(label)} is left out: no secrets store to keep it in`);
+            return undefined;
+        }
+        if (!stored.has(password)) stored.set(password, newSecret(PROXY_SECRET_KEY, password, label));
+        return stored.get(password);
+    };
+    const asSecret = (/** @type {any} */ proxy) => {
+        if (!proxy || typeof proxy !== 'object' || !Object.hasOwn(proxy, 'password')) return;
+        const id = secretOf(proxy.password, String(proxy.name || proxy.url || 'proxy'));
+        delete proxy.password;
+        if (id) proxy.secret_id = id;
+    };
+    for (const proxy of Array.isArray(settings.proxies) ? settings.proxies : []) asSecret(proxy);
+    asSecret(settings.selected_proxy);
+    const oai = settings.oai_settings;
+    if (oai && typeof oai === 'object' && Object.hasOwn(oai, 'proxy_password')) {
+        const id = oai.reverse_proxy ? secretOf(oai.proxy_password, String(oai.reverse_proxy)) : undefined;
+        delete oai.proxy_password;
+        if (id) oai.secret_id = id;
+    }
 }
 
 const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context' });
@@ -398,16 +445,17 @@ function textServerPresets(urls, backend, presets, newKey) {
  * Upstream's settings as this app's model: upstream's older shapes converted, its connection profiles made presets,
  * then read as the app's own settings (`modelOf`). Only upstream's data goes through here.
  * @param {Record<string, any>} upstream
- * @param {{ presets: Presets, newKey: (hint: string) => string }} options `presets`: those made from upstream's
- *   files, named by the files' names
+ * @param {{ presets: Presets, newKey: (hint: string) => string, newSecret?: NewSecret }} options `presets`: those made
+ *   from upstream's files, named by the files' names; `newSecret`: stores a proxy password, without which they're left out
  * @returns {UserModel}
  */
-export function importUpstream(upstream, { presets, newKey }) {
+export function importUpstream(upstream, { presets, newKey, newSecret }) {
     const settings = structuredClone(upstream);
     /** @type {string[]} */
     const warnings = [];
     /** @type {EntityDraft[]} */
     const entities = [];
+    proxyPasswordsAsSecrets(settings, newSecret, warnings);
 
     // Upstream's older names of settings upstream's page read once and replaced.
     const powerUser = at(settings, 'power_user');
@@ -881,6 +929,8 @@ function canonicalSame(a, b) {
 // Upstream settings read but not written back, with why.
 /** @type {Readonly<Record<string, string>>} */
 export const DOCUMENTED_LOSSES = Object.freeze({
+    'oai_settings.proxy_password': 'kept in the secrets store, the chosen secret',
+    'selected_proxy.password': 'kept in the secrets store, the saved proxy\'s secret_id',
     'power_user.default_persona': 'read as the user\'s statement of persona',
     'user_avatar': 'read as the user\'s statement of persona',
     'power_user.model_templates_mappings': 'read as the selections of the connection profiles\' presets',
@@ -917,7 +967,9 @@ export function lostLeaves(settings, back) {
         }
         const after = keys.reduce((v, key) => (v && typeof v === 'object' ? v[key] : undefined), /** @type {any} */ (back));
         // The main and post-history prompts' texts are read as the system prompt's; the list keeps the rest.
-        const kept = dotted === 'oai_settings.prompts' ? foldedPrompts(value).prompts : value;
+        // A saved proxy's password is kept in the secrets store.
+        const kept = dotted === 'oai_settings.prompts' ? foldedPrompts(value).prompts
+            : dotted === 'proxies' && Array.isArray(value) ? value.map(proxy => (proxy && typeof proxy === 'object' ? Object.fromEntries(Object.entries(proxy).filter(([key]) => key !== 'password')) : proxy)) : value;
         if (!canonicalSame(after, kept)) lost.push({ path: keys, before: value, after });
     };
     walk(settings, []);

@@ -577,10 +577,16 @@ export function initTextGenSettings() {
             { id: 'api_key_generic', secret: SECRET_KEYS.GENERIC },
         ];
 
+        // A key typed for the type in use is the connection's chosen secret: a server the user gives gets no other.
+        const inUse = textgenerationwebui_settings.type === OPENROUTER ? 'api_key_openrouter-tg' : `api_key_${textgenerationwebui_settings.type}`;
         for (const key of keys) {
             const keyValue = String($(`#${key.id}`).val()).trim();
             if (keyValue.length) {
-                await writeSecret(key.secret, keyValue);
+                const id = await writeSecret(key.secret, keyValue);
+                if (id && key.id === inUse) {
+                    textgenerationwebui_settings.secret_id = id;
+                    saveSettingsDebounced('textgenerationwebui_settings');
+                }
             }
         }
 

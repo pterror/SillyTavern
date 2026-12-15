@@ -74,11 +74,12 @@ export let model_list = [];
 
 const oai_settings = structuredClone(default_settings);
 
+// A saved proxy's password is a stored secret (`SECRET_KEYS.PROXY`), named by `secret_id`.
 export let proxies = [
     {
         name: 'None',
         url: '',
-        password: '',
+        secret_id: '',
     },
 ];
 export let selected_proxy = proxies[0];
@@ -1108,7 +1109,6 @@ async function getStatusOpen() {
 
     let data = {
         reverse_proxy: oai_settings.reverse_proxy,
-        proxy_password: oai_settings.proxy_password,
         chat_completion_source: oai_settings.chat_completion_source,
         // The key generation uses, so that the check tests it.
         secret_id: oai_settings.secret_id || undefined,
@@ -1699,7 +1699,13 @@ async function onConnectButtonClick(e) {
     if (config) {
         const apiKey = String($(config.selector).val()).trim();
         if (apiKey.length) {
-            await writeSecret(config.key, apiKey);
+            // The key typed is the connection's chosen secret, a URL the user gives getting no other; through a proxy
+            // the chosen secret is the proxy's password.
+            const id = await writeSecret(config.key, apiKey);
+            if (id && !(config.proxy && oai_settings.reverse_proxy)) {
+                oai_settings.secret_id = id;
+                saveSettingsDebounced('oai_settings');
+            }
         }
 
         if (!secret_state[config.key] && (!config.proxy || !oai_settings.reverse_proxy) && !config.keyless) {
@@ -2060,17 +2066,23 @@ export function loadProxyPresets(settings) {
         $('#openai_proxy_preset').append(option);
     }
     $('#openai_proxy_preset').val(selected_proxy.name);
-    setProxyPreset(selected_proxy.name, selected_proxy.url, selected_proxy.password);
+    setProxyPreset(selected_proxy.name, selected_proxy.url, selected_proxy.secret_id);
 }
 
-function setProxyPreset(name, url, password) {
+/**
+ * Uses a saved proxy, its password the connection's chosen secret.
+ * @param {string} name
+ * @param {string} url
+ * @param {string} [secretId] the stored proxy password's id
+ */
+function setProxyPreset(name, url, secretId) {
     const preset = proxies.find(p => p.name === name);
     if (preset) {
         preset.url = url;
-        preset.password = password;
+        preset.secret_id = secretId ?? '';
         selected_proxy = preset;
     } else {
-        let new_proxy = { name, url, password };
+        let new_proxy = { name, url, secret_id: secretId ?? '' };
         proxies.push(new_proxy);
         selected_proxy = new_proxy;
     }
@@ -2078,9 +2090,29 @@ function setProxyPreset(name, url, password) {
     $('#openai_reverse_proxy_name').val(name);
     oai_settings.reverse_proxy = url;
     $('#openai_reverse_proxy').val(oai_settings.reverse_proxy);
-    oai_settings.proxy_password = password;
-    $('#openai_proxy_access_key').val(oai_settings.proxy_password);
+    if (url && secretId) oai_settings.secret_id = secretId;
+    showProxyPassword();
     reconnectOpenAi();
+}
+
+/** Shows whether the proxy in use has a stored password; the field takes a new one. */
+function showProxyPassword() {
+    const stored = Boolean(oai_settings.reverse_proxy && selected_proxy?.secret_id && selected_proxy.secret_id === oai_settings.secret_id);
+    $('#openai_proxy_access_key').val('').attr('placeholder', stored ? t`Password stored. Type to replace it.` : '');
+}
+
+/**
+ * Stores a typed proxy password in the secrets store, as the proxy's and the connection's chosen secret.
+ * @param {string} password
+ */
+async function storeProxyPassword(password) {
+    if (!password) return;
+    const id = await writeSecret(SECRET_KEYS.PROXY, password, String($('#openai_reverse_proxy_name').val() || oai_settings.reverse_proxy || 'Proxy'));
+    if (!id) return;
+    oai_settings.secret_id = id;
+    if (selected_proxy && selected_proxy.url === oai_settings.reverse_proxy) selected_proxy.secret_id = id;
+    showProxyPassword();
+    saveSettingsDebounced('oai_settings');
 }
 
 function onProxyPresetChange() {
@@ -2088,7 +2120,7 @@ function onProxyPresetChange() {
     const selectedPreset = proxies.find(preset => preset.name === value);
 
     if (selectedPreset) {
-        setProxyPreset(selectedPreset.name, selectedPreset.url, selectedPreset.password);
+        setProxyPreset(selectedPreset.name, selectedPreset.url, selectedPreset.secret_id);
     } else {
         console.error(t`Proxy preset '${value}' not found in proxies array.`);
     }
@@ -2098,9 +2130,10 @@ function onProxyPresetChange() {
 $('#save_proxy').on('click', async function () {
     const presetName = $('#openai_reverse_proxy_name').val();
     const reverseProxy = $('#openai_reverse_proxy').val();
-    const proxyPassword = $('#openai_proxy_access_key').val();
+    await storeProxyPassword(String($('#openai_proxy_access_key').val() ?? ''));
+    const secretId = reverseProxy ? oai_settings.secret_id : '';
 
-    setProxyPreset(presetName, reverseProxy, proxyPassword);
+    setProxyPreset(presetName, reverseProxy, secretId);
     saveSettingsDebounced('oai_settings');
     toastr.success(t`Proxy Saved`);
     if ($('#openai_proxy_preset').val() !== presetName) {
@@ -2125,14 +2158,14 @@ $('#delete_proxy').on('click', async function () {
             const newIndex = Math.max(0, index - 1);
             selected_proxy = proxies[newIndex];
         } else {
-            selected_proxy = { name: 'None', url: '', password: '' };
+            selected_proxy = { name: 'None', url: '', secret_id: '' };
         }
 
         $('#openai_reverse_proxy_name').val(selected_proxy.name);
         oai_settings.reverse_proxy = selected_proxy.url;
         $('#openai_reverse_proxy').val(selected_proxy.url);
-        oai_settings.proxy_password = selected_proxy.password;
-        $('#openai_proxy_access_key').val(selected_proxy.password);
+        if (selected_proxy.url && selected_proxy.secret_id) oai_settings.secret_id = selected_proxy.secret_id;
+        showProxyPassword();
 
         saveSettingsDebounced('oai_settings');
         $('#openai_proxy_preset').val(selected_proxy.name);
@@ -2309,9 +2342,8 @@ export function initOpenAI() {
         saveSettingsDebounced('oai_settings');
     });
 
-    $('#openai_proxy_access_key').on('input', function () {
-        oai_settings.proxy_password = String($(this).val());
-        saveSettingsDebounced('oai_settings');
+    $('#openai_proxy_access_key').on('change', async function () {
+        await storeProxyPassword(String($(this).val()));
     });
 
     $('#openai_proxy_access_key').on('copy cut', function (event) {

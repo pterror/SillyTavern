@@ -1,5 +1,7 @@
 import { TEXTGEN_TYPES, OPENROUTER_HEADERS, FEATHERLESS_HEADERS } from './constants.js';
-import { SECRET_KEYS, readSecret } from './endpoints/secrets.js';
+import { SECRET_KEYS, connectionSecret, readSecret } from './endpoints/secrets.js';
+// A server the user gives (vLLM, Aphrodite, TabbyAPI, llama.cpp, Ooba, KoboldCpp, Hugging Face endpoints, generic) gets only the key the
+// settings choose: see `connectionSecret`.
 import { getConfigValue } from './util.js';
 
 /**
@@ -79,7 +81,7 @@ function getOpenRouterHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getVllmHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.VLLM, secretId);
+    const apiKey = connectionSecret(directories, SECRET_KEYS.VLLM, secretId, { ownUrl: false });
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -93,7 +95,7 @@ function getVllmHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getAphroditeHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.APHRODITE, secretId);
+    const apiKey = connectionSecret(directories, SECRET_KEYS.APHRODITE, secretId, { ownUrl: false });
 
     return apiKey ? ({
         'X-API-KEY': apiKey,
@@ -108,7 +110,7 @@ function getAphroditeHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getTabbyHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.TABBY, secretId);
+    const apiKey = connectionSecret(directories, SECRET_KEYS.TABBY, secretId, { ownUrl: false });
 
     return apiKey ? ({
         'x-api-key': apiKey,
@@ -123,7 +125,7 @@ function getTabbyHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getLlamaCppHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.LLAMACPP, secretId);
+    const apiKey = connectionSecret(directories, SECRET_KEYS.LLAMACPP, secretId, { ownUrl: false });
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -137,7 +139,7 @@ function getLlamaCppHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getOobaHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.OOBA, secretId);
+    const apiKey = connectionSecret(directories, SECRET_KEYS.OOBA, secretId, { ownUrl: false });
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -151,7 +153,7 @@ function getOobaHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getKoboldCppHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.KOBOLDCPP, secretId);
+    const apiKey = connectionSecret(directories, SECRET_KEYS.KOBOLDCPP, secretId, { ownUrl: false });
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -178,7 +180,7 @@ function getFeatherlessHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getHuggingFaceHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.HUGGINGFACE, secretId);
+    const apiKey = connectionSecret(directories, SECRET_KEYS.HUGGINGFACE, secretId, { ownUrl: false });
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -192,7 +194,7 @@ function getHuggingFaceHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getGenericHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.GENERIC, secretId);
+    const apiKey = connectionSecret(directories, SECRET_KEYS.GENERIC, secretId, { ownUrl: false });
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,

@@ -1,7 +1,7 @@
 import { TEXTGEN_TYPES } from './constants.js';
 import { mergeObjectWithYaml, trimV1 } from './util.js';
 import { readSettingsFor } from './settings-reads.js';
-import { readSecret, SECRET_KEYS } from './endpoints/secrets.js';
+import { connectionSecret, SECRET_KEYS } from './endpoints/secrets.js';
 import { fetchTextgenStatus, knownModelName } from './backend-status.js';
 import { logBackendFailure } from './backend-unreachable.js';
 import { fetchOutgoing } from './outgoing-fetch.js';
@@ -93,10 +93,11 @@ export async function refreshLlamaCppDetection(url, headers) {
 /**
  * @param {import('./users.js').UserDirectoryList|undefined} directories
  * @param {string} includeHeaders
+ * @param {string} [secretId] the setting `connection/secret`: the custom URL is the user's, so only the key it names is sent
  * @returns {Record<string, string>}
  */
-export function customEndpointHeaders(directories, includeHeaders) {
-    const apiKey = directories ? readSecret(directories, SECRET_KEYS.CUSTOM) : '';
+export function customEndpointHeaders(directories, includeHeaders, secretId = '') {
+    const apiKey = directories ? connectionSecret(directories, SECRET_KEYS.CUSTOM, secretId, { ownUrl: false }) : '';
     const headers = {};
     mergeObjectWithYaml(headers, includeHeaders);
     return { 'Authorization': 'Bearer ' + apiKey, ...headers };
@@ -120,16 +121,16 @@ export async function resolveCustomLlamaCppEndpoint(url, directories, includeHea
         return null;
     }
     let headerText = includeHeaders;
+    const read = directories ? readSettingsFor(directories, settingsContext, ['oai_settings.custom_include_headers', 'oai_settings.secret_id']) : {};
     if (headerText === undefined) {
-        const saved = directories
-            ? readSettingsFor(directories, settingsContext, ['oai_settings.custom_include_headers'])['oai_settings.custom_include_headers']
-            : undefined;
+        const saved = read['oai_settings.custom_include_headers'];
         headerText = typeof saved === 'string' ? saved : '';
         if (headerText.includes('{{')) {
             return null;
         }
     }
-    const headers = customEndpointHeaders(directories, headerText);
+    const secretId = read['oai_settings.secret_id'];
+    const headers = customEndpointHeaders(directories, headerText, typeof secretId === 'string' ? secretId : '');
     const remembered = recallLlamaCppDetection(url);
     const isLlamaCpp = remembered ?? await refreshLlamaCppDetection(url, headers);
     return isLlamaCpp ? { url, headers } : null;

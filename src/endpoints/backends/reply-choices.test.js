@@ -178,9 +178,9 @@ const BACKENDS = [
         point: url => writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'custom', custom_model: 'm', custom_url: url, function_calling: true })),
         body: { client_tools: [{ type: 'function', function: { name: 'open_curtains', description: 'Opens the curtains.', parameters: { type: 'object', properties: {} } } }] },
     },
-    { name: 'OpenAI', route: 'chat-completions', point: url => writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'openai', openai_model: 'gpt-4o', reverse_proxy: url, proxy_password: 'k' })) },
-    { name: 'Moonshot', route: 'chat-completions', point: url => writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'moonshot', moonshot_model: 'kimi', reverse_proxy: url, proxy_password: 'k' })) },
-    { name: 'xAI', route: 'chat-completions', point: url => writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'xai', xai_model: 'grok-test', reverse_proxy: url, proxy_password: 'k' })) },
+    { name: 'OpenAI', route: 'chat-completions', point: url => writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'openai', openai_model: 'gpt-4o', reverse_proxy: url, secret_id: writeSecret(directories, SECRET_KEYS.PROXY, 'k') })) },
+    { name: 'Moonshot', route: 'chat-completions', point: url => writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'moonshot', moonshot_model: 'kimi', reverse_proxy: url, secret_id: writeSecret(directories, SECRET_KEYS.PROXY, 'k') })) },
+    { name: 'xAI', route: 'chat-completions', point: url => writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'xai', xai_model: 'grok-test', reverse_proxy: url, secret_id: writeSecret(directories, SECRET_KEYS.PROXY, 'k') })) },
     {
         name: 'AI/ML API', route: 'chat-completions',
         point: (url) => {
@@ -192,8 +192,8 @@ const BACKENDS = [
     {
         name: 'Azure OpenAI', route: 'chat-completions',
         point: (url) => {
-            writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'azure_openai', azure_openai_model: 'azure-test', azure_base_url: url, azure_deployment_name: 'd', azure_api_version: '2024-02-01' }));
-            writeSecret(directories, SECRET_KEYS.AZURE_OPENAI, 'k');
+            const secret_id = writeSecret(directories, SECRET_KEYS.AZURE_OPENAI, 'k');
+            writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'azure_openai', azure_openai_model: 'azure-test', azure_base_url: url, azure_deployment_name: 'd', azure_api_version: '2024-02-01', secret_id }));
         },
     },
     { name: 'vLLM', route: 'text-completions', point: url => writeAllSettings(directories, textCompletionSettings({ type: 'vllm', vllm_model: 'm', server_urls: { vllm: url } })) },

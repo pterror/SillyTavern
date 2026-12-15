@@ -19,6 +19,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { router: chatCompletionsRouter, generateChatCompletion } = await import('./chat-completions.js');
 const router = routerWithGenerate(chatCompletionsRouter, generateChatCompletion);
 const { writeAllSettings } = await import('../../settings-store.js');
+const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { newSessionKey } = await import('../../chat-engine.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
@@ -107,7 +108,7 @@ function pointClaudeBackendAt(url) {
     settings.oai_settings.chat_completion_source = 'claude';
     settings.oai_settings.claude_model = 'claude-test-model';
     settings.oai_settings.reverse_proxy = url;
-    settings.oai_settings.proxy_password = 'test-claude-proxy-password';
+    settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-claude-proxy-password');
     writeAllSettings(directories, settings);
 }
 
@@ -116,7 +117,7 @@ function pointMakerSuiteBackendAt(url) {
     settings.oai_settings.chat_completion_source = 'makersuite';
     settings.oai_settings.google_model = 'gemini-test-model';
     settings.oai_settings.reverse_proxy = url;
-    settings.oai_settings.proxy_password = 'test-makersuite-proxy-password';
+    settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-makersuite-proxy-password');
     writeAllSettings(directories, settings);
 }
 
@@ -125,7 +126,7 @@ function pointMistralBackendAt(url) {
     settings.oai_settings.chat_completion_source = 'mistralai';
     settings.oai_settings.mistralai_model = 'mistral-test-model';
     settings.oai_settings.reverse_proxy = url;
-    settings.oai_settings.proxy_password = 'test-mistral-proxy-password';
+    settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-mistral-proxy-password');
     writeAllSettings(directories, settings);
 }
 

@@ -48,12 +48,6 @@ export const SETTINGS = Object.freeze({
         connection: 'proxy',
         default: '',
     },
-    'connection/proxy/password': {
-        page: ['oai_settings.proxy_password'],
-        sections: ['preset.openai'],
-        connection: 'proxy',
-        default: '',
-    },
     'connection/chat/bypass_status_check': {
         page: ['oai_settings.bypass_status_check'],
         sections: ['preset.openai'],

@@ -22,6 +22,7 @@ const { router: chatCompletionsRouter, generateChatCompletion } = await import('
 const textRouter = routerWithGenerate(textCompletionsRouter, generateTextCompletion);
 const chatRouter = routerWithGenerate(chatCompletionsRouter, generateChatCompletion);
 const { writeAllSettings } = await import('../../settings-store.js');
+const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { newSessionKey } = await import('../../chat-engine.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
@@ -69,7 +70,7 @@ function chatSettings(source, url) {
         prompt_order: [{ character_id: 100000, order: [{ identifier: 'main', enabled: true }, { identifier: 'chatHistory', enabled: true }] }],
     };
     if (source === 'custom') oai.custom_url = url;
-    else { oai.reverse_proxy = url; oai.proxy_password = 'test-proxy-password'; }
+    else { oai.reverse_proxy = url; oai.secret_id = writeSecret(directories, SECRET_KEYS.PROXY, 'test-proxy-password'); }
     return {
         username: 'Tester',
         power_user: { pin_examples: false, request_token_probabilities: false },

@@ -9,6 +9,7 @@ import { copyText, uuidv4 } from './utils.js';
 import { accountStorage } from './util/AccountStorage.js';
 
 export const SECRET_KEYS = {
+    PROXY: 'api_key_proxy',
     HORDE: 'api_key_horde',
     MANCER: 'api_key_mancer',
     VLLM: 'api_key_vllm',
@@ -74,6 +75,7 @@ export const SECRET_KEYS = {
 };
 
 const FRIENDLY_NAMES = {
+    [SECRET_KEYS.PROXY]: 'Reverse Proxy',
     [SECRET_KEYS.HORDE]: 'AI Horde',
     [SECRET_KEYS.MANCER]: 'Mancer',
     [SECRET_KEYS.OPENAI]: 'OpenAI',
@@ -139,6 +141,7 @@ const FRIENDLY_NAMES = {
 };
 
 const INPUT_MAP = {
+    [SECRET_KEYS.PROXY]: '#openai_proxy_access_key',
     [SECRET_KEYS.HORDE]: '#horde_api_key',
     [SECRET_KEYS.MANCER]: '#api_key_mancer',
     [SECRET_KEYS.OPENAI]: '#api_key_openai',

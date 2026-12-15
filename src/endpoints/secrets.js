@@ -8,7 +8,7 @@ import { color, getConfigValue, uuidv4 } from '../util.js';
 export const SECRETS_FILE = 'secrets.json';
 export const SECRET_KEYS = {
     _MIGRATED: '_migrated',
-    EXTRAS: 'api_key_extras',
+    PROXY: 'api_key_proxy',
     HORDE: 'api_key_horde',
     MANCER: 'api_key_mancer',
     VLLM: 'api_key_vllm',
@@ -264,10 +264,11 @@ export class SecretManager {
      * Reads the active secret value for a given key
      * @param {string} key Secret key
      * @param {string?} id ID of the secret to read (optional); the setting `connection/secret` is one for every key, so
-     *   an id that is none of this key's secrets reads the active one
+     *   an id that is none of this key's secrets reads the active one, unless `fallback` is false
+     * @param {boolean} [fallback] false: only the secret the id names, none without one
      * @returns {string} Secret value or empty string if not found
      */
-    readSecret(key, id) {
+    readSecret(key, id, fallback = true) {
         if (!fs.existsSync(this.filePath)) {
             return '';
         }
@@ -276,7 +277,7 @@ export class SecretManager {
         const secretArray = secrets[key];
 
         if (Array.isArray(secretArray) && secretArray.length > 0) {
-            const activeSecret = (id ? secretArray.find(s => s.id === id) : undefined) ?? secretArray.find(s => s.active);
+            const activeSecret = (id ? secretArray.find(s => s.id === id) : undefined) ?? (fallback ? secretArray.find(s => s.active) : undefined);
             return activeSecret?.value || '';
         }
 
@@ -426,9 +427,11 @@ export class SecretManager {
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @param {string} key Secret key
  * @param {string} value Secret value
+ * @param {string} [label]
+ * @returns {string} the id of the secret written
  */
-export function writeSecret(directories, key, value) {
-    return new SecretManager(directories).writeSecret(key, value);
+export function writeSecret(directories, key, value, label = undefined) {
+    return new SecretManager(directories).writeSecret(key, value, label);
 }
 
 /**
@@ -449,6 +452,22 @@ export function deleteSecret(directories, key) {
  */
 export function readSecret(directories, key, id = null) {
     return new SecretManager(directories).readSecret(key, id);
+}
+
+/**
+ * The secret a connection sends. One to a URL other than its service's own (a reverse proxy, a server the user gives)
+ * gets only the secret the id names, never the key's active one, so no key reaches a URL it wasn't chosen for; a reverse
+ * proxy's is a proxy password (`SECRET_KEYS.PROXY`).
+ * @param {import('../users.js').UserDirectoryList} directories
+ * @param {string} key the service's secret key
+ * @param {string | null | undefined} id the setting `connection/secret`
+ * @param {{ proxy?: unknown, ownUrl?: boolean }} [connection] `proxy`: the reverse proxy's URL; `ownUrl`: false for a URL the user gives
+ * @returns {string}
+ */
+export function connectionSecret(directories, key, id, { proxy, ownUrl = true } = {}) {
+    const manager = new SecretManager(directories);
+    if (proxy) return manager.readSecret(SECRET_KEYS.PROXY, id ?? null, false);
+    return manager.readSecret(key, id ?? null, ownUrl);
 }
 
 /**

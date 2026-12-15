@@ -112,6 +112,22 @@ test('only upstream settings are converted: the app’s own keep what they state
     assert.deepEqual(switchesOf(own.user), {});
 });
 
+test('keeps upstream\'s proxy passwords in the secrets store, the one in use the chosen secret', () => {
+    /** @type {[string, string, string][]} */
+    const written = [];
+    const newKey = keys();
+    const files = presetsFromFiles(shippedFiles, newKey);
+    const settings = {
+        oai_settings: { reverse_proxy: 'http://p', proxy_password: 'pw' },
+        proxies: [{ name: 'P', url: 'http://p', password: 'pw' }, { name: 'Q', url: 'http://q', password: 'qw' }],
+    };
+    const model = importUpstream(settings, { presets: files.presets, newKey, newSecret: (key, value, label) => (written.push([key, value, label]), `id-${value}`) });
+    assert.deepEqual(written, [['api_key_proxy', 'pw', 'P'], ['api_key_proxy', 'qw', 'Q']], 'one secret a password');
+    assert.equal(singlesOf(model.user)['connection/secret'], 'id-pw');
+    assert.equal(singlesOf(model.user)['connection/proxy/password'], undefined);
+    assert.deepEqual(model.entities.filter(e => e.type === TYPE.proxy).map(e => e.values), [{ url: 'http://p', secret_id: 'id-pw' }, { url: 'http://q', secret_id: 'id-qw' }]);
+});
+
 test('reads always-add-name off as the template\'s unnamed reply where instruct mode was off', () => {
     assert.equal(singlesOf(imported({ power_user: { always_force_name2: false } }).user)['instruct/name_reply'], false);
     assert.equal(singlesOf(imported({ power_user: { always_force_name2: true } }).user)['instruct/name_reply'], undefined);
@@ -310,7 +326,7 @@ test('states a connection profile\'s connection and options as the settings they
     const overrides = (/** @type {string} */ name) => singlesOf(presetNamed(model, name) ?? {});
     assert.deepEqual(overrides('Router'), {
         'connection/api': 'openai', 'connection/chat/source': 'openrouter', 'connection/chat/openrouter/model': 'meta/llama',
-        'connection/proxy/url': 'http://proxy', 'connection/proxy/password': 'pw', 'connection/secret': 's1',
+        'connection/proxy/url': 'http://proxy', 'connection/secret': 's1',
         'connection/chat/prompt_post_processing': '', 'custom_stopping_strings': '["END"]', 'user_prompt_bias': '',
     });
     assert.deepEqual(overrides('Llama'), {

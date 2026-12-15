@@ -76,7 +76,7 @@ export async function openTokenizer(state, directories, { settingsContext, recou
     const outcome = createTokenizerOutcome();
     /** @type {import('../tokenizer-resolve.js').EncodeWithTokenizerTypeOptions} */
     const options = {
-        request: /** @type {any} */ ({ body: { api_type: state.type }, user: { directories } }),
+        request: /** @type {any} */ ({ body: { api_type: state.type, secret_id: state.secretId }, user: { directories } }),
         textgenBaseUrl: state.url,
         textgenModel: state.model,
         textgenApiType: state.type,
