@@ -270,6 +270,26 @@ test('a save of the page\'s settings keeps a store\'s unconverted logit bias lis
     assert.equal(singlesOf(after.user).auto_swipe, true, 'the save');
 });
 
+test('records a server connected to in the server history, which a save of the page\'s settings keeps', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const { sentToPage } = await import('./settings-hash.js');
+    const handle = 'server-history';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const document = /** @type {any} */ (settingsDocumentOf(directories));
+    await document.serverConnected('ooba', 'http://127.0.0.1:5000');
+    await document.serverConnected('kobold', 'http://127.0.0.1:5001');
+    const first = document.servers()[0].lastConnection;
+    await document.serverConnected('ooba', 'http://127.0.0.1:5000');
+    const servers = document.servers();
+    assert.deepEqual(servers.map((/** @type {any} */ s) => [s.label, s.url]), [['ooba', 'http://127.0.0.1:5000'], ['kobold', 'http://127.0.0.1:5001']], 'one entry a server, in the order first connected');
+    assert.ok(servers[0].lastConnection >= first);
+    assert.equal(Object.hasOwn(sentToPage(settingsStore.readAllSettings(directories)).power_user, 'servers'), false, 'no part of what the page is sent');
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.auto_swipe': true });
+    await reopen(directories, handle);
+    assert.deepEqual(/** @type {any} */ (settingsDocumentOf(directories)).servers(), servers);
+});
+
 test('lists, saves and deletes bundles in the store', async () => {
     const directories = seedUser('bundles');
     await openSettingsDocument(directories, 'bundles');

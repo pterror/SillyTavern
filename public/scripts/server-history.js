@@ -1,19 +1,40 @@
-import { saveSettingsDebounced } from '../script.js';
-import { power_user } from './power-user.js';
+import { getRequestHeaders } from './request-headers.js';
 import { isValidUrl } from './utils.js';
+
+/**
+ * The server history as the server last answered it (/api/settings/servers): each server connected to, by the kind of
+ * connection (`label`), with when it last was.
+ * @type {Promise<{ label: string, url: string, lastConnection: number }[]> | null}
+ */
+let servers = null;
+
+/**
+ * @param {string} path
+ * @param {Record<string, unknown>} [body]
+ */
+async function serversFrom(path, body = {}) {
+    const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+    if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+    return (await response.json()).servers;
+}
+
+function serverHistory() {
+    servers ??= serversFrom('/api/settings/servers').catch((error) => {
+        console.error('Could not read the server history', error);
+        servers = null;
+        return [];
+    });
+    return servers;
+}
 
 /**
  * @param {{ term: string; }} request
  * @param {function} resolve
  * @param {string} serverLabel
  */
-function findServers(request, resolve, serverLabel) {
-    if (!power_user.servers) {
-        power_user.servers = [];
-    }
-
+async function findServers(request, resolve, serverLabel) {
     const needle = request.term.toLowerCase();
-    const result = power_user.servers.filter(x => x.label == serverLabel).sort((a, b) => b.lastConnection - a.lastConnection).map(x => x.url).slice(0, 5);
+    const result = (await serverHistory()).filter(x => x.label == serverLabel).sort((a, b) => b.lastConnection - a.lastConnection).map(x => x.url).slice(0, 5);
     const hasExactMatch = result.findIndex(x => x.toLowerCase() == needle) !== -1;
 
     if (request.term && !hasExactMatch) {
@@ -57,10 +78,6 @@ function onServerConnectClick() {
     const serverLabels = String($(this).data('server-connect')).split(',');
 
     serverLabels.forEach(serverLabel => {
-        if (!power_user.servers) {
-            power_user.servers = [];
-        }
-
         const value = String($(`[data-server-history="${serverLabel}"]`).val()).toLowerCase().trim();
 
         // Don't save empty values or invalid URLs
@@ -68,15 +85,11 @@ function onServerConnectClick() {
             return;
         }
 
-        const server = power_user.servers.find(x => x.url === value && x.label === serverLabel);
-
-        if (!server) {
-            power_user.servers.push({ label: serverLabel, url: value, lastConnection: Date.now() });
-        } else {
-            server.lastConnection = Date.now();
-        }
-
-        saveSettingsDebounced('power_user.servers');
+        servers = serversFrom('/api/settings/servers/connected', { label: serverLabel, url: value }).catch((error) => {
+            console.error('Could not record the server connected to', error);
+            servers = null;
+            return [];
+        });
     });
 }
 

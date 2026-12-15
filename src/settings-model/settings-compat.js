@@ -795,11 +795,11 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     delete settings.proxies;
     delete settings.selected_proxy;
 
-    const servers = serverHistoryFromUpstream(at(settings, 'power_user.servers'));
+    const servers = serverHistoryFromUpstream(at(settings, SERVER_HISTORY_PATH));
     entities.push(...servers.servers);
     statements.order = { serverHistory: servers.servers.map(e => e.key) };
     warnings.push(...servers.warnings);
-    drop(settings, 'power_user.servers');
+    drop(settings, SERVER_HISTORY_PATH);
 
     const personas = personasFromUpstream({
         personas: at(settings, 'power_user.personas'),
@@ -964,7 +964,7 @@ export function assemble(model, { places: closer = [], within = () => true, view
         return order ? [...all].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) : all;
     };
     const servers = ordered(TYPE.serverHistory, statements.order?.serverHistory);
-    if (servers.length) put(settings, 'power_user.servers', serverHistoryToUpstream(servers));
+    if (servers.length) put(settings, SERVER_HISTORY_PATH, serverHistoryToUpstream(servers));
     const connected = Object.entries(statements.levels ?? {}).flatMap(([owner, level]) => {
         const persona = singlesOf(level).persona;
         const colon = owner.indexOf(':');
@@ -987,13 +987,16 @@ export function assemble(model, { places: closer = [], within = () => true, view
     return { settings, warnings, sources };
 }
 
+/** Upstream's list of the servers connected to, which `assemble` builds from the server history for upstream's format alone. */
+export const SERVER_HISTORY_PATH = 'power_user.servers';
+
 /** Upstream's maps of the personas, which `assemble` builds from the persona entities for upstream's format alone. */
 export const PERSONA_MAP_PATHS = Object.freeze(['power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data']);
 
 const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'horde_settings', 'world_info_settings', 'background', 'personas']);
 
 const CATALOG_PATHS = Object.freeze([
-    'proxies', 'selected_proxy', 'power_user.servers', 'power_user.personas',
+    'proxies', 'selected_proxy', SERVER_HISTORY_PATH, 'power_user.personas',
     'power_user.persona_descriptions', 'power_user.persona_data', 'username',
     'extension_settings.regex',
     'extension_settings.attachments',

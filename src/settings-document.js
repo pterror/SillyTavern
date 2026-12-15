@@ -5,6 +5,7 @@ import { setSettingsDocument, settingsDocumentOf } from './settings-documents.js
 import { FILES_ASIDE, legacySettingsPath, readAllSettings, settingsDirPath } from './settings-store.js';
 import { userStore } from './user-stores.js';
 import { TYPE } from './library-codes.js';
+import { serverHistoryToUpstream, withServerConnected } from './settings-model/connection-catalogs.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
 import { assemble, catalogOf, importUpstream, modelOf, unitOfPath, upstreamBiasKeys } from './settings-model/settings-compat.js';
 import { ANY_SETTING, PRESET_LEVEL, StaleStatements, changed, covers, editField, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
@@ -55,6 +56,17 @@ function answerOf(r) {
  */
 
 const BOOK_CHOICE_PATHS = Object.freeze(['world_info_settings']);
+
+/**
+ * The user's server history, in its order.
+ * @param {import('./settings-model/settings-compat.js').UserModel} model
+ */
+function serverHistoryIn(model) {
+    const order = model.statements.order?.serverHistory ?? [];
+    const servers = model.entities.filter(e => e.type === TYPE.serverHistory);
+    const at = (/** @type {string} */ key) => (order.includes(key) ? order.indexOf(key) : order.length);
+    return servers.sort((a, b) => at(a.key) - at(b.key));
+}
 
 /**
  * The settings level of a place the cascade reads: a group's place is at the group level, a preset's is its own.
@@ -701,6 +713,20 @@ async function open(directories, handle) {
                     ...(change.set ?? []).map(({ avatar, record }) => ({ type: TYPE.persona, key: avatar, values: { ...record } })),
                 ];
                 await commit({ ...current, entities }, actor);
+                if (settled === latest) document.settings = assembleUser();
+            });
+            writing = run.catch(() => {});
+            return run;
+        },
+        servers() {
+            return serverHistoryToUpstream(serverHistoryIn(current));
+        },
+        serverConnected(label, url) {
+            const run = queued(async () => {
+                const servers = withServerConnected(serverHistoryIn(current), label, url, Date.now());
+                const entities = [...current.entities.filter(e => e.type !== TYPE.serverHistory), ...servers];
+                const statements = { ...current.statements, order: { ...current.statements.order, serverHistory: servers.map(e => e.key) } };
+                await commit({ ...current, entities, statements });
                 if (settled === latest) document.settings = assembleUser();
             });
             writing = run.catch(() => {});

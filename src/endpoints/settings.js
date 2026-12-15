@@ -553,6 +553,22 @@ router.post('/devices/change', storeRoute('changing a device', async (request, r
     response.send({ devices: await listDevices(lib) });
 }));
 
+/** The server history: each server connected to, by the kind of connection (`label`), with when it last was. */
+router.post('/servers', storeRoute('reading the server history', async (request, response) => {
+    const document = settingsDocumentOf(request.user.directories);
+    response.send({ servers: document ? document.servers() : [] });
+}));
+
+/** Records a connection to a server (`label`, `url`) now. */
+router.post('/servers/connected', storeRoute('recording a server connected to', async (request, response) => {
+    const { label, url } = request.body ?? {};
+    if (typeof label !== 'string' || label === '' || typeof url !== 'string' || url === '') return response.status(400).send({ error: 'label and url are strings' });
+    const document = settingsDocumentOf(request.user.directories);
+    if (!document) return response.status(409).send({ error: 'the settings aren\'t open' });
+    await document.serverConnected(label, url);
+    response.send({ servers: document.servers() });
+}));
+
 router.post('/get-snapshots', async (request, response) => {
     try {
         const snapshots = fs.readdirSync(request.user.directories.backups);

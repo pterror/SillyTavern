@@ -96,6 +96,23 @@ export function serverHistoryFromUpstream(servers) {
 }
 
 /**
+ * The server history with a connection to a server recorded: the entry of its label and URL, else a new one last,
+ * connected at `at`.
+ * @param {EntityDraft[]} servers in their order
+ * @param {string} label
+ * @param {string} url
+ * @param {number} at milliseconds since the epoch
+ * @returns {EntityDraft[]}
+ */
+export function withServerConnected(servers, label, url, at) {
+    const upstream = serverHistoryToUpstream(servers);
+    const found = upstream.findIndex(server => server.label === label && server.url === url);
+    if (found !== -1) return servers.map((server, i) => (i === found ? { ...server, values: { ...server.values, lastConnection: at } } : server));
+    const { servers: [added] } = serverHistoryFromUpstream([{ label, url, lastConnection: at }]);
+    return [...servers.filter(server => server.key !== added.key), added];
+}
+
+/**
  * @param {EntityDraft[]} servers
  * @returns {Record<string, unknown>[]}
  */

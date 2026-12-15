@@ -57,6 +57,9 @@ import path from 'node:path';
  * @property {(change: { put?: import('./settings-model/presets.js').Preset[], delete?: string[] }) => Promise<void>} writePresets
  *   stores each preset given whole, by its key, and deletes the presets named
  * @property {(change: { set?: { avatar: string, record: Record<string, unknown> }[], delete?: string[] }, actor: import('./world-info-engine.js').Actor | null) => Promise<void>} writePersonas
+ * @property {() => Record<string, unknown>[]} servers the server history, as upstream's settings list it: each entry's
+ *   `label` (the connection's kind), `url` and `lastConnection`
+ * @property {(label: string, url: string) => Promise<void>} serverConnected records a connection to the server now
  *   sets each persona's record given, by its avatar, and deletes the personas named
  * @property {<T extends { choosers: BookChooser[] }>(change: () => Promise<T>) => Promise<T & { settings: Record<string, unknown> }>} booksChanged
  */
