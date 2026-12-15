@@ -40,6 +40,7 @@ const UPSTREAM_SELECTIONS = Object.freeze([
     ['template.context', 'power_user.context.preset'],
     ['template.sysprompt', 'power_user.sysprompt.name'],
     ['template.reasoning', 'power_user.reasoning.name'],
+    ['theme', 'power_user.theme'],
 ]);
 
 /** Paths the page held a section's choice at, which are no setting: a save holding one writes nothing of it. */
