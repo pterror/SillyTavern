@@ -10,6 +10,7 @@ const OPEN_SELECTOR = ':popover-open, dialog[open]';
 const ORDERED_SELECTOR = `${DRAWER_SELECTOR}, ${FLOATING_SELECTOR}`;
 const EDITING_SELECTOR = '.field_editing:not(.field_edit_saving), .mes_editor, .reasoning_editor';
 const HOLE_SOURCE = 'drawer-stack';
+const REPLACED_SELECTOR = 'img, video, canvas, svg, iframe';
 const MAX_ORDER = 1000;
 /** The view setting keeping the drawers' order: their elements' ids, the lowest first. */
 const SAVED_ORDER_KEY = 'drawer_order';
@@ -214,10 +215,14 @@ function visibleLayersBottomUp(ordered, open) {
 }
 
 /**
+ * Whether an element paints its own box: a background, a shadow, a border, or replaced content (an image, a video, a
+ * canvas), as the zoomed avatar shows nothing but its image
+ * @param {HTMLElement} el
  * @param {CSSStyleDeclaration} style
  * @returns {boolean}
  */
-function paintsItself(style) {
+function paintsItself(el, style) {
+    if (el.matches(REPLACED_SELECTOR)) return true;
     const seen = (/** @type {string} */ color) => !/^(transparent|rgba\(.*,\s*0\))$/.test(color);
     return seen(style.backgroundColor) || style.backgroundImage !== 'none' || style.boxShadow !== 'none'
         || (style.backdropFilter || 'none') !== 'none'
@@ -238,7 +243,7 @@ function paintsItself(style) {
 function paintedBoxes(el, box, whole, depth = 4, painters, byVisibility = true) {
     const style = getComputedStyle(el);
     const empty = box.width === 0 || box.height === 0;
-    const own = !empty && (whole || depth === 0 || paintsItself(style));
+    const own = !empty && (whole || depth === 0 || paintsItself(el, style));
     if (own) painters?.add(el);
     if (whole || depth === 0) return own ? [roundedBox(el, box, style)] : [];
     const children = [...el.children].flatMap((child) => {
@@ -259,7 +264,7 @@ function paintedBoxes(el, box, whole, depth = 4, painters, byVisibility = true) 
  */
 function panelBoxes(el, box, painters) {
     const style = getComputedStyle(el);
-    return paintsItself(style) ? [roundedBox(el, box, style)] : paintedBoxes(el, box, false, 4, painters, false);
+    return paintsItself(el, style) ? [roundedBox(el, box, style)] : paintedBoxes(el, box, false, 4, painters, false);
 }
 
 /**
