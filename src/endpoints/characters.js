@@ -3301,18 +3301,39 @@ router.post('/bulk/run', requireSessionHeader, async function (request, response
     }
 });
 
+/**
+ * The names of the app's tags on the character.
+ * @param {import('../users.js').UserDirectoryList} directories
+ * @param {string} avatar
+ * @returns {Promise<string[]>}
+ */
+async function appTagNames(directories, avatar) {
+    const { lib } = await userStore(directories);
+    const entity = await lib.entity(TYPE.character, avatar);
+    if (!entity) return [];
+    const definitions = await lib.tags.definitions(entity.tags);
+    return definitions.flatMap(definition => (definition && typeof definition.name === 'string' ? [definition.name] : []));
+}
+
 router.post('/export', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         if (!request.body.format || !request.body.avatar_url) {
             return response.sendStatus(400);
         }
         const avatar = sanitize(request.body.avatar_url);
+        const tags = await appTagNames(request.user.directories, avatar);
+        // The card leaves with the app's tags as its own: one set of tags, merged into the app's again on import.
+        const exported = (/** @type {any} */ card) => {
+            unsetPrivateFields(card);
+            setAtPath(card, 'data.tags', tags);
+            if (Object.hasOwn(card, 'tags')) card.tags = tags;
+        };
 
         switch (request.body.format) {
             case 'png': {
                 const materialized = await materializeCardPng(request.user.directories, avatar);
                 if (!materialized) return response.sendStatus(404);
-                const mutatedData = mutateJsonString(materialized.cardJson, unsetPrivateFields);
+                const mutatedData = mutateJsonString(materialized.cardJson, exported);
                 const mutatedBuffer = write(materialized.buffer, mutatedData);
                 response.setHeader('Content-Type', mime.lookup(avatar) || 'image/png');
                 response.setHeader('Content-Disposition', `attachment; filename="${encodeURI(avatar)}"`);
@@ -3323,7 +3344,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
                 if (json === undefined) return response.sendStatus(404);
                 try {
                     const jsonObject = getCharaCardV2(JSON.parse(json));
-                    unsetPrivateFields(jsonObject);
+                    exported(jsonObject);
                     return response.type('json').send(JSON.stringify(jsonObject, null, 4));
                 } catch {
                     return response.sendStatus(400);

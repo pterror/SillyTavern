@@ -31,8 +31,15 @@ import type {
 
 export type Who = { user: User; session: string };
 
-// What the store holds of a character for the editor: its name, and each field's value (text fields as strings).
-export type CardRecord = { name: string; values: Record<(typeof FIELDS)[number], CardValue> };
+// What the store holds of a character for the editor: its name, each field's value (text fields as strings), and
+// `Card`'s `fav`, `world` and `book`.
+export type CardRecord = {
+    name: string;
+    values: Record<(typeof FIELDS)[number], CardValue>;
+    fav: boolean;
+    world: string | null;
+    book: boolean;
+};
 
 // A write's result in the store. `change`: the store history's id for it, null when the field was the value already.
 // `previous`: the field's change the value written over is, null when the history doesn't end there. `before`: then
@@ -156,6 +163,9 @@ export function characterEditorArea(ports: Ports) {
             card: entity(`${CARD_VIEW}:${avatar}`, {
                 avatar,
                 name: record.name,
+                fav: record.fav,
+                world: record.world,
+                book: record.book,
                 text: text as Card['text'],
                 values: values as Card['values'],
             }),

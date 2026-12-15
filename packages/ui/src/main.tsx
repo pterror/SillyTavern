@@ -18,7 +18,7 @@ import type {
     InputPorts,
     AssignedPorts,
 } from '@st/tags/page';
-import { For, createEffect, createSignal, flush } from 'solid-js';
+import { For, createEffect, createSignal, flush, onCleanup } from 'solid-js';
 import { elementSetup } from '@st/page/element';
 import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
@@ -203,7 +203,13 @@ export type StartOptions = {
         released(session: string): void;
     };
     characters: CharactersOldPage;
-    characterEditor: CharacterEditorOldPage;
+    characterEditor: CharacterEditorOldPage & {
+        // The tags of the character `avatar` for its editor page: `show` hears its list now and after each change.
+        tags(
+            avatar: string,
+            show: (view: Parameters<ReturnType<typeof createAssigned>['show']>[0]) => void,
+        ): { input: InputPorts; tags: AssignedPorts; stop(): void };
+    };
     worldbuilding: WorldbuildingOldPage;
     personas: PersonasOldPage;
     containers: {
@@ -721,11 +727,31 @@ export function start(options: StartOptions) {
         body: () => <Characters old={options.characters} />,
     };
 
+    // The character's tags on its editor page: an input to add one, and the list of its own.
+    const CharacterEditorTags = (props: { avatar: string }) => {
+        const list = createAssigned();
+        const ports = options.characterEditor.tags(props.avatar, (view) => list.show(view));
+        onCleanup(() => ports.stop());
+        return (
+            <div class="character-editor-tags">
+                <TagInput
+                    config={{
+                        id: `character-editor-tags-${props.avatar}`,
+                        className: 'text_pole textarea_compact tag_input wide100p margin0',
+                        placeholder: 'Search / Create tags',
+                        maxLength: undefined,
+                    }}
+                    old={ports.input}
+                />
+                <AssignedTags list={list} old={ports.tags} />
+            </div>
+        );
+    };
     pages[CHARACTER_EDITOR_PAGE.id] = {
         label: options.t('Character'),
         icon: 'fa-user-pen',
         bySubject: true,
-        body: () => <CharacterEditor old={options.characterEditor} />,
+        body: () => <CharacterEditor old={options.characterEditor} tags={CharacterEditorTags} />,
     };
 
     pages[HELP_PAGE.id] = { label: options.t('Help'), icon: 'fa-circle-question', body: () => <Help /> };

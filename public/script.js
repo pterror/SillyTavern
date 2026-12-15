@@ -4341,6 +4341,98 @@ function beginInlineCharacterRename() {
 }
 
 /**
+ * Asks, then opens the character's source in a new tab.
+ * @param {Character | undefined} character
+ */
+export async function openCharacterSource(character) {
+    const source = getCharacterSource(character);
+    if (!source || !isValidUrl(source)) {
+        toastr.info('This character doesn\'t seem to have a source.');
+        return;
+    }
+    const url = new URL(source);
+    const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${url.hostname} in a new tab?</span><var>${url}</var>`);
+    if (confirm) window.open(source, '_blank');
+}
+
+/**
+ * Asks for a card, from a file or a URL, and replaces the character with it, its avatar key kept. The open chat is
+ * opened again when it is the character's.
+ * @param {string} avatar
+ */
+export async function replaceCharacter(avatar) {
+    let onlineUrl = getCharacterSource(charactersStore.get(avatar));
+
+    const POPUP_RESULT_URL = POPUP_RESULT.CUSTOM1, POPUP_RESULT_FILE = POPUP_RESULT.CUSTOM2;
+    const result = await Popup.show.confirm(t`Replace Character`,
+        `<p>${t`Choose a new character card to replace this character with.`}</p>` +
+        `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${onlineUrl}</var>` : ''}</p>` +
+        `<p>${t`All chats, assets and group memberships will be preserved, but local changes to the character data will be lost.`}<br />${t`Proceed?`}</p>`,
+        {
+            okButton: false,
+            customButtons: [{
+                text: t`Replace with URL`,
+                result: POPUP_RESULT_URL,
+                classes: ['popup-button-ok'],
+            }, {
+                text: t`Replace with File`,
+                result: POPUP_RESULT_FILE,
+                classes: ['popup-button-ok'],
+            }],
+            defaultResult: onlineUrl ? POPUP_RESULT_URL : POPUP_RESULT_FILE,
+        });
+
+    async function postReplace() {
+        if (selected_group || getCurrentCharacter()?.avatar !== avatar) return;
+        await clearChat({ clearData: true });
+        await openCharacterConversation();
+    }
+
+    switch (result) {
+        case POPUP_RESULT_FILE: {
+            async function uploadReplacementCard(e) {
+                const file = e.target.files[0];
+                if (!file) {
+                    return;
+                }
+
+                try {
+                    const data = new Map();
+                    data.set(file, avatar);
+                    await processDroppedFiles([file], data);
+                    await postReplace();
+                } catch {
+                    toastr.error('Failed to replace the character card.', 'Something went wrong');
+                }
+            }
+            $('#character_replace_file').off('change').on('change', uploadReplacementCard).trigger('click');
+            break;
+        }
+        case POPUP_RESULT_URL: {
+            const inputUrl = await Popup.show.input(t`Replace Character from URL`,
+                `<p>${t`Enter the URL of the character card to replace this character with.`}</p>` +
+                (onlineUrl ? `<p>${t`This character was downloaded from: <var>${onlineUrl}</var>`}</p>` : ''),
+                onlineUrl);
+            if (!inputUrl) {
+                break;
+            }
+            onlineUrl = inputUrl;
+            await importFromExternalUrl(onlineUrl, { preserveFileName: avatar });
+            await postReplace();
+            break;
+        }
+    }
+}
+
+/**
+ * Offers the tags the character's card names, to add to the app's.
+ * @param {Character | undefined} character
+ */
+export async function importCharacterTags(character) {
+    await importTags(character, { importSetting: tag_import_setting.ASK, folders: charactersPageList()?.filter });
+}
+
+/**
  * Renames the currently selected character, updating relevant references. Its messages in every chat show the new
  * name; with `renameChats: false`, a message sent before the rename keeps the name the character had then. Its
  * sprites need nothing: their folder is named by its avatar, which a rename keeps.
@@ -4354,30 +4446,32 @@ function beginInlineCharacterRename() {
  * @param {object} [options] - Additional options.
  * @param {boolean} [options.silent=false] - If true, suppresses popups and warnings.
  * @param {boolean?} [options.renameChats=null] - False keeps the old name on messages sent before the rename.
+ * @param {string?} [options.avatar=null] - The character to rename; the selected one by default.
  * @returns {Promise<boolean>} - Returns true if the character was successfully renamed, false otherwise.
  */
 
-export async function renameCharacter(name = null, { silent = false, renameChats = null } = {}) {
-    if (blockWhileFieldEditing()) {
+export async function renameCharacter(name = null, { silent = false, renameChats = null, avatar: chosen = null } = {}) {
+    if (chosen === null && blockWhileFieldEditing()) {
         return false;
     }
     if (!name && silent) {
         toastr.warning(t`No character name provided.`, t`Rename Character`);
         return false;
     }
-    if (getSelectionState().type !== 'character') {
+    if (chosen === null && getSelectionState().type !== 'character') {
         toastr.warning(t`No character selected.`, t`Rename Character`);
         return false;
     }
 
-    const avatar = getCurrentCharacter().avatar;
-    const newValue = name || await callGenericPopup('<h3>' + t`New name:` + '</h3>', POPUP_TYPE.INPUT, getCurrentCharacter().name);
+    const avatar = chosen ?? getCurrentCharacter().avatar;
+    const oldName = charactersStore.get(avatar)?.name ?? '';
+    const newValue = name || await callGenericPopup('<h3>' + t`New name:` + '</h3>', POPUP_TYPE.INPUT, oldName);
 
     if (!newValue) {
         toastr.warning(t`No character name provided.`, t`Rename Character`);
         return false;
     }
-    if (newValue === getCurrentCharacter().name) {
+    if (newValue === oldName) {
         return false;
     }
 
@@ -4437,19 +4531,31 @@ async function read_avatar_load(input) {
         }
 
         const avatarKey = getEditorCharacterAvatar();
-        const before = characterThumbnail(avatarKey);
-        if (!await saveCharacterAvatar(avatarKey, file)) {
-            return;
-        }
-        await fetch(`/characters/${avatarKey}`, { method: 'GET', cache: 'reload' });
-        replaceDisplayedImage(before, characterThumbnail(avatarKey));
+        if (!await uploadCharacterAvatar(avatarKey, file)) return;
         $('#avatar_remove_button').toggle(Boolean(charactersStore.get(avatarKey)?.thumbnail));
     }
 }
 
-async function removeCharacterAvatar() {
-    const avatar = getEditorCharacterAvatar();
-    if (menu_type == 'create' || !charactersStore.get(avatar)?.thumbnail) return;
+/**
+ * Makes `file` the character's avatar image, uncropped, and shows it wherever its old one is shown.
+ * @param {string} avatar
+ * @param {File} file
+ * @returns {Promise<boolean>} whether it was saved
+ */
+export async function uploadCharacterAvatar(avatar, file) {
+    const before = characterThumbnail(avatar);
+    if (!await saveCharacterAvatar(avatar, file)) return false;
+    await fetch(`/characters/${avatar}`, { method: 'GET', cache: 'reload' });
+    replaceDisplayedImage(before, characterThumbnail(avatar));
+    return true;
+}
+
+/**
+ * Asks, then removes the character's avatar image.
+ * @param {string} [avatar] the character panel's by default
+ */
+export async function removeCharacterAvatar(avatar = getEditorCharacterAvatar()) {
+    if ((avatar === getEditorCharacterAvatar() && menu_type == 'create') || !charactersStore.get(avatar)?.thumbnail) return;
     const confirmed = await Popup.show.confirm(t`Remove the character's avatar?`, t`It will show the default image until you upload a new one.`);
     if (!confirmed) return;
     const before = characterThumbnail(avatar);
@@ -4469,10 +4575,13 @@ async function removeCharacterAvatar() {
     if (getEditorCharacterAvatar() === avatar) $('#avatar_remove_button').toggle(Boolean(charactersStore.get(avatar)?.thumbnail));
 }
 
-async function adjustCharacterCrop() {
-    const avatar = getEditorCharacterAvatar();
+/**
+ * Asks how to crop the character's avatar image (the crop dialog), and keeps the crop.
+ * @param {string} [avatar] the character panel's by default
+ */
+export async function adjustCharacterCrop(avatar = getEditorCharacterAvatar()) {
     const character = charactersStore.get(avatar);
-    if (menu_type == 'create' || !character) return;
+    if ((avatar === getEditorCharacterAvatar() && menu_type == 'create') || !character) return;
     const chosen = await adjustCrop(`/characters/${encodeURIComponent(avatar)}`, character.data?.extensions?.avatar_crop ?? null);
     if (!chosen) return;
     const before = characterThumbnail(avatar);
@@ -9793,8 +9902,8 @@ jQuery(async function () {
         await duplicateCharacter();
     });
 
-    $('#avatar_crop_button').on('click', adjustCharacterCrop);
-    $('#avatar_remove_button').on('click', removeCharacterAvatar);
+    $('#avatar_crop_button').on('click', () => adjustCharacterCrop());
+    $('#avatar_remove_button').on('click', () => removeCharacterAvatar());
 
     $(document).on('click', '.mes_stop', function () {
         stopGeneration();
@@ -9986,85 +10095,15 @@ jQuery(async function () {
                     if (thing) openCharacterBook(thing);
                     break;
                 }
-                case 'character_source': {
-                    const source = getCharacterSource(getCurrentCharacter());
-                    if (source && isValidUrl(source)) {
-                        const url = new URL(source);
-                        const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${url.hostname} in a new tab?</span><var>${url}</var>`);
-                        if (confirm) {
-                            window.open(source, '_blank');
-                        }
-                    } else {
-                        toastr.info('This character doesn\'t seem to have a source.');
-                    }
-                } break;
-                case 'replace_update': {
-                    let onlineUrl = getCharacterSource(getCurrentCharacter());
-
-                    const POPUP_RESULT_URL = POPUP_RESULT.CUSTOM1, POPUP_RESULT_FILE = POPUP_RESULT.CUSTOM2;
-                    const result = await Popup.show.confirm(t`Replace Character`,
-                        `<p>${t`Choose a new character card to replace this character with.`}</p>` +
-                        `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${onlineUrl}</var>` : ''}</p>` +
-                        `<p>${t`All chats, assets and group memberships will be preserved, but local changes to the character data will be lost.`}<br />${t`Proceed?`}</p>`,
-                        {
-                            okButton: false,
-                            customButtons: [{
-                                text: t`Replace with URL`,
-                                result: POPUP_RESULT_URL,
-                                classes: ['popup-button-ok'],
-                            }, {
-                                text: t`Replace with File`,
-                                result: POPUP_RESULT_FILE,
-                                classes: ['popup-button-ok'],
-                            }],
-                            defaultResult: onlineUrl ? POPUP_RESULT_URL : POPUP_RESULT_FILE,
-                        });
-
-                    async function postReplace() {
-                        await clearChat({ clearData: true });
-                        await openCharacterConversation();
-                    }
-
-                    switch (result) {
-                        case POPUP_RESULT_FILE: {
-                            async function uploadReplacementCard(e) {
-                                const file = e.target.files[0];
-                                if (!file) {
-                                    return;
-                                }
-
-                                try {
-                                    const data = new Map();
-                                    data.set(file, getCurrentCharacter().avatar);
-                                    await processDroppedFiles([file], data);
-                                    await postReplace();
-                                } catch {
-                                    toastr.error('Failed to replace the character card.', 'Something went wrong');
-                                }
-                            }
-                            $('#character_replace_file').off('change').on('change', uploadReplacementCard).trigger('click');
-                            break;
-                        }
-                        case POPUP_RESULT_URL: {
-                            const inputUrl = await Popup.show.input(t`Replace Character from URL`,
-                                `<p>${t`Enter the URL of the character card to replace this character with.`}</p>` +
-                                (onlineUrl ? `<p>${t`This character was downloaded from: <var>${onlineUrl}</var>`}</p>` : ''),
-                                onlineUrl);
-                            if (!inputUrl) {
-                                break;
-                            }
-                            onlineUrl = inputUrl;
-                            await importFromExternalUrl(onlineUrl, { preserveFileName: getCurrentCharacter().avatar });
-                            await postReplace();
-                            break;
-                        }
-                    }
-                } break;
-                case 'import_tags': {
-                    await importTags(getCurrentCharacter(), {
-                        importSetting: tag_import_setting.ASK, folders: charactersPageList()?.filter,
-                    });
-                } break;
+                case 'character_source':
+                    await openCharacterSource(getCurrentCharacter());
+                    break;
+                case 'replace_update':
+                    await replaceCharacter(getCurrentCharacter().avatar);
+                    break;
+                case 'import_tags':
+                    await importCharacterTags(getCurrentCharacter());
+                    break;
                 default:
                     await eventSource.emit(event_types.CHARACTER_MANAGEMENT_DROPDOWN, target);
             }

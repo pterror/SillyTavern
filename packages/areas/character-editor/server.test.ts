@@ -61,7 +61,13 @@ function stand() {
                     valueOf(avatar, field as Field),
                 ]),
             );
-            return { name: card.name, values: values as Record<Field, CardValue> };
+            return {
+                name: card.name,
+                values: values as Record<Field, CardValue>,
+                fav: false,
+                world: null,
+                book: false,
+            };
         },
         edit: async (who, avatar, field, decide) => {
             if (!cards.has(avatar)) return 'missing';

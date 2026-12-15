@@ -1,11 +1,16 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
+import type { Component } from 'solid-js';
 import { useTab, useUi } from '@st/page/context';
-import { CARD_VIEW, EDITS_VIEW } from '../protocol.ts';
-import type { CardView, EditsView, Field, TextField } from '../protocol.ts';
+import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, TEXT_FIELDS } from '../protocol.ts';
+import type { CardView, EditsView, Field, GreetingsView, TextField } from '../protocol.ts';
 import { fieldWriter } from './writer.ts';
 import type { FieldWriter } from './writer.ts';
 import { FieldBox } from './FieldBox.tsx';
 import { Greetings } from './Greetings.tsx';
+import { Header } from './Header.tsx';
+import { NoteDepth, Original, Talkativeness } from './Values.tsx';
+import { WorldLink } from './WorldLink.tsx';
+import { cardCounts } from './counts.ts';
 import type { OldPage } from './ports.ts';
 
 export type { EditorOptions, FieldEditor, FieldTab, OldPage } from './ports.ts';
@@ -82,11 +87,22 @@ const TABS: TabSpec[] = [
 ];
 const DEFAULT_TAB = 'creatorNotes';
 
+// The card's text fields drawn beside the tabs, as the character panel's inputs had them.
+const DETAIL_FIELDS: { field: TextField; label: string; placeholder: string }[] = [
+    { field: 'creator', label: 'Created by', placeholder: "(Botmaker's name / Contact Info)" },
+    {
+        field: 'character_version',
+        label: 'Character Version',
+        placeholder: '(If you want to track character versions)',
+    },
+];
+
 // This page's own, before the ids of its edits (`fieldWriter`).
 const PAGE = Math.random().toString(36).slice(2);
 
 // The character editor: the card of the character the tab edits, its text fields written as they are typed.
-export function CharacterEditor(props: { old: OldPage }) {
+// `tags`: the character's tags, an input and the list, drawn by the app.
+export function CharacterEditor(props: { old: OldPage; tags: Component<{ avatar: string }> }) {
     const { t } = useUi();
     const tab = useTab();
     const card = tab.client.view<CardView>(CARD_VIEW);
@@ -97,18 +113,19 @@ export function CharacterEditor(props: { old: OldPage }) {
                 when={card()?.card}
                 fallback={<p class="character-editor-empty">{t('This tab edits no character.')}</p>}
             >
-                <For each={[avatar()!]}>{(each) => <Editing avatar={each} old={props.old} />}</For>
+                <For each={[avatar()!]}>{(each) => <Editing avatar={each} old={props.old} tags={props.tags} />}</For>
             </Show>
         </div>
     );
 }
 
-function Editing(props: { avatar: string; old: OldPage }) {
+function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar: string }> }) {
     const { t, commands } = useUi();
     const tab = useTab();
     const client = tab.client;
     const card = client.view<CardView>(CARD_VIEW);
     const edits = client.view<EditsView>(EDITS_VIEW);
+    const greetings = client.view<GreetingsView>(GREETINGS_VIEW);
     const fieldTab = props.old.fieldTab(tab.session());
     const [shown, setShown] = createSignal(DEFAULT_TAB);
     // The tabs shown since the page was drawn: their editors are kept, with their caret and scroll.
@@ -127,9 +144,17 @@ function Editing(props: { avatar: string; old: OldPage }) {
         fieldTab.set(value);
     };
 
+    onCleanup(props.old.hold(props.avatar));
+    const counts = cardCounts(props.avatar, props.old.cardCounts, () => [
+        card()?.card?.name,
+        ...TEXT_FIELDS.map((field) => card()?.card?.text[field]),
+        greetings()
+            ?.greetings?.list.map((each) => each.text)
+            .join('\u0000'),
+    ]);
+
     const writers = new Map<TextField, FieldWriter>();
-    for (const { field } of TABS) {
-        if (field === null) continue;
+    for (const field of TEXT_FIELDS) {
         const writer = fieldWriter({
             page: PAGE,
             read: () => {
@@ -210,30 +235,39 @@ function Editing(props: { avatar: string; old: OldPage }) {
                 root = element;
             }}
         >
-            <header class="character-editor-header">
-                <img
-                    class="character-editor-avatar"
-                    src={`/thumbnail?type=avatar&file=${encodeURIComponent(props.avatar)}`}
-                    alt=""
-                />
-                <h2 class="character-editor-name">{card()?.card?.name}</h2>
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-rotate-left character-editor-undo"
-                    title={t('Undo')}
-                    aria-label={t('Undo')}
-                    disabled={!can('undo')}
-                    onClick={undo}
-                />
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-rotate-right character-editor-redo"
-                    title={t('Redo')}
-                    aria-label={t('Redo')}
-                    disabled={!can('redo')}
-                    onClick={redo}
-                />
-            </header>
+            <Header
+                avatar={props.avatar}
+                actions={props.old.actions}
+                totals={counts.totals()}
+                undo={undo}
+                redo={redo}
+                can={can}
+            />
+            <props.tags avatar={props.avatar} />
+            <details class="character-editor-details">
+                <summary>{t('Creator, version and talkativeness')}</summary>
+                <div class="character-editor-details-body">
+                    <For each={DETAIL_FIELDS}>
+                        {(each) => (
+                            <div class="character-editor-detail" data-field={each.field}>
+                                <span class="character-editor-detail-label">{t(each.label)}</span>
+                                <FieldBox
+                                    avatar={props.avatar}
+                                    kind="literal"
+                                    label={t(each.label)}
+                                    placeholder={t(each.placeholder)}
+                                    writer={writers.get(each.field)!}
+                                    old={props.old}
+                                    undo={undo}
+                                    redo={redo}
+                                />
+                            </div>
+                        )}
+                    </For>
+                    <Talkativeness old={props.old} />
+                </div>
+            </details>
+            <WorldLink avatar={props.avatar} actions={props.old.actions} />
             <div class="character-editor-tabs tab-container" role="tablist" aria-label={t('Fields')}>
                 <For each={TABS}>
                     {(each) => (
@@ -242,7 +276,12 @@ function Editing(props: { avatar: string; old: OldPage }) {
                             role="tab"
                             class={[
                                 'character-editor-tab tab-title',
-                                { dimmed: each.field !== null && (card()?.card?.text[each.field] ?? '') === '' },
+                                {
+                                    dimmed:
+                                        each.field === null
+                                            ? (greetings()?.greetings?.list.length ?? 0) === 0
+                                            : (card()?.card?.text[each.field] ?? '') === '',
+                                },
                             ]}
                             data-tab={each.tab}
                             aria-selected={shown() === each.tab ? 'true' : 'false'}
@@ -266,6 +305,7 @@ function Editing(props: { avatar: string; old: OldPage }) {
                             <Show when={visited().has(each.tab)}>
                                 <Greetings
                                     avatar={props.avatar}
+                                    count={counts.greeting}
                                     name={card()?.card?.name ?? ''}
                                     page={PAGE}
                                     old={props.old}
@@ -274,18 +314,33 @@ function Editing(props: { avatar: string; old: OldPage }) {
                                 />
                             </Show>
                         ) : (
-                            <Show when={visited().has(each.tab)}>
-                                <FieldBox
-                                    avatar={props.avatar}
-                                    kind={each.kind}
-                                    label={t(each.label)}
-                                    placeholder={t(each.placeholder)}
-                                    writer={writers.get(each.field)!}
-                                    old={props.old}
-                                    undo={undo}
-                                    redo={redo}
-                                />
-                            </Show>
+                            <>
+                                <Show
+                                    when={each.field === 'system_prompt' || each.field === 'post_history_instructions'}
+                                >
+                                    <Original field={each.field} old={props.old} />
+                                </Show>
+                                <Show when={counts.field(each.field) !== null}>
+                                    <small class="character-editor-count">
+                                        {t('~${0} tokens').replace('${0}', String(counts.field(each.field)))}
+                                    </small>
+                                </Show>
+                                <Show when={visited().has(each.tab)}>
+                                    <FieldBox
+                                        avatar={props.avatar}
+                                        kind={each.kind}
+                                        label={t(each.label)}
+                                        placeholder={t(each.placeholder)}
+                                        writer={writers.get(each.field)!}
+                                        old={props.old}
+                                        undo={undo}
+                                        redo={redo}
+                                    />
+                                    <Show when={each.field === 'depth_prompt'}>
+                                        <NoteDepth old={props.old} />
+                                    </Show>
+                                </Show>
+                            </>
                         )}
                     </div>
                 )}

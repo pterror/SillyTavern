@@ -33,12 +33,16 @@ export function characterEditorPorts({ libOf, greetings }) {
     const optional = (/** @type {bigint | null} */ id) => (id === null ? null : String(id));
     return {
         async readCard(user, avatar) {
-            const entity = await (await libOf(user)).entity(TYPE.character, avatar);
+            const lib = await libOf(user);
+            const entity = await lib.entity(TYPE.character, avatar);
             if (!entity) return null;
             const values = Object.fromEntries(Object.entries(CARD_FIELDS).map(([field, spec]) =>
                 [field, cardFieldValue(spec, entity.values.find(v => v.field === spec.code))]));
             const name = entity.values.find(v => v.field === FIELD.name)?.text ?? '';
-            return { name, values: /** @type {any} */ (values) };
+            const [linked] = await lib.cardWorlds([avatar]);
+            const world = typeof linked?.world === 'string' && linked.world !== '' ? linked.world : null;
+            const book = Boolean(linked?.book);
+            return { name, values: /** @type {any} */ (values), fav: Boolean(entity.fav), world, book };
         },
         async edit(who, avatar, part, decide) {
             const lib = await libOf(who.user);

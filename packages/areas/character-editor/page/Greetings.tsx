@@ -17,6 +17,7 @@ export function Greetings(props: {
     name: string;
     page: string;
     old: OldPage;
+    count: (position: number) => number | null;
     undo: () => void;
     redo: () => void;
 }) {
@@ -199,6 +200,11 @@ export function Greetings(props: {
                     }}
                 />
                 <span class="character-editor-greeting-total">/ {total()}</span>
+                <Show when={!draft() && props.count(position()) !== null}>
+                    <small class="character-editor-count">
+                        {t('~${0} tokens').replace('${0}', String(props.count(position())))}
+                    </small>
+                </Show>
                 <button
                     type="button"
                     class="menu_button fa-solid fa-chevron-right character-editor-greeting-next"

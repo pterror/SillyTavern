@@ -49,10 +49,14 @@ export type Subject = { character: string };
 export const subjectKey = (avatar: string) => `character:${avatar}`;
 
 // `avatar`, `name`: the character's. `text`: each text field's ('' for one the card lacks); `values`: each value
-// field's.
+// field's. `fav`: whether it is a favorite. `world`: the name of the world its card links, null for none; `book`:
+// whether the card has a book of its own (embedded lore).
 export type Card = {
     avatar: string;
     name: string;
+    fav: boolean;
+    world: string | null;
+    book: boolean;
     text: Record<TextField, string>;
     values: Record<ValueField, CardValue>;
 };

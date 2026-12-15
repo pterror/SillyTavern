@@ -486,13 +486,17 @@ export function creatorNotesStyleScope(avatarId, displayedIn) {
     return new StylesPreference(avatarId).get() ? '' : `${displayedIn} `;
 }
 
-async function openGlobalStylesPreferenceDialog() {
-    if (selected_group) {
+/**
+ * Asks whether the character's card styles apply to the whole app or only to its creator's notes.
+ * @param {string | null} [avatar] the character; the chat's by default
+ */
+export async function openGlobalStylesPreferenceDialog(avatar = null) {
+    if (avatar === null && selected_group) {
         toastr.info(t`To change the global styles preference, please select a character individually.`);
         return;
     }
 
-    const entityId = getCurrentEntityId();
+    const entityId = avatar ?? getCurrentEntityId();
     const preference = new StylesPreference(entityId);
     const currentValue = preference.get();
 
@@ -519,7 +523,7 @@ async function openGlobalStylesPreferenceDialog() {
     await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
 
     const newValue = preference.get();
-    if (newValue !== currentValue) {
+    if (newValue !== currentValue && entityId === getCurrentEntityId()) {
         $('#rm_button_selected_ch').trigger('click');
         setGlobalStylesButtonClass(newValue);
     }

@@ -2649,6 +2649,8 @@ let characterTagKey = null;
 let characterTagDraft = [];
 let characterTagEpoch = 0;
 let characterTagsExpanded = false;
+/** @type {Set<() => void>} the tag lists of `characterTagsOf`, each redrawn when the character panel's is */
+const characterTagLists = new Set();
 
 export function selectCharacterTags(id, reset = false) {
     if (id !== characterTagKey || reset) {
@@ -2665,6 +2667,7 @@ export function characterTagIds() {
 }
 
 function publishCharacterTags() {
+    for (const publish of characterTagLists) publish();
     if (!newUiStarted()) return;
     const all = cachedTagsForIds(characterTagIds()).sort(compareTagsForSort);
     const visible = characterTagsExpanded ? all : all.slice(0, 50);
@@ -2706,6 +2709,52 @@ export function characterTagsUi() {
             expand() { characterTagsExpanded = true; publishCharacterTags(); },
             activate() {},
         },
+    };
+}
+
+/**
+ * The tags of the character `avatar`, for an input and a list drawn elsewhere (the character editor page): `show` hears
+ * the list now and after each change, until `stop`.
+ * @param {string} avatar
+ * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
+ */
+export function characterTagsOf(avatar, show) {
+    let expanded = false;
+    const ids = () => (resolveTagIdsArray(avatar) ?? []).slice();
+    const publish = () => {
+        const all = cachedTagsForIds(ids()).sort(compareTagsForSort);
+        const visible = expanded ? all : all.slice(0, 50);
+        show({
+            tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
+                className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
+                removable: true, inactive: false, actionable: false,
+            })), skipped: all.length - visible.length, expandable: true,
+        });
+    };
+    characterTagLists.add(publish);
+    publish();
+    return {
+        input: {
+            search: term => findTagSuggestions(term, ids()),
+            async choose(name) {
+                const [tag] = await createNewTags([name]);
+                if (!tag) return;
+                if (assignTagToKey(avatar, tag.id)) redrawAfterTagChange([tag.id], new Set([avatar]));
+                applyCharacterTagsToMessageDivs();
+                publishCharacterTags();
+            },
+            manage: () => onViewTagsListClick(),
+        },
+        tags: {
+            remove(id) {
+                if (unassignTagFromKey(avatar, id)) redrawAfterTagChange([id], new Set([avatar]));
+                applyCharacterTagsToMessageDivs();
+                publishCharacterTags();
+            },
+            expand() { expanded = true; publish(); },
+            activate() {},
+        },
+        stop: () => { characterTagLists.delete(publish); },
     };
 }
 

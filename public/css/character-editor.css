@@ -15,8 +15,55 @@
 
 .character-editor-header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
+}
+
+.character-editor-avatar-button {
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+}
+
+.character-editor-title {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.character-editor-title .character-editor-name {
+    cursor: text;
+}
+
+.character-editor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+}
+
+.character-editor-actions .menu_button {
+    margin: 0;
+}
+
+.character-editor-fav.fav {
+    color: gold;
+}
+
+.character-editor-world.world_set {
+    color: var(--golden, gold);
+}
+
+.character-editor-world.missing {
+    color: var(--warning, orange);
+}
+
+.character-editor-more {
+    width: auto;
+    margin: 0;
 }
 
 .character-editor-avatar {
@@ -78,4 +125,70 @@
 .character-editor-held {
     margin: 0;
     color: var(--warning, orange);
+}
+
+.character-editor-details > summary {
+    cursor: pointer;
+}
+
+.character-editor-details-body {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 5px 0;
+}
+
+.character-editor-detail-label {
+    font-weight: bold;
+}
+
+.character-editor-detail .chat-editor {
+    min-height: auto;
+}
+
+.character-editor-note-place,
+.character-editor-talkativeness {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.character-editor-note-place label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.character-editor-depth {
+    width: 6em;
+}
+
+.character-editor-talkativeness input[type='range'] {
+    flex: 1;
+}
+
+.character-editor-totals,
+.character-editor-count {
+    opacity: 0.7;
+}
+
+.character-editor-world-body {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 5px 0;
+}
+
+.character-editor-world-body label {
+    display: flex;
+    flex-direction: column;
+}
+
+.character-editor-world-missing {
+    color: var(--warning, orange);
+}
+
+.character-editor-world-link > summary {
+    cursor: pointer;
 }

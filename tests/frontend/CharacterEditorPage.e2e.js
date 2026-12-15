@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { test, expect } from './fixtures.js';
 import { openCharactersPage, testSetup } from './frontent-test-utils.js';
 
@@ -63,6 +64,21 @@ async function storedDescription(page, avatar) {
         const context = stTest.context();
         const response = await fetch('/api/characters/get', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
         return (await response.json()).data.description;
+    }, avatar);
+}
+
+/**
+ * The character's card as stored
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ * @returns {Promise<any>}
+ */
+async function storedCard(page, avatar) {
+    return page.evaluate(async (avatar) => {
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const body = JSON.stringify({ avatar_url: avatar });
+        return (await fetch('/api/characters/get', { method: 'POST', headers, body })).json();
     }, avatar);
 }
 
@@ -374,5 +390,136 @@ test.describe('character editor page', () => {
         await expect(fieldTab(page, 'greeting')).toHaveAttribute('aria-selected', 'true');
         await expect(pager.locator('.character-editor-greeting-number')).toHaveValue('1');
         await expect(pager.locator('.cm-content')).toHaveText('Hello from Rogue.');
+    });
+
+    test('the character\'s note\'s depth and role, talkativeness, creator and version are saved', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        await field(page, 'characterNote');
+        const depth = editor(page).locator('.character-editor-depth');
+        await expect(depth).toHaveValue('4');
+        await depth.fill('2');
+        await depth.press('Enter');
+        await editor(page).locator('.character-editor-role').selectOption('user');
+        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.depth_prompt)
+            .toMatchObject({ depth: 2, role: 'user' });
+
+        await editor(page).locator('.character-editor-details > summary').click();
+        await editor(page).locator('.character-editor-talkativeness input').fill('0.8');
+        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.talkativeness).toBe(0.8);
+        await editor(page).locator('.character-editor-detail[data-field="creator"] .cm-content').click();
+        await page.keyboard.type('Ann');
+        await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('Ann');
+
+        await page.keyboard.press('Control+z');
+        await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('');
+        await page.keyboard.press('Control+z');
+        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.talkativeness).not.toBe(0.8);
+    });
+
+    test('the header favorites and renames the character, and its tab follows the name', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        const fav = editor(page).locator('.character-editor-fav');
+        await fav.click();
+        await expect(fav).toHaveAttribute('aria-pressed', 'true');
+        await expect.poll(async () => (await storedCard(page, avatar)).fav).toBe(true);
+        await fav.click();
+        await expect(fav).toHaveAttribute('aria-pressed', 'false');
+
+        await editor(page).locator('.character-editor-name').click();
+        await editor(page).locator('.character-editor-rename').fill('Thief');
+        await editor(page).locator('.character-editor-rename').press('Enter');
+        await expect(editor(page).locator('.character-editor-name')).toHaveText('Thief');
+        await expect(editorTab(page, 'Thief')).toHaveCount(1);
+        await expect.poll(async () => (await storedCard(page, avatar)).name).toBe('Thief');
+    });
+
+    test('deleting the character closes its editor tabs', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        await expect(editorTabs(page)).toHaveCount(1);
+        await editor(page).locator('.character-editor-delete').click();
+        await page.locator('.popup-button-ok').click();
+        await expect(editorTabs(page)).toHaveCount(0);
+        await expect.poll(() => page.evaluate(async (avatar) => {
+            // @ts-ignore
+            const headers = stTest.context().getRequestHeaders();
+            const body = JSON.stringify({ avatar_url: avatar });
+            return (await fetch('/api/characters/get', { method: 'POST', headers, body })).status;
+        }, avatar)).not.toBe(200);
+    });
+
+    test('duplicate and export act on the editor\'s character', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        const more = editor(page).locator('.character-editor-more');
+        const download = page.waitForEvent('download');
+        await more.selectOption('export_json');
+        const json = JSON.parse(await (await download).createReadStream().then(async (stream) => {
+            let text = '';
+            for await (const chunk of stream) text += chunk;
+            return text;
+        }));
+        expect(json.data.name).toBe('Rogue');
+
+        const duplicated = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/duplicate');
+        await more.selectOption('duplicate');
+        await page.locator('.popup-button-ok').click();
+        const response = await duplicated;
+        expect(response.request().postDataJSON()).toMatchObject({ avatar_url: avatar });
+        expect(response.ok()).toBe(true);
+    });
+
+    test('tags, the world link, {{original}} and token counts', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        await expect(editor(page).locator('.character-editor-totals')).toContainText('Tokens');
+        await field(page, 'description');
+        await expect(editor(page).locator('.character-editor-panel[data-tab="description"] .character-editor-count'))
+            .toContainText('tokens');
+
+        const tagInput = editor(page).locator('.character-editor-tags input');
+        await tagInput.click();
+        await tagInput.fill('outlaw');
+        await page.locator('.st-autocomplete-menu:visible [role="option"]').first().click();
+        await expect(editor(page).locator('.character-editor-tags')).toContainText('outlaw');
+        await expect.poll(() => page.evaluate(async (avatar) => {
+            // @ts-ignore
+            const headers = stTest.context().getRequestHeaders();
+            const body = JSON.stringify({ format: 'json', avatar_url: avatar });
+            return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
+        }, avatar), { message: 'the export carries the app\'s tags' }).toEqual(['outlaw']);
+
+        await editor(page).locator('.character-editor-world-link > summary').click();
+        await editor(page).locator('.character-editor-world-primary').selectOption('Eldoria');
+        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.world).toBe('Eldoria');
+        await expect(editor(page).locator('.character-editor-world')).toBeEnabled();
+
+        await field(page, 'mainPrompt');
+        const original = editor(page).locator('.character-editor-panel[data-field="system_prompt"] .character-editor-original input');
+        await original.check();
+        await expect.poll(async () => (await storedCard(page, avatar)).data.system_prompt).toBe('{{original}}\n');
+        await original.uncheck();
+        await expect.poll(async () => (await storedCard(page, avatar)).data.system_prompt).toBe('');
+    });
+
+    test('an uploaded avatar is offered for cropping', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        await edit(page, avatar);
+        const chooser = page.waitForEvent('filechooser');
+        await editor(page).locator('.character-editor-avatar-button').click();
+        await (await chooser).setFiles(path.join(process.cwd(), '..', 'default', 'content', 'user-default.png'));
+        await expect(page.locator('dialog.popup[open] .cropper-container')).toBeVisible();
+        const cropped = page.waitForRequest(r => new URL(r.url()).pathname === '/api/characters/crop');
+        await page.locator('dialog.popup[open] .popup-button-ok').click();
+        expect((await cropped).postDataJSON()).toMatchObject({ avatar_url: avatar });
+        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.avatar_crop).toBeTruthy();
     });
 });
