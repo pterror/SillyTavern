@@ -16,8 +16,10 @@ test.describe('sending a message', () => {
             const requests = [];
             const record = (/** @type {import('@playwright/test').Request} */ request) => {
                 const url = new URL(request.url());
-                // The siblings a shown message has are read for the moves to them, apart from what a send asks
-                if (url.pathname !== '/api/ui/events' && url.pathname !== '/api/chats/near-siblings') requests.push(`${request.method()} ${url.pathname}`);
+                // The siblings a shown message has are read for the moves to them, apart from what a send asks; the tab
+                // reports the user's input (`/api/tab/used`); images and fonts load as they are shown.
+                const others = ['/api/ui/events', '/api/chats/near-siblings', '/api/tab/used'];
+                if (url.pathname.startsWith('/api/') && !others.includes(url.pathname)) requests.push(`${request.method()} ${url.pathname}`);
             };
             page.on('request', record);
             await chatBox(page).fill('Hello');

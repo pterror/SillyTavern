@@ -206,6 +206,8 @@ export async function loadTextGenSettings(loadedSettings) {
  */
 export function textGenFromServer(values) {
     for (const [key, value] of Object.entries(values)) {
+        // The settings panel shows a server-owned setting from the view; assigning one would write it back.
+        if (isServerOwned(key) && newUiStarted()) continue;
         if (setting_names.includes(key)) setSettingByName(key, value);
         else textgenerationwebui_settings[key] = value;
     }

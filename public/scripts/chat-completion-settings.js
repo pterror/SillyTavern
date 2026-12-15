@@ -1122,6 +1122,8 @@ function showBiasPresets() {
  */
 export async function chatCompletionFromServer(values) {
     for (const [key, value] of Object.entries(values)) {
+        // The settings panel shows a server-owned setting from the view; assigning one would write it back.
+        if (SERVER_OWNED.has(`oai_settings.${key}`) && newUiStarted()) continue;
         oai_settings[key] = value;
         showControlOf(key);
     }
