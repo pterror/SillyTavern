@@ -57,7 +57,9 @@ area's `settings.js` declares its groups and places; it imports nothing else. `s
 declarations in its order) into the schema, the groups and the places; the pre-commit hook checks it is current. The
 server serves the index and its modules to the page by their paths in the repository, and both read the schema
 through `public/scripts/setting-schemas.js`, the settings area's fields through the index. A place shows its settings
-in the index's order, so the settings one place shows are declared in one module. No name is built from data: what upstream keeps
+in the index's order, so the settings one place shows are declared in one module. A reader names a setting by its
+declaration, not by a string: `read(X, values)` reads it from values by setting name (the settings as they resolve, a
+change's), `X.name` names it where a call takes names, `X.schema` is its metadata. No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
 in a preset (each text completion server a preset upstream's settings import as one, stating its type and URL). Groupings are metadata, never part of
 a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it) and `file` (the key holding it there),

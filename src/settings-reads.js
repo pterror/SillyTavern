@@ -7,6 +7,7 @@ import { resolveField, singles } from './settings-cascade.js';
 import { catalogOf } from './settings-model/settings-compat.js';
 import { FULL_RANGE } from '@st/settings/protocol';
 import { pagePathsOf, withPageDefaults } from '../public/scripts/setting-schemas.js';
+import { CONNECTION_SECRET } from '../public/scripts/settings.js';
 
 /**
  * @typedef {object} SettingsContext
@@ -60,7 +61,7 @@ export function resolveSettingsFor(directories, context, names) {
  * @returns {string | null}
  */
 export function chosenSecretFor(directories, context) {
-    const [path] = pagePathsOf('connection/secret');
+    const [path] = pagePathsOf(CONNECTION_SECRET.name);
     const id = readSettingsFor(directories, context, [path])[path];
     return typeof id === 'string' && id !== '' ? id : null;
 }

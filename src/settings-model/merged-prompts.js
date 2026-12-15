@@ -1,4 +1,5 @@
 import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
+import { CONTEXT_CHAT_START, CONTEXT_EXAMPLE_SEPARATOR, SYSPROMPT_CONTENT, SYSPROMPT_ENABLED, SYSPROMPT_POST_HISTORY, USER_PROMPT_BIAS } from '../../public/scripts/settings.js';
 
 // Upstream keeps some prompt texts twice, once for chat completion and once for text completion; here each is one
 // setting both read (public/scripts/settings.js, at context/example_separator). These read upstream's
@@ -6,15 +7,15 @@ import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
 
 /** Upstream's chat completion keys of texts that are settings both modes read, with the setting and upstream's default. */
 export const FOLDED_CC_KEYS = Object.freeze({
-    new_chat_prompt: { setting: 'context/chat_start', shipped: '[Start a new Chat]' },
-    new_example_chat_prompt: { setting: 'context/example_separator', shipped: '[Example Chat]' },
-    assistant_prefill: { setting: 'user_prompt_bias', shipped: '' },
+    new_chat_prompt: { setting: CONTEXT_CHAT_START.name, shipped: '[Start a new Chat]' },
+    new_example_chat_prompt: { setting: CONTEXT_EXAMPLE_SEPARATOR.name, shipped: '[Example Chat]' },
+    assistant_prefill: { setting: USER_PROMPT_BIAS.name, shipped: '' },
 });
 
 /** The chat completion prompts whose texts are the system prompt's, with the setting and upstream's default. */
 const FOLDED_PROMPTS = Object.freeze({
-    main: { setting: 'sysprompt/content', shipped: 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.' },
-    jailbreak: { setting: 'sysprompt/post_history', shipped: '' },
+    main: { setting: SYSPROMPT_CONTENT.name, shipped: 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.' },
+    jailbreak: { setting: SYSPROMPT_POST_HISTORY.name, shipped: '' },
 });
 
 /** The prompt list's names of the markers placing the system prompt's texts. */
@@ -114,7 +115,7 @@ export function foldUpstreamPrompts(settings) {
         if (chat) {
             for (const [setting, text] of Object.entries(folded.texts)) put(setting, text);
             // Upstream's chat completion sent its system prompt whatever text completion's switch said.
-            if (Object.keys(folded.texts).length) put('sysprompt/enabled', true);
+            if (Object.keys(folded.texts).length) put(SYSPROMPT_ENABLED.name, true);
         }
     }
     return warnings;

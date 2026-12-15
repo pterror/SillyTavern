@@ -56,6 +56,15 @@
 export const setting = (name, schema) => Object.freeze({ kind: /** @type {const} */ ('setting'), name, schema });
 
 /**
+ * A setting's value in a record of values by setting name: the settings as they resolve, or as a change states them.
+ * @template T
+ * @param {SettingDeclaration} declaration
+ * @param {Readonly<Record<string, T>>} values
+ * @returns {T | undefined}
+ */
+export const read = (declaration, values) => values[declaration.name];
+
+/**
  * How a place's settings that share a `group` are drawn together: a group's `label` heads them (`tip` and `link`
  * beside it), `drawer: true` folds them away, `parent` draws the group inside another. A group's id is the element's.
  * @param {string} id

@@ -2,11 +2,12 @@ import { TYPE } from '../library-codes.js';
 import { draft, keyedPart, partRecord, without } from './entity-draft.js';
 import { presetDraft } from './presets.js';
 import { singles } from '../settings-cascade.js';
+import { REGEX_GLOBAL, REGEX_PRESET, REGEX_SCOPED } from './settings.js';
 
 const SCRIPT_LISTS = Object.freeze(['trimStrings', 'placement']);
 
 /** An upstream regex preset's lists, by scope, and the setting each is. */
-const PRESET_LISTS = Object.freeze({ global: 'regex/global', scoped: 'regex/scoped', preset: 'regex/preset' });
+const PRESET_LISTS = Object.freeze({ global: REGEX_GLOBAL.name, scoped: REGEX_SCOPED.name, preset: REGEX_PRESET.name });
 
 /** @typedef {import('./entity-draft.js').EntityDraft} EntityDraft */
 

@@ -18,6 +18,12 @@ import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 import { FOLDED_CC_KEYS, foldUpstreamPrompts, foldedPrompts } from './merged-prompts.js';
+import {
+    CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_OPENROUTER_ALLOW_FALLBACKS,
+    CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_PROMPT_POST_PROCESSING,
+    CONNECTION_SECRET, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_TYPE, CONNECTION_URL, CONNECTION_VERTEXAI_REGION, CONNECTION_ZAI_ENDPOINT,
+    REASONING_PREFIX, REASONING_SEPARATOR, REASONING_SUFFIX,
+} from '../../public/scripts/settings.js';
 
 const FAMILIES = Object.freeze({
     openai: { object: 'oai_settings' },
@@ -256,8 +262,8 @@ function secretKeyOf(type, settings) {
 
 /** The chat completion sources whose server a profile's `api-url` sets, where it isn't `connection/url`: the option it is. */
 const CC_URL_OPTIONS = Object.freeze({
-    zai: 'connection/zai/endpoint', siliconflow: 'connection/siliconflow/endpoint', minimax: 'connection/minimax/endpoint',
-    pollinations: 'connection/pollinations/endpoint', vertexai: 'connection/vertexai/region',
+    zai: CONNECTION_ZAI_ENDPOINT.name, siliconflow: CONNECTION_SILICONFLOW_ENDPOINT.name, minimax: CONNECTION_MINIMAX_ENDPOINT.name,
+    pollinations: CONNECTION_POLLINATIONS_ENDPOINT.name, vertexai: CONNECTION_VERTEXAI_REGION.name,
 });
 
 /**
@@ -294,26 +300,26 @@ function profileSettings(profile, proxies, warn) {
     const mode = modeOf(type, picked?.mode);
     const known = type === undefined ? undefined : CONNECTION_TYPES[type];
     const family = picked?.family;
-    if (type !== undefined) overrides['connection/type'] = type;
-    if (hasModes(type)) overrides['connection/mode'] = mode;
+    if (type !== undefined) overrides[CONNECTION_TYPE.name] = type;
+    if (hasModes(type)) overrides[CONNECTION_MODE.name] = mode;
     const given = (/** @type {string} */ field) => typeof profile[field] === 'string' && (profile[field] !== '' || ['stop-strings', 'start-reply-with'].includes(field));
     if (given('model')) {
-        if (modelPathOf(type, mode) !== undefined) overrides['connection/model'] = profile.model;
+        if (modelPathOf(type, mode) !== undefined) overrides[CONNECTION_MODEL.name] = profile.model;
         else warn(`its model ${JSON.stringify(profile.model)} is for no API's model setting; left out`);
     }
     if (given('api-url')) {
         const source = mode === 'chat' ? known?.chat : undefined;
         if (source !== undefined && Object.hasOwn(CC_URL_OPTIONS, source)) overrides[CC_URL_OPTIONS[source]] = profile['api-url'];
-        else if (known && (known.kobold || source === 'custom' || source === 'azure_openai' || mode === 'text')) overrides['connection/url'] = known.kobold ? String(profile['api-url']).replace(/\/+$/, '').replace(/\/api$/, '') : profile['api-url'];
+        else if (known && (known.kobold || source === 'custom' || source === 'azure_openai' || mode === 'text')) overrides[CONNECTION_URL.name] = known.kobold ? String(profile['api-url']).replace(/\/+$/, '').replace(/\/api$/, '') : profile['api-url'];
         else warn(`its server URL ${JSON.stringify(profile['api-url'])} is for no API's server setting; left out`);
     }
     if (given('proxy')) {
         const proxy = proxies.find(p => p && p.name === profile.proxy);
-        if (proxy) Object.assign(overrides, { 'connection/url': proxy.url ?? '', ...(proxy.secret_id ? { 'connection/secret': proxy.secret_id } : {}) });
+        if (proxy) Object.assign(overrides, { [CONNECTION_URL.name]: proxy.url ?? '', ...(proxy.secret_id ? { [CONNECTION_SECRET.name]: proxy.secret_id } : {}) });
         else warn(`its proxy ${JSON.stringify(profile.proxy)} is no saved proxy; left out`);
     }
     // With a proxy, its password is the secret sent.
-    if (given('secret-id') && !Object.hasOwn(overrides, 'connection/secret')) overrides['connection/secret'] = profile['secret-id'];
+    if (given('secret-id') && !Object.hasOwn(overrides, CONNECTION_SECRET.name)) overrides[CONNECTION_SECRET.name] = profile['secret-id'];
     if (given('sysprompt-state')) overrides['power_user.sysprompt.enabled'] = profile['sysprompt-state'] === 'true';
     if (given('tokenizer')) {
         const id = Object.entries(tokenizers).find(([name]) => name.toLowerCase() === profile.tokenizer)?.[1];
@@ -322,7 +328,7 @@ function profileSettings(profile, proxies, warn) {
     }
     if (given('stop-strings')) overrides['power_user.custom_stopping_strings'] = profile['stop-strings'];
     if (given('start-reply-with')) overrides['power_user.user_prompt_bias'] = profile['start-reply-with'];
-    if (given('prompt-post-processing')) overrides['connection/prompt_post_processing'] = profile['prompt-post-processing'] === 'none' ? '' : profile['prompt-post-processing'];
+    if (given('prompt-post-processing')) overrides[CONNECTION_PROMPT_POST_PROCESSING.name] = profile['prompt-post-processing'] === 'none' ? '' : profile['prompt-post-processing'];
     return { overrides: Object.fromEntries(Object.entries(overrides).map(([path, value]) => [settingAtPage(path) ?? path, value])), family };
 }
 
@@ -463,7 +469,7 @@ function textServerPresets(urls, backend, presets, newKey) {
         let name = base;
         for (let n = 2; taken(name); n++) name = `${base} ${n}`;
         const key = newKey(`preset:server:${textType}`);
-        drafts.push(presetDraft(key, name, singles({ 'connection/type': picked.type, ...(hasModes(picked.type) ? { 'connection/mode': 'text' } : {}), 'connection/url': url })));
+        drafts.push(presetDraft(key, name, singles({ [CONNECTION_TYPE.name]: picked.type, ...(hasModes(picked.type) ? { [CONNECTION_MODE.name]: 'text' } : {}), [CONNECTION_URL.name]: url })));
         if (textType === backend) selected = key;
     }
     return { drafts, selected };
@@ -547,7 +553,7 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
             let suffix = 1;
             while (presets.has(name)) name = `[Migrated] Custom (${suffix++})`;
             entities.push(presetDraft(newKey(`preset:${section}:${name}`), name, singles({
-                'reasoning/prefix': values.prefix, 'reasoning/suffix': values.suffix, 'reasoning/separator': values.separator,
+                [REASONING_PREFIX.name]: values.prefix, [REASONING_SUFFIX.name]: values.suffix, [REASONING_SEPARATOR.name]: values.separator,
             })));
             reasoning.name = name;
         }
@@ -722,7 +728,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     const ext = settings.extension_settings ?? {};
     for (const [name, value] of Object.entries(connection)) state(name, value);
     // What the type in use has no path for (a service's fixed address, KoboldAI's model) the page can't change.
-    for (const name of ['connection/url', 'connection/model']) {
+    for (const name of [CONNECTION_URL.name, CONNECTION_MODEL.name]) {
         if (!Object.hasOwn(connection, name) && stated[name] !== undefined) values[name] = stated[name];
     }
     drop(settings, 'textgenerationwebui_settings.server_urls');
@@ -1000,9 +1006,9 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'power_user.instruct.system_same_as_user': 'read as the system sequence and suffix not stated, which are the user\'s',
     ...Object.fromEntries(Object.keys(DERIVED_SEQUENCES).map(key => [`power_user.instruct.${key}`, 'read as not stated where it stood in for another sequence (\'\'), as stated empty where null'])),
     ...Object.fromEntries(Object.keys(FOLDED_CC_KEYS).map(key => [`oai_settings.${key}`, 'read as the setting text completion reads too, when upstream generated with chat completion'])),
-    ...Object.fromEntries(['connection/model', 'connection/url'].flatMap(name => pagePathsOf(name)).map(path => [path, 'read as the connection\'s, where it is the type in use\'s'])),
+    ...Object.fromEntries([CONNECTION_MODEL, CONNECTION_URL].flatMap(declared => declared.schema.page ?? []).map(path => [path, 'read as the connection\'s, where it is the type in use\'s'])),
     ...Object.fromEntries(['oai_settings.chat_completion_source', 'textgenerationwebui_settings.type'].map(path => [path, 'read as the connection\'s type, where its main API shows it'])),
-    ...Object.fromEntries(['connection/bypass_status_check', 'connection/openrouter/providers', 'connection/openrouter/quantizations', 'connection/openrouter/allow_fallbacks'].map(name => [pagePathsOf(name)[1], 'one setting with the chat completion one, read from the mode in use'])),
+    ...Object.fromEntries([CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_OPENROUTER_ALLOW_FALLBACKS].map(declared => [declared.schema.page?.[1], 'one setting with the chat completion one, read from the mode in use'])),
 });
 
 /**

@@ -26,6 +26,8 @@ import { connectionOfPage } from '../public/scripts/connection-settings.js';
 import { koboldCppAt, koboldFlavorsVersion, rememberKoboldFlavor } from './backend-status.js';
 import { reading } from '../engine/reads.js';
 import { upstreamActiveSecret, writeSecret } from './endpoints/secrets.js';
+import { read } from '../packages/areas/settings/setting.js';
+import { CONNECTION_MODE, CONNECTION_TYPE, CONNECTION_URL } from '../public/scripts/settings.js';
 
 
 /** @type {Map<string, Promise<void>>} */
@@ -383,12 +385,13 @@ async function open(directories, handle) {
             if (!['type', 'mode', 'model', 'url'].includes(/** @type {string} */ (schemaOf(name)?.connection))) after[name] = value;
         }
         // Which of KoboldAI's pickers was used shows until its server is reached and says which it is.
-        if (after['connection/type'] === 'kobold' && typeof after['connection/url'] === 'string' && koboldCppAt(after['connection/url']) === undefined) {
-            rememberKoboldFlavor(after['connection/url'], saved.main_api === 'textgenerationwebui');
+        const url = read(CONNECTION_URL, after);
+        if (read(CONNECTION_TYPE, after) === 'kobold' && typeof url === 'string' && koboldCppAt(url) === undefined) {
+            rememberKoboldFlavor(url, saved.main_api === 'textgenerationwebui');
         }
         // What the type in use has no path for (a service's fixed address, KoboldAI's model) is kept; a mode, only a
         // type with two has.
-        const named = [...new Set([...Object.keys(after), ...(Object.hasOwn(before, 'connection/mode') ? ['connection/mode'] : [])])]
+        const named = [...new Set([...Object.keys(after), ...(Object.hasOwn(before, CONNECTION_MODE.name) ? [CONNECTION_MODE.name] : [])])]
             .filter(name => JSON.stringify(before[name]) !== JSON.stringify(after[name]))
             .map(name => /** @type {[string, unknown]} */ ([name, after[name]]));
         return [...entries.filter(entry => !ofPage(entry)), ...named];

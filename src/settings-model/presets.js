@@ -8,6 +8,7 @@ import { migrateInstructModeSettings } from '../../public/scripts/formatting-tem
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { foldedCcFile, unfoldedCcFile } from './merged-prompts.js';
 import { fileOfTemplate, templateOfFile } from '../instruct-template-format.js';
+import { KOBOLD_GUI_SETTINGS } from '../../public/scripts/settings.js';
 
 /**
  * The sections of settings upstream keeps in files of their own, each a folder of presets of one kind: a setting a
@@ -128,7 +129,7 @@ export function sectionStatements(section, file, leftOut = () => {}) {
         else out[setting] = value;
     }
     // Upstream's KoboldAI choice was its own settings or a preset, never both: a preset of its turns them off.
-    if (section === 'preset.kobold') out['kobold/gui_settings'] = false;
+    if (section === 'preset.kobold') out[KOBOLD_GUI_SETTINGS.name] = false;
     return out;
 }
 

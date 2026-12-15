@@ -3,6 +3,7 @@ import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults
 import { getAtPath, seedKeyHashes } from '../public/scripts/hash-utils.js';
 import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
 import { pageSettings } from './settings-hash.js';
+import { CONNECTION_URL } from '../public/scripts/settings.js';
 
 // What of the settings the page holds and shows outside the settings panel's fields, which it takes as its range
 // resolves them (`HeldSettings` of the settings view): what a preset switched on or off changes besides the fields.
@@ -17,7 +18,7 @@ const COMPLETIONS = /** @type {const} */ (['oai_settings', 'textgenerationwebui_
  * @param {string} path
  * @returns {string | undefined}
  */
-export const connectionAt = path => connectionIdOf(path) ?? (path.startsWith(`${SERVER_URLS}.`) ? 'connection/url' : undefined);
+export const connectionAt = path => connectionIdOf(path) ?? (path.startsWith(`${SERVER_URLS}.`) ? CONNECTION_URL.name : undefined);
 
 /**
  * The connection settings among settings, by their paths.

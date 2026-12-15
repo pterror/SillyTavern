@@ -1,12 +1,13 @@
 import { bookKey } from '../world-info-keys.js';
 import { TYPE } from '../library-codes.js';
 import { getAtPath } from '../../public/scripts/hash-utils.js';
+import { WORLD_INFO_BOOKS } from './settings.js';
 
 export const CHOICE = Object.freeze({ selected: 0, lorebook: 1, lastOpened: 2 });
 
 export const UPSTREAM_LAST_OPENED_PATH = 'power_user.wi_last_editor_book';
 
-export const SELECTION_FIELD = 'world_info/books';
+export const SELECTION_FIELD = WORLD_INFO_BOOKS.name;
 
 const PAGE = 1000;
 

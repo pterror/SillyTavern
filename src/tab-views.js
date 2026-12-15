@@ -1,8 +1,9 @@
 import { resolveSettingsFor } from './settings-reads.js';
 import { singlesOf } from './settings-cascade.js';
+import { read } from '../packages/areas/settings/setting.js';
+import { GREETING } from './settings.js';
 
 /** Stated at a character's level: the greeting its character info shows, `SelectedGreeting`. */
-const GREETING = 'greeting';
 
 /**
  * The greeting a character's info shows, as stated: its id, and the tab whose move showed it with the move's order
@@ -26,7 +27,7 @@ function selectedGreetingOf(value) {
  * @returns {number | null} the id of the greeting the character's info shows
  */
 export function selectedGreeting(directories, settingsContext) {
-    return selectedGreetingOf(resolveSettingsFor(directories, settingsContext, [GREETING])[GREETING]?.value)?.id ?? null;
+    return selectedGreetingOf(read(GREETING, resolveSettingsFor(directories, settingsContext, [GREETING.name]))?.value)?.id ?? null;
 }
 
 /**
@@ -42,9 +43,9 @@ export function selectedGreeting(directories, settingsContext) {
 export async function showGreeting(document, actor, avatar, greetingId, order) {
     let kept = true;
     await document.writeLevel(`character:${avatar}`, {
-        set: { [GREETING]: { id: greetingId, order, session: actor.session } },
+        set: { [GREETING.name]: { id: greetingId, order, session: actor.session } },
         unless: (statements) => {
-            const was = selectedGreetingOf(singlesOf({ statements })[GREETING]);
+            const was = selectedGreetingOf(read(GREETING, singlesOf({ statements })));
             if (!was || was.session !== actor.session || was.order < order) return false;
             kept = was.order === order && was.id === greetingId;
             return true;

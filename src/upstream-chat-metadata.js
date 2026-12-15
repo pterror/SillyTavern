@@ -1,4 +1,6 @@
 import { singles } from './settings-cascade.js';
+import { BACKGROUND_NAME } from '../packages/areas/backgrounds/settings.js';
+import { PERSONA } from '../packages/areas/personas/settings.js';
 
 /** Upstream's chat metadata key for the chat's locked background, a CSS `url(...)`. */
 export const UPSTREAM_BACKGROUND_KEY = 'custom_background';
@@ -47,8 +49,8 @@ export function fromUpstreamMetadata(metadata) {
     return {
         metadata: rest,
         statements: singles({
-            'background/name': background ?? undefined,
-            persona: typeof persona === 'string' && persona !== '' ? persona : undefined,
+            [BACKGROUND_NAME.name]: background ?? undefined,
+            [PERSONA.name]: typeof persona === 'string' && persona !== '' ? persona : undefined,
         }),
     };
 }
