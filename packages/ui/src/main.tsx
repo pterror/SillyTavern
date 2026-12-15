@@ -53,6 +53,7 @@ import {
     TagFilters,
     FolderBreadcrumbs,
     createControls,
+    elementId,
 } from '@st/character-browser/page';
 import type {
     OldPage as CharacterBrowserOldPage,
@@ -127,6 +128,21 @@ import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { render, Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 
+// Where a character list is drawn, and the old page's ports it acts through.
+export type CharacterListHosts = {
+    bulk: HTMLElement;
+    actions: ActionPorts;
+    rows: HTMLElement;
+    pagination: HTMLElement;
+    search: HTMLElement;
+    sort: HTMLElement;
+    saved: HTMLElement;
+    tagFilters: HTMLElement;
+    folderBreadcrumbs: HTMLElement;
+    old: CharacterBrowserOldPage;
+    controls: ControlPorts;
+};
+
 export type StartOptions = {
     groupLists: {
         editor: {
@@ -153,19 +169,7 @@ export type StartOptions = {
         input: InputPorts;
         tags: AssignedPorts;
     };
-    characterBrowser: {
-        bulk: HTMLElement;
-        actions: ActionPorts;
-        rows: HTMLElement;
-        pagination: HTMLElement;
-        search: HTMLElement;
-        sort: HTMLElement;
-        saved: HTMLElement;
-        tagFilters: HTMLElement;
-        folderBreadcrumbs: HTMLElement;
-        old: CharacterBrowserOldPage;
-        controls: ControlPorts;
-    };
+    characterBrowser: CharacterListHosts;
     headers: () => Record<string, string>;
     // The window's home session, which identifies the window; its empty tabs' launcher is drawn in it.
     home: () => string;
@@ -284,33 +288,112 @@ export function start(options: StartOptions) {
     };
 
     const presets = presetsCompat(client);
-    const characterBrowser = createBrowser();
-    const characterControls = createControls();
-    const controls = options.characterBrowser.controls;
-    mount(options.characterBrowser.search, () => <Search controls={characterControls} old={controls} />);
-    mount(options.characterBrowser.sort, () => <SortPicker controls={characterControls} old={controls} />);
-    mount(options.characterBrowser.saved, () => <SavedViews controls={characterControls} old={controls} />);
-    mount(options.characterBrowser.tagFilters, () => <TagFilters controls={characterControls} old={controls} />);
-    mount(options.characterBrowser.folderBreadcrumbs, () => (
-        <FolderBreadcrumbs controls={characterControls} old={controls} />
-    ));
-    const characterActions = createCharacterActions();
-    const bulkCommands = actionMenu(characterActions, options.characterBrowser.actions, options.t);
-    commands.register(bulkCommands);
-    const rowActions = {
-        state: characterActions,
-        old: options.characterBrowser.actions,
-        menu: (anchor: Anchor) => {
-            surfaces.openMenu(anchor, bulkCommands);
-        },
+    // A page tab's session, as a surface drawn for it outside the tab's own body sees it.
+    const sessionTab = (session: string): Tab => ({
+        id: `session:${session}`,
+        session: () => session,
+        client: pageWindow.client(session),
+        active: () => tabs.active()?.session === session,
+        openPage: tabs.openPage,
+    });
+    // Draws a character list into its hosts, in `tab`. `idPrefix` goes before its controls' element ids; its bulk
+    // commands' keys are listened to in `commandTarget`, the window when absent.
+    const mountCharacterList = (
+        hosts: CharacterListHosts,
+        tab: Tab,
+        { idPrefix, commandTarget }: { idPrefix?: string | undefined; commandTarget?: HTMLElement | undefined } = {},
+    ) => {
+        const browser = createBrowser();
+        const controls = createControls();
+        const ports = hosts.controls;
+        const inTab = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, tab);
+        const disposers = [
+            inTab(hosts.search, () => <Search controls={controls} old={ports} idPrefix={idPrefix} />),
+            inTab(hosts.sort, () => <SortPicker controls={controls} old={ports} idPrefix={idPrefix} />),
+            inTab(hosts.saved, () => <SavedViews controls={controls} old={ports} idPrefix={idPrefix} />),
+            inTab(hosts.tagFilters, () => <TagFilters controls={controls} old={ports} idPrefix={idPrefix} />),
+            inTab(hosts.folderBreadcrumbs, () => <FolderBreadcrumbs controls={controls} old={ports} />),
+        ];
+        const actions = createCharacterActions();
+        const bulkCommands = actionMenu(actions, hosts.actions, options.t);
+        disposers.push(commands.register(bulkCommands, commandTarget === undefined ? {} : { target: commandTarget }));
+        const rowActions = {
+            state: actions,
+            old: hosts.actions,
+            menu: (anchor: Anchor) => {
+                surfaces.openMenu(anchor, bulkCommands);
+            },
+        };
+        disposers.push(
+            inTab(hosts.rows, () => <BrowserRows browser={browser} actions={rowActions} host={hosts.rows} />),
+            inTab(hosts.bulk, () => <BulkControls {...rowActions} idPrefix={idPrefix} />),
+            inTab(hosts.pagination, () => (
+                <BrowserPagination browser={browser} old={hosts.old} id={elementId(idPrefix, 'character-page-size')} />
+            )),
+        );
+        return {
+            ...browser,
+            controls,
+            actions,
+            async confirmDelete(count: number, samples: BulkTagView['samples']) {
+                const answer = await ask(
+                    {
+                        kind: 'confirm',
+                        message: `${options.t('Delete selected characters?')} (${count})`,
+                        detail: options.t('This permanently deletes the selected characters.'),
+                        body: () => (
+                            <div id="bulk_delete_avatars_block" class="avatars_inline avatars_inline_small">
+                                <For each={samples}>
+                                    {(sample) => (
+                                        <div class="avatar">
+                                            <img src={sample.image} alt={sample.name} title={sample.name} />
+                                        </div>
+                                    )}
+                                </For>
+                            </div>
+                        ),
+                        checkbox: { label: options.t('Also delete the chat files'), checked: false },
+                    },
+                    options.t,
+                );
+                return answer === null ? null : answer.checked;
+            },
+            bulkTags(view: BulkTagView, old: BulkTagPorts) {
+                const host = document.createElement('div');
+                document.body.append(host);
+                const state = createBulkTags();
+                state.show(view);
+                const dispose = inTab(host, () => (
+                    <BulkTags
+                        state={state}
+                        old={old}
+                        input={() => (
+                            <TagInput
+                                config={{
+                                    id: 'bulkTagInput',
+                                    className: 'text_pole tag_input wide100p margin0',
+                                    placeholder: 'Search / Create tags',
+                                    maxLength: 25,
+                                }}
+                                old={old.input}
+                            />
+                        )}
+                    />
+                ));
+                return {
+                    show: state.show,
+                    close() {
+                        dispose();
+                        host.remove();
+                    },
+                };
+            },
+            dispose() {
+                for (const each of disposers) each();
+            },
+        };
     };
-    mount(options.characterBrowser.rows, () => (
-        <BrowserRows browser={characterBrowser} actions={rowActions} host={options.characterBrowser.rows} />
-    ));
-    mount(options.characterBrowser.bulk, () => <BulkControls {...rowActions} />);
-    mount(options.characterBrowser.pagination, () => (
-        <BrowserPagination browser={characterBrowser} old={options.characterBrowser.old} />
-    ));
+    const characterBrowser = mountCharacterList(options.characterBrowser, oldTab);
     const characterFields = new Map<string, ReturnType<typeof createCharacterField>>();
     for (const config of options.characterFields.hosts) {
         const state = createCharacterField();
@@ -718,62 +801,17 @@ export function start(options: StartOptions) {
         backgrounds,
         personas: personasCompat(client),
         presets,
-        characterBrowser: {
-            ...characterBrowser,
-            controls: characterControls,
-            actions: characterActions,
-            async confirmDelete(count: number, samples: BulkTagView['samples']) {
-                const answer = await ask(
-                    {
-                        kind: 'confirm',
-                        message: `${options.t('Delete selected characters?')} (${count})`,
-                        detail: options.t('This permanently deletes the selected characters.'),
-                        body: () => (
-                            <div id="bulk_delete_avatars_block" class="avatars_inline avatars_inline_small">
-                                <For each={samples}>
-                                    {(sample) => (
-                                        <div class="avatar">
-                                            <img src={sample.image} alt={sample.name} title={sample.name} />
-                                        </div>
-                                    )}
-                                </For>
-                            </div>
-                        ),
-                        checkbox: { label: options.t('Also delete the chat files'), checked: false },
-                    },
-                    options.t,
-                );
-                return answer === null ? null : answer.checked;
-            },
-            bulkTags(view: BulkTagView, old: BulkTagPorts) {
-                const host = document.createElement('div');
-                document.body.append(host);
-                const state = createBulkTags();
-                state.show(view);
-                const dispose = mount(host, () => (
-                    <BulkTags
-                        state={state}
-                        old={old}
-                        input={() => (
-                            <TagInput
-                                config={{
-                                    id: 'bulkTagInput',
-                                    className: 'text_pole tag_input wide100p margin0',
-                                    placeholder: 'Search / Create tags',
-                                    maxLength: 25,
-                                }}
-                                old={old.input}
-                            />
-                        )}
-                    />
-                ));
-                return {
-                    show: state.show,
-                    close() {
-                        dispose();
-                        host.remove();
-                    },
-                };
+        // The drawer's character list, drawn at the start.
+        characterBrowser,
+        characterLists: {
+            // Draws another character list: in a page tab's session, or the old page's when none is given. The
+            // answer's `dispose` takes it away.
+            mount(
+                hosts: CharacterListHosts,
+                where: { session?: string; idPrefix?: string; commandTarget?: HTMLElement } = {},
+            ) {
+                const { session, ...drawn } = where;
+                return mountCharacterList(hosts, session === undefined ? oldTab : sessionTab(session), drawn);
             },
         },
         groupLists: {

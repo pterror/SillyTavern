@@ -89,13 +89,15 @@ export function unreadDividerSegments(points, gap) {
     return result;
 }
 
-/** The view setting keeping how far each search was read: a list of [search, progress]. */
-const READ_PROGRESS = 'character_list/search_read_progress';
+/** The key of a list's view settings keeping how far each search was read: a list of [search, progress]. */
+const READ_PROGRESS = 'search_read_progress';
 
 /**
- * @param {import('./view-state.js').ViewStore} store
+ * @param {import('./view-state.js').ViewStore} store the list's view settings, by key
  * @param {() => boolean} showing
  * @param {() => string} label
+ * @returns {((list: HTMLElement, key: string, offset: number) => void) & { dispose(): void }} draws the divider in
+ *   the list for the page of a search; `dispose` stops watching the list and the page
  */
 export function searchReadDivider(store, showing, label) {
     const saved = store.get(READ_PROGRESS);
@@ -110,7 +112,7 @@ export function searchReadDivider(store, showing, label) {
     };
     window.addEventListener('pagehide', persist);
 
-    return (list, key, offset) => {
+    const draw = (/** @type {HTMLElement} */ list, /** @type {string} */ key, /** @type {number} */ offset) => {
         disconnect();
         list.querySelector('.search_unread_divider')?.remove();
         // Keep the visit's boundary even after its results have been marked read.
@@ -244,4 +246,11 @@ export function searchReadDivider(store, showing, label) {
             persist();
         };
     };
+    return Object.assign(draw, {
+        dispose() {
+            disconnect();
+            disconnect = () => {};
+            window.removeEventListener('pagehide', persist);
+        },
+    });
 }

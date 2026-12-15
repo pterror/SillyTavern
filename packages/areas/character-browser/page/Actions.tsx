@@ -2,6 +2,7 @@ import { Show, createMemo, createSignal, flush } from 'solid-js';
 import type { Anchor } from '@st/page/command-surfaces';
 import type { Command } from '@st/page/commands';
 import { useUi } from '@st/page/context';
+import { elementId } from './controls.ts';
 import type { Row } from './types.ts';
 
 export type BulkAction = 'favorite' | 'tag' | 'duplicate' | 'persona' | 'delete';
@@ -64,12 +65,12 @@ export function actionMenu(state: CharacterActions, old: ActionPorts, t: (text: 
     }));
 }
 
-export function BulkControls(props: RowActions) {
+export function BulkControls(props: RowActions & { idPrefix?: string | undefined }) {
     const { t } = useUi();
     return (
         <>
             <button
-                id="bulkEditButton"
+                id={elementId(props.idPrefix, 'bulkEditButton')}
                 type="button"
                 class={['menu_button fa-solid fa-edit', { bulk_edit_overlay_active: props.state.view().selecting }]}
                 aria-label={t('Select characters')}
@@ -79,7 +80,7 @@ export function BulkControls(props: RowActions) {
             />
             <Show when={props.state.view().selecting}>
                 <span
-                    id="bulkSelectedCount"
+                    id={elementId(props.idPrefix, 'bulkSelectedCount')}
                     class="paginationjs-nav"
                     aria-live="polite"
                     aria-label={`${props.state.view().approximate ? '~' : ''}${props.state.view().count} ${t('characters selected')}`}
@@ -88,7 +89,7 @@ export function BulkControls(props: RowActions) {
                     {props.state.view().count}
                 </span>
                 <button
-                    id="bulkSelectAllButton"
+                    id={elementId(props.idPrefix, 'bulkSelectAllButton')}
                     type="button"
                     class="menu_button fa-solid fa-check-double"
                     aria-label={t('Select all characters')}
@@ -106,7 +107,7 @@ export function BulkControls(props: RowActions) {
                     {t('Actions')}
                 </button>
                 <button
-                    id="bulkDeleteButton"
+                    id={elementId(props.idPrefix, 'bulkDeleteButton')}
                     type="button"
                     class="menu_button fa-solid fa-trash danger-button"
                     aria-label={t('Delete selected characters')}

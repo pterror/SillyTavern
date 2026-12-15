@@ -75,6 +75,11 @@ export type GroupFilterPorts = Pick<ControlPorts, 'tagAction' | 'moreTags'> & {
     visible(): void;
 };
 
+/** An element id, with the prefix a list puts before its own when another list may be drawn at once */
+export function elementId(prefix: string | undefined, name: string): string {
+    return prefix === undefined || prefix === '' ? name : `${prefix}-${name}`;
+}
+
 export function createControls() {
     const [search, setSearch] = createSignal<SearchView | null>(null);
     const [tagState, setTags] = createStore<{ value: TagBarView }>({

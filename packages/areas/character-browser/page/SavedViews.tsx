@@ -3,9 +3,10 @@ import { useUi } from '@st/page/context';
 import { Name } from '@st/page/name';
 import { elementSetup } from '@st/page/element';
 import { Floating } from './Floating.tsx';
+import { elementId } from './controls.ts';
 import type { Controls, ControlPorts } from './controls.ts';
 
-export function SavedViews(props: { controls: Controls; old: ControlPorts }) {
+export function SavedViews(props: { controls: Controls; old: ControlPorts; idPrefix?: string | undefined }) {
     const { t, focusActions } = useUi();
     const state = () => props.controls.saved();
     const [error, setError] = createSignal('');
@@ -146,7 +147,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts }) {
     return (
         <>
             <button
-                id="character_view_picker"
+                id={elementId(props.idPrefix, 'character_view_picker')}
                 type="button"
                 class={['menu_button view_picker', { unsaved: state().dirty }]}
                 data-view-id={state().current ?? ''}

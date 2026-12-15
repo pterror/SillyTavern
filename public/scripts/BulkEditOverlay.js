@@ -1,12 +1,10 @@
-import { newUi, newUiStarted } from './new-ui-page.js';
-
 import {
     characterThumbnail,
     mayLeaveChat,
     removeCharacterFromUI,
     getPastCharacterChats,
 } from '../script.js';
-import { getCharacters, getCharacterListPageContext, removeCharacterListRow } from './character-list.js';
+import { drawerCharacterList, getCharacters, removeCharacterListRow } from './character-list.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, this_avatar } from './character-store.js';
 import { event_types, eventSource } from './events.js';
@@ -79,11 +77,13 @@ async function selectionSamples(prepared) {
 }
 
 /**
+ * The characters the page holds or shows in the list, whose changes the run answers with.
+ * @param {CharacterListUi | null} ui
  * @returns {string[]}
  */
-function watchedAvatars() {
+function watchedAvatars(ui) {
     const avatars = new Set(charactersStore.getAll().map(character => character.avatar));
-    if (newUiStarted()) for (const row of newUi().characterBrowser.view().rows) {
+    for (const row of ui?.view().rows ?? []) {
         if (row.type === 'character') avatars.add(row.entity);
     }
     return [...avatars];
@@ -107,10 +107,11 @@ function progressToast(title, total) {
  * @param {string} action
  * @param {object} options
  * @param {string} title
+ * @param {CharacterListUi | null} ui the list the selection was made in
  * @param {(line: { avatar: string, [key: string]: any }) => Promise<void>|void} [onItem]
  * @returns {Promise<{ done: number, failed: { avatar: string, error: string }[], stopped: boolean }>}
  */
-async function runPrepared(prepared, action, options, title, onItem) {
+async function runPrepared(prepared, action, options, title, ui, onItem) {
     const progress = progressToast(title, prepared.count);
     /** @type {{ avatar: string, error: string }[]} */
     const failed = [];
@@ -120,7 +121,7 @@ async function runPrepared(prepared, action, options, title, onItem) {
         const response = await fetch('/api/characters/bulk/run', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ selection: prepared.selection, action, options, watch: watchedAvatars() }),
+            body: JSON.stringify({ selection: prepared.selection, action, options, watch: watchedAvatars(ui) }),
         });
         if (!response.ok || !response.body) {
             return { done, failed, stopped: true };
@@ -216,11 +217,16 @@ function applyFavorite(avatar, fav) {
     }
 }
 
+/** @typedef {ReturnType<import('./character-list.js').CharacterList['ui']>} CharacterListUi */
+
 /**
  * Represents a tag control not bound to a single character
  */
+
 class BulkTagPopupHandler {
     #surface = null;
+    /** @type {() => CharacterListUi | null} */
+    #ui;
     #samples = [];
     #version = 0;
     #operations = Promise.resolve();
@@ -243,11 +249,12 @@ class BulkTagPopupHandler {
     #mutualTagIds = [];
 
     /**
-     * Sets up the bulk popup menu handler for the given overlay.
-     *
      * Characters can be passed in with the show() call.
+     * @param {() => CharacterListUi | null} ui the list whose dialogs it draws
      */
-    constructor() { }
+    constructor(ui) {
+        this.#ui = ui;
+    }
 
     /**
      * Append and show the tag control for these characters.
@@ -279,7 +286,9 @@ class BulkTagPopupHandler {
         const version = ++this.#version;
         this.#samples = await selectionSamples(prepared);
         if (version !== this.#version || this.#prepared !== prepared) return;
-        this.#surface = newUi().characterBrowser.bulkTags({ count: prepared.count, samples: this.#samples, tags: [] }, {
+        const ui = this.#ui();
+        if (!ui) return;
+        this.#surface = ui.bulkTags({ count: prepared.count, samples: this.#samples, tags: [] }, {
             input: bulkTagInputUi(tag => this.#prepared === prepared ? this.addTag(tag) : undefined, () => this.getMutualTagIds()),
             action: (action, id) => ({ reset: () => this.resetTags(), mutual: () => this.removeMutual(),
                 importAll: () => this.importAllTags(), importExisting: () => this.importExistingTags(), remove: () => this.removeTag({ id }) }[action])(),
@@ -322,7 +331,7 @@ class BulkTagPopupHandler {
         const run = async () => {
             if (this.#prepared !== prepared) return;
             const editedAvatars = [];
-            const result = await runPrepared(prepared, action, options, t`Bulk tag edit`, line => void editedAvatars.push(line.avatar));
+            const result = await runPrepared(prepared, action, options, t`Bulk tag edit`, this.#ui(), line => void editedAvatars.push(line.avatar));
             if (editedAvatars.length) await rereadResidentEntityTagIds(editedAvatars);
             reportBulkProblems(t`Bulk tag edit`, result);
             if (this.#prepared === prepared) await this.refresh();
@@ -412,25 +421,38 @@ class BulkEditOverlayState {
     static select = 1;
 }
 
-/**
- * Implement a SingletonPattern, allowing access to the group overlay instance
- * from everywhere via (new CharacterGroupOverlay())
- *
- * @type {BulkEditOverlay | null}
- */
-let bulkEditOverlayInstance = null;
+/** @type {BulkEditOverlay | null} the drawer's list's, which `new BulkEditOverlay()` answers */
+let drawerOverlay = null;
 
+/**
+ * A character list's bulk selection: whether it is selecting, what is selected, and the actions run on it. The
+ * selection is kept in the list's view settings (`selection`).
+ */
 class BulkEditOverlay {
     #state = BulkEditOverlayState.browse;
     #selection = emptySelection();
     #selectionQueryKey = '';
-    #bulkTagPopupHandler = new BulkTagPopupHandler();
+    /** @type {() => import('./character-list.js').CharacterList} */
+    #list;
+    #bulkTagPopupHandler = new BulkTagPopupHandler(() => this.#list().ui());
     lastSelected = { position: undefined, select: undefined };
 
-    constructor() {
-        if (bulkEditOverlayInstance) return bulkEditOverlayInstance;
-        eventSource.on(event_types.CHARACTER_PAGE_LOADED, this.onPageLoad);
-        bulkEditOverlayInstance = this;
+    /**
+     * @param {import('./character-list.js').CharacterList} [list] the list it selects in; without one, the drawer's,
+     *   whose selection there is one of
+     */
+    constructor(list) {
+        if (!list && drawerOverlay) return drawerOverlay;
+        this.#list = list ? () => list : drawerCharacterList;
+        if (!list) drawerOverlay = this;
+    }
+
+    /**
+     * @param {import('./character-list.js').CharacterList} list
+     * @returns {BulkEditOverlay} another list's selection
+     */
+    forList(list) {
+        return new BulkEditOverlay(list);
     }
 
     get state() { return this.#state; }
@@ -438,13 +460,13 @@ class BulkEditOverlay {
         if (value === this.#state) return;
         this.#state = value;
         if (value === BulkEditOverlayState.browse) this.clearSelectedCharacters();
-        else this.#selectionQueryKey = getCharacterListPageContext().queryKey;
+        else this.#selectionQueryKey = this.#list().pageContext().queryKey;
         this.publish();
     }
     get bulkTagPopupHandler() { return this.#bulkTagPopupHandler; }
     get selectedCharacters() {
         const avatars = new Set(this.#selection.include.keys());
-        if (newUiStarted()) for (const row of newUi().characterBrowser.view().rows) {
+        for (const row of this.#list().ui()?.view().rows ?? []) {
             if (row.type === 'character' && isSelected(this.#selection, row.entity, row.position)) avatars.add(row.entity);
         }
         return [...avatars];
@@ -452,13 +474,33 @@ class BulkEditOverlay {
     browseState = () => { this.state = BulkEditOverlayState.browse; };
     selectState = () => { this.state = BulkEditOverlayState.select; };
     publish = (countOverride) => {
-        if (!newUiStarted()) return;
-        const { count, approx } = countOverride === undefined ? countSelection(this.#selection, getCharacterListPageContext().total) : { count: countOverride, approx: false };
-        newUi().characterBrowser.actions.show({ selecting: this.state === BulkEditOverlayState.select,
+        this.#keep();
+        const ui = this.#list().ui();
+        if (!ui) return;
+        const { count, approx } = countOverride === undefined ? countSelection(this.#selection, this.#list().pageContext().total) : { count: countOverride, approx: false };
+        ui.actions.show({ selecting: this.state === BulkEditOverlayState.select,
             selected: this.selectedCharacters, count, approximate: approx, all: isEverything(this.#selection) });
     };
+    /** Keeps the selection in the list's view settings; browsing with nothing selected keeps none. */
+    #keep() {
+        const selecting = this.#state === BulkEditOverlayState.select;
+        const { all, ranges, excludeRanges, include, exclude } = this.#selection;
+        this.#list().view.set('selection', selecting || !isEmpty(this.#selection) ? {
+            selecting, queryKey: this.#selectionQueryKey, all, ranges, excludeRanges, include: [...include], exclude: [...exclude],
+        } : undefined);
+    }
+    /** Takes up the selection the list's view settings keep, before its first page is drawn. */
+    restore() {
+        const kept = /** @type {any} */ (this.#list().view.get('selection'));
+        if (!kept || typeof kept !== 'object') return;
+        const pairs = (/** @type {unknown} */ list) => new Map(Array.isArray(list) ? list.filter(pair => Array.isArray(pair) && typeof pair[0] === 'string') : []);
+        const ranges = (/** @type {unknown} */ list) => (Array.isArray(list) ? list.filter(range => Array.isArray(range) && range.length === 2 && range.every(Number.isInteger)) : []);
+        this.#selection = { all: kept.all === true, ranges: ranges(kept.ranges), excludeRanges: ranges(kept.excludeRanges), include: pairs(kept.include), exclude: pairs(kept.exclude) };
+        this.#selectionQueryKey = typeof kept.queryKey === 'string' ? kept.queryKey : '';
+        this.#state = kept.selecting === true ? BulkEditOverlayState.select : BulkEditOverlayState.browse;
+    }
     onPageLoad = () => {
-        const key = getCharacterListPageContext().queryKey;
+        const key = this.#list().pageContext().queryKey;
         if (this.state === BulkEditOverlayState.select && this.#selectionQueryKey !== key) {
             this.clearSelectedCharacters();
             this.#selectionQueryKey = key;
@@ -499,7 +541,7 @@ class BulkEditOverlay {
         const reading = loader.show({ slug: 'bulk-prepare', title: t`Bulk edit`, message: t`Reading the selection…`, toastMode: loader.ToastMode.STATIC });
         let prepared;
         try {
-            prepared = await prepareSelection(selectionToWire(this.#selection, getCharacterListPageContext().query));
+            prepared = await prepareSelection(selectionToWire(this.#selection, this.#list().pageContext().query));
         } finally {
             await reading.hide();
         }
@@ -518,7 +560,7 @@ class BulkEditOverlay {
      */
     handleContextMenuFavorite = async () => {
         await this.#withPrepared(async (prepared) => {
-            const result = await runPrepared(prepared, 'fav', {}, t`Favorite`, line => applyFavorite(line.avatar, line.fav));
+            const result = await runPrepared(prepared, 'fav', {}, t`Favorite`, this.#list().ui(), line => applyFavorite(line.avatar, line.fav));
             reportBulkProblems(t`Favorite`, result);
         });
         await getCharacters({ keepListPosition: true });
@@ -532,7 +574,7 @@ class BulkEditOverlay {
      */
     handleContextMenuDuplicate = async () => {
         await this.#withPrepared(async (prepared) => {
-            const result = await runPrepared(prepared, 'duplicate', {}, t`Duplicate`);
+            const result = await runPrepared(prepared, 'duplicate', {}, t`Duplicate`, this.#list().ui());
             reportBulkProblems(t`Duplicate`, result);
         });
         await getCharacters({ keepListPosition: true });
@@ -579,7 +621,9 @@ class BulkEditOverlay {
      */
     handleContextMenuDelete = async () => {
         await this.#withPrepared(async (prepared) => {
-            const deleteChats = await newUi().characterBrowser.confirmDelete(prepared.count, await selectionSamples(prepared));
+            const ui = this.#list().ui();
+            if (!ui) return;
+            const deleteChats = await ui.confirmDelete(prepared.count, await selectionSamples(prepared));
             if (deleteChats === null) return;
 
             if (prepared.containsCurrent && !mayLeaveChat()) return;
@@ -597,7 +641,7 @@ class BulkEditOverlay {
             const removedCached = [];
             /** @type {string[]} */
             const removedRows = [];
-            const result = await runPrepared(prepared, 'delete', { deleteChats }, t`Bulk Delete`, async (line) => {
+            const result = await runPrepared(prepared, 'delete', { deleteChats }, t`Bulk Delete`, ui, async (line) => {
                 removedRows.push(line.avatar);
                 const character = cachedByAvatar.get(line.avatar);
                 if (!character) return;

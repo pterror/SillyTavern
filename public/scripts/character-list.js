@@ -7,211 +7,113 @@ import { auxiliaryField, sortEntitiesList } from './power-user.js';
 import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
 import { debounce_timeout } from './constants.js';
-import { filterByTagState, printTagFilters, inlineTagView, tag_filter_type, applyTagsOnCharacterSelect, applyTagsOnGroupSelect, searchTagsByName, readTagsForIds, registerFolderCaseHandlers, tagQuerySortField, characterTagFilterUi } from './tags.js';
+import { filterByTagState, printTagFilters, printListTagFilters, inlineTagView, tag_filter_type, applyTagsOnCharacterSelect, applyTagsOnGroupSelect, searchTagsByName, readTagsForIds, tagQuerySortField, characterTagFilterUi, watchTagFilterBar } from './tags.js';
 import { tagFetchStamp, isFetchedTagIdsCurrent, heldTagIdsRead } from './tag-fetch-stamps.js';
 import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './filters.js';
 import { characterRepository, buildCharacterQuery, isInvalidSortFieldError, normalizeQueryRow } from './character-repository.js';
 import { cleanRanges, parseSearchText, sameView, serializeSearchText, viewToQueryState, canonicalSearchField, SEARCH_FIELDS, RANGE_FIELDS } from './character-view.js';
-import { applySavedView, initSavedViews, refreshSavedViewState, restoreCurrentView, savedViewsUi } from './saved-views.js';
+import { createSavedViews } from './saved-views.js';
 import { searchReadDivider } from './search-read-progress.js';
 import { getRandomSortSeed, rerollRandomSortSeed } from './random-sort.js';
 import { t } from './i18n.js';
 import { takePersonaChanges } from './personas.js';
 import { Popup } from './popup.js';
-import { setViewState, viewHandle, viewState, viewStore } from './view-state.js';
+import { viewHandle } from './view-state.js';
 import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
 import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characterThumbnail, per_page_default, selectCharacterByAvatar, characterGroupOverlay } from '../script.js';
-import { setNameStyles } from './names.js';
+import { addNameStyles, setNameStyles } from './names.js';
 import { LIST_NAME_STYLES } from './name-scopes.js';
 import { newUi, newUiStarted, onceStarted } from './new-ui-page.js';
 
-/** The character list's view settings, as the old page's session resolves them. */
-const listView = viewHandle('character_list');
+/** @type {debounce_timeout} */
+export const DEFAULT_PRINT_TIMEOUT = debounce_timeout.quick;
+
+/** @type {('rows'|'total')[]} */
+const PAGE_WANT = ['rows', 'total'];
+const HOTSWAP_FAVS_LIMIT = 25;
+const FIND_PAGE_CHUNK_SIZE = 1000;
+
+const fieldLabels = { name: 'Name', tag: 'Tag name', creator: 'Creator', description: 'Description', personality: 'Personality', scenario: 'Scenario', greeting: 'Greeting', alternate: 'Other greetings', example: 'Example messages', notes: 'Creator\'s notes', member: 'Group member', id: 'Group id' };
+const rangeLabels = { create_date: 'Created', date_last_chat: 'Last chat', chat_size: 'Chat history size', data_size: 'Card length' };
 
 /**
- * The list's sort as kept, apart from relevance while searching: `order` 'random' for a random order.
- * @returns {{ field: string, order: string, rule: string | null }}
+ * The sorts a list offers, as the drawer's markup lists them; read once, when the drawer is drawn.
+ * @type {{ value: string, field: string, order: string, rule: string | undefined, label: string, search: boolean }[]}
  */
-export function getCharacterListSort() {
-    const rule = listView.get('sort_rule', null);
-    return { field: String(listView.get('sort_field', 'name')), order: String(listView.get('sort_order', 'asc')), rule: typeof rule === 'string' ? rule : null };
-}
+let characterSorts = [];
 
 /**
- * @param {string} field
- * @param {string} order 'random' for a random order
- * @param {string | null | undefined} rule
+ * @typedef {object} Entity
+ * @property {Character|Group|import('./scripts/tags.js').Tag|import('./query-hashes-binary.js').LeadRow|*} item
+ * @property {string|number} id
+ * @property {'character'|'group'|'tag'|'folder'} type `folder`: an entry for a folder case (a closed folder, or "none", the rest)
+ * @property {Entity[]?} [entities=null]
+ * @property {number|string?} [hidden=null]
+ * @property {number|string?} [total=null]
+ * @property {boolean?} [isUseless=null]
  */
-function keepCharacterListSort(field, order, rule) {
-    listView.set('sort_field', field);
-    listView.set('sort_order', order);
-    listView.set('sort_rule', rule ?? undefined);
-}
-
-/** Draws the gallery's rows as a grid or a list, as the list's view says. */
-export function showCharacterGalleryGrid() {
-    document.body.classList.toggle('charGalleryGrid', listView.get('grid', true) !== false);
-}
-
-export function toggleCharacterGalleryGrid() {
-    listView.set('grid', listView.get('grid', true) === false);
-    showCharacterGalleryGrid();
-}
-
-let saveCharactersPage = 0;
-
-let saveCharactersTotal = 0;
-
-let resetListPositionOnNextPrint = false;
-
-const LIST_PLACE = 'character_list/place';
-/** @type {import('./list-place.js').ListPlace | null} what the list shows at its top, as the person left it */
-let listPlace = null;
-let listPlaceRead = false;
-/** Until the app is ready, the list's prints are its first and resume the place the tab kept. */
-let resumingListPlace = true;
-const storeListPlace = debounce(() => setViewState(LIST_PLACE, listPlace ?? undefined), debounce_timeout.quick);
-/** @type {ResizeObserver | null} */
-let listResize = null;
-/** Set from a resize of the list or its rows until two frames pass without one: its scrolls are the layout's. */
-let listLayoutMoving = 0;
-
-/** @param {import('./list-place.js').ListPlace | null} place */
-function setListPlace(place) {
-    listPlace = place;
-    storeListPlace();
-}
-
-/** @param {HTMLElement} list */
-function listShowsRows(list) {
-    return list.clientHeight > 0 && isCharacterListShowing();
-}
 
 /**
- * @param {HTMLElement} list
- * @returns {boolean} whether the list now shows its place
+ * @typedef {object} CharacterListPageContext
+ * @property {{ filter: object, sort: object|undefined } | null} query
+ * @property {string} queryKey
+ * @property {number} pageOffset
+ * @property {number} total
+ * @property {boolean} totalApprox
  */
-function showListPlace(list) {
-    if (!listPlace || !listShowsRows(list)) return false;
-    const row = placeRow(list, listPlace);
-    if (!row) return false;
-    list.scrollTop = placeScrollTop(list, row, listPlace);
-    const position = Number(row.dataset.listPosition);
-    if (row.dataset.searchResultId !== listPlace.row) setListPlace(placeInView(list));
-    else if (position !== listPlace.position) setListPlace({ ...listPlace, position });
-    return true;
-}
 
-/** @param {HTMLElement} list */
-function onListResize(list) {
-    showListPlace(list);
-    settleListLayout(list);
+/**
+ * Where a list is drawn: its controls' and rows' elements. `searchForm` and `searchButton`, when given, are the search
+ * form the button shows and hides.
+ * @typedef {object} CharacterListHosts
+ * @property {HTMLElement} rows
+ * @property {HTMLElement} pagination
+ * @property {HTMLElement} search
+ * @property {HTMLElement} sort
+ * @property {HTMLElement} saved
+ * @property {HTMLElement} tagFilters
+ * @property {HTMLElement} folderBreadcrumbs
+ * @property {HTMLElement} bulk
+ * @property {HTMLElement} [searchForm]
+ * @property {HTMLElement} [searchButton]
+ */
+
+/**
+ * @typedef {object} CharacterListOptions
+ * @property {import('./view-state.js').ViewHandle} view its view settings: a key family, as a session resolves them
+ * @property {string} [idPrefix] put before its controls' element ids, so that no two lists drawn at once share one;
+ *   the drawer's list has none
+ * @property {() => boolean} [showing] whether it is shown: a hidden list refreshes when shown, and its rows aren't read;
+ *   by default, whether its rows are drawn on the page
+ * @property {(favs: any[]) => void} [showFavs] draws the favorites each page comes with (the drawer's hotswap bar);
+ *   none are asked for without it
+ * @property {(grid: boolean) => void} [showGrid] draws the gallery's rows as a grid, or not
+ * @property {boolean} [drawer] the old page's drawer list: its bulk selection is script.js's `characterGroupOverlay`
+ *   and it is drawn by the page's start (`characterBrowserUi`)
+ */
+
+/** @type {Set<CharacterList>} every list on the page, the drawer's first */
+const lists = new Set();
+
+/** @returns {CharacterList[]} every character list on the page, the drawer's first */
+export function characterLists() {
+    return [...lists];
 }
 
 /**
- * Waits for two frames without a resize; then a list without a place takes what it shows as its place.
- * @param {HTMLElement} list
+ * @param {FilterHelper} filterHelper
+ * @returns {CharacterList | undefined} the list filtered by it
  */
-function settleListLayout(list) {
-    cancelAnimationFrame(listLayoutMoving);
-    listLayoutMoving = requestAnimationFrame(() => {
-        listLayoutMoving = requestAnimationFrame(() => {
-            listLayoutMoving = 0;
-            if (!listPlace && listShowsRows(list)) setListPlace(placeInView(list));
-        });
-    });
-}
-
-/**
- * A scroll the place doesn't account for, while the layout holds still, is the person's and moves the place; one
- * that only clamps the place against a shorter list does not.
- * @param {HTMLElement} list
- */
-function onListScroll(list) {
-    if (!listShowsRows(list)) return;
-    if (listLayoutMoving) {
-        showListPlace(list);
-        return;
-    }
-    if (listPlace) {
-        const row = placeRow(list, listPlace);
-        if (!row) return;
-        const target = placeScrollTop(list, row, listPlace);
-        const end = list.scrollHeight - list.clientHeight;
-        if (Math.abs(target - list.scrollTop) < 1 || (target > end && list.scrollTop >= end - 1)) return;
-    }
-    const place = placeInView(list);
-    if (place) setListPlace(place);
+export function characterListOf(filterHelper) {
+    return [...lists].find(list => list.filter === filterHelper);
 }
 
 /** @param {Entity} entity */
 function rowKey(entity) {
     return `${entity.type}:${entity.id}`;
 }
-
-export function resetCharacterListPositionOnNextPrint() {
-    resetListPositionOnNextPrint = true;
-}
-
-/**
- * @param {FilterHelper} filterHelper
- * @param {string} filterType
- * @param {any} data
- */
-export function setFilterDataFromUser(filterHelper, filterType, data) {
-    if (filterHelper === entitiesFilter && pendingSearchView !== null) {
-        const pending = pendingSearchView;
-        pendingSearchView = null;
-        setCharacterView(pending, { fromSearchBox: true });
-    }
-    if (filterHelper === entitiesFilter && JSON.stringify(filterHelper.getFilterData(filterType)) !== JSON.stringify(data)) {
-        resetListPositionOnNextPrint = true;
-    }
-    filterHelper.setFilterData(filterType, data);
-}
-
-/** @type {debounce_timeout} */
-export const DEFAULT_PRINT_TIMEOUT = debounce_timeout.quick;
-
-export const printCharactersDebounced = debounce(() => { printCharacters(false); }, DEFAULT_PRINT_TIMEOUT);
-
-let pendingSearchView = null;
-let changeSearchView = (view, typing) => setCharacterView(view, { fromSearchBox: typing });
-let characterSorts = [];
-let searchSortAvailable = false;
-let searchSortSelected = false;
-const fieldLabels = { name: 'Name', tag: 'Tag name', creator: 'Creator', description: 'Description', personality: 'Personality', scenario: 'Scenario', greeting: 'Greeting', alternate: 'Other greetings', example: 'Example messages', notes: 'Creator\'s notes', member: 'Group member', id: 'Group id' };
-const rangeLabels = { create_date: 'Created', date_last_chat: 'Last chat', chat_size: 'Chat history size', data_size: 'Card length' };
-function showViewInSearchBox() {
-    if (!newUiStarted()) return;
-    const view = pendingSearchView ?? getCharacterView();
-    const kept = getCharacterListSort();
-    newUi().characterBrowser.controls.showSearch({ view, sort: view.sort.field === 'search' ? 'search:desc' : kept.order === 'random' ? 'name:random' : `${kept.field}:${kept.order}`,
-        searchSort: searchSortAvailable, random: kept.order === 'random' });
-}
-export function refreshCharacterSearchControls() { showViewInSearchBox(); }
-export function setCharacterSort(value) {
-    const sort = characterSorts.find(sort => sort.value === value);
-    if (!sort) return;
-    searchSortSelected = sort.search;
-    if (!sort.search) keepCharacterListSort(sort.field, sort.order, sort.rule);
-    resetListPositionOnNextPrint = true;
-    showViewInSearchBox();
-    refreshSavedViewState();
-    printCharactersDebounced();
-}
-let drawSearchReadDivider = null;
-
-export const entitiesFilter = new FilterHelper(printCharactersDebounced);
-
-// View settings: the list's page size, its tags' mode ('and', 'or'), its ranges and its folder case (a tag's id).
-const PAGE_SIZE = 'character_list/page_size';
-const TAG_MODE_STORAGE_KEY = 'character_list/tag_mode';
-const RANGES_STORAGE_KEY = 'character_list/ranges';
-const FOLDER_CASE_STORAGE_KEY = 'character_list/folder_case';
-const SEARCH_FORM_VISIBLE = 'character_list/search_form_visible';
 
 function arraysHaveSameMembers(a, b) {
     const setA = new Set(Array.isArray(a) ? a : []);
@@ -221,29 +123,6 @@ function arraysHaveSameMembers(a, b) {
         if (!setB.has(x)) return false;
     }
     return true;
-}
-
-export function updateCharacterListRow(id) {
-    const character = charactersStore.get(id);
-    if (!character || !renderedPageEntities.some(entity => entity.type === 'character' && entity.id === id)) return false;
-    replaceRenderedCharacterEntity(id, character);
-    void drawCharacterRows();
-    return true;
-}
-
-const refreshSavedCharacterList = debounce(() => onCharacterListVisible(), 100);
-
-/**
- * Finish a successful character write. Re-query because an edit can change search
- * membership, ordering, counts and favorites, even when its row isn't on this page.
- * Hidden lists are refreshed by onCharacterListVisible when opened.
- * @param {Character} character
- * @returns {Promise<void>}
- */
-export function characterSaved(character) {
-    updateCharacterListRow(character.avatar);
-    refreshSavedCharacterList();
-    return eventSource.emit(event_types.CHARACTER_EDITED, { detail: { character } });
 }
 
 /**
@@ -257,15 +136,1024 @@ function isUncachedRow(entity) {
 }
 
 /**
- * @returns {Map<string, string[]>}
+ * @param {FILTER_STATES[keyof FILTER_STATES]|string} state
+ * @returns {boolean|undefined}
+ */
+function triStateToBoolean(state) {
+    if (isFilterState(state, FILTER_STATES.SELECTED)) return true;
+    if (isFilterState(state, FILTER_STATES.EXCLUDED)) return false;
+    return undefined;
+}
+
+/**
+ * @param {boolean|undefined} value
+ * @returns {string}
+ */
+function booleanToTriState(value) {
+    if (value === true) return FILTER_STATES.SELECTED.key;
+    if (value === false) return FILTER_STATES.EXCLUDED.key;
+    return FILTER_STATES.UNDEFINED.key;
+}
+
+/**
+ * @param {number|string|undefined} total
+ * @returns {boolean}
+ */
+function isApproxTotal(total) {
+    return typeof total === 'string' && total.startsWith('~');
+}
+
+/**
+ * A character list: its view (search, filters, sort, page, place, saved view, selection) kept in its view settings,
+ * the page it shows, and the controls and rows it draws. The drawer's is made here; a page tab makes its own, for its
+ * session, and mounts it into its hosts.
+ * @param {CharacterListOptions} options
+ */
+export function createCharacterList({ view, idPrefix = '', showing, showFavs, showGrid, drawer = false }) {
+    let disposed = false;
+    /** @type {CharacterListHosts | null} */
+    let hosts = null;
+    /** @type {{ dispose(): void } & Record<string, any> | null} what the page drew of a list it was asked to draw */
+    let drawn = null;
+    /** @type {import('./BulkEditOverlay.js').BulkEditOverlay | null} */
+    let bulkSelection = null;
+    const controlId = (/** @type {string} */ name) => (idPrefix ? `${idPrefix}-${name}` : name);
+    const rowsElement = () => hosts?.rows ?? null;
+    const isShowing = showing ?? (() => {
+        const rows = rowsElement();
+        return !!rows && rows.isConnected && rows.getClientRects().length > 0;
+    });
+
+    // ----- Its place: the row at its top, as the person left it -----
+
+    let saveCharactersPage = 0;
+    let saveCharactersTotal = 0;
+    let resetListPositionOnNextPrint = false;
+    /** @type {import('./list-place.js').ListPlace | null} what the list shows at its top, as the person left it */
+    let listPlace = null;
+    let listPlaceRead = false;
+    let pageRead = false;
+    /** Until the app is ready (the drawer's) or its first page is drawn, the list's prints resume the place it kept. */
+    let resumingListPlace = true;
+    const storeListPlace = debounce(() => view.set('place', listPlace ?? undefined), debounce_timeout.quick);
+    /** @type {ResizeObserver | null} */
+    let listResize = null;
+    /** Set from a resize of the list or its rows until two frames pass without one: its scrolls are the layout's. */
+    let listLayoutMoving = 0;
+
+    /** @param {import('./list-place.js').ListPlace | null} place */
+    function setListPlace(place) {
+        listPlace = place;
+        storeListPlace();
+    }
+
+    /** @param {HTMLElement} list */
+    function listShowsRows(list) {
+        return list.clientHeight > 0 && isShowing();
+    }
+
+    /**
+     * @param {HTMLElement} list
+     * @returns {boolean} whether the list now shows its place
+     */
+    function showListPlace(list) {
+        if (!listPlace || !listShowsRows(list)) return false;
+        const row = placeRow(list, listPlace);
+        if (!row) return false;
+        list.scrollTop = placeScrollTop(list, row, listPlace);
+        const position = Number(row.dataset.listPosition);
+        if (row.dataset.searchResultId !== listPlace.row) setListPlace(placeInView(list));
+        else if (position !== listPlace.position) setListPlace({ ...listPlace, position });
+        return true;
+    }
+
+    /** @param {HTMLElement} list */
+    function onListResize(list) {
+        showListPlace(list);
+        settleListLayout(list);
+    }
+
+    /**
+     * Waits for two frames without a resize; then a list without a place takes what it shows as its place.
+     * @param {HTMLElement} list
+     */
+    function settleListLayout(list) {
+        cancelAnimationFrame(listLayoutMoving);
+        listLayoutMoving = requestAnimationFrame(() => {
+            listLayoutMoving = requestAnimationFrame(() => {
+                listLayoutMoving = 0;
+                if (!listPlace && listShowsRows(list)) setListPlace(placeInView(list));
+            });
+        });
+    }
+
+    /**
+     * A scroll the place doesn't account for, while the layout holds still, is the person's and moves the place; one
+     * that only clamps the place against a shorter list does not.
+     */
+    function onListScroll() {
+        const list = rowsElement();
+        if (!list || !listShowsRows(list)) return;
+        if (listLayoutMoving) {
+            showListPlace(list);
+            return;
+        }
+        if (listPlace) {
+            const row = placeRow(list, listPlace);
+            if (!row) return;
+            const target = placeScrollTop(list, row, listPlace);
+            const end = list.scrollHeight - list.clientHeight;
+            if (Math.abs(target - list.scrollTop) < 1 || (target > end && list.scrollTop >= end - 1)) return;
+        }
+        const place = placeInView(list);
+        if (place) setListPlace(place);
+    }
+
+    // ----- Its view: search, filters and sort -----
+
+    const printDebounced = debounce(() => { void print(false); }, DEFAULT_PRINT_TIMEOUT);
+    const filter = new FilterHelper(printDebounced);
+    /** @type {Partial<import('./character-view.js').CharacterView> | null} what the search box has, not yet applied */
+    let pendingSearchView = null;
+    const debouncedSearch = debounce(() => flushPendingSearch());
+    let searchSortAvailable = false;
+    let searchSortSelected = false;
+    /** @type {ReturnType<typeof searchReadDivider> | null} made at its first page, once its view settings are read */
+    let readDivider = null;
+
+    function flushPendingSearch() {
+        const pending = pendingSearchView;
+        pendingSearchView = null;
+        if (pending) setView(pending, { fromSearchBox: true });
+    }
+
+    /**
+     * The list's sort as kept, apart from relevance while searching: `order` 'random' for a random order.
+     * @returns {{ field: string, order: string, rule: string | null }}
+     */
+    function sortKept() {
+        const rule = view.get('sort_rule', null);
+        return { field: String(view.get('sort_field', 'name')), order: String(view.get('sort_order', 'asc')), rule: typeof rule === 'string' ? rule : null };
+    }
+
+    /**
+     * @param {string} field
+     * @param {string} order 'random' for a random order
+     * @param {string | null | undefined} rule
+     */
+    function keepSort(field, order, rule) {
+        view.set('sort_field', field);
+        view.set('sort_order', order);
+        view.set('sort_rule', rule ?? undefined);
+    }
+
+    function showViewInSearchBox() {
+        const ui = listUi();
+        if (!ui) return;
+        const shown = pendingSearchView ?? getView();
+        const kept = sortKept();
+        ui.controls.showSearch({ view: shown, sort: shown.sort.field === 'search' ? 'search:desc' : kept.order === 'random' ? 'name:random' : `${kept.field}:${kept.order}`,
+            searchSort: searchSortAvailable, random: kept.order === 'random' });
+    }
+
+    /** @param {string} value one of the sorts' values (`field:order`) */
+    function setSort(value) {
+        const sort = characterSorts.find(sort => sort.value === value);
+        if (!sort) return;
+        searchSortSelected = sort.search;
+        if (!sort.search) keepSort(sort.field, sort.order, sort.rule);
+        resetListPositionOnNextPrint = true;
+        showViewInSearchBox();
+        savedViews().refresh();
+        printDebounced();
+    }
+
+    function hasActiveSearch() {
+        return String(filter.getFilterData(FILTER_TYPES.SEARCH) ?? '').trim().length > 0;
+    }
+
+    function verifySearchSortRule() {
+        const searching = hasActiveSearch();
+        if (searching && !searchSortAvailable) searchSortSelected = true;
+        if (!searching) searchSortSelected = false;
+        searchSortAvailable = searching;
+    }
+
+    /** @returns {'and'|'or'} */
+    function readTagMode() {
+        return view.get('tag_mode', 'and') === 'or' ? 'or' : 'and';
+    }
+
+    /** @returns {import('./character-view.js').CharacterView['ranges']} */
+    function readRanges() {
+        return cleanRanges(/** @type {any} */ (view.get('ranges')) ?? undefined);
+    }
+
+    /** @returns {string} */
+    function readFolderCase() {
+        const folderCase = view.get('folder_case', null);
+        return typeof folderCase === 'string' && folderCase ? folderCase : 'none';
+    }
+
+    /** @param {string|null|undefined} folderCase */
+    function writeFolderCase(folderCase) {
+        const value = folderCase || 'none';
+        if (readFolderCase() === value) return;
+        view.set('folder_case', value === 'none' ? undefined : value);
+    }
+
+    /** @param {import('./character-view.js').CharacterView['ranges']} ranges */
+    function writeRanges(ranges) {
+        const clean = cleanRanges(ranges);
+        if (JSON.stringify(readRanges() ?? null) === JSON.stringify(clean ?? null)) return;
+        view.set('ranges', clean ?? undefined);
+    }
+
+    /** @param {'and'|'or'} mode */
+    function writeTagMode(mode) {
+        if (readTagMode() !== mode) view.set('tag_mode', mode);
+    }
+
+    /**
+     * Keeps what the filter holds of the view: its search and tag, favorites and groups filters (the rest is kept as
+     * it changes).
+     * @param {import('./character-view.js').CharacterView} current
+     */
+    function keepView(current) {
+        view.set('search', serializeSearchText(current) || undefined);
+        view.set('search_sort', searchSortSelected || undefined);
+        const filters = {
+            selected: [...current.tags.include],
+            excluded: [...current.tags.exclude],
+            ...(current.fav === undefined ? {} : { favorites: current.fav ? 'SELECTED' : 'EXCLUDED' }),
+            ...(current.group === undefined ? {} : { groups: current.group ? 'SELECTED' : 'EXCLUDED' }),
+        };
+        const any = filters.selected.length || filters.excluded.length || current.fav !== undefined || current.group !== undefined;
+        view.set('tag_filters', any ? filters : undefined);
+    }
+
+    /**
+     * Puts what the view settings keep of the search and filters into the filter, and takes up the selection. The
+     * drawer's tag filters are put in as the tags load (tags.js), before its settings are read again.
+     */
+    function restoreView() {
+        const search = view.get('search', '');
+        filter.setFilterData(FILTER_TYPES.SEARCH, typeof search === 'string' ? search : '', true);
+        if (!drawer) restoreTagFilters();
+        searchSortSelected = view.get('search_sort') === true && hasActiveSearch();
+        searchSortAvailable = hasActiveSearch();
+        bulk().restore();
+    }
+
+    function restoreTagFilters() {
+        const kept = /** @type {any} */ (view.get('tag_filters', null));
+        const ids = (/** @type {unknown} */ list) => (Array.isArray(list) ? list.filter(id => typeof id === 'string') : []);
+        filter.setFilterData(FILTER_TYPES.TAG, { selected: ids(kept?.selected), excluded: ids(kept?.excluded) }, true);
+        const tri = (/** @type {unknown} */ state) => (state === 'SELECTED' || state === 'EXCLUDED' ? state : FILTER_STATES.UNDEFINED.key);
+        filter.setFilterData(FILTER_TYPES.FAV, tri(kept?.favorites), true);
+        filter.setFilterData(FILTER_TYPES.GROUP, tri(kept?.groups), true);
+    }
+
+    /** @returns {import('./character-view.js').CharacterView} */
+    function getView() {
+        const tagFilterData = filter.getFilterData(FILTER_TYPES.TAG) ?? { selected: [], excluded: [] };
+        const { text, conditions } = parseSearchText(filter.getFilterData(FILTER_TYPES.SEARCH) ?? '');
+        const isSearchSort = hasActiveSearch() && searchSortSelected;
+        const kept = sortKept();
+        /** @type {{ field: string, order: 'asc'|'desc', seed?: number }} */
+        const listSort = kept.order === 'random'
+            ? { field: 'random', order: 'asc', seed: getRandomSortSeed(view.store, 'random_seed') }
+            : { field: kept.field, order: kept.order === 'desc' ? 'desc' : 'asc' };
+        /** @type {import('./character-view.js').CharacterViewSort} */
+        const sort = isSearchSort ? { field: 'search', order: 'asc', tie: listSort } : listSort;
+        return {
+            text,
+            conditions,
+            tags: {
+                include: [...(tagFilterData.selected ?? [])],
+                exclude: [...(tagFilterData.excluded ?? [])],
+                mode: readTagMode(),
+            },
+            ranges: readRanges(),
+            fav: triStateToBoolean(filter.getFilterData(FILTER_TYPES.FAV)),
+            group: triStateToBoolean(filter.getFilterData(FILTER_TYPES.GROUP)),
+            sort,
+            folderCase: readFolderCase(),
+        };
+    }
+
+    /**
+     * @param {Partial<import('./character-view.js').CharacterView>} changes
+     * @param {object} [options]
+     * @param {boolean} [options.fromSearchBox]
+     */
+    function setView(changes, { fromSearchBox = false } = {}) {
+        const current = getView();
+        const pending = fromSearchBox ? null : pendingSearchView;
+        if (!fromSearchBox) pendingSearchView = null;
+        const next = { ...current, ...pending, ...changes };
+        if (sameView(current, next)) return;
+
+        filter.setFilterData(FILTER_TYPES.SEARCH, serializeSearchText(next), true);
+        filter.setFilterData(FILTER_TYPES.TAG, { selected: [...next.tags.include], excluded: [...next.tags.exclude] }, true);
+        writeTagMode(next.tags.mode === 'or' ? 'or' : 'and');
+        writeRanges(next.ranges);
+        writeFolderCase(next.folderCase);
+        filter.setFilterData(FILTER_TYPES.FAV, booleanToTriState(next.fav), true);
+        filter.setFilterData(FILTER_TYPES.GROUP, booleanToTriState(next.group), true);
+        if (JSON.stringify(current.sort) !== JSON.stringify(next.sort)) {
+            searchSortSelected = next.sort.field === 'search';
+            if (!searchSortSelected) {
+                const random = next.sort.field === 'random';
+                keepSort(random ? 'name' : next.sort.field, random ? 'random' : next.sort.order, next.sort.field === 'fav' ? 'boolean' : undefined);
+            }
+        }
+        resetListPositionOnNextPrint = true;
+        if (!fromSearchBox) showViewInSearchBox();
+        savedViews().refresh();
+        printDebounced();
+    }
+
+    /**
+     * A change of the filter from the person (a tag bar's chip): what the search box has is applied first.
+     * @param {string} filterType
+     * @param {any} data
+     */
+    function setFilterFromUser(filterType, data) {
+        if (pendingSearchView !== null) flushPendingSearch();
+        if (JSON.stringify(filter.getFilterData(filterType)) !== JSON.stringify(data)) resetListPositionOnNextPrint = true;
+        filter.setFilterData(filterType, data);
+    }
+
+    /** @param {import('./character-view.js').CharacterView} shown */
+    function listQuery(shown) {
+        return buildCharacterQuery({ ...viewToQueryState(shown, { includeGroups: true }), folderOrder: tagQuerySortField() });
+    }
+
+    /**
+     * @param {boolean} fallback
+     * @returns {import('./character-repository.js').FavsQuery}
+     */
+    function hotswapQuery(fallback) {
+        const kept = sortKept();
+        const isRandom = kept.order === 'random';
+        const { filter: favFilter, sort } = buildCharacterQuery({
+            fav: true,
+            includeGroups: true,
+            searchTerm: filter.getFilterData(FILTER_TYPES.SEARCH) || '',
+            sortField: isRandom ? 'random' : kept.field,
+            sortOrder: kept.order === 'desc' ? 'desc' : 'asc',
+            randomSeed: isRandom ? getRandomSortSeed(view.store, 'random_seed') : undefined,
+        });
+        return { filter: favFilter, sort: fallback ? fallbackSort(favFilter) : sort, pageSize: HOTSWAP_FAVS_LIMIT };
+    }
+
+    // ----- Its page -----
+
+    let listPageSize = 25;
+    let activeListQuery = null;
+    let listRequest = 0;
+    let pageFetchesInFlight = 0;
+    let visibleRefreshPending = false;
+    let serverPagedList = false;
+    /** @type {Entity[]} */
+    let renderedPageEntities = [];
+    /** @type {CharacterListPageContext} */
+    let listPageContext = { query: null, queryKey: '', pageOffset: 0, total: 0, totalApprox: false };
+
+    /** @returns {(import('/ui/entry.js').NewUi['characterBrowser']) | null} the controls and rows the page drew */
+    function listUi() {
+        if (drawer) return newUiStarted() ? newUi().characterBrowser : null;
+        return /** @type {any} */ (drawn);
+    }
+
+    function pageSize() {
+        return Number(view.get('page_size', 0)) || per_page_default;
+    }
+
+    function replaceRenderedCharacterEntity(id, character) {
+        renderedPageEntities = renderedPageEntities.map(entity =>
+            entity.type === 'character' && entity.id === id ? characterToEntity(character) : entity);
+    }
+
+    /** @param {string} id */
+    function updateRow(id) {
+        const character = charactersStore.get(id);
+        if (!character || !renderedPageEntities.some(entity => entity.type === 'character' && entity.id === id)) return false;
+        replaceRenderedCharacterEntity(id, character);
+        void drawRows();
+        return true;
+    }
+
+    /** @param {string} id */
+    function removeRow(id) {
+        if (!renderedPageEntities.some(entity => entity.type === 'character' && entity.id === id)) return false;
+        renderedPageEntities = renderedPageEntities.filter(entity => !(entity.type === 'character' && entity.id === id));
+        void drawRows();
+        return true;
+    }
+
+    /** @returns {Map<string, string[]>} the tags of each row drawn from a server answer, not from the held stores */
+    function uncachedRowTagIds() {
+        /** @type {Map<string, string[]>} */
+        const found = new Map();
+        for (const entity of renderedPageEntities) {
+            if (!isUncachedRow(entity)) continue;
+            found.set(String(entity.id), Array.isArray(entity.item?.tag_ids) ? entity.item.tag_ids : []);
+        }
+        return found;
+    }
+
+    /**
+     * @param {string} key
+     * @param {string[]} tagIds
+     * @param {number} fetchStamp
+     */
+    function setUncachedRowTagIds(key, tagIds, fetchStamp) {
+        let changed = false;
+        renderedPageEntities = renderedPageEntities.map((entity) => {
+            if ((entity.type !== 'character' && entity.type !== 'group') || String(entity.id) !== key) return entity;
+            const item = { ...entity.item, tag_ids: [...tagIds], tagFetchStamp: fetchStamp };
+            changed = true;
+            return entity.type === 'group' ? groupToEntity(item) : characterToEntity(item);
+        });
+        if (changed) void drawRows();
+    }
+
+    function refreshCurrentPage() {
+        if (!serverPagedList || !listUi()) return false;
+        void loadPage(saveCharactersPage || 1, listPageSize, { keepScroll: true });
+        return true;
+    }
+
+    function onVisible() {
+        if (!isShowing()) return;
+        if (pageFetchesInFlight > 0) {
+            visibleRefreshPending = true;
+            return;
+        }
+        if (!serverPagedList) return;
+        refreshCurrentPage();
+    }
+
+    const refreshSaved = debounce(() => onVisible(), 100);
+
+    /** @param {boolean} [fullRefresh] the first page, at its top */
+    async function print(fullRefresh = false) {
+        if (disposed || !listUi()) return;
+        if (!listPlaceRead) {
+            listPlaceRead = true;
+            listPlace = listPlaceOf(view.get('place', null));
+        }
+        if (!pageRead) {
+            pageRead = true;
+            saveCharactersPage = Number(view.get('page', 1)) || 1;
+        }
+        const resumed = resumingListPlace ? listPlace : null;
+        const reset = !resumed && (fullRefresh || resetListPositionOnNextPrint);
+        resetListPositionOnNextPrint = false;
+        if (reset) saveCharactersPage = 1;
+        verifySearchSortRule();
+        const current = getView();
+        keepView(current);
+        showViewInSearchBox();
+        savedViews().refresh();
+        printTagFilters(tag_filter_type.group_members_list);
+        printTagFilters(tag_filter_type.group_candidates_list);
+        printListTagFilters(list);
+        applyTagsOnCharacterSelect();
+        applyTagsOnGroupSelect();
+        listPageSize = pageSize();
+        activeListQuery = listQuery(current);
+        serverPagedList = true;
+        const page = resumed ? Math.floor(resumed.position / listPageSize) + 1 : saveCharactersPage || 1;
+        await loadPage(page, listPageSize, { reset, keepScroll: resumed !== null });
+    }
+
+    /**
+     * The repository retains its cache, query pins and fresh-answer callbacks. Solid owns the DOM.
+     * `keepScroll`, or a reload of the same page, keeps the list's place: when its row has moved to another page of the
+     * same query (and `follow`), that page is loaded instead.
+     */
+    async function loadPage(page, size, { reset = false, keepScroll = false, follow = true } = {}) {
+        const rows = rowsElement();
+        if (!activeListQuery || !listUi() || !rows || disposed) return;
+        const request = ++listRequest;
+        const query = activeListQuery;
+        const oldPage = saveCharactersPage || 1;
+        const top = rows.scrollTop;
+        const bottom = top + rows.clientHeight >= rows.scrollHeight - 1;
+        const scrollTo = reset ? 'top' : keepScroll || page === oldPage ? 'place' : page > oldPage && bottom ? 'top' : page < oldPage && top <= 1 ? 'bottom' : top;
+        let fresh = null;
+        let committed = false;
+        let resolvedSort = query.sort;
+        const commit = async (result, preserveScroll = false) => {
+            if (request !== listRequest || query !== activeListQuery) return;
+            const scroll = preserveScroll ? 'place' : scrollTo;
+            const keptTop = preserveScroll ? rows.scrollTop : top;
+            const answered = Array.isArray(result.rows) ? result.rows : [];
+            const total = Number(String(result.total ?? 0).replace(/^~/, ''));
+            saveCharactersTotal = Number.isFinite(total) ? total : 0;
+            const last = Math.max(1, Math.ceil(saveCharactersTotal / size));
+            if (page > last && answered.length === 0) {
+                await loadPage(last, size, { keepScroll: true });
+                return;
+            }
+            saveCharactersPage = page;
+            view.set('page', page === 1 ? undefined : page);
+            listPageSize = size;
+            renderedPageEntities = answered.map(queryRowToEntity);
+            listPageContext = {
+                query: { filter: query.filter, sort: resolvedSort },
+                queryKey: JSON.stringify({ filter: query.filter, sort: resolvedSort }),
+                pageOffset: (page - 1) * size,
+                total: saveCharactersTotal,
+                totalApprox: isApproxTotal(result.total),
+            };
+            if (result.favs) showFavs?.(result.favs);
+            if (result.nameStyles) (drawer ? setNameStyles : addNameStyles)(LIST_NAME_STYLES, result.nameStyles);
+            await drawRows();
+            if (request !== listRequest) return;
+            readDivider ??= searchReadDivider(view.store, isShowing, () => t`↑ Unread ↑`);
+            readDivider(rows, listPageContext.queryKey, listPageContext.pageOffset);
+            if (scroll === 'place' && listPlace) {
+                const { row } = listPlace;
+                if (follow && !renderedPageEntities.some(entity => rowKey(entity) === row)) {
+                    const found = await findPage(entity => rowKey(entity) === row, size);
+                    if (request !== listRequest) return;
+                    if (found > 0 && found !== page) {
+                        await loadPage(found, size, { keepScroll: true, follow: false });
+                        return;
+                    }
+                }
+                if (!showListPlace(rows) && listShowsRows(rows)) {
+                    rows.scrollTop = keptTop;
+                    setListPlace(placeInView(rows) ?? listPlace);
+                }
+            } else {
+                rows.scrollTop = scroll === 'bottom' ? rows.scrollHeight : scroll === 'top' ? 0 : scroll === 'place' ? keptTop : scroll;
+                setListPlace(null);
+                settleListLayout(rows);
+            }
+            bulk().onPageLoad();
+            await eventSource.emit(event_types.CHARACTER_PAGE_LOADED, list);
+        };
+        pageFetchesInFlight++;
+        listUi()?.loading(true);
+        try {
+            const sortedPage = await queryWithSortFallback(query.filter, query.sort, trySort => characterRepository.query(query.filter, trySort, page, size, PAGE_WANT, {
+                ...(showFavs ? { favs: hotswapQuery(trySort !== query.sort) } : {}), draws: LIST_NAME_STYLES,
+                onFresh: result => {
+                    if (request !== listRequest || query !== activeListQuery) return;
+                    fresh = result;
+                    if (committed) void commit(result, true).catch(error => console.error('[characters] fresh page:', error));
+                },
+            }));
+            resolvedSort = sortedPage.sort;
+            await commit(fresh ?? sortedPage.result);
+            committed = true;
+        } catch (error) {
+            if (request === listRequest) listUi()?.loading(false, error.message ?? String(error));
+            console.error('[characters] page query:', error);
+        } finally {
+            pageFetchesInFlight--;
+            if (pageFetchesInFlight === 0 && visibleRefreshPending) {
+                visibleRefreshPending = false;
+                onVisible();
+            }
+        }
+    }
+
+    /** @param {number} page */
+    function goToPage(page) {
+        return loadPage(page, listPageSize);
+    }
+
+    function browserRow(entity, index) {
+        const item = entity.item;
+        const group = entity.type === 'group';
+        const folder = entity.type === 'folder';
+        const members = group ? (item.members ?? []).map(id => charactersStore.get(id)).filter(Boolean) : [];
+        const name = folder && item.id === 'none' ? t`Go back` : String(item.name ?? '');
+        const resident = group ? groupsStore.get(String(entity.id)) : charactersStore.get(String(entity.id));
+        const current = group || isFetchedTagIdsCurrent(String(entity.id), item.tagFetchStamp);
+        const ids = current && Array.isArray(item.tag_ids) ? item.tag_ids : resident?.tag_ids ?? [];
+        if (!folder && !group && current && resident && !arraysHaveSameMembers(resident.tag_ids, ids)) {
+            charactersStore.update(String(entity.id), { tag_ids: ids });
+            heldTagIdsRead(String(entity.id), item.tagFetchStamp);
+        }
+        return {
+            id: `${entity.type}:${entity.id}`, entity: String(entity.id), type: entity.type,
+            name, thing: String(item.thing ?? ''), image: folder || group ? '' : characterThumbnail(item),
+            favorite: normalizeFav(item.fav),
+            description: String(item.data?.creator_notes ?? ''), version: String(item.data?.character_version ?? ''),
+            creator: String(item.data?.creator ?? ''), auxiliary: auxiliaryField(),
+            filename: !folder && !group ? item.avatar : '',
+            position: listPageContext.pageOffset + index,
+            count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : group ? `${members.length} ${members.length === 1 ? t`character` : t`characters`}` : '',
+            tags: folder ? [] : inlineTagView(ids, filter), groupAvatar: group ? getGroupAvatarView(item) : undefined,
+            members: members.map(member => ({ thing: String(member.thing ?? ''), text: member.name, labelKind: 'name' })),
+        };
+    }
+
+    async function drawRows() {
+        const ui = listUi();
+        if (!ui) return;
+        await ui.show({ rows: renderedPageEntities.map(browserRow), page: saveCharactersPage || 1,
+            size: listPageSize, total: saveCharactersTotal, approximate: listPageContext.totalApprox });
+        const rows = rowsElement();
+        if (!listResize || !rows) return;
+        listResize.disconnect();
+        listResize.observe(rows);
+        for (const row of rows.querySelectorAll('[data-search-result-id]')) listResize.observe(row);
+    }
+
+    /**
+     * @param {(entity: Entity) => boolean} isEntity
+     * @param {number} size
+     * @returns {Promise<number>} the page of the list it is on, or -1
+     */
+    async function findPage(isEntity, size) {
+        const { filter: queryFilter, sort: requestedSort } = listQuery(getView());
+        let sort = requestedSort;
+        for (let chunk = 1; ; chunk++) {
+            const sortedPage = await queryWithSortFallback(queryFilter, sort,
+                trySort => characterRepository.query(queryFilter, trySort, chunk, FIND_PAGE_CHUNK_SIZE, ['rows']));
+            sort = sortedPage.sort;
+            const rows = sortedPage.result.rows ?? [];
+            const index = rows.findIndex(row => isEntity(queryRowToEntity(row)));
+            if (index !== -1) return Math.floor(((chunk - 1) * FIND_PAGE_CHUNK_SIZE + index) / size) + 1;
+            if (rows.length < FIND_PAGE_CHUNK_SIZE) return -1;
+        }
+    }
+
+    // ----- Its saved views and folders -----
+
+    /**
+     * @param {string} id
+     * @param {import('./character-view.js').CharacterView | null} pinned
+     */
+    async function pinSavedViewPage(id, pinned) {
+        const owner = `view:${id}`;
+        if (!pinned) {
+            await characterRepository.unpinPages(owner);
+            return;
+        }
+        const { filter: pinnedFilter, sort } = listQuery(pinned);
+        await characterRepository.pinPage(owner, pinnedFilter, sort, 1, pageSize(), PAGE_WANT);
+    }
+
+    /** @type {ReturnType<typeof createSavedViews> | null} */
+    let savedViewsMade = null;
+    /** Made at first use: the drawer's list is made as its module loads, before the modules its picker uses are. */
+    const savedViews = () => savedViewsMade ??= createSavedViews({
+        getView,
+        setView: shown => setView(shown),
+        sameView,
+        headers: () => getRequestHeaders(),
+        storage: view.store,
+        translate: t,
+        folders: {
+            list: readOpenFolderPage,
+            get: id => readFolder(id, 'OPEN'),
+        },
+        pinView: (id, pinned) => void pinSavedViewPage(id, pinned),
+        publish: state => listUi()?.controls.showSaved(state),
+    });
+    /** @type {(() => void) | null} */
+    let unwatchTagBar = null;
+
+    /** Shows the rest case when the folder whose case is shown is no longer a closed folder. */
+    async function leaveMissingFolderCase() {
+        const folderCase = getView().folderCase;
+        if (folderCase === 'none') return;
+        const folder = await readFolder(folderCase, 'CLOSED');
+        if (folder === null && getView().folderCase === folderCase) setView({ folderCase: 'none' });
+    }
+
+    // ----- Its bulk selection, tag bar, search form and gallery -----
+
+    /** @returns {import('./BulkEditOverlay.js').BulkEditOverlay} */
+    function bulk() {
+        bulkSelection ??= drawer ? characterGroupOverlay : characterGroupOverlay.forList(list);
+        return bulkSelection;
+    }
+
+    /** @param {boolean} shown */
+    function showSearchForm(shown) {
+        if (!hosts?.searchForm || !hosts.searchButton) return;
+        $(hosts.searchForm).toggle(shown);
+        $(hosts.searchButton).toggleClass('active', shown);
+    }
+
+    function onSearchButton() {
+        if (!hosts?.searchForm) return;
+        const shown = !$(hosts.searchForm).is(':visible');
+        showSearchForm(shown);
+        view.set('search_form_visible', shown);
+        if (shown) document.getElementById(controlId('character_search_bar'))?.focus();
+    }
+
+    const onPageHide = () => flushPendingSearch();
+
+    /**
+     * Takes its hosts and answers the ports its controls and rows act through.
+     * @param {CharacterListHosts} given
+     */
+    function ports(given) {
+        hosts = given;
+        const rows = given.rows;
+        // The list keeps its place by the row at its top; the browser's own anchoring would move it by another node.
+        rows.style.overflowAnchor = 'none';
+        rows.addEventListener('scroll', onListScroll, { passive: true });
+        listResize = new ResizeObserver(() => onListResize(rows));
+        listResize.observe(rows);
+        given.searchButton?.addEventListener('click', onSearchButton);
+        window.addEventListener('pagehide', onPageHide);
+        const tagUi = characterTagFilterUi(list);
+        return {
+            actions: {
+                mode(selecting) { selecting ? bulk().selectState() : bulk().browseState(); },
+                all: () => bulk().toggleSelectAll(),
+                toggle: (id, position, shift) => bulk().toggleCharacter(id, position, shift),
+                async activate(type, id) {
+                    if (type === 'folder') { setView({ folderCase: id }); return; }
+                    if (type === 'group') {
+                        const item = renderedPageEntities.find(row => row.type === 'group' && String(row.id) === id)?.item;
+                        if (item) cacheGroup(item);
+                        await openGroupById(id);
+                    } else {
+                        await selectCharacterByAvatar(id);
+                    }
+                },
+                async bulk(action) {
+                    await bulk()[{ favorite: 'handleContextMenuFavorite', tag: 'handleContextMenuTag', duplicate: 'handleContextMenuDuplicate', persona: 'handleContextMenuPersona', delete: 'handleContextMenuDelete' }[action]]();
+                },
+            },
+            controls: {
+                change(changed, typing) {
+                    if (typing) {
+                        pendingSearchView = changed;
+                        debouncedSearch();
+                    } else {
+                        pendingSearchView = null;
+                        setView(changed, { fromSearchBox: true });
+                        showViewInSearchBox();
+                    }
+                },
+                token(raw) {
+                    if (!raw.endsWith(' ')) return null;
+                    const text = raw.slice(0, -1);
+                    const match = text.match(/(?:^|\s)(-)?([A-Za-z][A-Za-z0-9_]*):("[^"]*"|\S+)$/);
+                    const field = match ? canonicalSearchField(match[2]) : null;
+                    return match && field ? { text: text.slice(0, match.index), condition: { field, op: match[1] ? 'not_contains' : 'contains', value: match[3] } } : null;
+                },
+                searchTags: async term => {
+                    const page = await searchTagsByName(term); return page ? page.rows.map(tag => ({ id: String(tag.id), name: String(tag.name), thing: tag.thing })) : null;
+                },
+                tagNames: async ids => {
+                    const tagLookup = await readTagsForIds(ids); if (!tagLookup) return null;
+                    return ids.map(id => { const tag = tagLookup.tags.get(id); return { id, name: tag ? String(tag.name) : '', thing: tag?.thing, deleted: tagLookup.gone.has(id), canonicalId: tag?.id }; });
+                },
+                sort: setSort,
+                reroll() { rerollRandomSortSeed(view.store, 'random_seed'); void print(true); },
+                sorts: characterSorts,
+                fields: Object.entries(SEARCH_FIELDS).map(([value, aliases]) => ({ value, aliases: [...aliases], label: fieldLabels[value] ?? value })),
+                ranges: Object.entries(RANGE_FIELDS).map(([field, { unit }]) => ({ field, unit, label: rangeLabels[field] ?? field })),
+                tagAction: tagUi.activate, moreTags: tagUi.more, removeFolder: tagUi.removeFolder, saved: savedViews().ports,
+            },
+            old: {
+                page: goToPage,
+                async size(size) {
+                    view.set('page_size', Number(size));
+                    await loadPage(1, size, { reset: true });
+                },
+            },
+        };
+    }
+
+    const list = {
+        view,
+        filter,
+        idPrefix,
+        drawer,
+        /** the controls and rows the page drew, null until then */
+        ui: listUi,
+        rowsElement,
+        tagFiltersElement: () => hosts?.tagFilters ?? null,
+        bulk,
+        print,
+        printDebounced,
+        refreshCurrentPage,
+        goToPage,
+        findPage,
+        getView,
+        setView,
+        setSort,
+        setFilterFromUser,
+        refreshSearchControls: showViewInSearchBox,
+        hasActiveSearch,
+        pageContext: () => listPageContext,
+        rows: () => renderedPageEntities,
+        pageSize,
+        updateRow,
+        removeRow,
+        uncachedRowTagIds,
+        setUncachedRowTagIds,
+        redraw: () => void drawRows(),
+        resetPositionOnNextPrint() { resetListPositionOnNextPrint = true; },
+        showing: isShowing,
+        onVisible,
+        /** a character it may show was saved: its row now, then its page again, which the edit may change */
+        saved(id) {
+            updateRow(id);
+            refreshSaved();
+        },
+        fetchMark: () => listRequest,
+        /** @param {number} mark from `fetchMark` */
+        fetchedSince: mark => listRequest !== mark,
+        /** its tag bar's state the view settings don't keep: whether it lists more than the first used tags */
+        tagBar: { expanded: false },
+        tagBarShown: () => view.get('tag_bar_shown', false) === true,
+        /** @param {boolean} shown */
+        setTagBarShown(shown) { view.set('tag_bar_shown', shown); },
+        /** what the tags' folder navigation asks of it */
+        folders: {
+            /** @param {string} folderCase */
+            show: folderCase => setView({ folderCase }),
+            read: () => getView().folderCase,
+            /** which closed folders there are, or how they are named or ordered, may have changed */
+            listChanged: () => {
+                printDebounced();
+                void leaveMissingFolderCase();
+            },
+            /** @param {string} tagId whether it draws the tag as a folder entry or shows its folder case */
+            shows: tagId => getView().folderCase === tagId || renderedPageEntities.some(entity => entity.type === 'folder' && entity.id === tagId),
+        },
+        grid: () => view.get('grid', true) !== false,
+        showGrid: () => showGrid?.(view.get('grid', true) !== false),
+        toggleGrid() {
+            view.set('grid', view.get('grid', true) === false);
+            showGrid?.(view.get('grid', true) !== false);
+        },
+        savedViews,
+        ports,
+        /**
+         * Takes up what the view settings keep before the list is first drawn: its search, filters, selection and
+         * saved view.
+         */
+        restore() {
+            restoreView();
+            savedViews().apply();
+        },
+        /** The app is ready: prints no longer resume the place it kept; the saved view is read from the server. */
+        async ready() {
+            resumingListPlace = false;
+            showSearchForm(view.get('search_form_visible', false) === true);
+            void leaveMissingFolderCase();
+            await savedViews().restore();
+        },
+        /**
+         * Draws it into `given`, for a list the page tab makes: its controls and rows, in its session.
+         * @param {CharacterListHosts} given
+         * @param {{ commandTarget?: HTMLElement }} [where] where its bulk commands' keys are listened to; the window
+         *   when absent
+         */
+        mount(given, { commandTarget } = {}) {
+            if (drawer) throw new Error('The drawer\'s character list is drawn by the page\'s start');
+            const givenPorts = ports(given);
+            drawn = newUi().characterLists.mount({ ...given, ...givenPorts }, { ...(view.session === undefined ? {} : { session: view.session }), idPrefix, ...(commandTarget ? { commandTarget } : {}) });
+            unwatchTagBar = watchTagFilterBar(given.tagFilters);
+            showViewInSearchBox();
+            savedViews().refresh();
+            printListTagFilters(list);
+        },
+        /** Reads its view settings and draws its first page, for a list the page tab made and mounted. */
+        async start() {
+            await view.refresh();
+            list.restore();
+            showGrid?.(list.grid());
+            await print(false);
+            await list.ready();
+        },
+        dispose() {
+            disposed = true;
+            lists.delete(list);
+            window.removeEventListener('pagehide', onPageHide);
+            flushPendingSearch();
+            hosts?.rows.removeEventListener('scroll', onListScroll);
+            hosts?.searchButton?.removeEventListener('click', onSearchButton);
+            listResize?.disconnect();
+            readDivider?.dispose();
+            savedViewsMade?.dispose();
+            unwatchTagBar?.();
+            drawn?.dispose();
+            drawn = null;
+        },
+    };
+    lists.add(list);
+    return list;
+}
+
+/** @typedef {ReturnType<typeof createCharacterList>} CharacterList */
+
+/** The drawer's character list, as the old page's session resolves its view. */
+const drawer = createCharacterList({
+    view: viewHandle('character_list'),
+    drawer: true,
+    showing: isCharacterListShowing,
+    showFavs: favs => showHotswapFavs(favs),
+    showGrid: grid => document.body.classList.toggle('charGalleryGrid', grid),
+});
+
+/** @returns {CharacterList} the drawer's character list */
+export function drawerCharacterList() {
+    return drawer;
+}
+
+/** The drawer list's filter, which older code and extensions read and set. */
+export const entitiesFilter = drawer.filter;
+
+/**
+ * Prints every list again soon: the page each shows, at its place. It shares each list's own debounce, so that a list
+ * asked by both prints once.
+ */
+export function printCharactersDebounced() {
+    for (const list of characterLists()) list.printDebounced();
+}
+
+/** @param {boolean} [fullRefresh] each list's first page, at its top */
+export async function printCharacters(fullRefresh = false) {
+    await Promise.all(characterLists().map(list => list.print(fullRefresh)));
+}
+
+/**
+ * The drawer list's sort as kept, apart from relevance while searching: `order` 'random' for a random order.
+ * @returns {{ field: string, order: string, rule: string | null }}
+ */
+export function getCharacterListSort() {
+    const rule = drawer.view.get('sort_rule', null);
+    return { field: String(drawer.view.get('sort_field', 'name')), order: String(drawer.view.get('sort_order', 'asc')), rule: typeof rule === 'string' ? rule : null };
+}
+
+/** Draws the drawer's gallery rows as a grid or a list, as its view says. */
+export function showCharacterGalleryGrid() {
+    drawer.showGrid();
+}
+
+export function toggleCharacterGalleryGrid() {
+    drawer.toggleGrid();
+}
+
+export function resetCharacterListPositionOnNextPrint() {
+    drawer.resetPositionOnNextPrint();
+}
+
+/**
+ * @param {FilterHelper} filterHelper
+ * @param {string} filterType
+ * @param {any} data
+ */
+export function setFilterDataFromUser(filterHelper, filterType, data) {
+    const list = characterListOf(filterHelper);
+    if (list) list.setFilterFromUser(filterType, data);
+    else filterHelper.setFilterData(filterType, data);
+}
+
+export function refreshCharacterSearchControls() {
+    for (const list of characterLists()) list.refreshSearchControls();
+}
+
+/** @param {string} value */
+export function setCharacterSort(value) {
+    drawer.setSort(value);
+}
+
+/** @param {string} id */
+export function updateCharacterListRow(id) {
+    let shown = false;
+    for (const list of characterLists()) shown = list.updateRow(id) || shown;
+    return shown;
+}
+
+/**
+ * Finish a successful character write. Re-query because an edit can change search
+ * membership, ordering, counts and favorites, even when its row isn't on this page.
+ * Hidden lists are refreshed when shown.
+ * @param {Character} character
+ * @returns {Promise<void>}
+ */
+export function characterSaved(character) {
+    for (const list of characterLists()) list.saved(character.avatar);
+    return eventSource.emit(event_types.CHARACTER_EDITED, { detail: { character } });
+}
+
+/**
+ * @returns {Map<string, string[]>} the tags of each row the lists drew from a server answer, not from the held stores
  */
 export function getUncachedRowTagIds() {
-    /** @type {Map<string, string[]>} */
     const found = new Map();
-    for (const entity of renderedPageEntities) {
-        if (!isUncachedRow(entity)) continue;
-        found.set(String(entity.id), Array.isArray(entity.item?.tag_ids) ? entity.item.tag_ids : []);
-    }
+    for (const list of characterLists()) for (const [key, ids] of list.uncachedRowTagIds()) found.set(key, ids);
     return found;
 }
 
@@ -275,53 +1163,37 @@ export function getUncachedRowTagIds() {
  * @param {number} fetchStamp
  */
 export function setUncachedRowTagIds(key, tagIds, fetchStamp) {
-    let changed = false;
-    renderedPageEntities = renderedPageEntities.map((entity) => {
-        if ((entity.type !== 'character' && entity.type !== 'group') || String(entity.id) !== key) return entity;
-        const item = { ...entity.item, tag_ids: [...tagIds], tagFetchStamp: fetchStamp };
-        changed = true;
-        return entity.type === 'group' ? groupToEntity(item) : characterToEntity(item);
-    });
-    if (changed) void drawCharacterRows();
+    for (const list of characterLists()) list.setUncachedRowTagIds(key, tagIds, fetchStamp);
 }
 
 export function redrawUncachedRows() {
-    void drawCharacterRows();
+    for (const list of characterLists()) list.redraw();
 }
 
+/** @param {string} id a deleted character's */
 export function removeCharacterListRow(id) {
-    if (!renderedPageEntities.some(entity => entity.type === 'character' && entity.id === id)) return false;
-    renderedPageEntities = renderedPageEntities.filter(entity => !(entity.type === 'character' && entity.id === id));
-    void drawCharacterRows();
-    return true;
+    let removed = false;
+    for (const list of characterLists()) removed = list.removeRow(id) || removed;
+    return removed;
 }
 
 export function refreshCharacterListCurrentPage() {
-    if (!serverPagedList || !newUiStarted()) return false;
-    void loadCharacterPage(saveCharactersPage || 1, listPageSize, { keepScroll: true });
-    return true;
+    return drawer.refreshCurrentPage();
 }
 
-let listPageSize = 25;
-let activeListQuery = null;
-let listRequest = 0;
-let pageFetchesInFlight = 0;
-let visibleRefreshPending = false;
-let serverPagedList = false;
-
 /**
- * @returns {number} a mark of the list's page fetches so far, for `characterListFetchedSince`
+ * @returns {number} a mark of the drawer list's page fetches so far, for `characterListFetchedSince`
  */
 export function characterListFetchMark() {
-    return listRequest;
+    return drawer.fetchMark();
 }
 
 /**
  * @param {number} mark from `characterListFetchMark`
- * @returns {boolean} whether the list has started a page fetch since the mark
+ * @returns {boolean} whether the drawer list has started a page fetch since the mark
  */
 export function characterListFetchedSince(mark) {
-    return listRequest !== mark;
+    return drawer.fetchedSince(mark);
 }
 
 export function isCharacterListShowing() {
@@ -330,300 +1202,78 @@ export function isCharacterListShowing() {
 }
 
 export function hasActiveCharacterSearch() {
-    return String(entitiesFilter.getFilterData(FILTER_TYPES.SEARCH) ?? '').trim().length > 0;
+    return drawer.hasActiveSearch();
 }
 
 export function onCharacterListVisible() {
-    if (!isCharacterListShowing()) return;
-    if (pageFetchesInFlight > 0) {
-        visibleRefreshPending = true;
-        return;
-    }
-    if (!serverPagedList) return;
-    refreshCharacterListCurrentPage();
+    drawer.onVisible();
 }
-
-/** @type {('rows'|'total')[]} */
-const PAGE_WANT = ['rows', 'total'];
-
-/** @type {Entity[]} */
-let renderedPageEntities = [];
-
-/**
- * @typedef {object} CharacterListPageContext
- * @property {{ filter: object, sort: object|undefined } | null} query
- * @property {string} queryKey
- * @property {number} pageOffset
- * @property {number} total
- * @property {boolean} totalApprox
- */
-
-/** @type {CharacterListPageContext} */
-let listPageContext = { query: null, queryKey: '', pageOffset: 0, total: 0, totalApprox: false };
 
 /**
  * @returns {CharacterListPageContext}
  */
 export function getCharacterListPageContext() {
-    return listPageContext;
+    return drawer.pageContext();
 }
 
-function replaceRenderedCharacterEntity(id, character) {
-    renderedPageEntities = renderedPageEntities.map(entity =>
-        entity.type === 'character' && entity.id === id ? characterToEntity(character) : entity);
-}
-
-export async function printCharacters(fullRefresh = false) {
-    if (!newUiStarted()) return;
-    if (!listPlaceRead) {
-        listPlaceRead = true;
-        listPlace = listPlaceOf(viewState(LIST_PLACE, null));
-    }
-    const resumed = resumingListPlace ? listPlace : null;
-    const reset = !resumed && (fullRefresh || resetListPositionOnNextPrint);
-    resetListPositionOnNextPrint = false;
-    if (reset) saveCharactersPage = 1;
-    verifyCharactersSearchSortRule();
-    showViewInSearchBox();
-    refreshSavedViewState();
-    printTagFilters(tag_filter_type.character);
-    printTagFilters(tag_filter_type.group_members_list);
-    printTagFilters(tag_filter_type.group_candidates_list);
-    applyTagsOnCharacterSelect();
-    applyTagsOnGroupSelect();
-    listPageSize = Number(viewState(PAGE_SIZE, 0)) || per_page_default;
-    activeListQuery = buildCharacterQueryFromCurrentFilterState();
-    serverPagedList = true;
-    const page = resumed ? Math.floor(resumed.position / listPageSize) + 1 : saveCharactersPage || 1;
-    await loadCharacterPage(page, listPageSize, { reset, keepScroll: resumed !== null });
+/** @param {number} page */
+export function goToCharacterListPage(page) {
+    return drawer.goToPage(page);
 }
 
 /**
- * The repository retains its cache, query pins and fresh-answer callbacks. Solid owns the DOM.
- * `keepScroll`, or a reload of the same page, keeps the list's place: when its row has moved to another page of the
- * same query (and `follow`), that page is loaded instead.
+ * @param {(entity: Entity) => boolean} isEntity
+ * @param {number} pageSize
+ * @returns {Promise<number>}
  */
-async function loadCharacterPage(page, size, { reset = false, keepScroll = false, follow = true } = {}) {
-    if (!activeListQuery || !newUiStarted()) return;
-    const request = ++listRequest;
-    const query = activeListQuery;
-    const list = /** @type {HTMLElement} */ (document.getElementById('rm_print_characters_block'));
-    const oldPage = saveCharactersPage || 1;
-    const top = list.scrollTop;
-    const bottom = top + list.clientHeight >= list.scrollHeight - 1;
-    const scrollTo = reset ? 'top' : keepScroll || page === oldPage ? 'place' : page > oldPage && bottom ? 'top' : page < oldPage && top <= 1 ? 'bottom' : top;
-    let fresh = null;
-    let committed = false;
-    let resolvedSort = query.sort;
-    const commit = async (result, preserveScroll = false) => {
-        if (request !== listRequest || query !== activeListQuery) return;
-        const scroll = preserveScroll ? 'place' : scrollTo;
-        const keptTop = preserveScroll ? list.scrollTop : top;
-        const rows = Array.isArray(result.rows) ? result.rows : [];
-        const total = Number(String(result.total ?? 0).replace(/^~/, ''));
-        saveCharactersTotal = Number.isFinite(total) ? total : 0;
-        const last = Math.max(1, Math.ceil(saveCharactersTotal / size));
-        if (page > last && rows.length === 0) {
-            await loadCharacterPage(last, size, { keepScroll: true });
-            return;
-        }
-        saveCharactersPage = page;
-        listPageSize = size;
-        renderedPageEntities = rows.map(queryRowToEntity);
-        listPageContext = {
-            query: { filter: query.filter, sort: resolvedSort },
-            queryKey: JSON.stringify({ filter: query.filter, sort: resolvedSort }),
-            pageOffset: (page - 1) * size,
-            total: saveCharactersTotal,
-            totalApprox: isApproxTotal(result.total),
-        };
-        if (result.favs) showHotswapFavs(result.favs);
-        if (result.nameStyles) setNameStyles(LIST_NAME_STYLES, result.nameStyles);
-        await drawCharacterRows();
-        if (request !== listRequest) return;
-        drawSearchReadDivider?.(list, listPageContext.queryKey, listPageContext.pageOffset);
-        if (scroll === 'place' && listPlace) {
-            const { row } = listPlace;
-            if (follow && !renderedPageEntities.some(entity => rowKey(entity) === row)) {
-                const found = await findCharacterListPage(entity => rowKey(entity) === row, size);
-                if (request !== listRequest) return;
-                if (found > 0 && found !== page) {
-                    await loadCharacterPage(found, size, { keepScroll: true, follow: false });
-                    return;
-                }
-            }
-            if (!showListPlace(list) && listShowsRows(list)) {
-                list.scrollTop = keptTop;
-                setListPlace(placeInView(list) ?? listPlace);
-            }
-        } else {
-            list.scrollTop = scroll === 'bottom' ? list.scrollHeight : scroll === 'top' ? 0 : scroll === 'place' ? keptTop : scroll;
-            setListPlace(null);
-            settleListLayout(list);
-        }
-        await eventSource.emit(event_types.CHARACTER_PAGE_LOADED);
-    };
-    pageFetchesInFlight++;
-    newUi().characterBrowser.loading(true);
-    try {
-        const sortedPage = await queryWithSortFallback(query.filter, query.sort, trySort => characterRepository.query(query.filter, trySort, page, size, PAGE_WANT, {
-            favs: hotswapQuery(trySort !== query.sort), draws: LIST_NAME_STYLES,
-            onFresh: result => {
-                if (request !== listRequest || query !== activeListQuery) return;
-                fresh = result;
-                if (committed) void commit(result, true).catch(error => console.error('[characters] fresh page:', error));
-            },
-        }));
-        resolvedSort = sortedPage.sort;
-        await commit(fresh ?? sortedPage.result);
-        committed = true;
-    } catch (error) {
-        if (request === listRequest) newUi().characterBrowser.loading(false, error.message ?? String(error));
-        console.error('[characters] page query:', error);
-    } finally {
-        pageFetchesInFlight--;
-        if (pageFetchesInFlight === 0 && visibleRefreshPending) {
-            visibleRefreshPending = false;
-            onCharacterListVisible();
-        }
-    }
+export function findCharacterListPage(isEntity, pageSize) {
+    return drawer.findPage(isEntity, pageSize);
 }
 
-export function goToCharacterListPage(page) {
-    return loadCharacterPage(page, listPageSize);
+/**
+ * @returns {import('./character-view.js').CharacterView}
+ */
+export function getCharacterView() {
+    return drawer.getView();
 }
 
-function browserRow(entity, index) {
-    const item = entity.item;
-    const group = entity.type === 'group';
-    const folder = entity.type === 'folder';
-    const members = group ? (item.members ?? []).map(id => charactersStore.get(id)).filter(Boolean) : [];
-    const name = folder && item.id === 'none' ? t`Go back` : String(item.name ?? '');
-    const resident = group ? groupsStore.get(String(entity.id)) : charactersStore.get(String(entity.id));
-    const current = group || isFetchedTagIdsCurrent(String(entity.id), item.tagFetchStamp);
-    const ids = current && Array.isArray(item.tag_ids) ? item.tag_ids : resident?.tag_ids ?? [];
-    if (!folder && !group && current && resident && !arraysHaveSameMembers(resident.tag_ids, ids)) {
-        charactersStore.update(String(entity.id), { tag_ids: ids });
-        heldTagIdsRead(String(entity.id), item.tagFetchStamp);
-    }
-    return {
-        id: `${entity.type}:${entity.id}`, entity: String(entity.id), type: entity.type,
-        name, thing: String(item.thing ?? ''), image: folder || group ? '' : characterThumbnail(item),
-        favorite: normalizeFav(item.fav),
-        description: String(item.data?.creator_notes ?? ''), version: String(item.data?.character_version ?? ''),
-        creator: String(item.data?.creator ?? ''), auxiliary: auxiliaryField(),
-        filename: !folder && !group ? item.avatar : '',
-        position: listPageContext.pageOffset + index,
-        count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : group ? `${members.length} ${members.length === 1 ? t`character` : t`characters`}` : '',
-        tags: folder ? [] : inlineTagView(ids), groupAvatar: group ? getGroupAvatarView(item) : undefined,
-        members: members.map(member => ({ thing: String(member.thing ?? ''), text: member.name, labelKind: 'name' })),
-    };
+/**
+ * @param {Partial<import('./character-view.js').CharacterView>} view
+ * @param {object} [options]
+ * @param {boolean} [options.fromSearchBox]
+ */
+export function setCharacterView(view, options) {
+    drawer.setView(view, options);
 }
 
-async function drawCharacterRows() {
-    if (!newUiStarted()) return;
-    await newUi().characterBrowser.show({ rows: renderedPageEntities.map(browserRow), page: saveCharactersPage || 1,
-        size: listPageSize, total: saveCharactersTotal, approximate: listPageContext.totalApprox });
-    const list = document.getElementById('rm_print_characters_block');
-    if (!listResize || !list) return;
-    listResize.disconnect();
-    listResize.observe(list);
-    for (const row of list.querySelectorAll('[data-search-result-id]')) listResize.observe(row);
-}
-
+/**
+ * Draws the drawer's list: replaces the markup's sort select, search box and tag bar with the hosts the page draws
+ * them into, and answers them with the ports they act through.
+ */
 export function characterBrowserUi() {
-    const nativeSort = document.getElementById('character_sort_order');
-    characterSorts = [...nativeSort.options].map(option => ({ value: `${option.dataset.field}:${option.dataset.order}`, field: option.dataset.field, order: option.dataset.order,
-        rule: option.dataset.rule, label: option.textContent, search: option.dataset.field === 'search' }));
+    const nativeSort = /** @type {HTMLSelectElement} */ (document.getElementById('character_sort_order'));
+    characterSorts.splice(0, characterSorts.length, ...[...nativeSort.options].map(option => ({ value: `${option.dataset.field}:${option.dataset.order}`, field: option.dataset.field, order: option.dataset.order,
+        rule: option.dataset.rule, label: option.textContent, search: option.dataset.field === 'search' })));
     const sort = document.createElement('span'); sort.className = 'st-character-sort'; nativeSort.replaceWith(sort);
     document.getElementById('charListRandomReroll')?.remove();
     const search = document.getElementById('character_search_bar_wrapper');
     search.replaceChildren();
     const saved = document.createElement('div'); search.before(saved);
-    const tagFilters = document.querySelector('#rm_characters_block .rm_tag_filter');
+    const tagFilters = /** @type {HTMLElement} */ (document.querySelector('#rm_characters_block .rm_tag_filter'));
     tagFilters.replaceChildren();
-    const folderBreadcrumbs = document.querySelector('#rm_characters_block .st-folder-breadcrumbs');
-    const tagUi = characterTagFilterUi();
-    onceStarted(() => { showViewInSearchBox(); refreshSavedViewState(); printTagFilters(tag_filter_type.character); return () => {}; });
+    const folderBreadcrumbs = /** @type {HTMLElement} */ (document.querySelector('#rm_characters_block .st-folder-breadcrumbs'));
     const pagination = document.createElement('div');
     document.getElementById('rm_print_characters_pagination').append(pagination);
-    const list = /** @type {HTMLElement} */ (document.getElementById('rm_print_characters_block'));
-    // The list keeps its place by the row at its top; the browser's own anchoring would move it by another node.
-    list.style.overflowAnchor = 'none';
-    list.addEventListener('scroll', () => onListScroll(list), { passive: true });
-    listResize = new ResizeObserver(() => onListResize(list));
-    listResize.observe(list);
-    return {
-        rows: document.getElementById('rm_print_characters_block'), pagination, search, sort, saved, tagFilters, folderBreadcrumbs,
-        bulk: document.getElementById('character-bulk-controls'),
-        actions: {
-            mode(selecting) { selecting ? characterGroupOverlay.selectState() : characterGroupOverlay.browseState(); },
-            all: () => characterGroupOverlay.toggleSelectAll(),
-            toggle: (id, position, shift) => characterGroupOverlay.toggleCharacter(id, position, shift),
-            async activate(type, id) {
-                if (type === 'folder') { setCharacterView({ folderCase: id }); return; }
-                if (type === 'group') {
-                    const item = renderedPageEntities.find(row => row.type === 'group' && String(row.id) === id)?.item;
-                    if (item) cacheGroup(item);
-                    await openGroupById(id);
-                } else {
-                    await selectCharacterByAvatar(id);
-                }
-            },
-            async bulk(action) {
-                await characterGroupOverlay[{ favorite: 'handleContextMenuFavorite', tag: 'handleContextMenuTag', duplicate: 'handleContextMenuDuplicate', persona: 'handleContextMenuPersona', delete: 'handleContextMenuDelete' }[action]]();
-            },
-        },
-        controls: {
-            change: (view, typing) => changeSearchView(view, typing),
-            token(raw) {
-                if (!raw.endsWith(' ')) return null;
-                const text = raw.slice(0, -1);
-                const match = text.match(/(?:^|\s)(-)?([A-Za-z][A-Za-z0-9_]*):("[^"]*"|\S+)$/);
-                const field = match ? canonicalSearchField(match[2]) : null;
-                return match && field ? { text: text.slice(0, match.index), condition: { field, op: match[1] ? 'not_contains' : 'contains', value: match[3] } } : null;
-            },
-            searchTags: async term => {
-                const page = await searchTagsByName(term); return page ? page.rows.map(tag => ({ id: String(tag.id), name: String(tag.name), thing: tag.thing })) : null;
-            },
-            tagNames: async ids => {
-                const tagLookup = await readTagsForIds(ids); if (!tagLookup) return null;
-                return ids.map(id => { const tag = tagLookup.tags.get(id); return { id, name: tag ? String(tag.name) : '', thing: tag?.thing, deleted: tagLookup.gone.has(id), canonicalId: tag?.id }; });
-            },
-            sort: setCharacterSort,
-            reroll() { rerollRandomSortSeed(viewStore); void printCharacters(true); },
-            sorts: characterSorts,
-            fields: Object.entries(SEARCH_FIELDS).map(([value, aliases]) => ({ value, aliases: [...aliases], label: fieldLabels[value] ?? value })),
-            ranges: Object.entries(RANGE_FIELDS).map(([field, { unit }]) => ({ field, unit, label: rangeLabels[field] ?? field })),
-            tagAction: tagUi.activate, moreTags: tagUi.more, removeFolder: tagUi.removeFolder, saved: savedViewsUi(),
-        },
-        old: {
-            page: goToCharacterListPage,
-            async size(size) {
-                setViewState(PAGE_SIZE, Number(size));
-                await loadCharacterPage(1, size, { reset: true });
-            },
-        },
+    /** @type {CharacterListHosts} */
+    const hosts = {
+        rows: /** @type {HTMLElement} */ (document.getElementById('rm_print_characters_block')), pagination, search, sort, saved, tagFilters, folderBreadcrumbs,
+        bulk: /** @type {HTMLElement} */ (document.getElementById('character-bulk-controls')),
+        searchForm: /** @type {HTMLElement} */ (document.getElementById('form_character_search_form')),
+        searchButton: /** @type {HTMLElement} */ (document.getElementById('rm_button_search')),
     };
+    onceStarted(() => { drawer.refreshSearchControls(); drawer.savedViews().refresh(); printListTagFilters(drawer); return () => {}; });
+    return { ...hosts, ...drawer.ports(hosts) };
 }
-
-function verifyCharactersSearchSortRule() {
-    const searching = hasActiveCharacterSearch();
-    if (searching && !searchSortAvailable) searchSortSelected = true;
-    if (!searching) searchSortSelected = false;
-    searchSortAvailable = searching;
-}
-
-/**
- * @typedef {object} Entity
- * @property {Character|Group|import('./scripts/tags.js').Tag|import('./query-hashes-binary.js').LeadRow|*} item
- * @property {string|number} id
- * @property {'character'|'group'|'tag'|'folder'} type `folder`: an entry for a folder case (a closed folder, or "none", the rest)
- * @property {Entity[]?} [entities=null]
- * @property {number|string?} [hidden=null]
- * @property {number|string?} [total=null]
- * @property {boolean?} [isUseless=null]
- */
 
 /**
  * @param {Character} character
@@ -649,8 +1299,6 @@ export function groupToEntity(group) {
 export function tagToEntity(tag) {
     return { item: structuredClone(tag), id: tag.id, type: 'tag', entities: [] };
 }
-
-function isSearchSortSelected() { return searchSortSelected; }
 
 const warnedUnsupportedSorts = new Set();
 
@@ -694,161 +1342,6 @@ export async function queryWithSortFallback(filter, sort, request) {
     return { sort: fallback, result: await request(fallback) };
 }
 
-/**
- * @param {FILTER_STATES[keyof FILTER_STATES]|string} state
- * @returns {boolean|undefined}
- */
-function triStateToBoolean(state) {
-    if (isFilterState(state, FILTER_STATES.SELECTED)) return true;
-    if (isFilterState(state, FILTER_STATES.EXCLUDED)) return false;
-    return undefined;
-}
-
-/**
- * @param {boolean|undefined} value
- * @returns {string}
- */
-function booleanToTriState(value) {
-    if (value === true) return FILTER_STATES.SELECTED.key;
-    if (value === false) return FILTER_STATES.EXCLUDED.key;
-    return FILTER_STATES.UNDEFINED.key;
-}
-
-/**
- * @returns {'and'|'or'}
- */
-function readTagMode() {
-    return viewState(TAG_MODE_STORAGE_KEY, 'and') === 'or' ? 'or' : 'and';
-}
-
-/**
- * @returns {import('./character-view.js').CharacterView['ranges']}
- */
-function readRanges() {
-    return cleanRanges(/** @type {any} */ (viewState(RANGES_STORAGE_KEY, undefined)) ?? undefined);
-}
-
-/**
- * @returns {string}
- */
-function readFolderCase() {
-    const folderCase = viewState(FOLDER_CASE_STORAGE_KEY, null);
-    return typeof folderCase === 'string' && folderCase ? folderCase : 'none';
-}
-
-/** @param {string|null|undefined} folderCase */
-function writeFolderCase(folderCase) {
-    const value = folderCase || 'none';
-    if (readFolderCase() === value) return;
-    setViewState(FOLDER_CASE_STORAGE_KEY, value === 'none' ? undefined : value);
-}
-
-/** @param {import('./character-view.js').CharacterView['ranges']} ranges */
-function writeRanges(ranges) {
-    const clean = cleanRanges(ranges);
-    if (JSON.stringify(readRanges() ?? null) === JSON.stringify(clean ?? null)) return;
-    setViewState(RANGES_STORAGE_KEY, clean ?? undefined);
-}
-
-/** @param {'and'|'or'} mode */
-function writeTagMode(mode) {
-    if (readTagMode() !== mode) setViewState(TAG_MODE_STORAGE_KEY, mode);
-}
-
-/**
- * @returns {import('./character-view.js').CharacterView}
- */
-export function getCharacterView() {
-    const tagFilterData = entitiesFilter.getFilterData(FILTER_TYPES.TAG) ?? { selected: [], excluded: [] };
-    const { text, conditions } = parseSearchText(entitiesFilter.getFilterData(FILTER_TYPES.SEARCH) ?? '');
-    const isSearchSort = hasActiveCharacterSearch() && isSearchSortSelected();
-    /** @type {{ field: string, order: 'asc'|'desc', seed?: number }} */
-    const kept = getCharacterListSort();
-    const listSort = kept.order === 'random'
-        ? { field: 'random', order: 'asc', seed: getRandomSortSeed(viewStore) }
-        : { field: kept.field, order: kept.order === 'desc' ? 'desc' : 'asc' };
-    /** @type {import('./character-view.js').CharacterViewSort} */
-    const sort = isSearchSort ? { field: 'search', order: 'asc', tie: listSort } : listSort;
-    return {
-        text,
-        conditions,
-        tags: {
-            include: [...(tagFilterData.selected ?? [])],
-            exclude: [...(tagFilterData.excluded ?? [])],
-            mode: readTagMode(),
-        },
-        ranges: readRanges(),
-        fav: triStateToBoolean(entitiesFilter.getFilterData(FILTER_TYPES.FAV)),
-        group: triStateToBoolean(entitiesFilter.getFilterData(FILTER_TYPES.GROUP)),
-        sort,
-        folderCase: readFolderCase(),
-    };
-}
-
-/**
- * @param {Partial<import('./character-view.js').CharacterView>} view
- * @param {object} [options]
- * @param {boolean} [options.fromSearchBox]
- */
-export function setCharacterView(view, { fromSearchBox = false } = {}) {
-    const current = getCharacterView();
-    const pending = fromSearchBox ? null : pendingSearchView;
-    if (!fromSearchBox) pendingSearchView = null;
-    const next = { ...current, ...pending, ...view };
-    if (sameView(current, next)) return;
-
-    entitiesFilter.setFilterData(FILTER_TYPES.SEARCH, serializeSearchText(next), true);
-    entitiesFilter.setFilterData(FILTER_TYPES.TAG, { selected: [...next.tags.include], excluded: [...next.tags.exclude] }, true);
-    writeTagMode(next.tags.mode === 'or' ? 'or' : 'and');
-    writeRanges(next.ranges);
-    writeFolderCase(next.folderCase);
-    entitiesFilter.setFilterData(FILTER_TYPES.FAV, booleanToTriState(next.fav), true);
-    entitiesFilter.setFilterData(FILTER_TYPES.GROUP, booleanToTriState(next.group), true);
-    if (JSON.stringify(current.sort) !== JSON.stringify(next.sort)) {
-        searchSortSelected = next.sort.field === 'search';
-        if (!searchSortSelected) {
-            const random = next.sort.field === 'random';
-            keepCharacterListSort(random ? 'name' : next.sort.field, random ? 'random' : next.sort.order, next.sort.field === 'fav' ? 'boolean' : undefined);
-        }
-    }
-    resetListPositionOnNextPrint = true;
-    if (!fromSearchBox) showViewInSearchBox();
-    refreshSavedViewState();
-    printCharactersDebounced();
-}
-
-
-function buildCharacterQueryFromCurrentFilterState() {
-    return listQuery(getCharacterView());
-}
-
-/**
- * @param {import('./character-view.js').CharacterView} view
- */
-function listQuery(view) {
-    return buildCharacterQuery({ ...viewToQueryState(view, { includeGroups: true }), folderOrder: tagQuerySortField() });
-}
-
-const HOTSWAP_FAVS_LIMIT = 25;
-
-/**
- * @param {boolean} fallback
- * @returns {import('./character-repository.js').FavsQuery}
- */
-function hotswapQuery(fallback) {
-    const kept = getCharacterListSort();
-    const isRandom = kept.order === 'random';
-    const { filter, sort } = buildCharacterQuery({
-        fav: true,
-        includeGroups: true,
-        searchTerm: entitiesFilter.getFilterData(FILTER_TYPES.SEARCH) || '',
-        sortField: isRandom ? 'random' : kept.field,
-        sortOrder: kept.order === 'desc' ? 'desc' : 'asc',
-        randomSeed: isRandom ? getRandomSortSeed(viewStore) : undefined,
-    });
-    return { filter, sort: fallback ? fallbackSort(filter) : sort, pageSize: HOTSWAP_FAVS_LIMIT };
-}
-
 /** @returns {Entity} */
 function queryRowToEntity(row) {
     const { type, item } = normalizeQueryRow(row);
@@ -856,63 +1349,23 @@ function queryRowToEntity(row) {
     return type === 'group' ? groupToEntity(item) : characterToEntity(item);
 }
 
-function applyFinalFilterRun(entities) {
-    const beforeFinalEntities = filterByTagState(entities, { globalDisplayFilters: true });
-    return entitiesFilter.applyFilters(beforeFinalEntities, { clearFuzzySearchCaches: false });
-}
-
-const FIND_PAGE_CHUNK_SIZE = 1000;
-
 /**
- * @param {(entity: Entity) => boolean} isEntity
- * @param {number} pageSize
- * @returns {Promise<number>}
- */
-export async function findCharacterListPage(isEntity, pageSize) {
-    const { filter, sort: requestedSort } = buildCharacterQueryFromCurrentFilterState();
-    let sort = requestedSort;
-    for (let chunk = 1; ; chunk++) {
-        const sortedPage = await queryWithSortFallback(filter, sort,
-            trySort => characterRepository.query(filter, trySort, chunk, FIND_PAGE_CHUNK_SIZE, ['rows']));
-        sort = sortedPage.sort;
-        const rows = sortedPage.result.rows ?? [];
-        const index = rows.findIndex(row => isEntity(queryRowToEntity(row)));
-        if (index !== -1) return Math.floor(((chunk - 1) * FIND_PAGE_CHUNK_SIZE + index) / pageSize) + 1;
-        if (rows.length < FIND_PAGE_CHUNK_SIZE) return -1;
-    }
-}
-
-/**
+ * The drawer list's page, filtered and sorted in the browser as the list's view says.
  * @param {object} param0
  * @param {boolean} [param0.doFilter]
  * @param {boolean} [param0.doSort]
  * @returns {Entity[]}
  */
 export function getEntitiesList({ doFilter = false, doSort = true } = {}) {
-    let entities = renderedPageEntities.slice();
+    let entities = drawer.rows().slice();
     if (doFilter) {
-        entities = applyFinalFilterRun(filterByTagState(entities));
+        entities = entitiesFilter.applyFilters(filterByTagState(filterByTagState(entities), { globalDisplayFilters: true }), { clearFuzzySearchCaches: false });
         entitiesFilter.clearFuzzySearchCaches();
     }
     if (doSort) {
         sortEntitiesList(entities, false);
     }
     return entities;
-}
-
-/**
- * @param {string} id
- * @param {import('./character-view.js').CharacterView | null} view
- */
-async function pinSavedViewPage(id, view) {
-    const owner = `view:${id}`;
-    if (!view) {
-        await characterRepository.unpinPages(owner);
-        return;
-    }
-    const pageSize = Number(viewState(PAGE_SIZE, 0)) || per_page_default;
-    const { filter, sort } = listQuery(view);
-    await characterRepository.pinPage(owner, filter, sort, 1, pageSize, PAGE_WANT);
 }
 
 /**
@@ -923,16 +1376,6 @@ async function pinSavedViewPage(id, view) {
 async function readOpenFolderPage(term, cursor) {
     const page = await searchTagsByName(term, { pageSize: 50, cursor, folderType: 'OPEN' });
     return page && { rows: page.rows.map(tag => ({ id: tag.id, name: String(tag.name), thing: tag.thing })), cursor: page.cursor };
-}
-
-/**
- * Shows the rest case when the folder whose case is shown is no longer a closed folder.
- */
-async function leaveMissingFolderCase() {
-    const folderCase = getCharacterView().folderCase;
-    if (folderCase === 'none') return;
-    const folder = await readFolder(folderCase, 'CLOSED');
-    if (folder === null && getCharacterView().folderCase === folderCase) setCharacterView({ folderCase: 'none' });
 }
 
 /**
@@ -1186,80 +1629,12 @@ async function syncCharacters({ silent = false, skipPrint = false, keepListPosit
         }
     }
 
-    if (skipPrint) return;
-    await printCharacters(!keepListPosition);
+    // `skipPrint` is about the drawer's list; another list is printed while it is shown.
+    await Promise.all(characterLists().filter(list => (list.drawer ? !skipPrint : list.showing())).map(list => list.print(!keepListPosition)));
 }
 
-/**
- * @param {number|string|undefined} total
- * @returns {boolean}
- */
-function isApproxTotal(total) {
-    return typeof total === 'string' && total.startsWith('~');
-}
-
+/** The drawer's list takes up its view once the settings are read, and the saved view in use once the app is ready. */
 export function initCharacterSearch() {
-    drawSearchReadDivider = searchReadDivider(viewStore, isCharacterListShowing, () => t`↑ Unread ↑`);
-    /** @type {Partial<import('./character-view.js').CharacterView> | null} */
-    pendingSearchView = null;
-    const debouncedCharacterSearch = debounce(() => {
-        const view = pendingSearchView;
-        pendingSearchView = null;
-        if (view) setCharacterView(view, { fromSearchBox: true });
-    });
-    window.addEventListener('pagehide', () => {
-        const view = pendingSearchView;
-        pendingSearchView = null;
-        if (view) setCharacterView(view, { fromSearchBox: true });
-    });
-
-    const searchForm = $('#form_character_search_form');
-    const searchButton = $('#rm_button_search');
-    changeSearchView = (view, fromSearchBox) => {
-        if (fromSearchBox) { pendingSearchView = view; debouncedCharacterSearch(); } else { pendingSearchView = null; setCharacterView(view, { fromSearchBox: true }); showViewInSearchBox(); }
-    };
-    showViewInSearchBox();
-    initSavedViews({
-        getView: getCharacterView,
-        setView: view => setCharacterView(view),
-        sameView,
-        headers: () => getRequestHeaders(),
-        storage: viewStore,
-        translate: t,
-        folders: {
-            list: readOpenFolderPage,
-            get: id => readFolder(id, 'OPEN'),
-        },
-        pinView: (id, view) => void pinSavedViewPage(id, view),
-    });
-    registerFolderCaseHandlers({
-        show: folderCase => setCharacterView({ folderCase }),
-        read: () => getCharacterView().folderCase,
-        listChanged: () => {
-            printCharactersDebounced();
-            void leaveMissingFolderCase();
-        },
-        shows: tagId => getCharacterView().folderCase === tagId || renderedPageEntities.some(entity => entity.type === 'folder' && entity.id === tagId),
-    });
-
-
-    searchButton.on('click', function () {
-        const newVisibility = !searchForm.is(':visible');
-        searchForm.toggle(newVisibility);
-        searchButton.toggleClass('active', newVisibility);
-        setViewState(SEARCH_FORM_VISIBLE, newVisibility);
-        if (newVisibility) {
-            document.getElementById('character_search_bar')?.focus();
-        }
-    });
-
-    eventSource.on(event_types.SETTINGS_LOADED, () => applySavedView());
-    eventSource.on(event_types.APP_READY, () => {
-        resumingListPlace = false;
-        void restoreCurrentView();
-        void leaveMissingFolderCase();
-        const isVisible = viewState(SEARCH_FORM_VISIBLE, false) === true;
-        searchForm.toggle(isVisible);
-        searchButton.toggleClass('active', isVisible);
-    });
+    eventSource.on(event_types.SETTINGS_LOADED, () => drawer.restore());
+    eventSource.on(event_types.APP_READY, () => void drawer.ready());
 }

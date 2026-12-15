@@ -4,7 +4,7 @@ export { Search, SortPicker } from './Search.tsx';
 export { SavedViews } from './SavedViews.tsx';
 export { TagFilters } from './TagFilters.tsx';
 export { FolderBreadcrumbs } from './FolderBreadcrumbs.tsx';
-export { createControls } from './controls.ts';
+export { createControls, elementId } from './controls.ts';
 export type { ControlPorts, FilterView } from './controls.ts';
 export { GroupRows } from './GroupRows.tsx';
 export { GroupFilters, createGroupFilters } from './GroupFilters.tsx';

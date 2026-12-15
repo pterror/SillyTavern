@@ -26,11 +26,12 @@ mock.module('../public/script.js', () => ({
     saveSettingsDebounced: noop,
     menu_type: '',
 }));
+const drawerList = { filter: entitiesFilter, rowsElement: () => null, folders: { shows: () => false, listChanged: noop } };
 mock.module('../public/scripts/character-list.js', () => ({
-    entitiesFilter,
+    characterLists: () => [drawerList],
+    characterListOf: helper => (helper === entitiesFilter ? drawerList : undefined),
+    drawerCharacterList: () => drawerList,
     printCharactersDebounced: noop,
-    DEFAULT_PRINT_TIMEOUT: 0,
-    setFilterDataFromUser: noop,
     getUncachedRowTagIds: () => new Map(),
     setUncachedRowTagIds: noop,
     redrawUncachedRows: noop,

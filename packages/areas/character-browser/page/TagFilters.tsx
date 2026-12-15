@@ -6,7 +6,7 @@ import type { Controls, ControlPorts } from './controls.ts';
 export function TagFilters(props: {
     controls: Pick<Controls, 'tags'>;
     old: Pick<ControlPorts, 'tagAction' | 'moreTags'>;
-    idPrefix?: string;
+    idPrefix?: string | undefined;
 }) {
     const { t } = useUi();
     const state = () => props.controls.tags();

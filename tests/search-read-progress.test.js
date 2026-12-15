@@ -90,7 +90,7 @@ test('keeps the divider until navigation after catching up', () => {
         browser.document.dispatchEvent(new browser.Event('visibilitychange'));
         intersect();
         expect(list.querySelector('.search_unread_divider')).toBe(divider);
-        const saved = new Map(stored.get('character_list/search_read_progress'));
+        const saved = new Map(stored.get('search_read_progress'));
         expect(saved.get('query').map(([id]) => id)).toEqual(['character:a', 'character:b']);
         render();
         expect(list.querySelector('.search_unread_divider')).not.toBeNull();

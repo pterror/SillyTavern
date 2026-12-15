@@ -60,7 +60,8 @@ mock.module('../public/scripts/utils.js', () => ({
 }));
 mock.module('../public/scripts/tags.js', () => ({
     characterTagFilterUi: () => ({}),
-    registerFolderCaseHandlers: noop,
+    printListTagFilters: noop,
+    watchTagFilterBar: () => noop,
     tagQuerySortField: () => 'manual',
     takeInExtensionTagWrites: noop,
     searchTagsByName: async () => ({ rows: [], cursor: null }),

@@ -4,9 +4,10 @@ import { Select } from '@st/page/select';
 import { Name } from '@st/page/name';
 import { elementSetup } from '@st/page/element';
 import { Floating } from './Floating.tsx';
+import { elementId } from './controls.ts';
 import type { Bound, Condition, Controls, ControlPorts, FilterView, Tag } from './controls.ts';
 
-type Props = { controls: Controls; old: ControlPorts };
+type Props = { controls: Controls; old: ControlPorts; idPrefix?: string | undefined };
 type Popup = { anchor: HTMLElement } & (
     | { kind: 'field'; index: number | null }
     | { kind: 'tag'; replace: string | null; included: boolean }
@@ -20,7 +21,7 @@ export function SortPicker(props: Props) {
             {(state) => (
                 <>
                     <Select
-                        id="character_sort_order"
+                        id={elementId(props.idPrefix, 'character_sort_order')}
                         class="text_pole textarea_compact"
                         label={t('Characters sorting order')}
                         value={state().sort}
@@ -34,7 +35,7 @@ export function SortPicker(props: Props) {
                     />
                     <Show when={state().random}>
                         <button
-                            id="charListRandomReroll"
+                            id={elementId(props.idPrefix, 'charListRandomReroll')}
                             type="button"
                             class="right_menu_button fa-fw fa-solid fa-shuffle"
                             title={t('Get a new random order')}
@@ -308,7 +309,7 @@ export function Search(props: Props) {
         ].join('\n');
     return (
         <>
-            <div id="character_search_pills">
+            <div id={elementId(props.idPrefix, 'character_search_pills')}>
                 <For each={visibleTags().include}>
                     {(id, index) => (
                         <>
@@ -395,7 +396,7 @@ export function Search(props: Props) {
                 </button>
             </div>
             <input
-                id="character_search_bar"
+                id={elementId(props.idPrefix, 'character_search_bar')}
                 type="search"
                 placeholder={t('Search... (try tag:foo)')}
                 value={view()?.text ?? ''}
@@ -411,7 +412,7 @@ export function Search(props: Props) {
                 }}
             />
             <i
-                id="character_search_guide"
+                id={elementId(props.idPrefix, 'character_search_guide')}
                 class="fa-solid fa-circle-info"
                 role="note"
                 tabindex={0}
