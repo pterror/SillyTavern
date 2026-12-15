@@ -50,9 +50,6 @@
 - Rewrite every label, hint and message written under the old "clear to a layperson" rule.
 - Touch: swipe gestures and swipe menus. Remove long press (`addLongPressEvent`, `public/scripts/world-links.js`).
   A marking menu, left and right on it being previous and next.
-- Clipping: any overlay (dialog, popover, drawer) hides what's under it, the main area included, in any mode, as the
-  user's choice (only with a fully transparent background); no setting offers it, and since e9bed130f nothing clips the
-  chat. One engine: `drawer-stack.js`'s clipping and the unused `packages/occlusion` become one.
 - Context menu mnemonics: underline each action's access letter; that letter chooses it.
 - Search: filter pills; keyboard use; `"a b c"` vs `name:"a b c"`; repeated searches cached (LRU).
 - Search history in every search box: Up/Down and a dropdown on focus, each entry deletable; saved searches and saved

@@ -12,7 +12,7 @@ body.stackedDrawers #top-settings-holder > .drawer > .drawer-content {
     z-index: calc(3000 + var(--drawerOrder, 0));
 }
 
-body.stackedDrawers .stackCovered {
+body.clipBehindOverlays .stackCovered {
     visibility: hidden;
     clip-path: inset(50%) !important;
     transition: visibility 0s !important;

@@ -5,6 +5,7 @@ const STACK_DRAWER_SELECTOR = '#top-settings-holder > .drawer > .drawer-content'
 const DRAWER_SELECTOR = '.drawer-content';
 const FLOATING_SELECTOR = '#movingDivs > *, body > .draggable';
 const CHAT_TAB_ID = 'chat_tab';
+const MAIN_AREA_ID = 'sheld';
 const OPEN_SELECTOR = ':popover-open, dialog[open]';
 const ORDERED_SELECTOR = `${DRAWER_SELECTOR}, ${FLOATING_SELECTOR}`;
 const EDITING_SELECTOR = '.field_editing:not(.field_edit_saving), .mes_editor, .reasoning_editor';
@@ -97,6 +98,16 @@ export function drawerOrder(el) {
 
 function stackOn() {
     return document.body.classList.contains('stackedDrawers');
+}
+
+/** Whether what lies behind a layer or surface is cut away (the theme setting `clip_behind_overlays`), in either drawer mode */
+function clipOn() {
+    return document.body.classList.contains('clipBehindOverlays');
+}
+
+/** @returns {HTMLElement | null} the main area, which lies behind every layer and surface */
+function mainArea() {
+    return document.getElementById(MAIN_AREA_ID);
 }
 
 /** @returns {HTMLElement[]} */
@@ -426,8 +437,10 @@ function updateDrawerStack() {
     raiseAppearedLayers(ordered);
     keepEditedLayersInFront(ordered);
     let changed = false;
-    if (!stackOn()) {
+    const main = mainArea();
+    if (!clipOn()) {
         for (const el of [...cut]) changed = clearLayer(el) || changed;
+        if (main) setHoles(main, HOLE_SOURCE, []);
         watchParts(new Set());
     } else {
         const open = openSurfaces();
@@ -455,6 +468,8 @@ function updateDrawerStack() {
                 : cutLayer(el, box, painted, layersAbove, isFullscreenDrawer(el, box, chatBox) ? barBoxes : null)) || changed;
             if (!el.classList.contains('stackCovered')) above.push({ el, covers: painted });
         }
+        // Cut, never hidden whole: hiding it would take focus from the chat's input
+        if (main) setHoles(main, HOLE_SOURCE, holesIn(main.getBoundingClientRect(), above.flatMap(a => a.covers)));
         watchParts(parts);
     }
     if (changed) onVisibilityChanged();
@@ -590,7 +605,7 @@ let sizeWatcher = /** @type {ResizeObserver | null} */ (null);
 function observeLayers() {
     if (!sizeWatcher) return;
     sizeWatcher.disconnect();
-    for (const el of [...allLayers(), ...watchedParts]) sizeWatcher.observe(el);
+    for (const el of [...allLayers(), ...watchedParts, mainArea()]) if (el) sizeWatcher.observe(el);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, setStackedDrawers } from './frontent-test-utils.js';
+import { testSetup, setStackedDrawers, setClipBehindOverlays } from './frontent-test-utils.js';
 
 async function awaitAppReady(page) {
     await page.evaluate(() => new Promise(resolve => {
@@ -49,6 +49,7 @@ test.describe('stacked drawers after a field edit', () => {
 
     test('brings character management over info after a confirmed edit (DR12)', async ({ page }) => {
         await setStackedDrawers(page, true);
+        await setClipBehindOverlays(page, true);
         await openNewCharacter(page);
         const info = page.locator('#char-info-panel');
         const panel = page.locator('.char_info_tab_panel', { has: page.locator('#description_textarea') });
@@ -67,6 +68,7 @@ test.describe('stacked drawers after a field edit', () => {
 
     test('brings character management over info while a confirmed edit saves (DR12)', async ({ page }) => {
         await setStackedDrawers(page, true);
+        await setClipBehindOverlays(page, true);
         await openNewCharacter(page);
         const info = page.locator('#char-info-panel');
         const panel = page.locator('.char_info_tab_panel', { has: page.locator('#description_textarea') });

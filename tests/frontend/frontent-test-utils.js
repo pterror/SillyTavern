@@ -150,6 +150,18 @@ export async function setStackedDrawers(page, on) {
 
 /**
  * @param {import('@playwright/test').Page} page
+ * @param {boolean} on
+ */
+export async function setClipBehindOverlays(page, on) {
+    const checkbox = page.locator('#clipBehindOverlays');
+    if (await checkbox.isChecked() === on) return;
+    await checkbox.evaluate(el => el.click());
+    await awaitPowerUserSettingStored(page, 'clip_behind_overlays');
+    await page.waitForFunction(expected => document.body.classList.contains('clipBehindOverlays') === expected, on);
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
  * @param {string} value
  */
 export async function setDrawerBarPosition(page, value) {

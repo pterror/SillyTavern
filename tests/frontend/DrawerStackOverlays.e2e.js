@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers, stackMismatches } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, setStackedDrawers, setClipBehindOverlays, stackMismatches } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -34,6 +34,7 @@ test.describe('stacked drawers', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await setStackedDrawers(page, true);
+        await setClipBehindOverlays(page, true);
         await openCharacterManagementDrawer(page);
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
         await page.locator('#rightNavDrawerIcon').click();

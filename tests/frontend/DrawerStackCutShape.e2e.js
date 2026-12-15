@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, setStackedDrawers, setClipBehindOverlays } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -48,6 +48,7 @@ test.describe('stacked drawers', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await setStackedDrawers(page, true);
+        await setClipBehindOverlays(page, true);
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_print_characters_block .character_select').first().click();
         await expect(page.locator('#char-info-panel')).toHaveClass(/openDrawer/);
@@ -80,6 +81,7 @@ test.describe('stacked drawers', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await setStackedDrawers(page, true);
+        await setClipBehindOverlays(page, true);
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_print_characters_block .character_select').first().click();
         await expect(page.locator('#char-info-panel')).toHaveClass(/openDrawer/);

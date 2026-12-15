@@ -244,6 +244,12 @@ function switchStackedDrawers() {
     $('body').toggleClass('stackedDrawers', power_user.stacked_drawers);
     $('#stackedDrawers').prop('checked', power_user.stacked_drawers);
     onStackedDrawersChanged();
+    drawerStackChanged();
+}
+
+function switchClipBehindOverlays() {
+    $('body').toggleClass('clipBehindOverlays', power_user.clip_behind_overlays);
+    $('#clipBehindOverlays').prop('checked', power_user.clip_behind_overlays);
     refreshTagsDrawerUnderlayClip();
     drawerStackChanged();
 }
@@ -530,6 +536,12 @@ export function themeFromServer(theme) {
             },
         },
         {
+            key: 'clip_behind_overlays',
+            action: () => {
+                switchClipBehindOverlays();
+            },
+        },
+        {
             key: 'chat_display',
             action: () => {
                 applyChatDisplay();
@@ -671,6 +683,10 @@ export async function loadPowerUserSettings(settings) {
         power_user.stacked_drawers = false;
     }
 
+    if (typeof power_user.clip_behind_overlays !== 'boolean') {
+        power_user.clip_behind_overlays = false;
+    }
+
     if (typeof power_user.tab_icons_only !== 'boolean') {
         power_user.tab_icons_only = false;
     }
@@ -756,6 +772,7 @@ export async function loadPowerUserSettings(settings) {
     await loadSystemPrompts();
     loadMaxContextUnlocked();
     switchStackedDrawers();
+    switchClipBehindOverlays();
     switchTabIconsOnly();
     applyDrawerBarPosition();
     applyDrawerBarMobilePosition();
@@ -1547,6 +1564,12 @@ jQuery(() => {
         power_user.stacked_drawers = !!$('#stackedDrawers').prop('checked');
         switchStackedDrawers();
         saveSettingsDebounced('power_user.stacked_drawers');
+    });
+
+    $('#clipBehindOverlays').on('change', () => {
+        power_user.clip_behind_overlays = !!$('#clipBehindOverlays').prop('checked');
+        switchClipBehindOverlays();
+        saveSettingsDebounced('power_user.clip_behind_overlays');
     });
 
     $('#tab_icons_only').on('change', () => {

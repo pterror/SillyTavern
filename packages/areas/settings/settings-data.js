@@ -3810,6 +3810,12 @@ export const SETTINGS = Object.freeze({
         file: 'stacked_drawers',
         default: false,
     },
+    'theme/clip_behind_overlays': {
+        page: ['power_user.clip_behind_overlays'],
+        sections: ['theme'],
+        file: 'clip_behind_overlays',
+        default: false,
+    },
     'theme/avatar_style': { page: ['power_user.avatar_style'], sections: ['theme'], file: 'avatar_style', default: 0 },
     'theme/chat_display': { page: ['power_user.chat_display'], sections: ['theme'], file: 'chat_display', default: 0 },
     'theme/toastr_position': {

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, setClipBehindOverlays } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -73,7 +73,7 @@ async function panelSettled(page) {
 
 test.describe('tags drawer overlay', () => {
     test.beforeEach(testSetup.awaitST);
-    test.beforeEach(async ({ page }) => setStackedDrawers(page, true));
+    test.beforeEach(async ({ page }) => setClipBehindOverlays(page, true));
 
     test('expands from the collapsed row without reflow', async ({ page }) => {
         await openCharacterWithTags(page);
@@ -146,10 +146,10 @@ test.describe('tags drawer overlay', () => {
     });
 });
 
-test.describe('tags drawer overlay with stacked drawers off', () => {
+test.describe('tags drawer overlay with clipping off', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('clips nothing until stacked drawers is turned on', async ({ page }) => {
+    test('clips nothing until clipping is turned on', async ({ page }) => {
         await openCharacterWithTags(page);
         await page.locator('#tags_div .inline-drawer-icon').click();
         await expect(page.locator('#tags_div .inline-drawer-icon')).toHaveClass(/\bup\b/);
@@ -157,10 +157,10 @@ test.describe('tags drawer overlay with stacked drawers off', () => {
         await expect.poll(() => underlayHitUnderPanel(page)).toBe(true);
         await expect(page.locator('#creatorInfoWrapper')).not.toHaveAttribute('style', /clip-path/);
 
-        await setStackedDrawers(page, true);
+        await setClipBehindOverlays(page, true);
         expect(await underlayHitUnderPanel(page)).toBe(false);
 
-        await setStackedDrawers(page, false);
+        await setClipBehindOverlays(page, false);
         await expect.poll(() => underlayHitUnderPanel(page)).toBe(true);
         await expect(page.locator('#creatorInfoWrapper')).not.toHaveAttribute('style', /clip-path/);
     });
@@ -226,8 +226,8 @@ async function closeSuggestions(page) {
 test.describe('tag suggestion list overlay', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('cuts the open list out of character info with stacked drawers on', async ({ page }) => {
-        await setStackedDrawers(page, true);
+    test('cuts the open list out of character info with clipping on', async ({ page }) => {
+        await setClipBehindOverlays(page, true);
         await openCharacterWithTags(page);
         await openSuggestions(page);
         expect(await rowCutUnderSuggestions(page)).toBe(true);
@@ -239,7 +239,7 @@ test.describe('tag suggestion list overlay', () => {
     });
 
     test('cuts nothing once choosing tags has taken the list off the page', async ({ page }) => {
-        await setStackedDrawers(page, true);
+        await setClipBehindOverlays(page, true);
         await openCharacterWithTags(page);
         await expect(page.locator('.st-autocomplete-menu')).toHaveCount(0);
         await expect.poll(() => page.locator('#char-info-panel').evaluate(el => el.style.clipPath)).toBe('');
@@ -271,16 +271,16 @@ test.describe('tag suggestion list overlay', () => {
         expect(settled[settled.length - 1].height).toBeLessThan(settled[0].height);
     });
 
-    test('clips nothing with stacked drawers off', async ({ page }) => {
+    test('clips nothing with clipping off', async ({ page }) => {
         await openCharacterWithTags(page);
         await openSuggestions(page);
         expect(await rowCutUnderSuggestions(page)).toBe(false);
 
-        await setStackedDrawers(page, true);
+        await setClipBehindOverlays(page, true);
         await openSuggestions(page);
         expect(await rowCutUnderSuggestions(page)).toBe(true);
 
-        await setStackedDrawers(page, false);
+        await setClipBehindOverlays(page, false);
         await openSuggestions(page);
         expect(await rowCutUnderSuggestions(page)).toBe(false);
     });

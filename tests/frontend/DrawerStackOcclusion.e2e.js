@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, setStackedDrawers, stackMismatches } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, setStackedDrawers, setClipBehindOverlays, stackMismatches } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -35,6 +35,7 @@ for (const { layout, width, height } of [
             await page.setViewportSize({ width, height });
             await loadApp(page);
             await setStackedDrawers(page, true);
+            await setClipBehindOverlays(page, true);
             await openAliceChat(page);
         });
 
@@ -59,6 +60,7 @@ test.describe('desktop', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await setStackedDrawers(page, true);
+        await setClipBehindOverlays(page, true);
     });
 
     test('brings a zoomed avatar in front of a visible drawer', async ({ page }) => {

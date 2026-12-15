@@ -223,8 +223,10 @@ from any drawer bar are centered in the main area, so they move with it as a sid
 that open in a side panel's place (the floating prompt, CFG, logprobs, zoomed avatars) take its width. Drawers and
 floating windows lie over the main area in either drawer mode: stacked drawers (`body.stackedDrawers`,
 `public/scripts/drawer-stack.js`) order the drawers and floating windows among themselves only, and the main area is
-no layer of that stack. Below 1000px the side panels and the main area each fill the
-window.
+no layer of that stack. With the theme setting `clip_behind_overlays` (`body.clipBehindOverlays`), in either drawer
+mode, whatever lies behind a drawer, floating window, popover or dialog is cut away where it paints, the main area
+included (behind them all), so a transparent overlay shows the window background rather than what it covers. Below
+1000px the side panels and the main area each fill the window.
 
 ## Mobile
 

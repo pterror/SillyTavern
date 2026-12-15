@@ -4722,7 +4722,7 @@ function initTagsDrawerUnderlayClip() {
     let frame = 0;
 
     function update() {
-        if (!power_user.stacked_drawers) {
+        if (!power_user.clip_behind_overlays) {
             clip.clear();
             return;
         }
