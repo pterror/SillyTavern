@@ -98,11 +98,12 @@ check_eslint() { "$bin/eslint" src engine; }
 check_exports() { GIT_DIR=$gitdir GIT_WORK_TREE=$tree GIT_INDEX_FILE=$index GIT_OPTIONAL_LOCKS=0 bun scripts/public-exports.mjs; }
 # settings-index lists the declaration modules with `git ls-files` too.
 check_settings() { GIT_DIR=$gitdir GIT_WORK_TREE=$tree GIT_INDEX_FILE=$index GIT_OPTIONAL_LOCKS=0 bun scripts/settings-index.mjs --check; }
+check_access() { GIT_DIR=$gitdir GIT_WORK_TREE=$tree GIT_INDEX_FILE=$index GIT_OPTIONAL_LOCKS=0 bun scripts/settings-access.mjs; }
 check_routes() { bun scripts/server-routes.mjs; }
 check_packages() { "$bin/vp" check packages; }
 check_tests() { "$bin/vp" test run; }
 
-checks=(tsc cycles eslint exports settings routes packages tests)
+checks=(tsc cycles eslint exports settings access routes packages tests)
 for name in "${checks[@]}"; do
     { "check_$name" > "$run/$name.out" 2>&1; echo $? > "$run/$name.status"; } &
 done

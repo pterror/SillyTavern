@@ -59,7 +59,11 @@ server serves the index and its modules to the page by their paths in the reposi
 through `public/scripts/setting-schemas.js`, the settings area's fields through the index. A place shows its settings
 in the index's order, so the settings one place shows are declared in one module. A reader names a setting by its
 declaration, not by a string: `read(X, values)` reads it from values by setting name (the settings as they resolve, a
-change's), `X.name` names it where a call takes names, `X.schema` is its metadata. No name is built from data: what upstream keeps
+change's), `X.name` names it where a call takes names, `X.schema` is its metadata. The pre-commit hook checks too
+(`scripts/settings-access.mjs`) that every path of the page's settings code reads is one a declaration holds, and that
+every declaration is read outside its module, allowing only what `.settings-access-baseline` lists: the settings read
+only by key lists, list views' families and the settings panel's fields, and the page's state its settings objects
+hold besides settings (logit bias presets, the server history, the personas). No name is built from data: what upstream keeps
 per something (a backend's server, the greeting shown for a character) is one setting, stated at that thing's level or
 in a preset (each text completion server a preset upstream's settings import as one, stating its type and URL). Groupings are metadata, never part of
 a name: `page` (the paths of the page's settings holding it), `sections` (the preset kinds whose files hold it) and `file` (the key holding it there),
