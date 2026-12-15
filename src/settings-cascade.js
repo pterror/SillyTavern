@@ -70,6 +70,9 @@ export const presetId = key => `${PRESET_LEVEL}:${key}`;
  * @property {readonly string[]} [order] the setting's default order; LEVELS when absent
  * @property {Combine} [combine]
  * @property {unknown} [default] the value when no statement gives one
+ * @property {string} [defaultFrom] the setting whose value, as it resolves at the same places, is this one's when no
+ *   statement gives one (in place of `default`); a chain of these coming back to a setting ends at that setting's
+ *   `default`
  * @property {(stored: unknown) => unknown} [reads] turns a stored value of an older shape into the current one
  * @property {'user' | 'first'} [editsAt] where an edit of a value no place states goes: the user level, or the first
  *   level of the setting's order that is on
@@ -123,6 +126,7 @@ export const presetId = key => `${PRESET_LEVEL}:${key}`;
  * @property {string} level the supplying level, `default`, or `none`
  * @property {string} [place] the supplying place's id
  * @property {'override' | 'default' | 'none'} from
+ * @property {string} [derivedFrom] the setting the default was derived from (the schema's `defaultFrom`)
  * @property {{ value: unknown, index: number, statement: number, level: string, place?: string, from: 'override' }[]} [all]
  * @property {Order} order
  */
@@ -477,11 +481,12 @@ export const orderIdOf = place => (place.level === PRESET_LEVEL && place.id !== 
  * @param {Place[]} places
  * @param {string} field
  * @param {Catalog} catalog
- * @param {{ within?: (place: Place) => boolean }} [options] `within`: the places whose statements of the value are
- *   read; the order, the switches and the metadata are read at every place
+ * @param {{ within?: (place: Place) => boolean, deriving?: readonly string[] }} [options] `within`: the places whose
+ *   statements of the value are read; the order, the switches and the metadata are read at every place. `deriving`:
+ *   the settings whose default is being derived from this one's value, closest first
  * @returns {Resolution}
  */
-export function resolveField(places, field, catalog, { within } = {}) {
+export function resolveField(places, field, catalog, { within, deriving = [] } = {}) {
     const order = orderOf(places, field, catalog);
     const { read, meta } = order;
     const along = placesIn(read, order).filter(index => !within || within(read[index]));
@@ -491,9 +496,12 @@ export function resolveField(places, field, catalog, { within } = {}) {
         ...(read[index].id === undefined ? {} : { place: read[index].id }),
     }));
     const combine = /** @type {Combine} */ (meta.combine ?? 'first');
-    const fallback = Object.hasOwn(meta, 'default')
-        ? { value: structuredClone(meta.default), index: -1, level: 'default', from: /** @type {const} */ ('default') }
-        : { value: undefined, index: -1, level: 'none', from: /** @type {const} */ ('none') };
+    const from = typeof meta.defaultFrom === 'string' && meta.defaultFrom !== field && !deriving.includes(meta.defaultFrom) ? meta.defaultFrom : undefined;
+    const fallback = from !== undefined
+        ? { value: resolveField(places, from, catalog, { within, deriving: [field, ...deriving] }).value, index: -1, level: 'default', from: /** @type {const} */ ('default'), derivedFrom: from }
+        : Object.hasOwn(meta, 'default')
+            ? { value: structuredClone(meta.default), index: -1, level: 'default', from: /** @type {const} */ ('default') }
+            : { value: undefined, index: -1, level: 'none', from: /** @type {const} */ ('none') };
     if (all.length === 0) return { ...fallback, order, ...(combine === 'all' ? { all: [] } : {}) };
     const [closest] = all;
     const top = { index: closest.index, statement: closest.statement, level: closest.level, ...(closest.place === undefined ? {} : { place: closest.place }), from: closest.from, order };

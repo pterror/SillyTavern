@@ -14,6 +14,11 @@ const SCHEMAS = {
     width: { reads: stored => (typeof stored === 'string' ? Number.parseInt(stored, 10) : stored) },
     temp: { tags: ['sampler'] },
     top_p: { tags: ['sampler'] },
+    input: { default: 'USER: ' },
+    system: { defaultFrom: 'input', default: '' },
+    first: { defaultFrom: 'system' },
+    loop_a: { defaultFrom: 'loop_b', default: 'a' },
+    loop_b: { defaultFrom: 'loop_a', default: 'b' },
 };
 
 /** @type {import('./settings-cascade.js').Catalog} */
@@ -182,6 +187,20 @@ test('statements combine as the schema says', () => {
     assert.deepEqual(resolveField(ps, 'books', catalog).value, ['global-a', 'char-book', 'chat-book']);
     assert.deepEqual(resolveField(ps, 'look', catalog).value, { a: 1, b: 2, c: 0 });
     assert.deepEqual(resolveField(ps, 'voices', catalog).all?.map(s => [s.value, s.level]), [['v1', 'chat'], ['v2', 'user']]);
+});
+
+test('a default derived from another setting is that setting’s value at the same places, through a chain', () => {
+    assert.equal(resolveField(places({}), 'system', catalog).value, 'USER: ');
+    const ps = places({ chat: st({ input: '<|user|>' }), user: st({ input: 'U: ' }) });
+    const derived = resolveField(ps, 'first', catalog);
+    assert.deepEqual([derived.value, derived.from, derived.derivedFrom], ['<|user|>', 'default', 'system']);
+    assert.equal(resolveField(places({ user: st({ system: '' }) }), 'first', catalog).value, '', 'a stated empty value is no fallback');
+    assert.equal(resolveField(places({ chat: st({ input: 'C: ' }) }), 'system', catalog, { within: place => place.level !== 'chat' }).value, 'USER: ', 'derived within the same places');
+    const metaStated = places({ user: [{ set: nameIs('input'), aspect: metaAspect('defaultFrom'), value: 'system' }] });
+    assert.equal(resolveField(metaStated, 'input', catalog).value, '', 'a stated defaultFrom is read; coming back, it ends at the default of the setting it came back to');
+    assert.equal(resolveField(places({}), 'loop_a', catalog).value, 'b', 'a chain coming back ends at the default of the setting it came back to');
+    const edit = editField(places({}), 'system', 'USER: ', catalog);
+    assert.equal(edit, null, 'an edit to the derived value states nothing');
 });
 
 test('a schema’s reads turns a stored older shape into the current one, leaving the statement as stored', () => {
