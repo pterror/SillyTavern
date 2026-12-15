@@ -15,7 +15,8 @@ devices, worlds, characters, groups and bookmarks, the characters' and groups' s
 library, and each chat's setting: keys at its root and at its messages. A statement list the app wrote since is kept,
 first, as it is newer. Where a save by the app since deleted the user's or a preset's o: fields or replaced a place's
 map, the newest values they had are read from the store's history and converted too, and the save's statement of the
-same setting gives way to them where it says the default. What else each conversion does is said where it is made below. Only data in the former format
+same setting gives way to them where it says the default. A proxy password stated becomes a secret in secrets.json,
+and a connection to a URL the user gives states its key's active secret, which it no longer falls back to. What else each conversion does is said where it is made below. Only data in the former format
 is converted, and it is deleted once converted, so running it again changes nothing. --dry-run prints what would
 change and writes nothing. Run it with the server stopped.`;
 
@@ -43,6 +44,7 @@ const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
+const { SECRET_KEYS, SecretManager } = await import('../src/endpoints/secrets.js');
 const { FOLDED_CC_KEYS, foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
 const { SETTINGS } = await import('../packages/areas/settings/settings-data.js');
 const { DERIVED_SEQUENCES } = await import('../src/instruct-template-format.js');
@@ -967,7 +969,85 @@ const CHANGES = [
         if (out.length !== list.length) note('statements of context/always_force_name2 left out');
         return out.length === list.length ? list : out;
     },
+    // The proxy password is a secret of its own (`PROXY_KEY`), labeled with the proxy's URL: the place states its id
+    // as the connection's secret. A connection to a URL the user gives (`URL_KEYS`) no longer sends its key's active
+    // secret unless the connection's secret names it: a place whose connection is one, and whose secret isn't one of
+    // that key's, states the key's active secret, as it sent before.
+    (list, where) => {
+        let out = list;
+        const password = list.find(statement => PASSWORDS.includes(/** @type {string} */ (singleOf(statement))));
+        if (password) {
+            out = out.filter(statement => !PASSWORDS.includes(/** @type {string} */ (singleOf(statement))));
+            if (typeof password.value === 'string' && password.value !== '') {
+                const url = ownValue(list, PROXY_URL) ?? (where.kind === 'preset' ? undefined : userResolved(where, PROXY_URL));
+                out = stating(out, SECRET, secrets.proxy(password.value, typeof url === 'string' ? url : ''));
+                note(`${where.kind}: the proxy password stated as a secret of its own`);
+            } else note(`${where.kind}: an empty proxy password left out`);
+        }
+        const states = [API, CHAT_SOURCE, TEXT_SOURCE].some(name => ownValue(list, name) !== undefined);
+        if (where.kind !== 'user' && !states) return out;
+        const read = (/** @type {string} */ name) => ownValue(list, name) ?? (where.kind === 'preset' ? undefined : userResolved(where, name));
+        const api = read(API);
+        const chatSource = read(CHAT_SOURCE) ?? (where.kind === 'preset' ? undefined : schemaOf(CHAT_SOURCE)?.default);
+        const textSource = read(TEXT_SOURCE) ?? (where.kind === 'preset' ? undefined : schemaOf(TEXT_SOURCE)?.default);
+        const proxied = typeof read(PROXY_URL) === 'string' && read(PROXY_URL) !== '';
+        const key = (api === 'openai' || (where.kind === 'preset' && api === undefined && ownValue(list, CHAT_SOURCE) !== undefined)) && !proxied ? URL_KEYS.chat[String(chatSource)]
+            : (api === 'textgenerationwebui' || (where.kind === 'preset' && api === undefined && ownValue(list, TEXT_SOURCE) !== undefined)) ? URL_KEYS.text[String(textSource)]
+                : undefined;
+        if (key === undefined) return out;
+        const stated = ownValue(out, SECRET) ?? (where.kind === 'preset' ? undefined : userResolved(where, SECRET));
+        const active = secrets.activeOf(key, stated);
+        if (active === undefined) return out;
+        note(`${where.kind}: the active secret of ${key} stated, as a connection to a URL the user gives sent it`);
+        return stating(out, SECRET, active);
+    },
 ];
+
+const SECRET = /** @type {string} */ (settingAtPage('oai_settings.secret_id'));
+const PROXY_URL = /** @type {string} */ (settingAtPage('oai_settings.reverse_proxy'));
+/** The proxy password's names: the setting's, while the schema has it, and the former format's. */
+const PASSWORDS = [settingAtPage('oai_settings.proxy_password'), 'connection/proxy/password', 'oai_settings.proxy_password'].filter(name => name !== undefined);
+const PROXY_KEY = SECRET_KEYS.PROXY ?? 'api_key_proxy';
+/** The secret keys of the connections to a URL the user gives, by chat completion source and text completion backend
+ * (ollama has none). */
+const URL_KEYS = Object.freeze({
+    chat: /** @type {Record<string, string>} */ ({ custom: SECRET_KEYS.CUSTOM, azure_openai: SECRET_KEYS.AZURE_OPENAI }),
+    text: /** @type {Record<string, string>} */ ({
+        ooba: SECRET_KEYS.OOBA, vllm: SECRET_KEYS.VLLM, aphrodite: SECRET_KEYS.APHRODITE, tabby: SECRET_KEYS.TABBY,
+        llamacpp: SECRET_KEYS.LLAMACPP, koboldcpp: SECRET_KEYS.KOBOLDCPP, generic: SECRET_KEYS.GENERIC,
+    }),
+});
+
+/**
+ * The user's secrets (`secrets.json`), as the conversions read and write them: set per user.
+ * @type {{ proxy: (password: string, url: string) => string, activeOf: (key: string, stated: unknown) => string | undefined }}
+ */
+let secrets = { proxy: () => '', activeOf: () => undefined };
+
+/**
+ * @param {string} root the user's folder
+ * @returns {typeof secrets}
+ */
+function secretsAt(root) {
+    const manager = new SecretManager({ root });
+    /** @type {Map<string, string>} the proxy secrets written, by password and URL: their ids */
+    const written = new Map();
+    return {
+        proxy: (password, url) => {
+            const id = `${url}\u0000${password}`;
+            if (!written.has(id)) {
+                written.set(id, dry ? `(dry run: secret ${written.size + 1})` : manager.writeSecret(PROXY_KEY, password, url || 'Proxy'));
+                console.log(`  secret ${written.get(id)}: the proxy password of ${url || 'no proxy URL'}, written`);
+            }
+            return /** @type {string} */ (written.get(id));
+        },
+        activeOf: (key, stated) => {
+            const own = /** @type {Record<string, { id: string, active?: boolean }[]>} */ (fs.existsSync(manager.filePath) ? manager.getAllSecrets() : {})[key];
+            if (!Array.isArray(own) || own.some(secret => secret.id === stated)) return undefined;
+            return own.find(secret => secret.active)?.id;
+        },
+    };
+}
 
 /**
  * @param {Statement[]} list
@@ -1077,6 +1157,7 @@ async function convertStore(store, handle) {
     const { lib } = store;
     actor = { user: handle, session: CONVERTER_SESSION };
     made = { handle, taken: new Set(), keys: new Map(), drafts: [], kobold: new Map() };
+    secrets = secretsAt(path.join(/** @type {string} */ (dataRoot), handle));
     [converterSession] = await lib.store.chatQuery('ids', { space: SPACE.session, keys: [CONVERTER_SESSION] });
 
     // Presets first: the user's map resolves through them.
