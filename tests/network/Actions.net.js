@@ -87,14 +87,15 @@ for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'
             await run({
                 action: 'open the chat list',
                 profile: profile.name,
-                act: () => page.locator('#option_select_chat').click(),
+                act: () => page.locator('.commandMenu [role=menuitem]', { hasText: 'Bookmarks' }).click(),
                 visible: { selector: '#select_chat_div .select_chat_block', text: `Mock reply 1 ${s}` },
             });
             await page.locator('#select_chat_cross').click();
 
             setLink(PROFILES.local);
             const charactersTabs = page.locator('#layout_right .tab-strip > [role=tab]:has-text("Characters") .tab-strip-close');
-            while (await charactersTabs.count()) await charactersTabs.first().click();
+            // The right area may be hidden, its tabs with it
+            while (await charactersTabs.count()) await charactersTabs.first().dispatchEvent('click');
             setLink({ ...profile });
             await run({
                 action: 'open the character list',
@@ -121,11 +122,11 @@ for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'
 
             setLink(PROFILES.local);
             await page.locator('#options_button').click();
-            await page.locator('#option_select_chat').click();
+            await page.locator('.commandMenu [role=menuitem]', { hasText: 'Bookmarks' }).click();
             await page.locator('#newChatFromManageScreenButton').click();
             await expect(page.locator('#chat .mes')).toHaveCount(1);
             await page.locator('#options_button').click();
-            await page.locator('#option_select_chat').click();
+            await page.locator('.commandMenu [role=menuitem]', { hasText: 'Bookmarks' }).click();
             await expect(page.locator('#select_chat_div .select_chat_block').first()).toBeVisible();
             const earlier = page.locator('#select_chat_div .select_chat_block', { hasText: `Mock reply 1 ${s}` });
             const listed = await earlier.waitFor({ timeout: 5000 }).then(() => true, () => false);
