@@ -1,7 +1,7 @@
 import { TEXTGEN_TYPES } from './constants.js';
 import { mergeObjectWithYaml, trimV1 } from './util.js';
 import { readSettingsFor } from './settings-reads.js';
-import { connectionSecret, SECRET_KEYS } from './endpoints/secrets.js';
+import { connectionSecret } from './endpoints/secrets.js';
 import { fetchTextgenStatus, knownModelName } from './backend-status.js';
 import { logBackendFailure } from './backend-unreachable.js';
 import { fetchOutgoing } from './outgoing-fetch.js';
@@ -97,7 +97,7 @@ export async function refreshLlamaCppDetection(url, headers) {
  * @returns {Record<string, string>}
  */
 export function customEndpointHeaders(directories, includeHeaders, secretId = '') {
-    const apiKey = directories ? connectionSecret(directories, SECRET_KEYS.CUSTOM, secretId, { ownUrl: false }) : '';
+    const apiKey = directories ? connectionSecret(directories, secretId) : '';
     const headers = {};
     mergeObjectWithYaml(headers, includeHeaders);
     return { 'Authorization': 'Bearer ' + apiKey, ...headers };

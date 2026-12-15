@@ -11,7 +11,7 @@ import {
     getSortableDelay,
 } from './utils.js';
 import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
-import { SECRET_KEYS, secret_state, writeSecret } from './secrets.js';
+import { SECRET_KEYS, hasChosenSecret, storeChosenSecret } from './secrets.js';
 import { pageDefaults, schemaOf } from './setting-schemas.js';
 
 const default_preamble = schemaOf('novel/preamble')?.default;
@@ -399,10 +399,10 @@ export function initNovelAISettings() {
         const api_key_novel = String($('#api_key_novel').val()).trim();
 
         if (api_key_novel.length) {
-            await writeSecret(SECRET_KEYS.NOVEL, api_key_novel);
+            await storeChosenSecret(SECRET_KEYS.NOVEL, api_key_novel);
         }
 
-        if (!secret_state[SECRET_KEYS.NOVEL]) {
+        if (!hasChosenSecret()) {
             console.log('No secret key saved for NovelAI');
             return;
         }

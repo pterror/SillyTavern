@@ -55,7 +55,7 @@ import {
     addOpenRouterSignatures,
 } from '../../prompt-converters.js';
 
-import { connectionSecret, readSecret, SECRET_KEYS } from '../secrets.js';
+import { connectionSecret } from '../secrets.js';
 import { createGenerationParameters } from '../../chat-completion-generation-data.js';
 import { getCustomStoppingStrings } from '../../stopping-strings.js';
 import { substituteNames } from '../../name-substitution.js';
@@ -90,14 +90,12 @@ import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationS
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 /**
- * The key a source's request sends: see `connectionSecret`.
+ * The key a request sends: the secret its settings choose (`connectionSecret`).
  * @param {import('express').Request} request
- * @param {string} key the source's secret key
- * @param {boolean} [ownUrl] false for a source at a URL the user gives
  * @returns {string}
  */
-function sourceKey(request, key, ownUrl = true) {
-    return connectionSecret(request.user.directories, key, request.body.secret_id, { proxy: request.body.reverse_proxy, ownUrl });
+function sourceKey(request) {
+    return connectionSecret(request.user.directories, request.body.secret_id);
 }
 
 const API_OPENAI = 'https://api.openai.com/v1';
@@ -254,7 +252,7 @@ function setJsonObjectFormat(bodyParams, messages, jsonSchema) {
  */
 async function sendClaudeRequest(request, response, persist, warnings = null, onDispatched = null) {
     const apiUrl = new URL(request.body.reverse_proxy || API_CLAUDE).toString();
-    const apiKey = sourceKey(request, SECRET_KEYS.CLAUDE);
+    const apiKey = sourceKey(request);
     const divider = '-'.repeat(process.stdout.columns);
 
     if (!apiKey) {
@@ -518,7 +516,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
         }
     } else {
         apiUrl = new URL(request.body.reverse_proxy || API_MAKERSUITE);
-        apiKey = sourceKey(request, SECRET_KEYS.MAKERSUITE);
+        apiKey = sourceKey(request);
 
         if (!request.body.reverse_proxy && !apiKey) {
             console.warn(`${apiName} API key is missing.`);
@@ -742,7 +740,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
             } else if (authType === 'full') {
                 // For Full mode (service account authentication), use project-specific URL
                 // Get project ID from Service Account JSON
-                const serviceAccountJson = readSecret(request.user.directories, SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT, request.body.secret_id);
+                const serviceAccountJson = connectionSecret(request.user.directories, request.body.secret_id);
                 if (!serviceAccountJson) {
                     console.warn('Vertex AI Service Account JSON is missing.');
                     return response.status(400).send({ error: true });
@@ -862,7 +860,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
 async function sendAI21Request(request, response, persist, warnings = null, onDispatched = null) {
     if (!request.body) return response.sendStatus(400);
 
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.AI21, request.body.secret_id);
+    const apiKey = connectionSecret(request.user.directories, request.body.secret_id);
     if (!apiKey) {
         console.warn('AI21 API key is missing.');
         return response.status(400).send({ error: true });
@@ -960,7 +958,7 @@ async function sendAI21Request(request, response, persist, warnings = null, onDi
  */
 async function sendMistralAIRequest(request, response, persist, warnings = null, onDispatched = null) {
     const apiUrl = new URL(request.body.reverse_proxy || API_MISTRAL).toString();
-    const apiKey = sourceKey(request, SECRET_KEYS.MISTRALAI);
+    const apiKey = sourceKey(request);
 
     if (!apiKey) {
         console.warn('MistralAI API key is missing.');
@@ -1074,7 +1072,7 @@ async function sendMistralAIRequest(request, response, persist, warnings = null,
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendCohereRequest(request, response, persist, warnings = null, onDispatched = null) {
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.COHERE, request.body.secret_id);
+    const apiKey = connectionSecret(request.user.directories, request.body.secret_id);
     const controller = stoppableController(response);
     request.socket.removeAllListeners('close');
     request.socket.on('close', function () {
@@ -1204,7 +1202,7 @@ async function sendCohereRequest(request, response, persist, warnings = null, on
  */
 async function sendDeepSeekRequest(request, response, persist, warnings = null, onDispatched = null) {
     const apiUrl = new URL(request.body.reverse_proxy || API_DEEPSEEK).toString();
-    const apiKey = sourceKey(request, SECRET_KEYS.DEEPSEEK);
+    const apiKey = sourceKey(request);
 
     if (!apiKey && !request.body.reverse_proxy) {
         console.warn('DeepSeek API key is missing.');
@@ -1337,7 +1335,7 @@ async function sendDeepSeekRequest(request, response, persist, warnings = null, 
  */
 async function sendXaiRequest(request, response, persist, warnings = null, onDispatched = null) {
     const apiUrl = new URL(request.body.reverse_proxy || API_XAI).toString();
-    const apiKey = sourceKey(request, SECRET_KEYS.XAI);
+    const apiKey = sourceKey(request);
 
     if (!apiKey && !request.body.reverse_proxy) {
         console.warn('xAI API key is missing.');
@@ -1463,7 +1461,7 @@ async function sendXaiRequest(request, response, persist, warnings = null, onDis
  */
 async function sendAimlapiRequest(request, response, persist, warnings = null, onDispatched = null) {
     const apiUrl = API_AIMLAPI;
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.AIMLAPI, request.body.secret_id);
+    const apiKey = connectionSecret(request.user.directories, request.body.secret_id);
 
     if (!apiKey) {
         console.warn('AI/ML API key is missing.');
@@ -1588,7 +1586,7 @@ async function sendAimlapiRequest(request, response, persist, warnings = null, o
  */
 async function sendElectronHubRequest(request, response, persist, warnings = null, onDispatched = null) {
     const apiUrl = API_ELECTRONHUB;
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.ELECTRONHUB, request.body.secret_id);
+    const apiKey = connectionSecret(request.user.directories, request.body.secret_id);
 
     if (!apiKey) {
         console.warn('Electron Hub key is missing.');
@@ -1722,7 +1720,7 @@ async function sendElectronHubRequest(request, response, persist, warnings = nul
  */
 async function sendChutesRequest(request, response, persist, warnings = null, onDispatched = null) {
     const apiUrl = API_CHUTES;
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.CHUTES, request.body.secret_id);
+    const apiKey = connectionSecret(request.user.directories, request.body.secret_id);
 
     if (!apiKey) {
         console.warn('Chutes key is missing.');
@@ -1847,7 +1845,7 @@ async function sendChutesRequest(request, response, persist, warnings = null, on
 async function sendMinimaxRequest(request, response, persist, warnings = null, onDispatched = null) {
     const apiUrl = request.body.minimax_endpoint === MINIMAX_ENDPOINT.CN
         ? API_MINIMAX_CN : API_MINIMAX;
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.MINIMAX, request.body.secret_id);
+    const apiKey = connectionSecret(request.user.directories, request.body.secret_id);
 
     if (!apiKey) {
         console.warn('MiniMax key is missing.');
@@ -1950,7 +1948,7 @@ async function sendMinimaxRequest(request, response, persist, warnings = null, o
 async function sendAzureOpenAIRequest(request, response, persist, warnings = null, onDispatched = null) {
     // 1. GATHER & VALIDATE SETTINGS
     const { azure_base_url, azure_deployment_name, azure_api_version } = request.body;
-    const apiKey = sourceKey(request, SECRET_KEYS.AZURE_OPENAI, false);
+    const apiKey = sourceKey(request);
     if (!azure_base_url || !azure_deployment_name || !azure_api_version || !apiKey) {
         return response.status(400).send({
             error: {
@@ -2053,72 +2051,72 @@ router.post('/status', async function (request, statusResponse) {
 
         if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENAI) {
             apiUrl = new URL(request.body.reverse_proxy || API_OPENAI).toString();
-            apiKey = sourceKey(request, SECRET_KEYS.OPENAI);
+            apiKey = sourceKey(request);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENROUTER) {
             apiUrl = 'https://openrouter.ai/api/v1';
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.OPENROUTER, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             // OpenRouter needs to pass the Referer and X-Title: https://openrouter.ai/docs#requests
             headers = { ...OPENROUTER_HEADERS };
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.MISTRALAI) {
             apiUrl = new URL(request.body.reverse_proxy || API_MISTRAL).toString();
-            apiKey = sourceKey(request, SECRET_KEYS.MISTRALAI);
+            apiKey = sourceKey(request);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
             apiUrl = request.body.custom_url;
-            apiKey = sourceKey(request, SECRET_KEYS.CUSTOM, false);
+            apiKey = sourceKey(request);
             headers = {};
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
             void refreshLlamaCppDetection(apiUrl, { 'Authorization': 'Bearer ' + apiKey, ...headers });
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.COHERE) {
             apiUrl = API_COHERE_V1;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.COHERE, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CHUTES) {
             apiUrl = API_CHUTES;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.CHUTES, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.ELECTRONHUB) {
             apiUrl = API_ELECTRONHUB;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.ELECTRONHUB, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.NANOGPT) {
             apiUrl = API_NANOGPT;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.NANOGPT, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             queryParams = { detailed: true };
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.DEEPSEEK) {
             apiUrl = new URL(request.body.reverse_proxy || API_DEEPSEEK.replace('/beta', '')).toString();
-            apiKey = sourceKey(request, SECRET_KEYS.DEEPSEEK);
+            apiKey = sourceKey(request);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.XAI) {
             apiUrl = new URL(request.body.reverse_proxy || API_XAI).toString();
-            apiKey = sourceKey(request, SECRET_KEYS.XAI);
+            apiKey = sourceKey(request);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.AIMLAPI) {
             apiUrl = API_AIMLAPI;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.AIMLAPI, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = { ...AIMLAPI_HEADERS };
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.POLLINATIONS) {
             const isAnonymous = request.body.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS;
             apiUrl = 'https://gen.pollinations.ai/text';
-            apiKey = isAnonymous ? 'anonymous' : readSecret(request.user.directories, SECRET_KEYS.POLLINATIONS, request.body.secret_id);
+            apiKey = isAnonymous ? 'anonymous' : connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.GROQ) {
             apiUrl = API_GROQ;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.GROQ, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.COMETAPI) {
             apiUrl = API_COMETAPI;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.COMETAPI, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             throw new Error('This provider is temporarily disabled.');
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.MOONSHOT) {
             apiUrl = new URL(request.body.reverse_proxy || API_MOONSHOT).toString();
-            apiKey = sourceKey(request, SECRET_KEYS.MOONSHOT);
+            apiKey = sourceKey(request);
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.FIREWORKS) {
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.FIREWORKS, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             const modelsUrl = 'https://api.fireworks.ai/v1/accounts/fireworks/models?filter=supports_serverless%3Dtrue&pageSize=200';
 
             try {
@@ -2173,7 +2171,7 @@ router.post('/status', async function (request, statusResponse) {
                 return statusResponse.send({ error: true, data: { data: [] } });
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.MAKERSUITE) {
-            apiKey = sourceKey(request, SECRET_KEYS.MAKERSUITE);
+            apiKey = sourceKey(request);
             apiUrl = trimTrailingSlash(request.body.reverse_proxy || API_MAKERSUITE);
             const apiVersion = getConfigValue('gemini.apiVersion', 'v1beta');
             const modelsUrl = !apiKey && request.body.reverse_proxy
@@ -2199,7 +2197,7 @@ router.post('/status', async function (request, statusResponse) {
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.AZURE_OPENAI) {
             const { azure_base_url, azure_deployment_name, azure_api_version } = request.body;
-            const apiKey = sourceKey(request, SECRET_KEYS.AZURE_OPENAI, false);
+            const apiKey = sourceKey(request);
 
             // 1) Validate configuration from the frontend
             if (!apiKey || !azure_base_url || !azure_deployment_name || !azure_api_version) {
@@ -2278,11 +2276,11 @@ router.post('/status', async function (request, statusResponse) {
             const defaultApiUrl = request.body.siliconflow_endpoint === SILICONFLOW_ENDPOINT.CN
                 ? API_SILICONFLOW_CN : API_SILICONFLOW;
             apiUrl = defaultApiUrl;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.SILICONFLOW, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             queryParams = { type: 'text', sub_type: 'chat' };
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.WORKERS_AI) {
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.WORKERS_AI, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
 
             if (!apiKey) {
                 console.warn('Cloudflare Workers AI API key is missing.');
@@ -3254,7 +3252,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
 
         if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENAI) {
             apiUrl = new URL(request.body.reverse_proxy || API_OPENAI).toString();
-            apiKey = sourceKey(request, SECRET_KEYS.OPENAI);
+            apiKey = sourceKey(request);
             headers = {};
             bodyParams = {
                 logprobs: request.body.logprobs,
@@ -3274,7 +3272,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             embedOpenRouterMedia(request.body.messages, { audio: true, video: false });
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENROUTER) {
             apiUrl = 'https://openrouter.ai/api/v1';
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.OPENROUTER, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             // OpenRouter needs to pass the Referer and X-Title: https://openrouter.ai/docs#requests
             headers = { ...OPENROUTER_HEADERS };
             const includeReasoning = Boolean(request.body.include_reasoning);
@@ -3367,7 +3365,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
             apiUrl = request.body.custom_url;
-            apiKey = sourceKey(request, SECRET_KEYS.CUSTOM, false);
+            apiKey = sourceKey(request);
             headers = {};
             bodyParams = {
                 logprobs: request.body.logprobs,
@@ -3395,7 +3393,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.PERPLEXITY) {
             apiUrl = API_PERPLEXITY;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.PERPLEXITY, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             bodyParams = {
                 reasoning_effort: request.body.reasoning_effort,
@@ -3411,7 +3409,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.GROQ) {
             apiUrl = API_GROQ;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.GROQ, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             bodyParams = {};
             if (request.body.json_schema) {
@@ -3427,7 +3425,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.FIREWORKS) {
             apiUrl = API_FIREWORKS;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.FIREWORKS, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             bodyParams = {};
             if (request.body.reasoning_effort) {
@@ -3449,7 +3447,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.NANOGPT) {
             apiUrl = API_NANOGPT;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.NANOGPT, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             bodyParams = {};
             if (request.body.nanogpt_provider) {
@@ -3495,7 +3493,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.POLLINATIONS) {
             const isAnonymous = request.body.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS;
             apiUrl = isAnonymous ? API_POLLINATIONS_ANON : API_POLLINATIONS;
-            apiKey = isAnonymous ? 'anonymous' : readSecret(request.user.directories, SECRET_KEYS.POLLINATIONS, request.body.secret_id);
+            apiKey = isAnonymous ? 'anonymous' : connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             bodyParams = {
                 seed: request.body.seed ?? Math.floor(Math.random() * 99999999),
@@ -3513,7 +3511,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.MOONSHOT) {
             apiUrl = new URL(request.body.reverse_proxy || API_MOONSHOT).toString();
-            apiKey = sourceKey(request, SECRET_KEYS.MOONSHOT);
+            apiKey = sourceKey(request);
             headers = {};
             bodyParams = {
                 thinking: {
@@ -3525,7 +3523,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
                 : addAssistantPrefix(request.body.messages, [], 'partial');
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.COMETAPI) {
             apiUrl = API_COMETAPI;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.COMETAPI, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             bodyParams = {
                 reasoning_effort: request.body.reasoning_effort,
@@ -3534,7 +3532,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.ZAI) {
             const defaultApiUrl = request.body.zai_endpoint === ZAI_ENDPOINT.CODING ? API_ZAI_CODING : API_ZAI_COMMON;
             apiUrl = new URL(request.body.reverse_proxy || defaultApiUrl).toString();
-            apiKey = sourceKey(request, SECRET_KEYS.ZAI);
+            apiKey = sourceKey(request);
             headers = {
                 'Accept-Language': 'en-US,en',
             };
@@ -3550,14 +3548,14 @@ export const generateChatCompletion = withGenerationStop(async function (request
             const defaultApiUrl = request.body.siliconflow_endpoint === SILICONFLOW_ENDPOINT.CN
                 ? API_SILICONFLOW_CN : API_SILICONFLOW;
             apiUrl = defaultApiUrl;
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.SILICONFLOW, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             headers = {};
             bodyParams = {};
             if (request.body.json_schema) {
                 setJsonObjectFormat(bodyParams, request.body.messages, request.body.json_schema);
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.WORKERS_AI) {
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.WORKERS_AI, request.body.secret_id);
+            apiKey = connectionSecret(request.user.directories, request.body.secret_id);
             const accountId = String(request.body.workers_ai_account_id || '').trim();
             if (!accountId) {
                 console.warn('Cloudflare Workers AI Account ID is missing.');

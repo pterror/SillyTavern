@@ -15,7 +15,7 @@ import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
 import { power_user, registerDebugFunction } from './power-user.js';
 import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
 import { importBrowserSamplerSelect } from './samplerSelect.js';
-import { SECRET_KEYS, writeSecret } from './secrets.js';
+import { SECRET_KEYS, storeChosenSecret, writeSecret } from './secrets.js';
 import { loadAphroditeModels, loadDreamGenModels, loadFeatherlessModels, loadGenericModels, loadInfermaticAIModels, loadLlamaCppModels, loadMancerModels, loadOllamaModels, loadOpenRouterModels, loadTabbyModels, loadTogetherAIModels, loadVllmModels, updateOpenRouterProvidersWarning } from './textgen-models.js';
 import { TOKENIZER_SUPPORTED_KEY } from './tokenizers.js';
 import { AbortReason } from './util/AbortReason.js';
@@ -577,16 +577,13 @@ export function initTextGenSettings() {
             { id: 'api_key_generic', secret: SECRET_KEYS.GENERIC },
         ];
 
-        // A key typed for the type in use is the connection's chosen secret: a server the user gives gets no other.
+        // A key typed for the type in use is stored and chosen; the others typed are only stored.
         const inUse = textgenerationwebui_settings.type === OPENROUTER ? 'api_key_openrouter-tg' : `api_key_${textgenerationwebui_settings.type}`;
         for (const key of keys) {
             const keyValue = String($(`#${key.id}`).val()).trim();
             if (keyValue.length) {
-                const id = await writeSecret(key.secret, keyValue);
-                if (id && key.id === inUse) {
-                    textgenerationwebui_settings.secret_id = id;
-                    saveSettingsDebounced('textgenerationwebui_settings');
-                }
+                if (key.id === inUse) await storeChosenSecret(key.secret, keyValue);
+                else await writeSecret(key.secret, keyValue);
             }
         }
 

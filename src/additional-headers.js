@@ -1,7 +1,5 @@
 import { TEXTGEN_TYPES, OPENROUTER_HEADERS, FEATHERLESS_HEADERS } from './constants.js';
-import { SECRET_KEYS, connectionSecret, readSecret } from './endpoints/secrets.js';
-// A server the user gives (vLLM, Aphrodite, TabbyAPI, llama.cpp, Ooba, KoboldCpp, Hugging Face endpoints, generic) gets only the key the
-// settings choose: see `connectionSecret`.
+import { connectionSecret } from './endpoints/secrets.js';
 import { getConfigValue } from './util.js';
 
 /**
@@ -11,7 +9,7 @@ import { getConfigValue } from './util.js';
  * @returns {object} Headers for the request
  */
 function getMancerHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.MANCER, secretId);
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'X-API-KEY': apiKey,
@@ -26,7 +24,7 @@ function getMancerHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getTogetherAIHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.TOGETHERAI, secretId);
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -40,7 +38,7 @@ function getTogetherAIHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getInfermaticAIHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.INFERMATICAI, secretId);
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -54,7 +52,7 @@ function getInfermaticAIHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getDreamGenHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.DREAMGEN, secretId);
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -68,7 +66,7 @@ function getDreamGenHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getOpenRouterHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.OPENROUTER, secretId);
+    const apiKey = connectionSecret(directories, secretId);
     const baseHeaders = { ...OPENROUTER_HEADERS };
 
     return apiKey ? Object.assign(baseHeaders, { 'Authorization': `Bearer ${apiKey}` }) : baseHeaders;
@@ -81,7 +79,7 @@ function getOpenRouterHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getVllmHeaders(directories, secretId = null) {
-    const apiKey = connectionSecret(directories, SECRET_KEYS.VLLM, secretId, { ownUrl: false });
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -95,7 +93,7 @@ function getVllmHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getAphroditeHeaders(directories, secretId = null) {
-    const apiKey = connectionSecret(directories, SECRET_KEYS.APHRODITE, secretId, { ownUrl: false });
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'X-API-KEY': apiKey,
@@ -110,7 +108,7 @@ function getAphroditeHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getTabbyHeaders(directories, secretId = null) {
-    const apiKey = connectionSecret(directories, SECRET_KEYS.TABBY, secretId, { ownUrl: false });
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'x-api-key': apiKey,
@@ -125,7 +123,7 @@ function getTabbyHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getLlamaCppHeaders(directories, secretId = null) {
-    const apiKey = connectionSecret(directories, SECRET_KEYS.LLAMACPP, secretId, { ownUrl: false });
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -139,7 +137,7 @@ function getLlamaCppHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getOobaHeaders(directories, secretId = null) {
-    const apiKey = connectionSecret(directories, SECRET_KEYS.OOBA, secretId, { ownUrl: false });
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -153,7 +151,7 @@ function getOobaHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getKoboldCppHeaders(directories, secretId = null) {
-    const apiKey = connectionSecret(directories, SECRET_KEYS.KOBOLDCPP, secretId, { ownUrl: false });
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -167,7 +165,7 @@ function getKoboldCppHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getFeatherlessHeaders(directories, secretId = null) {
-    const apiKey = readSecret(directories, SECRET_KEYS.FEATHERLESS, secretId);
+    const apiKey = connectionSecret(directories, secretId);
     const baseHeaders = { ...FEATHERLESS_HEADERS };
 
     return apiKey ? Object.assign(baseHeaders, { 'Authorization': `Bearer ${apiKey}` }) : baseHeaders;
@@ -180,7 +178,7 @@ function getFeatherlessHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getHuggingFaceHeaders(directories, secretId = null) {
-    const apiKey = connectionSecret(directories, SECRET_KEYS.HUGGINGFACE, secretId, { ownUrl: false });
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,
@@ -194,7 +192,7 @@ function getHuggingFaceHeaders(directories, secretId = null) {
  * @returns {object} Headers for the request
  */
 function getGenericHeaders(directories, secretId = null) {
-    const apiKey = connectionSecret(directories, SECRET_KEYS.GENERIC, secretId, { ownUrl: false });
+    const apiKey = connectionSecret(directories, secretId);
 
     return apiKey ? ({
         'Authorization': `Bearer ${apiKey}`,

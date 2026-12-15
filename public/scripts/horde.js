@@ -5,7 +5,7 @@ import {
 } from '../script.js';
 import { amount_gen, max_context } from './generation-params.js';
 import { getRequestHeaders } from './request-headers.js';
-import { SECRET_KEYS, writeSecret } from './secrets.js';
+import { SECRET_KEYS, storeChosenSecret } from './secrets.js';
 import { isMobile } from './RossAscends-mods.js';
 import { t } from './i18n.js';
 import { pageDefaults } from './setting-schemas.js';
@@ -283,7 +283,7 @@ export function initHorde() {
             toastr.warning(t`Please enter your Horde API key`);
             return;
         }
-        await writeSecret(SECRET_KEYS.HORDE, key);
+        await storeChosenSecret(SECRET_KEYS.HORDE, key);
     });
 
     $('#horde_refresh').on('click', () => getHordeModels(true));

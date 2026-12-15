@@ -186,31 +186,70 @@ const INPUT_MAP = {
     [SECRET_KEYS.WORKERS_AI]: '#api_key_workers_ai',
 };
 
-export function updateSecretDisplay() {
-    for (const [secret_key, input_selector] of Object.entries(INPUT_MAP)) {
-        const validSecret = !!secret_state[secret_key];
-        const placeholder = $('#viewSecrets').attr(validSecret ? 'key_saved_text' : 'missing_key_text');
-        const label = getActiveSecretLabel(secret_key);
-        const placeholderWithLabel = label ? `${placeholder} (${label})` : placeholder;
-        $(input_selector).attr('placeholder', placeholderWithLabel);
-    }
+/**
+ * How the page reads and states the setting `connection/secret`, the stored secret a connection sends: given by the
+ * settings' owner (`bindChosenSecret`), as the setting is held with the connection's other settings.
+ * @type {{ get: () => string, set: (id: string) => void }}
+ */
+let chosenSecretSetting = { get: () => '', set: () => {} };
+
+/**
+ * @param {{ get: () => string, set: (id: string) => void }} setting
+ */
+export function bindChosenSecret(setting) {
+    chosenSecretSetting = setting;
 }
 
 /**
- * Gets the active secret label for a given key.
- * @param {string} key Secret key
- * @returns {string} The label of the active secret, or '[No label]' if none is active.
+ * The id of the stored secret the connection sends, or '' for none.
+ * @returns {string}
  */
-function getActiveSecretLabel(key) {
-    const selectedSecret = secret_state[key];
-    if (Array.isArray(selectedSecret)) {
-        const activeSecret = selectedSecret.find(x => x.active);
-        if (!activeSecret) {
-            return '';
-        }
-        return activeSecret.label || activeSecret.value || t`[No label]`;
+function chosenSecretId() {
+    return chosenSecretSetting.get() || '';
+}
+
+/**
+ * Chooses a stored secret as the one the connection sends (`connection/secret`), at the range's top level.
+ * @param {string} id
+ */
+export function chooseSecret(id) {
+    chosenSecretSetting.set(id);
+    updateSecretDisplay();
+}
+
+/**
+ * Whether the connection has a stored secret chosen, and, given a key, one of that key's.
+ * @param {string} [key]
+ * @returns {boolean}
+ */
+export function hasChosenSecret(key) {
+    return chosenSecretOf(key) !== undefined;
+}
+
+/**
+ * The chosen secret, if it is one stored (of the key, given one).
+ * @param {string} [key]
+ * @returns {import('../../src/endpoints/secrets.js').SecretState | undefined}
+ */
+function chosenSecretOf(key) {
+    const id = chosenSecretId();
+    if (!id) return undefined;
+    const keys = key === undefined ? Object.keys(secret_state) : [key];
+    for (const k of keys) {
+        const found = secret_state[k]?.find(secret => secret.id === id);
+        if (found) return found;
     }
-    return '';
+    return undefined;
+}
+
+export function updateSecretDisplay() {
+    for (const [secret_key, input_selector] of Object.entries(INPUT_MAP)) {
+        const chosen = chosenSecretOf(secret_key);
+        const placeholder = $('#viewSecrets').attr(chosen ? 'key_saved_text' : 'missing_key_text');
+        const label = chosen ? chosen.label || chosen.value || t`[No label]` : '';
+        const placeholderWithLabel = label ? `${placeholder} (${label})` : placeholder;
+        $(input_selector).attr('placeholder', placeholderWithLabel);
+    }
 }
 
 /**
@@ -266,7 +305,7 @@ async function viewSecrets() {
 /**
  * @type {import('../../src/endpoints/secrets.js').SecretStateMap}
  */
-export let secret_state = {};
+let secret_state = {};
 
 /**
  * Write a secret value to the server.
@@ -306,9 +345,22 @@ export async function writeSecret(key, value, label, { allowEmpty } = {}) {
 }
 
 /**
+ * Stores a key typed into a connection's key field and chooses it as the secret the connection sends.
+ * @param {string} key Secret key
+ * @param {string} value
+ * @param {string} [label]
+ * @returns {Promise<string?>} the stored secret's id, or null if none was stored
+ */
+export async function storeChosenSecret(key, value, label) {
+    const id = await writeSecret(key, value, label);
+    if (id) chooseSecret(id);
+    return id;
+}
+
+/**
  * Deletes a secret value from the server.
  * @param {string} key Secret key
- * @param {string} [id] (Optional) ID of the secret key to delete. If not provided, deletes an active key.
+ * @param {string} [id] (Optional) ID of the secret key to delete. If not provided, deletes the key's newest.
  */
 async function deleteSecret(key, id) {
     try {
@@ -352,7 +404,7 @@ export async function readSecretState() {
 /**
  * Finds a secret value by key.
  * @param {string} key Secret key
- * @param {string} [id] ID of the secret to find. If not provided, will return the active secret.
+ * @param {string} [id] ID of the secret to find. If not provided, the key's newest.
  * @returns {Promise<string?>} Secret value, or null if keys are not exposed
  */
 async function findSecret(key, id) {
@@ -372,29 +424,6 @@ async function findSecret(key, id) {
     } catch {
         console.error('Could not find secret value: ', key);
         return null;
-    }
-}
-
-/**
- * Changes the active value for a given secret key.
- * @param {string} key Secret key to rotate
- * @param {string} id ID of the secret to rotate
- */
-async function rotateSecret(key, id) {
-    try {
-        const response = await fetch('/api/secrets/rotate', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ key, id }),
-        });
-
-        if (response.ok) {
-            await readSecretState();
-            // Force reconnection to the API with the new key
-            $('#main_api').trigger('change');
-        }
-    } catch (error) {
-        console.error(`Could not rotate secret value: ${key}`, error);
     }
 }
 
@@ -606,7 +635,7 @@ async function openKeyManagerDialog(key) {
     });
 
     await renderSecretsList();
-    await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: true, large: true, onOpen: scrollToActive });
+    await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: true, large: true, onOpen: scrollToChosen });
 
     async function renderSecretsList() {
         const secrets = secret_state[key] ?? [];
@@ -618,14 +647,16 @@ async function openKeyManagerDialog(key) {
 
         const itemBlocks = [];
         for (const secret of secrets) {
-            const itemTemplate = $(await renderTemplateAsync('secretKeyManagerListItem', secret));
+            const itemTemplate = $(await renderTemplateAsync('secretKeyManagerListItem', { ...secret, chosen: secret.id === chosenSecretId() }));
             itemTemplate.find('[data-action="copy-id"]').on('click', async function () {
                 await copyText(secret.id);
                 toastr.info(t`Secret ID copied to clipboard.`);
             });
-            itemTemplate.find('button[data-action="rotate-secret"]').on('click', async function () {
-                await rotateSecret(key, secret.id);
+            itemTemplate.find('button[data-action="choose-secret"]').on('click', async function () {
+                chooseSecret(secret.id);
                 await renderSecretsList();
+                // Reconnects with the key chosen.
+                $('#main_api').trigger('change');
             });
             itemTemplate.find('button[data-action="copy-secret"]').on('click', async function () {
                 const secretValue = await findSecret(key, secret.id);
@@ -658,12 +689,11 @@ async function openKeyManagerDialog(key) {
         list.empty().append(itemBlocks).scrollTop(previousScrollTop);
     }
 
-    function scrollToActive() {
+    function scrollToChosen() {
         const list = template.find('.secretKeyManagerList');
-        const activeKey = list.find('.active');
-        if (activeKey.length > 0) {
-            const activeKeyScrollTop = activeKey.position().top + list.scrollTop() - list.height() / 2;
-            list.scrollTop(activeKeyScrollTop);
+        const chosen = list.find('.chosen');
+        if (chosen.length > 0) {
+            list.scrollTop(chosen.position().top + list.scrollTop() - list.height() / 2);
         }
     }
 }
@@ -693,7 +723,9 @@ export async function initSecrets() {
             const secretMatch = secrets.find(secret => secret.id === value);
             if (secretMatch) {
                 $(this).val('');
-                return rotateSecret(key, secretMatch.id);
+                chooseSecret(secretMatch.id);
+                $('#main_api').trigger('change');
+                return;
             }
         }
 

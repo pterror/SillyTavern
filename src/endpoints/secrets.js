@@ -78,7 +78,6 @@ export const SECRET_KEYS = {
  * @property {string} id The unique identifier for the secret
  * @property {string} value The secret value
  * @property {string} label The label for the secret
- * @property {boolean} active Whether the secret is currently active
  */
 
 /**
@@ -86,7 +85,6 @@ export const SECRET_KEYS = {
  * @property {string} id The unique identifier for the secret
  * @property {string} value The secret value, masked for security
  * @property {string} label The label for the secret
- * @property {boolean} active Whether the secret is currently active
  */
 
 /**
@@ -152,17 +150,6 @@ export class SecretManager {
     }
 
     /**
-     * Deactivates all secrets for a given key
-     * @private
-     * @param {SecretValue[]} secretArray
-     */
-    _deactivateAllSecrets(secretArray) {
-        secretArray.forEach(secret => {
-            secret.active = false;
-        });
-    }
-
-    /**
      * Validates that the secret key exists and has valid structure
      * @private
      * @param {SecretKeys} secrets
@@ -209,13 +196,10 @@ export class SecretManager {
             secrets[key] = [];
         }
 
-        this._deactivateAllSecrets(secrets[key]);
-
         const secret = {
             id: uuidv4(),
             value: value,
             label: label,
-            active: true,
         };
         secrets[key].push(secret);
 
@@ -226,7 +210,7 @@ export class SecretManager {
     /**
      * Deletes a secret from the secrets file by its ID
      * @param {string} key Secret key
-     * @param {string?} id Secret ID to delete
+     * @param {string?} id Secret ID to delete; none: the key's newest
      */
     deleteSecret(key, id) {
         if (!fs.existsSync(this.filePath)) {
@@ -240,16 +224,11 @@ export class SecretManager {
         }
 
         const secretArray = secrets[key];
-        const targetIndex = secretArray.findIndex(s => id ? s.id === id : s.active);
+        const targetIndex = id ? secretArray.findIndex(s => s.id === id) : secretArray.length - 1;
 
         // Delete the secret if found
         if (targetIndex !== -1) {
             secretArray.splice(targetIndex, 1);
-        }
-
-        // Reactivate the first secret if none are active
-        if (secretArray.length && !secretArray.some(s => s.active)) {
-            secretArray[0].active = true;
         }
 
         // Remove the key if no secrets left
@@ -261,57 +240,40 @@ export class SecretManager {
     }
 
     /**
-     * Reads the active secret value for a given key
+     * Reads a secret of a key: the one the id names, else, with no id, the key's newest. A connection's secret is read
+     * by its id alone (`readSecretById`); this is for what isn't a connection's.
      * @param {string} key Secret key
-     * @param {string?} id ID of the secret to read (optional); the setting `connection/secret` is one for every key, so
-     *   an id that is none of this key's secrets reads the active one, unless `fallback` is false
-     * @param {boolean} [fallback] false: only the secret the id names, none without one
+     * @param {string?} [id] ID of the secret to read
      * @returns {string} Secret value or empty string if not found
      */
-    readSecret(key, id, fallback = true) {
+    readSecret(key, id = null) {
         if (!fs.existsSync(this.filePath)) {
             return '';
         }
 
-        const secrets = this._readSecretsFile();
-        const secretArray = secrets[key];
-
-        if (Array.isArray(secretArray) && secretArray.length > 0) {
-            const activeSecret = (id ? secretArray.find(s => s.id === id) : undefined) ?? (fallback ? secretArray.find(s => s.active) : undefined);
-            return activeSecret?.value || '';
+        const secretArray = this._readSecretsFile()[key];
+        if (!Array.isArray(secretArray) || secretArray.length === 0) {
+            return '';
         }
-
-        return '';
+        const secret = id ? secretArray.find(s => s.id === id) : secretArray[secretArray.length - 1];
+        return secret?.value || '';
     }
 
     /**
-     * Activates a specific secret by ID for a given key
-     * @param {string} key Secret key to rotate
-     * @param {string} id ID of the secret to activate
+     * Reads the secret an id names, whatever key it is stored under.
+     * @param {string?} id
+     * @returns {string} Secret value, or empty string for no id or one naming nothing
      */
-    rotateSecret(key, id) {
-        if (!fs.existsSync(this.filePath)) {
-            return;
+    readSecretById(id) {
+        if (!id || !fs.existsSync(this.filePath)) {
+            return '';
         }
-
-        const secrets = this._readSecretsFile();
-
-        if (!this._validateSecretKey(secrets, key)) {
-            return;
+        for (const [key, secretArray] of Object.entries(this._readSecretsFile())) {
+            if (key === SECRET_KEYS._MIGRATED || !Array.isArray(secretArray)) continue;
+            const secret = secretArray.find(s => s.id === id);
+            if (secret) return secret.value || '';
         }
-
-        const secretArray = secrets[key];
-        const targetIndex = secretArray.findIndex(s => s.id === id);
-
-        if (targetIndex === -1) {
-            console.warn(`Secret with ID ${id} not found for key ${key}`);
-            return;
-        }
-
-        this._deactivateAllSecrets(secretArray);
-        secretArray[targetIndex].active = true;
-
-        this._writeSecretsFile(secrets);
+        return '';
     }
 
     /**
@@ -359,7 +321,6 @@ export class SecretManager {
                     id: secret.id,
                     value: this.getMaskedValue(secret.value, key),
                     label: secret.label,
-                    active: secret.active,
                 }));
             } else {
                 // No secrets for this key
@@ -404,7 +365,6 @@ export class SecretManager {
                     id: uuidv4(),
                     value: value,
                     label: key,
-                    active: true,
                 }];
             }
         }
@@ -435,7 +395,7 @@ export function writeSecret(directories, key, value, label = undefined) {
 }
 
 /**
- * Deletes a secret from the secrets file
+ * Deletes a key's newest secret from the secrets file
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @param {string} key Secret key
  */
@@ -444,7 +404,8 @@ export function deleteSecret(directories, key) {
 }
 
 /**
- * Reads a secret from the secrets file
+ * Reads a key's secret: the one the id names, else the key's newest. For what isn't a connection's (a connection's is
+ * `connectionSecret`).
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @param {string} key Secret key
  * @param {string?} id Secret ID (optional)
@@ -455,19 +416,14 @@ export function readSecret(directories, key, id = null) {
 }
 
 /**
- * The secret a connection sends. One to a URL other than its service's own (a reverse proxy, a server the user gives)
- * gets only the secret the id names, never the key's active one, so no key reaches a URL it wasn't chosen for; a reverse
- * proxy's is a proxy password (`SECRET_KEYS.PROXY`).
+ * The secret a connection sends: exactly the one its setting `connection/secret` names, whatever key it is stored
+ * under (a reverse proxy's password is under `SECRET_KEYS.PROXY`). No id, or one naming nothing, sends none.
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {string} key the service's secret key
  * @param {string | null | undefined} id the setting `connection/secret`
- * @param {{ proxy?: unknown, ownUrl?: boolean }} [connection] `proxy`: the reverse proxy's URL; `ownUrl`: false for a URL the user gives
  * @returns {string}
  */
-export function connectionSecret(directories, key, id, { proxy, ownUrl = true } = {}) {
-    const manager = new SecretManager(directories);
-    if (proxy) return manager.readSecret(SECRET_KEYS.PROXY, id ?? null, false);
-    return manager.readSecret(key, id ?? null, ownUrl);
+export function connectionSecret(directories, id) {
+    return new SecretManager(directories).readSecretById(id ?? null);
 }
 
 /**
@@ -489,7 +445,7 @@ export function readSecretState(directories) {
 }
 
 /**
- * Reads all secrets from the secrets file
+ * Reads each key's newest secret from the secrets file
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @returns {Record<string, string>} Secrets
  */
@@ -502,10 +458,7 @@ export function getAllSecrets(directories) {
             continue;
         }
         if (Array.isArray(values) && values.length > 0) {
-            const activeSecret = values.find(secret => secret.active);
-            if (activeSecret) {
-                result[key] = activeSecret.value;
-            }
+            result[key] = values[values.length - 1].value;
         }
     }
     return result;
@@ -620,24 +573,6 @@ router.post('/delete', (request, response) => {
         return response.sendStatus(204);
     } catch (error) {
         console.error('Error deleting secret:', error);
-        return response.sendStatus(500);
-    }
-});
-
-router.post('/rotate', (request, response) => {
-    try {
-        const { key, id } = request.body;
-
-        if (!key || !id) {
-            return response.status(400).send('Key and ID are required');
-        }
-
-        const manager = new SecretManager(request.user.directories);
-        manager.rotateSecret(key, id);
-
-        return response.sendStatus(204);
-    } catch (error) {
-        console.error('Error rotating secret:', error);
         return response.sendStatus(500);
     }
 });

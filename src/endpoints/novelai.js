@@ -1,6 +1,6 @@
 import express from 'express';
 
-import { readSecret, SECRET_KEYS } from './secrets.js';
+import { connectionSecret } from './secrets.js';
 import { chosenSecretFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
@@ -131,7 +131,7 @@ export const router = express.Router();
 
 router.post('/status', async function (req, res) {
     if (!req.body) return res.sendStatus(400);
-    const api_key_novel = readSecret(req.user.directories, SECRET_KEYS.NOVEL, chosenSecretFor(req.user.directories, await settingsContextOf(req.user.directories, { request: req })));
+    const api_key_novel = connectionSecret(req.user.directories, chosenSecretFor(req.user.directories, await settingsContextOf(req.user.directories, { request: req })));
 
     if (!api_key_novel) {
         console.warn('NovelAI Access Token is missing.');
@@ -382,7 +382,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         req.body = built.params;
     }
 
-    const api_key_novel = readSecret(req.user.directories, SECRET_KEYS.NOVEL, secretId ?? chosenSecretFor(req.user.directories, await settingsContextOf(req.user.directories, { request: req })));
+    const api_key_novel = connectionSecret(req.user.directories, secretId ?? chosenSecretFor(req.user.directories, await settingsContextOf(req.user.directories, { request: req })));
 
     if (!api_key_novel) {
         console.warn('NovelAI Access Token is missing.');

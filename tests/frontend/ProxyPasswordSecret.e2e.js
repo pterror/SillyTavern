@@ -13,10 +13,11 @@ test.describe('a reverse proxy\'s password', () => {
         await page.locator('#API-status-top').click();
         await page.locator('#main_api').selectOption('openai');
         await page.locator('#chat_completion_source').selectOption('openai');
-        // The proxy's fields sit in a closed drawer.
+        // The proxy's fields sit in a closed drawer. The source's key is stored, not chosen.
         await page.evaluate(async (url) => {
+            const headers = window['stTest'].context().getRequestHeaders();
+            await fetch('/api/secrets/write', { method: 'POST', headers, body: JSON.stringify({ key: 'api_key_openai', value: 'sk-source-key' }) });
             const $ = window['$'];
-            $('#api_key_openai').val('sk-source-key');
             $('#openai_reverse_proxy').val(url).trigger('input');
             $('#openai_proxy_access_key').val('proxy-pw').trigger('change');
         }, mock.url);

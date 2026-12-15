@@ -448,8 +448,8 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.chat_completion_source = 'ai21';
         settings.oai_settings.ai21_model = 'jamba-test-model';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.AI21, 'test-ai21-key');
         writeAllSettings(directories, settings);
-        writeSecret(directories, SECRET_KEYS.AI21, 'test-ai21-key');
         ai21FakeBackendUrl = url;
     }
 
@@ -475,8 +475,8 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.chat_completion_source = 'cohere';
         settings.oai_settings.cohere_model = 'command-test-model';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.COHERE, 'test-cohere-key');
         writeAllSettings(directories, settings);
-        writeSecret(directories, SECRET_KEYS.COHERE, 'test-cohere-key');
         cohereFakeBackendUrl = url;
     }
 
@@ -484,8 +484,8 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.chat_completion_source = 'aimlapi';
         settings.oai_settings.aimlapi_model = 'aimlapi-test-model';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.AIMLAPI, 'test-aimlapi-key');
         writeAllSettings(directories, settings);
-        writeSecret(directories, SECRET_KEYS.AIMLAPI, 'test-aimlapi-key');
         aimlapiFakeBackendUrl = url;
     }
 
@@ -493,8 +493,8 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.chat_completion_source = 'chutes';
         settings.oai_settings.chutes_model = 'chutes-test-model';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.CHUTES, 'test-chutes-key');
         writeAllSettings(directories, settings);
-        writeSecret(directories, SECRET_KEYS.CHUTES, 'test-chutes-key');
         chutesFakeBackendUrl = url;
     }
 
@@ -502,8 +502,8 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.chat_completion_source = 'minimax';
         settings.oai_settings.minimax_model = 'minimax-test-model';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.MINIMAX, 'test-minimax-key');
         writeAllSettings(directories, settings);
-        writeSecret(directories, SECRET_KEYS.MINIMAX, 'test-minimax-key');
         minimaxFakeBackendUrl = url;
     }
 
@@ -511,8 +511,8 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.chat_completion_source = 'electronhub';
         settings.oai_settings.electronhub_model = 'electronhub-test-model';
+        settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.ELECTRONHUB, 'test-electronhub-key');
         writeAllSettings(directories, settings);
-        writeSecret(directories, SECRET_KEYS.ELECTRONHUB, 'test-electronhub-key');
         electronhubFakeBackendUrl = url;
     }
 

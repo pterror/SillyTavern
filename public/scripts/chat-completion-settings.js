@@ -20,7 +20,8 @@ import {
 } from './PromptManager.js';
 
 import { markCharacterEditorCountsStale } from './power-user.js';
-import { SECRET_KEYS, secret_state, writeSecret } from './secrets.js';
+import { SECRET_KEYS, bindChosenSecret, chooseSecret, hasChosenSecret, storeChosenSecret, writeSecret } from './secrets.js';
+import { textgenerationwebui_settings } from './textgen-settings.js';
 
 import {
     arraysEqual,
@@ -1689,7 +1690,7 @@ async function onConnectButtonClick(e) {
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.VERTEXAI && oai_settings.vertexai_auth_mode === 'full') {
-        if (!secret_state[SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT]) {
+        if (!hasChosenSecret(SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT)) {
             toastr.error(t`Service Account JSON is required for Vertex AI full version. Please validate and save your Service Account JSON.`);
             return;
         }
@@ -1699,16 +1700,10 @@ async function onConnectButtonClick(e) {
     if (config) {
         const apiKey = String($(config.selector).val()).trim();
         if (apiKey.length) {
-            // The key typed is the connection's chosen secret, a URL the user gives getting no other; through a proxy
-            // the chosen secret is the proxy's password.
-            const id = await writeSecret(config.key, apiKey);
-            if (id && !(config.proxy && oai_settings.reverse_proxy)) {
-                oai_settings.secret_id = id;
-                saveSettingsDebounced('oai_settings');
-            }
+            await storeChosenSecret(config.key, apiKey);
         }
 
-        if (!secret_state[config.key] && (!config.proxy || !oai_settings.reverse_proxy) && !config.keyless) {
+        if (!hasChosenSecret() && (!config.proxy || !oai_settings.reverse_proxy) && !config.keyless) {
             console.log(`No secret key saved for ${oai_settings.chat_completion_source}`);
             return;
         }
@@ -2090,7 +2085,8 @@ function setProxyPreset(name, url, secretId) {
     $('#openai_reverse_proxy_name').val(name);
     oai_settings.reverse_proxy = url;
     $('#openai_reverse_proxy').val(oai_settings.reverse_proxy);
-    if (url && secretId) oai_settings.secret_id = secretId;
+    // A saved proxy's password is the secret the connection through it sends.
+    if (url && secretId) chooseSecret(secretId);
     showProxyPassword();
     reconnectOpenAi();
 }
@@ -2107,12 +2103,10 @@ function showProxyPassword() {
  */
 async function storeProxyPassword(password) {
     if (!password) return;
-    const id = await writeSecret(SECRET_KEYS.PROXY, password, String($('#openai_reverse_proxy_name').val() || oai_settings.reverse_proxy || 'Proxy'));
+    const id = await storeChosenSecret(SECRET_KEYS.PROXY, password, String($('#openai_reverse_proxy_name').val() || oai_settings.reverse_proxy || 'Proxy'));
     if (!id) return;
-    oai_settings.secret_id = id;
     if (selected_proxy && selected_proxy.url === oai_settings.reverse_proxy) selected_proxy.secret_id = id;
     showProxyPassword();
-    saveSettingsDebounced('oai_settings');
 }
 
 function onProxyPresetChange() {
@@ -2164,7 +2158,7 @@ $('#delete_proxy').on('click', async function () {
         $('#openai_reverse_proxy_name').val(selected_proxy.name);
         oai_settings.reverse_proxy = selected_proxy.url;
         $('#openai_reverse_proxy').val(selected_proxy.url);
-        if (selected_proxy.url && selected_proxy.secret_id) oai_settings.secret_id = selected_proxy.secret_id;
+        if (selected_proxy.url && selected_proxy.secret_id) chooseSecret(selected_proxy.secret_id);
         showProxyPassword();
 
         saveSettingsDebounced('oai_settings');
@@ -2213,7 +2207,7 @@ async function onVertexAIValidateServiceAccount() {
         }
 
         const keyLabel = serviceAccount.client_email || '';
-        await writeSecret(SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT, jsonContent, keyLabel);
+        await storeChosenSecret(SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT, jsonContent, keyLabel);
 
         updateVertexAIServiceAccountStatus(true, `Project: ${serviceAccount.project_id}, Email: ${serviceAccount.client_email}`);
     } catch (error) {
@@ -2265,7 +2259,7 @@ function updateVertexAIServiceAccountStatus(isValid = false, message = '') {
     const statusDiv = $('#vertexai_service_account_status');
     const infoSpan = $('#vertexai_service_account_info');
 
-    if (!message && secret_state[SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT]) {
+    if (!message && hasChosenSecret(SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT)) {
         isValid = true;
         message = t`Service Account JSON is saved and ready to use`;
     }
@@ -2311,6 +2305,15 @@ export function bindChatCompletionSettings(settings) {
 }
 
 export function initOpenAI() {
+    // The setting `connection/secret`, held at both objects' `secret_id`.
+    bindChosenSecret({
+        get: () => oai_settings.secret_id ?? '',
+        set: (id) => {
+            oai_settings.secret_id = id;
+            textgenerationwebui_settings.secret_id = id;
+            saveSettingsDebounced('oai_settings.secret_id', 'textgenerationwebui_settings.secret_id');
+        },
+    });
     $('#test_api_button').on('click', testApiConnection);
 
 

@@ -142,7 +142,7 @@ const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-openrouter-models-'));
 globalThis.DATA_ROOT = root;
 const directories = { root };
 const { writeSecret, SECRET_KEYS } = await import('./endpoints/secrets.js');
-writeSecret(directories, SECRET_KEYS.OPENROUTER, 'sk-or-test');
+const secretId = writeSecret(directories, SECRET_KEYS.OPENROUTER, 'sk-or-test');
 const { router: chatCompletionsRouter } = await import('./endpoints/backends/chat-completions.js');
 const { router: textCompletionsRouter } = await import('./endpoints/backends/text-completions.js');
 
@@ -175,13 +175,13 @@ async function postStatus(router, body) {
 }
 
 await testCase('the chat-completion OpenRouter /status refreshes the list', async () => {
-    await postStatus(chatCompletionsRouter, { chat_completion_source: 'openrouter' });
+    await postStatus(chatCompletionsRouter, { chat_completion_source: 'openrouter', secret_id: secretId });
     assert.deepEqual(requests, [MODELS_URL]);
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1', { fetchModels: noFetch }), { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1' });
 });
 
 await testCase('the text-completion OpenRouter /status refreshes the list', async () => {
-    await postStatus(textCompletionsRouter, { api_type: 'openrouter', api_server: 'https://openrouter.ai/api' });
+    await postStatus(textCompletionsRouter, { api_type: 'openrouter', api_server: 'https://openrouter.ai/api', secret_id: secretId });
     assert.deepEqual(requests, [MODELS_URL]);
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1', { fetchModels: noFetch }), { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1' });
 });

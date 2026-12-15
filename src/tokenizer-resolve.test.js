@@ -1337,8 +1337,9 @@ async function startFakeLlamaCpp({ props = llamaCppProps, propsStatus = 200, mod
     return Object.assign(fake, { server, url: `http://127.0.0.1:${server.address().port}` });
 }
 
-writeSecret(directories, 'api_key_custom', 'custom-key');
+const customKey = writeSecret(directories, 'api_key_custom', 'custom-key');
 writeSecret(directories, 'api_key_llamacpp', 'textgen-llamacpp-key');
+writeSettingsKeys(directories, { 'oai_settings.secret_id': customKey });
 const saveCustomHeaders = (text) => writeSettingsKeys(directories, { 'oai_settings.custom_include_headers': text });
 const customState = (url, model = 'gemma-2-9b-it.gguf') => ({ api: 'openai', source: 'custom', url, model });
 
@@ -1446,7 +1447,7 @@ await check('chat completion, custom URL: the answer is remembered per URL; /sta
         const statusUrl = `http://127.0.0.1:${st.address().port}/status`;
         await fetch(statusUrl, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' },
-            body: JSON.stringify({ chat_completion_source: 'custom', custom_url: llamaCpp.url, custom_include_headers: 'X-Status: substituted' }),
+            body: JSON.stringify({ chat_completion_source: 'custom', custom_url: llamaCpp.url, custom_include_headers: 'X-Status: substituted', secret_id: customKey }),
         });
         for (let i = 0; i < 50 && customLlamaCpp.recallLlamaCppDetection(llamaCpp.url) === undefined; i++) {
             await new Promise(resolve => setTimeout(resolve, 20));

@@ -184,8 +184,7 @@ const BACKENDS = [
     {
         name: 'AI/ML API', route: 'chat-completions',
         point: (url) => {
-            writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'aimlapi', aimlapi_model: 'aimlapi-test' }));
-            writeSecret(directories, SECRET_KEYS.AIMLAPI, 'k');
+            writeAllSettings(directories, chatCompletionSettings({ chat_completion_source: 'aimlapi', aimlapi_model: 'aimlapi-test', secret_id: writeSecret(directories, SECRET_KEYS.AIMLAPI, 'k') }));
             redirected.set('https://api.aimlapi.com', url);
         },
     },
@@ -202,16 +201,14 @@ const BACKENDS = [
     {
         name: 'Mancer', route: 'text-completions',
         point: (url) => {
-            writeAllSettings(directories, textCompletionSettings({ type: 'mancer', mancer_model: 'm' }));
-            writeSecret(directories, SECRET_KEYS.MANCER, 'k');
+            writeAllSettings(directories, textCompletionSettings({ type: 'mancer', mancer_model: 'm', secret_id: writeSecret(directories, SECRET_KEYS.MANCER, 'k') }));
             redirected.set('https://neuro.mancer.tech', url);
         },
     },
     {
         name: 'InfermaticAI', route: 'text-completions',
         point: (url) => {
-            writeAllSettings(directories, textCompletionSettings({ type: 'infermaticai', infermaticai_model: 'm' }));
-            writeSecret(directories, SECRET_KEYS.INFERMATICAI, 'k');
+            writeAllSettings(directories, textCompletionSettings({ type: 'infermaticai', infermaticai_model: 'm', secret_id: writeSecret(directories, SECRET_KEYS.INFERMATICAI, 'k') }));
             redirected.set('https://api.totalgpt.ai', url);
         },
     },

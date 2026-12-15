@@ -1,6 +1,6 @@
 import express from 'express';
 import { getVersion, delay, Cache, tryParse } from '../util.js';
-import { readSecret, SECRET_KEYS } from './secrets.js';
+import { connectionSecret } from './secrets.js';
 import { buildRawActionKoboldRequest } from './backends/kobold.js';
 import { generateTurnOf, textCompletionQuietInput } from '../page-writes.js';
 import { storeUserMessage } from '../stored-messages.js';
@@ -424,7 +424,7 @@ export const generateHorde = withGenerationStop(async (request, response) => {
         }
     }
 
-    const apiKey = readSecret(request.user.directories, SECRET_KEYS.HORDE, secretId ?? chosenSecretFor(request.user.directories, await settingsContextOf(request.user.directories, { request }))) || ANONYMOUS_KEY;
+    const apiKey = connectionSecret(request.user.directories, secretId ?? chosenSecretFor(request.user.directories, await settingsContextOf(request.user.directories, { request }))) || ANONYMOUS_KEY;
     const url = 'https://aihorde.net/api/v2/generate/text/async';
     const agent = await getClientAgent();
 
@@ -462,7 +462,7 @@ export const generateHorde = withGenerationStop(async (request, response) => {
 
 
 router.post('/user-info', async (request, response) => {
-    const api_key_horde = readSecret(request.user.directories, SECRET_KEYS.HORDE, chosenSecretFor(request.user.directories, await settingsContextOf(request.user.directories, { request })));
+    const api_key_horde = connectionSecret(request.user.directories, chosenSecretFor(request.user.directories, await settingsContextOf(request.user.directories, { request })));
 
     if (!api_key_horde) {
         return response.send({ anonymous: true });

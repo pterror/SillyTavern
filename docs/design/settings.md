@@ -132,14 +132,15 @@ Each switch is as the first statement covering the setting has it, so switches s
   resolves them, and keeps only a change of its own it hasn't sent. So are the other settings a preset switched on or
   off changes and the page shows outside the settings panel's fields: the formatting templates, NovelAI's and
   KoboldAI's, the chat and text completion settings (the prompt manager's prompts and order, logit bias) and the
-  theme. The secret a request uses is
-  `connection/secret`, a stored secret's id, and secrets' values stay in the secrets store. A proxy's password is a
-  secret of its own key (`api_key_proxy`; upstream's passwords are moved there on import), and a connection through
-  a proxy is sent only the one `connection/secret` names. So is a connection to any other URL the user gives (the
-  custom source, Azure OpenAI, the text completion servers the user runs): no key reaches a URL it wasn't chosen
-  for. Only a connection to its service's own URL, with no secret chosen or one that isn't the key's, is sent the
-  key's active one. A key typed for the connection in use becomes its chosen secret. A value the presets the user switches on give is the user's
-  statement only when the user's is another.
+  theme. The secret a request sends is exactly the one
+  `connection/secret` names, a stored secret's id, looked up by id whatever key it is stored under; no id, or one
+  naming nothing, sends none. No key is "active": secrets' values stay in the secrets store, and one is chosen only by
+  the key manager's Select (or pasting its id into a key field), or by typing a new key into the connection's key
+  field, which stores it and chooses it; each states `connection/secret` at the range's top level. A proxy's
+  password is a secret like any other, under its own key (`api_key_proxy`; upstream's passwords are moved there on
+  import). What isn't a connection's (the session's CSRF secret, the Hugging Face token tokenizer downloads use)
+  reads its key's newest value. A value the presets the user switches on give is the user's statement only when the
+  user's is another.
 - No two presets have a name. A name files of several kinds have is followed by the kind ("Default (Chat
   Completion)"), and a profile's name a preset has by "(Connection Profile)", once, on import; a number follows if
   that is taken too.

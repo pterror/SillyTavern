@@ -91,9 +91,13 @@ async function writeCharacter(avatar, overrides = {}) {
     return avatar;
 }
 
+/** The NovelAI key the fixtures choose. */
+let novelSecretId = '';
+
 function buildSettingsFixture() {
     return {
         username: 'Tester',
+        oai_settings: { secret_id: novelSecretId },
         amount_gen: 100,
         max_context: 2048,
         power_user: {
@@ -218,8 +222,8 @@ function pointNovelBackendAt(url) {
 }
 
 async function run() {
+    novelSecretId = writeSecret(directories, SECRET_KEYS.NOVEL, 'test-novel-api-key');
     writeAllSettings(directories, buildSettingsFixture());
-    writeSecret(directories, SECRET_KEYS.NOVEL, 'test-novel-api-key');
     const avatar = await writeCharacter('Rex.png', {
         name: 'Rex',
         description: 'Rex is a {{char}}.',

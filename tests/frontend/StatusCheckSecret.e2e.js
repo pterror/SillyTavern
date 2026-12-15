@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
-test('checks the connection with the key generation uses, not only the active one', async ({ page }) => {
+test('checks the connection with the key chosen, not the key\'s newest', async ({ page }) => {
     const mock = await startOpenAICompat();
     try {
         await testSetup.awaitST({ page });
@@ -11,7 +11,7 @@ test('checks the connection with the key generation uses, not only the active on
             const headers = stTest.context().getRequestHeaders();
             const write = async (value, label) => (await (await fetch('/api/secrets/write', { method: 'POST', headers, body: JSON.stringify({ key: 'api_key_custom', value, label }) })).json()).id;
             const second = await write('second-key', 'second');
-            await write('active-key', 'active');
+            await write('newest-key', 'newest');
             const keys = { 'oai_settings.secret_id': second };
             const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
             if (!response.ok) throw new Error(`save-partial: ${response.status}`);

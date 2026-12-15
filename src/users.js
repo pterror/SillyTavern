@@ -651,6 +651,7 @@ export function getCsrfSecret(request) {
         return ANON_CSRF_SECRET;
     }
 
+    // No connection's secret: the key's newest value.
     let csrfSecret = readSecret(request.user.directories, STORAGE_KEYS.csrfSecret);
 
     if (!csrfSecret) {
