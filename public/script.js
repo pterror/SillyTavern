@@ -193,6 +193,7 @@ import { addNameStyles, drawName, setNameStyles } from './scripts/names.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from './scripts/name-scopes.js';
 import { displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, newUi, newUiStarted } from './scripts/new-ui.js';
+import { revealInCharactersPage, takeCharactersPageStart } from './scripts/characters-page.js';
 import { SERVER_OWNED, attachActions, onceStarted, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
@@ -6276,11 +6277,21 @@ export function select_rm_info(type, charId, previousCharId = null) {
         return;
     }
 
-    selectRightMenuWithAnimation('rm_characters_block');
+    const reveals = ['char_import', 'char_create', 'char_import_no_toast', 'group_create'].includes(type);
+    // Made from a Characters tab's header button: shown there, not in the drawer.
+    const pageSession = reveals ? takeCharactersPageStart() : null;
+    if (pageSession === null) selectRightMenuWithAnimation('rm_characters_block');
 
     // Set a timeout so multiple flashes don't overlap
     clearTimeout(importFlashTimeout);
     importFlashTimeout = setTimeout(async function () {
+        if (pageSession !== null) {
+            const group = type === 'group_create';
+            await revealInCharactersPage(entity => (group
+                ? entity?.type === 'group' && String(entity.item?.id) === String(charId)
+                : entity?.type === 'character' && entity.item?.avatar?.startsWith(charId)), { session: pageSession });
+            return;
+        }
         if (type === 'char_import' || type === 'char_create' || type === 'char_import_no_toast') {
             // Find the page at which the character is located
             const avatarFileName = charId;

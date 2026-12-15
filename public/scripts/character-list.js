@@ -171,6 +171,11 @@ function isApproxTotal(total) {
  */
 export function createCharacterList({ view, idPrefix = '', showing, showFavs, showGrid, drawer = false }) {
     let disposed = false;
+    /**
+     * Whether its view settings are read: until then a print (another list's, a sync's) would draw the first page and
+     * keep it as the place. The drawer's are read with the page's settings.
+     */
+    let viewRead = drawer;
     /** @type {CharacterListHosts | null} */
     let hosts = null;
     /** @type {{ dispose(): void } & Record<string, any> | null} what the page drew of a list it was asked to draw */
@@ -600,7 +605,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
 
     /** @param {boolean} [fullRefresh] the first page, at its top */
     async function print(fullRefresh = false) {
-        if (disposed || !listUi()) return;
+        if (disposed || !viewRead || !listUi()) return;
         if (!listPlaceRead) {
             listPlaceRead = true;
             listPlace = listPlaceOf(view.get('place', null));
@@ -787,6 +792,24 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
         }
     }
 
+    /**
+     * Turns to the page of the first row `isEntity` matches and scrolls the row into view, as its place.
+     * @param {(entity: Entity) => boolean} isEntity
+     * @returns {Promise<HTMLElement | null>} the row, or null when the list doesn't show it
+     */
+    async function reveal(isEntity) {
+        const page = await findPage(isEntity, listPageSize);
+        if (page === -1 || disposed) return null;
+        await loadPage(page, listPageSize, { keepScroll: true, follow: false });
+        const rows = rowsElement();
+        const entity = renderedPageEntities.find(isEntity);
+        const row = entity && rows?.querySelector(`[data-search-result-id="${CSS.escape(rowKey(entity))}"]`);
+        if (!(row instanceof HTMLElement) || !rows) return null;
+        row.scrollIntoView({ block: 'nearest' });
+        if (listShowsRows(rows)) setListPlace(placeInView(rows));
+        return row;
+    }
+
     // ----- Its saved views and folders -----
 
     /**
@@ -947,6 +970,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
         refreshCurrentPage,
         goToPage,
         findPage,
+        reveal,
         getView,
         setView,
         setSort,
@@ -1031,6 +1055,7 @@ export function createCharacterList({ view, idPrefix = '', showing, showFavs, sh
         /** Reads its view settings and draws its first page, for a list the page tab made and mounted. */
         async start() {
             await view.refresh();
+            viewRead = true;
             list.restore();
             showGrid?.(list.grid());
             await print(false);

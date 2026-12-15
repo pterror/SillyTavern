@@ -109,6 +109,9 @@ import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations
 import { UsageStats, listenToButtons as listenToUsageStatsButtons } from '@st/usage-stats/page';
 import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
+import { Characters } from '@st/characters/page';
+import type { OldPage as CharactersOldPage } from '@st/characters/page';
+import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { Help } from '@st/help/page';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { Launcher, RecentHistory } from '@st/recent-history/page';
@@ -189,7 +192,10 @@ export type StartOptions = {
     tabs: TabsOldPage & {
         // The window's chat tab's session changed: null, it has none.
         chatTabChanged(session: string | null): void;
+        // The window no longer shows the session: its tab is closed.
+        released(session: string): void;
     };
+    characters: CharactersOldPage;
     worldbuilding: WorldbuildingOldPage;
     personas: PersonasOldPage;
     containers: {
@@ -222,6 +228,7 @@ export type StartOptions = {
 
 // The pages the rail opens, in its order.
 const RAIL_PAGES = [
+    CHARACTERS_PAGE.id,
     WORLDBUILDING_PAGE.id,
     PERSONAS_PAGE.id,
     BACKGROUNDS_PAGE.id,
@@ -366,11 +373,12 @@ export function start(options: StartOptions) {
                 const dispose = inTab(host, () => (
                     <BulkTags
                         state={state}
+                        idPrefix={idPrefix}
                         old={old}
                         input={() => (
                             <TagInput
                                 config={{
-                                    id: 'bulkTagInput',
+                                    id: elementId(idPrefix, 'bulkTagInput'),
                                     className: 'text_pole tag_input wide100p margin0',
                                     placeholder: 'Search / Create tags',
                                     maxLength: 25,
@@ -624,6 +632,12 @@ export function start(options: StartOptions) {
         body: () => <NameStyleScreen />,
     };
 
+    pages[CHARACTERS_PAGE.id] = {
+        label: options.t('Characters'),
+        icon: 'fa-address-card',
+        body: () => <Characters old={options.characters} />,
+    };
+
     pages[HELP_PAGE.id] = { label: options.t('Help'), icon: 'fa-circle-question', body: () => <Help /> };
 
     const recentHistoryOld: RecentHistoryOldPage = {
@@ -640,7 +654,7 @@ export function start(options: StartOptions) {
         icon: 'fa-clock-rotate-left',
         body: () => <RecentHistory old={recentHistoryOld} />,
     };
-    const openRecentHistory = (open: (page: string) => ReturnType<typeof openPage>) => {
+    const openRecentHistory = (open: Tab['openPage']) => {
         void open(RECENT_HISTORY_PAGE.id).then((opened) => {
             if ('error' in opened) options.recentHistory.failed(opened.error);
         });
@@ -714,6 +728,14 @@ export function start(options: StartOptions) {
         bottom: sideElement('bottom'),
     };
     main.after(...Object.values(sides));
+    // The window, telling the old page of each session it no longer shows.
+    const releasing: typeof pageWindow = {
+        ...pageWindow,
+        release(session) {
+            pageWindow.release(session);
+            options.tabs.released(session);
+        },
+    };
     mountIn(
         tabStrip,
         () => {
@@ -740,7 +762,7 @@ export function start(options: StartOptions) {
                     animated={backgrounds.animatedThumbnails}
                     menu={(anchor, list) => surfaces.openMenu(anchor, list)}
                     pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
-                    window={pageWindow}
+                    window={releasing}
                     openPage={openPage}
                     launcher={() => (
                         <Launcher old={recentHistoryOld} openHistory={() => openRecentHistory(windowTab.openPage)} />
@@ -771,6 +793,18 @@ export function start(options: StartOptions) {
             openPageFromShown: async (page: string): Promise<string | null> => {
                 const opened = await tabs.openPageFromShown(page);
                 return 'error' in opened ? opened.error : null;
+            },
+            // Opens the page from the tab the window shows: the session of its tab, or why it couldn't.
+            openPage: async (page: string): Promise<{ session: string } | { error: string }> => {
+                const opened = await tabs.openPageFromShown(page);
+                return 'error' in opened ? opened : { session: opened.session };
+            },
+            // Shows the tab, and the area it is in; why it couldn't, or null.
+            activate: async (id: string): Promise<string | null> => {
+                const shown = await pageWindow.home.send('tabs.activate', { id });
+                if (!shown.ok) return shown.error;
+                options.tabs.shown();
+                return null;
             },
             // The window's chat tab's session, once its tabs are read; null while it has none.
             chatSession: (): string | null | undefined =>

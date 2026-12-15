@@ -51,6 +51,7 @@
         "@reflink/reflink": "^0.1.19",
         "@st/activations": "workspace:*",
         "@st/backgrounds": "workspace:*",
+        "@st/characters": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
         "@st/personas": "workspace:*",
@@ -198,6 +199,18 @@
     },
     "packages/areas/character-browser": {
       "name": "@st/character-browser",
+      "dependencies": {
+        "@solidjs/web": "2.0.0",
+        "@st/page": "workspace:*",
+        "@st/protocol": "workspace:*",
+        "solid-js": "2.0.0",
+      },
+      "devDependencies": {
+        "vite-plus": "1.1.0",
+      },
+    },
+    "packages/areas/characters": {
+      "name": "@st/characters",
       "dependencies": {
         "@solidjs/web": "2.0.0",
         "@st/page": "workspace:*",
@@ -437,6 +450,7 @@
         "@st/activations": "workspace:*",
         "@st/backgrounds": "workspace:*",
         "@st/character-browser": "workspace:*",
+        "@st/characters": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
         "@st/page": "workspace:*",
@@ -964,6 +978,8 @@
     "@st/backgrounds": ["@st/backgrounds@workspace:packages/areas/backgrounds"],
 
     "@st/character-browser": ["@st/character-browser@workspace:packages/areas/character-browser"],
+
+    "@st/characters": ["@st/characters@workspace:packages/areas/characters"],
 
     "@st/engine": ["@st/engine@workspace:engine"],
 

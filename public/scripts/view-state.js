@@ -159,6 +159,15 @@ export const viewStore = Object.freeze({ get: name => viewState(name, undefined)
  */
 
 /**
+ * Lets go of what the page holds of a session it no longer shows (its tab is closed). A handle made for it before
+ * keeps working on what it held, but no longer shares it with handles made after.
+ * @param {string} session a page tab's
+ */
+export function forgetViewSession(session) {
+    tabSessions.delete(session);
+}
+
+/**
  * @param {string} family the names' first part, without its slash
  * @param {{ session?: string }} [where] `session`: a page tab's; the old page's when absent
  * @returns {ViewHandle}

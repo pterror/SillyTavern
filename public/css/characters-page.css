@@ -1,0 +1,114 @@
+/* The Characters page tab (packages/areas/characters): the drawer's list (#rm_characters_block) laid out in a tab.
+   Its rows share the drawer's rules (:is(#rm_print_characters_block, .characters-page-rows)), and in a grid the
+   fullscreen gallery's (.characters-page.grid). */
+
+.characters-page {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.characters-page-favs {
+    flex: none;
+}
+
+.characters-page-top {
+    flex: none;
+    padding: 5px;
+}
+
+.characters-page-buttons {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.characters-page-buttons .menu_button {
+    width: calc(var(--mainFontSize) * 1.7);
+    aspect-ratio: 1;
+    margin: 0;
+}
+
+.characters-page-buttons > button.right_menu_button {
+    border: none;
+    background: none;
+    color: inherit;
+    font-size: 1.1em;
+}
+
+.characters-page-sort {
+    display: flex;
+    flex: 1;
+    gap: 5px;
+    align-items: center;
+    min-width: 75px;
+}
+
+.characters-page-sort select {
+    flex: 1;
+    border-radius: 5px;
+    margin: 0;
+    min-width: 75px;
+}
+
+.characters-page-search {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    column-gap: 5px;
+    margin-top: 5px;
+}
+
+.characters-page-search-box {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+}
+
+.characters-page-search-box > [id$="-character_search_pills"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+/* As narrow as the area makes it: its own width would widen the page past the area. */
+.characters-page-search-box > input[type="search"] {
+    flex: 1 1 60px;
+    width: 60px;
+    min-width: 60px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: none;
+}
+
+.characters-page-pagination {
+    display: flex;
+    flex: none;
+    flex-direction: row;
+    gap: 5px;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 1px;
+}
+
+.characters-page-pagination .menu_button {
+    margin: 0;
+    padding: 4px 5px;
+}
+
+.characters-page-pagination [data-action="grid"][aria-pressed="true"] {
+    color: var(--golden);
+}
+
+.characters-page-rows {
+    min-height: 0;
+}

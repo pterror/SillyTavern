@@ -26,6 +26,7 @@ import { recentHistoryArea } from '@st/recent-history/server';
 import { recentHistoryPorts } from './recent-history-ports.js';
 import { tabsArea } from '@st/tabs/server';
 import { PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
+import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { PAGE as PERSONAS_PAGE, VIEW as PERSONAS_VIEW } from '@st/personas/protocol';
@@ -909,6 +910,8 @@ export const tabs = tabsArea(tabPorts, [
     pageOf(NAME_STYLES_PAGE, nameStyles.area),
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
     pageOf(PERSONAS_PAGE, personas.area),
+    // No area of its own: the character list is read through the character routes.
+    CHARACTERS_PAGE,
 ]);
 
 export const ui = createUi([backgrounds, settings, personas.area, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuilding, nameStyles.area, usageStats.area, help, recentHistory.area, tabs.area], {

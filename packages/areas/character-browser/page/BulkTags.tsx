@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { TagChips } from '@st/page/tags';
 import type { TagChip } from '@st/page/tags';
 import { useUi } from '@st/page/context';
+import { elementId } from './controls.ts';
 
 export type BulkTagView = { count: number; samples: { name: string; image: string }[]; tags: TagChip[] };
 export type BulkTagPorts = {
@@ -22,8 +23,11 @@ export function BulkTags(props: {
     state: ReturnType<typeof createBulkTags>;
     old: BulkTagPorts;
     input: () => JSX.Element;
+    // Put before its elements' ids, as its list's controls' are.
+    idPrefix?: string | undefined;
 }) {
     const { t } = useUi();
+    const id = (name: string) => elementId(props.idPrefix, name);
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal('');
     let dialog: HTMLDialogElement | undefined;
@@ -43,7 +47,7 @@ export function BulkTags(props: {
     };
     return (
         <dialog
-            id="bulk_tag_shadow_popup"
+            id={id('bulk_tag_shadow_popup')}
             class="popup"
             ref={(element) => {
                 dialog = element;
@@ -53,12 +57,12 @@ export function BulkTags(props: {
                 if (!busy()) props.old.close();
             }}
         >
-            <div id="bulk_tag_popup" class="popup-body">
+            <div id={id('bulk_tag_popup')} class="popup-body">
                 <h3>
                     {t('Modify tags')} ({props.state.view().count})
                 </h3>
                 <p>{t('Add or remove tags shared by all selected characters.')}</p>
-                <div id="bulk_tags_avatars_block" class="avatars_inline avatars_inline_small tags tags_inline">
+                <div id={id('bulk_tags_avatars_block')} class="avatars_inline avatars_inline_small tags tags_inline">
                     <For each={props.state.view().samples}>
                         {(sample) => (
                             <div class="avatar">
@@ -72,7 +76,7 @@ export function BulkTags(props: {
                         {props.state.view().count - props.state.view().samples.length} {t('more')}
                     </p>
                 </Show>
-                <div id="bulk_tags_div">
+                <div id={id('bulk_tags_div')}>
                     <div class="tag_controls">
                         {props.input()}
                         <button
@@ -84,7 +88,7 @@ export function BulkTags(props: {
                             }}
                         />
                     </div>
-                    <div id="bulkTagList" class="tags m-t-1">
+                    <div id={id('bulkTagList')} class="tags m-t-1">
                         <TagChips
                             view={{ tags: props.state.view().tags, skipped: 0 }}
                             actions={{
@@ -100,7 +104,7 @@ export function BulkTags(props: {
                 <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
                 <div class="popup-controls">
                     <button
-                        id="bulk_tag_popup_reset"
+                        id={id('bulk_tag_popup_reset')}
                         type="button"
                         class="menu_button danger-button"
                         disabled={busy()}
@@ -111,7 +115,7 @@ export function BulkTags(props: {
                         {t('Remove all tags')}
                     </button>
                     <button
-                        id="bulk_tag_popup_remove_mutual"
+                        id={id('bulk_tag_popup_remove_mutual')}
                         type="button"
                         class="menu_button danger-button"
                         disabled={busy()}
@@ -122,7 +126,7 @@ export function BulkTags(props: {
                         {t('Remove shared tags')}
                     </button>
                     <button
-                        id="bulk_tag_popup_import_all_tags"
+                        id={id('bulk_tag_popup_import_all_tags')}
                         type="button"
                         class="menu_button"
                         disabled={busy()}
@@ -133,7 +137,7 @@ export function BulkTags(props: {
                         {t('Import all tags')}
                     </button>
                     <button
-                        id="bulk_tag_popup_import_existing_tags"
+                        id={id('bulk_tag_popup_import_existing_tags')}
                         type="button"
                         class="menu_button"
                         disabled={busy()}
@@ -144,7 +148,7 @@ export function BulkTags(props: {
                         {t('Import existing tags')}
                     </button>
                     <button
-                        id="bulk_tag_popup_cancel"
+                        id={id('bulk_tag_popup_cancel')}
                         autofocus
                         type="button"
                         class="menu_button"

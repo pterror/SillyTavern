@@ -10,6 +10,8 @@ import { expandText, personaScope, promptTextPorts } from './text-box-editor.js'
 import { ensureImageFormatSupported } from './utils.js';
 import { clearOpenChat, mayLeaveChat, openChatOwner, showMainArea } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
+import { forgetViewSession } from './view-state.js';
+import { charactersPage } from './characters-page.js';
 
 /** Where the page kept the messages pinned to the welcome screen, before pins were the server's. */
 const OLD_PINS_KEY = 'pinnedChats';
@@ -29,6 +31,7 @@ const tabsOldPage = {
         if (session === null && openChatOwner()) void clearOpenChat();
         if (newUiStarted()) void newUi().oldSessionMoved();
     },
+    released: session => forgetViewSession(session),
 };
 
 /**
@@ -80,6 +83,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         home: homeSession,
         oldSession: sessionHeaderValue,
         tabs: tabsOldPage,
+        characters: charactersPage,
         t: (text, key) => translate(text, key ?? null),
         quietPrompt,
         currentChat,

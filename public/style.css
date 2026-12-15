@@ -21,6 +21,7 @@
 @import url(css/swipes.css);
 @import url(css/activations.css);
 @import url(css/recent-history.css);
+@import url(css/characters-page.css);
 
 @property --drawerContainerTop {
     syntax: '<length>';
@@ -2701,14 +2702,14 @@ input[type="file"] {
     align-self: center;
 }
 
-#rm_print_characters_block .text_block {
+:is(#rm_print_characters_block, .characters-page-rows) .text_block {
     width: 100%;
     opacity: 0.5;
     margin: 0 auto 1px auto;
     padding: 5px;
 }
 
-#rm_print_characters_block .empty_block {
+:is(#rm_print_characters_block, .characters-page-rows) .empty_block {
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -2718,11 +2719,11 @@ input[type="file"] {
     align-items: center;
 }
 
-#rm_print_characters_block .folder_tiles_rest {
+:is(#rm_print_characters_block, .characters-page-rows) .folder_tiles_rest {
     padding: 2px 5px;
 }
 
-#rm_print_characters_block {
+:is(#rm_print_characters_block, .characters-page-rows) {
     overflow-y: auto;
     flex-grow: 1;
     display: flex;
@@ -2730,7 +2731,7 @@ input[type="file"] {
     padding: 1px;
 }
 
-#rm_print_characters_block .entity_block.useless {
+:is(#rm_print_characters_block, .characters-page-rows) .entity_block.useless {
     opacity: 0.25;
 }
 
@@ -3362,8 +3363,8 @@ input[type=search]:focus::-webkit-search-cancel-button {
 }
 
 /*applies to both groups and solos chars in the char list*/
-#rm_print_characters_block .character_select_container,
-#rm_print_characters_block .group_select_container {
+:is(#rm_print_characters_block, .characters-page-rows) .character_select_container,
+:is(#rm_print_characters_block, .characters-page-rows) .group_select_container {
     position: relative;
 }
 
@@ -3385,7 +3386,7 @@ input[type=search]:focus::-webkit-search-cancel-button {
     max-width: 50%;
 }
 
-#rm_print_characters_block .character_name_block> :last-child {
+:is(#rm_print_characters_block, .characters-page-rows) .character_name_block> :last-child {
     flex: 0 100000 auto;
     /* Force shrinking first */
     overflow: hidden;
@@ -3810,7 +3811,7 @@ grammarly-extension {
     background-color: var(--crimson-hover);
 }
 
-#bulk_tags_avatars_block {
+:is(#bulk_tags_avatars_block, [id$="-bulk_tags_avatars_block"]) {
     max-height: 70vh;
 }
 
@@ -6824,7 +6825,7 @@ div.cm-tooltip.paste-picker {
 .st-character-pagination .paginationjs-nav { white-space: nowrap; }
 .st-character-pagination .paginationjs-pages button { margin: 0; min-width: 28px; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .st-character-pagination button:disabled { cursor: default; opacity: .5; }
-#rm_print_characters_block > [tabindex]:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor); outline-offset: -2px; }
+:is(#rm_print_characters_block, .characters-page-rows) > [tabindex]:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor); outline-offset: -2px; }
 .st-character-sort { display: flex; flex: 1; min-width: 7em; align-items: center; gap: 5px; }
 .st-character-sort .st-select-trigger { width: auto; flex: 1; min-width: 0; }
 .search_pill button, button.view_pill_add, button.view_pill_field_option, button.view_picker_row_name, button.view_picker_action { color: inherit; background: transparent; border: 0; cursor: pointer; }

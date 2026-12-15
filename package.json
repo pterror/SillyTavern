@@ -47,6 +47,7 @@
         "@st/activations": "workspace:*",
         "@st/swipes": "workspace:*",
         "@st/backgrounds": "workspace:*",
+        "@st/characters": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
         "@st/personas": "workspace:*",

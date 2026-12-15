@@ -7,6 +7,7 @@
         "@st/activations": "workspace:*",
         "@st/backgrounds": "workspace:*",
         "@st/character-browser": "workspace:*",
+        "@st/characters": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
         "@st/page": "workspace:*",

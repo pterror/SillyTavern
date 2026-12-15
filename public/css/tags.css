@@ -1,4 +1,4 @@
-#bulk_tags_div,
+:is(#bulk_tags_div, [id$="-bulk_tags_div"]),
 #tags_div {
     min-width: 0;
 }

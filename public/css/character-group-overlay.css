@@ -1,45 +1,45 @@
-#rm_print_characters_block.group_overlay_mode_select .character_select {
+:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .character_select {
     transition: background-color var(--animation-duration-3x) ease;
     background-color: rgba(170, 170, 170, 0.15);
     user-select: none;
 }
 
-#rm_print_characters_block.group_overlay_mode_select .bogus_folder_select,
-#rm_print_characters_block.group_overlay_mode_select .group_select {
+:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .bogus_folder_select,
+:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .group_select {
     cursor: auto;
     filter: saturate(0.3);
 }
 
-#rm_print_characters_block.group_overlay_mode_select .bogus_folder_select:hover,
-#rm_print_characters_block.group_overlay_mode_select .group_select:hover {
+:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .bogus_folder_select:hover,
+:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .group_select:hover {
     background: none;
 }
 
-#rm_print_characters_block.group_overlay_mode_select .character_select.character_selected {
+:is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .character_select.character_selected {
     background-color: var(--SmartThemeQuoteColor);
 }
 
-body:not(.charGalleryView) #rm_print_characters_block.group_overlay_mode_select .character_select_container {
+body:not(.charGalleryView) :is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .character_select_container {
     flex: 1;
     min-width: 0;
     width: auto;
 }
 
-body.charGalleryView #rm_print_characters_block.group_overlay_mode_select .character_select {
+body.charGalleryView :is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .character_select {
     position: relative;
 }
 
-body.charGalleryView #rm_print_characters_block.group_overlay_mode_select .bulk_select_checkbox {
+body.charGalleryView :is(#rm_print_characters_block, .characters-page-rows).group_overlay_mode_select .bulk_select_checkbox {
     position: absolute;
     top: 0.5em;
     left: 0.5em;
     z-index: 1;
 }
 
-#bulkEditButton.bulk_edit_overlay_active {
+:is(#bulkEditButton, [id$="-bulkEditButton"]).bulk_edit_overlay_active {
     color: var(--golden);
 }
 
-#bulk_tag_shadow_popup {
+:is(#bulk_tag_shadow_popup, [id$="-bulk_tag_shadow_popup"]) {
     max-width: min(90vw, 650px);
 }

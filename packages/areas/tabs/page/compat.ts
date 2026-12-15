@@ -3,8 +3,12 @@ import type { ChatOwner } from '@st/protocol';
 import { VIEW } from '../protocol.ts';
 import type { Go, ListView, OpenedPage, Tab } from '../protocol.ts';
 
-// Opens a page from the tab `from`, or from none (`tabs.openPage`): the client of its tab's session, or why it couldn't.
-export type PageOpener = (page: string, from: string | null) => Promise<{ client: Client } | { error: string }>;
+// Opens a page from the tab `from`, or from none (`tabs.openPage`): its tab's session and that session's client, or
+// why it couldn't.
+export type PageOpener = (
+    page: string,
+    from: string | null,
+) => Promise<{ client: Client; session: string } | { error: string }>;
 
 // The window's one way to open a page. `shown` runs once the page's tab is the active one, drawn.
 export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
@@ -12,7 +16,8 @@ export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
         const opened = await window.home.send('tabs.openPage', { page, from });
         if (!opened.ok) return { error: opened.error };
         shown();
-        return { client: window.client((opened.outcome as OpenedPage).session) };
+        const { session } = opened.outcome as OpenedPage;
+        return { client: window.client(session), session };
     };
 }
 
