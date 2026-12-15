@@ -14,7 +14,8 @@ world, bookmark and chat (a chat's as one list at its root and one at each messa
 the app now reads them, under the settings' names now, the view settings' values as their types (a list's tag
 filters one value). Each text completion backend's server stated becomes a preset of its own: the user's backend in
 use's switched on at the user, a place's for a backend it doesn't state switched on at that place; the greeting a tab
-showed for a character is stated at the character; KoboldAI's 'gui' choice is the setting kobold/gui_settings on. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
+showed for a character is stated at the character; KoboldAI's 'gui' choice is the setting kobold/gui_settings on, and
+each KoboldAI preset states it off. A user's value the presets the user switches on give already is left out. --dry-run prints what would change and writes nothing. Run it with the server stopped.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const dataRoot = args['data-root'];
@@ -34,7 +35,7 @@ const { BOOKMARK_FIELD, PLACE_FIELD } = await import('../src/settings-places.js'
 const { ORDER, PRESET_LEVEL, VALUE, changed, nameIs, onAspect, resolveField, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
 const { catalogOf } = await import('../src/settings-model/settings-compat.js');
 const { VIEW_SETTINGS, schemaOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { presetDraft, switchStatement } = await import('../src/settings-model/presets.js');
+const { holdsSection, presetDraft, switchStatement } = await import('../src/settings-model/presets.js');
 const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
@@ -476,8 +477,7 @@ async function convertPresets(lib) {
     /** @type {Map<string, Statement[]>} */
     const out = new Map();
     for (const preset of all) {
-        const listed = preset.values.find((/** @type {{ field: unknown }} */ v) => v.field === PRESET_STATEMENTS);
-        out.set(preset.key, listed ? valueOf(listed) : []);
+        const had = preset.values.find((/** @type {{ field: unknown }} */ v) => v.field === PRESET_STATEMENTS);
         /** @type {Record<string, unknown>} */
         const overrides = {};
         /** @type {[string, unknown][]} */
@@ -487,11 +487,19 @@ async function convertPresets(lib) {
             overrides[v.field.slice(OVERRIDE.length)] = valueOf(v);
             changes.push([v.field, undefined]);
         }
-        if (!changes.length) continue;
-        const had = preset.values.find((/** @type {{ field: unknown }} */ v) => v.field === PRESET_STATEMENTS);
-        const statements = changed(statementsOf(overrides, { label: `preset ${preset.key}` }), { put: had ? valueOf(had) : [] });
+        /** @type {Statement[]} */
+        let statements = had ? valueOf(had) : [];
+        if (changes.length) statements = changed(statementsOf(overrides, { label: `preset ${preset.key}` }), { put: statements });
+        // A KoboldAI preset turns KoboldAI's own settings off, as an import of its file states.
+        const singles = singlesOf({ statements });
+        if (holdsSection('preset.kobold', singles) && !Object.hasOwn(singles, KOBOLD_GUI)) {
+            statements = changed(statements, { set: { [KOBOLD_GUI]: false } });
+            console.log(`  preset ${preset.key}: a KoboldAI preset, states ${KOBOLD_GUI} off`);
+            if (!changes.length) changes.push([PRESET_STATEMENTS, statements]);
+        }
         out.set(preset.key, statements);
-        changes.push([PRESET_STATEMENTS, statements]);
+        if (!changes.length) continue;
+        if (!changes.some(([field]) => field === PRESET_STATEMENTS)) changes.push([PRESET_STATEMENTS, statements]);
         await write(lib, preset, changes, `preset ${preset.key}`);
     }
     return out;
