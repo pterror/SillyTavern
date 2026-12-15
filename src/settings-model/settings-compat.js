@@ -996,6 +996,7 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'read as the preset switched on at the user\'s level'])),
     'background.animation': 'read as background/animated_thumbnails',
     'power_user.always_force_name2': 'read as instruct/name_reply where instruct mode was off',
+    'power_user.instruct.enabled': 'read as the Plain template where instruct mode was off',
     'power_user.instruct.system_same_as_user': 'read as the system sequence and suffix not stated, which are the user\'s',
     ...Object.fromEntries(Object.keys(DERIVED_SEQUENCES).map(key => [`power_user.instruct.${key}`, 'read as not stated where it stood in for another sequence (\'\'), as stated empty where null'])),
     ...Object.fromEntries(Object.keys(FOLDED_CC_KEYS).map(key => [`oai_settings.${key}`, 'read as the setting text completion reads too, when upstream generated with chat completion'])),
