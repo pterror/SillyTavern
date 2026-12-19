@@ -16,7 +16,7 @@ pub fn names_field() -> FieldRef {
     FieldRef::Key(NAMES_FIELD.to_vec())
 }
 
-// The entry's picture: the id of an image in the user's image store, as text.
+// Value: id of an image in the user's image store, as text.
 pub const PICTURE_FIELD: &[u8] = b"\x01picture";
 
 pub fn picture(view: &View, entity: u64) -> Result<Js, StoreError> {

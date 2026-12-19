@@ -66,7 +66,7 @@ pub fn entry_key(book: u64, k: &EntryKey) -> Vec<u8> {
 }
 
 pub fn parse_entry_key(b: &[u8]) -> Result<(u64, EntryKey), StoreError> {
-    let bad = || StoreError::Rejected("an entry's key is its book's id, `:`, then its key".into());
+    let bad = || StoreError::Rejected("entry key must be `<book id>:<key>`".into());
     let colon = b.iter().position(|c| *c == b':').ok_or_else(bad)?;
     let book = std::str::from_utf8(&b[..colon])
         .ok()
@@ -114,7 +114,7 @@ pub fn field_written(
     } else {
         if super::choices::is_chosen(view, e)? {
             return Err(StoreError::Rejected(format!(
-                "book {e} is chosen in settings: unchoose it before it stops being defined"
+                "book {e} is chosen in settings; unchoose it first"
             )));
         }
         out.del(books_key(&k));
@@ -219,7 +219,7 @@ pub fn owner_of(k: &[u8]) -> Result<u64, StoreError> {
         .and_then(|c| std::str::from_utf8(&k[..c]).ok())
         .and_then(|d| d.parse::<u64>().ok())
         .ok_or_else(|| {
-            StoreError::Rejected("an owned book's key is its owner's id, `:`, then its slot".into())
+            StoreError::Rejected("owned book key must be `<owner id>:<slot>`".into())
         })
 }
 
@@ -266,7 +266,7 @@ fn take_free(view: &View, out: &mut Out, book: u64, n: u64) -> Result<(), StoreE
     let (s, e) = if any {
         match free_containing(view, book, n)? {
             Some(i) => i,
-            None => return Err(StoreError::Rejected(format!("book {book} has key {n}"))),
+            None => return Err(StoreError::Rejected(format!("book {book} already has key {n}"))),
         }
     } else {
         (0, u64::MAX)
@@ -451,7 +451,7 @@ pub fn link_item(f: &FieldRef) -> Option<u64> {
 }
 
 fn link_book(text: &[u8]) -> Result<u64, StoreError> {
-    let bad = || StoreError::Rejected("a lorebook link's text is a book's id in decimal".into());
+    let bad = || StoreError::Rejected("lorebook link text must be a book id in decimal".into());
     if text.is_empty()
         || !text.iter().all(u8::is_ascii_digit)
         || (text.len() > 1 && text[0] == b'0')
@@ -518,7 +518,7 @@ pub fn links_of(view: &View, e: u64) -> Result<Vec<(u64, u64)>, StoreError> {
     Ok(out)
 }
 
-/// A first item with no text is an empty main-world slot.
+/// A first item with no text is an empty main-world slot (`None`).
 pub fn first_link(view: &View, e: u64) -> Result<Option<u64>, StoreError> {
     let prefix = key::ids(key::ITEM, e, LINKS);
     match view
@@ -578,7 +578,7 @@ pub fn set_world_rank(
         }
         None if n.is_none() => Ok(()),
         None => Err(StoreError::Entry(
-            "a numbered entity has no entry for its scope".into(),
+            "numbered entity has no entry for its scope".into(),
         )),
     }
 }
@@ -608,7 +608,7 @@ fn link_changed(
         let lk = key::ids(LINKED, b, e);
         if view.get(&lk)?.is_some() {
             return Err(StoreError::Rejected(format!(
-                "character {e} links book {b} already"
+                "character {e} already links book {b}"
             )));
         }
         out.put(lk, linked_bytes(item, None));
@@ -708,7 +708,7 @@ pub struct BookLink;
 impl Deriver for BookLink {
     fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
         Err(StoreError::Rejected(
-            "bookLink is a reserved kind: a character's links are its list 4".into(),
+            "bookLink is reserved; character links are list `LINKS`".into(),
         ))
     }
 
@@ -763,13 +763,13 @@ impl Deriver for BookForward {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (from, into) = (id(rec, 0), id(rec, 1));
         if !matches!(entity_info(view, from)?, Some((BOOK, _, _))) || is_defined(view, from)? {
-            return Err(StoreError::Rejected(format!("{from} is no unresolved book")));
+            return Err(StoreError::Rejected(format!("{from} is not an unresolved book")));
         }
         if !matches!(entity_info(view, into)?, Some((BOOK, _, _))) {
             return Err(StoreError::Rejected(format!("no book {into}")));
         }
         if view.get(&key::id(FORWARD, from))?.is_some() || resolve(view, into)? == from {
-            return Err(StoreError::Rejected(format!("{from} is forwarded already")));
+            return Err(StoreError::Rejected(format!("{from} is already forwarded")));
         }
         out.put(key::id(FORWARD, from), forward_bytes(into, at));
         out.put(key::ids(FORWARDED, into, from), Vec::new());
@@ -817,7 +817,7 @@ pub fn reject_referenced(view: &View, e: u64) -> Result<(), StoreError> {
     }
     let still_has = |what: &str| {
         Err(StoreError::Rejected(format!(
-            "book {e} still has {what}: remove them in the same commit before its entityDelete"
+            "book {e} still has {what}; remove them before entityDelete in the same commit"
         )))
     };
     for b in resolving_as(view, e)? {
@@ -914,7 +914,7 @@ pub fn entries_page(
     let found: Vec<(Vec<u8>, Vec<u8>)> = match (after, before) {
         (Some(_), Some(_)) => {
             return Err(StoreError::Rejected(
-                "entries: `after` and `before` together".into(),
+                "entries: `after` and `before` are exclusive".into(),
             ));
         }
         (_, Some(b)) => {
@@ -952,7 +952,7 @@ pub fn entries_page(
     ]))
 }
 
-/// Every entry of `book` as (its id, its place), in the book's order.
+/// `(entry id, place)` for every entry of `book`, in book order.
 pub fn all_entries(view: &View, book: u64) -> Result<Vec<(u64, u64)>, StoreError> {
     let prefix = key::ids(key::ITEM, book, ENTRIES);
     let mut out = Vec::new();

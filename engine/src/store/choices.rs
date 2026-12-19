@@ -57,7 +57,7 @@ pub fn books_of(view: &View, owner: u64, slot: u64) -> Result<Vec<u64>, StoreErr
 fn parse_books(text: &[u8]) -> Result<Vec<u64>, StoreError> {
     let bad = || {
         StoreError::Rejected(
-            "a book choice is books' ids in decimal, each after a single space but the first"
+            "book choice must be decimal book ids separated by single spaces"
                 .into(),
         )
     };

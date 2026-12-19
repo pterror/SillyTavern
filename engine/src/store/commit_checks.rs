@@ -9,7 +9,7 @@ use super::relations;
 use super::world_order_tree::LayeredWrites;
 use crate::keyspace::val::{Val, get_u64, put_u64};
 
-// Keys of this structure live only in one commit's own layer: the commit runs them at its end and drops them.
+// Keys here exist only in one commit's own layer; `run` checks them at the commit's end, then they're dropped.
 pub const COMMIT_CHECK: u64 = 231;
 
 const TARGET_EXISTS: u8 = 1;
@@ -78,7 +78,7 @@ pub fn run(view: &View, checks: &[Vec<u8>]) -> Result<(), StoreError> {
                     && !relations::is_deleted_entry_of(view, book, target)?
                 {
                     return Err(StoreError::Rejected(format!(
-                        "an entry of book {book} still has a relation to entity {target}, which is no entry of the book, live or deleted"
+                        "book {book}: a relation targets entity {target}, which is not a live or deleted entry of it"
                     )));
                 }
             }
@@ -90,7 +90,7 @@ pub fn run(view: &View, checks: &[Vec<u8>]) -> Result<(), StoreError> {
                     && relations::relation_kind_being_merged_into(view, book, kind)?.is_none()
                 {
                     return Err(StoreError::Rejected(format!(
-                        "an entry of book {book} still has a relation of kind {kind}, or a kind being merged into it, which the book doesn't have"
+                        "book {book}: a relation uses kind {kind} (or a kind merging into it), which the book doesn't define"
                     )));
                 }
             }

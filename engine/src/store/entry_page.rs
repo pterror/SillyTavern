@@ -60,7 +60,7 @@ pub fn labels(view: &View, book: u64, entities: &[u64]) -> Result<Js, StoreError
     Ok(Js::Arr(out))
 }
 
-// Each entity's picture (an image id, or null) when it is an entry of the book, else null.
+// Per entity: its picture (image id or null) if it is an entry of `book`, else null.
 pub fn pictures(view: &View, book: u64, entities: &[u64]) -> Result<Js, StoreError> {
     let mut out = Vec::with_capacity(entities.len());
     for &entity in entities {
@@ -107,7 +107,7 @@ fn placed(display_index: f64, moved: Vec<(u64, f64)>) -> Js {
     ])
 }
 
-// Where an entry goes to be first in the world's order: below the first numbered entry's place.
+// Order position that puts an entry first in the book: just below the first numbered entry's place.
 pub fn position_first(view: &View, book: u64) -> Result<Js, StoreError> {
     let book_tree = order_tree_space(book);
     let first = tree::top_level_from_rank(view, &book_tree, None, 0, 1)?
