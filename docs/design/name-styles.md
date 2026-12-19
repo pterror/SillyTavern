@@ -4,11 +4,11 @@ A **look** is how a name is drawn: one mechanism for every named thing (entries,
 groups, bookmarks), applied wherever its name is drawn. One editor, the **Look** screen, opens from any named thing.
 The area is `@st/name-styles` (`packages/areas/name-styles`), its store side `src/name-styles-store.js`, the shapes `@st/protocol/name-styles`.
 
-## What is stored
+## Storage
 
-A thing is named by its `thing`: an entity id, or `bookmark-<id>` for a bookmark, which is a chat position and not an
-entity. Each thing's look is a field of its own record (`\u0001nameStyle`; an entry's is `extensions.nameStyle` and travels with
-world files and card books; a bookmark's is an entity of its own). A thing's other writes never touch its look.
+A thing is identified by `thing`: an entity id, or `bookmark-<id>` for a bookmark (a chat position, not an
+entity). Each thing's look is a field of its own record (`\u0001nameStyle`; an entry's is `extensions.nameStyle` and travels with
+world files and card books; a bookmark's is an entity of its own). Other writes to a thing never touch its look.
 
 ```json
 {
@@ -66,8 +66,8 @@ shared looks per read).
 
 ## The trigger mark
 
-The words that brought an entry into a reply are marked in the chat, on every message, from that reply's own
-activation record, only where the stored text still holds them. The mark is a span of its own outside any name's span,
+The words that activated an entry for a reply are marked in the chat, on every message, from that reply's own
+activation record, only where the stored text still contains them. The mark is a span of its own outside any name's span,
 so no name's look can cover it. How it is drawn is the theme's: per state (rest, message pointed, word pointed), a
 style (`dotted` by default, `dashed`, `large-dots`, `none`), a color and an opacity that fades only the line. "Only when
 pointing at the message" is `none` at rest and `dotted` when the message is pointed at.
@@ -85,13 +85,13 @@ pointing at the message" is `none` at rest and `dotted` when the message is poin
   message, a list row, a card) carries `name-style-scope`. The picture and the note are drawn by the thing's rules, taking no
   room in the line. Motions move nothing around the name; names are drawn still where the device asks for reduced
   motion.
-- **Names in the chat**: a message's stored text links the names of the entries of the chat's worlds (the worlds a
-  reply in the chat reads). Links are never stored: every answer that carries messages carries theirs, keyed by the
+- **Names in the chat**: names of entries in the chat's worlds (the worlds a chat reply reads) are linked in a
+  message's stored text. Links are never stored: every answer that carries messages carries theirs, keyed by the
   hash of the text looked through, newest first within the answer's read bound; the page asks for messages no answer
   looked through when they come into view. A commit that can change a name or the chat's worlds re-links the messages
   the tab holds and pushes them. A card's own book is not linked.
 - Pointing at a name or a marked word shows the entry's card: its image, name, world, relations, the opening of its
-  text, and what brought it into this reply. A click opens the entry.
+  text, and what activated it for this reply. A click opens the entry.
 
 ## The Look screen
 
@@ -107,13 +107,13 @@ Effects: color or gradient; glow; outline; shadow; underline (solid, double, wav
 small capitals); typeface (the app's, or one uploaded into the world; a look never sets size); blur; motion, with a
 still frame for reduced motion; picture beside it; note above it. Anything else stays as CSS on the screen.
 
-Every edit is one request answering the Look screen's view and the looks of everything the tab draws; the user's other
-tabs are pushed theirs.
+Each edit is one request; its answer carries the Look screen's view and the looks of everything the tab draws. The
+user's other tabs get theirs pushed.
 
 ## Open questions
 
-- Temporary marks of what the next reply will bring up, and of the unsent message: whether, and how without a request
-  per keystroke.
+- Temporary marks of what the next reply will activate, and of the unsent message: whether to show them, and how
+  without a request per keystroke.
 - How a mark of a reply other than the latest is drawn on the Look screen (`earlierReply` state has no control).
 - A picture of their own for entries, worlds and bookmarks.
 - Removing a font from a world, and removing font or image files nothing lists.

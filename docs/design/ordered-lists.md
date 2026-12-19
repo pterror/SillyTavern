@@ -1,18 +1,17 @@
 # Ordered lists
 
-How a message's swipes, a tree's openings, and the sources of a world relation keep an order of their own
-(`engine/src/store/order.rs`). Fractional positions are not used. A position placed again and again at one spot grows without bound, and renumbering neighbors is write
-amplification.
+Ordering of a message's swipes, a tree's openings, and a world relation's sources (`engine/src/store/order.rs`). No
+fractional positions: a position inserted repeatedly at one spot grows without bound, and renumbering neighbors is
+write amplification.
 
-## The structure: a counted skip list
+## Counted skip list
 
-The order has to answer **rank** (where a node is) and **select** (the node at a rank) while nodes are inserted
-anywhere; no structure does both with a constant number of writes per insert (Fredman and Saks, 1989). Each list is a
+The order must answer **rank** (a node's index) and **select** (the node at an index) under inserts anywhere; no structure does both with a constant number of writes per insert (Fredman and Saks, 1989). Each list is a
 skip list in the keyspace, with counts:
 
 - A node's height is fixed at creation from its id alone, `1 + ⌊tz(splitmix64(x)) / 2⌋` capped at 32, so nothing is
-  ever rebalanced or renumbered, replay derives the same heights, and since the store assigns ids nobody can line
-  inserts up with heights.
+  ever rebalanced or renumbered, replay derives the same heights, and since the store assigns ids no client can align
+  inserts with heights.
 - Each level has a link to the previous and next node and a span (how many places ahead the next one is). Keys are
   fixed width: `LIST_LINK (list, x, i)`, `LIST_HEAD (list, i)`, `LIST_TAIL (list, i)`, `LIST_COUNT (list)`.
 
@@ -25,8 +24,8 @@ skip list in the keyspace, with counts:
 | a page of `L` from a node or a rank | O(log n + L) | — |
 | count, first, next, previous | O(1) | — |
 
-Costs are expected. A commit's derivers run one after another per tree, so an insert's reads always see the list as it
-is.
+Costs are expected values. A commit's derivers run sequentially per tree, so an insert's reads always see the current
+list.
 
 ## Chat messages
 
@@ -48,8 +47,7 @@ is.
   - **a graft** goes directly after the message it is put above, which then moves under it;
   - **a cut** puts what it moves up where the cut message was.
 - An edit changes no order. Upstream imports append in their array order.
-- The swipe list opens at the current one's place, and a typed number is a select; none of these reads the
-  whole list.
+- The swipe list opens at the current swipe's rank, and a typed number is a select; neither reads the whole list.
 
 ## Openings and card greetings
 
