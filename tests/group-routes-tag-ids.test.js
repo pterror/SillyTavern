@@ -54,7 +54,7 @@ async function postJson(urlPath, body) {
     return response.json();
 }
 
-test('sorts tag_ids in JS order in /api/groups/batch', async () => {
+test('POST /api/groups/batch: sorts tag_ids in JS order', async () => {
     await user.store.lib.writeGroup({ id: '1001', name: 'Group 1001', members: [], fav: false });
     for (const tagId of [HIGH_BMP, ASTRAL]) expect((await user.store.lib.tags.assign('1001', tagId)).result).toBe('ok');
 

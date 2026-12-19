@@ -32,7 +32,7 @@ afterAll(async () => {
 });
 
 describe('POST /api/groups/delete', () => {
-    test('deletes the group\'s tree without delete_chats and lists it', async () => {
+    test('deletes the group\'s tree without delete_chats and returns the dropped bookmarks', async () => {
         const { TYPE } = await import('../src/library-codes.js');
         const lib = user.store.lib;
         const [tree] = await lib.ids(TYPE.group, [GROUP]);

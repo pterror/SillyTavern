@@ -43,9 +43,8 @@ afterEach(() => {
 
 const cachedIds = () => groupStore.groups.map(group => group.id).sort();
 
-describe('group cache', () => {
-
-    test('does not cache rows fetched for display', async () => {
+describe('group-store.js', () => {
+    test('getGroupRows: does not cache the rows it fetches', async () => {
         served.set('g1', { id: 'g1', name: 'One' });
 
         const rows = await groupStore.getGroupRows(['g1']);
@@ -54,7 +53,7 @@ describe('group cache', () => {
         expect(cachedIds()).toEqual([]);
     });
 
-    test('drops an unreferenced cached group after another is cached', async () => {
+    test('retainCachedGroups: drops an unretained cached group after another is cached', async () => {
         served.set('g1', { id: 'g1' });
         served.set('g2', { id: 'g2' });
         const stop = groupStore.retainCachedGroups(() => ['g1', null, undefined]);
@@ -70,7 +69,7 @@ describe('group cache', () => {
         }
     });
 
-    test('finds a group by name on the server, not in the cache', async () => {
+    test('findGroupByName: asks /api/characters/find, not the cache', async () => {
         served.set('g7', { id: 'g7', name: 'Party' });
         groupStore.groupsStore.create({ id: 'g1', name: 'Held' });
 

@@ -376,7 +376,7 @@ describe('getGroupMembers()', () => {
     });
 });
 
-describe('cached group sync', () => {
+describe('applyCachedGroupChanges()', () => {
     const originalFetch = globalThis.fetch;
     /** @type {Map<string, object>} */
     let served;

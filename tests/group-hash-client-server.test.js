@@ -185,8 +185,8 @@ async function createGroup(body) {
 
 describe('group hash cache hits', () => {
     test.each([
-        ['tagged favourite', { fav: true }, ['tag-b', 'tag-a']],
-        ['untagged non-favourite', { fav: false }, []],
+        ['tagged favorite', { fav: true }, ['tag-b', 'tag-a']],
+        ['untagged non-favorite', { fav: false }, []],
     ])('hits the cache for a %s group', async (_label, body, tagIds) => {
         const created = await createGroup(body);
         for (const tagId of tagIds) {
