@@ -20,7 +20,7 @@ async function openChatWithCharacterMessage(page) {
         await window['stTest'].context().sendAs({ name, text: 'hello' });
     }, name);
     await expect(page.locator('#chat .mes .avatar').first()).toBeVisible();
-    // The Characters page beside the chat narrows it, so that the chat would cover the zoomed avatar.
+    // Toggling the Characters page narrows #chat; without that, #chat covers .zoomed_avatar.
     await page.locator('#rail [data-command="page.open.characters"]').click();
     await expect(page.locator('.characters-page')).toBeHidden();
     await page.locator('#chat').click({ position: { x: 10, y: 10 } });
@@ -37,7 +37,7 @@ test.describe('Zoomed avatar lightbox', () => {
         await expect(page.locator('.zoomed_avatar[forChar] .zoomed_avatar_img')).toBeVisible();
     });
 
-    test('shows the zoomed avatar\'s image in the lightbox on click', async ({ page }) => {
+    test('opens .zoomed_avatar_img in .img_enlarged on click', async ({ page }) => {
         const zoomedImage = page.locator('.zoomed_avatar[forChar] .zoomed_avatar_img');
         await expect(zoomedImage).toHaveAttribute('src', /.+/);
         const src = await zoomedImage.evaluate(img => /** @type {HTMLImageElement} */ (img).src);
@@ -51,7 +51,7 @@ test.describe('Zoomed avatar lightbox', () => {
         await expect(page.locator('.zoomed_avatar[forChar]')).toHaveCount(1);
     });
 
-    test('closes from the close button without opening the lightbox', async ({ page }) => {
+    test('.dragClose closes without opening the lightbox', async ({ page }) => {
         await page.locator('.zoomed_avatar[forChar]').hover();
         await page.locator('.zoomed_avatar[forChar] .dragClose').click();
 
@@ -59,7 +59,7 @@ test.describe('Zoomed avatar lightbox', () => {
         await expect(page.locator('.img_enlarged_container')).toHaveCount(0);
     });
 
-    test('does not open the lightbox from the drag handle', async ({ page }) => {
+    test('.drag-grabber does not open the lightbox', async ({ page }) => {
         await page.locator('.zoomed_avatar[forChar] .drag-grabber').evaluate(el => el.click());
 
         await expect(page.locator('.zoomed_avatar[forChar]')).toHaveCount(1);

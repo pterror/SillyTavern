@@ -5,14 +5,13 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-/** What the page is made of: shown where it is, not floating over it */
+/** Page layout elements; positioned by design, so not counted as floating */
 const PAGE = '#bg1, #bg_custom, #top-bar, #top-settings-holder, #movingDivs, #sheld, .layout-side, #rail, .drawer-content, #movingDivs > *, body > .draggable';
 const PANELS = '#sheld, .layout-side, #rail, .drawer-content, #movingDivs > *, body > .draggable';
 
 /**
- * Every element drawn floating outside the top layer: placed `fixed`, placed `absolute` against the page, or layered by
- * z-index outside every panel, when it isn't part of the page itself, isn't in an open popover or modal dialog, and
- * draws something in the window
+ * Visible on-screen elements outside `:popover-open` and `dialog:modal`, not matching PAGE, that are `fixed`,
+ * `absolute` against body, or z-indexed outside PANELS
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<string[]>}
  */
@@ -55,7 +54,7 @@ test.describe('top-layer floating elements', () => {
         await loadApp(page);
     });
 
-    test('floats nothing from the main surfaces outside a popover or dialog', async ({ page }) => {
+    test('nothing floats outside the top layer in chat, popovers, menus, toasts or drawers', async ({ page }) => {
         test.setTimeout(120000);
         await setStackedDrawers(page, true);
         /** @type {Record<string, string[]>} */
@@ -68,7 +67,7 @@ test.describe('top-layer floating elements', () => {
         await sweep('start');
 
         await openCharactersPage(page);
-        // Showing the chat closes the list, as showing a tab closes what lies over the main area (docs/design/tabs.md).
+        // Opening a chat closes the Characters page, like anything over the main area (docs/design/tabs.md).
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
         await sweep('a chat');
 
@@ -109,7 +108,7 @@ test.describe('top-layer floating elements', () => {
         await expect(page.locator('.view_picker_popover')).toBeVisible();
         await sweep('the saved view picker');
         await page.keyboard.press('Escape');
-        // With a page shown on the right, the top bar moves left, under the left drawers it opens.
+        // Close the Characters page: while a right-side page is shown, #top-bar moves left, under the drawers it opens.
         await page.locator('#rail [data-command="page.open.characters"]').click();
         await expect(page.locator('.characters-page')).toBeHidden();
 

@@ -26,7 +26,7 @@ test.use({
     },
 });
 
-test.describe('upstream itemized-prompts import', () => {
+test.describe('importUpstreamItemizedPrompts', () => {
     test('attaches entries to their messages and warns about unplaced ones', async ({ page }) => {
         await testSetup.awaitFreshST({ page });
         const avatar = `${NAME}.png`;
@@ -41,7 +41,7 @@ test.describe('upstream itemized-prompts import', () => {
                 { mesId: 2, rawPrompt: 'prompt for the reply' },
                 { mesId: 7, rawPrompt: 'past the end' },
             ]);
-            // The page's own import, which starts once it is ready, may come between the writes
+            // The page also runs importUpstreamItemizedPrompts on ready; that run may land between these writes.
             const onReady = importUpstreamItemizedPrompts();
             await storage.setItem('No such chat', [{ mesId: 0, rawPrompt: 'orphan' }]);
             await Promise.all([onReady, importUpstreamItemizedPrompts()]);

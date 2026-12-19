@@ -118,7 +118,7 @@ async function expectCountersShowChat(page, length) {
     return /** @type {number[]} */ (counts);
 }
 
-test('takes message token counts from the opened chat', async ({ page }) => {
+test('.tokenCounterDisplay: uses extra.token_count from the opened chat', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Counters');
     await openCharacter(page, avatar);
@@ -133,7 +133,7 @@ test('takes message token counts from the opened chat', async ({ page }) => {
     expect(requested).toEqual([]);
 });
 
-test('shows the new count of an edited message without a count request', async ({ page }) => {
+test('.tokenCounterDisplay: updates after an edit without /api/tokenizers/count', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Edit counts');
     await openCharacter(page, avatar);
@@ -154,7 +154,7 @@ test('shows the new count of an edited message without a count request', async (
     expect(await expectCountersShowChat(page, 3)).toEqual(after);
 });
 
-test('recounts visible messages in the tokenizer change response', async ({ page }) => {
+test('.tokenCounterDisplay: #tokenizer change recounts without /api/tokenizers/count', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Tokenizer counts');
     await saveTokenizer(page, 0);
@@ -178,7 +178,7 @@ test('recounts visible messages in the tokenizer change response', async ({ page
     expect(await expectCountersShowChat(page, 3)).toEqual(recounted);
 });
 
-test('shows the count of a swipe without a count request', async ({ page }) => {
+test('.tokenCounterDisplay: shows a swipe count without /api/tokenizers/count', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Swipe counts');
     await openCharacter(page, avatar);

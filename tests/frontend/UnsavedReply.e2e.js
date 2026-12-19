@@ -122,11 +122,11 @@ function failStoreInStream(bytes, generationId) {
         const warning = { warnings: [{ kind: 'reply-not-saved', key: generationId, generation_id: generationId, reason: 'disk is full', message: 'This reply wasn\'t saved (disk is full).' }] };
         return { body: Buffer.concat([bytes.subarray(0, at), frame(0x08, Buffer.from(JSON.stringify(warning)))]), nodeId };
     }
-    throw new Error('the stream had no reply frame at its end');
+    throw new Error('failStoreInStream: no 0x08 reply frame at the end of the stream');
 }
 
 for (const streaming of [true, false]) {
-    test(`shows a reply the server could not store as not saved (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+    test(`reply-not-saved warning marks the reply not saved (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         const mock = await startLlamaCpp();
         try {
             await testSetup.awaitST({ page });
