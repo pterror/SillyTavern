@@ -1,15 +1,13 @@
 import { setting } from '../../packages/areas/settings/setting.js';
 
-// The settings the page's scripts read (packages/areas/settings/setting.js): the connection, the generation settings
-// of every API (the response and context lengths among them, which each API's scripts read), the formatting
-// templates, the theme, the user's settings and the views of lists. A place shows its fields in this order.
+// Setting declarations for the page (see packages/areas/settings/setting.js). Declaration order is display order.
 
-// A list of characters' view settings, the same keys for each list (the character list, the group editor's candidates
-// and members): what it searches (text and conditions) and filters, its sort, page, place, saved view and selection,
-// and how it is shown, all stated at the tab; how far each search was read, the user's. `selection`: the bulk selection
-// (`{ selecting, queryKey, all, ranges, excludeRanges, include, exclude }`, include and exclude as [avatar, position]
-// pairs), which a tab opened from another doesn't take over (`copied: false`); `grid`: rows drawn as a grid in the gallery; `search_sort`: sorted by relevance while searching.
-// `sortField`: the sort it shows until one is chosen; the group members' is their order in the group (`member`).
+// View settings for one character list (character_list, group_candidates, group_members). All are tab-level except
+// search_read_progress, which is per user.
+// - selection: `{ selecting, queryKey, all, ranges, excludeRanges, include, exclude }`, include/exclude as
+//   [avatar, position] pairs; `copied: false` so a tab opened from another starts with no selection.
+// - grid: gallery grid layout. search_sort: sort by relevance while searching.
+// `sortField` is the default sort_field; group_members uses `member` (order within the group).
 const listView = (/** @type {string} */ family, { sortField = 'name' } = {}) => [
     setting(`${family}/search`, { view: true, editsAt: 'first', default: '' }),
     setting(`${family}/search_sort`, { view: true, editsAt: 'first' }),
@@ -35,17 +33,16 @@ const listView = (/** @type {string} */ family, { sortField = 'name' } = {}) => 
     setting(`${family}/search_read_progress`, { view: true, default: [] }),
 ];
 
-// The type: the protocol or service (public/scripts/connection-settings.js, CONNECTION_TYPES), which the page shows as
-// its main API, chat completion source and text completion type.
+// Protocol or service (CONNECTION_TYPES in public/scripts/connection-settings.js). Maps onto main_api,
+// chat_completion_source and the text completion type.
 export const CONNECTION_TYPE = setting('connection/type', {
     page: ['main_api', 'oai_settings.chat_completion_source', 'textgenerationwebui_settings.type'],
     connection: 'type',
     pageDefaults: { 'oai_settings.chat_completion_source': 'openai', 'textgenerationwebui_settings.type': 'ooba' },
 });
-// Chat or text completion, for a type that is both (OpenRouter, OpenAI-compatible); the others imply theirs.
+// 'chat' or 'text'; only matters for types that support both (OpenRouter, OpenAI-compatible).
 export const CONNECTION_MODE = setting('connection/mode', { connection: 'mode', default: 'chat' });
-// The address requests go to; none: the service's own. A server the user runs is its address, KoboldAI's without
-// its `/api`.
+// Empty string means the provider's default endpoint. For KoboldAI, the URL without its `/api` suffix.
 export const CONNECTION_URL = setting('connection/url', {
     page: [
         'oai_settings.reverse_proxy',
@@ -65,13 +62,13 @@ export const CONNECTION_URL = setting('connection/url', {
     connection: 'url',
     default: '',
 });
-// The id of the stored secret a request sends; none: no key.
+// Secret id to send; empty string sends no key.
 export const CONNECTION_SECRET = setting('connection/secret', {
     page: ['oai_settings.secret_id', 'textgenerationwebui_settings.secret_id'],
     connection: 'secret',
     default: '',
 });
-// The model; none: the type's default, which `pageDefaults` gives at its path.
+// Empty means the type's default model, given per page path in `pageDefaults`.
 export const CONNECTION_MODEL = setting('connection/model', {
     page: [
         'oai_settings.openai_model',
@@ -184,7 +181,7 @@ export const CONNECTION_OPENROUTER_MIDDLEOUT = setting('connection/openrouter/mi
     connection: 'option',
     default: 'on',
 });
-// Which of the service's own hosts; `connection/url`, when set, is used instead.
+// Provider region/host selector; ignored when `connection/url` is set.
 export const CONNECTION_SILICONFLOW_ENDPOINT = setting('connection/siliconflow/endpoint', {
     page: ['oai_settings.siliconflow_endpoint'],
     connection: 'option',
@@ -260,7 +257,7 @@ export const CONNECTION_AZURE_OPENAI_API_VERSION = setting('connection/azure_ope
     connection: 'option',
     default: '2024-02-15-preview',
 });
-// Horde's models: a list, which `connection/model` can't hold.
+// Separate from `connection/model` because Horde takes a list of models.
 export const CONNECTION_HORDE_MODELS = setting('connection/horde/models', {
     page: ['horde_settings.models'],
     connection: 'option',
@@ -2634,8 +2631,8 @@ export const WORLD_INFO_MIN_ACTIVATIONS_DEPTH_MAX = setting('world_info/min_acti
     tip: '0 for the whole chat.',
     group: 'wi_recursion',
 });
-// `{ id, text, value }` entries: `text` biased by `value`, a text or a JSON list of token ids. A list is a preset
-// stating this alone (a logit bias preset), switched on to use it.
+// Entries `{ id, text, value }`: `text` is plain text or a JSON array of token ids, `value` its bias. A logit bias
+// preset is a preset containing only this setting; enable it to apply.
 export const CHAT_LOGIT_BIAS = setting('chat/logit_bias', {
     page: ['oai_settings.logit_bias'],
     family: 'cc',
@@ -2647,8 +2644,8 @@ export const CHAT_PROMPTS = setting('chat/prompts', {
     file: 'prompts',
     family: 'cc',
     default: [
-        // The system prompt and the post-history instructions are the settings sysprompt/content and
-        // sysprompt/post_history, which text completion reads too; these markers place them.
+        // Content comes from sysprompt/content and sysprompt/post_history (shared with text completion); these
+        // markers only set their position.
         { name: 'System Prompt', system_prompt: true, role: 'system', identifier: 'system_prompt', marker: true },
         { name: 'Auxiliary Prompt', system_prompt: true, role: 'system', content: '', identifier: 'auxiliary_prompt' },
         { identifier: 'chat_examples', name: 'Chat Examples', system_prompt: true, marker: true },
@@ -3049,9 +3046,9 @@ export const KOBOLD_GRAMMAR = setting('kobold/grammar', {
 });
 export const KOBOLD_SEED = setting('kobold/seed', { page: ['kai_settings.seed'], family: 'kobold', default: -1 });
 export const KOBOLD_GUI_SETTINGS = setting('kobold/gui_settings', { page: ['kai_settings.gui_settings'], family: 'kobold', default: true });
-// The instruct defaults are the Plain template's: with no template stated the chat is written as `Name: text`
-// lines, as upstream wrote it by default, with instruct mode off. A sequence or suffix standing in for another
-// (the system message's, the first and last messages', the quiet reply's start) is that one unless stated.
+// Instruct defaults match the Plain template: with no template, the chat is formatted as `Name: text` lines with
+// instruct mode off, matching upstream's default. Fallback sequences (system, first/last message, quiet reply
+// start) default to the sequence they stand in for.
 export const INSTRUCT_WRAP = setting('instruct/wrap', {
     page: ['power_user.instruct.wrap'],
     sections: ['template.instruct'],
@@ -3181,11 +3178,11 @@ export const INSTRUCT_SEQUENCES_AS_STOP_STRINGS = setting('instruct/sequences_as
     file: 'sequences_as_stop_strings',
     default: true,
 });
-// Text and chat completion both read the example separator and the chat start, as they do the system prompt
-// (sysprompt/*) and Start Reply With (user_prompt_bias), each formatting them its own way: text completion puts
-// the separator before each example block and the chat start after the examples; chat completion sends each as
-// a system message (a group chat's start is chat/new_group_chat_prompt), the system prompt at its prompt list's
-// `system_prompt` marker, the post-history instructions at `post_history_instructions` and Start Reply With as the reply's start.
+// Shared by text and chat completion, like sysprompt/* and user_prompt_bias, but formatted differently:
+// - text completion: example_separator before each example block, chat_start after the examples.
+// - chat completion: each as a system message (groups use chat/new_group_chat_prompt for chat_start); the system
+//   prompt at the `system_prompt` marker, post-history instructions at `post_history_instructions`, and
+//   user_prompt_bias as the start of the reply.
 export const CONTEXT_EXAMPLE_SEPARATOR = setting('context/example_separator', {
     page: ['power_user.context.example_separator'],
     sections: ['template.context'],
@@ -3210,7 +3207,7 @@ export const CONTEXT_NAMES_AS_STOP_STRINGS = setting('context/names_as_stop_stri
     file: 'names_as_stop_strings',
     default: true,
 });
-// A one-line template stops the reply at its first newline: text completion sends a newline stop string.
+// Text completion adds a newline stop string when true.
 export const CONTEXT_SINGLE_LINE = setting('context/single_line', {
     page: ['power_user.context.single_line'],
     sections: ['template.context'],
@@ -3506,7 +3503,7 @@ export const PREFER_CHARACTER_PROMPT = setting('prefer_character_prompt', { page
 export const REQUEST_TOKEN_PROBABILITIES = setting('request_token_probabilities', { page: ['power_user.request_token_probabilities'], default: false });
 export const SAMPLER_SELECT = setting('sampler_select', { page: ['power_user.sampler_select'] });
 export const SEND_ON_ENTER = setting('send_on_enter', { page: ['power_user.send_on_enter'], default: 'auto' });
-// Whether the context size is the one the text completion backend reports, whenever it reports one.
+// When true, use the context size reported by the text completion backend, if it reports one.
 export const CONTEXT_SIZE_DERIVED = setting('context_size_derived', { page: ['power_user.context_size_derived'], default: false });
 export const STREAM_FADE_IN = setting('stream_fade_in', { page: ['power_user.stream_fade_in'], default: false });
 export const STREAMING_FPS = setting('streaming_fps', { page: ['power_user.streaming_fps'], default: 30 });
@@ -3520,12 +3517,12 @@ export const USER_PROMPT_BIAS = setting('user_prompt_bias', { page: ['power_user
 export const ACTIVE_CHARACTER = setting('active_character', { page: ['active_character'] });
 export const ACTIVE_GROUP = setting('active_group', { page: ['active_group'] });
 export const CHAR_INFO_TAB = setting('char_info/tab', { view: true, editsAt: 'first' });
-// The greeting a tab's character editor pages to: `{ avatar, id, order }` (src/tab-views.js, `showEditorGreeting`).
+// `{ avatar, id, order }`: greeting shown in the tab's character editor (src/tab-views.js, `showEditorGreeting`).
 export const CHAR_INFO_GREETING = setting('char_info/greeting', { view: true, editsAt: 'first' });
 export const DRAWER_ORDER = setting('drawer_order', { view: true, editsAt: 'first', default: [] });
 export const CHARACTER_LIST = listView('character_list');
 export const GROUP_CANDIDATES = listView('group_candidates');
 export const GROUP_MEMBERS = listView('group_members', { sortField: 'member' });
-// The group the group editor's lists were drawn for, '' a new one: another group starts them over.
+// Group id the group editor lists belong to ('' for a new group); a different id resets those lists.
 export const GROUP_EDITOR_GROUP = setting('group_editor/group', { view: true, editsAt: 'first' });
 export const FEATHERLESS_MODELS_PAGE_SIZE = setting('featherless_models/page_size', { view: true, editsAt: 'first' });

@@ -1,26 +1,26 @@
 import { changeStreamRetryDelayMs } from './change-stream-backoff.js';
 import { deviceId } from './device-id.js';
 
-/** The window's home session, which identifies the window to the server (docs/design/tabs.md). */
+/** sessionStorage key for the window's home session, its id on the server (docs/design/tabs.md). */
 const TAB_KEY = 'st:tab-session';
 const TOKEN_KEY = 'st:tab-token';
 const OLD_DEVICE_KEY = 'st:device-session';
-/** Where a tab's page kept its place in its session's history, before the server kept the window's tabs. */
+/** Legacy key from before the server stored window tabs; removed on start. */
 const OLD_POSITION_KEY = 'st:tab-position';
-// The session this tab's last page held when it went away. The next page of the same tab (a reload, or the tab
-// restored) finds it and waits for that page's lock instead of taking the session for another tab's.
+// Session the previous page of this tab held at pagehide. A reload or restored tab finding it here knows the lock
+// belongs to its own previous page, not another tab, so it doesn't fork.
 const LEFT_KEY = 'st:tab-left';
 
-/** @type {string | null} the window's home session since this page set it; storage keeps it for the tab's next page */
+/** @type {string | null} set by this page; sessionStorage carries it to the tab's next page */
 let inMemory = null;
 /** @type {string | null} */
 let tokenInMemory = null;
-/** @type {string | null} the window's chat tab's session as the window's start answered it, until its tabs are read */
+/** @type {string | null} chat tab session from the start response; used until chatSession is available */
 let startedChat = null;
 /** @type {(() => string | null | undefined) | null} */
 let chatSession = null;
 let ready = false;
-/** How long a page waits for the stream to say whether another tab holds its session before it loads anyway, as its own */
+/** Max wait for the stream's `session` frame before loading anyway. */
 export const STREAM_WAIT_MS = 3000;
 /** @type {Promise<void> | null} */
 let preparing = null;
@@ -49,12 +49,12 @@ function write(storage, key, value) {
         if (value === null) storage?.removeItem(key);
         else storage?.setItem(key, value);
     } catch {
-        // Storage unavailable: the tab keeps its session in memory only.
+        // Storage unavailable: the session lives in memory only.
     }
 }
 
 /**
- * @returns {string | null} the window's home session
+ * @returns {string | null}
  */
 export function tabSession() {
     if (inMemory !== null) return inMemory;
@@ -63,11 +63,11 @@ export function tabSession() {
 }
 
 /**
- * @returns {string} the window's home session, which it has once its page has started
+ * @returns {string} throws before prepareTabSession has set a session
  */
 export function homeSession() {
     const session = tabSession();
-    if (session === null) throw new Error('The window has no session until its page has started');
+    if (session === null) throw new Error('homeSession: no session before prepareTabSession');
     return session;
 }
 
@@ -137,8 +137,7 @@ function setSession(session) {
 }
 
 /**
- * @returns {string} the session old code's requests act for: the window's chat tab's, else the window's home session;
- *   `none` only before the window's page has started
+ * @returns {string} `X-ST-Session` for legacy requests: the chat tab's session, else the home session, else `none`
  */
 export function sessionHeaderValue() {
     const chat = chatSession?.();
@@ -146,16 +145,15 @@ export function sessionHeaderValue() {
 }
 
 /**
- * @param {() => string | null | undefined} session the window's chat tab's session as its tabs show it: null while it
- *   has none, undefined until they are read
+ * @param {() => string | null | undefined} session the chat tab's session; null when there is no chat tab, undefined
+ *   until tabs are loaded
  */
 export function followChatTab(session) {
     chatSession = session;
 }
 
 /**
- * Asks the server to start the window's page (`/api/chats/session/start`) until it answers; there is no session to
- * load with until it does.
+ * POSTs /api/chats/session/start, retrying with backoff until it succeeds, since the page can't load without a session.
  * @param {{ session: string | null, from?: string }} body
  * @returns {Promise<{ session: string, chat: string | null }>}
  */
@@ -167,17 +165,16 @@ async function started(body) {
                 const answer = await response.json();
                 if (typeof answer?.session === 'string') return { session: answer.session, chat: typeof answer.chat === 'string' ? answer.chat : null };
             }
-            console.error(`Starting the window answered ${response.status}; trying again.`);
+            console.error(`session/start: HTTP ${response.status}, retrying`);
         } catch (err) {
-            console.error('Starting the window failed; trying again:', err);
+            console.error('session/start: fetch failed, retrying', err);
         }
         await new Promise(resolve => setTimeout(resolve, changeStreamRetryDelayMs(tries)));
     }
 }
 
 /**
- * Starts the window's page as `session`, or, with none, as a new window.
- * @param {string | null} session
+ * @param {string | null} session null starts a new window
  */
 async function startWindow(session) {
     const answer = await started({ session });
@@ -188,8 +185,7 @@ async function startWindow(session) {
 }
 
 /**
- * Moves the window, which shares `from` with another browser tab, to a copy of its own: the server forks every
- * session in its tabs.
+ * Forks the window off `from`, which another browser tab also holds; the server copies every session in its tabs.
  * @param {string} from
  * @param {boolean} [newToken]
  */
@@ -214,7 +210,7 @@ async function leaveSharedToken() {
         else await forkFrom(session, true);
         if (!ready || session === null) reconnect();
     } catch (err) {
-        console.error('Leaving a token shared with another tab failed:', err);
+        console.error('leaveSharedToken: fork failed', err);
     } finally {
         leaving = false;
     }
@@ -322,11 +318,11 @@ function reconnect() {
 /** @typedef {{ views: (push: import('/ui/entry.js').ViewPush) => void, connected: () => void }} NewPage */
 /** @type {NewPage | null} */
 let newPage = null;
-/** @type {EventSource | null} the stream the server has started the window on, which carries its views */
+/** @type {EventSource | null} the stream that delivered our `session` frame; it carries `views` */
 let startedOn = null;
 
 /**
- * The new page takes the window's views from the stream; one attached after the stream started is told at once.
+ * Routes `views` frames to the new page; calls `connected` immediately if the stream has already started.
  * @param {NewPage} handlers
  */
 export function attachNewPage(handlers) {
@@ -365,9 +361,8 @@ function takeSessionFrame(message) {
 }
 
 /**
- * A page going away lets go of its session's lock and leaves word for the next page of the same tab; one the browser
- * keeps to show again (the back-forward cache) takes the lock again when shown, and forks if another tab took the
- * session meanwhile.
+ * On pagehide, releases the session lock and writes LEFT_KEY for the tab's next page. On a back-forward cache restore,
+ * retakes the lock, or forks if another tab took the session meanwhile.
  */
 function watchPageLife() {
     globalThis.addEventListener?.('pagehide', () => {
@@ -429,7 +424,7 @@ export function onChangeStream(h) {
 }
 
 /**
- * @returns {boolean} whether the window has a chat tab, as its tabs show, or its start answered until they are read
+ * @returns {boolean} from chatSession, or the start response until tabs are loaded
  */
 export function hasChatTab() {
     const chat = chatSession?.();

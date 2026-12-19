@@ -189,8 +189,8 @@ const INPUT_MAP = {
 };
 
 /**
- * How the page reads and states the setting `connection/secret`, the stored secret a connection sends: given by the
- * settings' owner (`bindChosenSecret`), as the setting is held with the connection's other settings.
+ * Accessor for the `connection/secret` setting, injected via bindChosenSecret by the module that owns the
+ * connection settings.
  * @type {{ get: () => string, set: (id: string) => void }}
  */
 let chosenSecretSetting = { get: () => '', set: () => {} };
@@ -203,15 +203,14 @@ export function bindChosenSecret(setting) {
 }
 
 /**
- * The id of the stored secret the connection sends, or '' for none.
- * @returns {string}
+ * @returns {string} '' when none is chosen
  */
 function chosenSecretId() {
     return chosenSecretSetting.get() || '';
 }
 
 /**
- * Chooses a stored secret as the one the connection sends (`connection/secret`), at the range's top level.
+ * Sets `connection/secret` to `id` at the range's top level.
  * @param {string} id
  */
 export function chooseSecret(id) {
@@ -220,7 +219,7 @@ export function chooseSecret(id) {
 }
 
 /**
- * Whether the connection has a stored secret chosen, and, given a key, one of that key's.
+ * True if `connection/secret` names an existing secret, restricted to `key` when given.
  * @param {string} [key]
  * @returns {boolean}
  */
@@ -229,7 +228,7 @@ export function hasChosenSecret(key) {
 }
 
 /**
- * The chosen secret, if it is one stored (of the key, given one).
+ * Looks up the chosen secret in secret_state, only under `key` when given.
  * @param {string} [key]
  * @returns {import('../../src/endpoints/secrets.js').SecretState | undefined}
  */
@@ -347,7 +346,7 @@ export async function writeSecret(key, value, label, { allowEmpty } = {}) {
 }
 
 /**
- * Stores a key typed into a connection's key field and chooses it as the secret the connection sends.
+ * Writes a secret and sets it as `connection/secret`.
  * @param {string} key Secret key
  * @param {string} value
  * @param {string} [label]
@@ -657,7 +656,7 @@ async function openKeyManagerDialog(key) {
             itemTemplate.find('button[data-action="choose-secret"]').on('click', async function () {
                 chooseSecret(secret.id);
                 await renderSecretsList();
-                // Reconnects with the key chosen.
+                // Reconnect with the newly chosen key.
                 $('#main_api').trigger('change');
             });
             itemTemplate.find('button[data-action="copy-secret"]').on('click', async function () {
