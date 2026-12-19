@@ -1,8 +1,8 @@
 /**
- * Where a scrolled list of rows is: the row at the top of its view, how far that row's top is below the view's top
- * (negative when the row is partly scrolled past), and the row's height then, in CSS pixels (0 when not known). A row
- * drawn at another height keeps the same share of itself scrolled past. Rows carry `data-search-result-id`, their
- * identity, and `data-list-position`, their index in the whole list.
+ * Scroll position of a row list. `row` is the `data-search-result-id` of the first visible row, `position` its
+ * `data-list-position` (index in the full list). `offset` is the row top minus the view top in CSS px, negative when
+ * partly scrolled past. `height` is the row height in CSS px, 0 if unknown; if the row is redrawn at another height,
+ * the same fraction of it stays scrolled past.
  * @typedef {{ row: string, position: number, offset: number, height: number }} ListPlace
  */
 
@@ -33,7 +33,7 @@ function viewTop(list) {
 
 /**
  * @param {HTMLElement} list
- * @returns {ListPlace | null} null when no row is drawn
+ * @returns {ListPlace | null} Null if no row is rendered.
  */
 export function placeInView(list) {
     const top = viewTop(list);
@@ -46,7 +46,7 @@ export function placeInView(list) {
 /**
  * @param {HTMLElement} list
  * @param {ListPlace} place
- * @returns {HTMLElement | null} the place's row, or when it isn't drawn, the row drawn at its position
+ * @returns {HTMLElement | null} Row matching `place.row`, else the row at `place.position`.
  */
 export function placeRow(list, place) {
     const rows = rowsOf(list);
@@ -59,7 +59,7 @@ export function placeRow(list, place) {
  * @param {HTMLElement} list
  * @param {HTMLElement} row
  * @param {ListPlace} place
- * @returns {number} the scrollTop that puts `row` at the place, before the list clamps it
+ * @returns {number} Unclamped scrollTop that restores `place` for `row`.
  */
 export function placeScrollTop(list, row, place) {
     const box = row.getBoundingClientRect();

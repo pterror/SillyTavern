@@ -49,7 +49,7 @@ async function cachedOrFetched(ids, take) {
 
 /**
  * @param {string[]} ids
- * @returns {Promise<Map<string, Group>>} The groups of `ids` that exist, cached from now on.
+ * @returns {Promise<Map<string, Group>>} Existing groups among `ids`; fetched ones are added to `groupsStore`.
  */
 export function getGroups(ids) {
     return cachedOrFetched(ids, cacheGroup);
@@ -57,15 +57,15 @@ export function getGroups(ids) {
 
 /**
  * @param {string[]} ids
- * @returns {Promise<Map<string, Group>>} The groups of `ids` that exist; the ones not cached stay not cached.
+ * @returns {Promise<Map<string, Group>>} Existing groups among `ids`; fetched ones are not cached.
  */
 export function getGroupRows(ids) {
     return cachedOrFetched(ids, group => group);
 }
 
 /**
- * @param {Group} group A whole group as the server sends it.
- * @returns {Group}
+ * @param {Group} group Full group object from the server.
+ * @returns {Group} The cached instance if one exists, else `group`.
  */
 export function cacheGroup(group) {
     const cachedGroup = groupsStore.get(group.id);
@@ -76,7 +76,7 @@ export function cacheGroup(group) {
 
 /**
  * @param {string} name
- * @returns {Promise<string|null>} The id of the group with that name, or null if there is none.
+ * @returns {Promise<string|null>} Group id, or null if no group has `name`.
  */
 export async function findGroupByName(name) {
     const response = await fetch('/api/characters/find', {
@@ -93,8 +93,9 @@ export async function findGroupByName(name) {
 const cachedGroupRetainers = new Set();
 
 /**
- * @param {() => Iterable<string|null|undefined>} keeper Names the groups the page shows.
- * @returns {() => void}
+ * Registers `keeper`; `releaseUnshownGroups` evicts every cached group no keeper returns.
+ * @param {() => Iterable<string|null|undefined>} keeper Returns ids of the groups currently shown.
+ * @returns {() => void} Unregisters `keeper`.
  */
 export function retainCachedGroups(keeper) {
     cachedGroupRetainers.add(keeper);
@@ -118,7 +119,7 @@ function releaseUnshownGroups() {
             }
         }
     } catch (error) {
-        console.error('Could not tell which groups to keep holding:', error);
+        console.error('releaseUnshownGroups: a keeper threw, retrying:', error);
         releaseUnshownGroupsSoon();
         return;
     }

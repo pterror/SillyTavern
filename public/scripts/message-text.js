@@ -13,19 +13,19 @@ import { authorshipLookup, macroAuthorshipOf } from './text-authorship.js';
  */
 
 /**
- * What drawing the chat's text reads from the page
+ * Page dependencies injected by `initMessageText`.
  * @typedef {object} MessageTextPage
- * @property {() => Record<string, any>} settings the settings text is drawn by (`power_user`)
- * @property {() => import('./macro-values.js').MacroScope | null} chatScope the open chat's macros are filled in from:
- *   its character or group, and where it is read up to; none with no chat open
+ * @property {() => Record<string, any>} settings `power_user`.
+ * @property {() => import('./macro-values.js').MacroScope | null} chatScope Open chat's character or group and `at`;
+ *   null with no chat open.
  * @property {(macroName: string, options: { name?: string }) => import('./macro-pill.js').MacroPerson | null} macroPerson
- * @property {(text: string) => string} substituteNames for settings that hold name macros
- * @property {string} systemName the name the app's own messages are from
+ * @property {(text: string) => string} substituteNames Expands name macros in settings strings.
+ * @property {string} systemName Sender name of app-generated system messages.
  * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} loreMarks
  * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} chatLinks
- * @property {() => boolean} mediaAllowed whether media from other sites is loaded
- * @property {() => void} mediaBlocked hears that media from another site was hidden
- * @property {() => boolean} autoplay whether media plays as it is shown
+ * @property {() => boolean} mediaAllowed True if external media may load.
+ * @property {() => void} mediaBlocked Called when external media was hidden.
+ * @property {() => boolean} autoplay
  * @property {import('./macro-pill.js').Translate} t
  */
 
@@ -57,11 +57,11 @@ const policyFor = styleScope => chatHtmlPolicy({
 });
 
 /**
- * Where the style elements of a text apply
+ * Scoping for `<style>` elements in a text.
  * @typedef {object} StyleScope
- * @property {string} selector the selector their rules are limited to, '' for none
- * @property {import('@pterror/interact-markdown/look').Html} html the HTML policy, with style elements so limited
- * @property {string} [className] the class of the element the text is drawn in, for a scope of that element alone
+ * @property {string} selector Prefix applied to their rules; '' for unscoped.
+ * @property {import('@pterror/interact-markdown/look').Html} html HTML policy that applies `selector`.
+ * @property {string} [className] Class to put on the host element when the scope is that element alone.
  */
 
 /**
@@ -71,14 +71,13 @@ const policyFor = styleScope => chatHtmlPolicy({
  */
 const styleScope = (selector, className) => ({ selector, html: policyFor(selector), ...(className ? { className } : {}) });
 
-/** @type {StyleScope} the open chat's: every message's styles apply in the text of each of its messages */
+/** @type {StyleScope} Shared by all messages: a message's styles apply to every message text in #chat. */
 const CHAT_STYLES = styleScope('#chat .mes_text ');
 
 let ownScopes = 0;
 
 /**
- * @returns {StyleScope} a scope for a text shown by itself, outside the chat: its styles apply only in the element it
- *   is drawn in
+ * @returns {StyleScope} New unique scope confined to one host element, for text shown outside the chat.
  */
 export function ownStyleScope() {
     const className = `text-scope-${++ownScopes}`;
@@ -87,11 +86,11 @@ export function ownStyleScope() {
 
 /**
  * @param {string} selector
- * @returns {StyleScope} a scope of the elements the selector picks, '' for anywhere
+ * @returns {StyleScope} Scope limited to `selector`; '' for unscoped.
  */
 export const styleScopeOf = selector => styleScope(selector);
 
-/** @type {StyleScope} the chat box's: its text is drawn only in its editor */
+/** @type {StyleScope} */
 const CHAT_BOX_STYLES = ownStyleScope();
 
 /**
@@ -110,9 +109,9 @@ function grammarOptions(dialogueQuotes) {
 }
 
 /**
- * @param {string | null} speaker null for the person
- * @param {string | null} [persona] the persona the texts were written with; null for the chat's now
- * @returns {MacroValues} the values of the macros of the open chat's texts from the speaker
+ * @param {string | null} speaker Null for the user.
+ * @param {string | null} [persona] Persona the texts were written with; null for the current one.
+ * @returns {MacroValues} Macro values for `speaker` in the open chat.
  */
 export function chatMacroValues(speaker, persona = null) {
     return new MacroValues(() => speakerScope(page.chatScope() ?? {}, speaker, persona));
@@ -120,25 +119,23 @@ export function chatMacroValues(speaker, persona = null) {
 
 /**
  * @param {ChatMessage} message
- * @returns {MacroValues} the values of the macros of a message of the open chat: its speaker's, with the persona it
- *   was written with
+ * @returns {MacroValues} For the message's speaker and `message.persona`.
  */
 const messageMacroValues = message => chatMacroValues(speakerOf(message), typeof message.persona === 'string' ? message.persona : null);
 
 /**
  * @param {MacroValues} values
- * @returns {import('./chat-text/macros.js').MacroValueSource} the values as a text being drawn reads them: one not known
- *   is asked for
+ * @returns {import('./chat-text/macros.js').MacroValueSource} Reader that fetches unknown values (`MacroValues.read`).
  */
 const macroValueReader = values => ({ get: source => values.read(source), about: name => values.about(name), people: name => values.people(name) });
 
 /**
  * @param {MacroValues} values
- * @returns {string} what tells drawings with these values from drawings with others
+ * @returns {string} Scope key plus version; changes whenever the values do.
  */
 const valuesKey = values => `${macroScopeKey(values.scope())}#${values.version()}`;
 
-/** @type {Readonly<Record<string, string>>} the styles of each kind of a chat's text; a bias has its own */
+/** @type {Readonly<Record<string, string>>} Text class by kind; `bias` is intentionally absent. */
 const STYLES_OF_KIND = { message: MESSAGE_TEXT, swipe: MESSAGE_TEXT, 'chat-box': MESSAGE_TEXT, reasoning: REASONING_TEXT };
 
 /**
@@ -150,12 +147,11 @@ const scopedHtml = scope => ({ html: scope.html, ...(scope.className ? { scopeCl
 /**
  * @param {string | null} speaker
  * @param {string} kind
- * @param {MacroValues} values the values of the text's macros
- * @param {Element | null} [loreIn] the message's text element, for its lore marks and the names it writes; none for
- *   text without them
- * @param {import('./text-authorship.js').MacroAuthorship | null} [authorship] who wrote the text, as its macros are drawn;
- *   none for a text whose macros are all drawn from its scope
- * @param {StyleScope} [scope] where its styles apply; by default the open chat's
+ * @param {MacroValues} values
+ * @param {Element | null} [loreIn] Message text element, enabling lore marks and chat links; null to disable.
+ * @param {import('./text-authorship.js').MacroAuthorship | null} [authorship] Which ranges are model-generated (macros
+ *   shown literally); null when all macros resolve from the scope.
+ * @param {StyleScope} [scope] Defaults to CHAT_STYLES.
  * @returns {TextSetup}
  */
 function chatSetup(speaker, kind, values, loreIn = null, authorship = null, scope = CHAT_STYLES) {
@@ -175,17 +171,17 @@ function chatSetup(speaker, kind, values, loreIn = null, authorship = null, scop
     };
 }
 
-/** @type {import('./text-authorship.js').MacroAuthorship} a reasoning's: the model's, its macros drawn as written */
+/** @type {import('./text-authorship.js').MacroAuthorship} All model-generated, so macros are shown literally. Used for reasoning. */
 const MODEL_TEXT = Object.freeze({ generated: [], allLiteral: /** @type {true} */ (true) });
 
 /** @type {WeakMap<Element, ChatMessage>} */
 const displayedMessages = new WeakMap();
 
 /**
- * @param {ChatMessage} message a message a model's reply is streaming into, with the streaming's times
- * @param {number} from where the reply starts in its text
- * @returns {import('./text-authorship.js').MacroAuthorship} who wrote its text: what it held before the reply as stored,
- *   the reply the model's, as the open-ended range `[from, Infinity)`, the same for every piece the stream adds
+ * @param {ChatMessage} message Message being streamed into.
+ * @param {number} from Offset in `mes` where the streamed reply starts.
+ * @returns {import('./text-authorship.js').MacroAuthorship} Stored authorship of `mes` before `from`, plus
+ *   `[from, Infinity)` as generated, so the result stays the same as chunks arrive.
  */
 function streamedMacros(message, from) {
     const text = String(message.mes ?? '');
@@ -199,8 +195,8 @@ function streamedMacros(message, from) {
 }
 
 /**
- * @param {Element} element a message's text element
- * @returns {ChatMessage | undefined} the message as the chat has it now, or as it was shown when it isn't in the chat
+ * @param {Element} element Message text element.
+ * @returns {ChatMessage | undefined} Current `chat` entry by `mesid`, else the message last shown in `element`.
  */
 function messageDisplayedIn(element) {
     const id = element.closest('.mes')?.getAttribute('mesid');
@@ -209,17 +205,17 @@ function messageDisplayedIn(element) {
 
 /**
  * @param {ChatMessage} message
- * @returns {boolean} whether the message is the app's own, its text the page's HTML rather than chat text
+ * @returns {boolean} True for app system messages, whose `mes` is HTML rather than chat text.
  */
 const isAppMessage = message => Boolean(message.is_system) && message.name === page.systemName;
 
 /**
- * Shows a message's text in its text element. The app's own messages are its HTML; every other is drawn by the
- * reader from the text as stored.
- * @param {Element} element the message's `.mes_text`
+ * Renders `message.mes` into `element`. App system messages are inserted as sanitized HTML; others go through the
+ * text reader.
+ * @param {Element} element The message's `.mes_text`.
  * @param {ChatMessage} message
- * @param {{ fade?: boolean, streamedFrom?: number }} [options] fade: the text is a reply being streamed, and what it
- *   adds fades in; streamedFrom: where the text a model is streaming into it starts, which is the model's
+ * @param {{ fade?: boolean, streamedFrom?: number }} [options] `fade`: fade in appended text while streaming.
+ *   `streamedFrom`: offset where model-streamed text starts; see `streamedMacros`.
  */
 export function showMessageText(element, message, { fade = false, streamedFrom } = {}) {
     const text = String(message.mes ?? '');
@@ -235,14 +231,13 @@ export function showMessageText(element, message, { fade = false, streamedFrom }
     showText(element, text, chatSetup(speakerOf(message), 'message', messageMacroValues(message), element, streamedFrom === undefined ? macroAuthorshipOf(message) : streamedMacros(message, streamedFrom)), { fade });
 }
 
-/** @type {WeakMap<Element, { redraw: () => void }>} the editor open on a message's text or reasoning element */
+/** @type {WeakMap<Element, { redraw: () => void }>} Open editor by `.mes_text` or `.mes_reasoning` element. */
 const openEditors = new WeakMap();
 
 /**
- * Says an editor is open on a message's text or reasoning element, so drawing it again draws the editor's macros
- * again too
+ * Registers an editor open in `element`, so redraws go to the editor instead.
  * @param {Element} element
- * @param {{ redraw: () => void } | null} editor none when it closed
+ * @param {{ redraw: () => void } | null} editor Null when it closes.
  */
 export function editingIn(element, editor) {
     if (editor) openEditors.set(element, editor);
@@ -250,8 +245,8 @@ export function editingIn(element, editor) {
 }
 
 /**
- * Draws a message's text again, from scratch; in an editor open in it, its macros
- * @param {Element} element the message's `.mes_text`
+ * Re-renders the message text from scratch, or redraws the open editor's macros if one is open.
+ * @param {Element} element The message's `.mes_text`.
  * @param {ChatMessage} message
  */
 export function redrawMessageText(element, message) {
@@ -265,11 +260,11 @@ export function redrawMessageText(element, message) {
 }
 
 /**
- * Shows a message's reasoning in its reasoning element, and draws the macros of a reasoning editor open on it again
- * @param {Element} element the message's `.mes_reasoning`
+ * Renders reasoning into `element` and redraws an editor open on it.
+ * @param {Element} element The message's `.mes_reasoning`.
  * @param {ChatMessage} message
  * @param {string} reasoning
- * @param {{ fade?: boolean }} [options] fade: the reasoning is being streamed
+ * @param {{ fade?: boolean }} [options] `fade`: set while streaming.
  */
 export function showReasoningText(element, message, reasoning, { fade = false } = {}) {
     openEditors.get(element)?.redraw();
@@ -277,15 +272,15 @@ export function showReasoningText(element, message, reasoning, { fade = false } 
 }
 
 /**
- * An alternative's text in an editor, as the list reads it
+ * Editor for one swipe in the swipe list.
  * @param {object} options
  * @param {HTMLElement} options.host The Solid-owned mount point.
- * @param {string} options.name the speaker
+ * @param {string} options.name Speaker name.
  * @param {boolean} options.isUser
- * @param {MacroValues} options.values the values of its macros
- * @param {import('./text-authorship.js').MacroAuthorship | null} [options.authorship] who wrote it, as its macros are drawn
+ * @param {MacroValues} options.values
+ * @param {import('./text-authorship.js').MacroAuthorship | null} [options.authorship]
  * @param {string} options.text
- * @param {() => void} options.changed hears each edit
+ * @param {() => void} options.changed Called on each edit.
  * @returns {{ text: () => string, focus: (at?: number) => void, stop: () => void }}
  */
 export function swipeEditor({ host: element, name, isUser, values, authorship = null, text, changed }) {
@@ -336,8 +331,7 @@ export function swipeEditor({ host: element, name, isUser, values, authorship = 
 }
 
 /**
- * Shows the bias of a message's reply in its bias line
- * @param {Element} element the message's `.mes_bias`
+ * @param {Element} element The message's `.mes_bias`.
  * @param {ChatMessage} message
  * @param {string} bias
  */
@@ -351,7 +345,7 @@ export function showBiasText(element, message, bias) {
 }
 
 /**
- * A text drawn as a message of the open chat from the given speaker, once, for a place outside the chat
+ * One-shot render of `text` as a message from `speaker` in the open chat, detached from the chat DOM.
  * @param {string} text
  * @param {{ name: string, isUser: boolean }} speaker
  * @returns {HTMLElement}
@@ -361,9 +355,8 @@ function renderedMessageText(text, { name, isUser }) {
 }
 
 /**
- * An alternative of a message drawn for the list of alternatives, the parts a search matched marked
+ * Read-only swipe view for the swipe list, highlighting search matches.
  * @param {{ host: HTMLElement, name: string, isUser: boolean, values: MacroValues, authorship?: import('./text-authorship.js').MacroAuthorship | null }} swipe
- *   values: the values of its macros; authorship: who wrote it, as its macros are drawn
  * @returns {{ show: (text: string, matches: readonly number[] | null) => void, stop: () => void }}
  */
 export function swipeReader({ host, name, isUser, values, authorship = null }) {
@@ -400,11 +393,10 @@ export function swipeReader({ host, name, isUser, values, authorship = null }) {
 }
 
 /**
- * How a card's text is drawn where it is previewed: a greeting as a message, the creator's notes and the description
- * with HTML, the rest with HTML shown as text and markdown's links and images drawn
+ * Text setup for card field previews. `greeting`: rendered like a message. `notes`: HTML allowed (creator's notes,
+ * description). `literal`: HTML tags escaped; markdown links and images still render.
  * @param {'greeting' | 'notes' | 'literal'} kind
  * @param {{ values: MacroValues, person: (macroName: string) => import('./macro-pill.js').MacroPerson | null, scope: StyleScope }} options
- *   scope: where its styles apply
  * @returns {TextSetup}
  */
 export function cardTextSetup(kind, { values, person, scope }) {
@@ -423,8 +415,7 @@ export function cardTextSetup(kind, { values, person, scope }) {
 }
 
 /**
- * The macros the page holds values of, for an action that may change their values to be answered with them
- * (`replaceMacroValues`), with where the open chat is read up to
+ * `cachedMacroSources` plus the open chat scope, for requests whose response feeds `replaceMacroValues`.
  * @returns {{ avatar_url?: string, group_id?: string, at?: string | null, scopes: ReturnType<typeof cachedMacroSources> } | undefined}
  */
 export function displayedMessageMacros() {
@@ -433,21 +424,20 @@ export function displayedMessageMacros() {
 }
 
 /**
- * The style elements a message's text draws
  * @param {ChatMessage} message
  * @returns {HTMLStyleElement[]}
  */
 export function messageStyles(message) {
     if (!message || isAppMessage(message)) return [];
     const text = String(message.mes ?? '');
-    // A style element is drawn only from one written in the text; macros are drawn as their values, never as HTML
+    // Macros expand to text, never HTML, so a <style> can only come from the literal text.
     if (!/<style/i.test(text)) return [];
     return [...renderedMessageText(text, { name: String(message.name ?? ''), isUser: Boolean(message.is_user) }).querySelectorAll('style')];
 }
 
 /**
- * How the chat box draws what is written in it: as the person's message will be drawn
- * @param {MacroValues} values the values of its macros
+ * Renders chat box input the way the user's sent message will render.
+ * @param {MacroValues} values
  * @returns {TextSetup}
  */
 export function chatBoxSetup(values) {
@@ -455,8 +445,7 @@ export function chatBoxSetup(values) {
 }
 
 /**
- * How a message's text, or its reasoning, is drawn in an editor opened in it: as the message draws it, with the values
- * the message is drawn with
+ * Editor setup for a message's text or reasoning, matching how the message itself renders.
  * @param {ChatMessage} message
  * @param {'message' | 'reasoning'} kind
  * @returns {{ setup: TextSetup, macroValue: (source: string) => string | null | undefined, macroValues: MacroValues, speaker: string }}

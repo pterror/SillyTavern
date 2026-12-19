@@ -4,7 +4,6 @@ import { renderedText, PLAIN_TEXT } from './chat-text/surface.js';
 
 const NAMES_CATEGORY = 'names';
 
-/** The name macros, with what each stands for */
 const NAME_MACROS = Object.freeze([
     { name: 'user', description: 'Your current Persona username.' },
     { name: 'char', description: 'The character\'s name.' },
@@ -62,7 +61,7 @@ const MENTIONS = new Set(['user', 'char']);
  * @property {string} source
  * @property {string} [name]
  * @property {string} [category]
- * @property {string | null} [value] null when only known when sent; none when the text came without it
+ * @property {string | null} [value] Null if only resolved at send time; absent if the text came without values.
  */
 
 /**
@@ -107,7 +106,7 @@ export function macroPillContent({ source, name, category, value }, t, compact =
 
 /**
  * @param {MacroPerson} person
- * @returns {MacroPerson} as a tooltip holds it: what they say shortened
+ * @returns {MacroPerson} Copy with `about` shortened to ABOUT_LENGTH for the tooltip.
  */
 const heldPerson = person => ({ ...person, about: shorten(person.about, ABOUT_LENGTH) });
 
@@ -115,8 +114,8 @@ const heldPerson = person => ({ ...person, about: shorten(person.about, ABOUT_LE
  * @typedef {object} MacroPillPeople
  * @property {Translate} t
  * @property {boolean} [compact]
- * @property {MacroPerson | null} [person] who a mention names
- * @property {MacroPerson[] | null} [people] who a macro naming a group names, in place of one person
+ * @property {MacroPerson | null} [person] Person a mention refers to.
+ * @property {MacroPerson[] | null} [people] Members, for a macro that refers to a group; replaces `person`.
  */
 
 /**
@@ -165,7 +164,7 @@ export function macroPill(macro, { t, compact = false, person = null, people = n
 
 /**
  * @param {MacroPerson} person
- * @param {string | null} source the macro naming them; none for a tile among a group's
+ * @param {string | null} source Macro source text; null for a tile inside a group grid.
  * @returns {HTMLElement}
  */
 export function macroPersonCard(person, source) {
@@ -200,8 +199,8 @@ export function macroPersonCard(person, source) {
  * @template {{ about: string }} P
  * @param {P | null} person
  * @param {string} macroName
- * @param {(macroName: string) => string | undefined} aboutOf what a mention says, by its macro's name
- * @returns {P | null} the person with what the mention says about them
+ * @param {(macroName: string) => string | undefined} aboutOf Mention text by macro name.
+ * @returns {P | null} Copy of `person` with `about` set from `aboutOf`, or '' if none.
  */
 export function withFilledAbout(person, macroName, aboutOf) {
     if (!person) return person;
@@ -210,9 +209,9 @@ export function withFilledAbout(person, macroName, aboutOf) {
 }
 
 /**
- * The cards of the members a macro naming a group names, one tile each, in a grid that scrolls when they are many
+ * Group macro tooltip content: the macro source, then a grid of member tiles.
  * @param {MacroPerson[]} people
- * @param {string} source the macro naming them
+ * @param {string} source Macro source text.
  * @returns {HTMLElement[]}
  */
 export function macroPeopleCards(people, source) {
@@ -229,15 +228,15 @@ export function macroPeopleCards(people, source) {
 let characterAvatarUrl = () => '';
 
 /**
- * @param {(avatar: string) => string} avatarUrl a character's avatar's URL, by its avatar
+ * @param {(avatar: string) => string} avatarUrl Maps a character avatar filename to its URL.
  */
 export function setCharacterAvatarUrl(avatarUrl) {
     characterAvatarUrl = avatarUrl;
 }
 
 /**
- * @param {{ avatar: string, name: string, about: string }[] | undefined} members as the values of a scope carry them
- * @returns {MacroPerson[] | null} each member as their tile shows them; none while they aren't known
+ * @param {{ avatar: string, name: string, about: string }[] | undefined} members From the scope's macro values.
+ * @returns {MacroPerson[] | null} Null while `members` is unknown.
  */
 export function memberPeople(members) {
     return members ? members.map(({ avatar, name, about }) => ({ name, avatarUrl: characterAvatarUrl(avatar), about })) : null;

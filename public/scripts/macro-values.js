@@ -10,12 +10,12 @@ export { setSettingsCarrier } from './settings-carrier.js';
  * @property {string} [group_id]
  * @property {string | null} [at]
  * @property {string} [name2]
- * @property {string} [persona] the persona the texts were written with; none for the one the chat is with now
+ * @property {string} [persona] Persona the texts were written with; absent means the chat's current persona.
  */
 
 /**
- * What the people the name macros' pills show say about themselves on their cards: the persona; the character, or each
- * of the group's members where `{{char}}` names a group; and each of the group's members
+ * Card descriptions shown in name macro pills. `user` is the persona's; `char` is the character's, or the members'
+ * when `{{char}}` refers to a group; `group` is the members'.
  * @typedef {{ avatar: string, name: string, about: string }} MemberAbout
  * @typedef {{ user?: string, char?: string | MemberAbout[], group?: MemberAbout[] }} MentionAbout
  * @typedef {{ values: (string | null)[], about: MentionAbout }} MacroFill
@@ -58,20 +58,21 @@ async function send(batch) {
         }
         if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
         const values = macroFill?.values;
-        if (!Array.isArray(values)) throw new Error('The answer carries no values');
+        if (!Array.isArray(values)) throw new Error('/api/macros/values: response has no values');
         return { values: macros.map((_, i) => (typeof values[i] === 'string' ? values[i] : null)), about: aboutIn(macroFill.about) };
     } catch (error) {
         if (changes && !response) carrier.returned(changes);
-        console.error('Could not fill in macros:', error);
+        console.error('fetchMacroValues failed:', error);
         throw error;
     }
 }
 
 /**
+ * Requests made in the same microtask for the same scope are batched into one request.
  * @param {string[]} macros
  * @param {MacroScope} scope
- * @returns {Promise<MacroFill>} each name macro's value, null for anything else, with what the mentions among them
- *   say; rejected when there is no answer
+ * @returns {Promise<MacroFill>} `values` aligned with `macros`, null for anything but a name macro. Rejects if the
+ *   request fails.
  */
 export async function fetchMacroValues(macros, scope) {
     if (macros.length === 0) return { values: [], about: {} };
@@ -89,21 +90,19 @@ export async function fetchMacroValues(macros, scope) {
 }
 
 /**
- * The values of a scope's macros: what every text drawn in the scope (a message, its editor, an alternative, a preview,
- * the chat box) draws its macros with
+ * Macro values shared by every text rendered in one scope (message, editor, swipe, preview, chat box).
  * @typedef {object} CachedScope
- * @property {MacroScope} scope as it was last asked with
- * @property {Map<string, string | null>} values each macro's value, by its source; null for anything but a name macro
- * @property {MentionAbout} about what the mentions say
- * @property {Map<string, Promise<void>>} pendingFetches the macros asked for and not answered yet
- * @property {number} version how many times its values changed, for setups to tell drawings with older values
- * @property {object} epoch what an answer to a question must still be asked under to be taken
+ * @property {MacroScope} scope Most recent scope requested with.
+ * @property {Map<string, string | null>} values By macro source; null for anything but a name macro.
+ * @property {MentionAbout} about
+ * @property {Map<string, Promise<void>>} pendingFetches In-flight requests by macro source.
+ * @property {number} version Bumped on every change, so renders made with an older version are redone.
+ * @property {object} epoch Replaced on invalidation; a response is applied only if the epoch is unchanged.
  */
 
 /**
- * The page's values of macros, by scope. A scope is the chat or card the values are filled in from, the speaker
- * (`name2`, none for the person) and the persona (none for the chat's now); where the chat is read up to (`at`) is the
- * latest when asked, not part of the scope.
+ * Keyed by `macroScopeKey`: avatar_url, group_id, name2 (absent for the user) and persona (absent for the current one).
+ * `at` is not part of the key; requests use the latest.
  * @type {Map<string, CachedScope>}
  */
 const cachedScopes = new Map();
@@ -113,7 +112,7 @@ let heard = () => {};
 let hearing = false;
 
 /**
- * @param {() => void} listener hears, once after a run of changes, that the values of some scope changed
+ * @param {() => void} listener Called once per microtask in which any scope's values changed.
  */
 export function onMacroValuesChanged(listener) {
     heard = listener;
@@ -129,8 +128,8 @@ function changed() {
 }
 
 /**
- * Says the chat the page's texts are drawn in changed: every text is drawn again in the scope it is in now, and asks for
- * the values it lacks there
+ * Call when the open chat changes: notifies the listener so texts re-render in their new scope and request missing
+ * values.
  */
 export function macroScopesChanged() {
     changed();
@@ -215,7 +214,7 @@ function aboutIn(about) {
 
 /**
  * @param {MacroScope} scope
- * @returns {number} how many times the scope's values changed: a drawing made with an older number is drawn again
+ * @returns {number} `CachedScope.version`, 0 if not cached.
  */
 function macroValuesVersion(scope) {
     return cachedScopes.get(macroScopeKey(scope))?.version ?? 0;
@@ -223,8 +222,8 @@ function macroValuesVersion(scope) {
 
 /**
  * @typedef {{ speaker: string | null, persona?: string, values: Record<string, string | null>, about?: MentionAbout }} ScopeValues
- *   the values of the name macros a speaker's texts draw, as an answer carries them: for the person when the speaker is
- *   null, written with the persona, or with the chat's now when none
+ *   Name macro values for one speaker as a server response carries them. `speaker` null means the user; `persona`
+ *   absent means the chat's current persona.
  */
 
 /**
@@ -241,9 +240,9 @@ export const speakerScope = (owner, speaker, persona = null) => {
 };
 
 /**
- * Takes the values of macros an answer carries, for the chat or card it answers about
- * @param {MacroScope} owner the chat or card: `avatar_url` or `group_id`
- * @param {unknown} scopeValues the answer's `ScopeValues` list
+ * Caches macro values from a server response.
+ * @param {MacroScope} owner `avatar_url` or `group_id`.
+ * @param {unknown} scopeValues `ScopeValues[]` from the response.
  */
 export function takeMacroValues(owner, scopeValues) {
     if (!Array.isArray(scopeValues)) return;
@@ -255,10 +254,10 @@ export function takeMacroValues(owner, scopeValues) {
 }
 
 /**
- * Takes the values of name macros a text in a scope came with
+ * Caches name macro values that arrived with a text.
  * @param {MacroScope} scope
- * @param {unknown} values each macro's source to its value
- * @param {unknown} [about] what the mentions among them say
+ * @param {unknown} values Value by macro source.
+ * @param {unknown} [about] `MentionAbout`.
  */
 export function takeScopeMacroValues(scope, values, about) {
     const taken = valuesIn(values);
@@ -266,13 +265,13 @@ export function takeScopeMacroValues(scope, values, about) {
 }
 
 /**
- * @typedef {{ avatar_url?: string, group_id?: string, speaker: string | null, persona?: string }} CachedScopeName a scope
- *   as a request names it: its chat or card, none for neither, its speaker and its persona
+ * @typedef {{ avatar_url?: string, group_id?: string, speaker: string | null, persona?: string }} CachedScopeName
+ *   Scope in request form. No `avatar_url` or `group_id` means no chat or card.
  */
 
 /**
- * The macros the page holds values of, by scope, for an action that may change every value to be answered with their
- * values now
+ * Cached macro sources by scope. Sent with actions that may change any value, so the response carries fresh values
+ * for `replaceMacroValues`.
  * @returns {(CachedScopeName & { sources: string[] })[]}
  */
 export function cachedMacroSources() {
@@ -291,8 +290,8 @@ export function cachedMacroSources() {
 }
 
 /**
- * The macros the page holds values of for the person in any chat or card, for opening a chat to be answered with their
- * values in it: what texts drawn for the open chat, not one speaker's, draw
+ * Cached macro sources of user scopes (no `name2`, no `persona`) across all chats. Sent when opening a chat so the
+ * response carries their values for it.
  * @returns {string[]}
  */
 export function cachedPersonMacroSources() {
@@ -304,11 +303,9 @@ export function cachedPersonMacroSources() {
 }
 
 /**
- * Takes an answer to an action that may have changed every value, carrying the values of every macro the page held
- * (`cachedMacroSources`): they replace the page's, and a scope's the answer has none of are dropped, to be asked for
- * again where they are drawn. A question asked before is answered into nothing, and the texts of its scope drawn again,
- * to ask it again.
- * @param {unknown} scopeValues the answer's list: each scope's name (`CachedScopeName`) with its `values`
+ * Replaces the whole cache with a response to `cachedMacroSources`. Scopes missing from the response are emptied and
+ * refetched on next render. In-flight requests are discarded (epoch reset) and their scopes re-render to ask again.
+ * @param {unknown} scopeValues `CachedScopeName` entries, each with `values`.
  */
 export function replaceMacroValues(scopeValues) {
     /** @type {Map<string, { scope: MacroScope, values: Map<string, string | null>, about: MentionAbout }>} */
@@ -342,8 +339,8 @@ export function replaceMacroValues(scopeValues) {
 }
 
 /**
- * Says the persona in use changed: the values of the scopes that name no persona, which are filled in with the chat's
- * now, are dropped, to be asked for again where they are drawn. A question asked before is answered into nothing.
+ * Call when the active persona changes. Empties scopes without an explicit `persona` and discards their in-flight
+ * requests; they refetch on next render.
  */
 export function personaInUseChanged() {
     let any = false;
@@ -362,18 +359,17 @@ export function personaInUseChanged() {
 }
 
 /**
- * A scope's macros' values, as every text drawn in it reads them. One asked for that isn't known is asked of the server
- * with the others asked for in the same moment.
+ * Read view of one scope's cached macro values. Unknown values are fetched, batched per microtask.
  */
 export class MacroValues {
-    /** @param {() => MacroScope} scope the scope as it is now, `at` included */
+    /** @param {() => MacroScope} scope Current scope, including `at`. */
     constructor(scope) {
         this.scope = scope;
     }
 
     /**
      * @param {string} source
-     * @returns {string | null | undefined} undefined while it isn't known
+     * @returns {string | null | undefined} Undefined if not cached.
      */
     get(source) {
         return cachedScopes.get(macroScopeKey(this.scope()))?.values.get(source);
@@ -384,8 +380,8 @@ export class MacroValues {
     }
 
     /**
-     * @param {string} name a mention's macro name: `user` or `char`
-     * @returns {string | undefined} what the mention says; undefined while it isn't known
+     * @param {string} name `user` or `char`.
+     * @returns {string | undefined} Undefined if not cached.
      */
     about(name) {
         const about = cachedScopes.get(macroScopeKey(this.scope()))?.about[/** @type {'user' | 'char'} */ (name.toLowerCase())];
@@ -393,9 +389,8 @@ export class MacroValues {
     }
 
     /**
-     * @param {string} name a name macro's name
-     * @returns {MemberAbout[] | undefined} the group's members with what their cards say, where the macro names a group;
-     *   undefined where it names one person, or while it isn't known
+     * @param {string} name Name macro, e.g. `char` or `group`.
+     * @returns {MemberAbout[] | undefined} Undefined if the macro refers to one person or is not cached.
      */
     people(name) {
         const about = cachedScopes.get(macroScopeKey(this.scope()))?.about[/** @type {'char' | 'group'} */ (name.toLowerCase())];
@@ -407,7 +402,7 @@ export class MacroValues {
     }
 
     /**
-     * The value of a macro a text being drawn shows: one not known is asked for, and the text drawn again when it comes
+     * Like `get`, but starts a fetch if unknown; the listener re-renders when it arrives.
      * @param {string} source
      * @returns {string | null | undefined}
      */
@@ -432,7 +427,7 @@ export class MacroValues {
 
     /**
      * @param {string[]} sources
-     * @returns {Promise<boolean>} whether values were learned
+     * @returns {Promise<boolean>} True if any cached value changed.
      */
     async requestMacros(sources) {
         sources = [...new Set(sources)];
@@ -448,7 +443,7 @@ export class MacroValues {
                 for (const source of missing) entry.pendingFetches.delete(source);
                 learned = learn(entry, missing.map((source, i) => [source, values[i]]), about);
             }, () => {
-                // Left unknown, so the next text that draws one asks again.
+                // Leave uncached so the next render retries.
                 if (entry.epoch === epoch) for (const source of missing) entry.pendingFetches.delete(source);
             });
             for (const source of missing) entry.pendingFetches.set(source, asking);
@@ -459,9 +454,9 @@ export class MacroValues {
     }
 
     /**
-     * Asks for the values held of some macros again, since an edit may have changed them
-     * @param {string[]} macros the macros
-     * @returns {Promise<boolean>} whether any changed
+     * Refetches the already-cached entries of `macros`, e.g. after an edit that may change them.
+     * @param {string[]} macros
+     * @returns {Promise<boolean>} True if any value changed.
      */
     async refresh(macros) {
         const scope = this.scope();

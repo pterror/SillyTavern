@@ -87,8 +87,8 @@ function openPosition() {
 }
 
 /**
- * What the open chat's texts fill their macros in from: its character or group, read up to where it is open
- * @returns {import('./macro-values.js').MacroScope | null} none with no chat open
+ * @returns {import('./macro-values.js').MacroScope | null} Open chat's owner plus `at` (current position); null with no
+ *   chat open.
  */
 export function chatMacroScope() {
     const owner = openOwner();
@@ -213,14 +213,14 @@ export function cancelDebouncedMetadataSave() {
 }
 
 /**
- * Saves the open chat's metadata after a pause, unless another chat is open by then.
+ * Debounced `saveMetadata`; skipped if a different chat is open when the timer fires.
  */
 export function saveMetadataDebounced() {
     const owner = JSON.stringify(openOwner());
     cancelDebouncedMetadataSave();
     saveMetadataTimeout = setTimeout(async () => {
         if (JSON.stringify(openOwner()) !== owner) {
-            console.warn('Another chat was opened, not saving metadata');
+            console.warn('saveMetadataDebounced: chat changed, skipping save');
             return;
         }
         await saveMetadata();

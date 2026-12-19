@@ -38,7 +38,7 @@ function tooltipContent(el) {
     return [code, ...description, text];
 }
 
-/** @returns {boolean} whether the tooltip shown can be scrolled, so the pointer may move onto it and stay */
+/** @returns {boolean} True if the visible tooltip is scrollable, so it stays open while the pointer is over it. */
 function holdsPointer() {
     return Boolean(visibleFor && tooltip?.querySelector('.macro-people'));
 }

@@ -241,7 +241,7 @@ export function groupTagIdsFingerprint(group) {
 
 /**
  * @param {object} group
- * @returns {object} its fields but its identity (`id`, `thing`), favorite and tags, which digests of their own cover
+ * @returns {object} `group` without `id`, `thing`, `fav` and `tag_ids`, which have separate digests.
  */
 export function groupContentFingerprint(group) {
     if (!group || typeof group !== 'object') return {};

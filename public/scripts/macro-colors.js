@@ -19,7 +19,7 @@ export const MACRO_CATEGORY_ORDER = Object.freeze(['names']);
 const GOLDEN = (Math.sqrt(5) - 1) / 2;
 const ARC = 60;
 
-/** Each name macro's place in the run of hues a scheme spreads */
+/** Index of each name macro in the scheme's hue sequence. */
 const HUE_STEPS = Object.freeze({ user: 18, char: 19, group: 20 });
 
 /**
@@ -67,7 +67,7 @@ function schemeHue({ scheme, seed }, at) {
 
 /**
  * @param {MacroColors} colors
- * @returns {Map<string, number>} each name macro's hue
+ * @returns {Map<string, number>} Hue by name macro.
  */
 export function macroHues(colors) {
     return new Map(Object.entries(HUE_STEPS).map(([name, step]) => {

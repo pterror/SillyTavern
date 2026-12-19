@@ -1,7 +1,7 @@
 import { POPUP_TYPE, callGenericPopup } from './popup.js';
 
 /**
- * Opens the key settings in a popup from their button
+ * Binds #open_key_settings to show #key_settings in a popup, moving it back to #key_settings_storage on close.
  */
 export function initKeySettings() {
     const storage = document.getElementById('key_settings_storage');

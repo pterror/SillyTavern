@@ -8,7 +8,11 @@ export function initImageLightbox(show) {
     showLightbox = show;
 }
 
-/** A locally owned text surface handles image activation before its own edit intent. */
+/**
+ * For text surfaces that handle clicks themselves: call before their own click handling so an image click opens the
+ * lightbox instead of starting an edit.
+ * @returns {boolean} True if the event was consumed.
+ */
 export function handleLightboxImage(event, within) {
     const image = event.target instanceof Element ? event.target.closest('img') : null;
     if (!(image instanceof HTMLImageElement) || event.defaultPrevented || handledInside(image, within)) return false;
@@ -19,8 +23,8 @@ export function handleLightboxImage(event, within) {
 }
 
 /**
- * Shows a clicked image in the lightbox, unless what holds it handles the click (a link, a button). The image's
- * double-click is taken too, as its own: the clicks it is made of showed the lightbox.
+ * Shows a clicked image in the lightbox unless an enclosing link or button handles the click. Also swallows dblclick,
+ * since its two clicks already opened the lightbox.
  * @this {HTMLImageElement}
  * @param {JQuery.ClickEvent | JQuery.DoubleClickEvent} event
  */
