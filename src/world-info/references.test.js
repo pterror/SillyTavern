@@ -208,7 +208,7 @@ test('walks the world in bounded reads for a non-indexed name', async () => {
     });
     const filled = await refs.to(book, uidOf.get(0), { limit: 1 });
     assert.equal(filled.references.length, 1);
-    assert.equal(filled.stoppedForBound, false, 'a page that fills is not stopped by the bound');
+    assert.equal(filled.stoppedForBound, false, 'full page not stopped by the bound');
     assert.notEqual(filled.next, null);
 });
 
@@ -309,7 +309,7 @@ test('handles a card book the same way', async () => {
     const to = await refs.to(book, uidOf.get(0));
     assert.deepEqual(to.references.map(r => r.entry), [uidOf.get(1)]);
     const links = await refs.links(book, uidOf.get(1), 'met Sir Rowan of Vale, not the vale but the Vale');
-    assert.deepEqual(links.links.map(l => [l.entry, l.from, l.to]), [[uidOf.get(0), 4, 21], [uidOf.get(2), 44, 48]], 'a case-sensitive name is checked with its case');
+    assert.deepEqual(links.links.map(l => [l.entry, l.from, l.to]), [[uidOf.get(0), 4, 21], [uidOf.get(2), 44, 48]], 'case-sensitive name matched with case');
 });
 
 test('applies global case and whole-word settings to unflagged names', async () => {

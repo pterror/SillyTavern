@@ -43,7 +43,7 @@ const WORLD = {
     },
 };
 
-test('keeps world file views apart from the reader layer', async () => {
+test('world file views separate from reader views', async () => {
     const made = /** @type {{ book: string }} */ (await worlds.importWorld(who, upload('Coast.json', WORLD)));
     const [town, inn] = await lib.ids(TYPE.entry, [`${made.book}:0`, `${made.book}:1`]);
     const storedViews = await views.readViews(uiUser, made.book);
@@ -58,12 +58,12 @@ test('keeps world file views apart from the reader layer', async () => {
     const again = await views.readViews(uiUser, made.book);
     assert.deepEqual(again?.userViews.changed.places?.drawing, 'rows');
     assert.deepEqual(again?.userViews.own.map(view => view.name), ['Mine']);
-    assert.equal(again?.world[0].drawing, 'cards', 'the reader\'s change leaves the world\'s view as it was');
+    assert.equal(again?.world[0].drawing, 'cards', 'reader change leaves world view unchanged');
 
     const exported = JSON.parse(/** @type {any} */ (await worlds.exportWorld(uiUser, made.book)).json);
-    assert.deepEqual(exported.views.map((/** @type {any} */ view) => view.id), ['places', 'board', 'Bad Id', 'places'], 'the file carries the views as it brought them');
-    assert.equal(exported.views[0].chips[0].target, 0, 'a view names its targets by key in a file');
-    assert.ok(!JSON.stringify(exported).includes('Mine'), 'the reader\'s own views stay out of the file');
+    assert.deepEqual(exported.views.map((/** @type {any} */ view) => view.id), ['places', 'board', 'Bad Id', 'places'], 'file keeps imported views');
+    assert.equal(exported.views[0].chips[0].target, 0, 'file view names targets by key');
+    assert.ok(!JSON.stringify(exported).includes('Mine'), 'reader views not in file');
 
     assert.equal(await views.writeUserViews(who, made.book, { changed: {}, own: [] }), 'ok');
     assert.deepEqual((await views.readViews(uiUser, made.book))?.userViews, { changed: {}, own: [] });
@@ -79,14 +79,14 @@ test('renames or deletes a world view in one write', async () => {
     const renamed = await views.readViews(uiUser, made.book);
     assert.deepEqual(renamed?.world.map(view => view.name), ['Towns', 'Who']);
     assert.equal(renamed?.userViews.changed.places?.name, 'Towns');
-    assert.equal(renamed?.world[0].chips[0]?.target, storedViews?.world[0].chips[0]?.target, 'its targets stay as they were');
+    assert.equal(renamed?.world[0].chips[0]?.target, storedViews?.world[0].chips[0]?.target, 'targets unchanged');
 
     assert.equal(await views.changeWorldView(who, made.book, 'places', { deleted: true }, { changed: {}, own: [] }), 'ok');
     const left = await views.readViews(uiUser, made.book);
     assert.deepEqual(left?.world.map(view => view.id), ['board']);
     assert.deepEqual(left?.userViews, { changed: {}, own: [] });
     const exported = JSON.parse(/** @type {any} */ (await worlds.exportWorld(uiUser, made.book)).json);
-    assert.ok(!exported.views.some((/** @type {any} */ view) => view.id === 'places'), 'the deleted view leaves the file');
+    assert.ok(!exported.views.some((/** @type {any} */ view) => view.id === 'places'), 'deleted view removed from file');
 
     assert.equal(await views.changeWorldView(who, made.book, 'gone', { deleted: true }, { changed: {}, own: [] }), 'no view');
     assert.equal(await views.changeWorldView(who, '999999', 'board', { deleted: true }, { changed: {}, own: [] }), 'missing');

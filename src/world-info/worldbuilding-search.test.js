@@ -60,14 +60,14 @@ test('shows results, chips and found entries over the store', async () => {
     assert.deepEqual(first.pages[0].entries.map(found => found.occurrence), [`${id(1)}/${id(2)}`]);
     const cursor = /** @type {string} */ (first.pages[0].next);
     const both = await ports.readResults(uiUser, { ...query, pageSize: 1, query: '', pages: 5, chips: [{ kind: String(IN), target: id(1), depth: 'directly' }] });
-    assert.deepEqual(both.pages.map(page => page.entries.map(found => found.entry)), [[id(2)], [id(3)]], 'a run reads on to the last page');
+    assert.deepEqual(both.pages.map(page => page.entries.map(found => found.entry)), [[id(2)], [id(3)]], 'run reads to last page');
     assert.deepEqual(both.pages.map(page => page.cursor), [null, cursor]);
     assert.equal(both.pages[1].next, null);
     const later = await ports.readResults(uiUser, { ...query, pageSize: 1, query: '', from: cursor, pages: 1, chips: [{ kind: String(IN), target: id(1), depth: 'directly' }] });
     assert.deepEqual(later.pages.map(page => page.entries.map(found => found.entry)), [[id(3)]]);
 
     const found = await ports.findEntries(uiUser, { book: B, query: 'lamp', limit: 20 });
-    assert.deepEqual(new Set(found.entries.map(found => found.label.text)), new Set(['Lamp Street', 'an old lamp', 'Far Lamp']), 'a trigger matches too; the label is the label rule\'s');
+    assert.deepEqual(new Set(found.entries.map(found => found.label.text)), new Set(['Lamp Street', 'an old lamp', 'Far Lamp']), 'trigger matches; label from label rule');
     assert.equal(found.next, null);
     assert.deepEqual(await ports.findEntries(uiUser, { book: B, query: ' ', limit: 20 }), { entries: [], next: null });
 });

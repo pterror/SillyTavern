@@ -12,7 +12,7 @@ import { bucketActivatedEntries, world_info_position, wi_anchor_position, extens
     const result = bucketActivatedEntries(entries);
     assert.equal(result.worldInfoBefore, 'low-order-before\nmid-order-before\nhigh-order-before');
     assert.equal(result.worldInfoAfter, 'low-order-after\nhigh-order-after');
-    assert.deepEqual(result.worldInfoBeforeEntries, ['low-order-before', 'mid-order-before', 'high-order-before'], 'each entry on its own, in the same order');
+    assert.deepEqual(result.worldInfoBeforeEntries, ['low-order-before', 'mid-order-before', 'high-order-before'], 'one bucket per entry, order kept');
 }
 
 {
@@ -90,7 +90,7 @@ import { bucketActivatedEntries, world_info_position, wi_anchor_position, extens
         { uid: 'd2', position: world_info_position.atDepth, order: 1, depth: DEFAULT_DEPTH, role: extension_prompt_roles.SYSTEM, content: 'explicit-default-depth-content' },
     ];
     const result = bucketActivatedEntries(entries);
-    assert.equal(result.worldInfoDepth.length, 1, 'an entry with no depth is at the default depth, with the entries there');
+    assert.equal(result.worldInfoDepth.length, 1, 'entry without depth goes to default depth bucket');
     assert.equal(result.worldInfoDepth[0].depth, DEFAULT_DEPTH);
     assert.deepEqual([...result.worldInfoDepth[0].entries].sort(), ['explicit-default-depth-content', 'undefined-depth-content']);
 }

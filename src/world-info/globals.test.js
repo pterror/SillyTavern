@@ -3,12 +3,12 @@ import { test } from 'bun:test';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { activateWorldInfoEntries } from './activation.js';
 
-test('takes stored values as the page does', () => {
+test('reads stored values like the page', () => {
     assert.deepEqual(worldInfoGlobalsOf(undefined), WORLD_INFO_GLOBAL_DEFAULTS);
     const globals = worldInfoGlobalsOf({ world_info_depth: '5', world_info_case_sensitive: 1, world_info_budget: 500, world_info_budget_cap: 'x' });
     assert.equal(globals.world_info_depth, 5);
     assert.equal(globals.world_info_case_sensitive, true);
-    assert.equal(globals.world_info_budget, 25, 'a budget over 100% is the old format and reads as the default');
+    assert.equal(globals.world_info_budget, 25, 'budget over 100% is the old format: default');
     assert.equal(globals.world_info_budget_cap, 0);
 });
 

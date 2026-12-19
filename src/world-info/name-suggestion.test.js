@@ -27,19 +27,19 @@ test('suggests title keys as names for an imported book', async () => {
     assert.equal(await lib.books.undoMarkTitleKeysAsNames(book).then(done => typeof done === 'object' && done.rejected), 'Nothing was marked to take back.');
     assert.equal(await lib.books.markTitleKeysAsNames(book), 'ok');
     const right = await lib.books.nameSuggestion(book);
-    assert.equal(right.state, 'marking', 'the answer comes before the rest of the job');
-    assert.equal(right.marks, RELATION_CHANGES_PER_STEP, 'the action marks the first chunk in its own request');
+    assert.equal(right.state, 'marking', 'response precedes the rest of the job');
+    assert.equal(right.marks, RELATION_CHANGES_PER_STEP, 'first chunk marked in the request');
     assert.equal(await lib.books.markTitleKeysAsNames(book).then(done => typeof done === 'object' && done.rejected), 'This world offers no names to mark.');
     await lib.books.jobs.settled();
     const done = await lib.books.nameSuggestion(book);
     assert.deepEqual({ ...done, example: done.example }, { state: 'done', namedEntries: count, suggestedEntries: 0, marks: count, example: null });
     assert.deepEqual(await namesOf('Imported', 5), ['Person 5']);
-    assert.equal(await namesOf('Imported', count), undefined, 'an entry with no key of its title is left as it was');
+    assert.equal(await namesOf('Imported', count), undefined, 'entry without a title key unchanged');
 
     const worldFile = await lib.books.read('Imported');
-    assert.equal(Object.keys(worldFile).some(field => field.includes('nameSuggestion')), false, 'the offer is no part of the world file');
+    assert.equal(Object.keys(worldFile).some(field => field.includes('nameSuggestion')), false, 'suggestion not in world file');
     await lib.books.write('Imported', { ...worldFile, name: 'Imported again' });
-    assert.equal((await lib.books.nameSuggestion(book)).state, 'done', 'a whole-world save keeps the offer as it was');
+    assert.equal((await lib.books.nameSuggestion(book)).state, 'done', 'whole-world save keeps the suggestion');
 });
 
 test('undoes unchanged marks in chunks and restores the suggestion', async () => {
@@ -52,7 +52,7 @@ test('undoes unchanged marks in chunks and restores the suggestion', async () =>
     await lib.books.editEntry('Undone', 1, { ...entry, extensions: { ...entry.extensions, names: ['Person 1', 'person-1'] } });
     assert.equal(await lib.books.undoMarkTitleKeysAsNames(book), 'ok');
     await lib.books.jobs.settled();
-    assert.deepEqual(await namesOf('Undone', 1), ['Person 1', 'person-1'], 'the author\'s own names stay');
+    assert.deepEqual(await namesOf('Undone', 1), ['Person 1', 'person-1'], 'author names kept');
     assert.deepEqual(await namesOf('Undone', 0), []);
     assert.deepEqual(await namesOf('Undone', count - 1), []);
     const back = await lib.books.nameSuggestion(book);

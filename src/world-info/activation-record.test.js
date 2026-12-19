@@ -48,8 +48,8 @@ const books = {
     assert.deepEqual([dragon.position, dragon.depth, dragon.role], [4, 2, 0]);
     const cave = byUid['102'];
     assert.equal(cave.reason, 'key');
-    assert.deepEqual(cave.keys, [{ key: 'cave', in: [] }], 'a key matched only in another entry is not placed in a message');
-    assert.deepEqual(cave.via, [record.entries.indexOf(dragon)], 'the entry whose text brought it in');
+    assert.deepEqual(cave.keys, [{ key: 'cave', in: [] }], 'key matched only in another entry: not placed in a message');
+    assert.deepEqual(cave.via, [record.entries.indexOf(dragon)], 'entry whose text triggered it');
     assert.equal(byUid['103'].reason, 'always');
     assert.deepEqual(record.cut, []);
 
@@ -72,7 +72,7 @@ const books = {
     assert.deepEqual(record.entries.map(e => entryOf(e.ref)).sort(), [...activated].map(u => String(100 + Number(u))).sort());
     const cut = Object.fromEntries(record.cut.map(c => [entryOf(c.ref), c.reason]));
     assert.equal(cut['103'], 'chance');
-    assert.ok(Object.values(cut).includes('budget'), 'an entry past the budget is recorded as cut');
+    assert.ok(Object.values(cut).includes('budget'), 'entry over budget recorded as cut');
 }
 
 {
@@ -99,7 +99,7 @@ const books = {
         globalScanData: {}, additionalScanInjects: ['an inn note'],
     });
     const record = await buildActivationRecord(trace, { messages: [{ nodeId: 'n', text: 'the inn' }], injects: ['note'], books });
-    assert.deepEqual(record?.entries.map(e => e.ref), [{ card: '4' }], 'a card book entry is named by its uid; an entry with no stored id is left out');
+    assert.deepEqual(record?.entries.map(e => e.ref), [{ card: '4' }], 'card book entry named by uid; entry without stored id omitted');
     assert.deepEqual(record?.entries[0].keys[0].in, [{ node: 'n', spans: [[4, 7]], of: getStringHash('the inn') }, { inject: 'note' }]);
 }
 
@@ -107,7 +107,7 @@ const books = {
     const { trace } = await activateWorldInfoEntries([{ uid: '1', world: 'w', key: ['nope'], content: 'x' }], ['hello'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
-    assert.equal(await buildActivationRecord(trace, { messages: [], injects: [], books }), null, 'nothing came up: no record');
+    assert.equal(await buildActivationRecord(trace, { messages: [], injects: [], books }), null, 'nothing activated: no record');
 }
 
 {
@@ -124,8 +124,8 @@ const books = {
     };
     const merged = mergeRecords(/** @type {any} */ (before), /** @type {any} */ (after));
     assert.deepEqual(merged.entries.map(e => e.ref.entry), ['1', '2']);
-    assert.equal(merged.entries[0].reason, 'always', 'the continuation\'s reason wins');
-    assert.deepEqual(merged.entries[1].via, [0], 'a reference to an entry the continuation replaced points at its replacement');
+    assert.equal(merged.entries[0].reason, 'always', 'continuation reason wins');
+    assert.deepEqual(merged.entries[1].via, [0], 'reference to a replaced entry points at its replacement');
     assert.deepEqual(merged.cut.map(c => c.ref.entry), ['3']);
 }
 

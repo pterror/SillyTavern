@@ -67,7 +67,7 @@ test('groups the overview by relation kinds and round-trips them', async () => {
     const back = await lib.books.read('World');
     assert.deepEqual(back.relationKinds, KINDS);
     assert.deepEqual(back.entries[3].extensions.relations, entries[2].extensions.relations);
-    assert.deepEqual(back.entries[4].extensions.relations, [], 'the relation to a missing entry and the one of a missing kind are left out');
+    assert.deepEqual(back.entries[4].extensions.relations, [], 'relations to missing entry or kind omitted');
     assert.deepEqual(await lib.books.relationKinds(found.id), KINDS);
 });
 
@@ -86,7 +86,7 @@ test('derives entry names from marked keys in key order', async () => {
     ]);
     await lib.books.editEntry('Names', 1, { ...worldFile.entries[1], key: ['Ilse', 'lamp'], comment: 'Ilse' });
     worldFile = await lib.books.read('Names');
-    assert.deepEqual(worldFile.entries[1].extensions.names, ['Ilse'], 'a name that is no longer a key is no longer a name');
+    assert.deepEqual(worldFile.entries[1].extensions.names, ['Ilse'], 'name removed with its key');
     view = await overview(book, null);
     assert.deepEqual(view.entries[0].label, { thing: view.entries[0].entry, text: 'Ilse', labelKind: 'name' });
     const { convertCharacterBook } = await import('./candidate-resolution.js');
@@ -108,7 +108,7 @@ test('writes several relation changes of an entry atomically', async () => {
     assert.deepEqual(await relationsOf(), [[kind, 2], [works, 3]]);
     const moved = { change: 'move', entry: x, kind, target: y, newTarget: z, after: null, before: null };
     assert.deepEqual(await lib.books.changeRelations(book, [moved, add(works, z)], 100), { rejected: 'The entry already has that relation.' });
-    assert.deepEqual(await relationsOf(), [[kind, 2], [works, 3]], 'the refused second change leaves the first unwritten');
+    assert.deepEqual(await relationsOf(), [[kind, 2], [works, 3]], 'refused second change: first not written');
 });
 
 test('applies relation actions and finds unheld loops', async () => {
@@ -116,7 +116,7 @@ test('applies relation actions and finds unheld loops', async () => {
     const { id: book } = await lib.books.find('Loops');
     const kind = await lib.books.createRelationKind(book, 'in');
     assert.equal(kind, 1);
-    assert.equal(await lib.books.createRelationKind(book, 'In'), 2, 'names differing only in case are two kinds');
+    assert.equal(await lib.books.createRelationKind(book, 'In'), 2, 'kind names are case-sensitive');
     assert.equal(await lib.books.renameRelationKind(book, 2, 'inside'), 'ok');
     assert.equal(await lib.books.renameRelationKind(book, 7, 'x'), 'no kind');
     const ids = await idsOf(book);
@@ -163,7 +163,7 @@ test('reports entries held only by a loop in the write response', async () => {
     const current = (await lib.books.read('Held loop')).entries[3];
     const deleted = await lib.books.apply('Held loop', [{ uid: 3, base_hash: jsonHash(current), data: null }], []);
     assert.ok(deleted && typeof deleted === 'object');
-    assert.equal(deleted.unreachableLoops.length, 1, 'entry 1 lost its relation to 3 and only the loop holds it');
+    assert.equal(deleted.unreachableLoops.length, 1, 'entry 1 lost relation to 3; held only by the loop');
 });
 
 test('disables relations to a deleted entry until restored', async () => {
@@ -180,7 +180,7 @@ test('disables relations to a deleted entry until restored', async () => {
     assert.ok(result && typeof result === 'object' && result.ok);
     let worldFile = await lib.books.read('Deletes');
     const third = ids.get(3);
-    assert.deepEqual(worldFile.entries[2].extensions.relations, [{ kind: OWES, target: 3, position: 'a' }], 'a relation kept while its target is deleted is in no read or export');
+    assert.deepEqual(worldFile.entries[2].extensions.relations, [{ kind: OWES, target: 3, position: 'a' }], 'relation kept for deleted target: not in reads or export');
     assert.ok(!JSON.stringify(worldFile).includes('targetEntry'));
     const view = await overview(book, IN);
     assert.equal(view.topLevelCount, 2);
@@ -190,19 +190,19 @@ test('disables relations to a deleted entry until restored', async () => {
     assert.ok(saved && typeof saved === 'object' && saved.ok);
     await lib.books.editEntry('Deletes', 2, { ...(await lib.books.read('Deletes')).entries[2], content: 'edited whole' });
     await lib.books.write('Deletes', await lib.books.read('Deletes'));
-    assert.deepEqual((await overview(book, IN)).entries[0].relations.map(r => [r.targetDeleted, r.inUse]), [[true, false], [false, true]], 'whole-entry and whole-world saves leave the kept relation as it was');
+    assert.deepEqual((await overview(book, IN)).entries[0].relations.map(r => [r.targetDeleted, r.inUse]), [[true, false], [false, true]], 'whole-entry and whole-world saves keep the kept relation');
 
     const gone = await lib.books.apply('Deletes', [{ uid: 3, base_hash: await hash(3), data: null }], []);
     assert.ok(gone && typeof gone === 'object' && gone.ok);
     const reused = await lib.books.apply('Deletes', [{ uid: 3, base_hash: null, data: entry(3, 9) }], []);
-    assert.ok(reused && typeof reused === 'object' && reused.ok, 'a new entry takes the deleted entry\'s key at once');
+    assert.ok(reused && typeof reused === 'object' && reused.ok, 'new entry takes the deleted entry key at once');
     const restored = await lib.books.restore('Deletes', third);
     assert.ok(typeof restored === 'object');
     await lib.books.jobs.settled();
     worldFile = await lib.books.read('Deletes');
     assert.ok(typeof restored === 'object' && restored.uid !== '3');
-    assert.deepEqual(worldFile.entries[restored.uid].extensions.relations, [], 'its own relation to entry 1, deleted since, is kept out of sight');
-    assert.deepEqual(worldFile.entries[2].extensions.relations, [{ kind: OWES, target: Number(restored.uid), position: 'a' }], 'the restored entry, under its new key, not the new entry under its old one');
+    assert.deepEqual(worldFile.entries[restored.uid].extensions.relations, [], 'its relation to deleted entry 1 stays hidden');
+    assert.deepEqual(worldFile.entries[2].extensions.relations, [{ kind: OWES, target: Number(restored.uid), position: 'a' }], 'restored entry under new key, not the new entry under old key');
 
     const restoredFirst = await lib.books.restore('Deletes', ids.get(1));
     assert.ok(typeof restoredFirst === 'object');
@@ -222,7 +222,7 @@ test('removes a kept relation only by its own removal', async () => {
     assert.deepEqual(removed, { unreachableLoops: [] });
     await lib.books.restore('Removing', /** @type {bigint} */ (ids.get(1)));
     await lib.books.jobs.settled();
-    assert.deepEqual((await lib.books.read('Removing')).entries[2].extensions.relations, [], 'removed by its own action, it does not come back');
+    assert.deepEqual((await lib.books.read('Removing')).entries[2].extensions.relations, [], 'removed by its own action: stays removed');
 });
 
 test('deletes a heavily targeted entry at once and its relations in steps', async () => {
@@ -258,11 +258,11 @@ test('pushes loops found by a deletion step to open tabs', async () => {
     const current = (await lib.books.read('Looping')).entries[1];
     const result = await lib.books.apply('Looping', [{ uid: 1, base_hash: jsonHash(current), data: null }], []);
     assert.ok(result && typeof result === 'object' && result.ok);
-    assert.deepEqual(result.unreachableLoops, [], 'entry 2 is still held by the deleted entry\'s place when the delete answers');
+    assert.deepEqual(result.unreachableLoops, [], 'entry 2 still held by the deleted entry place when delete responds');
     await lib.books.jobs.settled();
     lib.books.jobs.onStepDone = pushStep;
-    assert.ok(pushed.length > 0 && pushed.every(world => world === book), 'every step is pushed for its world');
-    assert.ok(opened.length > 0, 'a store opening tells its listeners, so a resumed job pushes without a request');
+    assert.ok(pushed.length > 0 && pushed.every(world => world === book), 'every step pushed for its world');
+    assert.ok(opened.length > 0, 'store open notifies listeners, so a resumed job pushes unprompted');
     let heard = 0;
     const listener = () => heard++;
     opened[0].events.on('worldbuildingJobStep', listener);
@@ -301,7 +301,7 @@ test('drops relations when moving an entry to another world', async () => {
     assert.deepEqual(moved.entry.extensions, {});
     const from = await lib.books.read('From');
     assert.deepEqual(Object.keys(from.entries), ['2']);
-    assert.deepEqual(from.entries[2].extensions.relations, [], 'kept while its target is deleted, out of sight');
+    assert.deepEqual(from.entries[2].extensions.relations, [], 'kept for deleted target, hidden');
     const { id: fromBook } = await lib.books.find('From');
     assert.equal((await overview(fromBook, IN)).topLevelCount, 1);
 });

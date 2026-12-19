@@ -88,7 +88,7 @@ test('opens the character book as an unlisted world', async () => {
     });
     assert.equal((await ports.readWorld(uiUser, plain))?.cameWith, null);
     assert.equal(await ports.openWorld(who, id), id);
-    assert.equal(await ports.openWorld(who, null), plain, 'opening it leaves the world opened last as it was');
+    assert.equal(await ports.openWorld(who, null), plain, 'opening card book leaves last-opened world unchanged');
     assert.deepEqual((await ports.readWorlds(uiUser)).map(w => w.name), ['Plain']);
     for (const rejected of [
         await ports.renameWorld(who, id, 'Other'),
@@ -134,11 +134,11 @@ test('writes character book edits to the card fields', async () => {
     assert.deepEqual(bridge.extensions.names, ['Bridge']);
     assert.equal(bridge.extensions.display_index, 2);
     assert.equal(bridge.enabled, true);
-    for (const e of exported.entries) for (const field of ['key', 'uid', 'disable', 'order', 'displayIndex']) assert.ok(!(field in e), `no ${field} in the card's entry`);
+    for (const e of exported.entries) for (const field of ['key', 'uid', 'disable', 'order', 'displayIndex']) assert.ok(!(field in e), `no ${field} in card entry`);
     assert.equal((await read(id, made.entry)).label.text, 'Bridge');
 
     const [after] = await lib.entities([nia]);
-    assert.notEqual(after?.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex'), hashBefore, 'the card\'s identity covers its book');
+    assert.notEqual(after?.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex'), hashBefore, 'card hash covers its book');
 
     const gone = await ports.deleteEntry(who, id, river);
     assert.ok(typeof gone === 'object' && 'label' in gone);

@@ -74,9 +74,9 @@ test('imports a file under a free name', async () => {
     const ashfall = bookOf(await ports.importWorld(who, upload('Ashfall.json', book)));
     const world = await ports.readWorld(uiUser, ashfall);
     assert.deepEqual({ ...world, nameSuggestion: null }, { id: ashfall, name: 'Ashfall', entries: 2, isGlobal: false, nameSuggestion: null, picture: null, description: '', descriptionTokens: 0, descriptionTokensKey: null, cameWith: null });
-    assert.deepEqual({ ...world?.nameSuggestion, example: world?.nameSuggestion?.example?.text }, { entries: 1, example: ' Ilse', running: null, marked: 0 }, 'an imported key with the title\'s words is offered as a name');
+    assert.deepEqual({ ...world?.nameSuggestion, example: world?.nameSuggestion?.example?.text }, { entries: 1, example: ' Ilse', running: null, marked: 0 }, 'imported key with title words suggested as name');
     assert.equal(await ports.markTitleKeysAsNames(who, ashfall), 'ok');
-    assert.deepEqual((await ports.readWorld(uiUser, ashfall))?.nameSuggestion, null, 'a book of one chunk is marked in the action\'s own request');
+    assert.deepEqual((await ports.readWorld(uiUser, ashfall))?.nameSuggestion, null, 'one-chunk book marked in the request');
     const thing = String(world?.nameSuggestion?.example?.thing);
     assert.deepEqual(await lib.store.worldQuery('worldbuildingLabels', { book: BigInt(ashfall), entities: [BigInt(thing)] }), [{ thing, text: ' Ilse', labelKind: 'name' }]);
     const again = bookOf(await ports.importWorld(who, upload('Ashfall.json', { kind: 'memory', entries: [{ name: 'Inn', entry: 'An inn.', keywords: ['inn'], weight: 1, enabled: true }] })));
@@ -96,19 +96,19 @@ test('copies a world to the next free name', async () => {
     assert.equal(await ports.exportWorld(uiUser, '999999'), null);
 });
 
-test('opens the requested, last opened or first world', async () => {
+test('opens requested, world_info/last_opened, or first world', async () => {
     const [first, , , lantern] = await ports.readWorlds(uiUser);
     assert.equal(lantern.name, 'Lantern');
     assert.equal(await ports.openWorld(who, null), first.id);
     assert.equal(await ports.openWorld(who, lantern.id), lantern.id);
-    assert.equal(settingValues.get(WORLD_INFO_LAST_OPENED.name), 'Lantern', 'the world opened last is the user\'s setting, by its key');
+    assert.equal(settingValues.get(WORLD_INFO_LAST_OPENED.name), 'Lantern', 'world_info/last_opened stores the world key');
     assert.equal(await ports.openWorld(who, null), lantern.id);
     assert.equal(await ports.openWorld(who, '999999'), null);
     assert.equal(await ports.openWorld(who, null), lantern.id);
 
     assert.equal(await ports.renameWorld(who, lantern.id, 'Lantern House'), 'ok');
     assert.equal((await ports.readWorld(uiUser, lantern.id))?.name, 'Lantern House');
-    assert.equal(settingValues.get(WORLD_INFO_LAST_OPENED.name), 'Lantern House', 'a rename follows the world opened last');
+    assert.equal(settingValues.get(WORLD_INFO_LAST_OPENED.name), 'Lantern House', 'rename updates world_info/last_opened');
     assert.equal(await ports.openWorld(who, null), lantern.id);
     assert.deepEqual(await ports.renameWorld(who, lantern.id, 'Ashfall'), { rejected: 'A world named "Ashfall" already exists.' });
     assert.deepEqual(await ports.renameWorld(who, lantern.id, 'a:b'), { rejected: NAME_ERROR });
@@ -138,13 +138,13 @@ test('stores the global selection by id', async () => {
     changes.length = 0;
     assert.equal(await ports.setGlobal(who, [{ book: two.id, isGlobal: false }, { book: three.id, isGlobal: true }]), 'ok');
     assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected), [three.name]);
-    assert.deepEqual(changes.map(c => c.length), [1], 'a batch is one write');
+    assert.deepEqual(changes.map(c => c.length), [1], 'batch is one write');
     assert.equal(await ports.setGlobal(who, [{ book: two.id, isGlobal: true }, { book: '999999', isGlobal: true }]), 'missing');
-    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected), [three.name], 'a batch naming a missing world writes nothing');
+    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected), [three.name], 'batch with missing world: no write');
     assert.equal(await ports.setGlobal(who, [{ book: three.id, isGlobal: false }, { book: two.id, isGlobal: true }]), 'ok');
     changes.length = 0;
     assert.equal(await ports.deleteWorld(who, two.id), 'ok');
-    assert.ok(changes[0].some(c => c.owner === owner && c.slot === CHOICE.selected), 'the delete names the user as a chooser');
+    assert.ok(changes[0].some(c => c.owner === owner && c.slot === CHOICE.selected), 'delete lists the user as chooser');
     assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected) ?? [], []);
     assert.equal(await ports.setGlobal(who, [{ book: two.id, isGlobal: true }]), 'missing');
 });
@@ -164,8 +164,8 @@ function image(name, bytes) {
 test('stores world and entry pictures outside the world file', async () => {
     const book = bookOf(await ports.createWorld(who, 'Drowned Coast'));
     await lib.books.write('Drowned Coast', { entries: { 0: { uid: 0, key: ['Ilse'], content: 'Ilse keeps the inn.' } }, description: 'A delta.' });
-    assert.equal((await ports.readWorld(uiUser, book))?.description, 'A delta.', 'a world file\'s description is the world\'s');
-    assert.equal((await ports.readWorld(uiUser, book))?.descriptionTokens, 'A delta.'.length, 'the world opens with its description\'s count');
+    assert.equal((await ports.readWorld(uiUser, book))?.description, 'A delta.', 'world description from file');
+    assert.equal((await ports.readWorld(uiUser, book))?.descriptionTokens, 'A delta.'.length, 'open returns description count');
     assert.equal(await ports.setWorldDescription(who, book, 'A drowned delta.'), 'ok');
     assert.equal((await ports.readWorld(uiUser, book))?.description, 'A drowned delta.');
 
@@ -186,11 +186,11 @@ test('stores world and entry pictures outside the world file', async () => {
     assert.equal((await ports.readWorld(uiUser, copy))?.picture, `/stored-images/${id}`);
     const exported = JSON.parse(/** @type {any} */ (await ports.exportWorld(uiUser, book)).json);
     assert.equal(exported.description, 'A drowned delta.');
-    assert.ok(!('picture' in (exported.entries[0].extensions ?? {})), 'the export leaves the entry\'s picture out');
-    assert.ok(!Object.keys(exported).some(k => k.includes('picture')), 'and the world\'s');
+    assert.ok(!('picture' in (exported.entries[0].extensions ?? {})), 'export omits entry picture');
+    assert.ok(!Object.keys(exported).some(k => k.includes('picture')), 'and world picture');
     const imported = bookOf(await ports.importWorld(who, upload('Again.json', { entries: { 0: { uid: 0, key: ['x'], content: 'x', extensions: { picture: id } } } })));
     const [{ entity: kept }] = await lib.books.storedEntries(BigInt(imported));
-    assert.equal((await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(imported), entry: kept.id })).picture, null, 'an imported file names no picture');
+    assert.equal((await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(imported), entry: kept.id })).picture, null, 'imported file names no picture');
 
     assert.equal(await ports.setPicture(who, book, String(ilse.id), null), 'ok');
     assert.equal((await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(book), entry: ilse.id })).picture, null);

@@ -29,7 +29,7 @@ test('merges separate text changes and conflicts otherwise', () => {
     assert.deepEqual(mergeEntry(base, { content: 'one 2 three' }, { content: 'one II three' }), {
         conflicts: [{ field: 'content', base: 'one two three', mine: 'one 2 three', theirs: 'one II three', merged: 'one II2 three' }],
     });
-    assert.deepEqual(mergeEntry({}, { comment: 'mine' }, { comment: 'theirs' }).conflicts?.[0]?.field, 'comment', 'a title neither had');
+    assert.deepEqual(mergeEntry({}, { comment: 'mine' }, { comment: 'theirs' }).conflicts?.[0]?.field, 'comment', 'title in neither side');
 });
 
 test('conflicts on every changed field without the base version', () => {
