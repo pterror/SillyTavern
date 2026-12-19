@@ -72,7 +72,7 @@ const [first] = await namedChat(user.store, ivy, 'Main', [
 /**
  * @param {string} route
  * @param {Record<string, unknown>} body
- * @returns {Promise<Record<string, any>>} the message stored, as the chat has it
+ * @returns {Promise<Record<string, any>>} the stored message
  */
 async function sent(route, body) {
     const { status, data } = await postJson(`/api/chats/message/${route}`, { avatar_url: 'ivy.png', after_node_id: first, ...body }, tab);

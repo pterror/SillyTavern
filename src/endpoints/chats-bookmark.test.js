@@ -27,7 +27,7 @@ app.use((req, _res, next) => {
 });
 app.use('/api/chats', chatsRouter);
 
-// The session of the page's tab the requests stand in for.
+// Tab session sent with the test requests.
 const TAB = crypto.randomUUID();
 
 /** @returns {Promise<{status: number, data: any}>} */

@@ -45,7 +45,7 @@ app.use('/api/characters', charactersRouter);
  * @param {Buffer|string} file
  * @returns {Promise<any>}
  */
-// The session of the page's tab the requests stand in for.
+// Tab session sent with the test requests.
 const TAB = crypto.randomUUID();
 
 async function postUpload(urlPath, body, file) {

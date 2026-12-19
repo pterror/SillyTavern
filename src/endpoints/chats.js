@@ -299,16 +299,16 @@ export const router = express.Router();
 router.use(requireSessionHeader);
 
 /**
- * What became of a draft the page asked to keep: kept, laid over whatever else was written in it since the text it was
- * written over; not kept because what it follows is gone; null when it could not be kept now, to be asked again
+ * Outcome of a draft save. 'saved': merged over any newer writes to that draft; 'missing': the message or chat it
+ * belongs to is gone; null: not saved now, the page should retry.
  * @typedef {'saved' | 'missing' | null} DraftLeft
  */
 
 /**
  * @param {import('express').Request} request
- * @param {unknown} given `{ owner, text, changes, tab?, change? }` (`DraftSave`), with `avatar_url` or `group_id` when
- *   it is another chat than the request's
- * @returns {Promise<{ left: DraftLeft, text?: string }>} text: the draft now, when kept
+ * @param {unknown} given `{ owner, text, changes, tab?, change? }` (`DraftSave`), plus `avatar_url` or `group_id` for a
+ *   chat other than the request's
+ * @returns {Promise<{ left: DraftLeft, text?: string }>} text: the stored draft, when saved
  */
 async function keepDraft(request, given) {
     if (given === null || typeof given !== 'object') return { left: null };
@@ -328,25 +328,24 @@ async function keepDraft(request, given) {
             const save = { text: draft.text, changes: draft.changes, ...(typeof draft.tab === 'string' ? { tab: draft.tab } : {}), ...(typeof draft.change === 'string' ? { change: draft.change } : {}) };
             const saved = await chat.store.chats.saveDraft({ tree: chat.tree, owner, save, actor: chat.session.actor() });
             if (saved === null) {
-                console.warn('A draft was not kept: its changes do not fit its text');
+                console.warn('draft not saved: changes do not apply to its text');
                 return { left: null };
             }
             return { left: 'saved', text: saved };
         };
-        // A greeting's draft is written in its card's lane, as the card's writes are, so it is never kept after a
-        // write that takes the greeting away (`writeCard`)
+        // Greeting drafts go through the card's serialized lane so a `writeCard` that removes the greeting can't be
+        // followed by a stale draft save.
         return card === null ? await keep() : await chat.store.lib.serialized(TYPE.character, card, keep);
     } catch (error) {
-        console.error('A draft was not kept:', error);
+        console.error('draft not saved:', error);
         return { left: null };
     }
 }
 
 /**
- * An action that takes the person away from where their chat ended, or that opens a chat with drafts the page holds
- * unconfirmed, carries those drafts as `leaving`: each kept before the action is answered. Best effort: a draft not
- * kept never fails the action. The answer's `left` names each draft carried (its chat, owner, the text and the `tab`
- * it was carried with) with what became of it, and the draft as it is now.
+ * Saves the unconfirmed drafts a request carries in `leaving` before the action runs. Best effort: a failed save never
+ * fails the action. The response's `left` lists each draft (chat, owner, text, `tab`) with its DraftLeft and the
+ * stored text.
  */
 router.use(async function keepLeavingDrafts(request, response, next) {
     const leaving = request.body?.leaving;
@@ -399,7 +398,7 @@ function firstMessageStateForPage(request, chat) {
  * @param {import('express').Request} request
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {string} avatar
- * @returns {Promise<{ id: number } | null>} the greeting the character's info shows, while the card has it
+ * @returns {Promise<{ id: number } | null>} the selected greeting, or null if the card no longer has it
  */
 async function selectedGreetingOf(request, chat, avatar) {
     const { directories } = request.user;
@@ -422,8 +421,7 @@ async function touchesFirstMessage(chat, nodeIds) {
 }
 
 /**
- * Shapes messages, alternatives and openings for the page: their token counts, and the answer's part with the values
- * of the macros they draw
+ * Counts tokens of the sent messages, alternatives and openings, and returns their macro values.
  * @param {import('express').Request} request
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {import('../message-counts.js').CountSources} sources
@@ -438,11 +436,10 @@ async function shapeSent(request, chat, sources) {
 }
 
 /**
- * A chat's open answer's values, with those of the macros the page holds for the person (`macro_sources`), in the chat
- * opened
+ * Adds macro values for the page's person-scoped sources (`macro_sources`) to `shaped`.
  * @param {import('express').Request} request
  * @param {import('../chat-request.js').ChatContext} chat
- * @param {Record<string, any>[]} messages the messages opened
+ * @param {Record<string, any>[]} messages
  * @param {unknown} sources
  * @param {{ macro_values?: import('../message-macros.js').ScopeValues[] }} shaped
  * @returns {Promise<{ macro_values?: import('../message-macros.js').ScopeValues[] }>}
@@ -455,8 +452,7 @@ async function withPersonMacros(request, chat, messages, sources, shaped) {
 }
 
 /**
- * The draft of where an answer leaves the chat ending, and what became of the drafts the request carried
- * (`keepLeavingDrafts`)
+ * The draft at the chat's end, plus `left` from `keepLeavingDrafts` when the request carried drafts.
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
  * @returns {Promise<{ draft: import('../chat-drafts.js').WireDraft | undefined, left?: object[] }>}
@@ -466,12 +462,12 @@ async function chatEndFields(response, chat) {
 }
 
 /**
- * What the page shows once an edit went to the alternative with its text, from the edited message down
+ * The line from the edited message down, after an edit switched to an existing alternative with the same text.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {string | null} parent the edited message's parent; null for a first message
- * @param {{ node_id: string } | { greeting_id: number }} same the alternative it went to
+ * @param {{ node_id: string } | { greeting_id: number }} same the alternative switched to
  */
 async function loadSameSwipe(request, response, chat, parent, same) {
     const { chats } = chat.store;
@@ -497,7 +493,7 @@ async function loadSameSwipe(request, response, chat, parent, same) {
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {{ avatar_url?: unknown, group_id?: unknown, go_to?: unknown, fresh?: unknown, send_keys?: unknown, with_group?: unknown, with_character?: unknown, parts?: unknown, macro_sources?: unknown }} body
- *   `go_to`: the tab goes to that message first (`ChatEngine.goTo`); null: to the tree's opening
+ *   `go_to`: message to move the tab to first (`ChatEngine.goTo`); null: the tree's opening
  * @returns {Promise<{ status: number, body?: object }>}
  */
 async function openedChatOf(request, response, body) {
@@ -602,7 +598,7 @@ router.post('/bookmark', validateAvatarUrlMiddleware, async function (request, r
 });
 
 /**
- * A free name of the form "<character or group> - <token>N".
+ * First unused name of the form "<character or group> - <token>N".
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {'Branch #' | 'Bookmark #'} [token]
  */
@@ -626,8 +622,7 @@ router.post('/bookmark-name', validateAvatarUrlMiddleware, async function (reque
 });
 
 /**
- * Names a row of the chat list: renames the bookmark that names it, or the one at its message, or bookmarks its
- * message.
+ * Renames a chat list row: its own bookmark, else the bookmark at its message, else creates one there.
  */
 router.post('/rename', validateAvatarUrlMiddleware, async function (request, response) {
     try {
@@ -647,8 +642,8 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
 });
 
 /**
- * Deletes a row of the chat list: what only its line holds (`ChatEngine.deleteLine`), or, for a bookmark at a
- * message no tip shows, the bookmark.
+ * Deletes a chat list row: the messages only its line holds (`ChatEngine.deleteLine`), or for a bookmark not on any
+ * tip's line, just the bookmark.
  */
 router.post('/delete', validateAvatarUrlMiddleware, async function (request, response) {
     try {
@@ -673,8 +668,8 @@ router.post('/delete', validateAvatarUrlMiddleware, async function (request, res
 });
 
 /**
- * Starts over from the opening: the tab goes to the tree's opening (`ChatEngine.goTo`), and the chat opens there;
- * nothing is created. With `delete_line`, what only the line ending there holds is deleted first.
+ * Moves the tab to the tree's opening (`ChatEngine.goTo`) and opens the chat there; creates nothing. With
+ * `delete_line`, first deletes the messages only the current line holds.
  */
 router.post('/new', validateAvatarUrlMiddleware, async function (request, response) {
     try {
@@ -800,7 +795,7 @@ router.post('/message/edit-batch', validateAvatarUrlMiddleware, async function (
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
- * @param {string[]} nodeIds the messages stored under the opening `applyPageWrites` stored
+ * @param {string[]} nodeIds messages stored under the opening `applyPageWrites` stored
  */
 async function firstAppendedBody(request, response, chat, nodeIds) {
     return { ok: true, node_ids: nodeIds, stored: storedMessagesOf(response) ?? undefined, ...await chatEndFields(response, chat), message_counts: await storedMessageCounts(request, chat, nodeIds), macro_values: await storedMessageMacros(request, chat, nodeIds), authorship: await storedAuthorship(chat, nodeIds), links: await storedChatLinks(request.user.directories, chat, nodeIds), ...await firstMessageStateForPage(request, chat) };
@@ -809,7 +804,7 @@ async function firstAppendedBody(request, response, chat, nodeIds) {
 /**
  * @param {import('express').Request} request
  * @param {import('../chat-request.js').ChatContext} chat
- * @param {{ ok: boolean, node_ids: string[] }} result what `appendMessages` did
+ * @param {{ ok: boolean, node_ids: string[] }} result from `appendMessages`
  */
 async function appendedBody(request, chat, result) {
     if (!result.ok) return result;
@@ -821,7 +816,7 @@ async function appendedBody(request, chat, result) {
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {string} after
- * @param {{ ok: boolean, node_id?: string | null }} result what `graftMessage` did
+ * @param {{ ok: boolean, node_id?: string | null }} result from `graftMessage`
  */
 async function graftedBody(request, response, chat, after, result) {
     if (!result.ok) return result;
@@ -885,8 +880,8 @@ router.post('/first-message/swipes', validateAvatarUrlMiddleware, async function
 });
 
 /**
- * The chat's opening becomes `avatar_url`'s card greeting `greeting_id`, refused unless its text still hashes to
- * `expected_hash`: in that character's chat, or in the group `group_id`'s when given (one of its members).
+ * Sets the chat's opening to greeting `greeting_id` of `avatar_url`'s card; 409 unless its text hashes to
+ * `expected_hash`. Applies to that character's chat, or to group `group_id`'s chat (the character must be a member).
  */
 router.post('/first-message/use-greeting', validateAvatarUrlMiddleware, async function (request, response) {
     try {
@@ -1012,8 +1007,8 @@ router.post('/message/swipe/delete', validateAvatarUrlMiddleware, async function
 });
 
 /**
- * @param {unknown} given a select's `sibling`: `{ parent, index }`, `parent` the stored message whose reply at `index`
- *   to go to, null for the tree's opening at `index`
+ * @param {unknown} given a select's `sibling`: `{ parent, index }`; go to reply `index` of stored message `parent`, or
+ *   to opening `index` when `parent` is null
  * @returns {{ parent: string | null, index: number } | null}
  */
 function siblingOf(given) {
@@ -1024,8 +1019,8 @@ function siblingOf(given) {
 }
 
 /**
- * The answer to a select that reached a card greeting no stored opening holds: the greeting as the opening the session
- * shows, with the first-message state
+ * Response for a select that landed on an unstored card greeting: the greeting as the shown opening, plus the
+ * first-message state.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
@@ -1040,8 +1035,7 @@ async function cardGreetingReached(request, response, chat) {
 }
 
 /**
- * @param {unknown} given a page's name for a message: `{ node_id }` for a stored one, `{ greeting_id, avatar }` for a
- *   card greeting no stored opening holds
+ * @param {unknown} given `{ node_id }` for a stored message, `{ greeting_id, avatar }` for an unstored card greeting
  * @param {import('../chat-request.js').ChatContext} chat
  * @returns {Promise<{ node_id: string } | { greeting: import('../chat-engine.js').GreetingRef } | null>}
  */
@@ -1054,8 +1048,8 @@ async function messageNamed(given, chat) {
 }
 
 /**
- * @param {unknown} given a select's `beside`: `{ of, side }`, `of` the message moved from as `messageNamed` takes it,
- *   `side` 'before' or 'after' (`ChatEngine.goBeside`)
+ * @param {unknown} given a select's `beside`: `{ of, side }`; `of` as `messageNamed` takes it, `side` 'before' or
+ *   'after' (`ChatEngine.goBeside`)
  * @param {import('../chat-request.js').ChatContext} chat
  */
 async function besideOf(given, chat) {
@@ -1066,13 +1060,13 @@ async function besideOf(given, chat) {
 }
 
 /**
- * The line the tab shows, for a page to show in place of its own: what a write that changes it answers with, and a
- * refused move. Below `below` when the line has it (`below` then names it), else from its opening (`below` null, with
- * the opening the session shows).
+ * The tab's current line, sent after a write that changes it or a refused move so the page can replace its own. Starts
+ * after `below` if the line contains it (`below` echoed), else from the opening (`below` null, plus first-message
+ * state).
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
- * @param {unknown} [below] the message the page shows above what the write changed
+ * @param {unknown} [below] node id of the last message above the change
  */
 async function shownLine(request, response, chat, below) {
     const { chats } = chat.store;
@@ -1094,8 +1088,8 @@ async function shownLine(request, response, chat, below) {
 }
 
 /**
- * The siblings beside each message named (`of`, as `messageNamed` takes them), as a left or right move would show them
- * (`ChatEngine.nearSiblings`), in the order named; null for one the chat doesn't have
+ * Left and right siblings for each entry of `of` (as `messageNamed` takes them), via `ChatEngine.nearSiblings`, in
+ * order; null for messages not in the chat.
  */
 router.post('/near-siblings', validateAvatarUrlMiddleware, async function (request, response) {
     try {
@@ -1207,7 +1201,7 @@ router.post('/metadata', validateAvatarUrlMiddleware, async function (request, r
 });
 
 /**
- * The metadata at the chat's line where the request's session is
+ * Chat metadata at the request session's landing message.
  * @param {import('../chat-request.js').ChatContext} chat
  * @returns {Promise<{ at: string | null, state: Record<string, unknown> }>}
  */
@@ -1219,11 +1213,11 @@ async function landedMetadata(chat) {
 }
 
 /**
- * Writes changes made from the chat's metadata where the request's session is, as `/metadata` writes them
+ * Applies `edit` to the metadata at the request session's landing message, as `/metadata` does.
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {(state: Record<string, unknown>) => { set?: Record<string, unknown>, unset?: string[] }} edit
- * @returns {Promise<boolean>} whether they were written; when not, the refusal is sent
+ * @returns {Promise<boolean>} false after sending the 409 refusal
  */
 async function editMetadata(response, chat, edit) {
     const actor = chat.session.actor();
@@ -1235,10 +1229,9 @@ async function editMetadata(response, chat, edit) {
 }
 
 /**
- * Stores a message after `after_node_id` as `/message/append` does, or between it and `before_node_id` as
- * `/message/graft` does, and answers as that route does, with the line the tab shows (`shown`, as `/message/graft` has
- * it). With no `after_node_id` it goes under the unstored opening `first_message` as `/message/append` stores it, or,
- * in a chat with no stored message, is the opening.
+ * Stores a message after `after_node_id` (like `/message/append`) or between it and `before_node_id` (like
+ * `/message/graft`), and responds like that route plus `shown` (see shownLine). Without `after_node_id` the message goes
+ * under the unstored opening `first_message`, or becomes the opening in a chat with no stored messages.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('../chat-request.js').ChatContext} chat
@@ -1276,7 +1269,7 @@ async function storeMessage(request, response, chat, message) {
 
 /**
  * @param {any} body
- * @returns {string | null} why the body doesn't say where a message goes and what it says
+ * @returns {string | null} validation error, or null if valid
  */
 function messageRequestRefusal(body) {
     if (body.after_node_id !== undefined && typeof body.after_node_id !== 'string') return 'after_node_id must be a string';
@@ -1412,7 +1405,7 @@ async function timedEffectRequest(request) {
 }
 
 /**
- * The chat's line and metadata where the request's session is
+ * Line and metadata at the request session's landing message.
  * @param {import('../chat-request.js').ChatContext} chat
  */
 async function landedLine(chat) {
@@ -1457,9 +1450,6 @@ router.post('/timed-effect/set', validateAvatarUrlMiddleware, async function (re
     }
 });
 
-/**
- * Exports the line ending at a message as plain text.
- */
 router.post('/export', validateAvatarUrlMiddleware, async function (request, response) {
     const nodeId = typeof request.body?.node_id === 'string' ? request.body.node_id : '';
     if (!nodeId) return response.sendStatus(400);
@@ -1488,8 +1478,8 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
  * @param {import('express').Request} request
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {string} chatText
- * @returns {Promise<string | null | undefined>} the last message stored, where the tab goes so the line is listed;
- *   null when none is, undefined when the chat couldn't be stored
+ * @returns {Promise<string | null | undefined>} last stored message (the tab moves there so the line is listed); null
+ *   if nothing was stored, undefined if storing failed
  */
 async function importChatText(request, chat, chatText) {
     const lines = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
@@ -1517,7 +1507,7 @@ router.post('/group/import', async function (request, response) {
         }
         const end = await importChatText(request, chat, fs.readFileSync(pathToUpload, 'utf8'));
         if (end === undefined) {
-            console.error('Group chat import failed: the chat could not be stored.');
+            console.error('Group chat import failed: cannot store chat');
             return response.send({ error: true });
         }
         return response.send({ res: true, node_id: end });
@@ -1677,8 +1667,8 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
 const TAB_SESSION_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * Starts a window's page (`startWindow`): `session`, the window's home session, else none for a window that needs one,
- * a duplicate of the window `from` is the home of. Answers the window's home session and its chat tab's session.
+ * Starts a window's page (`startWindow`). `session`: existing home session; null for a new window, which duplicates the
+ * window whose home is `from` when given. Responds with the home session and the chat tab's session.
  */
 router.post('/session/start', async function (request, response) {
     try {

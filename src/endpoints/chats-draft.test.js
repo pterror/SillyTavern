@@ -53,7 +53,7 @@ await new Promise(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
 /**
- * The opening an answer says the session shows, as the page sends it
+ * The response's `first_message`, stripped to the content the page sends back.
  * @param {any} body
  */
 function shownOpening(body) {
@@ -70,8 +70,7 @@ async function post(route, body, tab) {
 const said = (mes, extra = {}) => ({ name: 'User', is_user: true, mes, send_date: 1, extra });
 
 /**
- * A text with the change from the draft it was written over, as a tab's editor gives it: one replacement of what
- * differs
+ * `text` as a tab's editor sends it: a single replacement change from `base`.
  * @param {string} base
  * @param {string} text
  */

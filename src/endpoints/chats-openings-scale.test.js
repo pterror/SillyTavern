@@ -68,7 +68,7 @@ async function post(route, tab, body) {
 }
 
 /**
- * The store reads a run makes: how many chat queries, and which whole entities it reads
+ * Counts chat queries and collects ids of whole-entity reads during `run`.
  * @param {() => Promise<unknown>} run
  */
 async function reads(run) {
@@ -97,7 +97,7 @@ async function reads(run) {
 }
 
 /**
- * A character of `n` greetings and its chat, imported with an opening for each greeting, each the greeting's text
+ * Writes a character with `n` greetings and adds one opening per greeting, with the greeting's text.
  * @param {string} avatar
  * @param {number} n
  */
@@ -114,7 +114,7 @@ async function importedChat(avatar, n) {
 }
 
 /**
- * Uses one greeting in the chat, then reads the siblings beside the opening it went to
+ * Uses `greeting` in the chat, then reads the near siblings of the resulting opening.
  * @param {string} avatar
  * @param {{ id: number, text: string }} greeting
  * @param {string} tab

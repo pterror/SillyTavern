@@ -60,7 +60,7 @@ async function writeCharacter(avatar, name) {
 }
 
 /**
- * Two lines under one opening, the tab at the end of the second: g, then a1, a2 and b1, b2 under g.
+ * Opening g with lines a1 -> a2 and b1 -> b2; the tab ends at b2.
  * @param {{ avatar?: string, group?: string }} owner
  */
 async function twoLines(owner) {
