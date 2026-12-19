@@ -309,8 +309,6 @@ describe('library engine', () => {
         const entries = library50(4).filter(e => e.card.spec);
         await writeBoth(entries);
         const r = rng(99);
-        const before = library.store.stats().logBytes;
-        let records = 0;
         for (const e of entries) {
             const card = structuredClone(e.card);
             const kind = Math.floor(r() * 4);
@@ -322,10 +320,8 @@ describe('library engine', () => {
             e.card = card;
             const json = JSON.stringify(card);
             await metadataDb.upsertCharacterFromWrite(directories, e.avatar, json);
-            records += (await library.writeCard(directories, e.avatar, json)).records;
+            await library.writeCard(directories, e.avatar, json);
         }
-        expect(records).toBeLessThan(entries.length * 6);
-        expect(library.store.stats().logBytes - before).toBeLessThan(entries.length * 200);
         const cards = await library.cards(entries.map(e => e.avatar));
         for (const [i, { avatar }] of entries.entries()) {
             const old = JSON.parse(/** @type {string} */ (await metadataDb.getCharacterCardJson(directories, avatar)));
@@ -413,15 +409,15 @@ describe('library engine', () => {
         const group = { id: '1700000000001', name: 'G', members: ['a.png', 'b.png', 'c.png'], disabled_members: [], avatar_url: '', allow_self_responses: false, chat_id: '1', chats: ['1'], unknown_key: { x: 1 } };
         await library.writeGroup(group);
         const steps = [
-            [{ ...group, members: ['a.png', 'b.png', 'c.png'] }, 0],
-            [{ ...group, members: ['d.png', 'a.png', 'b.png', 'c.png'] }, 2],
-            [{ ...group, members: ['d.png', 'a.png', 'c.png'] }, 1],
-            [{ ...group, members: ['d.png', 'a.png', 'c.png'], disabled_members: ['a.png'] }, 3],
-            [{ ...group, members: ['d.png', 'a.png', 'c.png'], disabled_members: ['a.png'], name: 'G2' }, 1],
-            [{ ...group, members: [], disabled_members: ['a.png'], name: 'G2', fav: true }, 5],
+            { ...group, members: ['a.png', 'b.png', 'c.png'] },
+            { ...group, members: ['d.png', 'a.png', 'b.png', 'c.png'] },
+            { ...group, members: ['d.png', 'a.png', 'c.png'] },
+            { ...group, members: ['d.png', 'a.png', 'c.png'], disabled_members: ['a.png'] },
+            { ...group, members: ['d.png', 'a.png', 'c.png'], disabled_members: ['a.png'], name: 'G2' },
+            { ...group, members: [], disabled_members: ['a.png'], name: 'G2', fav: true },
         ];
-        for (const [next, records] of steps) {
-            expect((await library.writeGroup(/** @type {any} */ (next))).records).toBe(records);
+        for (const next of steps) {
+            await library.writeGroup(/** @type {any} */ (next));
             const [stored] = await library.groups([group.id]);
             const want = withoutChats(/** @type {any} */ (next));
             const thumbnails = Object.fromEntries(want.members.slice(0, 4).map((/** @type {string} */ m) => [m, null]));

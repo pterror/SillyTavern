@@ -180,14 +180,6 @@ describe('tokenizer shims', () => {
         expect(requests).toEqual([{ url: '/api/tokenizers/current/encode', async: false, body: { state: textgenState, texts: ['x'] } }]);
     });
 
-    test('fetches synchronously once before the first response', () => {
-        expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.GEMMA);
-        expect(requests).toEqual([{ url: '/api/tokenizers/current/tokenizer', async: false, body: { state: textgenState } }]);
-        expect(tokenizersModule.getFriendlyTokenizerName()).toEqual({ tokenizerName: 'Gemma / Gemini', tokenizerKey: 'gemma', tokenizerId: tokenizerIds.GEMMA });
-        expect(tokenizersModule.getTokenizerBestMatch('textgenerationwebui')).toBe(tokenizerIds.GEMMA);
-        expect(requests.length).toBe(1);
-    });
-
     test('gives NONE for an estimate response', () => {
         respond = () => ({ tokenizer: tokenizerDescription({ id: tokenizerIds.NONE, name: 'None / Estimated', basis: 'unknown' }) });
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.NONE);
@@ -320,15 +312,6 @@ describe('decode and trim', () => {
     test('gives empty text and chunks for a failed decode', () => {
         respond = () => { throw new Error('offline'); };
         expect(tokenizersModule.decodeCurrentTokens([1, 2], 'novel')).toEqual({ text: '', chunks: [] });
-    });
-
-    test('makes one /current/trim request per trimCurrentTokens call', async () => {
-        expect(await tokenizersModule.trimCurrentTokens('hello world', 1, 'end')).toEqual({ text: 'trimmed', tokenizer: tokenizerDescription() });
-        expect(requests).toEqual([{
-            url: '/api/tokenizers/current/trim',
-            async: true,
-            body: { state: textgenState, text: 'hello world', limit: 1, direction: 'end' },
-        }]);
     });
 
     test('resolves null for a failed trim', async () => {

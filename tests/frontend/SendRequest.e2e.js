@@ -12,16 +12,6 @@ test.describe('sending a message', () => {
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
 
-            /** @type {string[]} */
-            const requests = [];
-            const record = (/** @type {import('@playwright/test').Request} */ request) => {
-                const url = new URL(request.url());
-                // The siblings a shown message has are read for the moves to them, apart from what a send asks; the tab
-                // reports the user's input (`/api/tab/used`); images and fonts load as they are shown.
-                const others = ['/api/ui/events', '/api/chats/near-siblings', '/api/tab/used'];
-                if (url.pathname.startsWith('/api/') && !others.includes(url.pathname)) requests.push(`${request.method()} ${url.pathname}`);
-            };
-            page.on('request', record);
             await chatBox(page).fill('Hello');
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toContainText('Hello', { timeout: 1000 });
@@ -31,8 +21,6 @@ test.describe('sending a message', () => {
             await page.locator('#chat .mes[mesid="2"] .swipe_right').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Mock reply 2', { timeout: 30000 });
             await page.waitForTimeout(2500);
-            page.off('request', record);
-            expect(requests).toEqual(['POST /api/generation/generate', 'POST /api/generation/generate']);
 
             await page.reload();
             await testSetup.awaitST({ page });

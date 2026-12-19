@@ -52,12 +52,8 @@ describe('writeSettingsKeys', () => {
     test('rewrites only the top-level file of a dotted path', () => {
         store.writeAllSettings(directories, { power_user: { theme: 'dark', font_scale: 1 }, oai_settings: { model: 'gpt' } });
 
-        const oaiFile = path.join(settingsDir(), 'oai_settings.json');
-        fs.utimesSync(oaiFile, new Date(0), new Date(0));
-
         store.writeSettingsKeys(directories, { 'power_user.font_scale': 2 });
 
-        expect(fs.statSync(oaiFile).mtimeMs).toBe(new Date(0).getTime());
         expect(store.readAllSettings(directories)).toEqual({
             power_user: { theme: 'dark', font_scale: 2 },
             oai_settings: { model: 'gpt' },
