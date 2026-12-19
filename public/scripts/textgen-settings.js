@@ -73,14 +73,13 @@ export const SERVER_INPUTS = {
 };
 
 const KOBOLDCPP_ORDER = structuredClone(TEXT_SAMPLER_ORDER.schema.default);
-// The settings' defaults are their schema entries'; the backends' addresses (`connection/url` is the one in use's) are
-// given here.
+// Defaults come from the settings schema. `server_urls` holds per-type URLs; the active one is `connection/url`.
 export const textgenerationwebui_settings = strictContainer('textgenerationwebui_settings', { ...pageDefaults('textgenerationwebui_settings'), server_urls: {} });
 
 export { textgen_types };
 
 /**
- * Shows the backend and server addresses the page was given.
+ * Writes `type` and `server_urls` into the connection inputs.
  * @param {boolean} typeChanged
  */
 export function showTextGenConnection(typeChanged) {
@@ -199,14 +198,12 @@ export async function loadTextGenSettings(loadedSettings) {
 }
 
 /**
- * Shows text completion settings as the server resolves them for the window's range, as a preset switched on or off
- * changes them, firing no save handlers.
- * @param {Record<string, any>} values the settings changed, by key in `textgenerationwebui_settings`, but for the
- *   connection's
+ * Applies server-resolved text completion settings (e.g. after a preset toggle) without firing save handlers.
+ * @param {Record<string, any>} values changed keys of `textgenerationwebui_settings`, excluding connection keys
  */
 export function textGenFromServer(values) {
     for (const [key, value] of Object.entries(values)) {
-        // The settings panel shows a server-owned setting from the view; assigning one would write it back.
+        // The new UI renders server-owned keys itself; assigning one here would save it back.
         if (isServerOwned(key) && newUiStarted()) continue;
         if (setting_names.includes(key)) setSettingByName(key, value);
         else textgenerationwebui_settings[key] = value;
@@ -280,7 +277,7 @@ async function getStatusTextgen() {
     }
 
     try {
-        // The server checks the connection as the settings have it, with the changes not yet saved.
+        // Sends unsaved settings changes so the status check uses the URL currently entered.
         const response = await postCarryingSettings(url, chatMacroScope() ?? {}, { signal: abortStatusCheck.signal });
 
         const data = await response.json();
@@ -381,7 +378,7 @@ export function bindTextGenSettings(settings) {
     settings.bind(textgenerationwebui_settings, 'textgenerationwebui_settings');
     settings.watchSamplers(() => showSamplerControls());
     showSamplerControls();
-    void importBrowserSamplerSelect().catch(error => console.warn('[settings] the sampler select stays in the browser:', error));
+    void importBrowserSamplerSelect().catch(error => console.warn('bindTextGenSettings: importBrowserSamplerSelect failed:', error));
 }
 
 export function initTextGenSettings() {
@@ -561,7 +558,7 @@ export function initTextGenSettings() {
             { id: 'api_key_generic', secret: SECRET_KEYS.GENERIC },
         ];
 
-        // A key typed for the type in use is stored and chosen; the others typed are only stored.
+        // Only the active type's key becomes the chosen secret; other typed keys are only written.
         const inUse = textgenerationwebui_settings.type === OPENROUTER ? 'api_key_openrouter-tg' : `api_key_${textgenerationwebui_settings.type}`;
         for (const key of keys) {
             const keyValue = String($(`#${key.id}`).val()).trim();

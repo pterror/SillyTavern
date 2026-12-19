@@ -1245,7 +1245,7 @@ async function downloadOllamaModel() {
 
         toastr.info('Download may take a while, please wait...', 'Working on it');
 
-        // The server downloads to the Ollama server the settings name, with the changes not yet saved.
+        // Sends unsaved settings changes so the server reaches the Ollama URL currently entered.
         const response = await postCarryingSettings('/api/backends/text-completions/ollama/download', { ...chatMacroScope(), name });
 
         if (!response.ok) {
@@ -1305,7 +1305,7 @@ async function downloadTabbyModel() {
 
         toastr.info('Downloading. Check the Tabby console for progress reports.');
 
-        // The server downloads to the TabbyAPI server the settings name, with the changes not yet saved.
+        // Sends unsaved settings changes so the server reaches the TabbyAPI URL currently entered.
         const response = await postCarryingSettings('/api/backends/text-completions/tabby/download', { ...chatMacroScope(), ...params });
 
         if (response.status === 403) {

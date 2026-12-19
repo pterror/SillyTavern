@@ -17,7 +17,7 @@ import { pageKeyOf } from './setting-schemas.js';
 const keyOf = (/** @type {import('../../packages/areas/settings/setting.js').SettingDeclaration} */ declaration, /** @type {string | undefined} */ key = undefined) =>
     pageKeyOf(declaration, 'textgenerationwebui_settings', key);
 
-// The text completion settings the page shows in its controls, by their keys in `textgenerationwebui_settings`.
+// Keys of `textgenerationwebui_settings` bound to settings panel controls.
 export const setting_names = [
     keyOf(TEXT_TEMP), keyOf(TEXT_TEMPERATURE_LAST), keyOf(TEXT_REP_PEN), keyOf(TEXT_REP_PEN_RANGE),
     keyOf(TEXT_REP_PEN_DECAY), keyOf(TEXT_REP_PEN_SLOPE), keyOf(TEXT_NO_REPEAT_NGRAM_SIZE), keyOf(TEXT_TOP_K),
