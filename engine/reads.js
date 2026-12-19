@@ -1,23 +1,22 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
- * A store's reads go through snapshots: every read a reading makes of one store, however many and whatever is awaited
- * between them, sees the state of the store when its first one ran. A write made within a reading (or within one
- * inside it) moves it on: its reads after the write settles see a state that includes the write. A read outside any
- * reading sees the state when it runs.
+ * Snapshot-isolated reads. Within a `reading`, all reads of one store, across any awaits, see the store as of the
+ * reading's first read of it. A write inside the reading (or a nested one) releases that snapshot, so reads after the
+ * write settles include it. A read outside any reading uses a fresh snapshot per call.
  */
 
 /**
  * @typedef {{ snapshot: any, facts: Map<unknown, unknown> }} Held
- * @typedef {{ meets: (changes: unknown) => boolean }} Visited what reads depended on: `meets` says whether a store's
- *   change, as its `watch` gives it, changed any of it
+ * @typedef {{ meets: (changes: unknown) => boolean }} Visited key ranges reads depended on; `meets(changes)` is true
+ *   if a `watch` changes object touched any of them
  * @typedef {{ parent: Reading | null, held: Map<object, Held>, visits: Set<Visited>, ended: boolean }} Reading
  */
 
 /** @type {AsyncLocalStorage<Reading>} */
 const current = new AsyncLocalStorage();
 
-/** @type {WeakMap<object, object>} the native store behind each store this module hands out */
+/** @type {WeakMap<object, object>} wrapped store -> native store */
 const nativeOf = new WeakMap();
 
 /** @type {WeakMap<object, Map<unknown, () => unknown>>} */
@@ -41,7 +40,7 @@ function end(r) {
 }
 
 /**
- * Runs `read` as one reading, which ends when it settles.
+ * Runs `read` in a new reading, ended (snapshots released) when it settles.
  * @template T
  * @param {() => Promise<T> | T} read
  * @returns {Promise<T>}
@@ -56,8 +55,8 @@ export async function reading(read) {
 }
 
 /**
- * A reading whose end is not one call's: `run` enters it and `end` ends it, after which reads in it see the state when
- * each runs. `visited`: what it and the readings within it have read, up to now and as they read on.
+ * A reading with a manual lifetime: `run` enters it, `end` ends it; after `end`, reads in it take a fresh snapshot per
+ * call. `visited()` covers everything read in it and in nested readings, including future reads.
  * @returns {{ run: <T>(fn: () => T) => T, end: () => void, visited: () => Visited }}
  */
 export function openReading() {
@@ -68,8 +67,8 @@ export function openReading() {
 }
 
 /**
- * Runs `fn` outside every reading, as work no caller's reading is waiting on: the readings it opens are no one's
- * within, and its writes move none.
+ * Runs `fn` outside any reading, for background work: readings it opens have no parent, and its writes don't release
+ * the caller's snapshots.
  * @template T
  * @param {() => T} fn
  * @returns {T}
@@ -79,7 +78,7 @@ export function outsideReadings(fn) {
 }
 
 /**
- * Has each snapshot this module takes of `store` remember what `now()` was when it was taken.
+ * Records `now()` under `key` in every snapshot taken of `store`, for `asOfSnapshot`.
  * @param {object} store
  * @param {unknown} key
  * @param {() => unknown} now
@@ -91,14 +90,14 @@ export function rememberAtSnapshots(store, key, now) {
 }
 
 /**
- * What `key`'s `now()` was when the current reading's snapshot of `store` was taken, taking the snapshot if it has none
- * yet; outside a reading, or for a store not read through snapshots, what it is now.
+ * Value of `key`'s `now()` at the current reading's snapshot of `store` (taking the snapshot if needed). Outside a
+ * reading, or for an unwrapped store, calls `now()`.
  * @param {object} store
  * @param {unknown} key
  */
 export function asOfSnapshot(store, key) {
     const now = factsOf.get(store)?.get(key);
-    if (!now) throw new Error('asOfSnapshot: nothing remembered under this key');
+    if (!now) throw new Error('asOfSnapshot: key not registered with rememberAtSnapshots');
     const native = nativeOf.get(store);
     const r = active();
     if (!native || !r) return now();
@@ -126,8 +125,8 @@ function held(r, store, native) {
 }
 
 /**
- * Moves the current reading, and each it is inside, past a write to `store` made on its behalf elsewhere (as by a
- * queue that commits many callers' records at once).
+ * Releases the current reading's and its ancestors' snapshots of `store` after a write made on its behalf elsewhere
+ * (e.g. by a queue that batches many callers' commits).
  * @param {object} store
  */
 export function wrote(store) {
@@ -148,8 +147,8 @@ function moved(native) {
 }
 
 /**
- * @param {any} native a store of the binding
- * @param {string[]} reads the names of the reads a snapshot has
+ * @param {any} native binding store
+ * @param {string[]} reads `Snapshot` read method names
  */
 function throughSnapshots(native, reads) {
     /** @type {Record<string, any>} */
@@ -189,7 +188,7 @@ function throughSnapshots(native, reads) {
 }
 
 /**
- * The binding with its stores read through snapshots.
+ * Wraps `binding` so each store's reads go through snapshots (see the module doc).
  * @param {any} binding
  */
 export function withSnapshotReads(binding) {

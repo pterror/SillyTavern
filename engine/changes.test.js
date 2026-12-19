@@ -35,7 +35,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
     /**
      * @param {any} store
      * @param {string} key
-     * @param {() => Promise<void>} [between] what happens between its read and its commit
+     * @param {() => Promise<void>} [between] runs between the read and the commit
      */
     const adding = (store, key, between = async () => {}) => async () => {
         const [before, basis] = [await store.text(1n, 'ext/json'), await store.version(1n)];

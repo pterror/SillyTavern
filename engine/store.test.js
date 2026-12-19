@@ -40,7 +40,7 @@ const samples = [
 ];
 
 /**
- * A record as the log keeps it: its basis is checked at its commit, not kept
+ * Strips `basis`, which the log checks at commit but doesn't store.
  * @param {Record<string, unknown>} record
  */
 function logged({ basis, ...record }) {

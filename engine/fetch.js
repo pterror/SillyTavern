@@ -54,7 +54,7 @@ function removeOtherHashes(distDir, key) {
  */
 export async function ensureEngine({ platform = currentPlatform(), releaseBase = RELEASE_BASE, distDir = DIST_DIR } = {}) {
     const key = sourceKey();
-    // A machine with a native target uses the native build only, never the wasm.
+    // Native platforms never fall back to wasm.
     const name = platform ? nativeFileName(key, platform) : wasmFileName(key);
     const existing = path.join(distDir, name);
     if (fs.existsSync(existing)) {

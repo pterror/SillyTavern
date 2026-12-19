@@ -1,14 +1,14 @@
 import { reading } from './reads.js';
 
 /**
- * A commit is applied only while each version its records name as their `basis` is still the version of what that
- * record changes (an entity's `version`, a message field's or a draft's `version`, as reads give them; null for absent).
- * Otherwise it writes nothing and throws this, for its writer to compute the change again from the store as it is.
+ * Thrown by `commit` when a record's `basis` no longer matches the current version of what it changes (an entity's,
+ * message field's or draft's `version` as reads return it; null for absent). The commit writes nothing; the caller
+ * should recompute the change from a fresh read.
  */
 export class Conflict extends Error {
     /**
-     * @param {{ conflict: string, of: string, basis: bigint | null, now: bigint | null }} stale what the stale basis
-     *   names, that basis, and the version of what it names
+     * @param {{ conflict: string, of: string, basis: bigint | null, now: bigint | null }} stale `of`: what the basis
+     *   names; `basis`: the stale version; `now`: the current version
      */
     constructor({ conflict, of, basis, now }) {
         super(conflict);
@@ -19,7 +19,7 @@ export class Conflict extends Error {
 }
 
 /**
- * @param {any} store a store of the binding
+ * @param {any} store binding store
  */
 function throwingConflicts(store) {
     const commit = store.commit;
@@ -31,7 +31,7 @@ function throwingConflicts(store) {
 }
 
 /**
- * The binding with each store's `commit` throwing `Conflict` for a stale basis.
+ * Wraps `binding` so each store's `commit` throws `Conflict` on a stale basis.
  * @param {any} binding
  */
 export function withConflicts(binding) {
@@ -46,11 +46,10 @@ export function withConflicts(binding) {
 }
 
 /**
- * Runs `change` until it settles other than by a `Conflict`, each run in a reading of its own begun when it starts, so
- * that it reads the store as that run finds it. `change` reads what its change is computed from and commits records
- * naming what they read as their basis; a run a conflict ends has had its commit write nothing, so `change` commits
- * once, after any write a run may make again. A run that names again the stale basis the run before it was refused
- * for computed its change from no newer read, so it would be refused for ever: that conflict is thrown.
+ * Retries `change` until it settles with anything but a `Conflict`. Each attempt runs in a fresh `reading`, so it sees
+ * the store as of its start. A conflicting commit writes nothing, so only the last attempt's commit lands; other
+ * writes an attempt makes are repeated on retry. If two consecutive attempts conflict on the same `of` and `basis`,
+ * `change` didn't read fresh state and would retry forever, so that conflict is rethrown.
  * @template T
  * @param {() => Promise<T>} change
  * @returns {Promise<T>}
@@ -70,7 +69,7 @@ export async function changing(change) {
 }
 
 /**
- * @param {any} store a store of the binding
+ * @param {any} store binding store
  */
 function toldBeforeResolving(store) {
     /** @type {Set<(changes: any) => void>} */
@@ -99,8 +98,8 @@ function toldBeforeResolving(store) {
 }
 
 /**
- * The binding with each store's commit resolving only after its watchers (`watch`) were told of what it changed, so
- * that what a caller does after a commit sees every view the commit changed marked.
+ * Wraps `binding` so each store's `commit` resolves only after its `watch` callbacks have received the commit's
+ * changes, so code after `await commit(...)` sees every affected view already invalidated.
  * @param {any} binding
  */
 export function withWatchesTold(binding) {
