@@ -346,12 +346,12 @@ const settingsPorts = {
     },
     async write(context, owner, range, entries) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) throw new Error(`settings not open: ${context.user.handle}`);
+        if (!document) throw new Error(`settings not open for ${context.user.handle}`);
         return document.writeAll(settingsWriteContextOf(context, owner), range, entries);
     },
     async switchPreset(context, owner, range, key, on) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) throw new Error(`settings not open: ${context.user.handle}`);
+        if (!document) throw new Error(`settings not open for ${context.user.handle}`);
         return document.switchAt(settingsWriteContextOf(context, owner), range, key, on);
     },
     async places(context, owner) {
@@ -372,7 +372,7 @@ const settingsPorts = {
     },
     async editStatements(context, owner, level, change) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) throw new Error(`settings not open: ${context.user.handle}`);
+        if (!document) throw new Error(`settings not open for ${context.user.handle}`);
         return document.editAt(settingsWriteContextOf(context, owner), level, /** @type {any} */ (change));
     },
     held: heldOf,
@@ -391,7 +391,7 @@ const settingsPorts = {
     },
     async setViewState({ user, session, device }, name, value) {
         const document = settingsDocumentOf(user.directories);
-        if (!document) throw new Error(`settings not open: ${user.handle}`);
+        if (!document) throw new Error(`settings not open for ${user.handle}`);
         const places = await document.placesOf({ session, device });
         await document.state(places, name, value, { session, device, avatar: null, groupId: null, line: null, actor: { user: user.handle, session } });
     },
