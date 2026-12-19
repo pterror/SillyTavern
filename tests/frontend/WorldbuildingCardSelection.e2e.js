@@ -80,7 +80,7 @@ test.describe('selecting cards', () => {
         await expect(bar(page)).toContainText(`All ${TITLES.length} matching`);
         await box(page, 'Saltmarrow').click();
         await expect(bar(page)).toContainText(`All ${TITLES.length} matching except 1`);
-        // Escape clears with focus in the page; a click on a checkbox doesn't move it there.
+        // Escape clears only with focus in the page, and clicking a checkbox doesn't focus it.
         await box(page, 'Saltmarrow').focus();
         await page.keyboard.press('Escape');
         await expect(bar(page)).toHaveCount(0);

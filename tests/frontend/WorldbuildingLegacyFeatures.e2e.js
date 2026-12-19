@@ -7,7 +7,7 @@ const pane = (/** @type {import('@playwright/test').Page} */ page) => worldsPane
 test.describe('legacy lorebook features', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('limits an entry to some characters in upstream\'s format', async ({ page }) => {
+    test('Character filter writes characterFilter in upstream format', async ({ page }) => {
         test.setTimeout(90_000);
         const who = 'Wren';
         const avatar = await makeCharacter(page, who);
@@ -31,7 +31,7 @@ test.describe('legacy lorebook features', () => {
         await page.keyboard.press('Escape');
     });
 
-    test('removes a character\'s own lorebook from the world switcher', async ({ page }) => {
+    test('Switch world > Remove from <character> deletes character_book', async ({ page }) => {
         const who = 'Keeper';
         const avatar = await makeCharacter(page, who, {
             character_book: { name: 'Keeper book', extensions: {}, entries: [{ id: 0, keys: ['lighthouse'], content: 'The keeper is Ida.', enabled: true, insertion_order: 0, extensions: {} }] },
@@ -46,7 +46,7 @@ test.describe('legacy lorebook features', () => {
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: `Remove from ${who}` }).click();
         await page.locator('dialog[open] .popup-button-ok').click();
-        // The tab edited it, so it closes.
+        // The pane showed the removed embedded book, so it closes.
         await expect(pane(page)).toHaveCount(0);
         await expect.poll(() => page.evaluate(async (avatar) => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');

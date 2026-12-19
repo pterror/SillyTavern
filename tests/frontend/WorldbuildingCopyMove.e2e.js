@@ -37,7 +37,7 @@ const card = (/** @type {import('@playwright/test').Page} */ page, /** @type {st
     pane(page).locator('.wb-card', { has: page.locator('.wb-card-name', { hasText: new RegExp(`^${name}$`) }) });
 
 /**
- * How many entries each world has, as the page's worlds view says.
+ * Entry count per world name, from world-links.js `worlds()`.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<Record<string, number>>}
  */

@@ -12,7 +12,7 @@ const ENTRIES = {
 test.describe('worlds page on a phone', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('shows a tapped chat name\'s card as a bottom sheet', async ({ page }) => {
+    test('tapping a .chat-name opens .wb-chat-sheet as a bottom sheet', async ({ page }) => {
         test.setTimeout(120_000);
         const book = 'Phone';
         await makeWorld(page, book, ENTRIES, { relationKinds: [{ id: 1, name: 'in' }] });
@@ -62,7 +62,7 @@ test.describe('worlds page on a phone', () => {
         await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro', { timeout: 10000 });
     });
 
-    test('shows the world as one column and opens entries over it', async ({ page }) => {
+    test('shows regions in one column and opens .wb-entry over them', async ({ page }) => {
         test.setTimeout(90_000);
         const book = 'Phone';
         await makeWorld(page, book, ENTRIES, { relationKinds: [{ id: 1, name: 'in' }] });

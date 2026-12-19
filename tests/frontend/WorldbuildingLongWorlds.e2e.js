@@ -34,15 +34,15 @@ const cards = (/** @type {import('@playwright/test').Page} */ page) =>
     worldsPane(page).locator('.wb-top > .wb-top-cell, .wb-trs > .wb-top-row');
 
 /**
- * Scrolls the pane to its end a screen at a time until `count` top-level entries are drawn, and checks at every step
- * that each entry drawn before is still drawn, at the same place, and that the ranks drawn run without a gap.
+ * Scrolls `.wb-pane` to its end until `count` top-level items are rendered. At each step asserts that `data-rank`
+ * runs from 0 without gaps and that no painted item has moved.
  * @param {import('@playwright/test').Page} page
  * @param {number} count
  */
 async function scrollThrough(page, count) {
     /** @type {Map<string, number>} */
     const seen = new Map();
-    // A pointer resting over the page would point at each card that scrolls under it.
+    // Park the pointer so cards scrolling under it don't get hovered.
     await page.mouse.move(0, 0);
     for (let step = 0; step < 4000; step++) {
         const now = await page.evaluate(() => {
@@ -56,7 +56,7 @@ async function scrollThrough(page, count) {
                 });
         });
         expect(now.findIndex((item, at) => item.rank !== at)).toBe(-1);
-        // Only what has been on screen is laid out at its own height; it stays where it was.
+        // Only painted items have their real height; once painted, an item's offset must not change.
         const moved = [];
         for (const { rank, top, painted } of now) {
             const before = seen.get(String(rank));
@@ -69,7 +69,7 @@ async function scrollThrough(page, count) {
         await pane(page).evaluate(element => element.scrollBy(0, 2 * element.clientHeight));
         await page.waitForTimeout(50);
     }
-    throw new Error(`the end of ${count} was never reached`);
+    throw new Error(`scrollThrough: end of ${count} items never reached`);
 }
 
 test.describe('long worlds', () => {

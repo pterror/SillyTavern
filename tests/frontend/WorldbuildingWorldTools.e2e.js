@@ -45,7 +45,7 @@ test.describe('world tools', () => {
         await openWorld(page, SHELF);
     });
 
-    test('operates the themed settings select by keyboard and pointer', async ({ page }) => {
+    test('#wi_character_strategy select works by keyboard and pointer', async ({ page }) => {
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: 'Activation settings…' }).click();
         const panel = pane(page).getByRole('dialog', { name: 'Activation settings' });

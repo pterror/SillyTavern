@@ -5,7 +5,7 @@ import { openWorld, storedEntry, worldsPane } from './worlds.js';
 const NAME = 'Big World';
 const COUNT = 300;
 
-// An upstream world file with a realistic mix: some off, some always in, some with secondary keys, some into the chat.
+// Upstream-format world mixing disabled, constant, secondary-key and position 4 (at depth) entries.
 const entries = Object.fromEntries(Array.from({ length: COUNT }, (_, i) => [i, {
     uid: i,
     key: [`thing${i}`, `alias${i}`],
@@ -33,7 +33,7 @@ const card = (/** @type {import('@playwright/test').Page} */ page, /** @type {nu
 
 test.describe('large world page', () => {
     test.beforeEach(async ({ page }) => {
-        // The account is the worker's: only its first page shows the onboarding.
+        // freshAccount is per worker: only its first page load shows the onboarding.
         await page.goto('/');
         const onboarding = page.locator('dialog[open] .onboarding');
         if (await onboarding.waitFor({ timeout: 5000 }).then(() => true, () => false)) {
@@ -44,12 +44,12 @@ test.describe('large world page', () => {
         await openWorld(page, NAME);
     });
 
-    test('counts every entry including disabled ones', async ({ page }) => {
+    test('.wb-landing-meta counts disabled entries too', async ({ page }) => {
         expect(OFF).toBeGreaterThan(30);
         await expect(pane(page).locator('.wb-landing-meta')).toContainText(`${COUNT} entries`);
     });
 
-    test('shows an entry\'s keys without its names on a card', async ({ page }) => {
+    test('.wb-card-triggers lists keys, not names', async ({ page }) => {
         await card(page, 2).locator('.wb-card-open').click();
         await pane(page).locator('.wb-names').getByRole('button', { name: 'Add name' }).click();
         await pane(page).locator('.wb-names').getByRole('textbox', { name: 'Name' }).fill('Second');
@@ -59,7 +59,7 @@ test.describe('large world page', () => {
         await expect(card(page, 2).locator('.wb-card-triggers .wb-key')).toHaveText(['thing2', 'alias2']);
     });
 
-    test('sets every legacy placement field from the "Entry settings" sentence', async ({ page }) => {
+    test('Entry settings sets each legacy placement field', async ({ page }) => {
         await card(page, 7).locator('.wb-card-open').click();
         await pane(page).locator('.wb-triggers .wb-tok').click();
         await pane(page).getByRole('option', { name: 'All of', exact: true }).click();

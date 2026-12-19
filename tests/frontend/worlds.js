@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 
 /**
- * The worldbuilding page in the active tab; none while another tab is active.
+ * The visible worldbuilding `.page-tab`; matches nothing while another tab is active.
  * @param {import('@playwright/test').Page} page
  */
 export function worldsPane(page) {
@@ -9,7 +9,7 @@ export function worldsPane(page) {
 }
 
 /**
- * Opens the worldbuilding page from the rail, from the active tab.
+ * Opens the worldbuilding page via the rail's `page.open.worldbuilding`.
  * @param {import('@playwright/test').Page} page
  */
 export async function showWorlds(page) {
@@ -18,7 +18,7 @@ export async function showWorlds(page) {
 }
 
 /**
- * Closes the worldbuilding page's tab, which is the active one.
+ * Closes the Worlds tab; it must be the active tab.
  * @param {import('@playwright/test').Page} page
  */
 export async function closeWorlds(page) {
@@ -27,7 +27,7 @@ export async function closeWorlds(page) {
 }
 
 /**
- * The worlds as the page holds them, by name: their ids and whether each is used in every chat.
+ * world-links.js `worlds()` keyed by name, as `{ id, isGlobal }`.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<Record<string, { id: string, isGlobal: boolean }>>}
  */
@@ -39,7 +39,7 @@ export async function cachedWorlds(page) {
 }
 
 /**
- * Imports a world from the world switcher, which shows it.
+ * Imports a world via Switch world > Import world…; waits until it is shown and in `cachedWorlds`.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  * @param {Record<string, unknown>} [entries]
@@ -57,7 +57,7 @@ export async function makeWorld(page, name, entries = {}, more = {}) {
 }
 
 /**
- * Makes a world, by its name, one every chat reads.
+ * Sets the named world global via `worldbuilding.setGlobal`.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
@@ -73,7 +73,7 @@ export async function useInEveryChat(page, name) {
 }
 
 /**
- * Deletes a world from the world switcher, and waits for the page to drop it and for its tab, which edited it, to close.
+ * Deletes a world via Switch world > Delete; waits until `cachedWorlds` drops it and its tab closes.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
@@ -89,13 +89,13 @@ export async function deleteWorld(page, name) {
 }
 
 /**
- * Opens the worlds pane on a world by its name.
+ * Opens the named world via world-links.js `openWorld`.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
 export async function openWorld(page, name) {
-    // The inspector holds the promise an evaluation returns only weakly: drawing the page inside it can let it be
-    // collected, which fails the evaluation as if the page had navigated. The world is opened after it settles.
+    // CDP holds an evaluation's returned promise only weakly; rendering the page inside the evaluation can let it be
+    // collected, failing it as if the page had navigated. So openWorld runs in a setTimeout after it settles.
     await page.evaluate(async (name) => {
         const { openWorld } = await import('/scripts/world-links.js');
         setTimeout(() => openWorld(name));
@@ -135,7 +135,7 @@ export async function deleteCharacter(page, avatar) {
 }
 
 /**
- * An entry as the world's exported file holds it: upstream's format.
+ * Entry `uid` from `worldbuilding.exportWorld` output (upstream format).
  * @param {import('@playwright/test').Page} page
  * @param {string} name the world's name
  * @param {number} uid

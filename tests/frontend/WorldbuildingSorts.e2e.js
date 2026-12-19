@@ -6,7 +6,7 @@ const NAME = 'Sorted World';
 const COUNT = 240;
 const WORDS = ['ash', 'Birch', 'cedar', 'Dune', 'elm', 'Fern', 'gorse', 'Heath', 'iris', 'Juniper'];
 
-// Titles, depths and priorities that don't follow the world's order; some entries off, some always in.
+// comment and depth don't follow displayIndex; some entries disabled, some constant.
 const entries = Object.fromEntries(Array.from({ length: COUNT }, (_, i) => [i, {
     uid: i,
     key: [`k${i}`],
@@ -49,7 +49,7 @@ async function storedOrder(page, uid) {
 
 test.describe('sorting a world', () => {
     test.beforeEach(async ({ page }) => {
-        // The account is the worker's: only its first page shows the onboarding.
+        // freshAccount is per worker: only its first page load shows the onboarding.
         await page.goto('/');
         const onboarding = page.locator('dialog[open] .onboarding');
         if (await onboarding.waitFor({ timeout: 5000 }).then(() => true, () => false)) {

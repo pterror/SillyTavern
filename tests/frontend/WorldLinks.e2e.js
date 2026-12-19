@@ -3,7 +3,7 @@ import { createPersona, inPersonasPage, testSetup } from './frontent-test-utils.
 import { deleteWorld, makeCharacter, makeWorld, worldsPane } from './worlds.js';
 
 /**
- * Renames the shown world from its name on the world's page.
+ * Renames the open world via its World name button.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
@@ -19,7 +19,7 @@ async function renameCurrentWorld(page, name) {
 test.describe('world links', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('moves character, chat and persona links on a rename', async ({ page }) => {
+    test('rename updates character, chat and persona links', async ({ page }) => {
         const before = 'Linked';
         const after = 'Renamed';
         const avatar = await makeCharacter(page, 'Linker');
@@ -54,7 +54,7 @@ test.describe('world links', () => {
         expect(stored).toBe(after);
     });
 
-    test('unlinks the world from the character and chat on delete', async ({ page }) => {
+    test('delete unlinks the world from character and chat', async ({ page }) => {
         const name = 'Gone';
         const avatar = await makeCharacter(page, 'Unlinker');
         await page.evaluate(async (avatar) => {
@@ -77,7 +77,7 @@ test.describe('world links', () => {
         })).toEqual(['', null]);
     });
 
-    test('opens a character lorebook from the character panel', async ({ page }) => {
+    test('View/Edit Embedded Lore edits character_book', async ({ page }) => {
         const avatar = await makeCharacter(page, 'Keeper', {
             character_book: { name: 'Keeper book', extensions: {}, entries: [{ id: 0, keys: ['lighthouse'], content: 'The keeper is Ida.', enabled: true, insertion_order: 0, extensions: {} }] },
         });

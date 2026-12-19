@@ -23,7 +23,7 @@ async function storedText(page, world) {
 }
 
 /**
- * Another tab of the same browser, on the world's entry.
+ * Opens a second page in the same browser context, on `world`'s The Tidegate entry.
  * @param {import('@playwright/test').Page} page
  * @param {string} world
  */
@@ -43,7 +43,8 @@ async function openEntry(page) {
 }
 
 /**
- * Holds what the server pushes to the tab until let go, so what it edits meanwhile is made against the version it read.
+ * `held` queues server pushes instead of applying them, so the tab's edits are based on a stale version;
+ * `false` restores `newUi().receive` and replays the queue.
  * @param {import('@playwright/test').Page} page
  * @param {boolean} held
  */
@@ -113,7 +114,7 @@ test.describe('two tabs on one entry', () => {
         },
     ];
     for (const { choice, kept, choose } of cases) {
-        test(`asks which to keep for the same change in both (${choice})`, async ({ page }) => {
+        test(`conflict dialog resolves a concurrent edit (${choice})`, async ({ page }) => {
             const name = 'Conflict';
             await makeWorld(page, name, ENTRIES);
             await openEntry(page);

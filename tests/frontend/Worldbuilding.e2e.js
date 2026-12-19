@@ -87,7 +87,7 @@ test.describe('worlds page', () => {
         await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro');
     });
 
-    test('opens the editor without moving or covering the text it opens on', async ({ page }) => {
+    test('dblclick on Content opens .cm-editor without moving the text', async ({ page }) => {
         await openCoast(page, 'In place');
         await openEntry(page, 'The Tidegate');
         const firstLetter = (/** @type {import('@playwright/test').Locator} */ text) => text.evaluate((element) => {
