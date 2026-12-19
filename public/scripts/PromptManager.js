@@ -112,7 +112,7 @@ class Prompt {
     position;
 
     /**
-     * Inject position of the prompt: among the prompts in order, or in the chat at its depth
+     * Inject position: `relative` places the prompt in prompt order, `absolute` inserts it into the chat at its depth
      * @type {'relative' | 'absolute'}
      */
     injection_position;
@@ -354,13 +354,13 @@ class PromptManager {
         // Currently selected character
         this.activeCharacter = null;
 
-        /** @type {Map<string, number>} Tokens each entry sent, in the prompt the server last built. */
+        /** @type {Map<string, number>} Token count per prompt identifier, from the last server-built prompt. */
         this.counts = new Map();
 
-        /** @type {Map<string, { role: string, content: unknown, tokens: number }[]>} The messages each entry sent. */
+        /** @type {Map<string, { role: string, content: unknown, tokens: number }[]>} Messages per prompt identifier, from the last server-built prompt. */
         this.sentMessages = new Map();
 
-        /** @type {object|null} The tokenizer the counts are from. */
+        /** @type {object|null} Tokenizer that produced `counts`. */
         this.countBasis = null;
 
         this.tokenUsage = null;
@@ -368,7 +368,7 @@ class PromptManager {
         // Error state, contains error message.
         this.error = null;
 
-        /** Asks the server for the prompt and shows it, must return a promise */
+        /** Requests a prompt build from the server and renders it; must return a promise */
         this.tryGenerate = async () => { };
 
         /** Called to persist the configuration, must return a promise */
@@ -410,7 +410,7 @@ class PromptManager {
         /** Debounced version of render */
         this.renderDebounced = debounce(this.render.bind(this), debounce_timeout.relaxed);
 
-        /** @type {Promise<void>|null} An explicit preview already in flight. */
+        /** @type {Promise<void>|null} In-flight `refreshPreview` request. */
         this.previewPending = null;
     }
 
@@ -429,7 +429,7 @@ class PromptManager {
         this.serviceSettings = serviceSettings;
         this.containerElement = document.getElementById(this.configuration.containerIdentifier);
 
-        // Opening the panel requests a preview. Background renders never build a prompt.
+        // Only opening the panel requests a preview; background renders never build a prompt.
         let wasOpen = false;
         const visibility = new ResizeObserver(() => {
             const isOpen = this.containerElement.getClientRects().length > 0;
@@ -709,7 +709,7 @@ class PromptManager {
             this.saveServiceSettings().then(() => this.renderDebounced());
         });
 
-        // A preset switched on or off may change the prompts and their order; `keys`: the settings it changed.
+        // Re-render only if the preset change touched `prompts` or `prompt_order` (`event.keys` lists the changed settings).
         eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, (/** @type {{ keys?: string[] } | undefined} */ event) => {
             if (event?.keys && !event.keys.some(key => key === 'prompts' || key === 'prompt_order')) return;
             this.sanitizeServiceSettings();
@@ -743,7 +743,7 @@ class PromptManager {
     /**
      * Main rendering function
      *
-     * @param {boolean} [invalidate] Clear a previous preview when its inputs change.
+     * @param {boolean} [invalidate] Clear the previous preview, for when its inputs changed.
      */
     render(invalidate = true) {
         if (main_api !== 'openai') return;
@@ -762,10 +762,10 @@ class PromptManager {
         });
     }
 
-    /** Fetch full prompt details only for a user opening the panel or inspecting an entry. */
+    /** Builds a full prompt preview; call only when the user opens the panel or inspects an entry. */
     refreshPreview() {
         if (this.previewPending) return this.previewPending;
-        // Don't queue a preview behind generation: its result already carries the counts.
+        // Skip during generation: its result already carries the counts.
         if (is_send_press || is_group_generating) return Promise.resolve();
         this.previewPending = this.tryGenerate().finally(() => {
             this.previewPending = null;
@@ -1057,9 +1057,8 @@ class PromptManager {
     }
 
     /**
-     * Get the order of prompts, the one order whatever the character (a character's own is stated at its level). No
-     * character gives an empty array.
-     * @param {object|null} character
+     * Returns the global `prompt_order`; per-character orders live in the character's settings layer.
+     * @param {object|null} character only checked for null, which returns []
      * @returns {Partial<Prompt>[]} The prompt order, or an empty array.
      */
     getPromptOrderForCharacter(character) {
@@ -1077,8 +1076,8 @@ class PromptManager {
     }
 
     /**
-     * Empties the prompt order.
-     * @param {object} character
+     * Clears `prompt_order`.
+     * @param {object} character unused
      * @returns {void}
      */
     removePromptOrderForCharacter(character) {
@@ -1086,8 +1085,8 @@ class PromptManager {
     }
 
     /**
-     * Sets the prompt order.
-     * @param {Object} character
+     * Sets `prompt_order` to a copy of `promptOrder`.
+     * @param {Object} character unused
      * @param {Array<Object>} promptOrder - Array of prompt objects
      */
     addPromptOrderForCharacter(character, promptOrder) {
@@ -1259,9 +1258,9 @@ class PromptManager {
     }
 
     /**
-     * Takes the prompt the server built: what each entry sent and its count.
+     * Stores per-entry messages and token counts from a server-built prompt.
      * @param {import('./generation.js').BuiltPrompt|null} built
-     * @param {string|null} [error] Why it couldn't be built.
+     * @param {string|null} [error] build error message
      */
     setBuiltPrompt(built, error = null) {
         this.error = error;

@@ -143,7 +143,7 @@ const ReasoningState = {
 export class ReasoningHandler {
     /** @type {boolean} True if the model supports reasoning, but hides the reasoning output */
     #isHiddenReasoningModel;
-    /** @type {boolean} True once the streaming message's text started with a reasoning block, which is shown apart from it */
+    /** @type {boolean} True once the streamed text has started with a reasoning block, which is rendered separately */
     #parsingReasoning = false;
 
     /**
@@ -333,7 +333,7 @@ export class ReasoningHandler {
     }
 
     /**
-     * Shows a streaming message's reasoning block apart from its text.
+     * Parses a reasoning block out of a streaming message and renders it separately from the text.
      * @param {number} messageId Message ID
      * @param {boolean} mesChanged Whether the message has changed before reasoning parsing
      * @param {PromptReasoning} promptReasoning Prompt reasoning object
@@ -442,8 +442,8 @@ export class ReasoningHandler {
     }
 
     /**
-     * Shows the reasoning from now on in the given message element.
-     * @param {HTMLElement} messageElement the message's `.mes`
+     * Binds this handler to a message element; later updates render there.
+     * @param {HTMLElement} messageElement `.mes` element
      */
     showIn(messageElement) {
         this.messageDom = messageElement;
@@ -678,7 +678,7 @@ function loadReasoningSettings() {
 }
 
 /**
- * Shows the reasoning template's values as the server resolves them for the window's range, firing no save handlers.
+ * Writes server-resolved reasoning template values into `power_user.reasoning` and the inputs without triggering saves.
  * @param {Record<string, any>} template
  */
 export function reasoningFromServer(template) {
@@ -698,7 +698,7 @@ function setReasoningEventHandlers() {
      */
     /**
      * @param {JQuery<HTMLElement>} messageBlock
-     * @returns {import('./chat-text/editor.js').ChatEditor | undefined} the reasoning editor open in the message
+     * @returns {import('./chat-text/editor.js').ChatEditor | undefined} open reasoning editor in the message
      */
     const reasoningEditorIn = (messageBlock) => {
         const holder = messageBlock.find('.reasoning_editor')[0];
@@ -706,7 +706,7 @@ function setReasoningEventHandlers() {
     };
 
     /**
-     * Closes the message's reasoning editor, keeping nothing it holds
+     * Closes the message's reasoning editor, discarding unsaved edits.
      * @param {JQuery<HTMLElement>} messageBlock
      */
     const stopReasoningEditor = (messageBlock) => {
@@ -807,7 +807,7 @@ function setReasoningEventHandlers() {
             label: t`Reasoning`,
         });
         const autosave = debounce(() => {
-            editor.save().catch(error => console.error('Could not save the edited reasoning:', error));
+            editor.save().catch(error => console.error('reasoning: autosave failed:', error));
         }, DEFAULT_SAVE_EDIT_TIMEOUT);
         reasoningEditors.set(holder, { editor, autosave });
         editingIn(reasoningBlock[0], editor);
@@ -848,7 +848,7 @@ function setReasoningEventHandlers() {
         }
         updateReasoningFromValue(messageId, message, newReasoning);
         await chatOpEdit(messageId).catch(error =>
-            console.error('Could not save the edited reasoning block:', error));
+            console.error('reasoning: saving edit failed:', error));
         updateMessageBlock(messageId, chat[messageId]);
         closeReasoningDetailsWithoutContent(messageBlock);
 
@@ -914,7 +914,7 @@ function setReasoningEventHandlers() {
         delete cleanExtra.reasoning_duration;
         updateMessage(messageId, { extra: cleanExtra });
         await chatOpEdit(messageId).catch(error =>
-            console.error('Could not save the cleared reasoning block:', error));
+            console.error('reasoning: saving deletion failed:', error));
         updateMessageBlock(messageId, chat[messageId]);
         stopReasoningEditor(messageBlock);
     });
@@ -932,7 +932,7 @@ function setReasoningEventHandlers() {
     });
 }
 
-/** @type {WeakMap<Element, { editor: import('./chat-text/editor.js').ChatEditor, autosave: () => void }>} each open reasoning editor, by its element, and its autosave, which waits for a pause in typing */
+/** @type {WeakMap<Element, { editor: import('./chat-text/editor.js').ChatEditor, autosave: () => void }>} open reasoning editors by holder element, with a debounced autosave */
 const reasoningEditors = new WeakMap();
 
 /**

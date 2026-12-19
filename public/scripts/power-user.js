@@ -52,15 +52,15 @@ const MARKDOWN_HOTKEYS = 'enable_md_hotkeys';
 const EDITOR_TOOLBAR = 'editor_toolbar';
 const CONTINUE_ON_SEND = 'continue_on_send';
 
-/** The paths of the page's settings that PAGE_SETTINGS hold, which the page reads through the cascade instead. */
+/** Settings paths covered by PAGE_SETTINGS; these are read through the cascade, not from `power_user`. */
 const PAGE_SETTING_PATHS = new Set(PAGE_SETTINGS.flatMap(name => pagePathsOf(name)));
 
-/** @type {(() => void)[]} shows each page setting bound to a control in it */
+/** @type {(() => void)[]} refreshers that write each bound page setting's value into its control */
 const pageControls = [];
 
 /**
  * @param {string} name one of PAGE_SETTINGS
- * @param {boolean} fallback the value before the settings are read
+ * @param {boolean} fallback used until settings load, and for non-boolean values
  */
 function pageBoolean(name, fallback) {
     const value = viewState(name, fallback);
@@ -69,7 +69,7 @@ function pageBoolean(name, fallback) {
 
 /**
  * @param {string} name one of PAGE_SETTINGS
- * @param {number} fallback the value before the settings are read, and for a value that isn't a number
+ * @param {number} fallback used until settings load, and for non-numeric values
  */
 function pageNumber(name, fallback) {
     const value = Number(viewState(name, fallback));
@@ -77,12 +77,11 @@ function pageNumber(name, fallback) {
 }
 
 /**
- * Binds a checkbox or number control to a page setting: it shows the value the setting resolves to, and a change of
- * it is stated.
+ * Binds a checkbox or number input to a page setting: shows the resolved value and writes changes back.
  * @param {string} name one of PAGE_SETTINGS
- * @param {string} selector the control
- * @param {boolean | number} fallback the value before the settings are read; its type is the setting's
- * @param {{ counter?: string, event?: string }} [options] the counter showing a slider's number; the control's event
+ * @param {string} selector
+ * @param {boolean | number} fallback used until settings load; its type selects checkbox or number handling
+ * @param {{ counter?: string, event?: string }} [options] `counter`: selector of a slider's number input; `event`: DOM event to listen on
  */
 function bindPageControl(name, selector, fallback, { counter, event = 'input' } = {}) {
     const show = () => {
@@ -111,7 +110,7 @@ const AUTO_SWIPE_MINIMUM_LENGTH = 'auto_swipe_minimum_length';
 const AUTO_SWIPE_BLACKLIST = 'auto_swipe_blacklist';
 const AUTO_SWIPE_BLACKLIST_THRESHOLD = 'auto_swipe_blacklist_threshold';
 
-/** Toastr's class of each toast position. */
+/** Toastr `positionClass` per toast position setting. */
 const toastPositions = Object.freeze({
     top_left: 'toast-top-left',
     top_center: 'toast-top-center',
@@ -147,8 +146,8 @@ export const send_on_enter_options = {
     ENABLED: 'enabled',
 };
 
-// The settings' defaults are their schema entries'; the selections of the templates (`preset`, `name`) are given
-// here. The settings the page holds apart (PAGE_SETTINGS) aren't here.
+// Defaults come from the schema; template selections (`preset`, `name`) are set here. PAGE_SETTINGS paths are
+// removed because they are read through the cascade.
 export const power_user = strictContainer('power_user', pageDefaults('power_user'));
 for (const path of PAGE_SETTING_PATHS) if (path.startsWith('power_user.')) delete power_user[path.slice('power_user.'.length)];
 Object.assign(power_user.instruct, { preset: 'Alpaca', separator_sequence: '' });
@@ -238,7 +237,7 @@ function switchClipBehindOverlays() {
     drawerStackChanged();
 }
 
-// The tab strip shows each tab's icon or image alone; its name stays its tooltip and accessible name.
+// Tab strip shows only icons/images; the tab name remains the tooltip and accessible name.
 function switchTabIconsOnly() {
     $('body').toggleClass('tabIconsOnly', power_user.tab_icons_only);
     $('#tab_icons_only').prop('checked', power_user.tab_icons_only);
@@ -479,8 +478,8 @@ const themeColorPickers = [
 ];
 
 /**
- * Shows the theme's values as the server resolves them for the window's range: each value changed set and applied.
- * @param {Record<string, any>} theme the theme's settings, by their keys in `power_user`
+ * Applies server-resolved theme values to `power_user` and the page, touching only values that changed.
+ * @param {Record<string, any>} theme theme settings keyed as in `power_user`
  */
 export function themeFromServer(theme) {
     const themeProperties = [
@@ -605,8 +604,7 @@ export function themeFromServer(theme) {
 }
 
 /**
- * Whether two CSS colors written as rgb()/rgba() are the same color, an alpha left out being 1; other forms compare as
- * text.
+ * Compares two CSS colors. rgb()/rgba() compare by channel, with missing alpha as 1; other forms compare as strings.
  * @param {unknown} a
  * @param {unknown} b
  * @returns {boolean}
@@ -803,8 +801,8 @@ export function switchMaxContextSize() {
 }
 
 /**
- * Shows the context template's values as the server resolves them for the window's range.
- * @param {Record<string, any>} values with its settings kept on `power_user`
+ * Applies server-resolved context template values to `power_user` and the page.
+ * @param {Record<string, any>} values
  */
 export async function contextFromServer(values) {
     const settings = structuredClone(values);
@@ -993,8 +991,8 @@ function updateRandomSortRerollVisibility() {
 }
 
 /**
- * Imports a theme file as the preset with its name, which is then switched on at the top of the window's range, with
- * that level's own theme settings taken back.
+ * Imports a theme file as a preset named `parsed.name` and enables it at the top of the tab's settings range,
+ * clearing that layer's own theme overrides.
  * @param {File} file
  */
 async function importTheme(file) {
@@ -1012,7 +1010,7 @@ async function importTheme(file) {
 }
 
 /**
- * Exports the theme as the window's range resolves it, named by the preset giving it, which the user may rename.
+ * Exports the resolved theme. The name defaults to the supplying preset's and can be edited in the prompt.
  */
 async function exportTheme() {
     const { theme } = await newUi().presets.exportUpstream(['theme']);
@@ -1039,38 +1037,38 @@ export function resetMovableStyles(id) {
     }
 }
 
-/** @returns {boolean} whether an edit of a message or a field saves itself as it is typed */
+/** @returns {boolean} `auto_save_msg_edits` */
 export function autoSavesEdits() {
     return pageBoolean(AUTO_SAVE_EDITS, false);
 }
 
-/** @returns {string} the card field shown below its name */
+/** @returns {string} `aux_field`: card field shown under the character name */
 export function auxiliaryField() {
     return String(viewState(AUX_FIELD, 'character_version') || 'character_version');
 }
 
-/** @returns {boolean} whether streamed text fades in */
+/** @returns {boolean} `stream_fade_in` */
 export function streamFadesIn() {
     return pageBoolean(STREAM_FADE_IN, false);
 }
 
-/** @returns {string[]} the commands on a text editor's toolbar */
+/** @returns {string[]} `editor_toolbar`: command ids shown on the editor toolbar */
 export function editorToolbar() {
     const buttons = viewState(EDITOR_TOOLBAR, []);
     return Array.isArray(buttons) ? buttons.map(String) : [];
 }
 
-/** @returns {boolean} whether the keys inserting Markdown formatting are on */
+/** @returns {boolean} `enable_md_hotkeys` */
 export function markdownHotkeys() {
     return pageBoolean(MARKDOWN_HOTKEYS, false);
 }
 
-/** @returns {boolean} whether a card's styles are applied without asking first */
+/** @returns {boolean} `always_allow_custom_css` */
 export function alwaysAllowsCardStyles() {
     return pageBoolean(ALWAYS_ALLOW_CARD_CSS, false);
 }
 
-/** @returns {boolean} whether deleting a message or a swipe asks first */
+/** @returns {boolean} `confirm_message_delete` */
 export function confirmsDelete() {
     return pageBoolean(CONFIRM_DELETE, true);
 }
@@ -1085,27 +1083,27 @@ function showSendOnEnter() {
     $(`#send_on_enter option[value="${sendOnEnter()}"]`).prop('selected', true);
 }
 
-/** @returns {boolean} whether sending with an empty box continues the last reply */
+/** @returns {boolean} `continue_on_send`: sending an empty message continues the last reply */
 export function continuesOnSend() {
     return pageBoolean(CONTINUE_ON_SEND, false);
 }
 
-/** @returns {number} how many times a second a streamed reply is drawn */
+/** @returns {number} `streaming_fps`, in redraws per second */
 export function streamingFps() {
     return pageNumber(STREAMING_FPS, 30);
 }
 
-/** @returns {boolean} whether media from other sites is hidden where no character or group says otherwise */
+/** @returns {boolean} `forbid_external_media`, the default when no character or group override applies */
 export function externalMediaForbidden() {
     return viewState(EXTERNAL_MEDIA_FORBIDDEN, true) !== false;
 }
 
-/** @returns {number} the volume media in the chat starts at, from 0 to 1 */
+/** @returns {number} `media_volume` scaled from 0-100 to 0-1 */
 export function mediaVolume() {
     return Math.max(0, Math.min(100, Number(viewState(MEDIA_VOLUME, 50)) || 0)) / 100;
 }
 
-/** @returns {boolean} whether media in the chat plays as it is shown */
+/** @returns {boolean} `media_autoplay` */
 export function mediaAutoplay() {
     return viewState(MEDIA_AUTOPLAY, false) === true;
 }
@@ -1117,8 +1115,8 @@ function showMedia() {
 }
 
 /**
- * @returns {{ enabled: boolean, allow_chat_completions: boolean, target_length: number }} when a reply is continued
- *   on its own: while it is shorter than the target length, in tokens
+ * @returns {{ enabled: boolean, allow_chat_completions: boolean, target_length: number }} `auto_continue`;
+ *   `target_length` is in tokens
  */
 export function autoContinueSettings() {
     const stated = viewState(AUTO_CONTINUE, {});
@@ -1152,7 +1150,7 @@ function showAutoSwipe() {
 
 /**
  * @param {string} text the generated text
- * @returns {boolean} whether auto-swipe is on and the text is one it swipes away
+ * @returns {boolean} whether `auto_swipe` is on and `text` matches its filters
  */
 export function autoSwipes(text) {
     return viewState(AUTO_SWIPE, false) === true && generatedTextFiltered(text);
@@ -1399,8 +1397,8 @@ jQuery(() => {
 
     for (const { key, selector, type } of themeColorPickers) {
         $(selector).on('change', (/** @type {ColorPickerEvent} */ evt) => {
-            // The picker reports the color it was given as rgba() on load: saving that would state the theme's color
-            // at the user's level, where it outlasts the theme.
+            // The picker fires change on load with its initial color as rgba(). Saving that would copy the theme's
+            // color into the user layer, where it would outlive the theme.
             if (sameColor(evt.detail.rgba, power_user[key])) return;
             power_user[key] = evt.detail.rgba;
             applyThemeColor(type);

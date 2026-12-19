@@ -16,7 +16,7 @@ export const POPUP_TYPE = {
     INPUT: 3,
     /** Popup without any button controls. Used to simply display content, with a small X in the corner. */
     DISPLAY: 4,
-    /** Popup that frames an image. Returns the framing rectangle in the image's pixels, or null when cancelled. */
+    /** Image crop popup. Returns the crop rectangle in image pixels, or null when cancelled. */
     CROP: 5,
 };
 
@@ -61,7 +61,7 @@ export const POPUP_RESULT = {
  * @property {(popup: Popup) => Promise<void?>|void?} [onOpen=null] - Handler called after the popup opens
  * @property {number?} [cropAspect=null] - Aspect ratio for the crop popup
  * @property {string?} [cropImage=null] - Image URL to display in the crop popup
- * @property {CropRect?} [cropRect=null] - The rectangle the crop popup starts from
+ * @property {CropRect?} [cropRect=null] - Initial crop rectangle for the crop popup
  */
 
 /**
@@ -900,11 +900,11 @@ export function callGenericPopup(content, type, inputValue = '', popupOptions = 
 }
 
 /**
- * Asks how to frame an image, starting from its current framing.
- * @param {string} image URL of the image as uploaded
- * @param {CropRect | null} crop
+ * Opens the crop popup for an image.
+ * @param {string} image URL of the original uploaded image
+ * @param {CropRect | null} crop initial crop
  * @param {number} [aspect]
- * @returns {Promise<{ crop: CropRect | null } | null>} the chosen framing (null for the whole image), or null when cancelled
+ * @returns {Promise<{ crop: CropRect | null } | null>} chosen crop (`crop: null` for the whole image), or null when cancelled
  */
 export async function adjustCrop(image, crop, aspect = 2 / 3) {
     const popup = new Popup(t`Adjust the crop of the avatar image`, POPUP_TYPE.CROP, '', {
@@ -931,8 +931,8 @@ function getTopmostModalLayer() {
 }
 
 /**
- * Keeps the toasts over everything: their container is a popover shown on top of the top layer, inside the newest open
- * dialog if there is one, as what is outside a modal dialog takes no input
+ * Moves `#toast-container` into the newest open dialog, or back to `body` when there is none, and raises it as a
+ * popover. It has to live inside the modal dialog because content outside a modal dialog gets no input.
  */
 export function fixToastrForDialogs() {
     const dlg = Array.from(document.querySelectorAll('dialog[open]:not([closing])')).pop();
@@ -948,7 +948,7 @@ export function fixToastrForDialogs() {
     if (dlg && !dlg.contains(toastContainer)) {
         dlg.appendChild(toastContainer);
     } else if (!dlg && isAlreadyPresent) {
-        // The dialog it is in is closing: new toasts would go with it
+        // Its dialog is closing; move it out so remaining toasts aren't removed with the dialog
         if (!toastContainer.childNodes.length) {
             toastContainer.remove();
         } else {
@@ -960,7 +960,7 @@ export function fixToastrForDialogs() {
     raiseToasts();
 }
 
-/** Shows the toast container, while it holds toasts, as a popover on top of the top layer */
+/** Re-shows `#toast-container` as a manual popover so it stacks above the current top layer; hidden while empty. */
 export function raiseToasts() {
     const container = document.getElementById('toast-container');
     if (!container) return;

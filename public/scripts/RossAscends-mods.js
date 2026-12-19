@@ -66,7 +66,7 @@ const countTokensWhenVisibleDebounced = debounce(countCharTokensIfVisible, debou
 const countTokensWhenVisibleSoonDebounced = debounce(countCharTokensIfVisible, debounce_timeout.short);
 const checkStatusDebounced = debounce(RA_checkOnlineStatus, debounce_timeout.short);
 
-// eslint-disable-next-line no-restricted-syntax -- watches the page from before the ban: whatever changes it is to say so
+// eslint-disable-next-line no-restricted-syntax -- legacy observer, predates the rule
 const observer = new MutationObserver(function (mutations) {
     mutations.forEach(function (mutation) {
         if (!(mutation.target instanceof HTMLElement)) {
@@ -125,9 +125,9 @@ export function shouldSendOnEnter() {
 }
 
 /**
- * Opens the editor of the last message, or of the last of the person's own
+ * Opens the editor on the last message, or with `own`, on the last user message.
  * @param {boolean} own
- * @returns {boolean} whether there was one to edit
+ * @returns {boolean} whether an editable message was found
  */
 export function editLastMessage(own) {
     if ($('#shadow_select_chat_popup').css('display') !== 'none') return false;
@@ -212,7 +212,7 @@ recountShownCard({
 });
 
 /**
- * Takes the counts of a card's texts the server answered a save of it with.
+ * Stores the per-text token counts returned by a card save.
  * @param {{ avatar?: string, counts?: number[], tokenizer?: any, key?: string }|null|undefined} counts
  */
 export function takeCardCounts(counts) {
@@ -223,7 +223,7 @@ export function takeCardCounts(counts) {
 }
 
 /**
- * The counts the server last gave for the card in the editor, by the text they count.
+ * Latest server token counts for the card open in the editor, keyed by counted text.
  * @returns {{ tokenizer: any, key: string | null, counts: Map<string, number> } | null}
  */
 function knownCardCounts() {
@@ -240,7 +240,7 @@ function knownCardCounts() {
     return { tokenizer: part.tokenizer ?? null, key: typeof part.key === 'string' ? part.key : null, counts: new Map(texts.map((text, i) => [text, Number(part.counts[i])])) };
 }
 
-/** The card's counted texts by their form fields, and whether each is sent with every prompt */
+/** Counted card fields by input id; true if the field is sent with every prompt (permanent tokens). */
 const COUNTED_FIELDS = Object.freeze({
     character_name_pole: true,
     description_textarea: true,
@@ -254,7 +254,7 @@ const COUNTED_FIELDS = Object.freeze({
 });
 
 /**
- * Totals the counts the server gave for the card's texts as the form holds them; a text it gave no count for adds none.
+ * Sums the server's token counts for the current form values; a value with no known count adds 0.
  */
 async function RA_CountCharTokens() {
     editorCountPending = false;
@@ -285,7 +285,7 @@ async function RA_CountCharTokens() {
     $('#result_info_text').toggleClass('neutral_warning', showWarning);
     $('#chartokenwarning').toggle(showWarning);
 }
-/** Draws the chat tab's chat, when the window has one. */
+/** Renders the chat tab's chat; no-op if this window has no chat tab. */
 async function RA_autoloadchat() {
     if (!hasChatTab()) return;
     if (active_character !== null && active_character !== undefined) {
@@ -393,8 +393,8 @@ function RA_autoconnect(PrevApi) {
 
 
 /**
- * Lets a floating window be dragged by its header (`#<id>header`, grabbed by its `.drag-grabber`), kept inside the
- * window. Where it was dragged isn't kept.
+ * Makes a floating panel draggable by the `.drag-grabber` in its `#<id>header`, clamped to the viewport. The
+ * position isn't saved.
  * @param {JQuery<HTMLElement>} $elmnt
  */
 export function dragElement($elmnt) {
