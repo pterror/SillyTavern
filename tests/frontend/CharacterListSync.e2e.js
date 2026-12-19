@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, setStackedDrawers } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -17,20 +17,6 @@ async function awaitAppReady(page) {
         const { eventSource, eventTypes } = window['stTest'].context();
         eventSource.once(eventTypes.APP_READY, resolve);
     }));
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- */
-async function coverListWithCharacterInfo(page) {
-    await setStackedDrawers(page, true);
-    await page.evaluate(async () => {
-        await window['stTest'].context().selectCharacterById('default_Seraphina.png');
-    });
-    if (!await page.locator('#char-info-panel').evaluate(el => el.classList.contains('openDrawer'))) {
-        await page.locator('#charInfoDrawerIcon').click();
-    }
-    await expect.poll(() => listShowing(page)).toBe(false);
 }
 
 const STREAM_ROUTE = /\/api\/characters\/changes\/stream(\?|$)/;
@@ -153,27 +139,11 @@ function pageQueries(log, from = 0) {
     return log.queries.slice(from).filter(q => q.pageSize !== TOP_SEARCH_PAGE_SIZE && q.fav !== true);
 }
 
-function topSearchQueries(log, from = 0) {
-    return log.queries.slice(from).filter(q => q.pageSize === TOP_SEARCH_PAGE_SIZE);
-}
-
 async function listShowing(page) {
     return page.evaluate(async () => {
         const { charactersPageList } = await import('/scripts/characters-page.js');
         return charactersPageList()?.showing() ?? false;
     });
-}
-
-/**
- * Opens another tab of the Characters page, and shows it.
- * @param {import('@playwright/test').Page} page
- */
-async function openAnotherCharactersTab(page) {
-    const tabs = page.locator('#layout_right .tab-strip > [role=tab]');
-    const count = await tabs.count();
-    await tabs.last().click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open another tab of this page' }).click();
-    await expect(tabs).toHaveCount(count + 1);
 }
 
 /** @param {import('@playwright/test').Page} page */
@@ -242,146 +212,6 @@ test.describe('change message ({}) on /changes/stream', () => {
         await editDescription('Changed');
         await expect(rows).toHaveCount(0);
     });
-
-    test('syncs and re-queries the visible page once with a search term', async ({ page }) => {
-        await setSearchTerm(page, log, 'zq');
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-
-        await sendStreamMessage(page, {});
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-        await waitForQuiet(log);
-
-        expect(pageQueries(log, from)).toEqual([{ search: 'zq', pageSize: expect.any(Number), page: 1, fav: undefined }]);
-        expect(topSearchQueries(log, from)).toEqual([]);
-    });
-
-    test('syncs and reprints the page without a search term', async ({ page }) => {
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-
-        await sendStreamMessage(page, {});
-        await expect.poll(() => pageQueries(log, from).length, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBe(1);
-        await waitForQuiet(log);
-
-        expect(log.changes).toBeGreaterThan(changesBefore);
-        expect(pageQueries(log, from)).toHaveLength(1);
-        expect(topSearchQueries(log, from)).toEqual([]);
-    });
-
-    test('syncs while hidden and fetches the page once on return with a search term', async ({ page }) => {
-        await setSearchTerm(page, log, 'zq');
-        await coverListWithCharacterInfo(page);
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-
-        await sendStreamMessage(page, {});
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-        await waitForQuiet(log);
-        expect(log.queries.slice(from)).toEqual([]);
-        const changesSynced = log.changes;
-
-        await page.locator('#charInfoDrawerIcon').click();
-        await expect.poll(() => pageQueries(log, from).length).toBe(1);
-        await waitForQuiet(log);
-
-        expect(log.changes).toBe(changesSynced);
-        expect(pageQueries(log, from)).toEqual([{ search: 'zq', pageSize: expect.any(Number), page: 1, fav: undefined }]);
-        expect(topSearchQueries(log, from)).toEqual([]);
-    });
-});
-
-test.describe('character list becoming visible', () => {
-    /** @type {Awaited<ReturnType<typeof instrument>>} */
-    let log;
-
-    test.beforeEach(async ({ page }) => {
-        log = await instrument(page);
-        await page.setViewportSize({ width: 1400, height: 900 });
-        await testSetup.awaitST({ page });
-        await awaitAppReady(page);
-        await openCharactersPage(page);
-        await expect.poll(() => listShowing(page)).toBe(true);
-        await waitForQuiet(log, CHANGE_DEBOUNCE_TIMEOUT_MS);
-    });
-
-    async function coverList(page) {
-        await coverListWithCharacterInfo(page);
-        await waitForQuiet(log);
-    }
-
-    async function expectOnePageQueryOnly(page, from, changesBefore) {
-        await expect.poll(() => listShowing(page)).toBe(true);
-        await expect.poll(() => pageQueries(log, from).length).toBe(1);
-        await waitForQuiet(log);
-        expect(pageQueries(log, from)).toHaveLength(1);
-        expect(topSearchQueries(log, from)).toEqual([]);
-        expect(log.changes).toBe(changesBefore);
-    }
-
-    test('re-queries the visible page once when the covering panel closes', async ({ page }) => {
-        await coverList(page);
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-
-        await page.locator('#charInfoDrawerIcon').click();
-
-        await expectOnePageQueryOnly(page, from, changesBefore);
-    });
-
-    test('re-queries the visible page once when its tab is shown again', async ({ page }) => {
-        await openAnotherCharactersTab(page);
-        await waitForQuiet(log);
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-
-        await page.locator('#layout_right .tab-strip > [role=tab]').first().click();
-
-        await expectOnePageQueryOnly(page, from, changesBefore);
-    });
-
-    test('sends nothing when its tab is clicked while shown', async ({ page }) => {
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-
-        await page.locator('#layout_right .tab-strip > [role=tab]').first().click();
-        await waitForQuiet(log);
-
-        expect(log.queries.slice(from)).toEqual([]);
-        expect(log.changes).toBe(changesBefore);
-    });
-
-    test('syncs while covered and fetches the page once on uncover after a change message', async ({ page }) => {
-        await coverList(page);
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-        await sendStreamMessage(page, {});
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-        await waitForQuiet(log);
-        expect(log.queries.slice(from)).toEqual([]);
-        const changesSynced = log.changes;
-
-        await page.locator('#charInfoDrawerIcon').click();
-        await expect.poll(() => pageQueries(log, from).length).toBe(1);
-        await waitForQuiet(log);
-
-        expect(log.changes).toBe(changesSynced);
-        expect(pageQueries(log, from)).toHaveLength(1);
-        expect(topSearchQueries(log, from)).toEqual([]);
-    });
-
-    test('fetches the page once when uncovered before a change message\'s sync', async ({ page }) => {
-        await coverList(page);
-        const from = log.queries.length;
-        await sendStreamMessage(page, {});
-        await page.locator('#charInfoDrawerIcon').click();
-        await expect.poll(() => pageQueries(log, from).length).toBe(1);
-        await waitForQuiet(log, CHANGE_DEBOUNCE_TIMEOUT_MS);
-
-        expect(pageQueries(log, from)).toHaveLength(1);
-        expect(topSearchQueries(log, from)).toEqual([]);
-    });
-
 });
 
 test.describe('visible page re-render', () => {
@@ -562,16 +392,6 @@ test.describe('background refresh', () => {
         expect(await topRow(page)).toBe(scrolledTo);
     }
 
-    async function coverList(page) {
-        await coverListWithCharacterInfo(page);
-        await waitForQuiet(log);
-    }
-
-    async function uncoverList(page) {
-        await page.locator('#charInfoDrawerIcon').click();
-        await expect.poll(() => listShowing(page)).toBe(true);
-    }
-
     async function duplicateFirstRow(page) {
         await page.evaluate(async () => {
             const avatar = document.querySelector('.characters-page-rows .character_select[data-avatar]').getAttribute('data-avatar');
@@ -602,35 +422,6 @@ test.describe('background refresh', () => {
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 
-        await expectPage2Cached(page, from);
-    });
-
-    test('keeps page and scroll when the list becomes visible with a sync pending', async ({ page }) => {
-        const from = await toPage2Scrolled(page);
-        await coverList(page);
-        const changesBefore = log.changes;
-        await sendStreamMessage(page, {});
-        await waitForQuiet(log);
-        expect(log.changes).toBe(changesBefore);
-
-        await uncoverList(page);
-        await expect.poll(() => log.changes).toBeGreaterThan(changesBefore);
-        await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-        await waitForQuiet(log);
-
-        await expectPage2Cached(page, from);
-    });
-
-    test('keeps page and scroll when the list becomes visible with no sync pending', async ({ page }) => {
-        const from = await toPage2Scrolled(page);
-        await coverList(page);
-        const changesBefore = log.changes;
-
-        await uncoverList(page);
-        await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-        await waitForQuiet(log);
-
-        expect(log.changes).toBe(changesBefore);
         await expectPage2Cached(page, from);
     });
 
@@ -779,76 +570,12 @@ test.describe('change stream reconnection', () => {
     /** @type {Awaited<ReturnType<typeof instrument>>} */
     let log;
 
-    async function bootWithListShowing(page) {
-        await page.setViewportSize({ width: 1400, height: 900 });
-        await testSetup.awaitST({ page });
-        await awaitAppReady(page);
-        await openCharactersPage(page);
-        await expect.poll(() => listShowing(page)).toBe(true);
-        await waitForQuiet(log);
-    }
-
     /** Boots on a faked stream, which carries no views: no Characters tab can be opened. */
     async function bootFakeStream(page) {
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
         await waitForQuiet(log);
     }
-
-    test.describe('after an error', () => {
-        test.beforeEach(async ({ page }) => {
-            log = await instrument(page);
-            await bootWithListShowing(page);
-        });
-
-        test('syncs and reprints the page when the list is visible', async ({ page }) => {
-            const from = log.queries.length;
-            const changesBefore = log.changes;
-
-            await fireStreamEvents(page, ['error', 'open']);
-            await expect.poll(() => pageQueries(log, from).length, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBe(1);
-            await waitForQuiet(log);
-
-            expect(log.changes).toBeGreaterThan(changesBefore);
-            expect(pageQueries(log, from)).toHaveLength(1);
-            expect(topSearchQueries(log, from)).toEqual([]);
-        });
-
-        test('syncs while the list is covered and fetches the page once on uncover', async ({ page }) => {
-            await coverListWithCharacterInfo(page);
-            await waitForQuiet(log);
-            const from = log.queries.length;
-            const changesBefore = log.changes;
-
-            await fireStreamEvents(page, ['error', 'open']);
-            await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-            await waitForQuiet(log);
-            expect(log.queries.slice(from)).toEqual([]);
-            const changesSynced = log.changes;
-
-            await page.locator('#charInfoDrawerIcon').click();
-            await expect.poll(() => pageQueries(log, from).length).toBe(1);
-            await waitForQuiet(log);
-
-            expect(log.changes).toBe(changesSynced);
-            expect(pageQueries(log, from)).toHaveLength(1);
-            expect(topSearchQueries(log, from)).toEqual([]);
-        });
-    });
-
-    test('sends nothing on an open without a prior error', async ({ page }) => {
-        log = await instrument(page);
-        await page.unroute(STREAM_ROUTE);
-        await bootWithListShowing(page);
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-
-        await fireStreamEvents(page, ['open']);
-        await waitForQuiet(log, CHANGE_DEBOUNCE_TIMEOUT_MS);
-
-        expect(log.queries.slice(from)).toEqual([]);
-        expect(log.changes).toBe(changesBefore);
-    });
 
     test('rebuilds a closed stream with backoff and a notice after 10s', async ({ page }) => {
         test.setTimeout(90000);

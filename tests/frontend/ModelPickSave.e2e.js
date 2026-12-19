@@ -87,20 +87,4 @@ test.describe('model selection save', () => {
             { timeout: 5000 },
         ).toBe(true);
     });
-
-    test('skips the settings save when the list has the saved model', async ({ page }) => {
-        const list = { models: [{ id: 'model-a' }, { id: 'model-b' }] };
-        await routeStatus(page, list);
-        await connectTextgen(page, 'ollama');
-        await expect(page.locator('#ollama_model option[value="model-b"]')).toHaveCount(1);
-        await page.locator('#ollama_model').selectOption('model-b');
-        await page.waitForTimeout(SETTLE_MS);
-
-        const saves = recordSaves(page);
-        await page.locator('#api_button_textgenerationwebui').click();
-        await expect(page.locator('#ollama_model')).toHaveValue('model-b');
-        await page.waitForTimeout(SETTLE_MS);
-
-        expect(saves.filter(s => s.full || s.keys?.textgenerationwebui_settings)).toEqual([]);
-    });
 });

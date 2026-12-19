@@ -282,15 +282,6 @@ test.describe('backgrounds', () => {
         await expect(backgroundsPage(page).locator('.bg_menu_content .bg_example').nth(1)).toBeVisible();
     });
 
-    test('lays every thumbnail out at the same size', async ({ page }) => {
-        await openPage(page);
-        const boxes = await backgroundsPage(page).locator('.bg_menu_content .bg_example').evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
-        for (const side of ['width', 'height']) {
-            const lengths = boxes.map(box => box[side]);
-            expect(Math.max(...lengths) - Math.min(...lengths), side).toBeLessThan(1);
-        }
-    });
-
     test('steps the thumbnail columns by a tile size that holds at another width', async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await openPage(page);

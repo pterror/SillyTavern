@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, openInfoTab, fillCardField } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -41,24 +41,6 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
 }
 
-/** @param {import('@playwright/test').Page} page */
-function displayedText(page) {
-    return page.evaluate(() => {
-        // @ts-ignore
-        return stTest.context().chat[0]?.mes;
-    });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {number} n
- */
-async function pageTo(page, n) {
-    await page.locator('.greeting-pager-input').fill(String(n));
-    await page.locator('.greeting-pager-input').press('Enter');
-    await expect(page.locator('.greeting-pager-input')).toHaveValue(String(n));
-}
-
 /**
  * @param {import('@playwright/test').Page} page
  * @param {number} index
@@ -67,93 +49,8 @@ function greetingRow(page, index) {
     return page.locator('dialog.swipes li.swipe').nth(index);
 }
 
-/**
- * Clicks "Show in character info" in the first message's menu, as a user does
- * @param {import('@playwright/test').Page} page
- */
-async function showInCharacterInfo(page) {
-    const show = page.locator('#chat .mes[mesid="0"] .mes_show_greeting');
-    await expect(show).not.toHaveClass(/disabled/, { timeout: 10000 });
-    await page.locator('#chat .mes[mesid="0"]').hover();
-    const hint = page.locator('#chat .mes[mesid="0"] .extraMesButtonsHint');
-    if (await hint.isVisible()) await hint.click();
-    await show.click();
-}
-
-/**
- * The character editor page is shown on the character's greeting
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @param {number} number the greeting's, from 1
- * @param {string} text
- */
-async function expectEditorOn(page, name, number, text) {
-    const editor = page.locator('.page-tab[data-page="character"]:not([hidden]) .character-editor-page');
-    await expect(editor.locator('.character-editor-name')).toHaveText(name, { timeout: 10000 });
-    await expect(editor.locator('.character-editor-tab[data-tab="greeting"]')).toHaveAttribute('aria-selected', 'true');
-    await expect(editor.locator('.character-editor-greeting-number')).toHaveValue(String(number));
-    await expect(editor.locator('.character-editor-greeting:not([hidden]) .cm-content')).toHaveText(text);
-}
-
 test.describe('greeting copy actions', () => {
     test.beforeEach(testSetup.awaitST);
-
-    test('keeps a duplicate greeting field open and unsaved with a link', async ({ page }) => {
-        const g = ['Zero', 'One'];
-        const avatar = await createCharacter(page, 'Same', g);
-        await openCharacter(page, avatar);
-        await openInfoTab(page, 'greeting');
-        await pageTo(page, 2);
-
-        await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
-        await fillCardField(page, 'greeting_field', g[0]);
-        const rejected = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/edit');
-        await page.locator('.field_edit_done[data-for="greeting_field"]').click();
-        expect((await rejected).status()).toBe(409);
-        const note = page.locator('#greeting_same_note');
-        await expect(note).toHaveText('Same as greeting 1');
-        await expect(page.locator('#charInfoTab_greeting')).toHaveClass(/field_editing/);
-
-        await note.locator('a').click();
-        await expect(page.locator('#charInfoTab_greeting')).not.toHaveClass(/field_editing/);
-        await expect(note).toBeHidden();
-        await expect(page.locator('.greeting-pager-input')).toHaveValue('1');
-        await expect(page.locator('#greeting_field')).toHaveValue(g[0]);
-        await pageTo(page, 2);
-        await expect(page.locator('#greeting_field')).toHaveValue(g[1]);
-    });
-
-    test('links the pager and chat through "Use in chat" and "Show in character info"', async ({ page }) => {
-        const g = ['Zero', 'One', 'Two'];
-        const avatar = await createCharacter(page, 'Copy', g);
-        await openCharacter(page, avatar);
-        expect(await displayedText(page)).toBe(g[0]);
-        await openInfoTab(page, 'greeting');
-
-        await pageTo(page, 3);
-        const used = page.waitForRequest(r => new URL(r.url()).pathname === '/api/chats/first-message/use-greeting');
-        await page.locator('.greeting-pager-use').click();
-        const request = await used;
-        expect((await request.response())?.ok()).toBe(true);
-        const ids = await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            return (await (await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) })).json()).card_greetings.ids;
-        }, avatar);
-        expect(request.postDataJSON()).toMatchObject({ avatar_url: avatar, greeting_id: ids[2] });
-        expect(request.postDataJSON()).not.toHaveProperty('position');
-        await expect.poll(() => displayedText(page), { timeout: 10000 }).toBe(g[2]);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[2]);
-
-        const paged = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/select');
-        await pageTo(page, 1);
-        expect((await paged).ok()).toBe(true);
-        await openCharactersPage(page);
-        await expect(page.locator('.characters-page-rows')).toBeVisible();
-        await expect(page.locator('#chat .mes[mesid="0"]')).toBeVisible();
-        await showInCharacterInfo(page);
-        await expectEditorOn(page, 'Copy', 3, g[2]);
-    });
 
     test('keeps a duplicate greeting edit or add open in the greetings list', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];

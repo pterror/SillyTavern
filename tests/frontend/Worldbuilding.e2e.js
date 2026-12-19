@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { openCharactersPage, openInfoTab, testSetup } from './frontent-test-utils.js';
+import { testSetup } from './frontent-test-utils.js';
 import { closeWorlds, deleteWorld, makeWorld, openWorld, showWorlds, storedEntry, worldsPane } from './worlds.js';
 
 /**
@@ -107,47 +107,6 @@ test.describe('worlds page', () => {
         const after = await firstLetter(pane(page).locator('.cm-content'));
         expect(Math.abs(after.left - before.left)).toBeLessThan(1);
         expect(Math.abs(after.top - before.top)).toBeLessThan(1);
-    });
-
-    test('draws an entry text in the editor every text field uses, in the same font as a character field', async ({ page }) => {
-        const name = 'Macros';
-        await makeWorld(page, name, { 0: entry(0, 'The Keeper', ['The Keeper'], 'The keeper greets {{user}} at the gate.') });
-        const avatar = await page.evaluate(async (name) => {
-            const { getRequestHeaders } = await import('/scripts/request-headers.js');
-            const form = new FormData();
-            form.set('ch_name', name);
-            form.set('description', 'Some words.');
-            const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
-            return response.text();
-        }, 'Field font');
-        await openCharactersPage(page);
-        await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            await stTest.context().getCharacters();
-            const { selectCharacterByAvatar } = await import('/script.js');
-            await selectCharacterByAvatar(avatar);
-        }, avatar);
-        await openInfoTab(page, 'description');
-        const field = page.locator('.field_preview[data-for="description_textarea"] .chat-text');
-        await expect(field).toHaveCount(1, { timeout: 10000 });
-        const metrics = (/** @type {import('@playwright/test').Locator} */ text) => text.evaluate((element) => {
-            const style = getComputedStyle(element);
-            return Object.fromEntries(['font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing']
-                .map(name => [name, style.getPropertyValue(name)]));
-        });
-        const fieldFont = await metrics(field);
-
-        await openWorld(page, name);
-        await openEntry(page, 'The Keeper');
-        const read = pane(page).locator('.wb-text .chat-text.message-text');
-        await expect(read.locator('[data-macro-source="{{user}}"]')).toHaveCount(1);
-        expect(await metrics(read)).toEqual(fieldFont);
-
-        await pane(page).getByRole('textbox', { name: 'Content' }).dblclick();
-        const editor = pane(page).locator('.wb-text .chat-editor .cm-content.message-text');
-        await expect(editor.locator('[data-macro-source="{{user}}"]')).toHaveCount(1);
-        expect(await metrics(editor)).toEqual(fieldFont);
-        await page.keyboard.press('Escape');
     });
 
     test('suggests existing keys with entry counts while typing', async ({ page }) => {

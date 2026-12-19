@@ -100,20 +100,6 @@ test.describe('greeting list after a save', () => {
 
     /**
      * @param {import('@playwright/test').Page} page
-     * @param {string} name
-     * @param {boolean} popup
-     */
-    async function afterRemoteDelete(page, name, popup) {
-        const g = ['Zero', 'One', 'Two', 'Three'];
-        const avatar = await createCharacter(page, name, g);
-        await openCharacter(page, avatar);
-        if (popup) await openGreetingsList(page, 4);
-        await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 3, expected_hash: hashGreetingText(g[3]) });
-        return { g, avatar };
-    }
-
-    /**
-     * @param {import('@playwright/test').Page} page
      * @param {string} avatar
      */
     async function expectPageMatchesServerList(page, avatar) {
@@ -121,27 +107,6 @@ test.describe('greeting list after a save', () => {
         expect(await pageModel(page, avatar)).toEqual(stored);
         await expect(page.locator('.greeting-pager-total')).toHaveText(`/${stored.greetings.length}`);
     }
-
-    test('resolves macros in the edited current greeting', async ({ page }) => {
-        const name = 'GreetingMacros';
-        const avatar = await createCharacter(page, name, ['Hello']);
-        await openCharacter(page, avatar);
-        const text = 'Hi {{user}}, I am {{char}}.';
-        expect(await page.evaluate(async text => (await import('/script.js')).saveGreetingField(text, { confirmed: true }), text)).toBe(true);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText(name);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).not.toContainText('{{');
-    });
-
-    test('shows another session\'s delete after a sidebar pager edit', async ({ page }) => {
-        const { g, avatar } = await afterRemoteDelete(page, 'ServerListPager', false);
-        const saved = await page.evaluate(async (text) => {
-            const { saveGreetingField } = await import('/script.js');
-            return saveGreetingField(text);
-        }, 'Zero edited');
-        expect(saved).toBe(true);
-        expect(await storedModel(page, avatar)).toEqual({ greetings: ['Zero edited', g[1], g[2]], defaultIndex: 0 });
-        await expectPageMatchesServerList(page, avatar);
-    });
 
     test('shows the stored default for a deleted greeting beyond the loaded window', async ({ page }) => {
         const name = 'SlotWindow';

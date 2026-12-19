@@ -262,8 +262,3 @@ test.describe('hiding an unstored greeting', () => {
         expect(reloaded.node_id.startsWith('card:')).toBe(false);
     });
 });
-
-test.describe('first message edited to a card greeting', () => {
-    test.beforeEach(testSetup.awaitST);
-
-});

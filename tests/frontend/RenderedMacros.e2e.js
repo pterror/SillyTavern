@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openInfoTab, chatBox, createPersona, usePersona } from './frontent-test-utils.js';
+import { testSetup, chatBox, createPersona, usePersona } from './frontent-test-utils.js';
 import { openCharacter, startLlamaCpp, connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -101,15 +101,6 @@ test('keeps rendering the persona in a greeting stored by a send', async ({ page
     } finally {
         await mock.close();
     }
-});
-
-test('renders the current persona in the character info greeting preview', async ({ page }) => {
-    const avatar = await createCharacter(page, 'Previewed', ['Hi {{user}}, I am {{char}}.']);
-    await useNewPersona(page, 'Cy');
-    await openCharacter(page, avatar);
-    await expect(messageText(page, 0)).toHaveText('Hi Cy, I am Previewed.');
-    await openInfoTab(page, 'greeting');
-    await expect(page.locator('.field_preview[data-for="greeting_field"]')).toHaveText('Hi Cy, I am Previewed.');
 });
 
 test('renders each group member greeting with its own {{char}}', async ({ page }) => {

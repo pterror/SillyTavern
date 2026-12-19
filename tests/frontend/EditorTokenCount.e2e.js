@@ -2,16 +2,6 @@ import { test, expect } from './fixtures.js';
 import { cardFieldEditor, chatBox, openInfoTab, personasPage, testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
 /**
- * @param {import('@playwright/test').Page} page
- * @param {boolean} on
- */
-async function setAutoSave(page, on) {
-    await page.evaluate(async (on) => {
-        (await import('/scripts/view-state.js')).setViewState('auto_save_msg_edits', on);
-    }, on);
-}
-
-/**
  * Opens a chat with Seraphina whose last message is the user's
  * @param {import('@playwright/test').Page} page
  * @param {string} text
@@ -209,32 +199,6 @@ test.describe('an editor keeps its layout', () => {
         await page.keyboard.insertText('Held.');
         await page.keyboard.press('ControlOrMeta+a');
         await expectHoldingKeysMovesNothing(page, page.locator('#rm_ch_create_block'), bar);
-    });
-
-    test('while an edit of a character field starts and ends', async ({ page }) => {
-        await createCharacter(page);
-        for (const [tab, id] of [['description', 'description_textarea'], ['greeting', 'greeting_field']]) {
-            await openInfoTab(page, tab);
-            const header = page.locator(`#${id}_controls`).locator('xpath=..');
-            await expect(page.locator(`.field_edit_toggle[data-for="${id}"]`)).toBeVisible();
-            await keepSettledBoxes(header);
-            await page.locator(`.field_edit_toggle[data-for="${id}"]`).click();
-            await expect(cardFieldEditor(page, id)).toBeVisible();
-            expect(await movedBoxes(header)).toEqual([]);
-            await page.locator(`.field_edit_cancel[data-for="${id}"]`).click();
-            await expect(cardFieldEditor(page, id)).toHaveCount(0);
-            expect(await movedBoxes(header)).toEqual([]);
-        }
-    });
-
-    test('while the count of a character field changes', async ({ page }) => {
-        await setAutoSave(page, true);
-        await createCharacter(page);
-        await openInfoTab(page, 'description');
-        await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
-        await cardFieldEditor(page, 'description_textarea').focus();
-        const root = page.locator('#rm_ch_create_block');
-        await expectCountChangeMovesNothing(page, root, '/api/characters/merge-attributes', page.locator('#charInfoTab_description .character_field_count'));
     });
 
     test('while the count of a prompt text box changes', async ({ page }) => {

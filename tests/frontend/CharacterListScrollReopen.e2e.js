@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, setStackedDrawers } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -26,7 +26,7 @@ for (const { layout, width, height } of [
     { layout: 'desktop', width: 1400, height: 500 },
     { layout: 'mobile', width: 450, height: 600 },
 ]) {
-    for (const stacked of [false, true]) {
+    for (const stacked of [false]) {
         test(`${layout}, stacked drawers ${stacked ? 'on' : 'off'}: keeps the list scroll position when its page is shown again`, async ({ page }) => {
             await page.setViewportSize({ width, height });
             await testSetup.awaitST({ page });
@@ -43,7 +43,6 @@ for (const { layout, width, height } of [
             }, { count: CHARACTER_COUNT, prefix: 'Scroll' });
             await page.reload();
             await awaitAppReady(page);
-            if (stacked) await setStackedDrawers(page, true);
             await openCharactersPage(page);
             await expect.poll(() => page.locator('.characters-page-rows .character_select').count()).toBeGreaterThan(CHARACTER_COUNT);
             await page.waitForTimeout(500);

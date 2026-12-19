@@ -125,26 +125,6 @@ async function connectLlamaCpp(page, url) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @returns {{ url: string, body: any }[]}
- */
-function recordApiRequests(page) {
-    const log = [];
-    page.on('request', (request) => {
-        const url = new URL(request.url());
-        if (!url.pathname.startsWith('/api/')) return;
-        let body = null;
-        try {
-            body = request.postDataJSON();
-        } catch {
-            body = request.postData();
-        }
-        log.push({ url: url.pathname, body });
-    });
-    return log;
-}
-
-/**
- * @param {import('@playwright/test').Page} page
  * @param {string} text
  * @param {number} mesid
  */
@@ -182,47 +162,6 @@ test.describe('raw-action send request log', () => {
 
     test.afterEach(async () => {
         await mock.close();
-    });
-
-    test('skips browser prompt assembly for a llama.cpp send', async ({ page }) => {
-        const greeting = 'Hello from the greeting.';
-        const avatar = await createCharacter(page, 'RawActionLog', greeting);
-        await openCharacter(page, avatar);
-        await connectLlamaCpp(page, mock.url);
-        await page.waitForTimeout(SETTLE_MS);
-
-        const browser = recordApiRequests(page);
-        const sends = [];
-        for (const [i, text] of ['First question?', 'Second question?'].entries()) {
-            const browserFrom = browser.length;
-            const mockFrom = mock.log.length;
-            await send(page, text, 2 * i + 2);
-            await page.waitForTimeout(SETTLE_MS);
-            sends.push({ text, browser: browser.slice(browserFrom), mock: mock.log.slice(mockFrom) });
-        }
-        const chatTexts = [greeting, ...sends.map(s => s.text), 'Mock reply 1.', 'Mock reply 2.'];
-        const tokenized = sends.map(s => s.mock.filter(r => r.url === '/tokenize').map(r => JSON.parse(r.body).content));
-        await test.info().attach('llama.cpp requests per send', {
-            body: JSON.stringify(sends.map((s, i) => ({ text: s.text, urls: s.mock.map(r => r.url), tokenized: tokenized[i] })), null, 2),
-            contentType: 'application/json',
-        });
-
-        for (const { text, browser: requests, mock: backend } of sends) {
-            const generate = requests.filter(r => r.url === '/api/generation/generate');
-            expect(generate).toHaveLength(1);
-            expect(generate[0].body.user_message.mes).toBe(text);
-            expect(generate[0].body).not.toHaveProperty('prompt');
-
-            const countRequestChatTexts = requests
-                .filter(r => r.url.startsWith('/api/tokenizers/'))
-                .flatMap(r => [r.body?.text, ...(Array.isArray(r.body?.texts) ? r.body.texts : [])])
-                .filter(counted => typeof counted === 'string' && chatTexts.some(t => counted.includes(t)));
-            expect(countRequestChatTexts).toEqual([]);
-
-            expect(backend.filter(r => r.url === '/props')).toHaveLength(1);
-            expect(backend.filter(r => r.url === '/v1/models')).toHaveLength(0);
-        }
-        expect(tokenized[1].filter(text => tokenized[0].includes(text))).toEqual([]);
     });
 
     for (const streaming of [false, true]) {

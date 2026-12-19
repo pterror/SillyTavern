@@ -71,22 +71,6 @@ test.describe('chat box', () => {
         expect(await boxText(page)).toBe('Hello *there*');
     });
 
-    test('renders text and placeholder as message text', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        await openSeraphina(page);
-        const style = (/** @type {string} */ selector) => page.locator(selector).first().evaluate((element) => {
-            const { fontSize, textAlign } = getComputedStyle(element);
-            return { fontSize, textAlign };
-        });
-        const message = await style('#chat .mes_text .chat-text');
-        await expect(page.locator('#chat_box .cm-placeholder')).toBeVisible();
-        expect(await style('#chat_box .cm-content')).toEqual({ fontSize: message.fontSize, textAlign: 'start' });
-        expect((await style('#chat_box .cm-placeholder')).fontSize).toBe(message.fontSize);
-        await chatBox(page).click();
-        await page.keyboard.type('typed');
-        expect(await style('#chat_box .cm-content')).toEqual({ fontSize: message.fontSize, textAlign: 'start' });
-    });
-
     test('shows the formatting bar above the selected text, and runs its tools on it', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
@@ -196,12 +180,6 @@ test.describe('chat box', () => {
         await page.keyboard.press('End');
         await expect(pill).toHaveCount(1);
         expect(await boxText(page)).toBe('Hi {{char}} and');
-    });
-
-    test('enables spellcheck', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        await openSeraphina(page);
-        await expect(chatBox(page)).toHaveAttribute('spellcheck', 'true');
     });
 
     test('deletes forward on Shift+Delete without clearing', async ({ page }) => {

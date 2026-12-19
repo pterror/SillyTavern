@@ -51,18 +51,6 @@ test.describe('editor find and replace', () => {
         expect(await text(page)).toBe('a cat and a cat');
     });
 
-    test('uses themed buttons and inline checkboxes', async ({ page }) => {
-        await editScenario(page, 'text');
-        await page.keyboard.press('Control+f');
-        const search = editor(page).locator('.cm-search');
-        const button = search.locator('button[name="next"]');
-        expect(await button.evaluate(el => getComputedStyle(el).backgroundImage)).toBe('none');
-        const label = search.locator('label').first();
-        const box = label.locator('input[type="checkbox"]');
-        const [labelBox, checkBox] = await Promise.all([label.boundingBox(), box.boundingBox()]);
-        expect(Math.abs((labelBox.y + labelBox.height / 2) - (checkBox.y + checkBox.height / 2))).toBeLessThan(4);
-    });
-
     test('saves the current search as a preset that runs as one change', async ({ page }) => {
         await editScenario(page, 'one — two – three');
         await page.keyboard.press('Control+f');

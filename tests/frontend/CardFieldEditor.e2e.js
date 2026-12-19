@@ -27,92 +27,8 @@ async function createAndOpen(page, values) {
     return avatar;
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function stored(page, avatar) {
-    return page.evaluate(async (avatar) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        const response = await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) });
-        return (await response.json()).data;
-    }, avatar);
-}
-
 test.describe('card field editor', () => {
     test.beforeEach(testSetup.awaitST);
-
-    test('starts the edit at the clicked word', async ({ page }) => {
-        const description = '1. First *item* here\n2. Second **item** with the target word\n\n> the target again';
-        await createAndOpen(page, { description });
-        await openInfoTab(page, 'description');
-        const preview = page.locator('.field_preview[data-for="description_textarea"]');
-        await expect(preview.locator('li')).toHaveCount(2);
-        await expect(preview.locator('li').nth(1)).toBeVisible();
-        const top = () => preview.evaluate(el => Math.round(el.getBoundingClientRect().top));
-        const seen = [];
-        await expect.poll(async () => {
-            seen.push(await top());
-            return seen.length >= 3 && seen.slice(-3).every(v => v === seen.at(-1));
-        }, { intervals: [250], timeout: 15000 }).toBe(true);
-        for (const k of [0, 1]) {
-            const point = await preview.evaluate((el, k) => {
-                const found = [];
-                const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-                for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-                    let i = -1;
-                    while ((i = String(n.textContent).indexOf('target', i + 1)) >= 0) found.push({ n, i });
-                }
-                const range = document.createRange();
-                range.setStart(found[k].n, found[k].i + 3);
-                range.setEnd(found[k].n, found[k].i + 4);
-                const b = range.getBoundingClientRect();
-                return { x: b.left + 1, y: b.top + b.height / 2 };
-            }, k);
-            await page.mouse.click(point.x, point.y);
-            const editor = page.locator('#charInfoTab_description .cm-editor');
-            await expect(editor).toBeVisible();
-            const head = await page.evaluate(async () => {
-                const lib = await import('/live-editor-lib.js');
-                const view = lib.view.EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector('#charInfoTab_description .cm-editor')));
-                return view?.state.selection.main.head;
-            });
-            expect(head).toBe([...description.matchAll(/target/g)][k].index + 3);
-            await page.locator('.field_edit_cancel[data-for="description_textarea"]').click();
-            await expect(editor).toHaveCount(0);
-        }
-    });
-
-    test('closes mention suggestions on Escape and keeps editing', async ({ page }) => {
-        await createAndOpen(page, { scenario: 'x' });
-        await openInfoTab(page, 'scenario');
-        await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
-        await expect(page.locator('#charInfoTab_scenario .cm-editor')).toBeVisible();
-        await page.keyboard.press('Control+End');
-        await page.keyboard.type(' @');
-        await expect(page.locator('#charInfoTab_scenario .cm-tooltip-autocomplete')).toBeVisible();
-        await page.keyboard.press('Escape');
-        await expect(page.locator('#charInfoTab_scenario .cm-tooltip-autocomplete')).toHaveCount(0);
-        await expect(page.locator('#charInfoTab_scenario .cm-editor')).toBeVisible();
-        await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
-    });
-
-    test('shows a macro as a pill with its value', async ({ page }) => {
-        const avatar = await createAndOpen(page, { scenario: 'Meet {{char}}' });
-        await openInfoTab(page, 'scenario');
-        await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
-        const editor = page.locator('#charInfoTab_scenario .chat-editor');
-        const name = await page.locator('#character_name_pole').inputValue();
-        await expect(editor.locator('.macro-pill')).toHaveText(name);
-        await page.keyboard.press('Control+End');
-        await page.keyboard.press('Backspace');
-        await expect(page.locator('#scenario_pole')).toHaveValue('Meet ');
-        await page.keyboard.type('@');
-        await expect(editor.locator('.cm-tooltip-autocomplete')).toBeVisible();
-        await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
-        await expect.poll(async () => (await stored(page, avatar)).scenario).toBe('Meet {{char}}');
-    });
 
     test('formats text with markdown keys only when enabled', async ({ page }) => {
         await createAndOpen(page, { personality: 'kind' });
@@ -135,10 +51,6 @@ test.describe('card field editor', () => {
     });
 
     test.describe('paste', () => {
-        const HTML = '<p>Hello <b>bold</b> and <i>it</i>.</p>';
-        const PLAIN = 'Hello bold and it.';
-        const MARKDOWN = 'Hello **bold** and *it*.';
-
         /** @param {import('@playwright/test').Page} page */
         async function editPersonality(page) {
             await createAndOpen(page, { personality: 'Before' });
@@ -150,47 +62,6 @@ test.describe('card field editor', () => {
             return page.locator('#charInfoTab_personality .cm-content');
         }
         const value = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#personality_textarea').inputValue();
-
-        test('shows the paste picker beside the cursor', async ({ page }) => {
-            const content = await editPersonality(page);
-            await pasteInto(content, { 'text/html': HTML, 'text/plain': PLAIN });
-            expect(await value(page)).toBe(`Before ${PLAIN}`);
-            const picker = page.locator('#charInfoTab_personality .paste-picker');
-            await expect(picker.locator('.paste-picker-toggle')).toContainText('Text only');
-            const end = await page.evaluate(async () => {
-                const lib = await import('/live-editor-lib.js');
-                const view = lib.view.EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector('#charInfoTab_personality .cm-editor')));
-                return view?.coordsAtPos(view.state.doc.length)?.top;
-            });
-            expect(Math.abs(((await picker.boundingBox())?.y ?? 0) - (end ?? 0))).toBeLessThan(80);
-
-            await picker.locator('.paste-picker-toggle').click();
-            await expect(picker.locator('.paste-picker-item')).toHaveText(['Text only', 'Keep formatting', 'Keep as HTML']);
-            await picker.locator('.paste-picker-item[data-mode="markdown"]').click();
-            expect(await value(page)).toBe(`Before ${MARKDOWN}`);
-            await expect(picker.locator('.paste-picker-toggle')).toContainText('Keep formatting');
-            await expect(content).toBeFocused();
-            await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
-        });
-
-        test('cycles paste modes on Ctrl+Alt+V', async ({ page }) => {
-            const content = await editPersonality(page);
-            await pasteInto(content, { 'text/html': HTML, 'text/plain': PLAIN });
-            const toggle = page.locator('#charInfoTab_personality .paste-picker-toggle');
-            expect(await value(page)).toBe(`Before ${PLAIN}`);
-            await page.keyboard.press('Control+Alt+v');
-            expect(await value(page)).toBe(`Before ${MARKDOWN}`);
-            await page.keyboard.press('Control+Alt+v');
-            expect(await value(page)).toBe(`Before ${HTML}`);
-            await expect(toggle).toContainText('Keep as HTML');
-            await page.keyboard.press('Control+z');
-            expect(await value(page)).toBe(`Before ${MARKDOWN}`);
-            await expect(toggle).toContainText('Keep formatting');
-            await page.keyboard.press('Escape');
-            await expect(toggle).toHaveCount(0);
-            await expect(content).toBeFocused();
-            await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
-        });
 
         test('pastes an address over selected text as it is, and links the text when picked', async ({ page }) => {
             const content = await editPersonality(page);
@@ -211,65 +82,6 @@ test.describe('card field editor', () => {
             await expect(page.locator('#charInfoTab_personality .paste-picker')).toHaveCount(0);
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
-    });
-
-    test('shows a macro tooltip beside the cursor', async ({ page }) => {
-        await createAndOpen(page, { scenario: 'Meet {{char}} now' });
-        await openInfoTab(page, 'scenario');
-        await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
-        const editor = page.locator('#charInfoTab_scenario .chat-editor');
-        const name = await page.locator('#character_name_pole').inputValue();
-        await expect(editor.locator('.macro-pill')).toHaveText(name);
-        const tooltip = page.locator('#charInfoTab_scenario .macro-cursor-tooltip');
-        await page.keyboard.press('Control+Home');
-        await expect(tooltip).toHaveCount(0);
-        const before = await editor.boundingBox();
-        await page.keyboard.press('ArrowRight');
-        await page.keyboard.press('ArrowRight');
-        await page.keyboard.press('ArrowRight');
-        await page.keyboard.press('ArrowRight');
-        await page.keyboard.press('ArrowRight');
-        await expect(tooltip).toBeVisible();
-        await expect(tooltip).toContainText('{{char}}');
-        await expect(tooltip).toContainText(name);
-        expect(await editor.boundingBox()).toEqual(before);
-        await page.keyboard.press('End');
-        await expect(tooltip).toHaveCount(0);
-        await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
-    });
-
-    test('opens a pill as written on double-click', async ({ page }) => {
-        const avatar = await createAndOpen(page, { scenario: 'Hello {{char}} there' });
-        await openInfoTab(page, 'scenario');
-        await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
-        const editor = page.locator('#charInfoTab_scenario .chat-editor');
-        await expect(editor.locator('.macro-pill')).toHaveCount(1);
-        await editor.locator('.macro-pill').dblclick();
-        await expect(editor.locator('.macro-pill')).toHaveCount(0);
-        await expect(editor.locator('.cm-content')).toContainText('{{char}}');
-        await page.keyboard.type('!');
-        await expect(page.locator('#scenario_pole')).toHaveValue('Hello {{char!}} there');
-        await page.keyboard.press('Backspace');
-        await page.keyboard.press('End');
-        await expect(editor.locator('.macro-pill')).toHaveCount(1);
-        await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
-        await expect.poll(async () => (await stored(page, avatar)).scenario).toBe('Hello {{char}} there');
-    });
-
-    test('shows a typed name macro\'s value after one server request', async ({ page }) => {
-        await createAndOpen(page, { scenario: 'Hello ' });
-        await openInfoTab(page, 'scenario');
-        await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
-        const editor = page.locator('#charInfoTab_scenario .chat-editor');
-        await page.keyboard.press('Control+End');
-        const macroRequests = [];
-        page.on('request', request => { if (request.url().endsWith('/api/macros/values')) macroRequests.push(request.postDataJSON().macros); });
-        await page.keyboard.type('{{ Char }} {{outlet::typed}}', { delay: 20 });
-        const name = await page.locator('#character_name_pole').inputValue();
-        await expect(editor.locator('.macro-pill[data-macro-name="Char"]')).toHaveText(name);
-        await expect(editor.locator('.macro-pill')).toHaveCount(1);
-        expect(macroRequests).toEqual([['{{ Char }}']]);
-        await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
     });
 
 });

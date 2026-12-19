@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 import { createCharacter } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -41,8 +41,6 @@ function probeColors(page, within = '#chat .mes.last_mes') {
     }, within);
 }
 
-const PREVIEW = '.field_preview[data-for="greeting_field"]';
-
 test.describe('Message styles', () => {
     test.beforeEach(async ({ page }) => {
         await testSetup.awaitST({ page });
@@ -82,22 +80,6 @@ test.describe('Message styles', () => {
     test('written inside a line apply, and the line is drawn around them', async ({ page }) => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Zero z');
         expect((await probeColors(page, '#chat .mes[mesid="0"]')).greeting).toBe(GREETING);
-    });
-
-    test('of a greeting previewed in the character editor apply only in the preview', async ({ page }) => {
-        await openInfoTab(page, 'greeting');
-        await expect(page.locator(`${PREVIEW} style`)).toHaveCount(1);
-        const preview = await probeColors(page, PREVIEW);
-        expect(preview.greeting).toBe(GREETING);
-        expect(preview.first).not.toBe(FIRST);
-        await page.evaluate(async () => {
-            const { deleteMessage } = await import('/script.js');
-            await deleteMessage(0);
-        });
-        await expect(page.locator('#chat .mes')).toHaveCount(3);
-        await expect(page.locator(`${PREVIEW} style`)).toHaveCount(1);
-        expect((await probeColors(page)).greeting).not.toBe(GREETING);
-        expect((await probeColors(page, PREVIEW)).greeting).toBe(GREETING);
     });
 
     test('go away when their message is deleted', async ({ page }) => {

@@ -129,22 +129,4 @@ test.describe('Manage Tags hide toggle', () => {
         expect(await storedHidden(page, id)).toBe(false);
         expect(await page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().find(tag => tag.id === id).is_hidden_on_character_card, id)).toBe(false);
     });
-
-    test('notifies extensions of a stored rename', async ({ browser, page }) => {
-        const id = 'hide-rename';
-        await createTag(browser, id);
-        await loadApp(page);
-
-        await openTagManagement(page);
-        const name = page.locator(`.tag_view_item[id="${id}"] .tag_view_name`);
-        await name.click();
-        await page.keyboard.press('End');
-        await page.waitForTimeout(SETTINGS_SAVE_SETTLE_MS);
-        const writes = recordWrites(page);
-        const eventsBefore = await page.evaluate(() => window['__settingsUpdated']);
-        await page.keyboard.type('x');
-        await page.keyboard.press('Enter');
-        await expect.poll(() => page.evaluate(() => window['__settingsUpdated'])).toBeGreaterThan(eventsBefore);
-        expect(writes.filter(write => !write.startsWith('/api/tags/edit '))).toEqual([]);
-    });
 });

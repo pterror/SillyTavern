@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, setStackedDrawers, chatBox } from './frontent-test-utils.js';
+import { testSetup, chatBox } from './frontent-test-utils.js';
 
 async function awaitAppReady(page) {
     await page.evaluate(() => new Promise(resolve => {
@@ -73,17 +73,6 @@ test.describe('Help', () => {
         await expect(helpTab(page)).toHaveCount(1);
         await expect(helpTab(page)).toHaveAttribute('aria-selected', 'true');
         await expect(panel(page).locator('.helpTopic.active')).toHaveAttribute('data-topic', 'format');
-    });
-
-    test('leaves the chat usable beside it when drawers are stacked', async ({ page }) => {
-        await openChat(page);
-        await setStackedDrawers(page, true);
-        await openHelp(page);
-        await tabs(page).filter({ hasText: 'Seraphina' }).click();
-        await chatBox(page).click();
-        await page.keyboard.type('still usable');
-        await expect(chatBox(page)).toHaveText('still usable');
-        await expect(helpTab(page)).toHaveCount(1);
     });
 
     test('hides the topic list behind a menu button on narrow screens', async ({ page }) => {

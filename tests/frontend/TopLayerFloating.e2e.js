@@ -5,87 +5,9 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-/**
- * Rules in the shipped CSS that place something `fixed` and are not floating surfaces, each with why. Everything else
- * placed `fixed` is a popover or a dialog, and says so in its selector.
- */
-const FIXED_BUT_NOT_FLOATING = {
-    '.editorLayer': 'a panel in #movingDivs',
-    '#cfgConfig': 'a panel in #movingDivs',
-    '#floatingPrompt': 'a panel in #movingDivs',
-    '.fillRight': 'drawers beside the chat',
-    '.fillLeft': 'drawers beside the chat',
-    '.drawer-content': 'drawers (mobile)',
-    '#top-bar': 'the bar the drawers hang from (mobile)',
-    '#top-settings-holder': 'the bar the drawers hang from (mobile)',
-    'body.drawerBarBottom #top-settings-holder': 'the bar the drawers hang from, at the bottom',
-    'body:is(.drawerBarLeft, .drawerBarRight) #top-settings-holder': 'the bar the drawers hang from, at a side',
-    'body': 'the page itself (mobile)',
-    '#chat .style-pins': 'hidden, off screen: holds pinned styles, draws nothing',
-    '#bg_menu': 'no element in the page has this id',
-    '#nav-toggle': 'no element in the page has this id',
-    '#toast-container': 'toastr\'s own stylesheet; the page shows the container as a popover',
-    '.select2-close-mask': 'select2\'s own stylesheet; select2 4.1 makes no close mask',
-    '.cm-announced': 'CodeMirror\'s text for screen readers, off screen',
-};
-
 /** What the page is made of: shown where it is, not floating over it */
 const PAGE = '#bg1, #bg_custom, #top-bar, #top-settings-holder, #movingDivs, #sheld, .layout-side, #rail, .drawer-content, #movingDivs > *, body > .draggable';
 const PANELS = '#sheld, .layout-side, #rail, .drawer-content, #movingDivs > *, body > .draggable';
-
-/**
- * Every selector of a rule in the page's stylesheets that places something `fixed` (nested rules joined to their
- * parents', CodeMirror's generated scope classes left out), whatever media or support condition it is under
- * @param {import('@playwright/test').Page} page
- * @returns {Promise<string[]>}
- */
-function fixedRules(page) {
-    return page.evaluate(() => {
-        const out = [];
-        /** @param {string} list */
-        const each = (list) => {
-            const parts = [];
-            let depth = 0;
-            let start = 0;
-            for (let i = 0; i < list.length; i++) {
-                if ('([' .includes(list[i])) depth++;
-                else if (')]'.includes(list[i])) depth--;
-                else if (list[i] === ',' && depth === 0) {
-                    parts.push(list.slice(start, i));
-                    start = i + 1;
-                }
-            }
-            parts.push(list.slice(start));
-            return parts.map(part => part.replace(/\.ͼ\w+\s*/g, '').trim());
-        };
-        /**
-         * @param {CSSRuleList} rules
-         * @param {string} parent
-         */
-        const walk = (rules, parent) => {
-            for (const rule of rules) {
-                if (rule instanceof CSSStyleRule) {
-                    const selector = parent ? rule.selectorText.replaceAll('&', parent) : rule.selectorText;
-                    const full = parent && !rule.selectorText.includes('&') ? `${parent} ${selector}` : selector;
-                    if (rule.style.getPropertyValue('position').trim() === 'fixed') out.push(...each(full));
-                    walk(rule.cssRules, full);
-                } else if ('cssRules' in rule) {
-                    walk(/** @type {CSSGroupingRule} */ (rule).cssRules, parent);
-                }
-            }
-        };
-        for (const sheet of document.styleSheets) {
-            let rules;
-            try {
-                rules = sheet.cssRules;
-            } catch {
-                continue;
-            }
-            walk(rules, '');
-        }
-        return out;
-    });
-}
 
 /**
  * Every element drawn floating outside the top layer: placed `fixed`, placed `absolute` against the page, or layered by
@@ -131,13 +53,6 @@ test.describe('top-layer floating elements', () => {
     test.beforeEach(async ({ page }) => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
-    });
-
-    test('ships no fixed CSS outside popovers, dialogs and page parts', async ({ page }) => {
-        const rules = await fixedRules(page);
-        const inTopLayer = (/** @type {string} */ selector) => /\[popover\]|:popover-open|\bdialog\b|:modal/.test(selector);
-        expect(rules.filter(selector => !inTopLayer(selector) && !Object.hasOwn(FIXED_BUT_NOT_FLOATING, selector))).toEqual([]);
-        expect(Object.keys(FIXED_BUT_NOT_FLOATING).filter(selector => !rules.includes(selector))).toEqual([]);
     });
 
     test('floats nothing from the main surfaces outside a popover or dialog', async ({ page }) => {

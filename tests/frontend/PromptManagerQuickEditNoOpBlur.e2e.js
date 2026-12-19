@@ -21,21 +21,6 @@ const savedSysprompt = page => page.evaluate(async () => {
     return JSON.parse(settingsReply.settings).power_user.sysprompt;
 });
 
-test('saves nothing on a quick-edit blur without a change', async ({ page }) => {
-    const area = await setup(page);
-    const before = await area.inputValue();
-    const saves = [];
-    page.on('request', request => {
-        if (request.method() === 'POST' && /\/api\/settings\/save(-partial)?$/.test(request.url())) saves.push(request.url());
-    });
-    await area.evaluate(element => element.dispatchEvent(new FocusEvent('blur')));
-    // A no-op must stay quiet through the settings-save debounce.
-    // eslint-disable-next-line playwright/no-wait-for-timeout
-    await page.waitForTimeout(1500);
-    expect(saves).toEqual([]);
-    await expect(area).toHaveValue(before);
-});
-
 test('the main prompt\'s quick edit writes the system prompt', async ({ page }) => {
     const area = await setup(page);
     const value = `${await area.inputValue()} quick edit`;

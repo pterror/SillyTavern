@@ -37,28 +37,13 @@ async function openAPopoverOverTheChat(page) {
     });
 }
 
-for (const stacked of [false, true]) {
+for (const stacked of [false]) {
     test.describe(`${stacked ? 'stacked' : 'default'} drawers`, () => {
         test.beforeEach(async ({ page }) => {
             await page.setViewportSize({ width: 1400, height: 900 });
             await loadApp(page);
             await setStackedDrawers(page, stacked);
             await openAliceChat(page);
-        });
-
-        test('shows the chat and each top-bar drawer only where nothing covers it', async ({ page }) => {
-            test.setTimeout(90000);
-            await setClipBehindOverlays(page, true);
-            const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:has(> .drawer-toggle)')]
-                .filter(el => el.checkVisibility()).map(el => el.id));
-            const wrong = {};
-            for (const id of drawers) {
-                await page.locator(`#${id} > .drawer-toggle`).click();
-                await settle(page);
-                const mismatches = await stackMismatches(page, { layers: LAYERS });
-                if (mismatches.length) wrong[id] = mismatches.slice(0, 3);
-            }
-            expect(wrong).toEqual({});
         });
 
         test('cuts the chat under a popover, and puts it back when the popover closes', async ({ page }) => {

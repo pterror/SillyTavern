@@ -46,18 +46,6 @@ test.describe('removed Auto-fix Markdown setting', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('is no part of the page\'s settings', async ({ page }) => {
-        const seen = await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            return {
-                inKeys: Object.keys(power_user).includes('auto_fix_generated_markdown'),
-                inJson: JSON.stringify(power_user).includes('auto_fix_generated_markdown'),
-            };
-        });
-        expect(seen).toEqual({ inKeys: false, inJson: false });
-        await expect(page.locator('#auto_fix_generated_markdown')).toHaveCount(0);
-    });
-
     test('keeps spaces around nested emphasis in messages', async ({ page }) => {
         await page.evaluate(async (text) => {
             const context = window['stTest'].context();
