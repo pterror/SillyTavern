@@ -117,7 +117,7 @@ describe('encodeEvent', () => {
         expect(second.index).toBe(1);
     });
 
-    test('places the index before the token\'s candidates, as the page reads them, before content', () => {
+    test('writes the index frame, then the {token, topLogprobs} frame, then content', () => {
         const { bytes } = encodeEvent({ index: 2, content: 'x', completion_probabilities: [{ top_logprobs: [{ token: 'x', logprob: 0 }] }] }, 0);
         const expected = Buffer.concat([
             encodeIndexFrame(2),
@@ -282,7 +282,7 @@ describe('encode/decode round trip', () => {
         expect(swipes[0]).toBe('alt-one continues');
     });
 
-    test('pairs a token\'s candidates, as the page reads them, with the content of the same event', () => {
+    test('pairs each {token, topLogprobs} frame with the content of its event', () => {
         const sseEvents = [
             { index: 0, content: 'foo', completion_probabilities: [{ probs: [{ tok_str: 'foo', prob: 0.7 }] }] },
             { index: 0, content: 'bar', completion_probabilities: [{ probs: [{ tok_str: 'bar', prob: 0.3 }] }] },

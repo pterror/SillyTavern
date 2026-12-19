@@ -50,7 +50,7 @@ async function characterCount() {
     return (await user.store.lib.query({ includeRows: false, includeTotal: true, includeGroups: false })).total;
 }
 
-describe('local-import-scan worker slot after a build-time throw', () => {
+describe('scanDirectory with one worker after a malformed card', () => {
     let tempDir;
     let sourceDir;
     /** @type {import('../src/users.js').UserDirectoryList} */
@@ -75,7 +75,7 @@ describe('local-import-scan worker slot after a build-time throw', () => {
         delete process.env.SILLYTAVERN_PERFORMANCE_ALLOWEXPENSIVEDUPLICATEFALLBACK;
     });
 
-    test('imports a valid file in a later pass', async () => {
+    test('imports a valid file in the next pass', async () => {
         writeMalformedPngCharacterFile(sourceDir, 'malformed.png');
         const state = { sourceDir, watcher: null, watchTimers: new Map() };
         await localImportScan.scanDirectory(state, directories);

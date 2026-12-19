@@ -34,7 +34,7 @@ beforeAll(async () => {
     constants = await import('../src/constants.js');
 });
 
-describe('local-import-scan watcher overflow during a pass', () => {
+describe('initializeLocalImportScan watcher overflow during a pass', () => {
     let dataRoot;
     let userCharactersDir;
     let sourceDir;

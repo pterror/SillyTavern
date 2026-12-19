@@ -33,7 +33,7 @@ beforeAll(async () => {
     cardParser = await import('../src/character-card-parser.js');
 });
 
-describe('local-import-scan concurrent passes over one file', () => {
+describe('scanDirectory concurrent passes', () => {
     let tempDir;
     let sourceDir;
     /** @type {import('../src/users.js').UserDirectoryList} */
