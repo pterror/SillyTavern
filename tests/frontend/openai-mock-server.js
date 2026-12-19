@@ -1,8 +1,8 @@
 import http from 'node:http';
 
 /**
- * Each request is logged with its URL, body and `authorization` header.
- * @param {{ model?: string, reply?: string, reasoning?: string, models?: object[] }} [options] `reasoning` is answered as the
+ * Logs each request's URL, body and `authorization` header.
+ * @param {{ model?: string, reply?: string, reasoning?: string, models?: object[] }} [options] `reasoning` is sent as the
  *   reply's `reasoning_content`
  * @returns {Promise<{ url: string, log: { url: string, body: any, authorization?: string }[], close: () => Promise<void> }>}
  */

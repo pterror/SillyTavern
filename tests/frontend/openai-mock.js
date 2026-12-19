@@ -16,7 +16,7 @@ export async function connectOpenAICompat(page, url, model = 'mock-chat-model') 
     await page.locator('#chat_completion_source').selectOption('custom');
     await page.locator('#custom_api_url_text').fill(url);
     await page.locator('#custom_model_id').fill(model);
-    // Leaving the field cancels the server history's pending search, whose menu would open over Connect
+    // Blur cancels the pending server-history search; its autocomplete menu would cover #api_button_openai
     await page.locator('#custom_model_id').blur();
     await page.locator('#api_button_openai').click();
     // @ts-ignore

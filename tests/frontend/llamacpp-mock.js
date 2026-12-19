@@ -4,15 +4,15 @@ import { openCharactersPage } from './frontent-test-utils.js';
 
 /**
  * @typedef {object} LlamaCppMockState
- * @property {string} loaded the model file /props names
+ * @property {string} loaded model file name /props reports, without `.gguf`
  * @property {number} tokensPerWord
  * @property {number} tokenizeDelayMs
  * @property {boolean} failCompletion
  */
 
 /**
- * `/completion` answers as llama.cpp's does: the content is only the tokens generated after the prompt (`reply(n)` for
- * the nth completion), and the final answer carries the prompt as `prompt`.
+ * `/completion` mirrors llama.cpp: `content` holds only the generated tokens (`reply(n)` for the nth completion), and
+ * the final chunk carries the prompt as `prompt`.
  * @param {{ model?: string, reply?: (n: number) => string, delayMs?: number, pieceDelayMs?: number }} [options]
  * @returns {Promise<{ url: string, log: { url: string, body: any }[], state: LlamaCppMockState, close: () => Promise<void> }>}
  */
@@ -129,7 +129,7 @@ export async function connectLlamaCpp(page, url) {
     await page.selectOption('#main_api', 'textgenerationwebui', { force: true });
     await page.locator('#textgen_type').selectOption('llamacpp');
     await page.locator('#llamacpp_api_url_text').fill(url);
-    // Leaving the field cancels the server history's pending search, whose menu would open over Connect
+    // Blur cancels the pending server-history search; its autocomplete menu would cover #api_button_textgenerationwebui
     await page.locator('#llamacpp_api_url_text').blur();
     await page.locator('#api_button_textgenerationwebui').click();
     // @ts-ignore
