@@ -20,7 +20,7 @@ const request = header => ({ get: (/** @type {string} */ n) => (n === 'X-ST-Sess
 people.owners = fakeOwners(people);
 
 for (const kind of ENGINE_KINDS) {
-    test(`resolves the session header, and makes no session for a request that has none (${kind})`, async () => {
+    test(`resolves the session header; none without one (${kind})`, async () => {
         const engine = testEngine(kind);
         const store = await engine.Store.open(path.join(root, kind));
         try {

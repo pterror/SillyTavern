@@ -67,7 +67,7 @@ test('blocks requests to private addresses with the filter on', async () => {
     assert.equal((await rejection(`http://127.0.0.1:${port}/`)).message, 'Blocked request to private IP address: 127.0.0.1');
     assert.match((await rejection(`http://localhost:${port}/`)).message, /^Blocked request to private IP address: /);
     assert.equal((await rejection(`http://[::1]:${port}/`)).message, 'Blocked request to private IP address: ::1');
-    assert.equal(received, before, 'the private server got no request');
+    assert.equal(received, before, 'private server got no request');
 });
 
 test('reaches a whitelisted private address', async () => {
@@ -81,7 +81,7 @@ test('rejects an unresolvable host unless allowed', async () => {
     const unresolved = async () => /** @type {Error & { code?: string }} */ (await unguardedFetchOutgoing(`http://${UNRESOLVABLE}/`).then(() => null, e => e));
     assert.match(String((await unresolved())?.message), /^Unable to resolve host: unresolvable\.invalid\./);
     filterOn({ allowUnresolvedHosts: true });
-    assert.equal((await unresolved())?.code, 'ENOTFOUND', 'the resolver\'s own failure is what the request fails with');
+    assert.equal((await unresolved())?.code, 'ENOTFOUND', 'request fails with the resolver error');
 });
 
 test('reaches a private address with the filter off', async () => {
@@ -148,7 +148,7 @@ test('delivers a streamed body chunk by chunk', async () => {
         const decoder = new TextDecoder();
         for (let n = 0; n < 3; n++) {
             const { value } = await reader.read();
-            assert.equal(decoder.decode(value), `data: ${n}\n\n`, 'each chunk arrives before the server sends the next');
+            assert.equal(decoder.decode(value), `data: ${n}\n\n`, 'chunk received before the next is sent');
             sendNext.shift()?.();
         }
         assert.equal((await reader.read()).done, true);
@@ -176,14 +176,14 @@ test('closes the upstream connection when a request is aborted mid-reply', async
         controller.abort();
         await closed;
         const failure = await reader.read().then(() => null, (/** @type {Error} */ e) => e);
-        assert.ok(failure, 'the body read fails once aborted');
+        assert.ok(failure, 'body read fails after abort');
     } finally {
         endless.closeAllConnections();
         await new Promise(resolve => endless.close(() => resolve(undefined)));
     }
 });
 
-test('refuses a request to another machine that no test answers', async () => {
+test('refuses non-loopback hosts in tests', async () => {
     const refused = await rejection('https://example.com/');
     assert.equal(refused.code, 'TEST_NOT_LOOPBACK');
 });

@@ -23,15 +23,15 @@ test('makes an edit user-written', () => {
     assert.equal(macroAuthorshipOf(edited), null);
 });
 
-test('keeps who wrote a text a write keeps', () => {
+test('text-preserving write keeps authorship', () => {
     const sent = authoredContent(null, { name: 'You', is_user: true, persona: 'sam.png', mes: 'Hi {{char}}', extra: {} }, PERSON);
-    assert.equal(sent.persona, 'sam.png', 'a user message keeps the persona it was sent as');
+    assert.equal(sent.persona, 'sam.png', 'user message keeps its persona');
     const generated = authoredContent(null, reply, MODEL);
     const kept = authoredContent(generated, { ...generated, extra: { ...generated.extra, generated: [] } }, PERSON);
-    assert.equal('generated' in kept.extra, false, 'a write that keeps the text keeps what it records');
+    assert.equal('generated' in kept.extra, false, 'text-preserving write keeps extra.generated');
 });
 
-test('marks a continuation of user text as generated after it', () => {
+test('continuation of user text: generated range after it', () => {
     const edited = authoredContent(authoredContent(null, reply, MODEL), { ...reply, mes: 'Hello {{user}}' }, PERSON);
     const continued = authoredContent(edited, { ...edited, mes: 'Hello {{user}} and {{char}} said {{user}}', extra: { ...edited.extra } }, MODEL);
     assert.deepEqual(continued.extra.generated, [['Hello {{user}}'.length, continued.mes.length]]);
@@ -39,13 +39,13 @@ test('marks a continuation of user text as generated after it', () => {
     assert.deepEqual(macroAuthorshipOf(continued), { generated: continued.extra.generated });
 });
 
-test('records the chat persona on a user-stored greeting', () => {
+test('user-stored greeting gets the chat persona', () => {
     const stored = authoredContent(null, { name: 'Ann', is_user: false, mes: 'Welcome, {{user}}.', extra: {} }, PERSON);
     assert.equal(stored.persona, 'pat.png');
     assert.equal('generated' in stored.extra, false);
 });
 
-test('follows upstream generation marks without a writer', () => {
+test('no writer: uses upstream generation marks', () => {
     const imported = authoredContent(null, reply, null);
     assert.deepEqual(generatedSpansOf(imported), [[0, reply.mes.length]]);
     const exported = authoredContent(null, { ...reply, extra: { ...reply.extra, generated: [] } }, null);

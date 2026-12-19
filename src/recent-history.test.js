@@ -17,7 +17,7 @@ const root = path.join(dataRoot, 'default-user');
 const directories = { root };
 const SESSION = '0190a1b2-0000-7000-8000-0000000000d1';
 const OTHER = '0190a1b2-0000-7000-8000-0000000000d2';
-// A Recent history page bound to the chat tab SESSION.
+// Recent history page bound to chat tab SESSION.
 const PAGE = '0190a1b2-0000-7000-8000-0000000000d3';
 const VIEW = 'recentHistory.list';
 
@@ -77,7 +77,7 @@ try {
 
     const one = await act('recentHistory.open', { of: 'chat' });
     assert.equal(one.of, 'chat');
-    assert.deepEqual(entriesOf(one), [['r5', null, 0], ['r3', { number: 1 }, 1]], 'where the tab is, then the lines it left off message 1, the swipes of the last message not among them');
+    assert.deepEqual(entriesOf(one), [['r5', null, 0], ['r3', { number: 1 }, 1]], 'tab position first, then lines left at message 1, excluding last-message swipes');
     assert.deepEqual(one.entries[0].chat, { owner: { avatar: 'rex.png' }, name: 'Rex' });
     assert.equal(one.entries[0].message.nodeId, id.r5);
     assert.equal(one.more, false);
@@ -102,7 +102,7 @@ try {
 
     await stores.closeUserStores();
     store = await stores.userStore(directories, 'default-user');
-    assert.deepEqual(await store.chats.recentHistory({ tree: null, limit: 100 }), before, 'a store opened again keeps what its writes built');
+    assert.deepEqual(await store.chats.recentHistory({ tree: null, limit: 100 }), before, 'recentHistory survives store reopen');
     console.log('recent history: ok');
 } finally {
     await shown?.close();

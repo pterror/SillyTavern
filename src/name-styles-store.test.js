@@ -211,7 +211,7 @@ test('deletes a bookmark style with the bookmark', async () => {
     assert.deepEqual(await lib.ids(TYPE.nameStyle, ['bookmark:77']), [null]);
 });
 
-test('resends the styles a session renders after an edit', async () => {
+test('resends rendered styles to sessions after an edit', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' } } }, 'Drawn');
     const a = await entryOf(book, 0);
     await nameStyles.nameStylesOf(context, 'worldbuilding.overview', [a]);
@@ -283,7 +283,7 @@ test('shows every state across levels on the Look screen', async () => {
     await act('nameStyles.setDeclarations', { level: { theme: true }, state: 'rest', set: [], reset: ['color'] });
 });
 
-test('moves an effect between the levels that render a name', async () => {
+test('nameStyles.applyTo moves an effect between levels', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' }, 1: { uid: 1, key: ['B'], content: 'b' } } }, 'Applied');
     const [a, b] = [await entryOf(book, 0), await entryOf(book, 1)];
     const teal = [{ property: 'color', value: 'teal' }];
@@ -401,7 +401,7 @@ test('renders the theme trigger mark per state in every view', async () => {
     assert.equal(Object.values(styles).some(style => JSON.stringify(style).includes('dashed')), false);
 });
 
-test('writes state CSS to the levels that set each declaration', async () => {
+test('nameStyles.writeCss writes each declaration to its level', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['Css'], content: 'c' } } }, 'Css');
     const entry = await entryOf(book, 0);
     await set({ theme: true }, 'rest', [{ property: 'text-shadow', value: '0 0 1px gray' }]);
@@ -471,7 +471,7 @@ test('stores tag and group styles by entity id', async () => {
     assert.deepEqual((await lib.tags.byIds(['rogue'])).tags, [{ id: 'rogue', name: 'Rogue III', thing: things.tag }]);
 });
 
-test('a deleted world is no thing, so a Look open on it edits what is gone', async () => {
+test('deleted world: readThings is null, open Look subject is gone', async () => {
     const book = await importWorld({ entries: {} }, 'Ashfall Gone');
     const session = 'look-gone';
     await nameStyles.area.actions['nameStyles.open']({ ...context, session, upload: null }, { thing: book });

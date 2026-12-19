@@ -58,7 +58,7 @@ const noFetch = async () => {
     throw new Error('the list was fetched');
 };
 
-await testCase('fetchOpenRouterModels reads the data array of the public list, without a key', async () => {
+await testCase('fetchOpenRouterModels: reads data[] without a key', async () => {
     assert.deepEqual(await fetchOpenRouterModels(), LISTED);
     assert.deepEqual(requests, [MODELS_URL]);
     respond = () => new Response('down', { status: 503, statusText: 'Service Unavailable' });
@@ -67,24 +67,24 @@ await testCase('fetchOpenRouterModels reads the data array of the public list, w
     assert.equal(await fetchOpenRouterModels(), null);
 });
 
-await testCase('a lookup fetches the list once and answers each model\'s hugging_face_id', async () => {
+await testCase('lookup: one fetch, returns hugging_face_id per model', async () => {
     const [first, second] = await Promise.all([
         lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1'),
         lookupOpenRouterHuggingFaceId('anthropic/claude-sonnet-4'),
     ]);
     assert.deepEqual(first, { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1' });
-    assert.deepEqual(second, { ok: true, huggingFaceId: null }, 'an empty hugging_face_id is none');
+    assert.deepEqual(second, { ok: true, huggingFaceId: null }, 'empty hugging_face_id is null');
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('openrouter/auto'), { ok: true, huggingFaceId: null });
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('some/unlisted-model'), { ok: true, huggingFaceId: null });
-    assert.deepEqual(requests, [MODELS_URL], 'one fetch for every lookup');
+    assert.deepEqual(requests, [MODELS_URL], 'one fetch for all lookups');
 });
 
-await testCase('a variant suffix OpenRouter doesn\'t list itself is looked up without it', async () => {
+await testCase('unlisted variant suffix: looked up without it', async () => {
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1:nitro'), { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1' });
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('google/gemma-4-31b-it:free'), { ok: true, huggingFaceId: 'google/gemma-4-31B-it' });
 });
 
-await testCase('the list is fetched again once it is more than an hour old', async () => {
+await testCase('list refetched after an hour', async () => {
     // Integer ms: elapsed times from a fractional base aren't exact.
     const realNow = Math.floor(performance.now());
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
@@ -103,7 +103,7 @@ await testCase('the list is fetched again once it is more than an hour old', asy
     }
 });
 
-await testCase('a failed fetch answers not ok, and the list is not fetched again for 60 s', async () => {
+await testCase('failed fetch: not ok, no retry for 60 s', async () => {
     const realNow = Math.floor(performance.now());
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
@@ -122,11 +122,11 @@ await testCase('a failed fetch answers not ok, and the list is not fetched again
     }
 });
 
-await testCase('a network error answers not ok', async () => {
+await testCase('network error: not ok', async () => {
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('x', { fetchModels: async () => { throw new Error('ECONNREFUSED'); } }), { ok: false });
 });
 
-await testCase('an hour-old list whose refetch fails answers not ok', async () => {
+await testCase('stale list with failing refetch: not ok', async () => {
     const realNow = Math.floor(performance.now());
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
@@ -143,7 +143,7 @@ globalThis.DATA_ROOT = root;
 const directories = { root };
 const { writeSecret, SECRET_KEYS } = await import('./endpoints/secrets.js');
 const secretId = writeSecret(directories, SECRET_KEYS.OPENROUTER, 'sk-or-test');
-// Status endpoints read the connection from the user's stored settings.
+// /status reads the connection from the user's stored settings.
 {
     const engine = (await import('../engine/load.js')).loadEngine().binding;
     (await import('./user-stores.js')).setStoreEngine(() => engine);
@@ -181,13 +181,13 @@ async function postStatus(router, connection) {
     }
 }
 
-await testCase('the chat-completion OpenRouter /status refreshes the list', async () => {
+await testCase('chat completion OpenRouter /status refreshes the list', async () => {
     await postStatus(chatCompletionsRouter, { main_api: 'openai', 'oai_settings.chat_completion_source': 'openrouter', 'oai_settings.secret_id': secretId });
     assert.deepEqual(requests, [MODELS_URL]);
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1', { fetchModels: noFetch }), { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1' });
 });
 
-await testCase('the text-completion OpenRouter /status refreshes the list', async () => {
+await testCase('text completion OpenRouter /status refreshes the list', async () => {
     await postStatus(textCompletionsRouter, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'openrouter', 'textgenerationwebui_settings.secret_id': secretId });
     assert.deepEqual(requests, [MODELS_URL]);
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1', { fetchModels: noFetch }), { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1' });

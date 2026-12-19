@@ -12,12 +12,12 @@ test('fills names from the message speaker and persona', () => {
         { name: 'Bo', is_user: false, mes: 'Hello {{user}}, I am {{char}}.', extra: {} },
         { name: 'Bo', is_user: false, persona: 'gone.png', mes: '{{user}}', extra: {} },
     ], context, personas, 'The Inn');
-    assert.equal(user.mes, 'I am Sam ({{persona}}), you are The Inn.', 'any other macro is sent as written');
-    assert.equal(greeting.mes, 'Hello Pat, I am Bo.', 'one that records no persona is filled with the chat\'s now');
-    assert.equal(other.mes, 'Pat', 'a persona no longer the person\'s is the chat\'s now');
+    assert.equal(user.mes, 'I am Sam ({{persona}}), you are The Inn.', 'other macros unchanged');
+    assert.equal(greeting.mes, 'Hello Pat, I am Bo.', 'no recorded persona: uses the chat persona');
+    assert.equal(other.mes, 'Pat', 'persona no longer owned: uses the chat persona');
 });
 
-test('sends model text as written and what a person wrote filled in, without its bias', () => {
+test('model text unchanged; user text filled, bias removed', () => {
     const generated = 'and {{user}}';
     const person = '{{user}} {{bias "Calmly"}}';
     const [reply, continued, sent] = filledChat([
@@ -30,6 +30,6 @@ test('sends model text as written and what a person wrote filled in, without its
     assert.equal(sent.mes, '{{random::a::b}} Pat');
 });
 
-test('falls back to the given context and the chat name', () => {
+test('falls back to context and chat name', () => {
     assert.deepEqual(scopedContext(context, { speaker: null, persona: null }, personas, 'The Inn'), { ...context, name2: 'The Inn' });
 });

@@ -55,7 +55,7 @@ test('passes non-PNG data through unchanged', async () => {
     for (const size of [1, 5, jpeg.length]) assert.ok((await strip(jpeg, size)).equals(jpeg));
 });
 
-test('linkWithAvatar: stores the source bytes in a file of their own', async () => {
+test('linkWithAvatar: stores source bytes in a separate file', async () => {
     const dir = fs.mkdtempSync(path.join(testTmpdir(), 'link-with-avatar-'));
     try {
         const directories = { characters: path.join(dir, 'characters') };

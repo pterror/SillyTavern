@@ -17,7 +17,7 @@ const { sentMacroValues } = await import('./message-macros.js');
 
 const owner = { avatar: 'a.png', groupId: null };
 
-test('resolves the name macros of sent texts once per speaker', async () => {
+test('resolves name macros once per speaker', async () => {
     scopeRequests.length = 0;
     const messages = [
         { name: 'You', is_user: true, mes: 'Hi {{char}}', extra: {} },
@@ -33,7 +33,7 @@ test('resolves the name macros of sent texts once per speaker', async () => {
     assert.equal(messages.some(message => 'macro_values' in message.extra), false);
 });
 
-test('resolves the name macros of swipes for their own speaker', async () => {
+test('resolves swipe name macros per swipe speaker', async () => {
     const swipes = [{ name: 'Cy', is_user: false, mes: 'at {{char}}', extra: {} }, { name: 'Bo', is_user: false, mes: '{{char}}', extra: {} }];
     const messages = [{ name: 'Ann', is_user: false, mes: 'x', extra: {} }];
     assert.deepEqual(await sentMacroValues(/** @type {any} */ ({}), owner, { messages, swipes }), [

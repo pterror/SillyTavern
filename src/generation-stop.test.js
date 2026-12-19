@@ -18,13 +18,13 @@ function openEntry(handle = 'u') {
     return { id, entry, response };
 }
 
-test('a discard of a generation not known to the user finds nothing', async () => {
+test('discard: unknown generation id finds nothing', async () => {
     const { id } = openEntry('alice');
     assert.deepEqual(await discardGenerationById(randomUUID(), 'alice'), { state: 'unknown' });
     assert.deepEqual(await discardGenerationById(id, 'mallory'), { state: 'unknown' });
 });
 
-test('a discard aborts the generation without flushing it, and answers once it has ended', async () => {
+test('discard: aborts without flush, resolves after end', async () => {
     const { id, entry, response } = openEntry();
     const calls = [];
     onGenerationStopFlush(response, () => calls.push('flush'));
@@ -38,7 +38,7 @@ test('a discard aborts the generation without flushing it, and answers once it h
     assert.equal(entry.done, true);
 });
 
-test('a discard removes a reply stored before it, once', async () => {
+test('discard: removes an already stored reply once', async () => {
     const { id, entry } = openEntry();
     let removed = 0;
     recordGenerationPersisted(entry, { mes: 'Hi', node_id: 'n1' }, async () => { removed++; });
@@ -49,7 +49,7 @@ test('a discard removes a reply stored before it, once', async () => {
     assert.equal(entry.persisted, null);
 });
 
-test('a discard answers only after a storing under way has ended', async () => {
+test('discard: waits for an in-flight store', async () => {
     const { id, entry } = openEntry();
     /** @type {() => void} */
     let finishStoring = () => {};
@@ -67,7 +67,7 @@ test('a discard answers only after a storing under way has ended', async () => {
     assert.deepEqual(order, ['stored', 'discarded']);
 });
 
-test('a stop racing a discard answers with no stored reply, whichever comes first', async () => {
+test('stop racing discard: no stored reply in either order', async () => {
     for (const first of ['stop', 'discard']) {
         const { id, entry, response } = openEntry();
         onGenerationStop(response, () => {
@@ -78,12 +78,12 @@ test('a stop racing a discard answers with no stored reply, whichever comes firs
             ? [stopGenerationById(id, 'u'), discardGenerationById(id, 'u')]
             : [discardGenerationById(id, 'u'), stopGenerationById(id, 'u')];
         const [stop, discard] = first === 'stop' ? [await a, await b] : [await b, await a];
-        assert.deepEqual(stop, { state: 'discarded', reply: null }, `${first} first: the stop`);
-        assert.deepEqual(discard, { state: 'discarded' }, `${first} first: the discard`);
+        assert.deepEqual(stop, { state: 'discarded', reply: null }, `${first} first: stop result`);
+        assert.deepEqual(discard, { state: 'discarded' }, `${first} first: discard result`);
     }
 });
 
-test('a reply that failed to be stored is not stored again once its generation is discarded', async () => {
+test('discard: no retry of a failed reply store', async () => {
     const { retryGenerationStore } = await import('./endpoints/generation.js');
     const { id, entry } = openEntry();
     let retried = false;
@@ -94,7 +94,7 @@ test('a reply that failed to be stored is not stored again once its generation i
     assert.equal(retried, false);
 });
 
-test('a discard reports a stored reply it could not remove', async () => {
+test('discard: reports a stored reply it cannot remove', async () => {
     const { id, entry } = openEntry();
     recordGenerationPersisted(entry, { mes: 'Hi', node_id: 'n3' }, async () => { throw new Error('store is closed'); });
     closeGenerationStop(entry);

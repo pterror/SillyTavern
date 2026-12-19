@@ -104,6 +104,6 @@ test('readFileAttachment rejects a path escaping directories.files', async () =>
     const directories = makeFilesDir();
     fs.writeFileSync(path.join(directories.root, 'secret.txt'), 'TOP SECRET');
     const result = await readFileAttachment('/user/files/../../secret.txt', { directories });
-    assert.equal(result, undefined, 'path.basename() should strip the traversal segments, and the file should not be found inside directories.files');
+    assert.equal(result, undefined, 'traversal stripped by path.basename(); file not in directories.files');
 });
 

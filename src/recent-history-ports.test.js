@@ -42,7 +42,7 @@ async function newStore() {
     return { user, context, send, entries };
 }
 
-test('pins are kept per account, the latest pinned first, and read as their messages are now', async () => {
+test('pinned: per account, newest first, current message text', async () => {
     const { context, send, entries } = await newStore();
     await send(TAB, ['one', 'two']);
     const [entry, other] = await entries();
@@ -56,7 +56,7 @@ test('pins are kept per account, the latest pinned first, and read as their mess
     assert.deepEqual(await recentHistoryPorts.pinned(context(HOME)), []);
 });
 
-test('a line deleted from recent history is gone from it', async () => {
+test('deleteLine removes the entry', async () => {
     const { context, send, entries } = await newStore();
     await send(TAB, ['gone']);
     const [entry] = await entries();
@@ -71,7 +71,7 @@ test('finds characters by name for a new chat', async () => {
     assert.deepEqual(await recentHistoryPorts.find(user, 'group', '', 5), []);
 });
 
-test('entries and pins carry their character\'s thumbnail, its still and its crop', async () => {
+test('entries and pins include thumbnail, still and crop', async () => {
     const { user, context, send, entries } = await newStore();
     await send(TAB, ['hi']);
     const [entry] = await entries();

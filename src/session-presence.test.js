@@ -24,7 +24,7 @@ const S1 = '0190a1b2-0000-7000-8000-000000000001';
 const S2 = '0190a1b2-0000-7000-8000-000000000002';
 const say = (/** @type {string} */ mes) => ({ name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:00:00.000Z', mes, extra: {} });
 
-test('holds a tab\'s session for its token, and tells another token it is held', async () => {
+test('heldByOther: session held by its tab token only', async () => {
     const userRoot = 'claim';
     const claim = (/** @type {string} */ token) => claimTabSession({ root: userRoot, session: S2, token });
     const first = await claim('tab-one-1');
@@ -84,7 +84,7 @@ for (const kind of ENGINE_KINDS) {
         }
     });
 
-    test(`forks a position its source doesn't hold at the source's own place (${kind})`, async () => {
+    test(`forkSession: out-of-range position forks at the source pointer (${kind})`, async () => {
         const engine = testEngine(kind);
         const store = await engine.Store.open(path.join(root, `fork-stale-${kind}`));
         try {

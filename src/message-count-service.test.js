@@ -45,11 +45,11 @@ const messages = () => [
     { node_id: 'b', mes: 'Second.', extra: { token_count_waiting: 'stale' } },
 ];
 
-test('the estimate is counted in place', async () => {
+test('estimate: counted inline', async () => {
     const resolved = await resolveTokenizer({ api: 'textgenerationwebui', tokenizerSetting: tokenizers.NONE });
     assert.equal(resolved.countedInPlace, true);
     const unknown = await resolveTokenizer({ api: 'koboldhorde', hordeModels: [] });
-    assert.equal(unknown.countedInPlace, true, 'an unknown model\'s estimate too');
+    assert.equal(unknown.countedInPlace, true, 'unknown model estimate: countedInPlace');
 
     for (const api of ['textgenerationwebui', 'openai']) {
         const { counting, counter, writes } = await countingOf(resolved, api);
@@ -63,8 +63,8 @@ test('the estimate is counted in place', async () => {
         for (const message of page) {
             const count = await countOf(message.mes);
             const hash = getStringHash(message.mes);
-            assert.deepEqual(records[message.node_id], { count, hash, key: 'test-key' }, `${api}: answered with its count`);
-            assert.deepEqual(message.extra, { token_count: count, token_count_hash: hash, token_count_key: 'test-key' }, `${api}: never waiting`);
+            assert.deepEqual(records[message.node_id], { count, hash, key: 'test-key' }, `${api}: record has the count`);
+            assert.deepEqual(message.extra, { token_count: count, token_count_hash: hash, token_count_key: 'test-key' }, `${api}: extra set immediately`);
         }
         await new Promise(resolve => setTimeout(resolve, 250));
         assert.deepEqual(pushed, [], `${api}: nothing pushed`);
@@ -73,7 +73,7 @@ test('the estimate is counted in place', async () => {
     }
 });
 
-test('a tokenizer counted in place is never stored, even when given an identity', async () => {
+test('inline tokenizer: not stored even with an identity', async () => {
     const resolved = await resolveTokenizer({ api: 'textgenerationwebui', tokenizerSetting: tokenizers.NONE });
     const counter = createStoredCounter({ resolved, identity: 'given-anyway', directories });
     assert.equal(await counter.knownText('Some text'), estimateTokenCount('Some text'));
@@ -82,7 +82,7 @@ test('a tokenizer counted in place is never stored, even when given an identity'
     assert.deepEqual(counter.pending, { counts: [], ids: [] });
 });
 
-test('a remote tokenizer waits and pushes its counts', async () => {
+test('remote tokenizer: deferred, counts pushed', async () => {
     const resolved = /** @type {import('./tokenizer-resolve.js').ResolvedTokenizer} */ ({
         kind: 'remote', id: tokenizers.API_KOBOLD, name: 'API (KoboldAI Classic)', basis: 'remote', localCopy: null,
     });
@@ -96,7 +96,7 @@ test('a remote tokenizer waits and pushes its counts', async () => {
         return { ok: true, json: async () => ({ ids: Array.from(prompt, (_, i) => i) }) };
     });
     const { counting, writes } = await countingOf(resolved, 'kobold', { koboldBaseUrl: 'http://kobold.invalid', fetchImpl });
-    assert.equal(await counting.known('Some text'), null, 'nothing is known before counting');
+    assert.equal(await counting.known('Some text'), null, 'known() is null before counting');
 
     const { store, pushed, nextPush } = fakeStore();
     const page = messages();

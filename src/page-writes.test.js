@@ -78,7 +78,7 @@ async function pathTo(owner, nodeId) {
     return user.store.chats.load({ tree: await treeOf(user.store, owner), at: nodeId });
 }
 
-test('stores the greeting, added messages and metadata first in a new character chat', async () => {
+test('new character chat: stores greeting, added messages, then metadata', async () => {
     const avatar = `pw-solo-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const session = newSessionKey();
@@ -100,10 +100,10 @@ test('stores the greeting, added messages and metadata first in a new character 
     assert.deepEqual(stored.map(s => s.ref), ['r-open', 'r-ext', 'r-meta']);
     assert.equal(stored[0].node_id, loaded.messages[0].node_id);
     assert.equal(stored[1].node_id, written.nodeId);
-    assert.equal(stored[2].integrity, session, 'the metadata answers the session it was written through');
-    assert.equal(stored[2].node_id, written.nodeId, 'the metadata goes on the message the generation goes on from');
+    assert.equal(stored[2].integrity, session, 'metadata integrity is the session');
+    assert.equal(stored[2].node_id, written.nodeId, 'metadata on the generation parent node');
     assert.equal(loaded.metadata.note_prompt, 'Be brief.');
-    assert.deepEqual(await user.store.chats.pointer(session), { tree: await treeOf(user.store, { avatar }), at: written.nodeId }, 'the session moved to what was stored');
+    assert.deepEqual(await user.store.chats.pointer(session), { tree: await treeOf(user.store, { avatar }), at: written.nodeId }, 'session pointer at the stored node');
 
     const again = fakeResponse();
     const rewritten = await applyPageWrites(again, await chatContext(fakeRequest(session), { avatar }), body);
@@ -156,12 +156,12 @@ test('stores an unanswered group greeting with the next message in one write', a
             page_metadata: { ref: 'wm', set: {}, unset: [] },
         }, { waitForReply: true });
         assert.equal(written.nodeId, null);
-        assert.equal(commits.filter(n => n > 0).length, 0, 'nothing is stored before what goes under them');
+        assert.equal(commits.filter(n => n > 0).length, 0, 'nothing stored before the parent');
         const { storeUserMessage } = await import('./stored-messages.js');
         const userNode = await storeUserMessage(response, { chat, anchorNodeId: null, message: { name: 'Tester', is_user: true, mes: 'Hello all.', extra: {} }, ref: 'wu' });
-        assert.deepEqual(commits.filter(n => n > 0), [2], 'the opening and the user message in one write');
+        assert.deepEqual(commits.filter(n => n > 0), [2], 'opening and user message in one commit');
         assert.deepEqual((await pathTo({ group }, userNode)).messages.map(m => m.mes), ['Welcome again.', 'Hello all.']);
-        assert.deepEqual(response.locals.storedMessages.map(s => s.ref), ['w1', 'wm', 'first-message-state', 'wu'], 'the group\'s openings come back as a character chat\'s do');
+        assert.deepEqual(response.locals.storedMessages.map(s => s.ref), ['w1', 'wm', 'first-message-state', 'wu'], 'group openings returned like character chat openings');
         assert.equal(response.locals.storedMessages[1].integrity, session);
     } finally {
         user.store.events.off('commit', listen);
@@ -266,7 +266,7 @@ test('returns counts with a stored reply and pushes the rest after the response'
     assert.equal(generateResponse.status, 200, JSON.stringify(reply));
     const { extra } = reply.reply;
     assert.ok(Number.isInteger(extra.token_count) && extra.token_count > 0, JSON.stringify(extra));
-    assert.equal(extra.token_count_hash, tokenCountTextHash(extra, reply.reply.mes), 'the count names the text it counts');
+    assert.equal(extra.token_count_hash, tokenCountTextHash(extra, reply.reply.mes), 'token_count_hash matches the text');
     assert.ok(Number.isInteger(extra.text_token_count) && extra.text_token_count > 0, JSON.stringify(extra));
     const storedIds = Object.fromEntries(reply.stored.map((/** @type {any} */ s) => [s.ref, s.node_id]));
     const pushedNodes = () => [...new Set(pushed.map(p => p.node_id))].sort();
@@ -275,7 +275,7 @@ test('returns counts with a stored reply and pushes the rest after the response'
     assert.deepEqual(pushed.find(p => p.node_id === storedIds.u).hash, tokenCountTextHash({}, 'When?'));
     for (const p of pushed) assert.ok(Number.isInteger(p.count) && p.count > 0 && typeof p.key === 'string', JSON.stringify(p));
     const stored = (await pathTo({ avatar }, reply.reply?.node_id)).messages.at(-1);
-    assert.equal(stored.extra.token_count, undefined, 'the counts aren\'t stored with the message');
+    assert.equal(stored.extra.token_count, undefined, 'token_count not stored on the message');
 });
 
 test('replies to given text without chat, character or session', async () => {
@@ -286,7 +286,7 @@ test('replies to given text without chat, character or session', async () => {
     assert.equal(generateResponse.status, 200, JSON.stringify(reply));
     assert.equal(reply.choices?.[0]?.text, 'Hello back.');
     assert.ok(generate.seen.prompt.includes('Say hello.'), generate.seen.prompt);
-    assert.equal(reply.stored, undefined, 'nothing is stored');
+    assert.equal(reply.stored, undefined, 'nothing stored');
 });
 
 test('stores the user message as sent and the prompt with page additions', async () => {
@@ -304,18 +304,18 @@ test('stores the user message as sent and the prompt with page additions', async
     const data = await generateResponse.json();
 
     assert.equal(generateResponse.status, 200);
-    assert.ok(generate.seen.prompt.includes('Thunder rolls.'), 'the message the page added is in the prompt');
+    assert.ok(generate.seen.prompt.includes('Thunder rolls.'), 'page-added message in the prompt');
     assert.deepEqual(data.stored.map(s => s.ref), ['o', 'e', 'u']);
     const userNode = data.stored.find(s => s.ref === 'u').node_id;
     const reloaded = (await pathTo({ avatar }, data.reply?.node_id)).messages;
     assert.deepEqual(reloaded.map(m => m.mes), ['Hi.', 'Thunder rolls.', sent.mes, 'At dawn.']);
     const storedUser = reloaded.find(m => m.node_id === userNode);
     for (const key of ['name', 'mes', 'persona', 'force_avatar', 'send_date']) {
-        assert.equal(storedUser[key], sent[key], `the stored user message keeps ${key} as sent`);
+        assert.equal(storedUser[key], sent[key], `stored user message keeps ${key}`);
     }
     assert.equal(storedUser.extra.bias, 'Calmly');
     const sessions = (await user.store.chats.sessionsInTree({ tree: await treeOf(user.store, { avatar }), limit: 10 })).rows;
-    assert.deepEqual(sessions.map(s => s.at), [data.reply?.node_id], 'the session of the tab is left at the reply');
+    assert.deepEqual(sessions.map(s => s.at), [data.reply?.node_id], 'tab session at the reply');
 });
 
 test('starts a new chat without a greeting with the user message', async () => {
@@ -375,13 +375,13 @@ test('stores an unanswered greeting with the sent user message', async () => {
     watch.stop();
     const reply = await generateResponse.json();
     assert.equal(generateResponse.status, 200, JSON.stringify(reply));
-    assert.deepEqual(watch.appends(), [2, 1], 'the greeting and the user message in one write, the reply in the next');
+    assert.deepEqual(watch.appends(), [2, 1], 'greeting and user message in one commit, reply in the next');
     const firstMessageState = reply.stored.find(s => s.ref === 'first-message-state');
     assert.equal(firstMessageState.avatar, avatar);
     assert.equal(firstMessageState.first_message_state.first_message.node_id, reply.stored.find(s => s.ref === 'o').node_id);
 });
 
-test('a greeting and user message the generation stored are not stored again when sent again', async () => {
+test('resend: greeting and user message not stored twice', async () => {
     const avatar = `pw-resend-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer('At dawn.');
@@ -418,7 +418,7 @@ test('stores an unanswered greeting on an empty send but not on a quiet one', as
     }, { [SESSION_HEADER]: newSessionKey() });
     assert.equal(quiet.status, 200);
     const tree = await treeOf(user.store, { avatar });
-    assert.equal((await user.store.chats.firstMessages(tree)).length, 0, 'a quiet generation stores no opening');
+    assert.equal((await user.store.chats.firstMessages(tree)).length, 0, 'quiet generation stores no opening');
 
 
     const watch = watchAppends();
@@ -428,7 +428,7 @@ test('stores an unanswered greeting on an empty send but not on a quiet one', as
     watch.stop();
     const reply = await generateResponse.json();
     assert.equal(generateResponse.status, 200, JSON.stringify(reply));
-    assert.deepEqual(watch.appends(), [2], 'the greeting and the reply in one write');
+    assert.deepEqual(watch.appends(), [2], 'greeting and reply in one commit');
     assert.deepEqual((await pathTo({ avatar }, reply.reply?.node_id)).messages.map(m => m.mes), ['Hi.', 'I speak first.']);
     assert.ok(reply.stored.some(s => s.ref === 'first-message-state'));
 });
