@@ -31,7 +31,7 @@ const page = {
     '3_vectors': { value: 'Vector memory.', position: 0, depth: 0, scan: false, role: 1 },
 };
 const lore = { before: ['Before lore one.', 'Before lore two.'], after: ['After lore.'], anBefore: ['Top of note.'], anAfter: ['Bottom of note.'], depth: [{ depth: 1, role: 0, entries: ['Depth lore.'] }] };
-// Upstream's chat completion main prompt, which these cases were written with.
+// Upstream's default chat completion main prompt; the expected outputs below assume it.
 const SYSTEM_PROMPT = { enabled: true, content: 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.', post_history: '' };
 const defaultPrompts = () => withSystemPrompt(structuredClone(promptsWithDefaults(undefined)), SYSTEM_PROMPT);
 const defaultOrder = () => structuredClone(promptOrderWithDefault(undefined));

@@ -21,7 +21,7 @@ stores.setStoreEngine(() => engineBinding);
 afterAll(() => stores.closeUserStores());
 
 const presets = path.join(__dirname, '..', '..', 'default', 'content', 'presets');
-// The goldens' "instruct off" cases, which the Plain template writes now, the reply unnamed as always-add-name off had it.
+// The goldens' "instruct off" cases now render with Plain.json; `name_reply: false` matches the old always-add-name off.
 const PLAIN = { ...JSON.parse(fs.readFileSync(path.join(presets, 'instruct', 'Plain.json'), 'utf8')), name_reply: false };
 const avatarPng = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'img', 'ai4.png'));
 
@@ -42,7 +42,7 @@ const cards = new Map();
 
 /**
  * @param {Record<string, boolean>} on
- * @returns {Promise<string>} the avatar of a card with the fields that are on
+ * @returns {Promise<string>} avatar of a card with only the fields set in `on`
  */
 async function cardWith(on) {
     const fields = Object.fromEntries(Object.entries(CARD_FIELDS).map(([field, text]) => [field, on[field] ? text : '']));
@@ -61,7 +61,7 @@ async function cardWith(on) {
 
 const FIELDS = ['system', 'description', 'personality', 'scenario', 'persona', 'wiBefore', 'wiAfter', 'anchorBefore', 'anchorAfter', 'mes_example'];
 
-/** Every field on, every field off, each one alone off, and each one alone on. */
+/** All on, all off, each one off alone, each one on alone. */
 const PRESENCE = [
     Object.fromEntries(FIELDS.map(field => [field, true])),
     Object.fromEntries(FIELDS.map(field => [field, false])),
@@ -105,16 +105,16 @@ async function inputFor(on, context, instruct, position) {
     };
 }
 
-// Captured from the Handlebars story string renderer (src/prompt/text-prompt.js at e83579180), with each template's story
-// string as shipped before it was converted, and upstream's DreamGen templates (story-string-upstream.json).
-/** The goldens' positions, upstream's codes, as the settings name them. */
+// story-string-golden.json was captured from the Handlebars renderer (src/prompt/text-prompt.js at e83579180), using each
+// template's pre-conversion story string plus upstream's DreamGen templates (story-string-upstream.json).
+/** Indexed by upstream's numeric story string position. */
 const STORY_STRING_POSITIONS = /** @type {const} */ (['in_prompt', 'in_chat']);
 
 const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'story-string-golden.json'), 'utf8'));
 
 /**
  * @param {string} name
- * @param {Record<string, any>} context a context template with its prompt list
+ * @param {Record<string, any>} context context template including `prompts`
  * @param {(Record<string, any> | null)[]} instructs
  */
 async function assertGolden(name, context, instructs) {

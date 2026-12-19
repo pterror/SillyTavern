@@ -58,13 +58,13 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {object} [chatMetadata]
  * @property {object[]} chat
  * @property {object|null} [sentMessage]
- * @property {Readonly<Record<string, { name?: unknown }>>} [macroPersonas] the person's personas, by avatar (`personaRecordsOf`), for the persona each
- *   message's macros are filled in with
- * @property {string} [ownName2] `{{char}}` in the person's messages: the chat's own; `name2` when none
+ * @property {Readonly<Record<string, { name?: unknown }>>} [macroPersonas] by avatar, from `personaRecordsOf`; resolves
+ *   `{{user}}` per message
+ * @property {string} [ownName2] `{{char}}` in user messages; defaults to `name2`
  * @property {string} [textareaText]
  * @property {string} [userPromptBias]
- * @property {boolean} [forceName2Override] The reply's line starts with the character's name, whatever the template says.
- * @property {boolean} [skipWorldInfoAndNote] No lorebook entries and no author's note go in.
+ * @property {boolean} [forceName2Override] Prefix the reply line with `name2` regardless of the instruct template.
+ * @property {boolean} [skipWorldInfoAndNote] Omit world info entries and the author's note.
  * @property {boolean} [reasoningAddToPrompts]
  * @property {number} [reasoningMaxAdditions]
  * @property {string} [reasoningPrefix]
@@ -93,7 +93,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {() => number} [worldInfoRandom]
  * @property {import('../authors-note.js').AuthorsNoteSettings} [noteSettings]
  * @property {boolean} [hasCharacterOrGroup]
- * @property {import('../../public/scripts/story-prompts.js').StoryPrompt[]} [prompts] The context template's list.
+ * @property {import('../../public/scripts/story-prompts.js').StoryPrompt[]} [prompts] Context template entries.
  * @property {import('../../public/scripts/story-prompts.js').StoryPromptOrderEntry[]} [promptOrder]
  * @property {'in_prompt' | 'in_chat'} [storyStringPosition]
  * @property {number} [storyStringDepth]
@@ -104,8 +104,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {number} [personaDescriptionDepth]
  * @property {number} [personaDescriptionRole]
  * @property {boolean} [stripExamples]
- * @property {import('../instruct-template-format.js').InstructSettings} [instructPreset] the template the chat is
- *   written in
+ * @property {import('../instruct-template-format.js').InstructSettings} [instructPreset]
  * @property {object} [contextSettings]
  * @property {string} [instructUserAlignmentMessage]
  * @property {boolean} [instructWrap]
@@ -125,7 +124,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {boolean} [sendBannedTokens]
  * @property {import('../token-bans-and-bias.js').LogitBiasEntry[]} [logitBiasEntries]
  * @property {object} settings
- * @property {string|null} [presetNames] the itemization's `preset` (`presetNamesOf`)
+ * @property {string|null} [presetNames] itemization `preset`, from `presetNamesOf`
  * @property {string} [model]
  * @property {import('../kobold-generation-data.js').KoboldGenerationFlags} [koboldFlags]
  * @property {boolean} [isHorde]
@@ -143,8 +142,8 @@ function stripCarriageReturns(text) {
 }
 
 /**
- * The story string's own text over its entries: names filled, leading newlines dropped, a trailing one added where
- * its position wants one, and wrapped in the template's story string sequences.
+ * Story string `compose`: substitutes names, strips leading newlines, appends '\n' when `storyStringEndsLine` and not
+ * `in_chat`, then wraps in the instruct story string sequences.
  * @param {object} options
  * @returns {(args: import('./model.js').ComposeArgs) => string}
  */
@@ -158,12 +157,11 @@ function storyStringText({ position, instructPreset, contextSettings, name1, nam
 }
 
 /**
- * The sections of a context template's list, in the story string: literal entries, and each marker an entry holding the
- * section it stands for between its prefix and suffix. A condition's `empty` names a marker; it is made to name that
- * marker's section.
+ * Sections for context template entries under the story string. A marker entry holds its section between `prefix`
+ * and `suffix`. `when.empty` names a marker identifier and is rewritten to that marker's section id.
  * @param {import('../../public/scripts/story-prompts.js').StoryPrompt[]} list
  * @param {string} parent
- * @param {Record<string, Section | undefined>} marked each marker's section, by its identifier
+ * @param {Record<string, Section | undefined>} marked by marker identifier
  * @returns {Section[]}
  */
 function storyEntries(list, parent, marked) {
@@ -190,10 +188,7 @@ function storyEntries(list, parent, marked) {
 }
 
 /**
- * @param {TextCompletionPromptInput} input
- */
-/**
- * NovelAI takes an instruction in braces.
+ * NovelAI expects instructions wrapped in `{ }`.
  * @param {string} text
  * @param {boolean} braced
  * @returns {string}
@@ -318,7 +313,7 @@ export async function buildTextCompletionPrompt(input) {
     });
     const formattedExampleBlocks = formatInstructModeExampleBlocks(rawExampleBlocks, name1, name2, { instructPreset, contextSettings, isGroup, macroContext }).map(block => block.join(''));
     const mesExamples = formattedExampleBlocks.join('');
-    // Upstream's instruct-off format headed its raw examples with the example separator.
+    // Matches upstream: with instruct off, each raw example block starts with `example_separator`.
     const separatorHeading = contextSettings.example_separator ? `${substituteNames(contextSettings.example_separator, macroContext)}\n` : '';
     const rawExamples = writesPlainLines(instructPreset)
         ? rawExampleBlocks.map(block => separatorHeading + block.replace(/^<START>\n/, '')).join('')
@@ -418,7 +413,7 @@ export async function buildTextCompletionPrompt(input) {
         });
     }
 
-    // A template leaving out the reply's name still names it where a message's {{bias}} starts it, and for NovelAI.
+    // Force the reply name even when the template omits it: for a non-user {{bias}} and for NovelAI.
     const forceName = Boolean((promptBias && !isUserPromptBias) || mainApi === 'novel' || forceName2Override);
     const lastLine = lastPromptLineParts({
         quiet_prompt, name1, name2, quietToLoud, type, quietName, isImpersonate, promptBias, forceName,

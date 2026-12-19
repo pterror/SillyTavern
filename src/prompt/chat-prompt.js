@@ -72,7 +72,7 @@ export function sanitizeChatCompletionName(name) {
     return name.replace(/[^a-zA-Z0-9_]/g, '_').substring(0, 64);
 }
 
-/** The macro of the world info format template (`chat/wi_format`) standing for the entries' text. */
+/** Placeholder for the entries' text in `chat/wi_format`. */
 const WORLD_INFO_MACRO = /\{\{\s*worldInfo\s*\}\}/gi;
 
 /**
@@ -131,8 +131,7 @@ function shouldTrigger(prompt, generationType) {
  * @property {string} [cyclePrompt]
  * @property {string} [systemPromptOverride]
  * @property {string} [jailbreakPromptOverride]
- * @property {object[]} messages Newest first, as `buildChatCompletionMessages()` makes them, their texts as sent
- *   (`filledChat()`).
+ * @property {object[]} messages Newest first, from `buildChatCompletionMessages()`, text already through `filledChat()`.
  * @property {object[][]} [messageExamples]
  * @property {import('./chat-message.js').TokenHandler} tokenHandler
  * @property {number} maxContext
@@ -149,8 +148,8 @@ function shouldTrigger(prompt, generationType) {
  * @property {import('../name-substitution.js').NameContext} [macroContext]
  * @property {string} [mainApi]
  * @property {any} [settings]
- * @property {string} [source] the connection's chat completion source
- * @property {string} [postProcessing] the connection's prompt post-processing
+ * @property {string} [source] chat completion source
+ * @property {string} [postProcessing] prompt post-processing mode
  * @property {string} [model]
  * @property {any[]} [modelList]
  * @property {boolean} [canUseToolsOverride]
@@ -525,13 +524,13 @@ export async function buildChatCompletionPrompt({
 
 /**
  * @typedef {object} PromptManagerPart
- * @property {string} identifier The prompt manager's entry the messages come from.
+ * @property {string} identifier Prompt manager entry identifier.
  * @property {number} tokens
  * @property {{ role: string, content: unknown, tokens: number }[]} messages
  */
 
 /**
- * The prompt as the prompt manager lists it: what each of its entries sent, in prompt order.
+ * Groups sent messages by prompt manager entry, in prompt order.
  * @param {{ spec: import('./model.js').ChatSpec, message: Message }[]} sent
  * @param {Map<string, Section>} byId
  * @returns {PromptManagerPart[]}

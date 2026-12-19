@@ -220,7 +220,6 @@ export class Message {
     getTokens() { return this.tokens; }
 
     /**
-     * The message as the request carries it.
      * @returns {Record<string, any>}
      */
     toWire() {

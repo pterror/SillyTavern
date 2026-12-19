@@ -7,65 +7,64 @@ const OUTLET_PATTERN = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
 
 /**
  * @typedef {object} Position
- * @property {true} [first] The parent's first children, before its own text.
- * @property {true} [last] The parent's last children, after its own text.
- * @property {string} [before] Next to that section, in its parent.
- * @property {string} [after] Next to that section, in its parent.
- * @property {number} [fromEnd] Among the children the parent's provider made, with n of them after it.
- * @property {number} [fromStart] Among the children the parent's provider made, with n of them before it.
- * @property {number} [fromEndRendered] With n of everything rendered in the parent after it, counted once the budget
- * has settled what's in.
- * @property {string} [outlet] Where the parent's text says `{{outlet::name}}`. Set by the core for declared outlets.
+ * @property {true} [first] Before the parent's own text.
+ * @property {true} [last] After the parent's own text (default).
+ * @property {string} [before] Section id to precede, under that section's parent.
+ * @property {string} [after] Section id to follow, under that section's parent.
+ * @property {number} [fromEnd] Index from the end among the parent's provider-made children.
+ * @property {number} [fromStart] Index from the start among the parent's provider-made children.
+ * @property {number} [fromEndRendered] Index from the end among the parent's rendered pieces, after `fitBudget`.
+ * @property {string} [outlet] At `{{outlet::name}}` in the parent's text; `place` sets it for declared outlets.
  */
 
 /**
  * @typedef {object} Joins
- * @property {boolean} [trimNewline] The previous one loses one trailing newline first.
- * @property {boolean} [breakBefore] A newline goes between them unless the previous one already ends with one.
- * @property {boolean} [spaceBefore] A space goes between them unless the previous one already ends with whitespace.
+ * @property {boolean} [trimNewline] Strip one trailing newline from the previous piece first.
+ * @property {boolean} [breakBefore] Insert '\n' unless the previous piece ends with one.
+ * @property {boolean} [spaceBefore] Insert ' ' unless the previous piece ends with whitespace.
  */
 
 /**
- * `empty`: the section with that id renders no text, or isn't in the prompt. It is settled while rendering, the rest
- * before placement.
+ * `empty: id` holds when that section renders '' or is absent. It is evaluated at render time; all other conditions
+ * in `collectSections`.
  * @typedef {{ always: true } | { types: string[] } | { all: Condition[] } | { any: Condition[] } | { not: Condition } | { is: boolean, by: string } | { empty: string }} Condition
  */
 
 /**
  * @typedef {object} ComposeArgs
- * @property {string} inner The section's own text and children as they'd join without a template.
- * @property {(id: string) => string} child A child's rendered text ('' when it isn't in the prompt).
- * @property {(name: string) => string} outlet An outlet's rendered text.
+ * @property {string} inner Own text and children joined as without `compose`.
+ * @property {(id: string) => string} child Rendered text of a child; '' when absent.
+ * @property {(name: string) => string} outlet
  */
 
 /**
  * @typedef {object} Section
- * @property {string} id Stable; what placements refer to.
- * @property {string} [parent] Its parent's id; none is the prompt itself.
+ * @property {string} id Unique; `parent`, `at.before` and `at.after` refer to it.
+ * @property {string} [parent] Defaults to `ROOT`.
  * @property {Position} [at]
- * @property {number} [order] The sort key among siblings at the same position, then id.
- * @property {string} [fallback] The parent to use when its own isn't in this prompt (placed last there).
- * @property {Condition} [when] An entry's condition; a section without one is always there. Once collected, only
- *   what is settled while rendering is left of it.
- * @property {string} [text] Its own text, names already substituted. `{{outlet::name}}` in it declares an outlet there.
- * @property {(args: ComposeArgs) => string} [compose] A template over its children, instead of joining them.
- * @property {string[]} [outlets] The outlets a template declares.
- * @property {string} [provider] The provider whose sections become its children.
- * @property {string} [providedBy] Set on the sections a provider made, to their parent's id.
- * @property {Role} [role] A section with a role is a message; its descendants' text is the message's.
- * @property {string} [name] Who speaks the message.
- * @property {'keep'|'drop'|'trim'} [budget] Kept whole (default), dropped whole, or trimmed by dropping its children.
- * @property {number} [priority] Its place in the fill order of what can be dropped (lower first).
- * @property {'start'|'end'} [trimFrom] Which end a trimmed section loses children from first.
- * @property {string} [join] Put between its own text and children's.
- * @property {boolean} [trimEach] Each piece is trimmed before joining.
- * @property {boolean} [skipEmpty] Empty pieces aren't joined, and with nothing in it the section isn't rendered.
- * @property {'start'|'both'} [trim] The joined result is trimmed.
- * @property {Joins} [joins] Text: it joins the previous message instead of standing on its own.
- * @property {boolean} [squash] Chat: it joins a neighbouring system message.
+ * @property {number} [order] Sort key among siblings at the same position; ties break by id.
+ * @property {string} [fallback] Parent id to use (placed last) when `parent` is absent from the prompt.
+ * @property {Condition} [when] Omitted means always. After `collectSections`, only the render-time remainder is left.
+ * @property {string} [text] Macros already substituted. `{{outlet::name}}` declares an outlet.
+ * @property {(args: ComposeArgs) => string} [compose] Template used instead of joining children.
+ * @property {string[]} [outlets] Outlets declared by `compose`.
+ * @property {string} [provider] `registerProvider` id whose sections become children.
+ * @property {string} [providedBy] Parent id; `collectSections` sets it on provider-made sections.
+ * @property {Role} [role] Makes the section a message holding all descendant text.
+ * @property {string} [name] Speaker name.
+ * @property {'keep'|'drop'|'trim'} [budget] 'keep' (default) always sent; 'drop' all or nothing; 'trim' drops its
+ *   'drop' children one at a time.
+ * @property {number} [priority] Budget fill order among droppable sections, lowest first.
+ * @property {'start'|'end'} [trimFrom] End that 'trim' drops children from first.
+ * @property {string} [join] Separator between own text and children.
+ * @property {boolean} [trimEach] Trim each piece before joining.
+ * @property {boolean} [skipEmpty] Skip empty pieces; render nothing when all are empty.
+ * @property {'start'|'both'} [trim] Trim the joined result.
+ * @property {Joins} [joins] Text format only: append to the previous message.
+ * @property {boolean} [squash] Chat format only: merge into an adjacent system message.
  * @property {boolean} [continued] The reply continues this message.
- * @property {string} [part] What it's listed as in the prompt's itemization.
- * @property {Record<string, any>} [data] What a format needs beyond text (speaker details, media, tool calls).
+ * @property {string} [part] Itemization category.
+ * @property {Record<string, any>} [data] Format-specific extras (speaker, media, tool calls).
  */
 
 /**
@@ -91,7 +90,7 @@ export class PromptOverBudgetError extends Error {
      */
     constructor(budget, kept, sections) {
         const listed = sections.map(s => `${s.id} (${s.tokens})`).join(', ');
-        super(`The prompt doesn't fit: what's always sent takes ${kept} tokens and the budget is ${budget}. The largest parts: ${listed}.`);
+        super(`prompt over budget: kept sections need ${kept} tokens, budget is ${budget}; largest: ${listed}`);
         this.name = 'PromptOverBudgetError';
         this.budget = budget;
         this.kept = kept;
@@ -101,7 +100,7 @@ export class PromptOverBudgetError extends Error {
 
 /**
  * @param {string} text
- * @returns {string} the text with every outlet it declares placed empty
+ * @returns {string} `text` with `{{outlet::…}}` removed
  */
 export function withoutOutletReferences(text) {
     return typeof text === 'string' ? text.replace(OUTLET_PATTERN, '') : text;
@@ -128,7 +127,6 @@ function declaredOutlets(section) {
 }
 
 /** @type {Map<string, (state: any) => Section[] | Promise<Section[]>>} */
-/** @type {Map<string, (state: any) => Section[] | Promise<Section[]>>} */
 const providers = new Map();
 
 /**
@@ -146,12 +144,12 @@ export function registerProvider(id, provide) {
  */
 export async function provide(id, state) {
     const provider = providers.get(id);
-    if (!provider) throw new Error(`No provider is registered as "${id}"`);
+    if (!provider) throw new Error(`unknown provider: ${id}`);
     return provider(state);
 }
 
 /**
- * A condition with what the generation settles of it settled: true, false, or what's left to settle while rendering.
+ * Evaluates the generation-time parts of `condition`; returns a boolean, or the render-time remainder.
  * @param {Condition|undefined} condition
  * @param {{ type?: string }} generation
  * @returns {boolean | Condition}
@@ -179,7 +177,7 @@ export function settle(condition, generation) {
 }
 
 /**
- * @param {Condition} condition one `settle` left
+ * @param {Condition} condition a remainder returned by `settle`
  * @param {(id: string) => boolean} isEmpty
  * @returns {boolean}
  */
@@ -194,13 +192,13 @@ function holds(condition, isEmpty) {
 /**
  * @param {Section[]} sections
  * @param {{ type?: string }} generation
- * @param {Record<string, any>} [providerState] Each provider's state, by provider id.
+ * @param {Record<string, any>} [providerState] by provider id
  * @returns {Promise<Section[]>}
  */
 export async function collectSections(sections, generation, providerState = {}) {
     /**
      * @param {Section} section
-     * @returns {Section | null} the section with its condition settled, or null when it isn't active
+     * @returns {Section | null} null when `when` settles false
      */
     const settled = section => {
         if (!section.when) return section;
@@ -242,7 +240,7 @@ export function place(sections) {
     /** @type {Map<string, Section>} */
     const byId = new Map();
     for (const section of sections) {
-        if (section.id === ROOT || byId.has(section.id)) throw new PromptPlacementError(`Two sections are called "${section.id}"`);
+        if (section.id === ROOT || byId.has(section.id)) throw new PromptPlacementError(`duplicate section id: ${section.id}`);
         byId.set(section.id, section);
     }
     for (const section of [...byId.values()]) {
@@ -273,7 +271,7 @@ export function place(sections) {
         if (parentOf.has(id)) return parentOf.get(id) !== null;
         const section = byId.get(id);
         if (!section) return false;
-        if (resolving.has(id)) throw new PromptPlacementError(`The placement of "${id}" loops back to itself`);
+        if (resolving.has(id)) throw new PromptPlacementError(`placement cycle at section ${id}`);
         resolving.add(id);
         const anchor = section.at?.before ?? section.at?.after;
 
@@ -281,11 +279,11 @@ export function place(sections) {
         let reason = '';
         if (anchor !== undefined) {
             parent = resolve(anchor) ? (parentOf.get(anchor) ?? ROOT) : null;
-            if (parent === null) reason = `"${anchor}", which it goes next to, isn't in this prompt`;
+            if (parent === null) reason = `anchor "${anchor}" not in prompt`;
         } else {
             parent = section.parent ?? ROOT;
             if (parent !== ROOT && !resolve(parent)) {
-                reason = `its parent "${parent}" isn't in this prompt`;
+                reason = `parent "${parent}" not in prompt`;
                 parent = null;
             }
         }
@@ -519,8 +517,8 @@ export async function fitBudget(root, { budget, render, measure }) {
  * @typedef {object} RenderedPiece
  * @property {string} text
  * @property {Section} section
- * @property {string} container The section whose items it's one of.
- * @property {string|null} unit The droppable section it belongs to, if any.
+ * @property {string} container Id of the section whose items hold it.
+ * @property {string|null} unit Id of the enclosing droppable section.
  * @property {boolean} [message]
  * @property {string} [inner]
  * @property {boolean} [joined]
@@ -578,7 +576,7 @@ function textCollapser(root, excluded) {
 
     /**
      * @param {Section} section
-     * @returns {boolean} whether what its condition left to settle while rendering holds
+     * @returns {boolean} whether the render-time remainder of `when` holds
      */
     function shown(section) {
         return !section.when || holds(section.when, isEmpty);
@@ -642,7 +640,7 @@ function textCollapser(root, excluded) {
  * @param {Set<string>} options.excluded
  * @param {Map<string, string>} options.unitOf
  * @param {(section: Section, inner: string, variant: TextMessageVariant) => string} options.formatMessage
- * @param {boolean} [options.lastUserVariant] Whether the last user message gets its variant (not when impersonating).
+ * @param {boolean} [options.lastUserVariant] false when impersonating
  * @returns {{ text: string, pieces: RenderedPiece[], rendered: Map<string, string> }}
  */
 export function renderText(root, { excluded, unitOf, formatMessage, lastUserVariant = true }) {

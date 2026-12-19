@@ -91,7 +91,7 @@ test('falls back for a section whose parent is missing', () => {
         { id: 'lost', parent: 'gone', text: 'L' },
         { id: 'saved', parent: 'gone', fallback: 'home', text: 'S' },
     ]);
-    assert.deepEqual(unplaced, [{ id: 'lost', reason: 'its parent "gone" isn\'t in this prompt' }]);
+    assert.deepEqual(unplaced, [{ id: 'lost', reason: 'parent "gone" not in prompt' }]);
     assert.deepEqual(childrenOf(/** @type {any} */ (findNode(root, 'home'))).map(s => s.id), ['saved']);
 });
 
@@ -150,7 +150,7 @@ test('renders each section with a role as a chat message', () => {
     assert.deepEqual(renderChat(root, { excluded: new Set(), unitOf: new Map() }).specs.map(s => [s.role, s.content]), [['system', 'one\ntwo'], ['user', 'hello']]);
 });
 
-test('settles always, generation type, all/any/not and evaluator conditions, leaving what rendering settles', () => {
+test('settle evaluates always, types, all/any/not and is; leaves empty for render time', () => {
     assert.equal(settle(undefined, {}), true);
     assert.equal(settle({ types: ['impersonate'] }, { type: 'impersonate' }), true);
     assert.equal(settle({ types: ['impersonate'] }, { type: 'normal' }), false);
@@ -161,7 +161,7 @@ test('settles always, generation type, all/any/not and evaluator conditions, lea
     assert.equal(settle({ any: [{ types: ['normal'] }, { empty: 'x' }] }, { type: 'normal' }), true);
 });
 
-test('renders a section only while its condition on another section\'s text holds', async () => {
+test('renders a section only while its empty condition holds', async () => {
     const render = async (/** @type {string} */ field) => text(await collectSections([
         { id: 'if', text: 'Is: ', when: { not: { empty: 'field' } } },
         { id: 'field', parent: 'if', at: { last: true }, text: field },

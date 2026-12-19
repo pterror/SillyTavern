@@ -61,7 +61,7 @@ const chat = [
 const chatEndsAssistant = [...chat, { name: 'Aria', mes: 'Wolves, sometimes. And', is_user: false }];
 const plain = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'default', 'content', 'presets', 'instruct', 'Plain.json'), 'utf8'));
 
-// The first and last sequences not stated, as the settings resolve them: the plain ones.
+// first_/last_ sequences omitted; `resolvedTemplateOfFile` defaults them to the plain ones.
 const chatml = resolvedTemplateOfFile({
     input_sequence: '<|im_start|>user', output_sequence: '<|im_start|>assistant', system_sequence: '<|im_start|>system',
     stop_sequence: '<|im_end|>', wrap: true, macro: true, names_behavior: 'force', skip_examples: false,
@@ -137,7 +137,7 @@ for (const [name, overrides] of Object.entries(CASES)) {
     });
 }
 
-test('names the reply as the template says, unless a message\'s bias, NovelAI or the turn names it', async () => {
+test('names the reply per template, forced by a non-user bias, NovelAI or forceName2Override', async () => {
     const build = async (/** @type {Record<string, any>} */ overrides) => (await buildTextCompletionPrompt(input({ instructPreset: { ...plain, name_reply: false }, ...overrides }))).combinedPrompt;
     assert.ok((await build({ instructPreset: plain })).endsWith('Any danger?\nAria:'));
     assert.ok((await build({})).endsWith('Any danger?'), 'an unnamed reply goes on from the last line');
@@ -188,7 +188,7 @@ test('itemizes each part as built, including post-history instructions', async (
     assert.equal(itemized.parts.find(p => p.part === 'post_history')?.tokens, postHistory.length);
 });
 
-test('omits lorebook entries and the author note when a turn skips them', async () => {
+test('omits world info and author\'s note with skipWorldInfoAndNote', async () => {
     const withLore = CASES['lore all positions + note in chat'];
     assert.equal((await buildTextCompletionPrompt(input({ ...withLore, skipWorldInfoAndNote: true }))).combinedPrompt, EXPECTED.plain);
 });
@@ -204,7 +204,7 @@ test('fills user macros in history from each message scope', async () => {
     assert.ok(combinedPrompt.endsWith('Aria: Welcome, User.\nSam: I am Sam, I rolled {{roll:d20}}.\nDepth note: Aria is tired.\nAria: A model wrote {{user}}.\nUser: And Aria?\nAria:'), combinedPrompt);
 });
 
-test('the output sequence is the last output sequence not set, and nothing is sent for one set to empty', async () => {
+test('unset last_output_sequence falls back to output_sequence; empty sends no sequence', async () => {
     const build = async (/** @type {string|undefined} */ last_output_sequence) => (await buildTextCompletionPrompt(input({
         instructPreset: { ...alpaca, last_output_sequence }, instructWrap: false,
     }))).combinedPrompt;

@@ -103,13 +103,13 @@ const fakeCountTokens = async (messages) => JSON.stringify(messages).length;
 /**
  * @param {number} width
  * @param {number} height
- * @param {{ paddedTo?: number }} [options] paddedTo: the file's least size in bytes, reached with comment segments
+ * @param {{ paddedTo?: number }} [options] paddedTo: minimum file size in bytes, padded with COM segments
  */
 async function makeJpegDataUrl(width, height, { paddedTo = 0 } = {}) {
     const image = new Jimp({ width, height, color: 0xffffffff });
     let buffer = await image.getBuffer(JimpMime.jpeg, { quality: 90, jpegColorSpace: 'ycbcr' });
     const comments = [];
-    // A COM segment (FF FE) holds at most 65533 bytes after its two-byte length.
+    // A COM segment (FF FE) carries at most 65533 payload bytes after its 2-byte length.
     for (let missing = paddedTo - buffer.length; missing > 0; missing -= 65537) {
         const segment = Buffer.alloc(65537, 0x20);
         segment.writeUInt16BE(0xfffe, 0);
