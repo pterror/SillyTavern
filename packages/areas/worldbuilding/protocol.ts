@@ -51,7 +51,8 @@ export const CARD_RELATIONS_LIMIT = 32;
 export const CARD_ENTRIES_AT_MOST = 8;
 export const ENTRIES_NAMED_PER_LOOP = 3;
 
-// Reads per answer part: 200 ms at an assumed 8 µs per read (docs/design/worldbuilding-store.md, "One request's budget").
+// Reads per answer part: 200 ms at an assumed 8 µs per read. TODO: measure the read cost on the slowest storage the
+// app runs on.
 export const READS_PER_REQUEST = 24_000;
 // Max entries, relations or sources changed per job step or per write chunk.
 export const RELATION_CHANGES_PER_STEP = 1000;
