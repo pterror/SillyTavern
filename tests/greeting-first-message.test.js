@@ -57,7 +57,7 @@ async function post(route, body, session) {
         expect(greetingModel.hashes).toBeUndefined();
         expect(typeof greetingModel.base_revision).toBe('string');
         expect(typeof greetingModel.revision).toBe('string');
-        // Existing opening assertions use an explicitly refreshed card snapshot.
+        // A delta response omits greetings, ids and hashes; merge in greetings/get so callers see the full model.
         const snapshot = await post('greetings/get', { avatar_url: body.avatar_url }, session);
         return { status: response.status, body: { ...greetingModel, ...snapshot.body } };
     }
@@ -102,7 +102,7 @@ async function frameArrives(frames, match, within = 4000) {
 
 const displayedText = (/** @type {any} */ greetingModel) => greetingModel.first_message?.mes;
 
-test('returns and pushes first messages after a greeting change', async () => {
+test('greetings/add: returns first_message and pushes first-message-state to other sessions', async () => {
     const stream = await openStream('?token=greetingtab01&session=0190a1b2-0000-7000-8000-0000000000c3');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
@@ -130,7 +130,7 @@ test('returns and pushes first messages after a greeting change', async () => {
     }
 });
 
-test('keeps a chosen greeting visible through the session\'s own changes', async () => {
+test('chooseCardGreeting: first_message follows the chosen greeting through own edit and delete', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000ef';
     expect((await post('create', { ch_name: 'Chooser', first_mes: 'Hi', file_name: 'Chooser' }, session)).status).toBe(200);
     const yo = await post('greetings/add', { avatar_url: 'Chooser.png', append: true, text: 'Yo' }, session);
@@ -155,7 +155,7 @@ test('keeps a chosen greeting visible through the session\'s own changes', async
     expect(displayedText(gone.body)).toBe('Yo');
 });
 
-test('keeps a chosen greeting visible through other sessions\' changes', async () => {
+test('chooseCardGreeting: first_message follows the chosen greeting through another actor\'s changeGreetings', async () => {
     const mine = '0190a1b2-0000-7000-8000-0000000000e1';
     const theirs = { user: user.user.profile.handle, session: '0190a1b2-0000-7000-8000-0000000000e2' };
     expect((await post('create', { ch_name: 'Shared', first_mes: 'One', file_name: 'Shared' }, mine)).status).toBe(200);
@@ -184,7 +184,7 @@ test('keeps a chosen greeting visible through other sessions\' changes', async (
     expect(await mineNow()).toBe('Two');
 });
 
-test('keeps a stored first message when its greeting changes or is deleted', async () => {
+test('greetings/edit, greetings/delete: keep a stored first message as a swipe', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f1';
     expect((await post('create', { ch_name: 'Teller', first_mes: 'Once', file_name: 'Teller' }, session)).status).toBe(200);
     const { chats, people } = user.store;
@@ -209,7 +209,7 @@ test('keeps a stored first message when its greeting changes or is deleted', asy
     expect(displayedText(deleted.body)).toBe('Once');
 });
 
-test('links a first message written with a greeting\'s text to that greeting', async () => {
+test('firstMessageSwipes: a stored first message with a greeting\'s text replaces that greeting', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f3';
     expect((await post('create', { ch_name: 'Twins', first_mes: 'Zero', file_name: 'Twins' }, session)).status).toBe(200);
     await post('greetings/add', { avatar_url: 'Twins.png', append: true, text: 'One' }, session);
@@ -238,7 +238,7 @@ test('links a first message written with a greeting\'s text to that greeting', a
     expect(now.swipes.map((/** @type {any} */ a) => [a.mes, a.node_id !== null])).toEqual([['Shared', true], ['Zero', false], ['One', true], ['Shared', false]]);
 });
 
-test('rejects a change to another greeting\'s exact text', async () => {
+test('greetings/add, greetings/edit: 409 with same_id for another greeting\'s exact text', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f5';
     expect((await post('create', { ch_name: 'Echo', first_mes: 'Hello', file_name: 'Echo' }, session)).status).toBe(200);
     const two = await post('greetings/add', { avatar_url: 'Echo.png', append: true, text: 'Bye' }, session);
@@ -252,7 +252,7 @@ test('rejects a change to another greeting\'s exact text', async () => {
     expect((await post('greetings/add', { avatar_url: 'Echo.png', append: true, text: 'Hello ' }, session)).status).toBe(200);
 });
 
-test('switches to the first message holding a used card greeting', async () => {
+test('useCardGreeting: lands on the stored first message with the greeting\'s text, else sets cardChoice', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f7';
     const actor = { user: user.user.profile.handle, session };
     expect((await post('create', { ch_name: 'User', first_mes: 'Alpha', file_name: 'UseIt' }, session)).status).toBe(200);
@@ -278,7 +278,7 @@ test('switches to the first message holding a used card greeting', async () => {
     expect(await chats.useCardGreeting({ tree, greeting: { card: tree, id: 99 }, actor })).toEqual({ ok: false, reason: 'no such greeting' });
 });
 
-test('reports each first message\'s card greeting while its text matches', async () => {
+test('firstMessageSwipes: greeting is set while the swipe text matches the card greeting', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f8';
     const actor = { user: user.user.profile.handle, session };
     expect((await post('create', { ch_name: 'Linked', first_mes: 'Start', file_name: 'Linked' }, session)).status).toBe(200);
