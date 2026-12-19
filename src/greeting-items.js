@@ -6,7 +6,7 @@ import { applyGreetingsModelToCard, cardToGreetingsModel } from './greeting-list
 export const GREETING_LIST = 0;
 export const DEFAULT_POSITION_VALUE = 'ext:greeting_default_position';
 
-/** @typedef {{ id: number, text: string, written?: number }} Greeting written: when its text was written (ms), if known */
+/** @typedef {{ id: number, text: string, written?: number }} Greeting `written`: text write time in ms, if known */
 /** @typedef {{ greetings: Greeting[], defaultId: number | null, nextId: number, defaultEpoch?: number }} GreetingModel */
 
 /**
@@ -20,8 +20,8 @@ function wholeNumber(json) {
 }
 
 /**
- * @param {string | undefined} json the stored `greeting_written`: each greeting's id and when its text was written
- * @returns {Map<number, number>} by greeting id, ms
+ * @param {string | undefined} json stored `greeting_written`
+ * @returns {Map<number, number>} greeting id to write time (ms)
  */
 export function writtenTimes(json) {
     const out = new Map();
@@ -103,7 +103,7 @@ export function matchedGreetings(stored, written) {
 
 /**
  * @param {number[]} positions
- * @returns {Set<number>} the indexes of a longest increasing run of the defined positions
+ * @returns {Set<number>} indexes of a longest increasing subsequence of the non-negative positions
  */
 function longestIncreasingRun(positions) {
     /** @type {number[]} */
@@ -131,9 +131,9 @@ function longestIncreasingRun(positions) {
  * @param {bigint} entity
  * @param {import('./entity-values.js').StoredEntity | null} stored
  * @param {GreetingModel} model
- * @param {number} [now] when the greetings are written (ms): the time of each whose text is new to its id; one whose
- *   text its id already had keeps its time, so a text moved between the default and the others keeps it too
- * @returns {{ records: object[], values: Map<number | string, { json: string }> }} records: based on `stored` (`basedOn`)
+ * @param {number} [now] write time (ms), recorded only for greetings whose text changed for their id; unchanged ones,
+ *   including a text moved to or from the default, keep their time
+ * @returns {{ records: object[], values: Map<number | string, { json: string }> }} `records` are tagged via `basedOn(stored)`
  */
 export function greetingRecords(entity, stored, model, now = Date.now()) {
     const records = [];
@@ -200,7 +200,7 @@ export function greetingRecords(entity, stored, model, now = Date.now()) {
 /**
  * @param {import('./entity-values.js').StoredEntity | null} stored
  * @param {GreetingModel} model
- * @returns {number[]} the ids of the stored greetings the model no longer has
+ * @returns {number[]} ids of stored greetings missing from `model`
  */
 export function removedGreetings(stored, model) {
     const kept = new Set(model.greetings.map(g => g.id));
@@ -208,8 +208,9 @@ export function removedGreetings(stored, model) {
 }
 
 /**
- * @param {any} card a card as written, upstream's format
- * @returns {{ card: any, dropped: string[] }} the card with each greeting's text once, the first copy kept and the default on it, and the texts of the copies removed, in order
+ * @param {any} card upstream-format card
+ * @returns {{ card: any, dropped: string[] }} the card with duplicate greeting texts removed (first copy kept, default
+ *   moved onto it); `dropped`: removed texts in order
  */
 export function collapseGreetings(card) {
     const { greetings, defaultIndex } = cardToGreetingsModel(card);

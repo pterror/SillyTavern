@@ -6,13 +6,12 @@ import { defaultPositionOf } from './greeting-ops.js';
 /** @typedef {{ greetings: { id: number, text: string }[], defaultId: number | null, defaultEpoch?: number }} TestGreetings */
 
 /**
- * Writes a character's greetings into a store the way the library writes a card's, for tests that open a chat engine
- * over a bare store: the character's entity when the store has none, then `model`'s greetings in its order, with its
- * default, in place of those it had; `defaultEpoch`, when given, as the card's default epoch.
+ * Test helper: writes `model` as the character's greetings the way `LibraryEngine.writeCard` does, creating the
+ * entity if missing and replacing any existing greetings.
  * @param {any} store
  * @param {{ id: bigint, avatar: string }} character
  * @param {TestGreetings} model
- * @param {number} [now] when the greetings are written (`greetingRecords`)
+ * @param {number} [now] write time in ms, passed to `greetingRecords`
  */
 export async function storeCardGreetings(store, character, model, now) {
     const [stored] = await store.libraryEntities([character.id]);
@@ -44,7 +43,7 @@ export async function storeCardGreetings(store, character, model, now) {
 }
 
 /**
- * A chat engine's `greetingModel` read from the store, as the library's people read it
+ * `greetingModel` for a test chat engine, read from `store`.
  * @param {any} store
  * @returns {(card: bigint) => Promise<{ greetings: { id: number, text: string }[], defaultId: number | null, defaultEpoch: number } | null>}
  */
@@ -58,7 +57,7 @@ export function storedGreetingModel(store) {
 }
 
 /**
- * A chat engine's `greetingTimes` read from the store, as the library's people read it
+ * `greetingTimes` for a test chat engine, read from `store`.
  * @param {any} store
  * @returns {(cards: bigint[]) => Promise<Map<bigint, Map<number, number>>>}
  */

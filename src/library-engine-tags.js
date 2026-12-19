@@ -30,8 +30,8 @@ export const TAG_META = Object.freeze({ settingsImported: 'settings_tags_migrate
 export const TAG_REORDER_MODES = Object.freeze(['alphabetical', 'by_entries']);
 
 /**
- * `thing`: the tag's entity id, which its look is drawn by; no field of its own, so no write stores it. Upstream's
- * colors are no part of it: its look holds them.
+ * `thing` is the tag's entity id (its name style is keyed by it); derived, never stored. Upstream's `color`/`color2`
+ * are omitted: the name style holds them.
  * @param {import('./library-engine.js').StoredEntity} entity
  * @returns {Record<string, unknown>}
  */
@@ -448,7 +448,7 @@ export class LibraryTags extends EventEmitter {
     }
 
     /**
-     * `live`, with `known`: every live tag asked for or merged into, whether `tags` answers it or `unchanged` names it.
+     * `known` collects every live tag requested or merged into, whether returned in `tags` or listed in `unchanged`.
      * @param {unknown[]} ids
      * @param {Record<string, string>} [known]
      */
@@ -909,7 +909,7 @@ export class LibraryTags extends EventEmitter {
             rejected: [],
             records: placed.flatMap(w => this.orderRecords(w.info, w.value)),
             sortOrders: [...tail, ...placed].map(w => ({ id: w.info.key, sort_order: w.value })),
-            warnings: replaced.length === 0 ? [] : [`[library-engine-tags] Tag move: ${replaced.length} tag(s) whose sort_order had no order (non-numeric, NaN or an object) were given one; their old values:\n${replaced.join('\n')}`],
+            warnings: replaced.length === 0 ? [] : [`[library-engine-tags] Tag move: ${replaced.length} tag(s) with a non-numeric sort_order renumbered; old values:\n${replaced.join('\n')}`],
         };
     }
 
@@ -974,7 +974,7 @@ export class LibraryTags extends EventEmitter {
                     while (!this.passStopped && await this.lane(() => this.passStep())) await delay(PASS_PAUSE_MS);
                 }
             } catch (err) {
-                console.error('[library-engine-tags] The tag reorder pass stopped:', err);
+                console.error('[library-engine-tags] tag reorder pass stopped:', err);
             } finally {
                 this.passRun = null;
             }
@@ -1013,7 +1013,7 @@ export class LibraryTags extends EventEmitter {
             const page = await this.store.tagPage({ sort: st.mode, unstamped: st.pass, limit: this.passBatch, cap: WORK_CAP, ...(st.after ? { after: st.after } : {}) });
             if (page.ids.length === 0 && !page.cursor) {
                 if (!st.after) {
-                    console.error(`[library-engine-tags] Tag reorder pass ${st.pass}: ${st.live - st.stamped} live tag(s) are counted as not written, but none was found; draining.`);
+                    console.error(`[library-engine-tags] Tag reorder pass ${st.pass}: ${st.live - st.stamped} live tag(s) counted unstamped but none found; draining`);
                     await this.store.commit([record({ phase: PHASE.drain })]);
                 } else {
                     await this.store.commit([record({ phase: PHASE.sweep })]);
@@ -1038,14 +1038,14 @@ export class LibraryTags extends EventEmitter {
             records.push(record({ phase: PHASE.sweep, ...(page.cursor ? { after: page.cursor } : {}) }));
             await this.store.commit(records);
             this.warnReplaced(st.pass, replaced);
-            if (unplaced.length > 0) console.warn(`[library-engine-tags] Tag reorder pass ${st.pass}: ${unplaced.length} tag(s) were left where they are: no finite value is left after the current max sort_order:\n${unplaced.join('\n')}`);
+            if (unplaced.length > 0) console.warn(`[library-engine-tags] Tag reorder pass ${st.pass}: ${unplaced.length} tag(s) left in place: no finite sort_order above the current max:\n${unplaced.join('\n')}`);
             if (infos.length > 0) this.emit('tag-changes');
             return true;
         }
         const [entry] = (await this.store.tagQueue(0, 1)).entries;
         if (!entry) {
             await this.store.commit([{ kind: 'tagPass', pass: st.pass }]);
-            console.log(`[library-engine-tags] Tag reorder pass ${st.pass}: done.`);
+            console.log(`[library-engine-tags] tag reorder pass ${st.pass} done`);
             this.emit('tag-order-settled');
             return false;
         }
@@ -1094,7 +1094,7 @@ export class LibraryTags extends EventEmitter {
      * @param {string[]} replaced
      */
     warnReplaced(pass, replaced) {
-        if (replaced.length > 0) console.warn(`[library-engine-tags] Tag reorder pass ${pass}: ${replaced.length} tag(s) whose sort_order had no order (non-numeric, NaN or an object) were given one; their old values:\n${replaced.join('\n')}`);
+        if (replaced.length > 0) console.warn(`[library-engine-tags] Tag reorder pass ${pass}: ${replaced.length} tag(s) with a non-numeric sort_order renumbered; old values:\n${replaced.join('\n')}`);
     }
 
     /**
@@ -1411,7 +1411,7 @@ export class LibraryTags extends EventEmitter {
             if (i > 0) await delay(IMPORT_PAUSE_MS);
             const batch = entries.slice(i, i + IMPORT_BATCH).filter(([key, value]) => {
                 if (Array.isArray(value)) return true;
-                console.warn(`[library-engine-tags] ${label}: tag_map entry ${key} is not a list, nothing imported for it: ${JSON.stringify(value)}`);
+                console.warn(`[library-engine-tags] ${label}: tag_map[${key}] is not a list, skipped: ${JSON.stringify(value)}`);
                 return false;
             });
             const keys = batch.map(([key]) => key).filter(key => tagEntityTypeOf(key) !== null);
@@ -1476,9 +1476,9 @@ export class LibraryTags extends EventEmitter {
             const label = `settings tags import (${legacyPath})`;
             if ('error' in legacy) {
                 seedCheck.unreadable.push(legacyPath);
-                console.error(`[library-engine-tags] ${label}: could not read ${legacyPath}, nothing imported from it; retrying next boot: ${legacy.error}`);
+                console.error(`[library-engine-tags] ${label}: cannot read ${legacyPath}, skipped, retrying next boot: ${legacy.error}`);
             } else if (!legacy.value || typeof legacy.value !== 'object' || Array.isArray(legacy.value)) {
-                console.warn(`[library-engine-tags] ${label}: ${legacyPath} is not an object, nothing imported from it.`);
+                console.warn(`[library-engine-tags] ${label}: ${legacyPath} is not an object, skipped`);
             } else {
                 if (Object.hasOwn(legacy.value, 'tags')) seedCheck.tagsKey = true;
                 await this.importSettingsSource(label, /** @type {object} */ (legacy.value));
@@ -1495,7 +1495,7 @@ export class LibraryTags extends EventEmitter {
                 sourceLeft = true;
                 seedCheck.unreadable.push(...unreadable.map(file => file.filePath));
                 for (const file of unreadable) {
-                    console.error(`[library-engine-tags] ${label}: could not read ${file.filePath}, nothing imported from the key files; retrying next boot: ${/** @type {{ error: string }} */ (file.contents).error}`);
+                    console.error(`[library-engine-tags] ${label}: cannot read ${file.filePath}, key files skipped, retrying next boot: ${/** @type {{ error: string }} */ (file.contents).error}`);
                 }
             } else {
                 /** @type {{ tags?: unknown, tag_map?: unknown }} */
@@ -1558,23 +1558,23 @@ export class LibraryTags extends EventEmitter {
                     if (!own) tag.sort_order = batch.next;
                     return { tag, names: [], ...(own ? { queue: tag.sort_order } : {}), bump: tagDerivedColumns(tag).sortOrder };
                 });
-                if (skipped.length > 0) console.warn(`[library-engine-tags] ${label}: ${skipped.length} tag(s) not imported:\n${skipped.join('\n')}`);
+                if (skipped.length > 0) console.warn(`[library-engine-tags] ${label}: ${skipped.length} tag(s) skipped:\n${skipped.join('\n')}`);
             } else {
-                console.warn(`[library-engine-tags] ${label}: tags is not a list, no tag imported from it: ${JSON.stringify(source.tags)}`);
+                console.warn(`[library-engine-tags] ${label}: tags is not a list, skipped: ${JSON.stringify(source.tags)}`);
             }
         }
         if (!Object.hasOwn(source, 'tag_map')) return;
         const tagMap = source.tag_map;
         if (!tagMap || typeof tagMap !== 'object' || Array.isArray(tagMap)) {
-            console.warn(`[library-engine-tags] ${label}: tag_map is not an object, no assignment imported from it: ${JSON.stringify(tagMap)}`);
+            console.warn(`[library-engine-tags] ${label}: tag_map is not an object, skipped: ${JSON.stringify(tagMap)}`);
             return;
         }
         const imported = await this.assignMap(/** @type {Record<string, unknown>} */ (tagMap), label);
         if (imported.droppedKeys.length > 0) {
-            console.warn(`[library-engine-tags] ${label}: ${imported.droppedKeys.length} tag_map key(s) matched neither a known character nor a known group, not imported: ${imported.droppedKeys.join(', ')}`);
+            console.warn(`[library-engine-tags] ${label}: ${imported.droppedKeys.length} tag_map key(s) match no character or group, skipped: ${imported.droppedKeys.join(', ')}`);
         }
         if (imported.undefinedTagIds.length > 0) {
-            console.warn(`[library-engine-tags] ${label}: tag ids with no tag definition, not assigned:\n${imported.undefinedTagIds.map(u => `  ${u.key}: ${u.tagIds.join(', ')}`).join('\n')}`);
+            console.warn(`[library-engine-tags] ${label}: undefined tag ids, not assigned:\n${imported.undefinedTagIds.map(u => `  ${u.key}: ${u.tagIds.join(', ')}`).join('\n')}`);
         }
     }
 
@@ -1594,7 +1594,7 @@ export class LibraryTags extends EventEmitter {
             }
             await this.store.commit(records);
             if (settings.unreadable.length > 0) {
-                console.warn(`[library-engine-tags] This store is new, but the default tags were not added, because these settings files could not be read, so whether they have tags is unknown: ${settings.unreadable.join(', ')}`);
+                console.warn(`[library-engine-tags] new store: default tags not added, unreadable settings files: ${settings.unreadable.join(', ')}`);
             }
         });
     }

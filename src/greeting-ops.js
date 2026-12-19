@@ -21,7 +21,7 @@ export function defaultPositionOf(model) {
 /**
  * @param {GreetingModel} model
  * @param {number} id
- * @param {number} expectedHash the hash of the text the greeting had when it was read
+ * @param {number} expectedHash `hashGreetingText` of the text as the client read it
  * @param {{gone: string, changed: string}} reasons
  * @returns {{ok: true, position: number}|{ok: false, reason: string}}
  */
@@ -35,9 +35,9 @@ function findGreeting(model, id, expectedHash, reasons) {
 /**
  * @param {GreetingModel} model
  * @param {string} text
- * @param {number} [except] the id of the greeting being changed
- * @returns {{ok: false, reason: string, same: number, sameId: number} | null} the refusal when another greeting has the
- *   text: `same` its position, `sameId` its id
+ * @param {number} [except] id to skip (the greeting being edited)
+ * @returns {{ok: false, reason: string, same: number, sameId: number} | null} refusal when another greeting has
+ *   `text`: `same` is its position, `sameId` its id
  */
 function sameAsAnother(model, text, except) {
     const same = model.greetings.findIndex(g => g.id !== except && g.text === text);
@@ -49,7 +49,7 @@ const TARGET_REASONS = { gone: 'the target greeting is gone', changed: 'the targ
 
 /**
  * @param {GreetingModel} model
- * @param {number} position where in the card the greeting goes
+ * @param {number} position insertion index
  * @param {number} expectedLength
  * @param {string} text
  * @returns {{ok: true, model: GreetingModel, position: number, id: number}|{ok: false, reason: string, same?: number, sameId?: number}}
@@ -97,7 +97,7 @@ export function opEdit(model, id, expectedHash, text) {
     const found = findGreeting(model, id, expectedHash, GREETING_REASONS);
     if (!found.ok) {
         const at = model.greetings.findIndex(g => g.id === id);
-        // the same edit sent again, after the first one was stored
+        // Retry of an edit that was already stored.
         if (at >= 0 && model.greetings[at].text === text) return { ok: true, model, position: at, id };
         return found;
     }
@@ -161,7 +161,7 @@ export function opSetDefault(model, id, expectedHash) {
 
 /**
  * @param {GreetingModel} model
- * @param {number} id the default greeting, as it was read
+ * @param {number} id default greeting id as the client read it
  * @param {number} expectedHash
  * @returns {{ok: true, model: GreetingModel}|{ok: false, reason: string}}
  */
@@ -174,7 +174,7 @@ export function opUnsetDefault(model, id, expectedHash) {
 }
 
 /**
- * A change to a card's greetings, each existing greeting named by its id with the hash of the text it was read with
+ * A greeting edit. Existing greetings are named by id plus `hashGreetingText` of the text the client read.
  * @typedef {{op: 'add', text: string, position?: number, expectedLength?: number}
  *   | {op: 'edit', id: number, hash: number, text: string}
  *   | {op: 'delete', id: number, hash: number}

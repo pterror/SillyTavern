@@ -130,8 +130,8 @@ export function historyWrites(stamp) {
 }
 
 /**
- * `records`, which change the entity `stored` was read as (null: read as absent), each naming that read as its basis
- * (`Conflict` in engine/changes.js)
+ * Tags each record with `stored`'s version as its basis (null: read as absent), so the commit conflicts if the entity
+ * changed since (`Conflict` in engine/changes.js).
  * @param {{ version: bigint } | null} stored
  * @param {object[]} records
  * @returns {object[]}
@@ -142,7 +142,7 @@ export function basedOn(stored, records) {
 }
 
 /**
- * The records that make the entity `stored` was read as into `next`, based on that read (`basedOn`)
+ * Records that turn `stored` into `next`, tagged via `basedOn`.
  * @param {bigint} entity
  * @param {StoredEntity | null} stored
  * @param {{ values: Map<number | string, { text?: string, json?: string }>, lists: Map<number, string[]> }} next

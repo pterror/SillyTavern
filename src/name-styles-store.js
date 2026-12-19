@@ -66,19 +66,19 @@ export function imageFormatOf(bytes) {
 }
 
 /**
- * @param {string} root the user's data directory
+ * @param {string} root user data directory
  */
 export const fontsDirectory = root => path.join(root, FONTS_DIRECTORY);
 
 /**
- * @param {string} root the user's data directory
+ * @param {string} root user data directory
  */
 export const storedImagesDirectory = root => path.join(root, STORED_IMAGES_DIRECTORY);
 
 /**
  * @param {string} root
  * @param {Buffer} bytes
- * @returns {Promise<string | null>} the font's id, null when it isn't a font
+ * @returns {Promise<string | null>} font id, or null if `bytes` isn't a font
  */
 export function putFont(root, bytes) {
     const format = fontFormatOf(bytes);
@@ -86,11 +86,11 @@ export function putFont(root, bytes) {
 }
 
 /**
- * Stored once by its bytes, under their hash, so an id never names other bytes.
+ * Content-addressed: the id is the bytes' hash, so an id never refers to different bytes.
  * @param {string} dir
  * @param {Buffer} bytes
  * @param {string} format
- * @returns {Promise<string>} its id
+ * @returns {Promise<string>} id
  */
 async function putByHash(dir, bytes, format) {
     const id = `${crypto.createHash('sha256').update(bytes).digest('hex')}.${format}`;
@@ -104,8 +104,8 @@ async function putByHash(dir, bytes, format) {
 }
 
 /**
- * Keeps an uploaded image in the user's image store, by its content's hash.
- * @param {string} root the user's folder
+ * Stores an uploaded image content-addressed in the user's image store.
+ * @param {string} root user data directory
  * @param {import('@st/server-ui').Upload} file
  * @returns {Promise<{ id: string } | { rejected: string }>}
  */
@@ -144,7 +144,7 @@ export async function worldFontsForFile(lib, root, book) {
 }
 
 /**
- * Leaves out what isn't a font.
+ * Stores each valid font; entries that aren't fonts are skipped.
  * @param {string} root
  * @param {unknown} fonts
  * @returns {Promise<{ id: string, name: string }[]>}
@@ -197,7 +197,7 @@ function created(lib, id, key, records) {
  * @param {bigint} entity
  * @param {string | number} field
  * @param {unknown} before
- * @param {unknown} value undefined deletes it
+ * @param {unknown} value undefined deletes the field
  * @param {ReturnType<typeof historyWrites> | null} writes
  */
 function fieldRecords(entity, field, before, value, writes) {
@@ -247,7 +247,7 @@ export function nameStylesPorts({ libOf }) {
     };
 
     /**
-     * A field of the user's looks; an empty value clears it.
+     * Edits a field of the user's own name style; an empty value clears it.
      * @param {LibraryEngine} lib
      * @param {string} field
      * @param {(current: unknown) => object | { rejected: string }} edit
@@ -351,7 +351,7 @@ export function nameStylesPorts({ libOf }) {
             const lib = await libOf(user);
             const ids = things.map(t => (t.startsWith(BOOKMARK_THING) ? null : BigInt(t)));
             const entities = await lib.entities(ids, { fields: [NAME_STYLE_FIELD], lists: [] });
-            // A deleted world's entity stays, undefined, for what still names it.
+            // A deleted world keeps its entity, not `defined`, for existing references.
             const books = entities.flatMap(e => (e?.type === TYPE.book ? [e.id] : []));
             const resolved = books.length > 0 ? await lib.store.worldQuery('resolved', { ids: books }) : [];
             const worlds = new Set(books.filter((book, i) => resolved[i]?.id === book && resolved[i].defined));
@@ -532,6 +532,6 @@ export function nameStylesPorts({ libOf }) {
 }
 
 /**
- * @param {any} found a row of the store's `bookmarks` read
+ * @param {any} found row from the store's `bookmarks` query
  */
 const isBookmark = found => found !== null && found !== undefined && (found.at !== null || found.root !== null);

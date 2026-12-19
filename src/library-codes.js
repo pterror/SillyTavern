@@ -1,4 +1,4 @@
-// Stored in every library row; stores may still hold rows of a retired code (23, 24, 26, 27), so codes are never reused.
+// Persisted in every library row. Never reuse a code: stores may still hold rows of retired codes 23, 24, 26, 27.
 export const TYPE = Object.freeze({
     character: 0, group: 1, tag: 2, book: 3, ownedBook: 4, entry: 5, tree: 6, viewList: 7, view: 8, condition: 9, range: 10,
     user: 11, samplerPreset: 12, template: 13, chatPrompt: 14, chatPromptOrder: 15, biasList: 16, biasEntry: 17,
@@ -37,25 +37,22 @@ export const FIELD = Object.freeze({
     defined: 41,
 });
 
-// On a character or a persona, written only by the looks' own actions and kept by every other write.
+// Character/persona field written only by name-style actions; every other write preserves it.
 export const NAME_STYLE_FIELD = '\u0001nameStyle';
 
 export const TAG_KEY_PREFIX = 'tag:';
 
 export const STATEMENT_PREFIX = 'stmt:';
 
-// Chats may still hold the retired `setting:` (CHAT_SETTING) and `bundle:` (CHAT_BUNDLE) keys, which no reader takes as
-// metadata.
+// Retired chat state keys; old chats may still hold them, and readers must not treat them as metadata.
 export const CHAT_SETTING = 'setting:';
 export const CHAT_BUNDLE = 'bundle:';
-// The chat state key holding the statements made at a chat's root (`Statement[]`, in the order they are read). A
-// message's own are at `chatStatementsAt(message)`, which the state at it and under it holds; a chat's statements at a
-// message are each message's on its path, nearest first, then the root's.
+// Chat-root statements (`Statement[]`, in read order). Per-message statements live at `chatStatementsAt(message)`; the
+// statements in effect at a message are those of each message on its path, nearest first, then the root's.
 export const CHAT_STATEMENTS = `${STATEMENT_PREFIX}settings`;
 
 /**
- * The chat state key holding a message's own statements.
- * @param {bigint} message the stored message's id
+ * @param {bigint} message stored message id
  */
 export const chatStatementsAt = message => `${CHAT_STATEMENTS}:${message}`;
 

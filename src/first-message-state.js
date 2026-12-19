@@ -3,13 +3,13 @@ import { storedValues } from './entity-values.js';
 import { greetingModelOf } from './greeting-items.js';
 
 /**
- * A character's card greetings, for the page's list of them, in card order: `ids[k]` is the id of `texts[k]`, an empty
- * greeting's included, written at `written[k]` (ms; null when the store doesn't know)
+ * Card greetings in card order, empty ones included: `ids[k]` is the id of `texts[k]`, last written at `written[k]`
+ * (ms; null if unknown).
  * @typedef {{ ids: number[], texts: string[], written: (number | null)[], defaultIndex: number | null, name: string }} CardGreetingList
  */
 
 /**
- * @param {import('./entity-values.js').StoredEntity} entity a character's
+ * @param {import('./entity-values.js').StoredEntity} entity a character
  * @returns {CardGreetingList}
  */
 export function cardGreetingListOf(entity) {
@@ -49,8 +49,8 @@ export async function cardGreetingsOf(store, avatar) {
 }
 
 /**
- * The opening a tree's session shows, for the page: its place among the tree's openings, and the card greeting it is
- * (`greeting`), with the store's revision taken before it is read. `first_message` is null when the tree has none.
+ * The tree's default opening with its index and the card greeting it came from (`greeting`). `first_message_revision`
+ * is read before the opening; `first_message` is null when the tree has no openings.
  * @param {{ store: import('./user-stores.js').UserStore, tree: bigint, actor: import('./chat-engine.js').Actor }} p
  */
 export async function firstMessageState({ store, tree, actor }) {
@@ -62,7 +62,7 @@ export async function firstMessageState({ store, tree, actor }) {
 }
 
 /**
- * The chat whose openings a greeting edit changed, as a page names it
+ * Owner of `tree` in page terms: `group_id` or `avatar_url`.
  * @param {import('./user-stores.js').UserStore} store
  * @param {bigint} tree
  * @returns {Promise<{ group_id: string } | { avatar_url: string }>}

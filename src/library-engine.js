@@ -41,7 +41,7 @@ export const GROUP_FIELD = Object.freeze({
     auto_mode_delay: 54,
     generation_mode_join_prefix: 55,
     generation_mode_join_suffix: 56,
-    /** Visual Novel mode's hideMutedSprites, which is no longer read. Reserved so stored groups still decode: never reuse 57. */
+    /** Retired Visual Novel `hideMutedSprites`; kept so stored groups decode. Never reuse 57. */
     retiredHideMutedSprites: 57,
 });
 
@@ -123,8 +123,8 @@ export const SORT_KEYS = Object.freeze({ name: 0, create_date: 1, date_added: 2,
 const EXTENSION_PREFIX = 'ext:';
 
 /**
- * The card values written one at a time with history (`LibraryEngine.editCardField`), by name: a text value of the
- * card (`code`), or the value at `key` of one of its extensions' JSON (`code`, an `ext:` field).
+ * Card fields `LibraryEngine.editCardField` can edit with history: a numeric `code` is a text field; a string `code`
+ * is an `ext:` JSON field, optionally narrowed to its `key`.
  * @typedef {{ code: number | string, key?: string }} CardField
  * @type {Readonly<Record<string, CardField>>}
  */
@@ -150,9 +150,9 @@ export const CARD_FIELDS = Object.freeze({
  */
 
 /**
- * A card field's value as `stored` holds it: '' for a text field it lacks, null for a JSON value it lacks.
+ * '' for a missing text field, null for a missing JSON value.
  * @param {CardField} spec
- * @param {{ text?: string, json?: string } | undefined} stored the field's stored value
+ * @param {{ text?: string, json?: string } | undefined} stored
  * @returns {CardValue}
  */
 export function cardFieldValue(spec, stored) {
@@ -166,7 +166,7 @@ export function cardFieldValue(spec, stored) {
 }
 
 /**
- * The stored value that gives a card field `value`, the rest of a JSON value it is part of kept.
+ * Stored form of `value`; for a keyed JSON field, the other keys of `stored` are kept.
  * @param {CardField} spec
  * @param {{ text?: string, json?: string } | undefined} stored
  * @param {CardValue} value
@@ -200,14 +200,14 @@ const THUMBNAIL_FIELDS = Object.freeze(['member_thumbnails', 'member_thumbnails_
 const COLLAGE_MEMBERS = 4;
 
 /**
- * The members whose pictures a group's collage shows.
+ * Members shown in a group's avatar collage.
  * @param {Record<string, any>} group
  * @returns {string[]}
  */
 const collageMembers = group => (Array.isArray(group.members) ? group.members.filter(m => typeof m === 'string').slice(0, COLLAGE_MEMBERS) : []);
 
 /**
- * The keys a group's own image may be stored under: as its URL names it, and decoded.
+ * Image keys a group's `avatar_url` may be stored under: raw and URI-decoded.
  * @param {Record<string, any>} group
  * @returns {string[]}
  */
@@ -221,7 +221,7 @@ function groupAvatarKeys(group) {
     }
 }
 
-// The change feed's name for each type it reports; a character's is none.
+// Change-feed type name per entity type; characters have none.
 const FEED_TYPE = new Map([[TYPE.character, undefined], [TYPE.group, 'group'], [TYPE.persona, 'persona']]);
 
 const FEED_GROUP_PAGE = 500;
@@ -277,7 +277,7 @@ const CODE_NAMES = new Map(Object.entries(FIELD).map(([k, v]) => [v, k]));
 const LIST_NAMES = new Map(Object.entries(LIST).map(([k, v]) => [v, k]));
 
 /**
- * The card a character's stored values and its own book make.
+ * Assembles the card from `entity`'s stored values, with `book` as its `character_book`.
  * @param {StoredEntity} entity
  * @param {Record<string, unknown> | undefined} book
  * @returns {object}
@@ -510,8 +510,7 @@ export class LibraryEngine {
     }
 
     /**
-     * Turns word pairs on for a store that holds no text yet: from then on every write keeps its pairs, so there is
-     * never anything to build afterwards.
+     * Enables search word pairs on an empty store; later writes maintain them, so no backfill is ever needed.
      * @returns {Promise<void>}
      */
     async keepPairs() {
@@ -519,8 +518,8 @@ export class LibraryEngine {
     }
 
     /**
-     * Runs `write` after the writes queued before it under the same type and key, as a change (`changing`): it reads
-     * the store as its turn finds it, and runs again when its commit conflicts.
+     * Runs `write` after earlier writes queued for the same `type`/`key`, via `changing`: it reads the store when its turn
+     * comes and is retried on commit conflict.
      * @template T
      * @param {number} type
      * @param {string} key
@@ -601,14 +600,14 @@ export class LibraryEngine {
      * @param {string} cardJson
      * @param {object} [options]
      * @param {string | null} [options.contentHash]
-     * @param {string | null} [options.avatarIdentityHash] the hash of the character's own image; null: it has none; left out keeps the stored one
-     * @param {string | null} [options.animatedHash] null: its image isn't animated; left out keeps the stored one
+     * @param {string | null} [options.avatarIdentityHash] null: no image; omitted: keep the stored hash
+     * @param {string | null} [options.animatedHash] null: not animated; omitted: keep the stored hash
      * @param {number} [options.dateAdded]
      * @param {boolean} [options.fav]
      * @param {{ from: string, pastChats: boolean, at?: number }} [options.renamed]
      * @param {bigint[]} [options.tags]
-     * @param {import('./greeting-items.js').GreetingModel} [options.greetings] the card's greetings with their ids, in the card's order
-     * @returns {Promise<{ id: bigint, records: number, unreachableLoops: import('./world-info-engine.js').UnreachableLoop[], dropped: string[] }>} dropped: the texts of the duplicate greetings removed from the card
+     * @param {import('./greeting-items.js').GreetingModel} [options.greetings] the card's greetings with ids, in card order
+     * @returns {Promise<{ id: bigint, records: number, unreachableLoops: import('./world-info-engine.js').UnreachableLoop[], dropped: string[] }>} `dropped`: duplicate greeting texts removed from the card
      */
     writeCard(directories, avatar, cardJson, { contentHash = null, avatarIdentityHash, animatedHash, dateAdded = Date.now(), fav, renamed, tags = [], greetings } = {}) {
         return this.serialized(TYPE.character, avatar, async () => {
@@ -717,7 +716,7 @@ export class LibraryEngine {
     }
 
     /**
-     * The names of a character's extra books, each once and none that its main world also reads as.
+     * Distinct names of `extras`, excluding any that resolve to `main`.
      * @param {bigint | null} main
      * @param {bigint[]} extras
      * @returns {Promise<string[]>}
@@ -872,8 +871,7 @@ export class LibraryEngine {
     }
 
     /**
-     * The id a new entity of `ownerKey` takes: its unowned tree's, which `records` then delete, else a new one. Records
-     * of the new entity are based on what that id is as read (`basedOn`).
+     * Reuses the id of `ownerKey`'s orphaned tree (pushing its delete onto `records`), else allocates a new id.
      * @param {string} ownerKey
      * @param {object[]} records
      * @returns {Promise<bigint>}
@@ -900,8 +898,8 @@ export class LibraryEngine {
     }
 
     /**
-     * Upstream's older groups stored a member by the character's name. As read, such a member is the character of
-     * that exact name; the stored group is not rewritten.
+     * Older upstream groups list members by character name; resolve those to avatars by exact name match on read,
+     * without rewriting the stored group.
      * @param {Record<string, any>[]} groups
      */
     async withMembersByAvatar(groups) {
@@ -964,7 +962,7 @@ export class LibraryEngine {
     }
 
     /**
-     * Whether the feed reports anything changed after `from` up to `to`.
+     * Whether the feed has changes in `(from, to]`.
      * @param {number} from
      * @param {number} to
      */
@@ -980,8 +978,8 @@ export class LibraryEngine {
     }
 
     /**
-     * The feed of changed entities: a record the feed reports counts as changed when it or anything it displays
-     * changed. Each record is reported once, as its last change left it.
+     * Change feed entries: a record is reported when it, or anything it displays, changed. Each record appears once, in
+     * its latest state.
      * @param {{ pos: bigint, id: bigint, deletedEntity: { kind: number, key: string } | null }[]} entries
      * @param {{ revisions?: boolean }} [options]
      * @returns {Promise<{ id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' | 'persona', revision?: string }[]>}
@@ -1014,10 +1012,10 @@ export class LibraryEngine {
     }
 
     /**
-     * The records that display each of `changed`: the groups whose own image or collage shows it, and the persona its
-     * image is.
+     * For each of `changed`, the records displaying it: groups whose avatar or collage shows it, and the persona whose
+     * image it is.
      * @param {{ type: number, key: string }[]} changed
-     * @returns {Promise<Map<string, { type: number, key: string }[]>>} by `type:key` of the changed record
+     * @returns {Promise<Map<string, { type: number, key: string }[]>>} keyed by `type:key` of the changed record
      */
     async displayersOf(changed) {
         /** @type {Map<string, { type: number, key: string }[]>} */
@@ -1041,7 +1039,7 @@ export class LibraryEngine {
     }
 
     /**
-     * Every group's own image and members, members named by their character's avatar.
+     * Every group's avatar and members, with members resolved to avatars.
      * @returns {Promise<Record<string, any>[]>}
      */
     async allGroups() {
@@ -1306,10 +1304,10 @@ export class LibraryEngine {
     }
 
     /**
-     * Upstream's colors (`color`, `color2`) are written into the tag's look, not as fields of their own.
+     * Upstream's `color` and `color2` are stored in the tag's name style, not as separate fields.
      * @param {{ id: string, [key: string]: unknown }} tag
-     * @returns {Promise<{ id: bigint, records: object[], rejected: number }>} `rejected`: the declarations of its colors
-     * the look's sanitizer didn't let in
+     * @returns {Promise<{ id: bigint, records: object[], rejected: number }>} `rejected`: count of color declarations
+     *   the name-style sanitizer dropped
      */
     async tagRecords(tag) {
         const stored = await this.entity(TYPE.tag, tag.id);
@@ -1449,8 +1447,7 @@ export class LibraryEngine {
     }
 
     /**
-     * Each character's world as its card names it (`data.extensions.world`), and whether its card has a book of its own
-     * (`data.character_book`), read without the rest of the card
+     * Each card's `data.extensions.world` and whether it has a `data.character_book`, without reading the whole card.
      * @param {string[]} avatars
      * @returns {Promise<({ world: unknown, book: boolean } | null)[]>}
      */
@@ -1493,18 +1490,18 @@ export class LibraryEngine {
     }
 
     /**
-     * Changes one card field (`CARD_FIELDS`) as `edit` decides from its value now, in the character's lane, keeping the
-     * change in the store's history with `actor` as its maker, as world entries' writes do.
+     * Applies `edit` to the current value of a `CARD_FIELDS` field in the character's lane, recording the change in the
+     * store's history with `actor`, like world entry writes.
      * @template R
      * @param {string} avatar
      * @param {string} field
      * @param {(current: CardValue) => { value: CardValue } | { refused: R }} edit
      * @param {import('./world-info-engine.js').Actor | null} actor
      * @returns {Promise<'missing' | { refused: R } | CardFieldWritten>}
-     *   `change`: the history's id for the write, null when the value was already that. `previous`: the field's change
-     *   the value written over is, null when the history doesn't end at that value (it has none yet, or a write without
-     *   history came since). `before`: then the value written over, which the history can't give
-     *   (`cardFieldChange`); the store refuses a change that changes nothing, so it can't be put there first.
+     *   `change`: history id of the write, null if the value was unchanged. `previous`: history id of the overwritten
+     *   value, null when the history doesn't end at it (no history yet, or a write without history since). `before`:
+     *   the overwritten value in that case, since `cardFieldChange` can't recover it (the store rejects no-op changes,
+     *   so it can't be recorded first).
      */
     editCardField(avatar, field, edit, actor) {
         const { store } = this;
@@ -1540,7 +1537,7 @@ export class LibraryEngine {
                 return made;
             });
             const next = cardFieldStored(spec, raw, decided.value);
-            // An edit is laid over the history's last value: where that isn't the value written over, the whole is set.
+            // Diff against the history's last value when it is the current value; otherwise write the whole value.
             const over = ends && had !== null ? raw : undefined;
             if (!('text' in next)) pushAll(records, writes.json(id, spec.code, next.json, over?.json));
             else if (over?.text === undefined) records.push(writes.text(id, spec.code, next.text));
@@ -1553,14 +1550,13 @@ export class LibraryEngine {
     }
 
     /**
-     * A card field's value as a change of its history made it, and as it was before `from` (by default that change),
-     * as the change before it in the history made it.
+     * The field's value after history entry `change`, and its value before `from` (defaults to `change`).
      * @param {string} avatar
      * @param {string} field
      * @param {bigint} change
      * @param {bigint} [from]
-     * @returns {Promise<{ before: CardValue, after: CardValue } | null>} null when the character, or that change of the
-     *   field, is gone
+     * @returns {Promise<{ before: CardValue, after: CardValue } | null>} null when the character or the history entry is
+     *   gone
      */
     async cardFieldChange(avatar, field, change, from = change) {
         const spec = CARD_FIELDS[field];
@@ -1584,9 +1580,7 @@ export class LibraryEngine {
     }
 
     /**
-     * Changes one greeting's text as `edit` decides from its text now, in the character's lane, keeping the change in
-     * the store's history with `actor` as its maker, as `editCardField` does a card field. The greeting rules hold: no
-     * blank text, and no text another greeting of the card has.
+     * `editCardField` for one greeting's text. Refuses blank text and text another greeting of the card already has.
      * @template R
      * @param {string} avatar
      * @param {number} greetingId
@@ -1594,8 +1588,8 @@ export class LibraryEngine {
      * @param {import('./world-info-engine.js').Actor | null} actor
      * @returns {Promise<'missing' | 'gone' | { refused: R } | { blank: true } | { same: number }
      *   | CardFieldWritten & { card: bigint, baseRevision: string, revision: string }>}
-     *   `gone`: the character has no such greeting. `same`: the id of the greeting that has the text already.
-     *   Otherwise as `editCardField`'s, with the revisions the write is between.
+     *   `gone`: no such greeting. `same`: id of the greeting that already has the text. Otherwise as `editCardField`,
+     *   plus the revisions before and after the write.
      */
     writeGreeting(avatar, greetingId, edit, actor) {
         const { store } = this;
@@ -1636,10 +1630,10 @@ export class LibraryEngine {
                 change = made.id;
                 return made;
             });
-            // An edit is laid over the history's last value: where that isn't the text written over, the whole is set.
+            // Diff against the history's last value when it is the current text; otherwise write the whole text.
             const record = ends ? writes.edit(id, field, textEdit(current, text)) : writes.text(id, field, text);
             const records = [...keyed, ...basedOn(stored, [record])];
-            // The chat's views hear of a greeting's edit through the `greeting-edited` event its caller sends.
+            // Chat views learn of the edit from the caller's `greeting-edited` event.
             Object.assign(records, { greetingEdit: true });
             await this.commitWithCardFigures(id, records);
             const revision = String(await store.version(id));
@@ -1650,14 +1644,13 @@ export class LibraryEngine {
     }
 
     /**
-     * A greeting's text as a change of its history made it, and as it was before `from` (`cardFieldChange`'s, for a
-     * greeting where its text is now).
+     * `cardFieldChange` for a greeting's text.
      * @param {string} avatar
      * @param {number} greetingId
      * @param {bigint} change
      * @param {bigint} [from]
-     * @returns {Promise<{ before: string, after: string } | null>} null when the character, the greeting or that change
-     *   of its text is gone
+     * @returns {Promise<{ before: string, after: string } | null>} null when the character, greeting or history
+     *   entry is gone
      */
     async greetingChange(avatar, greetingId, change, from = change) {
         const [id] = await this.ids(TYPE.character, [avatar]);
@@ -1681,9 +1674,8 @@ export class LibraryEngine {
     }
 
     /**
-     * Commits `records`, which write the character's own book, together with the character's identity hash and data
-     * size as its card reads once they are written: one commit, so the figures never stand for another book. Runs in
-     * the character's lane.
+     * Commits `records` (writes to the character's own book) together with the card's updated identity hash and data
+     * size, in one commit so they always match the book. Call from the character's lane.
      * @param {bigint} id
      * @param {object[]} records
      */
@@ -1701,7 +1693,7 @@ export class LibraryEngine {
     }
 
     /**
-     * Takes the character's own lorebook off its card.
+     * Removes the card's embedded `character_book`.
      * @param {bigint} id
      * @returns {Promise<'ok' | 'missing' | 'none'>}
      */

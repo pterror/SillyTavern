@@ -2,28 +2,26 @@ import { searchTokens } from '@st/protocol/search';
 import { LIBRARY_LABELS } from './search-clauses.js';
 
 /**
- * The entries a folder case's list starts with: in the rest case ("none") the closed folders, in a closed folder's
- * case the way back to the rest case. They come before every character and group, and the list's paging, totals and
- * cursors count them as rows.
+ * Leading rows of the character list: closed folders when `folderCase` is "none", else a single back row (`RestRow`).
+ * They precede all characters and groups and count as rows for paging, totals and cursors.
  */
 
 export const FOLDER_ORDERS = new Set(['alphabetical', 'by_entries', 'manual']);
 
-/** A cursor that ends a page inside the folders: `f` and the tag query's cursor after the last folder shown. */
+/** Prefix of a cursor for a page ending inside the folders; followed by the tag query's cursor. */
 const FOLDER_CURSOR = 'f';
 const SCAN_BATCH = 200;
-/** Past this many matching folders the folders' part of a total is a lower bound. */
+/** Folder count cap; above it the folders' share of a total is a lower bound. */
 const COUNT_CAP = 20_000;
 
 /**
  * @typedef {{ id: string, name: string, thing?: string, count: number, countApprox: boolean }} FolderRow
- * @typedef {{ id: 'none' }} RestRow The way back to the rest case.
+ * @typedef {{ id: 'none' }} RestRow back to the "none" case
  * @typedef {FolderRow | RestRow} LeadRow
  */
 
 /**
- * Words as the engine's search reads a text (engine/src/search/text.rs, `for_each_token`): runs of letters and
- * digits, case and accents folded.
+ * Tokenizes like engine/src/search/text.rs `for_each_token`: runs of letters and digits, case- and accent-folded.
  * @param {string} text
  * @returns {string[]}
  */
@@ -32,9 +30,9 @@ function searchWords(text) {
 }
 
 /**
- * @param {string[]} words a name's
+ * @param {string[]} words name tokens
  * @param {string[]} phrase
- * @param {boolean} prefix whether the phrase's last word may be the start of a name's word
+ * @param {boolean} prefix allow the phrase's last word to match a word prefix
  */
 function containsPhrase(words, phrase, prefix) {
     const last = phrase.length - 1;
@@ -45,10 +43,9 @@ function containsPhrase(words, phrase, prefix) {
 }
 
 /**
- * How a search matches a folder: as the engine's search matches a name (engine/src/search/brute.rs): each of its
- * words or quoted phrases is in the name, word for word, and the last one, unquoted and of two letters or more, may be
- * the start of a word. A `name:` word counts as a word and `-name:` leaves out. A search with a word for any other
- * field matches no folder, since a folder has none of them.
+ * Matches folder names like engine/src/search/brute.rs matches names: every word or quoted phrase must appear word for
+ * word; the last term, if unquoted and at least two letters, may be a prefix. `name:` is a plain term and `-name:`
+ * excludes. Returns null if the search uses any other label, since folders have no other fields.
  * @param {string} search
  * @returns {{ contains: string | undefined, matches: (name: string) => boolean } | null}
  */
@@ -72,7 +69,7 @@ export function folderNameMatcher(search) {
 }
 
 /**
- * Closed folders in `order`, after `after`: `skip` matching ones passed over, then up to `take` taken.
+ * Closed folders in `order` after cursor `after`: skips `skip` matches, then takes up to `take`.
  * @param {any} lib
  * @param {{ order: string, matcher: NonNullable<ReturnType<typeof folderNameMatcher>>, after: string | null, skip: number, take: number }} o
  * @returns {Promise<{ rows: FolderRow[], skipped: number, cursor: string | null, exhausted: boolean } | 'invalid-cursor'>}
@@ -85,7 +82,7 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
     for (;;) {
         const rowsNeeded = (skip - skipped) + (take - rows.length);
         if (rowsNeeded <= 0) return { rows, skipped, cursor, exhausted: false };
-        // A page never holds more than is still wanted, so every match in it is used and its cursor is exact.
+        // Page size never exceeds what is still needed, so every match is used and the cursor is exact.
         const tagPage = await lib.tags.query({
             sort: order,
             folders: true,
@@ -124,16 +121,16 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
  */
 async function countFolders(lib, order, matcher) {
     const scanned = await scanFolders(lib, { order, matcher, after: null, skip: COUNT_CAP, take: 0 });
-    if (scanned === 'invalid-cursor') throw new Error('A scan from the start was refused its cursor.');
+    if (scanned === 'invalid-cursor') throw new Error('scanFolders(): invalid-cursor with no cursor');
     return { count: scanned.skipped, approx: !scanned.exhausted };
 }
 
 /**
  * @typedef {object} ListLead
- * @property {LeadRow[]} rows The page's first rows.
- * @property {{ offset: number, limit: number, cursor: string | undefined }} entities Where the page's characters and groups start, and how many it has room for.
- * @property {string} [cursor] The next page's cursor, when this page ends inside the folders.
- * @property {{ count: number, approx: boolean }} [total] How many rows lead the whole list, when asked.
+ * @property {LeadRow[]} rows leading rows of the page
+ * @property {{ offset: number, limit: number, cursor: string | undefined }} entities offset, room and cursor for the page's characters and groups
+ * @property {string} [cursor] next page cursor, when the page ends inside the folders
+ * @property {{ count: number, approx: boolean }} [total] leading row count for the whole list, if `includeTotal`
  */
 
 /**
@@ -142,7 +139,7 @@ async function countFolders(lib, order, matcher) {
  * @param {string} o.folderCase "none", or a closed folder's tag id
  * @param {string} o.search
  * @param {string} o.order a tag sort
- * @param {number} o.offset the page's first row's position, used without a cursor
+ * @param {number} o.offset first row position; ignored when `cursor` is given
  * @param {number} o.limit
  * @param {string | undefined} o.cursor
  * @param {boolean} o.includeTotal
