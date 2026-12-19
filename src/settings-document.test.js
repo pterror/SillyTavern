@@ -82,7 +82,7 @@ async function reopen(directories, handle) {
  */
 const presetKey = (document, section, name) => /** @type {string} */ (document.presets().find(p => p.name === name && holdsSection(section, singlesOf(p)))?.key);
 
-test('switches a preset on at the range\'s top level, taking back what that level states of its settings when shown', async () => {
+test('applyPreset: switches on at the top level; show=true drops the level\'s statements of preset settings', async () => {
     const { userStore } = await import('./user-stores.js');
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const handle = 'preset-apply';
@@ -103,20 +103,20 @@ test('switches a preset on at the range\'s top level, taking back what that leve
 
     assert.equal(await presetPorts.applyPreset(cara, 'Cold', true), null);
     const level = document.model().statements.levels['character:Cara.png'];
-    assert.deepEqual(level.statements[0], on('cold'), 'switched on first');
+    assert.deepEqual(level.statements[0], on('cold'), 'switch statement first');
     assert.deepEqual(switchesOf(level), { 'preset:cold': true, 'preset:hot': true });
-    assert.deepEqual(singlesOf(level), { 'chat/top_p': 0.3 }, 'what the preset states, taken back; the rest kept');
+    assert.deepEqual(singlesOf(level), { 'chat/top_p': 0.3 }, 'preset settings removed from the level; others kept');
     assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 0.1);
-    assert.deepEqual(document.view({}).settings.oai_settings, userBefore, 'at the character only');
+    assert.deepEqual(document.view({}).settings.oai_settings, userBefore, 'user level unchanged');
     assert.equal(await presetPorts.applyPreset(cara, 'Gone', true), 'The preset no longer exists.');
 
     await document.writeLevel('character:Cara.png', { set: { 'chat/temperature': 1.2 } });
     assert.equal(await presetPorts.applyPreset(cara, 'Hot', false), null);
-    assert.deepEqual(document.model().statements.levels['character:Cara.png'].statements[0], on('hot'), 'switched on only');
-    assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 1.2, 'the level\'s own value still wins');
+    assert.deepEqual(document.model().statements.levels['character:Cara.png'].statements[0], on('hot'), 'show=false: switch only');
+    assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 1.2, 'level value still wins');
 });
 
-test('imports an upstream file into the preset with its name, saying what it left out', async () => {
+test('importUpstream: imports into the named preset, warns about dropped keys', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const handle = 'preset-upstream-import';
     const directories = seedUser(handle);
@@ -127,17 +127,17 @@ test('imports an upstream file into the preset with its name, saying what it lef
         name: 'a file name doesn\'t name the preset', story_string: 'Story{{#unless scenario}} No scenario.{{/unless}}', chat_start: 'Start', custom_metadata: 7,
     });
     assert.ok('warnings' in imported);
-    assert.ok(imported.warnings.some(warning => warning.includes('{{#unless scenario}}')), 'the story string it couldn\'t convert');
-    assert.ok(imported.warnings.some(warning => warning.includes('custom_metadata')), 'the key naming no setting');
+    assert.ok(imported.warnings.some(warning => warning.includes('{{#unless scenario}}')), 'warns about unconvertible story string');
+    assert.ok(imported.warnings.some(warning => warning.includes('custom_metadata')), 'warns about unknown key');
     assert.deepEqual(await presetPorts.importUpstream(user, 'instruct', 'Story', { input_sequence: 'U:' }), { warnings: [] });
     const story = document.presets().filter(p => p.name === 'Story');
-    assert.equal(story.length, 1, 'one preset holds both');
+    assert.equal(story.length, 1, 'instruct and context share one preset');
     assert.equal(singlesOf(story[0])['instruct/input_sequence'], 'U:');
     assert.equal(singlesOf(story[0])['context/chat_start'], 'Start');
     assert.deepEqual(await presetPorts.importUpstream(user, 'context', 'a/b', { story_string: '' }), { refused: 'The name can’t be a file name.' });
 });
 
-test('exports each kind as the range resolves it, keyed as upstream\'s file is and named by the preset giving it', async () => {
+test('export: resolved values per kind, upstream keys, named by supplying preset', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const handle = 'preset-upstream-export';
     const directories = seedUser(handle);
@@ -149,21 +149,21 @@ test('exports each kind as the range resolves it, keyed as upstream\'s file is a
     assert.equal(await presetPorts.applyPreset(tabScope(user), 'Reasons', true), null);
     const exported = await presetPorts.exportUpstream(tabScope(user), ['context', 'preset', 'reasoning']);
     assert.deepEqual([exported.reasoning?.name, exported.reasoning?.prefix], ['Reasons', '<r>']);
-    assert.equal(exported.context?.chat_start, '<chat>', 'a context template holds what the range resolves');
+    assert.equal(exported.context?.chat_start, '<chat>', 'context export has resolved values');
     assert.ok(typeof exported.context?.name === 'string');
     const preset = /** @type {Record<string, unknown>} */ (exported.preset);
     assert.ok(preset.temp !== undefined);
-    assert.deepEqual([preset.genamt, preset.max_length], [222, 4444], 'and a text completion preset the lengths');
+    assert.deepEqual([preset.genamt, preset.max_length], [222, 4444], 'text completion export has genamt and max_length');
     for (const key of ['server_urls', 'type', 'streaming', 'llamacpp_model', 'preset']) assert.equal(Object.hasOwn(preset, key), false, key);
     assert.deepEqual(document.presetsGiving({}, { from: 'default', to: 'user' }, ['power_user.reasoning']), ['Reasons']);
 
     assert.deepEqual(await presetPorts.importUpstream(user, 'theme', 'Mine', { name: 'Mine', main_text_color: 'rgb(1, 2, 3)' }), { warnings: [] });
     assert.equal(await presetPorts.applyPreset(tabScope(user), 'Mine', true), null);
     const { theme } = await presetPorts.exportUpstream(tabScope(user), ['theme']);
-    assert.deepEqual([theme?.name, theme?.main_text_color], ['Mine', 'rgb(1, 2, 3)'], 'a theme too');
+    assert.deepEqual([theme?.name, theme?.main_text_color], ['Mine', 'rgb(1, 2, 3)'], 'theme export');
 });
 
-test('gives the page what a preset switched on changes besides the panel\'s fields', async () => {
+test('heldOf: returns preset-changed values outside the panel fields', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { heldOf } = await import('./settings-held.js');
     const handle = 'held';
@@ -174,15 +174,15 @@ test('gives the page what a preset switched on changes besides the panel\'s fiel
     assert.equal(await document.switchAt({}, { from: 'default', to: 'user' }, 'look', true), null);
     const held = heldOf(document.view({}).settings);
     assert.equal(held.theme.main_text_color, 'rgb(4, 5, 6)');
-    assert.ok(Array.isArray(held.completions.oai_settings.prompts), 'the prompt manager\'s prompts');
-    assert.equal(Object.hasOwn(held.completions.oai_settings, 'chat_completion_source'), false, 'but not the connection');
+    assert.ok(Array.isArray(held.completions.oai_settings.prompts), 'oai_settings.prompts included');
+    assert.equal(Object.hasOwn(held.completions.oai_settings, 'chat_completion_source'), false, 'connection excluded');
     assert.equal(Object.hasOwn(held.completions.textgenerationwebui_settings, 'server_urls'), false);
     assert.equal(typeof held.hashes['power_user.main_text_color'], 'number');
     const { pageSettings } = await import('./settings-hash.js');
     const { getStringHash } = await import('../public/scripts/hash-utils.js');
     const page = pageSettings(document.view({}).settings);
     assert.equal(Object.hasOwn(held.apis.kai_settings, 'streaming_kobold'), true);
-    assert.equal(held.hashes.kai_settings, getStringHash(JSON.stringify(page.kai_settings, null, 4)), 'hashed as a save from the page is checked');
+    assert.equal(held.hashes.kai_settings, getStringHash(JSON.stringify(page.kai_settings, null, 4)), 'hashes match pageWrite check');
 });
 
 test('converts, moves aside and reads the files on open', async () => {
@@ -194,8 +194,8 @@ test('converts, moves aside and reads the files on open', async () => {
     assert.ok(fs.existsSync(path.join(directories.root, settingsStore.FILES_ASIDE, 'settings', 'power_user.json')));
     assert.deepEqual(fs.readdirSync(directories.openAI_Settings), []);
     const settings = settingsStore.readAllSettings(directories);
-    assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'preset.openai', 'Default (Chat Completion)')}`], true, 'the preset upstream chose, switched on at the user\'s level');
-    assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'theme', SHIPPED.power_user.theme)}`], true, 'and the theme upstream chose');
+    assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'preset.openai', 'Default (Chat Completion)')}`], true, 'upstream chosen preset on at user level');
+    assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'theme', SHIPPED.power_user.theme)}`], true, 'upstream chosen theme on at user level');
     assert.equal(settings.power_user.theme, undefined);
     setSettingsDocument(directories, undefined);
     assert.throws(() => settingsStore.readAllSettings(directories), /settings model/);
@@ -242,7 +242,7 @@ test('warns once about statements at a missing character', async () => {
     }
 });
 
-test('a save of the page\'s settings keeps a store\'s unconverted logit bias lists and its choice of one', async () => {
+test('page save keeps unconverted logit bias lists and bias_preset_selected', async () => {
     const { userStore } = await import('./user-stores.js');
     const { readUserModel, writeUserModel } = await import('./settings-model/user-store.js');
     const { biasListFromUpstream } = await import('./settings-model/sampler-presets.js');
@@ -263,13 +263,13 @@ test('a save of the page\'s settings keeps a store\'s unconverted logit bias lis
     await reopen(directories, handle);
     const after = /** @type {any} */ (await readUserModel(lib, handle));
     const kept = after.entities.find((/** @type {any} */ e) => e.key === 'Old' && e.type === list.type);
-    assert.ok(kept, 'the list');
-    assert.deepEqual(kept.lists?.[0]?.map((/** @type {any} */ part) => part.values.text), ['hi'], 'its entries');
+    assert.ok(kept, 'logit bias list kept');
+    assert.deepEqual(kept.lists?.[0]?.map((/** @type {any} */ part) => part.values.text), ['hi'], 'logit bias entries kept');
     assert.equal(singlesOf(after.user)['chat/bias_preset_selected'], 'Old');
-    assert.equal(singlesOf(after.user).auto_swipe, true, 'the save');
+    assert.equal(singlesOf(after.user).auto_swipe, true, 'saved value written');
 });
 
-test('records a server connected to in the server history, which a save of the page\'s settings keeps', async () => {
+test('serverConnected records history; page save keeps it', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { sentToPage } = await import('./settings-hash.js');
     const handle = 'server-history';
@@ -281,9 +281,9 @@ test('records a server connected to in the server history, which a save of the p
     const first = document.servers()[0].lastConnection;
     await document.serverConnected('ooba', 'http://127.0.0.1:5000');
     const servers = document.servers();
-    assert.deepEqual(servers.map((/** @type {any} */ s) => [s.label, s.url]), [['ooba', 'http://127.0.0.1:5000'], ['kobold', 'http://127.0.0.1:5001']], 'one entry a server, in the order first connected');
+    assert.deepEqual(servers.map((/** @type {any} */ s) => [s.label, s.url]), [['ooba', 'http://127.0.0.1:5000'], ['kobold', 'http://127.0.0.1:5001']], 'one entry per server, first-connected order');
     assert.ok(servers[0].lastConnection >= first);
-    assert.equal(Object.hasOwn(sentToPage(settingsStore.readAllSettings(directories)).power_user, 'servers'), false, 'no part of what the page is sent');
+    assert.equal(Object.hasOwn(sentToPage(settingsStore.readAllSettings(directories)).power_user, 'servers'), false, 'servers not sent to the page');
     await settingsStore.writeSettingsKeys(directories, { 'power_user.auto_swipe': true });
     await reopen(directories, handle);
     assert.deepEqual(/** @type {any} */ (settingsDocumentOf(directories)).servers(), servers);
@@ -305,7 +305,7 @@ test('lists, saves and deletes bundles in the store', async () => {
     const unchosen = { ...preset };
     delete unchosen.bias_preset_selected;
     await writeBundle(directories, 'preset.openai', 'Mine2', unchosen);
-    assert.equal((await readBundle(directories, 'preset.openai', 'Mine2'))?.bias_preset_selected, 'Anti-bond', 'a file choosing none leaves the choice');
+    assert.equal((await readBundle(directories, 'preset.openai', 'Mine2'))?.bias_preset_selected, 'Anti-bond', 'file without bias choice keeps bias_preset_selected');
     assert.equal(await deleteBundle(directories, 'preset.openai', 'Mine2'), true);
     assert.equal(await deleteBundle(directories, 'preset.openai', 'Mine2'), false);
     assert.deepEqual((await listBundles(directories, 'preset.openai')).map(b => b.name), ['Default (Chat Completion)']);
@@ -351,7 +351,7 @@ test('keeps a character preset and override in its own context', async () => {
     assert.deepEqual(read({ avatar: 'Cara.png' }), read({}));
 });
 
-test('lists a preset no place switches on as a level, which a range ending on it shows and edits', async () => {
+test('off preset listed as a level; range ending on it views and edits it', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const handle = 'preset-off-level';
     const directories = seedUser(handle);
@@ -359,17 +359,17 @@ test('lists a preset no place switches on as a level, which a range ending on it
     const document = settingsDocumentOf(directories);
     await document.writePresets({ put: [{ key: 'off', name: 'Off', statements: singles({ 'chat/temperature': 1.7 }) }] });
     const levels = (await document.levelsOf({})).map(({ level }) => level);
-    assert.ok(levels.indexOf('preset:off') > 0 && levels.indexOf('preset:off') < levels.indexOf('user'), 'off, it is listed past the defaults');
-    assert.notEqual(document.view({}).settings.oai_settings.temp_openai, 1.7, 'off, it isn\'t read');
+    assert.ok(levels.indexOf('preset:off') > 0 && levels.indexOf('preset:off') < levels.indexOf('user'), 'off preset listed after defaults, before user');
+    assert.notEqual(document.view({}).settings.oai_settings.temp_openai, 1.7, 'off preset not read');
     const onIt = { from: 'default', to: 'preset:off' };
-    assert.equal(document.view({}, onIt).settings.oai_settings.temp_openai, 1.7, 'the handle on it shows it');
+    assert.equal(document.view({}, onIt).settings.oai_settings.temp_openai, 1.7, 'range ending on the preset shows its value');
     assert.equal(await document.writeAt({}, onIt, 'oai_settings.temp_openai', 0.9), null);
-    assert.equal(singlesOf(document.presets().find(p => p.key === 'off') ?? {})['chat/temperature'], 0.9, 'and edits it');
+    assert.equal(singlesOf(document.presets().find(p => p.key === 'off') ?? {})['chat/temperature'], 0.9, 'range ending on the preset edits it');
     await document.writeLevel('character:Cara.png', { put: [on('off')] });
-    assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 0.9, 'switched on, it is read');
+    assert.equal(document.view({ avatar: 'Cara.png' }).settings.oai_settings.temp_openai, 0.9, 'preset read once switched on');
 });
 
-test('switches a preset on and off at the range\'s top level, and copies what a level states', async () => {
+test('switchAt toggles a preset at the top level; statementsAt copies a level', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const handle = 'preset-switch';
     const directories = seedUser(handle);
@@ -380,21 +380,21 @@ test('switches a preset on and off at the range\'s top level, and copies what a 
     await document.writeLevel('character:Cara.png', { set: { 'chat/top_p': 0.3 } });
     assert.equal(await document.switchAt(cara, { from: 'default', to: 'character' }, 'warm', true), null);
     assert.equal(document.view(cara).settings.oai_settings.temp_openai, 1.6);
-    assert.notEqual(document.view({}).settings.oai_settings.temp_openai, 1.6, 'at the character only');
-    assert.equal((await document.levelsOf(cara)).find(({ level }) => level === 'preset:warm')?.on, true, 'the slider shows it on');
+    assert.notEqual(document.view({}).settings.oai_settings.temp_openai, 1.6, 'user level unchanged');
+    assert.equal((await document.levelsOf(cara)).find(({ level }) => level === 'preset:warm')?.on, true, 'levelsOf reports on');
     assert.equal(await document.switchAt({}, { from: 'default', to: 'user' }, 'warm', true), null);
     assert.equal(document.view({}).settings.oai_settings.temp_openai, 1.6);
     await document.replace(structuredClone(document.settings));
-    assert.equal(document.view({}).settings.oai_settings.temp_openai, 1.6, 'a save from the page keeps the user\'s switches');
+    assert.equal(document.view({}).settings.oai_settings.temp_openai, 1.6, 'page save keeps user switches');
     assert.equal(await document.switchAt(cara, { from: 'default', to: 'character' }, 'warm', false), null);
-    assert.notEqual(document.view(cara).settings.oai_settings.temp_openai, 1.6, 'the closer switch wins');
+    assert.notEqual(document.view(cara).settings.oai_settings.temp_openai, 1.6, 'closer switch wins');
     assert.equal(await document.switchAt({}, { from: 'default', to: 'default' }, 'warm', true), 'Defaults can’t be changed.');
     const stated = await document.statementsAt(cara, 'character');
     assert.equal(singlesOf({ statements: stated ?? [] })['chat/top_p'], 0.3);
     assert.deepEqual(singlesOf({ statements: (await document.statementsAt(cara, 'preset:warm')) ?? [] })['chat/temperature'], 1.6);
 });
 
-test('a save from the page keeps the user’s other statements where they are; a changed value goes first', async () => {
+test('page save keeps other statements in place; changed value first', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const handle = 'save-keeps-statements';
     const directories = seedUser(handle);
@@ -409,9 +409,9 @@ test('a save from the page keeps the user’s other statements where they are; a
     await document.replace(next);
     const after = document.model().user.statements;
     const changedAt = after.findIndex(statement => JSON.stringify(statement) === JSON.stringify(singles({ 'auto_save_msg_edits': next.power_user.auto_save_msg_edits })[0]));
-    assert.ok(changedAt !== -1 && changedAt < after.indexOf(after.find(statement => statement.aspect === 'order')), 'the value changed goes first');
+    assert.ok(changedAt !== -1 && changedAt < after.indexOf(after.find(statement => statement.aspect === 'order')), 'changed value first');
     const others = (/** @type {any[]} */ list) => list.filter(statement => singleOf(statement) === undefined);
-    assert.deepEqual(others(after), others(before), 'the statements of several settings and of other aspects, as they were');
+    assert.deepEqual(others(after), others(before), 'multi-setting and non-value statements unchanged');
     assert.deepEqual(others(after).slice(0, 2), [swipes, order]);
 });
 
@@ -473,7 +473,7 @@ test('writes nothing where no level of the range holds a setting', async () => {
     assert.deepEqual(document.settings, before);
 });
 
-test('writes what the top level can\'t hold at the next level down in the range that can', async () => {
+test('writes settings the top level cannot hold to the next level that can', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const directories = seedUser('next-down');
     await openSettingsDocument(directories, 'next-down');
@@ -482,7 +482,7 @@ test('writes what the top level can\'t hold at the next level down in the range 
     const source = document.settings.oai_settings.chat_completion_source === 'claude' ? 'openai' : 'claude';
     assert.equal(await document.writeAll({ groupId: 'g1' }, { from: 'default', to: 'tab' }, [['power_user.auto_swipe', !swipe], ['main_api', 'openai'], ['oai_settings.chat_completion_source', source]]), null);
     assert.equal(document.view({ groupId: 'g1' }).sources['power_user.auto_swipe'], 'group');
-    assert.equal(document.view({ groupId: 'g1' }).sources['oai_settings.chat_completion_source'], 'group', 'a connection is a setting like any other');
+    assert.equal(document.view({ groupId: 'g1' }).sources['oai_settings.chat_completion_source'], 'group', 'connection setting written to group level');
     assert.equal(document.view({ groupId: 'g1' }).settings.oai_settings.chat_completion_source, source);
     assert.equal(document.view({}).settings.power_user.auto_swipe, swipe);
     assert.notEqual(document.settings.oai_settings.chat_completion_source, source);
@@ -525,7 +525,7 @@ test('clamps a value to the model limit on read', async () => {
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directories.root, 'model-lists', 'mistralai.json'), 'utf8')), [{ id: 'm', max_context_length: 20000 }]);
 });
 
-test('a setting the page states by name is kept when the page saves the object holding it', async () => {
+test('page save of a parent object keeps a setting stated by name', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { pageWrite } = await import('./settings-hash.js');
     const directories = seedUser('stated-by-name');
@@ -538,7 +538,7 @@ test('a setting the page states by name is kept when the page saves the object h
     assert.equal(document.resolve([], ['play_message_sound']).play_message_sound.value, true);
 });
 
-test('a statement made in a reading that began before another one keeps both', async () => {
+test('concurrent readings keep both statements', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { reading } = await import('../engine/reads.js');
     const { userStore } = await import('./user-stores.js');
@@ -593,8 +593,8 @@ test('imports upstream books before converting upstream settings', async () => {
     assert.equal(settings.power_user.persona_data['you.png'].lorebook, '');
     const { personaRecordsOf } = await import('./persona-records.js');
     const { sentToPage } = await import('./settings-hash.js');
-    assert.deepEqual(Object.fromEntries(Object.entries(personaRecordsOf(directories)).map(([avatar, record]) => [avatar, [record.name, record.lorebook]])), { 'me.png': ['Me', 'Lore'], 'you.png': ['You', ''] }, 'the personas as their entities hold them');
-    assert.deepEqual(['persona_data', 'personas', 'persona_descriptions'].filter(key => Object.hasOwn(sentToPage(settings).power_user, key)), [], 'upstream\'s maps of them are no part of what the page is sent');
+    assert.deepEqual(Object.fromEntries(Object.entries(personaRecordsOf(directories)).map(([avatar, record]) => [avatar, [record.name, record.lorebook]])), { 'me.png': ['Me', 'Lore'], 'you.png': ['You', ''] }, 'persona records name and lorebook');
+    assert.deepEqual(['persona_data', 'personas', 'persona_descriptions'].filter(key => Object.hasOwn(sentToPage(settings).power_user, key)), [], 'persona maps not sent to the page');
     assert.deepEqual(warned.filter(w => w.includes('Missing')), [
         '[settings] upstream-books: world_info_settings.world_info.globalSelect names "Missing", which is no lorebook; left out',
         '[settings] upstream-books: persona "you.png": its lorebook "Missing" is no lorebook; left out',
@@ -622,7 +622,7 @@ test('keeps only real books in a book choice', async () => {
     assert.equal(back.power_user.persona_data['me.png'].lorebook, 'Here');
 });
 
-test('places a setting by its metadata as it resolves, and lists the places each level touches', async () => {
+test('members follow resolved metadata; touching lists places per level', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { PLACES } = await import('../packages/areas/settings/settings-index.js');
     const handle = 'interface-places';
@@ -632,21 +632,21 @@ test('places a setting by its metadata as it resolves, and lists the places each
     await document.writePresets({ put: [{ key: 'warm', name: 'Warm', statements: singles({ 'chat/temperature': 1.6 }) }] });
     let shown = await document.interfaceOf({}, PLACES);
     assert.ok(shown.members.ccUtility.includes('chat/seed'));
-    assert.ok(shown.touching['preset:warm'].includes('ccSamplers'), 'a preset off still touches the place it states about');
+    assert.ok(shown.touching['preset:warm'].includes('ccSamplers'), 'off preset still touches its places');
     assert.ok(!shown.touching['preset:warm'].includes('backgrounds'));
     const seed = { set: { key: 'name', equals: 'chat/seed' }, aspect: 'meta:category', value: 'sampling' };
     assert.equal(await document.editAt({}, 'user', { put: [seed] }), null);
     shown = await document.interfaceOf({}, PLACES);
-    assert.ok(!shown.members.ccUtility.includes('chat/seed'), 'a statement of metadata moves it out');
+    assert.ok(!shown.members.ccUtility.includes('chat/seed'), 'metadata statement moves chat/seed out of ccUtility');
     assert.equal(shown.members.ccSamplers.at(-1), 'chat/seed', 'and in');
-    assert.deepEqual((await document.listAt({}, 'user'))?.[0], seed, 'a new statement goes first');
+    assert.deepEqual((await document.listAt({}, 'user'))?.[0], seed, 'new statement first');
     assert.match(String(await document.editAt({}, 'user', { list: { remove: { at: 0, saw: { ...seed, value: 'x' } } } })), /changed/);
     assert.equal(await document.editAt({}, 'user', { list: { remove: { at: 0, saw: seed } } }), null);
     assert.ok((await document.interfaceOf({}, PLACES)).members.ccUtility.includes('chat/seed'));
     assert.equal(await document.editAt({}, 'default', { put: [seed] }), 'Defaults can’t be changed.');
 });
 
-test('a change of the page\'s connection writes the connection settings it changes, by name', async () => {
+test('page connection change writes changed connection/* settings', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const directories = seedUser('connection-by-name');
     await openSettingsDocument(directories, 'connection-by-name');
@@ -660,10 +660,10 @@ test('a change of the page\'s connection writes the connection settings it chang
     assert.equal(await document.writeAll({}, range, [['oai_settings.custom_model', 'qwen']]), null);
     assert.equal(stated()['connection/model'], 'qwen');
     assert.equal(await document.writeAll({}, range, [['main_api', 'textgenerationwebui'], ['textgenerationwebui_settings.type', 'generic']]), null);
-    assert.deepEqual([stated()['connection/type'], stated()['connection/mode'], stated()['connection/model'], stated()['connection/url']], ['openai_compatible', 'text', '', ''], 'the text completion one\'s model and server: none');
+    assert.deepEqual([stated()['connection/type'], stated()['connection/mode'], stated()['connection/model'], stated()['connection/url']], ['openai_compatible', 'text', '', ''], 'text completion: model and url empty');
 });
 
-test('a KoboldAI server shows as KoboldCpp once it is found to be one', async () => {
+test('KoboldAI server shown as KoboldCpp once detected', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { rememberKoboldFlavor } = await import('./backend-status.js');
     const directories = seedUser('kobold-flavor');
@@ -672,7 +672,7 @@ test('a KoboldAI server shows as KoboldCpp once it is found to be one', async ()
     assert.equal(await document.writeAll({}, { from: 'default', to: 'user' }, [['main_api', 'kobold'], ['kai_settings.api_server', 'http://127.0.0.1:59999/api']]), null);
     assert.equal(singlesOf(document.model().user)['connection/type'], 'kobold');
     assert.equal(singlesOf(document.model().user)['connection/url'], 'http://127.0.0.1:59999');
-    assert.equal(document.view({}).settings.main_api, 'kobold', 'as picked, until the server is reached');
+    assert.equal(document.view({}).settings.main_api, 'kobold', 'main_api as picked until the server responds');
     rememberKoboldFlavor('http://127.0.0.1:59999/api', true);
     const view = document.view({}).settings;
     assert.equal(view.main_api, 'textgenerationwebui');
@@ -680,7 +680,7 @@ test('a KoboldAI server shows as KoboldCpp once it is found to be one', async ()
     assert.equal(view.textgenerationwebui_settings.server_urls.koboldcpp, 'http://127.0.0.1:59999');
 });
 
-test('a setting the page holds at two paths is the one written, whichever mode is in use', async () => {
+test('setting at two page paths: written value wins in either mode', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const directories = seedUser('two-paths');
     await openSettingsDocument(directories, 'two-paths');

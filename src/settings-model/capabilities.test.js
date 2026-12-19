@@ -46,7 +46,7 @@ test('shares one connection between capabilities of one service', () => {
     assert.deepEqual(back.settings, settings);
 });
 
-test('maps browser-run, server, unknown, none and main API providers', () => {
+test('maps browser, server, unknown, none and main API providers', () => {
     const settings = {
         tts: { currentProvider: 'System' },
         vectors: { source: 'webllm' },
@@ -59,7 +59,7 @@ test('maps browser-run, server, unknown, none and main API providers', () => {
     assert.equal(typeOf(from.capabilities.tts), 'browser:speech-synthesis');
     assert.equal(typeOf(from.capabilities.embeddings), 'browser:webllm');
     assert.equal(typeOf(from.capabilities.captioning), 'transformers');
-    assert.equal(typeOf(from.capabilities.imageGeneration), 'image:extras', 'upstream\'s Extras server is no provider here');
+    assert.equal(typeOf(from.capabilities.imageGeneration), 'image:extras', 'Extras server maps to image:extras (unknown)');
     assert.equal(from.capabilities.classification, FOLLOWS_TEXT_GENERATION);
     assert.deepEqual(back.settings, settings);
     const none = roundTrip({ expressions: { api: 99 } });

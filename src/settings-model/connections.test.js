@@ -20,7 +20,7 @@ function model(settings, drafts = [], statements = []) {
     return { ...made, entities: [...drafts, ...made.entities] };
 }
 
-test('states the connection as its type, model and URL, read at the paths of the type in use', () => {
+test('connection/* type, model and URL read from the active type paths', () => {
     const settings = {
         main_api: 'textgenerationwebui',
         oai_settings: { chat_completion_source: 'claude', claude_model: 'claude-x', openrouter_model: 'meta/llama', reverse_proxy: 'http://proxy', openrouter_providers: ['chat'] },
@@ -38,10 +38,10 @@ test('states the connection as its type, model and URL, read at the paths of the
     assert.equal(back.main_api, 'textgenerationwebui');
     assert.equal(back.textgenerationwebui_settings.type, 'llamacpp');
     assert.equal(back.textgenerationwebui_settings.llamacpp_model, 'm.gguf');
-    assert.equal(back.oai_settings.chat_completion_source, 'openai', 'a picker not shown has its default');
-    assert.equal(back.oai_settings.claude_model, ccDefaults.claude_model, 'another type\'s model is its default');
-    assert.deepEqual(back.textgenerationwebui_settings.server_urls, { llamacpp: 'http://127.0.0.1:8080' }, 'the server of the type in use');
-    assert.deepEqual(back.oai_settings.openrouter_providers, ['text'], 'one setting, at each of its paths');
+    assert.equal(back.oai_settings.chat_completion_source, 'openai', 'hidden picker gets its default');
+    assert.equal(back.oai_settings.claude_model, ccDefaults.claude_model, 'inactive type model is its default');
+    assert.deepEqual(back.textgenerationwebui_settings.server_urls, { llamacpp: 'http://127.0.0.1:8080' }, 'server_urls only for the active type');
+    assert.deepEqual(back.oai_settings.openrouter_providers, ['text'], 'one setting written to all its paths');
     assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'llamacpp']), { kind: 'field', field: 'connection/url', path: 'textgenerationwebui_settings.server_urls.llamacpp' });
     assert.deepEqual(unitOfPath(['main_api']), { kind: 'field', field: 'connection/type', path: 'main_api' });
 });
@@ -63,7 +63,7 @@ test('maps each type to the page\'s pickers and back', () => {
     assert.deepEqual(pickersOf('novel', 'text', false).main_api, 'novel');
 });
 
-test('KoboldAI and KoboldCpp are one type, shown as the server was last found to be', () => {
+test('KoboldAI and KoboldCpp share a type, shown as last detected', () => {
     const asKobold = model({ main_api: 'kobold', kai_settings: { api_server: 'http://127.0.0.1:5001/api' } });
     const asCpp = model({ main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'koboldcpp', server_urls: { koboldcpp: 'http://127.0.0.1:5001' } } });
     for (const made of [asKobold, asCpp]) {
@@ -79,11 +79,11 @@ test('KoboldAI and KoboldCpp are one type, shown as the server was last found to
     assert.equal(cpp.textgenerationwebui_settings.server_urls.koboldcpp, 'http://127.0.0.1:5001');
 });
 
-test('a model the type\'s default is no model stated; an OpenRouter or OpenAI-compatible connection states its mode', () => {
+test('default model not stated; openai_compatible states connection/mode', () => {
     const made = model({ main_api: 'openai', oai_settings: { chat_completion_source: 'custom', custom_model: 'qwen', custom_url: 'http://local/v1' } });
     assert.deepEqual(Object.fromEntries(Object.entries(singlesOf(made.user)).filter(([id]) => id.startsWith('connection/'))), {
         'connection/type': 'openai_compatible', 'connection/model': 'qwen', 'connection/url': 'http://local/v1',
-    }, 'chat, the default mode');
+    }, 'chat mode is the default (not stated)');
     const text = model({ main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'generic', generic_model: 'qwen', server_urls: { generic: 'http://local' } } });
     assert.deepEqual(Object.fromEntries(Object.entries(singlesOf(text.user)).filter(([id]) => id.startsWith('connection/'))), {
         'connection/type': 'openai_compatible', 'connection/mode': 'text', 'connection/model': 'qwen', 'connection/url': 'http://local',
@@ -92,13 +92,13 @@ test('a model the type\'s default is no model stated; an OpenRouter or OpenAI-co
     assert.equal(singlesOf(defaulted.user)['connection/model'], undefined);
 });
 
-test('leaves out the Extras API\'s settings, as it is gone', () => {
+test('drops Extras API settings', () => {
     const made = model({ extension_settings: { apiUrl: 'http://extras', apiKey: 'k', autoConnect: true } });
     assert.deepEqual(made.ext, {});
     assert.deepEqual(Object.keys(singlesOf(made.user)).filter(name => name.includes('extras')), []);
 });
 
-test('takes the connection a selected preset states, unless the user states another', () => {
+test('connection from the active preset unless the user overrides it', () => {
     const profile = presetDraft('p', 'Local', singles({ 'connection/type': 'llamacpp' }));
     const on = [{ set: true, aspect: 'on:preset:p', value: true }];
     const same = model({ main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'llamacpp' } }, [profile], on);
@@ -109,19 +109,19 @@ test('takes the connection a selected preset states, unless the user states anot
     assert.equal(assemble(JSON.parse(JSON.stringify(other))).settings.main_api, 'openai');
 });
 
-test('leaves a chat completion preset file\'s connection out: a connection is a preset of its own', () => {
+test('sectionStatements drops connection keys from preset.openai', () => {
     /** @type {string[]} */
     const leftOut = [];
     const statements = sectionStatements('preset.openai', { temperature: 0.5, chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' }, key => leftOut.push(key));
     assert.deepEqual(statements, { 'chat/temperature': 0.5 });
-    assert.deepEqual(leftOut, [], 'without a word');
+    assert.deepEqual(leftOut, [], 'no leftOut report');
     assert.deepEqual(sectionFile('preset.openai', { ...statements, 'connection/type': 'openai_compatible' }), { temperature: 0.5 });
     assert.equal(modelPathOf('claude', 'chat'), 'oai_settings.claude_model');
     assert.equal(modelPathOf('text_generation_webui', 'text'), 'textgenerationwebui_settings.custom_model');
     assert.equal(modelPathOf('openrouter', 'text'), 'textgenerationwebui_settings.openrouter_model');
 });
 
-test('a setting the page holds at two paths, changed at the one the mode in use doesn\'t read, is the changed value', () => {
+test('secret_id changed at the inactive path wins', () => {
     const made = model({ main_api: 'koboldhorde', oai_settings: { secret_id: 'chosen' }, textgenerationwebui_settings: { secret_id: '' } }, []);
     assert.equal(singlesOf(made.user)['connection/secret'], 'chosen');
 });

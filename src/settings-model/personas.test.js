@@ -13,7 +13,7 @@ function persona(record) {
     return { description: '', position: 0, depth: 2, role: 0, lorebook: '', title: '', connections: [], ...record };
 }
 
-test('converts persona_data to one persona per avatar, a connection to its owner\'s statement', () => {
+test('persona_data: one persona per avatar; connections become owner statements', () => {
     const persona_data = {
         'a.png': persona({ name: 'Ann', description: 'Ann is {{user}}.', lorebook: 'Ann lore', connections: [{ type: 'character', id: 'Bob.png' }, { type: 'group', id: '17' }] }),
         'b.png': persona({ name: 'Bea', position: 4, depth: 1, role: 2, connections: [{ type: 'character', id: 'Cy.png' }] }),
@@ -50,13 +50,13 @@ test('merges upstream dictionaries into one persona each', () => {
     assert.equal(from.inUse, 'a.png');
 });
 
-test('reads the default persona, else the current one, as the one in use', () => {
+test('persona in use: default_persona, else current', () => {
     assert.equal(personasFromUpstream({ persona_data: {}, default_persona: 'd.png', user_avatar: 'u.png' }).inUse, 'd.png');
     assert.equal(personasFromUpstream({ persona_data: {}, default_persona: null, user_avatar: 'u.png' }).inUse, 'u.png');
     assert.equal(personasFromUpstream({ persona_data: {} }).inUse, undefined);
 });
 
-test('keeps an owner\'s first connected persona, with a warning for the others', () => {
+test('keeps the first persona connected to an owner, warns for the rest', () => {
     const from = personasFromUpstream({
         persona_data: {
             'a.png': persona({ name: 'A', connections: [{ type: 'character', id: 'Bob.png' }] }),
@@ -76,7 +76,7 @@ test('keeps username only when no persona has the avatar in use', () => {
     assert.equal(personasToUpstream(named.personas, { inUse: 'user-default.png' }).username, 'Persona');
 });
 
-test('drops a connection to no character or group with a warning', () => {
+test('drops connections to unknown owners with a warning', () => {
     const from = personasFromUpstream({
         persona_data: { 'a.png': persona({ name: 'A', connections: [{ type: 'character', id: 'X.png' }, { type: 'character', id: 'X.png' }, { type: 'world', id: 'w' }, null] }) },
     });

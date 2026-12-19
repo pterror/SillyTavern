@@ -9,7 +9,7 @@ import * as PERSONAS from '@st/personas/protocol';
 const names = Object.keys(SETTINGS);
 const shipped = (/** @type {string} */ name) => ({ ...SETTINGS[name], name });
 
-test('the Backgrounds and Personas pages\' options are settings of the values those pages take', () => {
+test('background/* and persona/* options match BACKGROUNDS and PERSONAS', () => {
     const values = (/** @type {string} */ name) => SETTINGS[name].options?.map(option => option.value);
     assert.deepEqual(values('background/fitting'), [...BACKGROUNDS.FITTINGS]);
     assert.deepEqual(values('background/sort_order'), [...BACKGROUNDS.SORT_ORDERS]);
@@ -21,14 +21,14 @@ test('the Backgrounds and Personas pages\' options are settings of the values th
     for (const field of PERSONAS.OPTION_FIELDS) assert.ok(paths('persona/').includes(`personas.${field}`), field);
 });
 
-test('a statement of metadata moves a setting between places', () => {
+test('membersOf: category metadata moves a setting between places', () => {
     const metaOf = (/** @type {string} */ name) => (name === 'chat/seed' ? { ...shipped(name), category: 'sampling' } : shipped(name));
     const members = membersOf(PLACES, names, metaOf);
     assert.ok(!members.ccUtility.includes('chat/seed'));
     assert.equal(members.ccSamplers.at(-1), 'chat/seed');
 });
 
-test('a level touches the places with a setting one of its statements is about', () => {
+test('touchedBy: places of settings a level states', () => {
     const members = membersOf(PLACES, names, shipped);
     const touching = touchedBy({
         'preset:warm': [{ set: { key: 'name', equals: 'chat/temperature' }, aspect: 'value', value: 1.2 }],
@@ -42,7 +42,7 @@ test('a level touches the places with a setting one of its statements is about',
     assert.deepEqual(touching.user, []);
 });
 
-test('a level switching another on touches the places that level touches', () => {
+test('touchedBy: includes places of switched-on presets', () => {
     const members = membersOf(PLACES, names, shipped);
     const touching = touchedBy({
         'preset:look': [{ set: { key: 'name', equals: 'background/name' }, aspect: 'value', value: 'a.png' }],
