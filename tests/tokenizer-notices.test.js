@@ -184,7 +184,7 @@ mock.module('../public/scripts/textgen-settings.js', () => ({
 mock.module('../public/scripts/horde.js', () => ({ horde_settings: { models: [] } }));
 mock.module('../public/scripts/chat-store.js', () => ({ currentChatOwner: () => null, takeMessageCounts: () => {} }));
 
-const unknownModel = 'No tokenizer is known for this model, so token counts are estimates. A tokenizer can be picked in Advanced Formatting → Tokenizer.';
+const unknownModel = 'No tokenizer known for this model; token counts are estimates. Pick one in Advanced Formatting → Tokenizer.';
 const trimEstimate = 'The backend\'s tokenizer failed, so the prompt was fitted to the context by an estimated token count.';
 
 /**

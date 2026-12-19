@@ -60,7 +60,7 @@ const DISPLAY_INDEX = /** @type {number} */ (ENTRY_CODE.get('displayIndex'));
 
 export { RELATION_CHANGES_PER_STEP };
 
-const NO_NAME_SUGGESTION = 'This world offers no names to mark.';
+const NO_NAME_SUGGESTION = 'No names to mark in this world.';
 
 /**
  * @param {NameSuggestionStatus} nameSuggestion
@@ -2335,7 +2335,7 @@ export class WorldInfoEngine {
      * @param {bigint} book
      */
     undoMarkTitleKeysAsNames(book) {
-        return this.changeNameSuggestion(book, nameSuggestion => (nameSuggestion.state === 'marking' || nameSuggestion.state === 'done' ? null : 'Nothing was marked to take back.'), 'undoing');
+        return this.changeNameSuggestion(book, nameSuggestion => (nameSuggestion.state === 'marking' || nameSuggestion.state === 'done' ? null : 'Nothing to undo.'), 'undoing');
     }
 
     /**

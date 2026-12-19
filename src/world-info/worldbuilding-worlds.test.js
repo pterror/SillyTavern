@@ -169,7 +169,7 @@ test('stores world and entry pictures outside the world file', async () => {
     assert.equal(await ports.setWorldDescription(who, book, 'A drowned delta.'), 'ok');
     assert.equal((await ports.readWorld(uiUser, book))?.description, 'A drowned delta.');
 
-    assert.deepEqual(await ports.setPicture(who, book, null, image('notes.txt', Buffer.from('words'))), { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' });
+    assert.deepEqual(await ports.setPicture(who, book, null, image('notes.txt', Buffer.from('words'))), { rejected: 'Not an image. Use PNG, JPEG, WebP or GIF.' });
     assert.equal(await ports.setPicture(who, book, null, image('coast.png', PNG)), 'ok');
     const id = `${crypto.createHash('sha256').update(PNG).digest('hex')}.png`;
     assert.equal((await ports.readWorld(uiUser, book))?.picture, `/stored-images/${id}`);

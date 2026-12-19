@@ -555,7 +555,7 @@ function world(
             const world = worlds.get(book);
             if (!world) return 'missing';
             if (file?.name.endsWith('.txt') === true)
-                return { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' };
+                return { rejected: 'Not an image. Use PNG, JPEG, WebP or GIF.' };
             const url = file === null ? null : `/stored-images/${file.name}`;
             if (entry === null) {
                 world.picture = url;
@@ -585,17 +585,17 @@ function world(
             changeSuggestion(book, 'mark', (suggestion) =>
                 suggestion?.running === null
                     ? { ...suggestion, running: 'marking', marked: 1000, entries: suggestion.entries - 1000 }
-                    : 'This world offers no names to mark.',
+                    : 'No names to mark in this world.',
             ),
         declineNameSuggestion: async (_w, book) =>
             changeSuggestion(book, 'decline', (suggestion) =>
-                suggestion?.running === null ? null : 'This world offers no names to mark.',
+                suggestion?.running === null ? null : 'No names to mark in this world.',
             ),
         undoMarkTitleKeysAsNames: async (_w, book) =>
             changeSuggestion(book, 'undo', (suggestion) =>
                 suggestion?.running === 'marking'
                     ? { ...suggestion, running: 'undoing' }
-                    : 'Nothing was marked to take back.',
+                    : 'Nothing to undo.',
             ),
         openWorld: async (_w, book) => {
             portCalls.opened.push(book);
@@ -2364,7 +2364,7 @@ test('marks an imported book from its header suggestion', async () => {
     });
     expect(await w.otherView<LastChangeView>(LAST_CHANGE_VIEW)).toEqual(NOTHING_CHANGED);
     expect(await w.act('worldbuilding.markTitleKeysAsNames', { book: '1' })).toEqual({
-        rejected: 'This world offers no names to mark.',
+        rejected: 'No names to mark in this world.',
     });
     expect(await w.act('worldbuilding.undoMarkTitleKeysAsNames', { book: '1' })).toEqual({
         changed: cardViews,
@@ -2373,7 +2373,7 @@ test('marks an imported book from its header suggestion', async () => {
     expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toEqual(NOTHING_CHANGED);
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ nameSuggestion: { running: 'undoing' } });
     expect(await w.act('worldbuilding.undoMarkTitleKeysAsNames', { book: '1' })).toEqual({
-        rejected: 'Nothing was marked to take back.',
+        rejected: 'Nothing to undo.',
     });
     expect(await w.act('worldbuilding.markTitleKeysAsNames', { book: '9' })).toEqual({
         rejected: 'World not found.',
@@ -2854,7 +2854,7 @@ test('uploads and removes world and entry pictures', async () => {
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.view<OpenEntryView>(ENTRY_VIEW)).toMatchObject({ picture: '/stored-images/ilse.png' });
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: '7' }, upload('notes.txt'))).toEqual({
-        rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.',
+        rejected: 'Not an image. Use PNG, JPEG, WebP or GIF.',
     });
     await w.act('worldbuilding.removePicture', { book: '1', entry: '7' });
     expect(await w.view<OpenEntryView>(ENTRY_VIEW)).toMatchObject({ picture: null });

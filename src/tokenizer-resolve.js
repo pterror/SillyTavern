@@ -681,7 +681,7 @@ function trimEstimateMessage(resolved) {
     return `${failedTokenizerName(resolved)} failed, so the prompt was fitted to the context by an estimated token count.`;
 }
 
-const UNKNOWN_MODEL_MESSAGE = 'No tokenizer is known for this model, so token counts are estimates. A tokenizer can be picked in Advanced Formatting → Tokenizer.';
+const UNKNOWN_MODEL_MESSAGE = 'No tokenizer known for this model; token counts are estimates. Pick one in Advanced Formatting → Tokenizer.';
 
 /**
  * @param {ResolvedTokenizer} resolved

@@ -227,7 +227,7 @@ export const singles = values => Object.entries(values).filter(([, value]) => va
 /** The `ListEdit`'s `saw` no longer matches the place's list. */
 export class StaleStatements extends Error {
     constructor() {
-        super('The statements changed since they were shown; look again.');
+        super('Settings changed since they were shown. Reload and try again.');
     }
 }
 

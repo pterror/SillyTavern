@@ -113,7 +113,7 @@ function world() {
             const at = 'move' in edit ? edit.move.from : edit.remove.at;
             const saw = 'move' in edit ? edit.move.saw : edit.remove.saw;
             if (JSON.stringify(list[at]) !== JSON.stringify(saw))
-                return 'The statements changed since they were shown.';
+                return 'Settings changed since they were shown. Reload and try again.';
             const [moved] = list.splice(at, 1);
             if ('move' in edit) list.splice(edit.move.to, 0, moved!);
             return null;

@@ -73,7 +73,7 @@ beforeAll(async () => {
     ({ itemizedParams, promptItemize } = await import('../public/scripts/itemized-prompts.js'));
 });
 
-const unknownModel = 'No tokenizer is known for this model, so token counts are estimates. A tokenizer can be picked in Advanced Formatting → Tokenizer.';
+const unknownModel = 'No tokenizer known for this model; token counts are estimates. Pick one in Advanced Formatting → Tokenizer.';
 
 /**
  * @param {string} name

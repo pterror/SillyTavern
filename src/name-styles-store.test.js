@@ -322,7 +322,7 @@ test('crops a thumbnail from the item picture or another image', async () => {
     await act('nameStyles.cropPicture', { thing: a, crop });
     assert.deepEqual((await renderedNameStyles([a]))[a].picture, { before: true, after: false, crop, image: null });
     assert.equal((await act('nameStyles.cropPicture', { thing: a, crop: { x: 0.9, y: 0, width: 0.5, height: 0.5 } })).rejected, 'The crop must cover at least 5% of each side.');
-    assert.equal((await act('nameStyles.uploadPicture', { thing: a }, upload('n.txt', 'hello'))).rejected, 'That file is no image: send a PNG, JPEG, WebP or GIF.');
+    assert.equal((await act('nameStyles.uploadPicture', { thing: a }, upload('n.txt', 'hello'))).rejected, 'Not an image. Use PNG, JPEG, WebP or GIF.');
     const sent = await act('nameStyles.uploadPicture', { thing: a }, upload('i.png', image));
     assert.deepEqual(sent.own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
     const id = `${crypto.createHash('sha256').update(image).digest('hex')}.png`;

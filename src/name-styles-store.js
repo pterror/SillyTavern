@@ -113,7 +113,7 @@ export async function storeImage(root, file) {
     if (file.size > IMAGE_BYTES_AT_MOST) return { rejected: `Images can be at most ${IMAGE_BYTES_AT_MOST / 1024 / 1024} MB.` };
     const bytes = await fs.promises.readFile(file.path);
     const format = imageFormatOf(bytes);
-    if (format === null) return { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' };
+    if (format === null) return { rejected: 'Not an image. Use PNG, JPEG, WebP or GIF.' };
     return { id: await putByHash(storedImagesDirectory(root), bytes, format) };
 }
 

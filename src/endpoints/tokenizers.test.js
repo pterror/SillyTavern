@@ -416,7 +416,7 @@ await testCase('/current/*: returns messages.dropped templates', async () => {
             many: 'Left out {count} entries that need token ids, because no tokenizer is known for this model: {entries}',
         },
         trimEstimate: 'The None / Estimated tokenizer failed, so the prompt was fitted to the context by an estimated token count.',
-        unknownModel: 'No tokenizer is known for this model, so token counts are estimates. A tokenizer can be picked in Advanced Formatting → Tokenizer.',
+        unknownModel: 'No tokenizer known for this model; token counts are estimates. Pick one in Advanced Formatting → Tokenizer.',
     });
 
     const none = (await postCurrent('encode', { state: { ...unmappedState, tokenizerSetting: tokenizers.NONE }, texts: [text] })).tokenizer;
@@ -428,7 +428,7 @@ await testCase('/current/*: returns messages.dropped templates', async () => {
 
 await testCase('/current/*: returns trimEstimate and unknownModel messages matching send warnings', async () => {
     const { sendTokenizerWarnings, createTokenizerOutcome } = await import('../tokenizer-resolve.js');
-    const unknownModel = 'No tokenizer is known for this model, so token counts are estimates. A tokenizer can be picked in Advanced Formatting → Tokenizer.';
+    const unknownModel = 'No tokenizer known for this model; token counts are estimates. Pick one in Advanced Formatting → Tokenizer.';
     for (const state of [llama3State, remoteGemmaState]) {
         const tokenizerDescription = (await postCurrent('tokenizer', { state })).tokenizer;
         const resolved = await resolveTokenizer(state, {});
