@@ -78,7 +78,7 @@ async function listed(owner) {
     return (await user.store.chats.chatList({ tree: await treeOf(user.store, owner), limit: 500 })).rows.map(r => [r.kind, r.last_mes, r.name]);
 }
 
-test('deletes what only a line holds, from where it splits off', async () => {
+test('delete line removes messages from its split point', async () => {
     const avatar = 'ida.png';
     await writeCharacter(avatar, 'Ida');
     const l = await twoLines({ avatar });
@@ -86,11 +86,11 @@ test('deletes what only a line holds, from where it splits off', async () => {
     const { status } = await postJson('/api/chats/delete', { avatar_url: avatar, node_id: l.a2 }, { [SESSION_HEADER]: l.tab });
     assert.equal(status, 200);
     assert.deepEqual(await listed({ avatar }), [['at', 'b2', null]]);
-    assert.deepEqual((await sessionPath(user.store, { avatar }, l.tab)).map(m => m.mes), ['g', 'b1', 'b2'], 'the tab stays where it is');
+    assert.deepEqual((await sessionPath(user.store, { avatar }, l.tab)).map(m => m.mes), ['g', 'b1', 'b2'], 'tab position unchanged');
     assert.deepEqual((await user.store.chats.children(l.tree, (await user.store.chats.messageIds([l.g]))[0])).length, 1);
 });
 
-test('opens the tab where it lands when the line it is on goes', async () => {
+test('delete current line: tab moves to landing node', async () => {
     const avatar = 'jo.png';
     await writeCharacter(avatar, 'Jo');
     const l = await twoLines({ avatar });
@@ -100,7 +100,7 @@ test('opens the tab where it lands when the line it is on goes', async () => {
     assert.deepEqual(await listed({ avatar }), [['at', 'g', null], ['group', 'a2', null]]);
 });
 
-test('deletes a bookmark at a message no tip shows, and only it', async () => {
+test('delete bookmark at hidden message: only that bookmark', async () => {
     const avatar = 'kai.png';
     await writeCharacter(avatar, 'Kai');
     const l = await twoLines({ avatar });
@@ -112,7 +112,7 @@ test('deletes a bookmark at a message no tip shows, and only it', async () => {
     assert.deepEqual(await listed({ avatar }), [['at', 'b2', null], ['group', 'a2', null]]);
 });
 
-test('starts over from the opening, deleting the line it leaves when asked', async () => {
+test('start over from opening, optionally deleting old line', async () => {
     const avatar = 'lea.png';
     await writeCharacter(avatar, 'Lea');
     const l = await twoLines({ avatar });
@@ -120,14 +120,14 @@ test('starts over from the opening, deleting the line it leaves when asked', asy
     assert.equal(kept.status, 200);
     assert.deepEqual(await sessionPath(user.store, { avatar }, l.tab), []);
     assert.deepEqual(kept.data.opened.messages, []);
-    assert.deepEqual((await listed({ avatar })).map(r => r[1]).sort(), ['a2', 'b2'], 'the line it left is listed');
+    assert.deepEqual((await listed({ avatar })).map(r => r[1]).sort(), ['a2', 'b2'], 'old line listed');
     await user.store.chats.goTo({ tree: l.tree, node_id: l.b2, actor: { user: 'u', session: l.tab } });
     const { status } = await postJson('/api/chats/new', { avatar_url: avatar, delete_line: l.b2 }, { [SESSION_HEADER]: l.tab });
     assert.equal(status, 200);
     assert.deepEqual((await listed({ avatar })).map(r => r[1]), ['a2']);
 });
 
-test('pages through bookmarks without listing unbookmarked lines', async () => {
+test('bookmark pages omit unbookmarked lines', async () => {
     const avatar = 'mia.png';
     await writeCharacter(avatar, 'Mia');
     const l = await twoLines({ avatar });
@@ -149,7 +149,7 @@ test('pages through bookmarks without listing unbookmarked lines', async () => {
     assert.equal(second.data.cursor, null);
 });
 
-test('starts a group chat over from its opening', async () => {
+test('group chat start over from opening', async () => {
     const groupId = String(Date.now());
     await user.store.lib.writeGroup({ id: groupId, name: 'Crew', members: [] });
     const l = await twoLines({ group: groupId });

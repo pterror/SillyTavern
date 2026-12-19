@@ -129,7 +129,7 @@ async function useAndStep(avatar, greeting, tab) {
     return { used, near, opening, beside: beside.body.near[0] };
 }
 
-test('using a greeting and stepping beside it read no whole card, and as much on a card of 3000 greetings as on one of 30', async () => {
+test('greeting use and sibling step: no whole-card read, same store reads at 30 and 3000 greetings', async () => {
     const small = await importedChat('Few.png', 30);
     const large = await importedChat('Many.png', 3000);
     const tab = newSessionKey();
@@ -143,8 +143,8 @@ test('using a greeting and stepping beside it read no whole card, and as much on
     assert.deepEqual([few.opening.sibling_index, few.opening.sibling_count], [17, 31]);
 
     const [card] = await user.store.lib.ids(TYPE.character, ['Many.png']);
-    assert.deepEqual(many.used.whole.filter(id => id === card), [], 'use in chat reads no whole card');
-    assert.deepEqual(many.near.whole.filter(id => id === card), [], 'the siblings beside read no whole card');
-    assert.equal(many.used.queries, few.used.queries, 'use in chat asks the store as much at 3000 greetings as at 30');
-    assert.equal(many.near.queries, few.near.queries, 'the siblings beside ask the store as much at 3000 greetings as at 30');
+    assert.deepEqual(many.used.whole.filter(id => id === card), [], 'use in chat: no whole-card read');
+    assert.deepEqual(many.near.whole.filter(id => id === card), [], 'siblings: no whole-card read');
+    assert.equal(many.used.queries, few.used.queries, 'use in chat: same store reads at 30 and 3000');
+    assert.equal(many.near.queries, few.near.queries, 'siblings: same store reads at 30 and 3000');
 });

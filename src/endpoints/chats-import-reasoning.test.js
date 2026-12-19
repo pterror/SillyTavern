@@ -104,7 +104,7 @@ function split(message) {
 
 const jsonl = (/** @type {object[]} */ lines) => lines.map(l => JSON.stringify(l)).join('\n');
 
-test('an imported chat is stored with its replies\' and swipes\' reasoning split off', async () => {
+test('import: reasoning split from replies and swipes', async () => {
     await writeCharacter(user, 'nia.png', 'Nia');
     const data = await postUpload('/api/chats/import', { avatar_url: 'nia.png', file_type: 'jsonl', character_name: 'Nia', user_name: 'User' }, jsonl([
         { user_name: 'User', character_name: 'Nia', chat_metadata: {} },
@@ -113,7 +113,7 @@ test('an imported chat is stored with its replies\' and swipes\' reasoning split
     ]));
     assert.equal(data.res, true);
     const [chat] = await chatsOf(user.store, { avatar: 'nia.png' });
-    assert.deepEqual(split(chat[0]), { mes: '<think>left as typed</think>How far is it?', reasoning: null, type: undefined }, 'a user\'s message is not a reply');
+    assert.deepEqual(split(chat[0]), { mes: '<think>left as typed</think>How far is it?', reasoning: null, type: undefined }, 'user message not split');
     assert.deepEqual(split(chat[1]), { mes: 'Two days.', reasoning: 'b', type: 'parsed' });
     const swipes = await user.store.chats.swipes({ node_id: chat[1].node_id });
     assert.deepEqual(swipes.swipes.map(split).sort((x, y) => x.mes.localeCompare(y.mes)), [
@@ -122,7 +122,7 @@ test('an imported chat is stored with its replies\' and swipes\' reasoning split
     ]);
 });
 
-test('a chat converted from another format is stored with its reasoning split off', async () => {
+test('converted chat: reasoning split', async () => {
     await writeCharacter(user, 'ola.png', 'Ola');
     const data = await postUpload('/api/chats/import', { avatar_url: 'ola.png', file_type: 'json', character_name: 'Ola', user_name: 'User' }, JSON.stringify({
         data_visible: [['How far is it?', '<think>Weighing the road.</think>Two days.']],
@@ -132,7 +132,7 @@ test('a chat converted from another format is stored with its reasoning split of
     assert.deepEqual(split(chat[chat.length - 1]), { mes: 'Two days.', reasoning: 'Weighing the road.', type: 'parsed' });
 });
 
-test('an imported group chat is stored with its reasoning split off', async () => {
+test('group chat import: reasoning split', async () => {
     await writeCharacter(user, 'kai.png', 'Kai');
     await user.store.lib.writeGroup({ id: 'party', name: 'Party', members: ['kai.png'] });
     const data = await postUpload('/api/chats/group/import', { group_id: 'party' }, jsonl([
@@ -144,7 +144,7 @@ test('an imported group chat is stored with its reasoning split off', async () =
     assert.deepEqual(split(chat[0]), { mes: 'Hey all.', reasoning: 'Plan.', type: 'parsed' });
 });
 
-test('a BYAF character\'s chats are stored with their reasoning split off', async () => {
+test('BYAF chats: reasoning split', async () => {
     const byaf = await new Promise((resolve, reject) => {
         const archive = archiver('zip');
         /** @type {Buffer[]} */
@@ -170,7 +170,7 @@ test('a BYAF character\'s chats are stored with their reasoning split off', asyn
     assert.deepEqual(split(chat[chat.length - 1]), { mes: 'Two days.', reasoning: 'Weighing the road.', type: 'parsed' });
 });
 
-test('with auto-parse off an imported chat is stored as it is', async () => {
+test('auto-parse off: import stored unsplit', async () => {
     writeAllSettings(directories, { power_user: { reasoning: { auto_parse: false, prefix: '<think>', suffix: '</think>' } } });
     try {
         await writeCharacter(user, 'uma.png', 'Uma');
@@ -186,7 +186,7 @@ test('with auto-parse off an imported chat is stored as it is', async () => {
     }
 });
 
-test('an upstream data import stores its chats with their reasoning split off', async () => {
+test('upstream data import: reasoning split', async () => {
     const upstream = await emptyUser('st-upstream-import-reasoning-test-');
     try {
         writeAllSettings(upstream.directories, REASONING_SETTINGS);

@@ -89,7 +89,7 @@ afterAll(async () => {
     await user.close();
 });
 
-test('keeps a draft with the current greeting until a send takes it', async () => {
+test('draft kept on current greeting until send', async () => {
     await writeCharacter('Ada.png', 'Ada', 'Hello.');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Ada.png' }, tab);
@@ -102,10 +102,10 @@ test('keeps a draft with the current greeting until a send takes it', async () =
     assert.deepEqual(kept.body, { ok: true, left: 'saved', text: 'Hi Ada' });
     await writeCharacter('Eve.png', 'Eve', 'Hey.');
     const away = await post('open', { avatar_url: 'Eve.png', leaving: [{ avatar_url: 'Ada.png', owner, ...over('Hi Ada', 'Hi Ada, how'), tab: 't1', change: 'p/1:3' }] }, tab);
-    assert.equal(away.status, 200, 'the open that leaves a chat keeps its draft');
+    assert.equal(away.status, 200, 'open elsewhere keeps draft');
     assert.deepEqual(away.body.left, [{ avatar_url: 'Ada.png', owner, sent: 'Hi Ada, how', tab: 't1', change: 'p/1:3', left: 'saved', text: 'Hi Ada, how' }]);
     const other = newSessionKey();
-    assert.deepEqual((await post('open', { avatar_url: 'Ada.png' }, other)).body.draft, { owner, text: 'Hi Ada, how' }, 'every chat at that greeting shows it');
+    assert.deepEqual((await post('open', { avatar_url: 'Ada.png' }, other)).body.draft, { owner, text: 'Hi Ada, how' }, 'draft shown in every chat at greeting');
 
     const tree = await treeOf(user.store, { avatar: 'Ada.png' });
     const before = user.store.chats.store.commit;
@@ -121,11 +121,11 @@ test('keeps a draft with the current greeting until a send takes it', async () =
     const [userNode] = sent.body.node_ids;
     assert.deepEqual(sent.body.draft, { owner: { message: userNode }, text: '' });
     const write = commits.find(records => records.some(r => r.kind === 'messageAppend'));
-    assert.ok(write.some(r => r.kind === 'draftValue' && r.text === '' && r.greeting === greeting), 'cleared in the write that stores the send');
+    assert.ok(write.some(r => r.kind === 'draftValue' && r.text === '' && r.greeting === greeting), 'send clears draft in same write');
     assert.equal(await user.store.chats.draftOf({ tree, greeting }), '');
 });
 
-test('deletes a removed greeting\'s draft in the same write', async () => {
+test('removed greeting: draft deleted in same write', async () => {
     await writeCharacter('Gia.png', 'Gia', 'One.', ['Two.', 'Three.']);
     const tab = newSessionKey();
     await post('open', { avatar_url: 'Gia.png' }, tab);
@@ -143,14 +143,14 @@ test('deletes a removed greeting\'s draft in the same write', async () => {
     await writeCharacter('Gia.png', 'Gia', 'Three.', ['One.']);
     user.store.lib.store.commit = before;
     assert.equal(await user.store.chats.draftOf({ tree, greeting: idOf('Two.') }), '');
-    assert.equal(await user.store.chats.draftOf({ tree, greeting: idOf('One.') }), 'after One.', 'a greeting no longer the default keeps its draft');
-    assert.equal(await user.store.chats.draftOf({ tree, greeting: idOf('Three.') }), 'after Three.', 'a greeting made the default keeps its draft');
+    assert.equal(await user.store.chats.draftOf({ tree, greeting: idOf('One.') }), 'after One.', 'former default greeting keeps draft');
+    assert.equal(await user.store.chats.draftOf({ tree, greeting: idOf('Three.') }), 'after Three.', 'new default greeting keeps draft');
     const write = commits.find(records => records.some(r => r.kind === 'itemDelete'));
-    assert.ok(write?.some(r => r.kind === 'draftValue' && r.text === '' && r.greeting === idOf('Two.')), 'dropped in the write that takes the greeting out');
+    assert.ok(write?.some(r => r.kind === 'draftValue' && r.text === '' && r.greeting === idOf('Two.')), 'draft dropped with greeting removal');
     assert.deepEqual((await post('draft', { avatar_url: 'Gia.png', owner: { greeting: idOf('Two.'), avatar: 'Gia.png' }, ...over('', 'late') }, tab)).body, { ok: true, left: 'missing' });
 });
 
-test('returns a draft with its name macros\' values', async () => {
+test('draft returned with name macro values', async () => {
     await writeCharacter('Mac.png', 'Mac', '');
     const tab = newSessionKey();
     await post('open', { avatar_url: 'Mac.png' }, tab);
@@ -160,12 +160,12 @@ test('returns a draft with its name macros\' values', async () => {
     assert.deepEqual(opened.body.draft.macro_values, { values: { '{{char}}': 'Mac' }, about: { char: '' } });
     const macrosReply = await post('displayed-macros', { displayedMacros: { avatar_url: 'Mac.png', scopes: [{ avatar_url: 'Mac.png', speaker: null, sources: ['{{char}}', '{{user}}', '{{input}}'] }] } }, tab);
     const [person] = macrosReply.body.macro_values;
-    assert.deepEqual([person.avatar_url, person.speaker, person.values['{{char}}'], person.values['{{user}}'], person.values['{{input}}']], ['Mac.png', null, 'Mac', 'Tester', null], 'an answer that may change them carries the values of the macros the page holds, the person\'s with the box\'s; anything but a name macro has none');
+    assert.deepEqual([person.avatar_url, person.speaker, person.values['{{char}}'], person.values['{{user}}'], person.values['{{input}}']], ['Mac.png', null, 'Mac', 'Tester', null], 'response carries page-held macro values (persona + box); non-name macros none');
     await post('draft', { avatar_url: 'Mac.png', owner: { root: true }, ...over('Hi {{char}}, {{input}}', 'plain {{input}}') }, tab);
-    assert.deepEqual((await post('open', { avatar_url: 'Mac.png' }, tab)).body.draft, { owner: { root: true }, text: 'plain {{input}}' }, 'one with no name macros comes with none');
+    assert.deepEqual((await post('open', { avatar_url: 'Mac.png' }, tab)).body.draft, { owner: { root: true }, text: 'plain {{input}}' }, 'no name macros: no values');
 });
 
-test('keeps a separate draft for each swipe', async () => {
+test('one draft per swipe', async () => {
     await writeCharacter('Bo.png', 'Bo', 'Yo.');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Bo.png' }, tab);
@@ -181,12 +181,12 @@ test('keeps a separate draft for each swipe', async () => {
     assert.equal(other.body.draft.owner.message, swipe);
     const back = await post('message/select', { avatar_url: 'Bo.png', node_id: reply, leaving: [{ avatar_url: 'Bo.png', owner: { message: swipe }, ...over('', 'about No') }] }, tab);
     assert.deepEqual(back.body.left.map(l => l.left), ['saved']);
-    assert.deepEqual(back.body.draft, { owner: { message: reply }, text: 'about Sure' }, 'going back shows the first one\'s draft again');
+    assert.deepEqual(back.body.draft, { owner: { message: reply }, text: 'about Sure' }, 'swipe back: first draft shown');
     const [altId] = await user.store.chats.messageIds([swipe]);
-    assert.equal(await user.store.chats.draftOf({ message: altId }), 'about No', 'the swipe away keeps what was written about the one left');
+    assert.equal(await user.store.chats.draftOf({ message: altId }), 'about No', 'swipe away keeps previous draft');
 });
 
-test('saves a draft to its named message after the chat moves on', async () => {
+test('draft saved to its message after chat moves', async () => {
     await writeCharacter('Fay.png', 'Fay', 'Hi from Fay.');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Fay.png' }, tab);
@@ -200,7 +200,7 @@ test('saves a draft to its named message after the chat moves on', async () => {
     assert.equal(await user.store.chats.draftOf({ message: (await user.store.chats.messageIds([reply]))[0] }), '');
 });
 
-test('keeps an empty chat\'s draft at the root', async () => {
+test('empty chat draft at root', async () => {
     await writeCharacter('Cy.png', 'Cy', '');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Cy.png' }, tab);
@@ -220,11 +220,11 @@ test('keeps an empty chat\'s draft at the root', async () => {
         assert.equal((await post('draft', { avatar_url: 'Cy.png', owner: { root: true }, ...save }, tab)).status, 400, JSON.stringify(save));
     }
     const carried = await post('open', { avatar_url: 'Cy.png', leaving: [{ avatar_url: 'Cy.png', owner: { root: true }, ...rejected[1] }] }, tab);
-    assert.deepEqual(carried.body.left.map((/** @type {any} */ l) => l.left), [null], 'one carried with an open is not kept, and the page keeps its copy');
+    assert.deepEqual(carried.body.left.map((/** @type {any} */ l) => l.left), [null], 'draft sent with open: not stored, page keeps copy');
     assert.equal(carried.body.draft.text, 'first words');
 });
 
-test('opens a new group chat on its first member\'s default greeting', async () => {
+test('new group chat opens on first member default greeting', async () => {
     await writeCharacter('Dee.png', 'Dee', 'Dee here.', ['Dee again.', 'Dee once more.']);
     await writeCharacter('Eve.png', 'Eve', 'Eve here.');
     await user.store.lib.writeGroup({ id: 'gd', name: 'Pair', members: ['Dee.png', 'Eve.png'] });
@@ -247,18 +247,18 @@ test('opens a new group chat on its first member\'s default greeting', async () 
     assert.equal(await user.store.chats.draftOf({ tree: dee, greeting: owner.greeting }), '');
     const tree = await treeOf(user.store, { group: 'gd' });
     const groups = await user.store.chats.store.chatQuery('rootGroups', { tree });
-    assert.deepEqual(groups.map(g => g.group), [greetingGroup(tree, dee, owner.greeting)], 'the opening is kept in its member\'s greeting\'s group');
+    assert.deepEqual(groups.map(g => g.group), [greetingGroup(tree, dee, owner.greeting)], 'opening kept under member greeting');
     const session = await user.store.chats.sessionId(tab);
-    assert.equal(await user.store.chats.store.chatQuery('greetingChosen', { session, tree }), null, 'the choice ends with the send');
+    assert.equal(await user.store.chats.store.chatQuery('greetingChosen', { session, tree }), null, 'send clears choice');
 });
 
-test('keeps concurrent saves of one greeting\'s draft from two chats', async () => {
+test('concurrent draft saves from two chats both kept', async () => {
     await writeCharacter('Gil.png', 'Gil', 'Gil speaking.');
     await user.store.lib.writeGroup({ id: 'gg', name: 'Solo', members: ['Gil.png'] });
     const own = newSessionKey();
     const inGroup = newSessionKey();
     const owner = (await post('open', { avatar_url: 'Gil.png' }, own)).body.draft.owner;
-    assert.deepEqual((await post('new', { group_id: 'gg' }, inGroup)).body.opened.draft.owner, owner, 'both chats end at the same greeting');
+    assert.deepEqual((await post('new', { group_id: 'gg' }, inGroup)).body.opened.draft.owner, owner, 'both chats at same greeting');
     const texts = Array.from({ length: 20 }, (_, i) => `[written ${i}]`);
     const saves = await Promise.all(texts.map((text, i) => (i % 2
         ? post('draft', { group_id: 'gg', owner, ...over('', text) }, inGroup)
@@ -269,7 +269,7 @@ test('keeps concurrent saves of one greeting\'s draft from two chats', async () 
     for (const text of texts) assert.ok(draft.includes(text), `${text} is kept`);
 });
 
-test('merges two tabs typing in one draft', async () => {
+test('two tabs editing one draft merge', async () => {
     await writeCharacter('Hal.png', 'Hal', 'Hal here.');
     const one = newSessionKey();
     const two = newSessionKey();
@@ -279,22 +279,22 @@ test('merges two tabs typing in one draft', async () => {
     const fromTwo = await post('draft', { avatar_url: 'Hal.png', owner, ...over(shared, 'Dear Hal, the plan. P.S. bring tea.') }, two);
     assert.equal(fromTwo.body.text, 'Dear Hal, the plan. P.S. bring tea.');
     const fromOne = await post('draft', { avatar_url: 'Hal.png', owner, ...over(shared, 'Dear Hal, the new plan.') }, one);
-    assert.equal(fromOne.body.text, 'Dear Hal, the new plan. P.S. bring tea.', 'what one wrote is laid over what the other wrote since');
+    assert.equal(fromOne.body.text, 'Dear Hal, the new plan. P.S. bring tea.', 'later edit merged over earlier');
     assert.deepEqual((await post('open', { avatar_url: 'Hal.png' }, two)).body.draft, { owner, text: fromOne.body.text });
 
     const crashed = { avatar_url: 'Hal.png', owner, ...over(shared, 'Dear Hal, the plan. Closed tab says hi.'), tab: 'closed' };
     const leftover = await post('open', { avatar_url: 'Hal.png', leaving: [crashed, { avatar_url: 'Hal.png', owner: { message: 'nope' }, ...over('', 'x') }, { owner }] }, one);
     assert.deepEqual(leftover.body.left.map(l => l.left), ['saved', 'missing', null]);
-    assert.equal(leftover.body.left[0].tab, 'closed', 'each is named, so the page knows which copy it was');
-    assert.equal(leftover.body.draft.text, 'Dear Hal, the new plan. P.S. bring tea. Closed tab says hi.', 'a crashed tab\'s copy merges like any save');
+    assert.equal(leftover.body.left[0].tab, 'closed', 'each copy has its source');
+    assert.equal(leftover.body.draft.text, 'Dear Hal, the new plan. P.S. bring tea. Closed tab says hi.', 'crashed tab copy merges');
     const again = await post('open', { avatar_url: 'Hal.png', leaving: [crashed] }, two);
-    assert.equal(again.body.draft.text, leftover.body.draft.text, 'carried a second time, from another tab, it changes nothing');
+    assert.equal(again.body.draft.text, leftover.body.draft.text, 'same copy from another tab: no change');
     const repeat = await post('draft', { avatar_url: 'Hal.png', owner, ...over(shared, 'Dear Hal, the new plan.') }, one);
-    assert.equal(repeat.body.text, leftover.body.draft.text, 'a save sent again changes nothing');
-    assert.equal((await post('open', { avatar_url: 'Hal.png' }, one)).body.left, undefined, 'an answer to a request that carried no drafts says nothing of them');
+    assert.equal(repeat.body.text, leftover.body.draft.text, 'repeated save: no change');
+    assert.equal((await post('open', { avatar_url: 'Hal.png' }, one)).body.left, undefined, 'no drafts in request: none in response');
 });
 
-test('removes only the sent text from a draft', async () => {
+test('send removes only sent text from draft', async () => {
     await writeCharacter('Kit.png', 'Kit', 'Kit here.');
     const one = newSessionKey();
     const opened = await post('open', { avatar_url: 'Kit.png' }, one);
@@ -309,7 +309,7 @@ test('removes only the sent text from a draft', async () => {
     assert.equal(await user.store.chats.draftOf({ tree: kit, greeting: owner.greeting }), ' Also.');
 });
 
-test('pushes every saved draft to every tab with its source', async () => {
+test('saved drafts pushed to all tabs with source', async () => {
     await writeCharacter('Lu.png', 'Lu', 'Lu here.');
     const tab = newSessionKey();
     const { owner } = (await post('open', { avatar_url: 'Lu.png' }, tab)).body.draft;

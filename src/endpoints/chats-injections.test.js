@@ -67,10 +67,10 @@ async function metadataNow() {
     return loaded.metadata;
 }
 
-test('sets, lists and removes a chat\'s injections in its metadata, beside the ones it had', async () => {
+test('set, list and remove injections in chat metadata', async () => {
     const set = await postJson('/api/chats/injections/set', { avatar_url: 'ivy.png', id: 'mood', text: 'Ivy is cheerful.', position: 'chat', depth: 1, role: 'assistant', scan: true }, tab);
     assert.equal(set.status, 200);
-    assert.deepEqual(set.data, { ok: true, script_injects: (await metadataNow()).script_injects }, 'it answers with what it stored');
+    assert.deepEqual(set.data, { ok: true, script_injects: (await metadataNow()).script_injects }, 'response is the stored injection');
     assert.deepEqual((await metadataNow()).script_injects, {
         old: { value: 'Kept from before.', position: 1, depth: 2, scan: false, role: 0, filter: null },
         mood: { value: 'Ivy is cheerful.', position: 1, depth: 1, scan: true, role: 2, filter: null },
@@ -96,7 +96,7 @@ test('sets, lists and removes a chat\'s injections in its metadata, beside the o
     assert.deepEqual((await metadataNow()).script_injects, {});
 });
 
-test('refuses an injection it can\'t store', async () => {
+test('invalid injection refused', async () => {
     for (const body of [
         { text: 'No id.' },
         { id: 'x', text: '' },
@@ -111,7 +111,7 @@ test('refuses an injection it can\'t store', async () => {
     assert.equal((await postJson('/api/chats/injections/list', { avatar_url: 'nobody.png' }, tab)).status, 404);
 });
 
-test('a stored injection with a filter goes into no prompt', () => {
+test('filtered injection not in prompt', () => {
     const injections = chatInjections({
         script_injects: {
             open: { value: 'Open.', position: 0, depth: 0, scan: false, role: 0 },

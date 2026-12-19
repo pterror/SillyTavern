@@ -50,7 +50,7 @@ async function postJson(urlPath, body, tab) {
     }
 }
 
-test('stores and selects an unstored greeting in one request', async () => {
+test('unstored greeting: stored and selected in one request', async () => {
     const tab = newSessionKey();
     const { status, data } = await postJson('/api/chats/message/select', {
         avatar_url: 'bob.png', activate: true,
@@ -67,7 +67,7 @@ test('stores and selects an unstored greeting in one request', async () => {
         first_message: { refs: ['g2'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome aboard.', extra: {} }] },
     }, tab);
     assert.equal(again.status, 200);
-    assert.deepEqual(again.data.sameSwipe.same, { node_id: stored.node_id }, 'one with a stored opening\'s text goes to it');
+    assert.deepEqual(again.data.sameSwipe.same, { node_id: stored.node_id }, 'greeting matching stored opening selects it');
     assert.equal(again.data.stored, undefined);
     assert.deepEqual(again.data.sameSwipe.messages.map(m => m.node_id), [stored.node_id]);
 
@@ -78,7 +78,7 @@ test('stores and selects an unstored greeting in one request', async () => {
     assert.deepEqual([typing.status, typing.data.same], [409, { node_id: stored.node_id }]);
 });
 
-test('stores a group chat\'s greetings in a row under the chat\'s name', async () => {
+test('group chat greetings stored under chat name', async () => {
     const groupId = String(Date.now());
     await user.store.lib.writeGroup({ id: groupId, name: 'Crew', members: [] });
     const tab = newSessionKey();
@@ -94,7 +94,7 @@ test('stores a group chat\'s greetings in a row under the chat\'s name', async (
     assert.deepEqual(branch.messages.map(m => m.mes), ['Ahoy.', 'Welcome.']);
 });
 
-test('returns the path and conversation below with with_ancestry', async () => {
+test('with_ancestry returns path and conversation', async () => {
     const tab = newSessionKey();
     await namedChat(user.store, { avatar: 'cara.png' }, 'Main', [
         { name: 'Cara', is_user: false, mes: 'One.', send_date: 'x', extra: {} },
@@ -110,7 +110,7 @@ test('returns the path and conversation below with with_ancestry', async () => {
     assert.deepEqual(data.messages.map(m => m.mes), ['Three.']);
 });
 
-test('rejects selecting an unknown message', async () => {
+test('unknown message: rejected', async () => {
     const tab = newSessionKey();
     const { status, data } = await postJson('/api/chats/message/select', { avatar_url: 'cara.png', node_id: '01a1e3e2-0000-7000-8000-000000000000' }, tab);
     assert.deepEqual([status, data], [409, { ok: false, reason: 'unknown node' }]);

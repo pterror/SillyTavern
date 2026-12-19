@@ -75,7 +75,7 @@ async function metadataNow() {
 
 const owner = { avatar_url: 'wren.png', book: 'Timed Lore' };
 
-test('sets an entry\'s timed effect from the messages activation counts, reads it, and clears it', async () => {
+test('set, read and clear entry timed effect', async () => {
     const before = await postJson('/api/chats/timed-effect/get', { ...owner, uid: 1, effect: 'sticky' }, tab);
     assert.deepEqual([before.status, before.data], [200, { active: false, remaining: 0 }]);
 
@@ -83,7 +83,7 @@ test('sets an entry\'s timed effect from the messages activation counts, reads i
     assert.equal(set.status, 200);
     assert.deepEqual(set.data, { ok: true, timedWorldInfo: (await metadataNow()).timedWorldInfo });
     const hash = timedEffectHash('Timed Lore', entries[1]);
-    assert.deepEqual((await metadataNow()).timedWorldInfo, { sticky: { 'Timed Lore.1': { hash, start: 2, end: 5, protected: false } } }, 'the system message is not counted');
+    assert.deepEqual((await metadataNow()).timedWorldInfo, { sticky: { 'Timed Lore.1': { hash, start: 2, end: 5, protected: false } } }, 'system message not counted');
 
     const now = await postJson('/api/chats/timed-effect/get', { ...owner, uid: 1, effect: 'sticky' }, tab);
     assert.deepEqual(now.data, { active: true, remaining: 3 });
@@ -93,7 +93,7 @@ test('sets an entry\'s timed effect from the messages activation counts, reads i
     assert.deepEqual((await metadataNow()).timedWorldInfo, { sticky: {} });
 });
 
-test('refuses an effect the entry doesn\'t have, and entries or books there aren\'t', async () => {
+test('unknown effect, entry or book refused', async () => {
     const none = await postJson('/api/chats/timed-effect/set', { ...owner, uid: 1, effect: 'cooldown', active: true }, tab);
     assert.deepEqual([none.status, none.data], [409, { ok: false, reason: 'the entry has no cooldown' }]);
     assert.equal((await postJson('/api/chats/timed-effect/set', { ...owner, uid: 2, effect: 'sticky', active: true }, tab)).status, 409);

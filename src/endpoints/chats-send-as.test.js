@@ -79,14 +79,14 @@ async function sent(route, body) {
     assert.equal(status, 200, JSON.stringify(data));
     assert.equal(data.ok, true);
     assert.equal(data.node_ids.length, 1);
-    assert.ok('authorship' in data && 'links' in data, 'it answers as the append route does');
-    assert.deepEqual([data.shown.below, data.shown.messages.map((/** @type {any} */ m) => m.node_id)], [first, data.node_ids], 'with the line the tab shows below where it went');
+    assert.ok('authorship' in data && 'links' in data, 'response matches append route');
+    assert.deepEqual([data.shown.below, data.shown.messages.map((/** @type {any} */ m) => m.node_id)], [first, data.node_ids], 'response has line below new position');
     const message = (await lineTo(ivy, data.node_ids[0])).at(-1);
     assert.ok(message);
     return message;
 }
 
-test('sends as the chat\'s own character with its own avatar, and as another with theirs', async () => {
+test('send as chat character or another, each with own avatar', async () => {
     const own = await sent('send-as', { name: 'ivy', text: '  Hi there.  ' });
     assert.deepEqual([own.name, own.mes, own.is_user, own.is_system, own.force_avatar, own.original_avatar], ['Ivy', 'Hi there.', false, false, undefined, undefined]);
     assert.equal(own.extra.api, 'manual');
@@ -103,10 +103,10 @@ test('sends as the chat\'s own character with its own avatar, and as another wit
     assert.deepEqual([stranger.name, stranger.force_avatar, stranger.original_avatar], ['Stranger', 'img/ai4.png', 'img/ai4.png']);
 
     const bias = await sent('send-as', { name: 'Ivy', text: '{{bias "Be kind."}}' });
-    assert.equal(bias.is_system, true, 'a text that is only a bias goes into no prompt');
+    assert.equal(bias.is_system, true, 'bias-only text not in prompt');
 });
 
-test('sends a narrator message under the chat\'s narrator name, or the one given', async () => {
+test('narrator message uses chat narrator name or given one', async () => {
     const named = await sent('narrator', { text: 'Night falls.' });
     assert.deepEqual([named.name, named.force_avatar, named.extra.type, named.is_system], ['Storyteller', 'img/five.png', 'narrator', false]);
     const given = await sent('narrator', { text: 'Dawn.', name: 'Chorus' });
@@ -118,7 +118,7 @@ test('sends a comment', async () => {
     assert.deepEqual([comment.name, comment.is_system, comment.force_avatar, comment.extra.type, comment.extra.isSmallSys], ['Note', true, 'img/quill.png', 'comment', true]);
 });
 
-test('puts a message between two as the graft route does', async () => {
+test('insert between two messages like graft route', async () => {
     const chatTab = newSessionKey();
     const [one, two] = await namedChat(user.store, { avatar: 'bram.png' }, 'Graft', [
         { name: 'Bram', is_user: false, mes: 'One.', send_date: 'x', extra: {} },
@@ -127,11 +127,11 @@ test('puts a message between two as the graft route does', async () => {
     const { status, data } = await postJson('/api/chats/message/comment', { avatar_url: 'bram.png', after_node_id: one, before_node_id: two, text: 'Between.' }, chatTab);
     assert.equal(status, 200);
     assert.equal(data.ok, true);
-    assert.ok(data.shown, 'it answers as the graft route does');
+    assert.ok(data.shown, 'response matches graft route');
     assert.deepEqual((await lineTo({ avatar: 'bram.png' }, two)).map(m => m.mes), ['One.', 'Between.', 'Two.']);
 });
 
-test('sends as a member of a group chat with their avatar', async () => {
+test('send as group member with avatar', async () => {
     const groupId = `g${Date.now()}`;
     await user.store.lib.writeGroup({ id: groupId, name: 'Crew', members: ['ivy.png', 'bram.png'] });
     const groupTab = newSessionKey();
@@ -144,14 +144,14 @@ test('sends as a member of a group chat with their avatar', async () => {
     assert.deepEqual([message?.name, message?.original_avatar], ['Ivy', 'ivy.png']);
 });
 
-test('sends into a chat with no stored message: as its opening, or under the opening the page shows', async () => {
+test('empty chat: send as opening or under shown opening', async () => {
     const emptyTab = newSessionKey();
     const opened = await postJson('/api/chats/message/narrator', { avatar_url: 'cyra.png', text: 'Once upon a time.', send_key: 'k1' }, emptyTab);
     assert.equal(opened.status, 200, JSON.stringify(opened.data));
     assert.equal(opened.data.node_ids.length, 1);
     assert.deepEqual(opened.data.shown.messages.map((/** @type {any} */ m) => m.mes), ['Once upon a time.']);
     const again = await postJson('/api/chats/message/comment', { avatar_url: 'cyra.png', text: 'No place.' }, emptyTab);
-    assert.equal(again.status, 400, 'a chat with messages needs a place');
+    assert.equal(again.status, 400, 'chat with messages: position required');
 
     const greetedTab = newSessionKey();
     const under = await postJson('/api/chats/message/comment', {
@@ -163,7 +163,7 @@ test('sends into a chat with no stored message: as its opening, or under the ope
     assert.deepEqual(under.data.stored.map((/** @type {any} */ s) => s.ref), ['g', 'k2']);
 });
 
-test('refuses a message it can\'t place or name', async () => {
+test('unplaceable or unnamed message refused', async () => {
     assert.equal((await postJson('/api/chats/message/comment', { avatar_url: 'ivy.png', text: 'Where?' }, tab)).status, 400);
     assert.equal((await postJson('/api/chats/message/comment', { avatar_url: 'ivy.png', before_node_id: first, text: 'Where?' }, tab)).status, 400);
     assert.equal((await postJson('/api/chats/message/send-as', { avatar_url: 'ivy.png', after_node_id: first, text: 'Who?' }, tab)).status, 400);

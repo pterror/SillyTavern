@@ -102,20 +102,20 @@ const jsonl = [
     JSON.stringify({ name: 'Nia', is_user: false, mes: 'Imported hello.', send_date: 'x', extra: {} }),
 ].join('\n');
 
-test('stores an imported chat in the tree without a chat file', async () => {
+test('import stores chat in tree, no chat file', async () => {
     await writeCharacter('nia.png', 'Nia');
     const file = upload(jsonl);
     const { status, data } = await postJson('/api/chats/import', { avatar_url: 'nia.png', file_type: 'jsonl', character_name: 'Nia', user_name: 'User' }, { 'X-Test-Upload': file['X-Test-Upload'] });
     assert.equal(status, 200);
     assert.equal(data.res, true);
     const [end] = data.node_ids;
-    assert.deepEqual((await linesOf({ avatar: 'nia.png' })).find(l => l.at === end)?.messages.map(m => m.mes), ['Imported hello.'], 'its line is listed');
-    assert.deepEqual(await bookmarksOf({ avatar: 'nia.png' }), [], 'no bookmark is made');
+    assert.deepEqual((await linesOf({ avatar: 'nia.png' })).find(l => l.at === end)?.messages.map(m => m.mes), ['Imported hello.'], 'line listed');
+    assert.deepEqual(await bookmarksOf({ avatar: 'nia.png' }), [], 'no bookmark');
     assert.equal(fs.existsSync(path.join(directories.chats, 'nia')), false, 'no chat folder or file');
-    assert.equal(fs.existsSync(path.join(directories.uploads, file.name)), false, 'the upload is removed');
+    assert.equal(fs.existsSync(path.join(directories.uploads, file.name)), false, 'upload removed');
 });
 
-test('rejects a group chat import without a group', async () => {
+test('group chat import without group: rejected', async () => {
     const before = fs.readdirSync(directories.groupChats);
     const file = upload(jsonl);
     const { data } = await postJson('/api/chats/group/import', {}, { 'X-Test-Upload': file['X-Test-Upload'] });
@@ -124,7 +124,7 @@ test('rejects a group chat import without a group', async () => {
     assert.deepEqual(fs.readdirSync(directories.groupChats), before);
 });
 
-test('mints no chat name for a new character', async () => {
+test('new character: no chat name minted', async () => {
     const created = await postJson('/api/characters/create', { ch_name: 'Ola', first_mes: 'Hi.' });
     assert.equal(created.status, 200);
     const avatar = String(created.data);
