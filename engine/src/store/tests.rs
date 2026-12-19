@@ -464,7 +464,7 @@ fn missing_runs_after_cleaning_fail_open() {
     let err = Store::open_in(&dir, SMALL, small_pool()).err().unwrap();
     assert!(
         err.to_string()
-            .contains("runs that covered its cleaned files are missing"),
+            .contains("runs covering its cleaned files are missing"),
         "{err}"
     );
     fs::remove_dir_all(&dir).unwrap();
