@@ -8,7 +8,7 @@ use super::{StoreError, StoreResult};
 // Never removed: a second open would lock a new file while the first still holds the old one.
 pub const LOCK_FILE: &str = "lock";
 
-// WASI preview 1 has no file locking, so a wasm build excludes only other stores in its own instance.
+// WASI preview 1 has no file locking, so on wasm this only excludes other stores in the same instance.
 pub struct DirLock {
     #[cfg(not(target_family = "wasm"))]
     _file: fs::File,
@@ -29,10 +29,10 @@ impl DirLock {
         DirLock::lock(dir)
     }
 
-    /// Locks the store in `dir`, which must be one: creates nothing
+    /// Like `take`, but `dir` must already hold a store; creates nothing.
     pub fn take_existing(dir: &Path) -> StoreResult<DirLock> {
         if !dir.join(LOCK_FILE).exists() {
-            return Err(StoreError::Rejected(format!("{} holds no store", dir.display())));
+            return Err(StoreError::Rejected(format!("no store in {}", dir.display())));
         }
         DirLock::lock(dir)
     }

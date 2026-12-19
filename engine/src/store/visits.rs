@@ -1,14 +1,13 @@
-//! What reads visited and what writes changed, in derived keys, so that a reader can tell whether a write changed
-//! anything it read.
+//! Tracks which derived keys reads depended on (`Visited`) and which keys publishes wrote (`Changed`), so a reader
+//! can tell whether a write affected anything it read.
 //!
-//! A read through a snapshot notes each key range it depended on (`Visited`): a point get its key, found or not; a
-//! scan the part of its range it covered (all of it when it found fewer entries than its limit, else up to its last
-//! entry); an estimate its range. Each publish of derived entries to the keyspace is a `Changed`: the keys it wrote.
-//! A read whose visited ranges hold none of a publish's keys returns the same after it as before.
+//! Recorded ranges: a point get records its key, found or not; a scan records the part of its range it covered (all
+//! of it if it returned fewer entries than its limit, else up to its last entry); an estimate records its range.
+//! Invariant: a read whose visited ranges contain none of a publish's keys returns the same result after it.
 
 use std::sync::Mutex;
 
-/// The key ranges `[start, end)` a snapshot's reads depended on. `end` is `None` for a range without end.
+/// Key ranges `[start, end)` a snapshot's reads depended on; `end` None means unbounded.
 #[derive(Default)]
 pub struct Visited {
     store: u64,
@@ -18,11 +17,10 @@ pub struct Visited {
 #[derive(Default)]
 struct Ranges {
     list: Vec<(Vec<u8>, Option<Vec<u8>>)>,
-    /// How many of `list`'s first ranges are sorted by start, disjoint and not adjacent.
+    /// Length of `list`'s prefix that is sorted by start, disjoint and non-adjacent.
     normal: usize,
 }
 
-/// The key just after `key` in byte order.
 fn after(key: &[u8]) -> Vec<u8> {
     let mut k = Vec::with_capacity(key.len() + 1);
     k.extend_from_slice(key);
@@ -80,8 +78,8 @@ impl Visited {
         self.add(start.to_vec(), Some(end.to_vec()));
     }
 
-    /// A scan of `[start, end)` (`rev`: from the end down) whose last entry was `last`. `full`: it stopped at its
-    /// limit, so it depended on the range only up to `last`.
+    /// Records a scan of `[start, end)` (`rev`: descending) whose last entry was `last`. `full`: it hit its limit, so
+    /// it depended on the range only up to `last`.
     pub fn scanned(&self, start: &[u8], end: &[u8], rev: bool, last: Option<&[u8]>, full: bool) {
         match last {
             Some(last) if full && !rev => self.add(start.to_vec(), Some(after(last))),
@@ -90,7 +88,7 @@ impl Visited {
         }
     }
 
-    /// Whether `changed` wrote a key in a range visited.
+    /// Whether `changed` wrote a key inside a visited range.
     pub fn meets(&self, changed: &Changed) -> bool {
         if changed.store != self.store {
             return false;
@@ -116,10 +114,10 @@ impl Visited {
     }
 }
 
-/// The derived keys one publish to a store's keyspace wrote, sorted; `all` for a publish that may have changed any.
+/// Sorted derived keys written by one publish; `all` if it may have changed any key.
 pub struct Changed {
     store: u64,
-    /// Its number among the changes a store's watchers were told of, from 1.
+    /// 1-based sequence number among the changes sent to the store's watchers.
     pub(crate) seq: u64,
     keys: Vec<Vec<u8>>,
     all: bool,

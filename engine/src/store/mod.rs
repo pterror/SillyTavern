@@ -109,7 +109,7 @@ fn tag_status(v: &View, k: &[u8]) -> StoreResult<Option<TagStatus>> {
 #[derive(Debug)]
 pub enum StoreError {
     Rejected(String),
-    /// A basis the commit names is no longer the version of what it names
+    /// A basis named by the commit is stale.
     Conflict(basis::Stale),
     Log(LogError),
     Ks(KsError),
@@ -131,12 +131,12 @@ impl std::fmt::Display for StoreError {
             StoreError::Replay(why) => write!(f, "replaying the log failed: {why}"),
             StoreError::Failed(why) => write!(
                 f,
-                "the store stopped after a failed write ({why}); reopen it"
+                "store stopped after a failed write ({why}); reopen it"
             ),
-            StoreError::Closed => write!(f, "the store is closed"),
+            StoreError::Closed => write!(f, "store closed"),
             StoreError::InUse(dir) => write!(
                 f,
-                "the store in {} is already open, in another process or in this one",
+                "store in {} is already open (this or another process)",
                 dir.display()
             ),
         }
@@ -309,7 +309,6 @@ pub struct StoreStats {
 
 struct Inner {
     me: Weak<Inner>,
-    /// Opened by `Store::open_read_only`
     read_only: bool,
     dir: std::path::PathBuf,
     cfg: StoreConfig,
@@ -343,14 +342,14 @@ struct Inner {
     #[cfg(test)]
     folds_paused: AtomicBool,
     lock: Mutex<Option<Arc<lock::DirLock>>>,
-    /// Names this opening, so that what one store's reads visited is never matched with another's changes.
+    /// Unique per opening, so one store's `Visited` never matches another store's `Changed`.
     id: u64,
     watchers: Mutex<Vec<Watcher>>,
-    /// How many changes the watchers have been told of.
+    /// Count of `Changed` sent to watchers.
     told: AtomicU64,
 }
 
-/// Told of each publish of derived entries, on the thread that published them.
+/// Called on each publish of derived entries, on the publishing thread.
 pub type Watcher = Box<dyn Fn(Arc<visits::Changed>) + Send + Sync>;
 
 static OPENINGS: AtomicU64 = AtomicU64::new(0);
@@ -360,10 +359,10 @@ struct CleanState {
     stop: bool,
     file: Option<(u64, u64)>,
     relocating: bool,
-    /// For each cleaned file, the sequence from which every snapshot sees its records at their new places. A file
-    /// cleaned before this opening has none: no snapshot from before the opening is held.
+    /// Cleaned file -> first sequence whose snapshots see its records relocated. Files cleaned before this opening
+    /// have no entry, since no older snapshot can be held.
     removable_from: std::collections::HashMap<u64, u64>,
-    /// A cleaned file is kept because a snapshot older than its move is held; dropping that snapshot retries.
+    /// A cleaned file is kept because a snapshot older than its relocation is held; dropping it retries.
     held_back: bool,
 }
 
@@ -381,9 +380,9 @@ impl Store {
         Store::open_with(dir, cfg, pool, false)
     }
 
-    /// Opens the store in `dir` for reads only, writing no file: it holds the store's lock as an open for writing
-    /// does, so nothing writes it meanwhile, and refuses a store whose log holds writes its runs don't cover yet (they
-    /// are folded in by an open for writing), or that is installing a bulk load. Commits answer `StoreError::Closed`.
+    /// Opens `dir` without writing any file. Takes the store lock like `open`, so no writer runs meanwhile. Refuses
+    /// a store whose log extends past its runs (a writable open folds that in) or that is installing a bulk load.
+    /// Commits return `StoreError::Closed`.
     pub fn open_read_only(dir: &Path, cfg: StoreConfig, pool: Arc<Pool>) -> StoreResult<Store> {
         Store::open_with(dir, cfg, pool, true)
     }
@@ -424,8 +423,7 @@ impl Store {
             return Err(StoreError::Ks(KsError::Corrupt {
                 file: dir.join("runs").display().to_string(),
                 why: format!(
-                    "no runs, but the log starts at file {}: the runs that covered its cleaned files are \
-                     missing",
+                    "no runs, but the log starts at file {}: runs covering its cleaned files are missing",
                     first_file.unwrap()
                 ),
             }));
@@ -434,14 +432,14 @@ impl Store {
             return Err(StoreError::Ks(KsError::Corrupt {
                 file: dir.display().to_string(),
                 why: format!(
-                    "the runs cover the log up to {covered}, but it ends at {}",
+                    "runs cover the log up to {covered}, but it ends at {}",
                     log.durable_end()
                 ),
             }));
         }
         if read_only && log.durable_end() != covered {
             return Err(StoreError::Rejected(format!(
-                "the log in {} holds writes past what its runs cover; an open for writing folds them in",
+                "log in {} has writes past its runs; open it writable to fold them in",
                 dir.display()
             )));
         }
@@ -520,11 +518,11 @@ impl Store {
         self.commit_from(records, Vec::new(), done)
     }
 
-    /// Commits `records`, computed from the versions `bases` name (`basis::check`)
+    /// Commits `records`, rejecting with `Conflict` if any of `bases` is stale (`basis::check`).
     pub fn commit_from(&self, records: Vec<Record>, bases: Vec<basis::Basis>, done: CommitDone) {
         if let Some(r) = records.iter().find(|r| r.kind.internal) {
             return done(Err(StoreError::Rejected(format!(
-                "{} records are written by the engine only",
+                "{} records are engine-internal",
                 r.kind.name
             ))));
         }
@@ -564,7 +562,7 @@ impl Store {
         self.commit_wait_from(records, Vec::new())
     }
 
-    /// Commits `records` with their edits based on the store as it is now
+    /// Commits `records` with bases taken from the current state.
     #[cfg(test)]
     pub fn commit_wait_current(&self, records: Vec<Record>) -> StoreResult<Vec<u64>> {
         let bases = self.derived(|v| basis::current(v, &records))?;
@@ -611,8 +609,8 @@ impl Store {
         &self.inner.log
     }
 
-    /// The store as it is now, for any number of reads: each read through it sees this one state, whatever commits
-    /// land while it is held. Holding it keeps what it reads (buffered entries, runs, log files) from being dropped.
+    /// Every read through the snapshot sees the same state regardless of later commits. While held, the buffered
+    /// entries, runs and log files it reads are not dropped.
     pub fn snapshot(&self) -> StoreResult<Snapshot> {
         self.inner.wait_ready()?;
         Ok(Snapshot {
@@ -622,31 +620,29 @@ impl Store {
         })
     }
 
-    /// A snapshot whose reads note what they depend on in `visited`.
+    /// Like `snapshot`, but reads record their key ranges in `visited`.
     pub fn snapshot_visiting(&self, visited: Arc<visits::Visited>) -> StoreResult<Snapshot> {
         let mut s = self.snapshot()?;
         s.visited = Some(visited);
         Ok(s)
     }
 
-    /// What a snapshot of this store visits, to give `snapshot_visiting`.
+    /// A fresh `Visited` for `snapshot_visiting`.
     pub fn visits(&self) -> visits::Visited {
         visits::Visited::new(self.inner.id)
     }
 
-    /// How many changes the watchers have been told of: a write that has resolved is among them.
+    /// Count of `Changed` sent to watchers; every resolved write is included.
     pub fn told(&self) -> u64 {
         self.inner.told.load(Ordering::Acquire)
     }
 
-    /// Has `watcher` told of every later publish of derived entries.
     pub fn watch(&self, watcher: Watcher) {
         self.inner.watchers.lock().unwrap().push(watcher);
     }
 
-    /// Runs `f` over the store as it will be once `records` are committed, without committing them: what a commit's
-    /// own values are computed from when they depend on its other records. It holds the commit pipeline while it runs,
-    /// so it sees every commit made before it.
+    /// Runs `f` over the state as if `records` were committed, without committing them; used to compute a commit's
+    /// values that depend on its other records. Holds the commit pipeline, so every earlier commit is visible.
     pub fn preview<T>(
         &self,
         records: Vec<Record>,
@@ -654,7 +650,7 @@ impl Store {
     ) -> StoreResult<T> {
         if let Some(r) = records.iter().find(|r| r.kind.internal) {
             return Err(StoreError::Rejected(format!(
-                "{} records are written by the engine only",
+                "{} records are engine-internal",
                 r.kind.name
             )));
         }
@@ -917,14 +913,14 @@ impl Store {
     }
 }
 
-/// The store's reads. Through a [`Snapshot`] every read sees the one state the snapshot was taken at; through the
-/// [`Store`] each read takes a snapshot of its own, so two reads may see different states.
+/// Reads through a [`Snapshot`] all see one state; reads through a [`Store`] each take their own snapshot, so two
+/// reads may see different states.
 pub trait Reads {
     fn derived<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T>;
 
     fn search_stats(&self) -> &crate::search::query::StatsCache;
 
-    /// Queues the tightenings a read found, for the store to apply later.
+    /// Queues tightenings for the store to apply later.
     fn tighten(&self, reports: &[crate::search::query::Tighten]);
 
     fn fav(&self, entity: u64) -> StoreResult<Option<bool>> {
@@ -1196,7 +1192,7 @@ pub trait Reads {
                 };
                 let mut i = p.len();
                 let e = crate::keyspace::val::get_u64(&k, &mut i)
-                    .ok_or_else(|| StoreError::Entry("a membership key doesn't decode".into()))?;
+                    .ok_or_else(|| StoreError::Entry("bad membership key".into()))?;
                 if out.len() == limit {
                     return Ok((out, Some(e)));
                 }
@@ -1320,7 +1316,7 @@ impl Drop for Store {
 }
 
 impl Inner {
-    /// Inserts derived entries into the keyspace and tells the watchers which keys they wrote.
+    /// Inserts derived entries and sends watchers the written keys.
     fn publish<I: IntoIterator<Item = (Vec<u8>, Val)>>(&self, entries: I, log: Option<(u64, u64)>) {
         if self.watchers.lock().unwrap().is_empty() {
             return self.ks.insert(entries, log);
@@ -1331,12 +1327,12 @@ impl Inner {
         self.tell(visits::Changed::keys(self.id, keys));
     }
 
-    /// Tells the watchers that any derived entry may have changed, as installing a bulk load's run does.
+    /// Sends watchers `Changed::all`, e.g. after installing a bulk load's run.
     pub(crate) fn published_all(&self) {
         self.tell(visits::Changed::all(self.id));
     }
 
-    // Numbers each change while holding the watchers, so they are told of changes in the order of their numbers.
+    // Numbered under the watchers lock so watchers see changes in `seq` order.
     fn tell(&self, mut changed: visits::Changed) {
         let watchers = self.watchers.lock().unwrap();
         changed.seq = self.told.fetch_add(1, Ordering::AcqRel) + 1;
@@ -1420,7 +1416,7 @@ impl Inner {
         }
         if p.loading.is_some() {
             return Err(StoreError::Rejected(
-                "nothing is previewed while a load runs".into(),
+                "preview: bulk load running".into(),
             ));
         }
         let mut layers_below: Vec<&BTreeMap<Vec<u8>, Val>> = vec![&p.open.entries];
@@ -1429,8 +1425,8 @@ impl Inner {
             layers_below.push(&s.entries);
             pending_below.push(&s.records);
         }
-        // Past the open group's file and the one it may move on to, so no position here is one of theirs; the
-        // records are laid out as the newest, as a commit's would be.
+        // Two files past the open group's (it may move to the next), so no position collides with theirs; records
+        // are laid out as newest, like a commit's.
         let mut layout = Layout::start(&self.cfg.log, Cursor::file_start(p.cursor.file + 2), true);
         let memo = Memo::default();
         let mut entries = BTreeMap::new();
@@ -1730,7 +1726,7 @@ impl Inner {
                     None => d.derive(&rec, at, &view, &mut out),
                 }
                 .map_err(|e| {
-                    StoreError::Replay(format!("the {} record at {pos}: {e}", rec.kind.name))
+                    StoreError::Replay(format!("{} record at {pos}: {e}", rec.kind.name))
                 })?;
                 commit_checks::strip(&mut out);
                 out.apply(&mut entries);
@@ -1917,7 +1913,7 @@ impl Inner {
                         }
                         let marker =
                             Record::new(kind_by_name("moved").unwrap(), vec![Value::Id(from)])
-                                .expect("a moved record");
+                                .expect("moved record");
                         let (mpos, mlen) = layout.record(&marker);
                         drop(view);
                         records.insert(mpos, (marker, mlen));
@@ -1980,7 +1976,7 @@ impl Inner {
                         }
                     }
                 }
-                Job::Derive(..) => unreachable!("derived before"),
+                Job::Derive(..) => unreachable!("already derived"),
             }
             let checks = commit_checks::take(&mut entries);
             if !checks.is_empty() {
@@ -1997,7 +1993,7 @@ impl Inner {
             let size = layout.offset() - mark.offset();
             if size > max_commit(&self.cfg.log) {
                 return Err(StoreError::Rejected(format!(
-                    "a commit of {size} bytes is larger than a log file can hold"
+                    "commit of {size} bytes exceeds the log file size"
                 )));
             }
             Ok(positions)
@@ -2021,7 +2017,7 @@ impl Inner {
                 open.dones.push(match job {
                     Job::Commit(_, _, d) => Done::Commit(d, positions),
                     Job::Relocate(_, d) => Done::Job(d),
-                    Job::Derive(..) => unreachable!("derived before"),
+                    Job::Derive(..) => unreachable!("already derived"),
                 });
                 open.dones.extend(wake);
             }
@@ -2097,7 +2093,7 @@ impl Inner {
         match self.clean_next() {
             Ok(more) => more,
             Err(e) => {
-                eprintln!("st-engine: cleaning the log failed: {e}");
+                eprintln!("st-engine: log cleaning failed: {e}");
                 let mut c = self.clean.lock().unwrap();
                 c.file = None;
                 self.clean_cv.notify_all();
@@ -2165,7 +2161,7 @@ impl Inner {
                 let mut c = i.clean.lock().unwrap();
                 c.relocating = false;
                 if let Err(e) = r {
-                    eprintln!("st-engine: cleaning the log failed: {e}");
+                    eprintln!("st-engine: log cleaning failed: {e}");
                     c.file = None;
                 }
             }
@@ -2244,7 +2240,7 @@ fn file_from_key(k: &[u8]) -> StoreResult<u64> {
     let mut at = 0;
     crate::keyspace::val::get_u64(k, &mut at)
         .and_then(|_| crate::keyspace::val::get_u64(k, &mut at))
-        .ok_or_else(|| StoreError::Entry("a log file key doesn't decode".into()))
+        .ok_or_else(|| StoreError::Entry("bad log file key".into()))
 }
 
 fn fail_job(job: Job, e: StoreError) {
