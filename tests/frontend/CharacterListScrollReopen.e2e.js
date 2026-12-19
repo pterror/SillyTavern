@@ -27,7 +27,7 @@ for (const { layout, width, height } of [
     { layout: 'mobile', width: 450, height: 600 },
 ]) {
     for (const stacked of [false]) {
-        test(`${layout}, stacked drawers ${stacked ? 'on' : 'off'}: keeps the list scroll position when its page is shown again`, async ({ page }) => {
+        test(`${layout}, stacked drawers ${stacked ? 'on' : 'off'}: .characters-page-rows keeps scrollTop when page.open.characters hides and reshows the page`, async ({ page }) => {
             await page.setViewportSize({ width, height });
             await testSetup.awaitST({ page });
             await awaitAppReady(page);

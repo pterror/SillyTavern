@@ -75,13 +75,13 @@ async function bulkFavorite(page, avatars) {
     return sent;
 }
 
-test.describe('bulk favorite', () => {
+test.describe('handleContextMenuFavorite with characters missing from charactersStore', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('names deleted characters and flips the rest', async ({ page }) => {
+    test('warns about a missing avatar and favorites the rest', async ({ page }) => {
         const avatar = await createUncachedCharacter(page, 'BulkFavC');
         const missing = 'Missing.png';
 

@@ -99,10 +99,10 @@ async function firstMessageSwipes(page, avatar) {
     }, avatar);
 }
 
-test.describe('first message selection', () => {
+test.describe('first message swipe selection', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('keeps an unstored card greeting after switching characters', async ({ page }) => {
+    test('keeps the chosen greeting across a character switch without storing a row', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'KeepA', g);
         const other = await createCharacter(page, 'KeepB', ['Other']);
@@ -116,7 +116,7 @@ test.describe('first message selection', () => {
         expect((await firstMessageSwipes(page, avatar)).stored).toBe(0);
     });
 
-    test('keeps the choice after reload, including the first greeting', async ({ page }) => {
+    test('keeps the chosen greeting after reload, including index 0', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'KeepC', g);
         await openCharacter(page, avatar);
@@ -134,7 +134,7 @@ test.describe('first message selection', () => {
         expect(await displayedText(page)).toBe(g[0]);
     });
 
-    test('shows the last chosen swipe with a stored first message', async ({ page }) => {
+    test('keeps the chosen swipe across character switches after ensureFirstMessageRow', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'KeepD', g);
         const other = await createCharacter(page, 'KeepE', ['Other']);

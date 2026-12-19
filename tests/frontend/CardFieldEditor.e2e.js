@@ -30,7 +30,7 @@ async function createAndOpen(page, values) {
 test.describe('card field editor', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('formats text with markdown keys only when enabled', async ({ page }) => {
+    test('Ctrl+B toggles bold only while enable_md_hotkeys is on', async ({ page }) => {
         await createAndOpen(page, { personality: 'kind' });
         await openInfoTab(page, 'personality');
         const setKeys = (/** @type {boolean} */ on) => page.evaluate(async (on) => {
@@ -63,7 +63,7 @@ test.describe('card field editor', () => {
         }
         const value = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#personality_textarea').inputValue();
 
-        test('pastes an address over selected text as it is, and links the text when picked', async ({ page }) => {
+        test('pastes a URL over a selection as-is; Ctrl+Alt+V makes it a markdown link', async ({ page }) => {
             const content = await editPersonality(page);
             await page.keyboard.type('the docs');
             await page.keyboard.press('Control+Shift+ArrowLeft');
@@ -75,7 +75,7 @@ test.describe('card field editor', () => {
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
 
-        test('inserts an address as-is without a selection', async ({ page }) => {
+        test('pastes a URL as-is with no selection and shows no .paste-picker', async ({ page }) => {
             const content = await editPersonality(page);
             await pasteInto(content, { 'text/plain': 'https://example.com/' });
             expect(await value(page)).toBe('Before https://example.com/');

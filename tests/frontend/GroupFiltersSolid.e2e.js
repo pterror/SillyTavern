@@ -18,7 +18,7 @@ async function showTags(bar) {
     if (await bar.locator('.showTagList').getAttribute('data-toggle-state') !== 'SELECTED') await bar.locator('.showTagList').click();
 }
 
-test('keeps group searches and tag filters independent, and for the group opened again', async ({ page }) => {
+test('group editor: #rm_group_add_members and #rm_group_members keep separate searches and tag filters; candidate filters persist on reopen', async ({ page }) => {
     await testSetup.awaitST({ page });
     const { id, avatars, tagId, prefix } = await page.evaluate(async () => {
         const headers = window['stTest'].context().getRequestHeaders();

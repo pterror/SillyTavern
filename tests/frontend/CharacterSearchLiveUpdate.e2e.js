@@ -42,8 +42,8 @@ async function deleteCharacter(page, avatar) {
     }, avatar);
 }
 
-test.describe('character list search', () => {
-    test('adds and removes a matching character made elsewhere', async ({ page }) => {
+test.describe('characters page search bar', () => {
+    test('shows and drops a match created and deleted through /api/characters', async ({ page }) => {
         await loadList(page);
         const name = 'Livesearchee';
         if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) {

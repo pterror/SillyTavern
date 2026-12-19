@@ -7,7 +7,7 @@ async function showSearch(page, text) {
     await page.locator('.characters-page [id$="-character_search_bar"]').fill(text);
 }
 
-test('selects a character on right-click and shows bulk actions', async ({ page }) => {
+test('characters page: right-click selects a .character_select row; Favorite, bulk Tag and Enter act on it', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = 'Actions';
     const avatar = await page.evaluate(async name => {
@@ -46,7 +46,7 @@ test('selects a character on right-click and shows bulk actions', async ({ page 
     await expect.poll(() => page.evaluate(async () => (await import('/scripts/character-store.js')).this_avatar)).toBe(avatar);
 });
 
-test('opens a group row not loaded before the list query', async ({ page }) => {
+test('characters page: clicking a .group_select row missing from groupsStore opens the group', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = 'GroupAction';
     const id = await page.evaluate(async name => {

@@ -39,7 +39,7 @@ const scroll = (/** @type {import('@playwright/test').Page} */ page) => list(pag
 const scrollTo = (/** @type {import('@playwright/test').Page} */ page, /** @type {number | 'bottom'} */ to) => list(page).evaluate((el, to) => { el.scrollTop = to === 'bottom' ? el.scrollHeight : to; }, to);
 const firstName = (/** @type {import('@playwright/test').Page} */ page) => page.locator('.characters-page-rows .character_select .ch_name').first().textContent();
 
-test('requests the new page size and keeps the saved preference', async ({ page }) => {
+test('characters page: page size picker loads 25 rows and saves view page_size', async ({ page }) => {
     await testSetup.awaitST({ page });
     await showOwnCharacters(page, 12, 10);
     await page.locator('.characters-page [id$=-character-page-size]').click();
@@ -52,7 +52,7 @@ test('requests the new page size and keeps the saved preference', async ({ page 
     })).toBe(25);
 });
 
-test('scrolls a page turned from the end to the other end', async ({ page }) => {
+test('characters page: a page turn from one end of .characters-page-rows scrolls to the other end, from mid-list keeps scrollTop', async ({ page }) => {
     await testSetup.awaitST({ page });
     await showOwnCharacters(page, 60, 25);
     expect((await scroll(page)).max).toBeGreaterThan(100);

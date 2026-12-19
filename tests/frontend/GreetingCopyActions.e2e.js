@@ -49,10 +49,10 @@ function greetingRow(page, index) {
     return page.locator('dialog.swipes li.swipe').nth(index);
 }
 
-test.describe('greeting copy actions', () => {
+test.describe('dialog.swipes duplicate greetings', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('keeps a duplicate greeting edit or add open in the greetings list', async ({ page }) => {
+    test('keeps a duplicate edit or add open with .swipes-same, whose link selects the original', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'ListSame', g);
         await openCharacter(page, avatar);

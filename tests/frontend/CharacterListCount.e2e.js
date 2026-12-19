@@ -65,13 +65,13 @@ async function loadList(page) {
     await stubQuery(page);
 }
 
-test.describe('character list count', () => {
+test.describe('characters page pagination total', () => {
     test.beforeEach(async ({ page }) => {
         await loadList(page);
     });
 
     test.describe('server-paged', () => {
-        test('lowers the count when matches go down', async ({ page }) => {
+        test('lowers the total when the query total drops', async ({ page }) => {
             await page.evaluate(() => {
                 window['__stub'].pageTotal = () => 50;
             });
@@ -84,7 +84,7 @@ test.describe('character list count', () => {
             await expect.poll(() => navigatorText(page)).toBe('1-3 .. 3');
         });
 
-        test('shows an approximate total with ~', async ({ page }) => {
+        test('shows a ~ total, then the exact one', async ({ page }) => {
             await page.evaluate(() => { window['__stub'].pageTotal = () => '~1200'; });
             await setSearchTerm(page, 'zq');
 

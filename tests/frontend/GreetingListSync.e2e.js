@@ -79,8 +79,8 @@ async function pageModel(page, avatar) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} op
- * @param {{ avatar_url: string, position: number, [key: string]: unknown }} body an edit or a delete names the greeting
- *   stored at `position` now, sent by its id
+ * @param {{ avatar_url: string, position: number, [key: string]: unknown }} body request body; `position` is sent as the
+ *   greeting_id currently stored there
  */
 async function otherSessionOp(page, op, body) {
     const status = await page.evaluate(async ({ op, body }) => {
@@ -95,7 +95,7 @@ async function otherSessionOp(page, op, body) {
     expect(status).toBe(200);
 }
 
-test.describe('greeting list after a save', () => {
+test.describe('greeting list sync with /api/characters/greetings', () => {
     test.beforeEach(testSetup.awaitST);
 
     /**
@@ -108,7 +108,7 @@ test.describe('greeting list after a save', () => {
         await expect(page.locator('.greeting-pager-total')).toHaveText(`/${stored.greetings.length}`);
     }
 
-    test('shows the stored default for a deleted greeting beyond the loaded window', async ({ page }) => {
+    test('falls back to greeting 0 when the shown greeting past the loaded window is deleted', async ({ page }) => {
         const name = 'SlotWindow';
         const g = Array.from({ length: 14 }, (_, i) => `Greeting ${i}`);
         const avatar = await createCharacter(page, name, g);
@@ -147,7 +147,7 @@ test.describe('greeting list after a save', () => {
         expect(firstMessage).toEqual({ mes: g[0], swipe_id: 0 });
     });
 
-    test('keeps typed text and targets its own greeting while the list moves', async ({ page }) => {
+    test('keeps a row edit and saves it to its own greeting after an earlier one is deleted', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'RowOwnHashFocused', g);
         await openCharacter(page, avatar);

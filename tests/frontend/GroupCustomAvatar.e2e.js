@@ -30,7 +30,7 @@ async function openGroupEditor(page, id) {
     await expect(page.locator('#group_avatar_preview')).toBeVisible();
 }
 
-test('stores and shows a group image and restores the collage', async ({ page }) => {
+test('group avatar: upload sets avatar_url, crop sets avatar_thumbnail, #rm_group_restore_avatar restores the collage', async ({ page }) => {
     await testSetup.awaitST({ page });
     const id = await page.evaluate(async () => {
         // @ts-ignore

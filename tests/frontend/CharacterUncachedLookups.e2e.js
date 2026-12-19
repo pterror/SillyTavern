@@ -91,13 +91,13 @@ async function currentAvatar(page) {
     return page.evaluate(async () => (await import('./script.js')).getCurrentCharacter()?.avatar ?? null);
 }
 
-test.describe('unloaded character readers', () => {
+test.describe('characters missing from charactersStore', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('unloads a character once another opens', async ({ page }) => {
+    test('selectCharacterByAvatar evicts the previous character from charactersStore', async ({ page }) => {
         const first = await createUncachedCharacter(page, 'ReleaseFirst');
         const second = await createUncachedCharacter(page, 'ReleaseSecond');
         const open = (avatar) => page.evaluate(async (avatar) => (await import('./script.js')).selectCharacterByAvatar(avatar), avatar);
@@ -112,7 +112,7 @@ test.describe('unloaded character readers', () => {
         expect(await isCached(page, second)).toBe(true);
     });
 
-    test('renders an unloaded member in a group avatar', async ({ page }) => {
+    test('getGroupAvatar uses member_thumbnails for an uncached member', async ({ page }) => {
         const avatar = await createUncachedCharacter(page, 'GroupMember');
         const { sources, thumbnail } = await page.evaluate(async (avatar) => {
             const { getRequestHeaders } = await import('./script.js');
@@ -128,7 +128,7 @@ test.describe('unloaded character readers', () => {
         expect(sources).toEqual([thumbnail]);
     });
 
-    test('loads the full card of an unloaded character when it opens', async ({ page }) => {
+    test('openCharacterChat caches the full card, not a shallow row', async ({ page }) => {
         const name = 'GoWhole';
         const avatar = await createUncachedCharacter(page, name);
         await shallowRowReads(page);
@@ -139,7 +139,7 @@ test.describe('unloaded character readers', () => {
         expect(await page.evaluate(() => window['__cachedShallow'])).toEqual([]);
     });
 
-    test('loads full member cards when a group opens', async ({ page }) => {
+    test('cacheOpenGroupMembers caches full member cards, not shallow rows', async ({ page }) => {
         const first = await createUncachedCharacter(page, 'WholeMemberA');
         const second = await createUncachedCharacter(page, 'WholeMemberB');
         await page.unroute('**/api/characters/changes');

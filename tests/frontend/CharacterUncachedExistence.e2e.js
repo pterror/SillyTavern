@@ -51,13 +51,13 @@ async function existsOnServer(page, avatar) {
     }, avatar);
 }
 
-test.describe('unloaded characters', () => {
+test.describe('deleteCharacter on a character missing from charactersStore', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('deletes an unloaded character through deleteCharacter', async ({ page }) => {
+    test('deletes the character on the server', async ({ page }) => {
         const avatar = await createUncachedCharacter(page, 'DeleteUncached');
         expect(await existsOnServer(page, avatar)).toBe(true);
 
@@ -71,7 +71,7 @@ test.describe('unloaded characters', () => {
         await expect(page.locator('.toast-warning', { hasText: 'not found' })).toHaveCount(0);
     });
 
-    test('deletes nothing through deleteCharacter when lookup fails', async ({ page }) => {
+    test('deletes nothing when /api/characters/query fails', async ({ page }) => {
         const avatar = await createUncachedCharacter(page, 'DeleteLookupFails');
         await page.route('**/api/characters/query', route => route.fulfill({ status: 500 }));
 
