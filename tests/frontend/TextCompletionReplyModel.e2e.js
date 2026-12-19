@@ -23,7 +23,7 @@ function startCompletionsServer() {
             const path = (req.url ?? '').split('?')[0];
             if (path === '/v1/models') return json({ object: 'list', data: [{ id: MODEL, object: 'model' }] });
             if (path === '/v1/completions') return json({ choices: [{ text: 'A reply.', index: 0, finish_reason: 'stop' }], model: MODEL });
-            // KoboldCpp says what it is here; a KoboldAI server that doesn't is taken for KoboldAI Classic.
+            // KoboldCpp identifies itself here; without this the server is detected as KoboldAI Classic.
             if (path === '/api/extra/version') return json({ result: 'KoboldCpp', version: '1.70' });
             if (path === '/api/v1/model') return json({ result: MODEL });
             res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -39,7 +39,7 @@ function startCompletionsServer() {
 }
 
 for (const type of ['koboldcpp', 'generic']) {
-    test(`records the backend model on a reply (${type})`, async ({ page }) => {
+    test(`textgenerationwebui ${type}: stores the backend model in reply extra.model`, async ({ page }) => {
         test.setTimeout(90000);
         const mock = await startCompletionsServer();
         try {

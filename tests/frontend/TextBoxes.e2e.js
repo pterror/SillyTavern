@@ -2,8 +2,9 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
 /**
- * A notes text box made of a textarea, with the button that expands it, in the top layer's corner: the page's own layers
- * cover the window, and the editor it expands into is drawn in its middle.
+ * Mounts `textBox` on textarea `#notes_text` with its `.editor_maximize` button, in a popover at the bottom-right.
+ * The popover is in the top layer because the page's own layers cover the window; the corner keeps it clear of the
+ * expanded editor, which opens centered.
  * @param {import('@playwright/test').Page} page
  */
 async function openNotes(page) {
@@ -29,7 +30,7 @@ async function openNotes(page) {
 
 const description = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#notes_text').inputValue();
 
-test('expands Custom CSS as source code and applies edits live', async ({ page }) => {
+test('#customCSS: expands into .expanded_css_editor and applies edits live', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.locator('#user-settings-button .drawer-icon').click();
     const source = page.locator('#customCSS');
@@ -52,7 +53,7 @@ test('expands Custom CSS as source code and applies edits live', async ({ page }
     await expect(source).toHaveValue(edited);
 });
 
-test.describe('prompt text boxes', () => {
+test.describe('textBox', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('starts an edit in the shared editor on click', async ({ page }) => {
@@ -93,7 +94,7 @@ test.describe('prompt text boxes', () => {
         await expect(box.locator('.cm-editor')).toHaveCount(0);
     });
 
-    test('updates a live editor from outside writes without replacing it', async ({ page }) => {
+    test('updates an open editor on outside value writes without replacing it', async ({ page }) => {
         await openNotes(page);
         const box = page.locator('#notes_text + .text_box');
         await page.evaluate(() => { document.querySelector('#notes_text').value = 'Original'; });
@@ -115,14 +116,14 @@ test.describe('prompt text boxes', () => {
         await expect(box.locator('.text_box_view')).toHaveText('Native input');
     });
 
-    test('disposes dynamic text box widgets and restores the source property', async ({ page }) => {
+    test('dispose removes .text_box and restores the source value property', async ({ page }) => {
         await page.evaluate(async () => {
             const { textBox } = await import('/scripts/text-box-editor.js');
             const source = document.createElement('textarea');
             source.id = 'dynamic-prompt-test';
             source.dataset.textBox = 'literal';
             source.value = 'Dynamic original';
-            // In the top layer: the page's own layers cover the window.
+            // Popover puts it in the top layer, above the page's layers that cover the window.
             const host = document.createElement('div');
             host.popover = 'manual';
             host.append(source);

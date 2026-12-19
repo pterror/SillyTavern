@@ -1,6 +1,6 @@
 /**
- * Installed in the page before its own scripts run: once the app has loaded, `stTest.context()` gives the tests
- * the page's state and actions they read and drive, from the app's own modules.
+ * Init script, runs before the page's scripts. On DOMContentLoaded it imports the app modules; then
+ * `window.stTest.context()` returns live state getters and actions from them.
  */
 export function installTestContext() {
     if (!location.protocol.startsWith('http') || location.pathname.startsWith('/login')) return;
