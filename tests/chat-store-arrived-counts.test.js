@@ -64,8 +64,8 @@ beforeEach(() => {
     chat.splice(0, chat.length, above);
 });
 
-describe('a message an answer sends takes the count of its text whichever came first', () => {
-    test('the count pushed before the answer, taken by the message the page showed, stays', () => {
+describe('chat-store.js pushed token counts', () => {
+    test('a count taken before showLine stays, and showLine clears token_count_waiting', () => {
         chat.push({ node_id: 'n1', mes: 'Far.', extra: { token_count_waiting: KEY } });
         takePushedMessageCounts(pushed('n1', 'Far.'));
         expect(countOf(1)).toBe(2);
@@ -75,7 +75,7 @@ describe('a message an answer sends takes the count of its text whichever came f
         expect(chat[1].extra.token_count_waiting).toBeUndefined();
     });
 
-    test('the count pushed before the answer, for a message the page didn\'t show yet, is taken by it', () => {
+    test('showLine applies a count pushed earlier for a message not shown yet', () => {
         chat.push({ node_id: 'n-other', mes: 'Near.', extra: {} });
         takePushedMessageCounts(pushed('n2', 'Far.'));
 
@@ -83,7 +83,7 @@ describe('a message an answer sends takes the count of its text whichever came f
         expect(countOf(1)).toBe(2);
     });
 
-    test('the count pushed after the answer is taken', () => {
+    test('takePushedMessageCounts after showLine applies the count', () => {
         chat.push({ node_id: 'n-other', mes: 'Near.', extra: {} });
         showLine([above, sent('n3', 'Far.')]);
         expect(countOf(1)).toBeUndefined();
@@ -93,7 +93,7 @@ describe('a message an answer sends takes the count of its text whichever came f
         expect(countOf(1)).toBe(2);
     });
 
-    test('a count of another text or tokenizer than the answer waits for isn\'t taken', () => {
+    test('ignores a count whose text hash or tokenizer key differs from token_count_waiting', () => {
         chat.push({ node_id: 'n4', mes: 'Far.', extra: { token_count_waiting: true } });
         takePushedMessageCounts(pushed('n4', 'Far.'));
         expect(countOf(1)).toBe(2);
@@ -107,13 +107,13 @@ describe('a message an answer sends takes the count of its text whichever came f
         expect(countOf(1)).toBeUndefined();
     });
 
-    test('a count the answer carries is the one shown', () => {
+    test('showLine uses the token_count the sent message carries', () => {
         chat.push({ node_id: 'n6', mes: 'Far.', extra: { token_count: 9, token_count_hash: tokenCountTextHash({}, 'Far.'), token_count_key: 'tokenizer-b' } });
         showLine([above, sent('n6', 'Far.', { token_count: 2, token_count_hash: tokenCountTextHash({}, 'Far.'), token_count_key: KEY })]);
         expect(countOf(1)).toBe(2);
     });
 
-    test('a line shown from a message down keeps the same rule, in both orders', () => {
+    test('showLineFrom applies pushed counts in either order', () => {
         chat.push({ node_id: 'n7', mes: 'Far.', extra: { token_count_waiting: KEY } });
         takePushedMessageCounts(pushed('n7', 'Far.'));
         showLineFrom(1, [sent('n7', 'Far.')]);

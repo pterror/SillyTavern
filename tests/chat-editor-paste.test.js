@@ -5,7 +5,7 @@ import { choiceFor, cyclePaste, firstMode, dismissPaste, pastePicker, setChoice,
 const t = (/** @type {TemplateStringsArray} */ strings, /** @type {any[]} */ ...values) => String.raw({ raw: strings }, ...values);
 
 /**
- * A state with the picker, and a view-shaped object applying what is dispatched to it
+ * EditorState with pastePicker, plus a view stub that applies dispatched specs
  * @param {string} doc
  */
 function editor(doc) {
@@ -23,7 +23,7 @@ const labels = { plain: 'Text only', markdown: 'Keep formatting', html: 'Keep as
 const texts = { plain: 'Hello bold', markdown: 'Hello **bold**', html: '<p>Hello <b>bold</b></p>' };
 
 /**
- * Makes the paste the handler would: the markdown, at the end of the text, with its picker
+ * Dispatches a markdown paste at the end of the doc with its picker choice, as the paste handler does
  * @param {ReturnType<typeof editor>} view
  */
 function paste(view) {
@@ -36,29 +36,29 @@ function paste(view) {
     });
 }
 
-describe('paste picker', () => {
-    test('offers nothing when every format inserts the same text', () => {
+describe('pastePicker', () => {
+    test('choiceFor: null when every format has the same text', () => {
         expect(choiceFor({ plain: 'a', markdown: 'a', html: 'a' }, 'markdown', {}, '')).toBeNull();
     });
 
-    test('offers the formats in cycle order, skipping empty ones', () => {
+    test('choiceFor: modes in cycle order, skipping empty formats', () => {
         expect(choiceFor({ plain: 'a', markdown: 'b' }, 'markdown', {}, '')?.modes).toEqual(['plain', 'markdown']);
         expect(choiceFor({ plain: '', markdown: 'b', html: 'c' }, 'markdown', {}, '')?.modes).toEqual(['markdown', 'html']);
     });
 
-    test('goes in as plain text, or the first format that has text', () => {
+    test('firstMode: plain, else the first format with text', () => {
         expect(firstMode(texts)).toBe('plain');
         expect(firstMode({ plain: '', markdown: 'b', html: 'c' })).toBe('markdown');
     });
 
-    test('does nothing without a paste to change', () => {
+    test('cyclePaste, dismissPaste, switchPaste: return false without a pending paste', () => {
         const view = editor('x');
         expect(cyclePaste(view)).toBe(false);
         expect(dismissPaste(view)).toBe(false);
         expect(switchPaste(view, 'plain')).toBe(false);
     });
 
-    test('replaces exactly the paste in each format', () => {
+    test('switchPaste: replaces only the pasted range and puts the cursor at its end', () => {
         const view = editor('Before ');
         paste(view);
         expect(switchPaste(view, 'html')).toBe(true);
@@ -68,7 +68,7 @@ describe('paste picker', () => {
         expect(view.state.doc.toString()).toBe(`Before ${texts.plain}`);
     });
 
-    test('cycles plain, markdown, HTML and round again', () => {
+    test('cyclePaste: cycles plain, markdown, html and wraps around', () => {
         const view = editor('');
         paste(view);
         const seen = [];
@@ -79,7 +79,7 @@ describe('paste picker', () => {
         expect(seen).toEqual([texts.html, texts.plain, texts.markdown, texts.html]);
     });
 
-    test('closes after an edit or on Escape', () => {
+    test('closes on dismissPaste or a later edit', () => {
         const view = editor('');
         paste(view);
         expect(dismissPaste(view)).toBe(true);

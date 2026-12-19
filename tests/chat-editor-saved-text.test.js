@@ -2,11 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { savedText } from '../public/scripts/chat-text/saved-text.js';
 
 describe('savedText', () => {
-    test('starts with the opening text and no edits', () => {
+    test('port.get() starts as the initial text with includes undefined', () => {
         expect(savedText('hello').port.get()).toEqual({ text: 'hello', includes: undefined });
     });
 
-    test('stores a save with its latest edit and notifies', () => {
+    test('saved() stores text and includes, and notifies watchers', () => {
         const stored = savedText('a');
         let heard = 0;
         stored.port.watch(() => heard++);
@@ -15,14 +15,14 @@ describe('savedText', () => {
         expect(heard).toBe(1);
     });
 
-    test('ignores an older save answered after a newer one', () => {
+    test('saved() ignores a save with a lower sequence number', () => {
         const stored = savedText('a');
         stored.saved('abc', '1:3', 2);
         stored.saved('ab', '1:2', 1);
         expect(stored.port.get()).toEqual({ text: 'abc', includes: '1:3' });
     });
 
-    test('stops notifying an unsubscribed listener', () => {
+    test('the function port.watch() returns unsubscribes', () => {
         const stored = savedText('a');
         let heard = 0;
         const stop = stored.port.watch(() => heard++);

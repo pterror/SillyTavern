@@ -70,14 +70,14 @@ function setup({ mediaAllowed = true, autoplay = false, values = {}, grammar = {
 /**
  * @param {string} text
  * @param {Parameters<typeof setup>[0]} [options]
- * @returns {string} what the reader draws for the text
+ * @returns {string} innerHTML of renderedText(text)
  */
 function renderHtml(text, options) {
     return surface.renderedText(text, setup(options)).innerHTML;
 }
 
-describe('chat text rendering', () => {
-    test('fades only appended streamed text and keeps ordinary text unfaded', () => {
+describe('renderedText', () => {
+    test('showText with fade: true wraps only the appended text in .text-fade-in', () => {
         const host = document.createElement('div');
         document.body.append(host);
         try {
@@ -98,7 +98,7 @@ describe('chat text rendering', () => {
         '    **literal** {{user}}',
         '`**literal** {{user}}`',
         '``**literal** {{user}}``',
-    ])('renders macros inside code with the shared grammar (%s)', source => {
+    ])('renders macro values inside code, with and without encodeTags (%s)', source => {
         for (const encodeTags of [false, true]) {
             const element = surface.renderedText(source, setup({ values: { '{{user}}': '<b>Ann</b>' }, grammar: { encodeTags } }));
             expect(element.querySelector('code .macro-value')?.textContent).toBe('<b>Ann</b>');
@@ -112,12 +112,12 @@ describe('chat text rendering', () => {
         expect(renderHtml('a\n\nb')).toBe('<p>a</p><p>b</p>');
     });
 
-    test('renders dialogue quotes with their quote marks', () => {
+    test('wraps single-line dialogue quotes in <q>', () => {
         expect(renderHtml('He said "hi" and «salut».')).toBe('<p>He said <q>"hi"</q> and <q>«salut»</q>.</p>');
         expect(renderHtml('"open\nclose"')).toBe('<p>"open\nclose"</p>');
     });
 
-    test('renders strikethrough and bare URLs as links', () => {
+    test('renders ~~ as <del> (single ~ stays text) and bare URLs as links', () => {
         expect(renderHtml('a ~b~ ~~c~~')).toBe('<p>a ~b~ <del>c</del></p>');
         expect(renderHtml('la la~ la~')).toBe('<p>la la~ la~</p>');
         expect(renderHtml('see https://x.y/z_.')).toBe('<p>see <a href="https://x.y/z_" target="_blank" rel="noopener">https://x.y/z_</a>.</p>');
@@ -127,7 +127,7 @@ describe('chat text rendering', () => {
         expect(renderHtml('ok :+1: :nope:')).toBe('<p>ok <span>👍</span> :nope:</p>');
     });
 
-    test('renders a name macro as its value when known, and any other as text', () => {
+    test('renders name macros as pills and other macros as text', () => {
         const values = { '{{user}}': 'Ann', '{{ Group }}': '' };
         expect(renderHtml('{{user}} {{time}} {{ Group }} {{*x*}}', { values })).toBe(
             '<p><span class="macro-pill macro-pill-mention macro-value" data-macro-category="names" data-macro-name="user" data-macro-source="{{user}}">Ann</span> {{time}} '
@@ -140,26 +140,26 @@ describe('chat text rendering', () => {
         expect(renderHtml('![a](i.png)')).toBe('<p><img alt="a" src="i.png"></p>');
     });
 
-    test('hides media from other sites unless allowed', () => {
+    test('hides external media unless mediaAllowed; keeps autoplay only with autoplay', () => {
         expect(renderHtml('![a](https://e.x/i.png)', { mediaAllowed: false })).toBe('<p><img hidden=""></p>');
         expect(renderHtml('<video src="https://e.x/v.mp4"></video>', { mediaAllowed: false })).toBe('<div class="html-block"><video hidden=""></video></div>');
         expect(renderHtml('<video src="https://e.x/v.mp4" autoplay></video>')).toBe('<div class="html-block"><video src="https://e.x/v.mp4"></video></div>');
         expect(renderHtml('<video src="v.mp4" autoplay></video>', { autoplay: true })).toBe('<div class="html-block"><video src="v.mp4" autoplay=""></video></div>');
     });
 
-    test('prefixes classes and renders rejected markup as text', () => {
+    test('prefixes classes with custom-, strips handlers, renders <script> as text', () => {
         expect(renderHtml('a <span class="big fa-solid">b</span>')).toBe('<p>a <span class="custom-big fa-solid">b</span></p>');
         expect(renderHtml('<b onclick="x()">b</b>')).toBe('<p><b>b</b></p>');
         expect(renderHtml('x <script>alert(1)</script>')).toBe('<p>x &lt;script&gt;alert(1)&lt;/script&gt;</p>');
     });
 
-    test('limits a style element to message text', () => {
+    test('scopes <style> rules to .mes_text and drops @import', () => {
         expect(renderHtml('<style>@import url(x.css);\n.box { color: red }</style>')).toBe(
             '<div class="html-block"><style>.mes_text .custom-box {\n  color: red;\n}</style></div>',
         );
     });
 
-    test('draws a style element written inside a line, with the text around it', () => {
+    test('renders an inline <style> with the text around it', () => {
         expect(renderHtml('Zero <style>.x { color: red }</style> one *two*')).toBe(
             '<p>Zero <style>.mes_text .custom-x {\n  color: red;\n}</style> one <em>two</em></p>',
         );
@@ -168,41 +168,41 @@ describe('chat text rendering', () => {
         );
     });
 
-    test('keeps the content of a raw text element inside a line as written', () => {
+    test('keeps inline <textarea> content as written', () => {
         expect(renderHtml('x <textarea>*a* <b></textarea> y')).toBe('<p>x <textarea>*a* &lt;b&gt;</textarea> y</p>');
     });
 
-    test('closes an uppercase style element on its own line', () => {
+    test('closes a block <STYLE>', () => {
         expect(renderHtml('<STYLE>.box { color: red }</STYLE>')).toBe(
             '<div class="html-block"><style>.mes_text .custom-box {\n  color: red;\n}</style></div>',
         );
     });
 
-    test('closes an uppercase style element inside a line', () => {
+    test('closes an inline <STYLE>', () => {
         expect(renderHtml('Zero <STYLE>.x { color: red }</STYLE> one *two*')).toBe(
             '<p>Zero <style>.mes_text .custom-x {\n  color: red;\n}</style> one <em>two</em></p>',
         );
     });
 
-    test('closes a style element at a close tag in another letter case', () => {
+    test('closes <style> at </STYLE>', () => {
         expect(renderHtml('Zero <style>.x { color: red }</STYLE> one')).toBe(
             '<p>Zero <style>.mes_text .custom-x {\n  color: red;\n}</style> one</p>',
         );
     });
 
-    test('keeps the content of an uppercase textarea inside a line as written', () => {
+    test('keeps inline <TEXTAREA> content as written', () => {
         expect(renderHtml('x <TEXTAREA>*a*</TEXTAREA> y')).toBe('<p>x <textarea>*a*</textarea> y</p>');
     });
 
-    test('renders an uppercase script element as text, like a lowercase one', () => {
+    test('renders <SCRIPT> as text, like <script>', () => {
         expect(renderHtml('x <SCRIPT>alert(1)</SCRIPT>')).toBe('<p>x &lt;SCRIPT&gt;alert(1)&lt;/SCRIPT&gt;</p>');
     });
 
-    test('draws a style element without its close tag as before', () => {
+    test('renders an unclosed <style> as an empty style followed by text', () => {
         expect(renderHtml('x <style>.a { color: red }')).toBe('<p>x <style></style>.a { color: red }</p>');
     });
 
-    test('marks the element a text is drawn in with its scope', () => {
+    test('adds scopeClass and chat-text to the root element', () => {
         const element = surface.renderedText('x', { ...setup(), scopeClass: 'text-scope-7' });
         expect(element.classList.contains('text-scope-7')).toBe(true);
         expect(element.classList.contains('chat-text')).toBe(true);
@@ -225,7 +225,7 @@ describe('chat text rendering', () => {
         );
     });
 
-    test('renders macros in model text as written', () => {
+    test('leaves macros in generated authorship ranges as written', () => {
         const values = { '{{user}}': 'Ann' };
         const text = 'Mine {{user}} <i title="{{user}}">a</i>. Model {{user}} <i title="{{user}}">b</i>.';
         const authorship = { generated: [[text.indexOf('Model'), text.length]] };
@@ -239,7 +239,7 @@ describe('chat text rendering', () => {
         expect(renderHtml('<!-- note --><div>third</div>')).toBe('<div class="html-block"><div>third</div></div>');
     });
 
-    test('renders HTML as written when tags are shown as text', () => {
+    test('escapes HTML with encodeTags', () => {
         expect(renderHtml('a <b>b</b>', { grammar: { encodeTags: true } })).toBe('<p>a &lt;b&gt;b&lt;/b&gt;</p>');
     });
 
@@ -273,7 +273,7 @@ describe('chat text rendering', () => {
         expect(svg?.querySelector('image')?.hasAttribute('hidden')).toBe(true);
     });
 
-    test('keeps escaped lines out of markdown', () => {
+    test('leaves escapeLines lines unparsed', () => {
         expect(renderHtml('***\n---', { grammar: { escapeLines: ['***'] } })).toBe('<p>***</p><hr>');
     });
 
@@ -284,8 +284,8 @@ describe('chat text rendering', () => {
     });
 });
 
-describe('chat text range marks', () => {
-    test('marks the words lore activation matched', () => {
+describe('loreMarkRanges and overlays', () => {
+    test('marks activation key spans; none when the text hash differs', () => {
         const text = 'She lit the *old lantern* by the harbour.';
         const at = (/** @type {string} */ word) => [text.indexOf(word), text.indexOf(word) + word.length];
         const of = hashes.getStringHash(text);
@@ -312,7 +312,7 @@ describe('chat text range marks', () => {
         expect(lore.loreMarkRanges(marks, 'm', `${text} more`)).toEqual([]);
     });
 
-    test('marks the words that brought in each reply\'s entries', () => {
+    test('marks earlier replies\' spans with trigger-mark-earlier', () => {
         const text = 'The lantern by the harbour.';
         const at = (/** @type {string} */ word) => [text.indexOf(word), text.indexOf(word) + word.length];
         const of = hashes.getStringHash(text);
@@ -328,17 +328,17 @@ describe('chat text range marks', () => {
         expect(lore.loreMarkRanges(marks, 'other', text)).toEqual([]);
     });
 
-    test('marks search matches across elements', () => {
+    test('an overlay range spans across elements', () => {
         const element = surface.renderedText('a **bold** word', { ...setup(), overlays: () => [overlayOf([{ from: 4, to: 13, class: 'match' }])] });
         expect(element.innerHTML).toBe('<p>a <strong><span class="match">bold</span></strong><span class="match"> wo</span>rd</p>');
     });
 
-    test('does not treat a link title as dialogue', () => {
+    test('adds no <q> for a quoted link title', () => {
         expect(renderHtml('[a](u "quoted title")')).toBe('<p><a href="u" title="quoted title" target="_blank" rel="noopener">a</a></p>');
     });
 });
 
-describe('name macros in chat text', () => {
+describe('grammarOf name macros', () => {
     /**
      * @param {string} text
      * @returns {string[]} the macro nodes the grammar finds, as `Name:source`
@@ -354,7 +354,7 @@ describe('name macros in chat text', () => {
         return found;
     }
 
-    test('finds only the name macros', () => {
+    test('parses only name macros as Macro nodes', () => {
         expect(macroNodes('{{#if a}}{{user}}{{else}}{{ CHAR }}{{/if}} {{group}}')).toEqual(['Macro:{{user}}', 'Macro:{{ CHAR }}', 'Macro:{{group}}']);
         expect(macroNodes('{{// note}} {{elsewhere}} {{random::a}} {{user::x}} {{charx}}')).toEqual([]);
     });
@@ -365,13 +365,13 @@ describe('name macros in chat text', () => {
         '{{#if a}}{{user}}{{else}}{{char}}{{/if}}',
         '{{// note}} {{elsewhere}}',
         '{{broken\n\n{{user}}',
-    ])('uses the same macro grammar in HTML text (%s)', source => {
+    ])('finds the same macros in HTML text as in markdown (%s)', source => {
         const macrosIn = (text) => [...surface.renderedText(text, setup()).querySelectorAll('.macro-value')]
             .map(node => node.getAttribute('data-macro-source') ?? node.textContent);
         expect(macrosIn('<div>before ' + source + ' after</div>')).toEqual(macrosIn('before ' + source + ' after'));
     });
 
-    test('keeps Markdown literal in HTML text while parsing macros there', () => {
+    test('keeps markdown literal in HTML text but parses macros', () => {
         const html = renderHtml('<div>**bold** `code` [link](url) {{user}}</div>', { values: { '{{user}}': 'Ann' } });
         expect(html).toContain('**bold** `code` [link](url) ');
         expect(html).toContain('data-macro-source="{{user}}">Ann</span>');
@@ -388,8 +388,8 @@ describe('name macros in chat text', () => {
     });
 });
 
-describe('editor macro pill', () => {
-    test('renders as a pill whatever its value', () => {
+describe('macroPills', () => {
+    test('draws a pill for known, empty and unknown macros; undefined with rawMacros', () => {
         const pill = macros.macroPills({ get: source => ({ '{{char}}': 'Mac', '{{input}}': null })[source], about: () => undefined }, () => null, translate, () => false);
         const renderHtml = (/** @type {string} */ source) => /** @type {HTMLElement} */ (pill(source)?.draw());
         expect(renderHtml('{{char}}').className).toBe('macro-pill macro-pill-mention');
@@ -403,8 +403,8 @@ describe('editor macro pill', () => {
     });
 });
 
-describe('chat text positions', () => {
-    test('maps a rendered place to its source position', () => {
+describe('sourcePositionAt', () => {
+    test('maps a rendered text offset to its source offset; undefined outside', () => {
         const source = 'Some *em* and {{user}} **strong** target.';
         const element = surface.renderedText(source, setup({ values: { '{{user}}': 'Ann' } }));
         const walker = document.createTreeWalker(element, 4);
@@ -418,14 +418,14 @@ describe('chat text positions', () => {
     });
 });
 
-describe('chat text clicks', () => {
+describe('editPosition', () => {
     /**
-     * @param {string} html what the text is drawn as
-     * @param {string} selector the element in it clicked
+     * @param {string} html rendered text HTML
+     * @param {string} selector element to click
      * @param {{ before?: (event: Event) => void, outside?: string, type?: 'click' | 'dblclick' }} [options] before: a
-     * handler the click reaches first; outside: markup the text is drawn inside, its slot an element with id slot; type:
-     * a double-click unless given
-     * @returns {number | null} the edit the click starts
+     * listener on the target that runs first; outside: wrapper markup with a #slot element for the text; type: defaults
+     * to dblclick
+     * @returns {number | null} editPosition's result
      */
     function clicked(html, selector, { before, outside, type = 'dblclick' } = {}) {
         const page = document.createElement('div');
@@ -441,20 +441,20 @@ describe('chat text clicks', () => {
         return /** @type {number | null} */ (at);
     }
 
-    test('starts an edit on text', () => {
+    test('returns a position for a dblclick on text', () => {
         expect(clicked('<p><b>text</b></p>', 'b')).not.toBeNull();
     });
 
-    test('starts an edit on a single click', () => {
+    test('returns a position for a click on text', () => {
         expect(clicked('<p><b>text</b></p>', 'b', { type: 'click' })).not.toBeNull();
     });
 
-    test('starts no edit when a handler handled it', () => {
+    test('returns null after a listener calls preventDefault', () => {
         expect(clicked('<p><img src="x.png"></p>', 'img', { before: event => event.preventDefault() })).toBeNull();
         expect(clicked('<p><span class="lore-mark">text</span></p>', 'span', { before: event => event.preventDefault() })).toBeNull();
     });
 
-    test('starts no edit on interactive content', () => {
+    test('returns null on interactive content', () => {
         const interactive = [
             '<a href="u"><b>x</b></a>', '<audio controls><b>x</b></audio>', '<video controls><b>x</b></video>',
             '<button><b>x</b></button>', '<details><summary><b>x</b></summary>body</details>', '<embed>', '<iframe></iframe>',
@@ -466,7 +466,7 @@ describe('chat text clicks', () => {
         }
     });
 
-    test('starts an edit on lookalike interactive content', () => {
+    test('returns a position on inert lookalikes of interactive content', () => {
         const inert = [
             '<a><b>x</b></a>', '<audio><b>x</b></audio>', '<img src="x.png">', '<input type="hidden">',
             '<details><summary>open</summary><b>body</b></details>',
@@ -478,17 +478,17 @@ describe('chat text clicks', () => {
         }
     });
 
-    test('starts an edit inside interactive content around the text', () => {
+    test('returns a position when interactive content wraps the text root', () => {
         expect(clicked('<p><b>text</b></p>', 'b', { outside: '<label><div id="slot"></div></label>' })).not.toBeNull();
     });
 });
 
-describe('chat text image clicks', () => {
+describe('onLightboxImageClick', () => {
     /**
-     * @param {string} html the text, an image in it
+     * @param {string} html text containing an img
      * @param {'click' | 'dblclick'} [type]
-     * @returns {{ shown: string[], prevented: boolean, edit: number | null }} what the lightbox showed, whether the
-     *   browser was told not to act on the click, and the edit it starts
+     * @returns {{ shown: string[], prevented: boolean, edit: number | null }} URLs the lightbox opened, whether
+     *   preventDefault was called, and editPosition's result
      */
     async function clickImage(html, type = 'click') {
         const { initImageLightbox, onLightboxImageClick } = await import('../public/scripts/image-lightbox.js');
@@ -516,21 +516,21 @@ describe('chat text image clicks', () => {
         return { openedUrls, prevented: event.defaultPrevented, edit };
     }
 
-    test('opens the lightbox without an edit', async () => {
+    test('click opens the lightbox and starts no edit', async () => {
         const { openedUrls, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>');
         expect(openedUrls).toEqual(['http://localhost:8000/x.png']);
         expect(prevented).toBe(true);
         expect(edit).toBeNull();
     });
 
-    test('opens one lightbox on a double-click', async () => {
+    test('dblclick opens no second lightbox and starts no edit', async () => {
         const { openedUrls, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>', 'dblclick');
         expect(openedUrls).toEqual([]);
         expect(prevented).toBe(true);
         expect(edit).toBeNull();
     });
 
-    test('follows a link around the image', async () => {
+    test('leaves a click on a linked image to the link', async () => {
         const { openedUrls, prevented, edit } = await clickImage('<p><a href="http://example.com/"><img src="http://localhost:8000/x.png"></a></p>');
         expect(openedUrls).toEqual([]);
         expect(prevented).toBe(false);
@@ -538,13 +538,13 @@ describe('chat text image clicks', () => {
     });
 });
 
-describe('chat text settings changes', () => {
-    /** A setup that reads `encodeTags` from a setting, as the chat's do */
+describe('textSettingsChanged', () => {
+    /** `live()` builds a TextSetup whose `now` rereads `settings.encodeTags`, like the chat's setups */
     const settings = { encodeTags: false };
     /** @returns {import('../public/scripts/chat-text/surface.js').TextSetup} */
     const live = () => ({ ...setup({ grammar: { encodeTags: settings.encodeTags } }), now: live });
 
-    test('rerenders visible texts at once', () => {
+    test('rerenders connected texts immediately', () => {
         settings.encodeTags = false;
         const container = document.createElement('div');
         document.body.append(container);
@@ -572,7 +572,7 @@ describe('chat text settings changes', () => {
         holder.remove();
     });
 
-    test('rerenders a detached text when shown again', () => {
+    test('rerenders a detached text at its next showText', () => {
         settings.encodeTags = false;
         const container = document.createElement('div');
         surface.showText(container, 'a <b>bold</b> word', live());
@@ -584,8 +584,8 @@ describe('chat text settings changes', () => {
     });
 });
 
-describe('chat text in a container', () => {
-    test('rerenders only what streamed additions changed', () => {
+describe('showText streaming', () => {
+    test('keeps unchanged blocks when text is appended', () => {
         const container = document.createElement('div');
         const at = setup();
         surface.showText(container, 'first\n\nsec', at);
@@ -596,7 +596,7 @@ describe('chat text in a container', () => {
         expect(last?.textContent).toBe('second');
     });
 
-    test('appends nothing to unclosed marks while streaming', () => {
+    test('renders an unclosed * as text', () => {
         const container = document.createElement('div');
         surface.showText(container, 'a *b', setup());
         expect(container.innerHTML).toBe('<div class="chat-text"><p>a *b</p></div>');

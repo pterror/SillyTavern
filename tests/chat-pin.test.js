@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
 /**
- * A browser's frame, as far as the chat's place depends on it: scroll events for the scrolls made since the last
- * frame's events, then animation frame callbacks, then layout and size observers, run again while they change sizes.
+ * Fake browser frame, modeling what chat-pin.js depends on: scroll events for scrolls since the last frame, then the
+ * animation frame callback, then layout and ResizeObserver callbacks, repeated while they change sizes.
  */
 
 /** @type {Set<FakeResizeObserver>} */
@@ -12,7 +12,7 @@ class FakeResizeObserver {
     /** @param {(entries: { target: any }[]) => void} callback */
     constructor(callback) {
         this.callback = callback;
-        /** @type {Map<any, number | null>} each target and its height when last told */
+        /** @type {Map<any, number | null>} target -> height last reported (null before the first report) */
         this.targets = new Map();
         resizeObservers.add(this);
     }
@@ -145,8 +145,8 @@ const { initChatPin, watchChatContent } = await import('../public/scripts/chat-p
 let chat;
 
 /**
- * @param {number[]} heights the messages in the chat
- * @param {number} [top] where it is scrolled to, the end if not given
+ * @param {number[]} heights message heights
+ * @param {number} [top] initial scrollTop; defaults to the end
  */
 function open(heights, top) {
     for (const observer of resizeObservers) observer.targets.clear();
@@ -158,14 +158,14 @@ function open(heights, top) {
     frame(chat);
 }
 
-/** @returns {number} where the top edge of the topmost message in view is below the chat's top edge */
+/** @returns {number} top edge of the topmost visible message, relative to the chat's top edge */
 function topMessageEdge() {
     const shown = chat.children.find(child => child.message && child.getBoundingClientRect().bottom > 0);
     return /** @type {FakeElement} */ (shown).getBoundingClientRect().top;
 }
 
-describe('a chat', () => {
-    test('stays at its end as its content grows', () => {
+describe('initChatPin', () => {
+    test('stays at the end while the last message grows', () => {
         open([100, 100, 100, 100, 100]);
         const last = message(10);
         chat.append(last);
@@ -176,7 +176,7 @@ describe('a chat', () => {
         }
     });
 
-    test('is pinned when its content is too short to scroll, though it was last scrolled away from its end', () => {
+    test('pins to the end when content is too short to scroll, even if last scrolled away', () => {
         open([100, 100, 100, 100, 100, 100], 0);
         chat.replaceChildren();
         chat.append(message(50));
@@ -188,7 +188,7 @@ describe('a chat', () => {
         expect(chat.distanceFromEnd).toBe(0);
     });
 
-    test('is pinned when its box grows past its content, though it was last scrolled away from its end', () => {
+    test('pins to the end when the box grows past the content, even if last scrolled away', () => {
         open([100, 100, 100, 100, 100], 0);
         chat.boxHeight = 600;
         frame(chat);
@@ -197,7 +197,7 @@ describe('a chat', () => {
         expect(chat.distanceFromEnd).toBe(0);
     });
 
-    test('is pinned by a scroll to the end drawn, though its content grew before the scroll was told', () => {
+    test('pins on a scroll to the end even if content grew before the scroll event', () => {
         open([100, 100, 100, 100, 100, 100], 100);
         const last = message(10);
         chat.append(last);
@@ -210,7 +210,7 @@ describe('a chat', () => {
         expect(chat.distanceFromEnd).toBe(0);
     });
 
-    test('keeps a scroll made in an animation frame in which its content changed', () => {
+    test('keeps a scroll made in an animation frame that also changed content', () => {
         open([100, 100, 100, 100, 100, 100], 100);
         chat.append(message(100));
         frame(chat, () => { chat.scrollTop = chat.scrollHeight; });
@@ -219,7 +219,7 @@ describe('a chat', () => {
         expect(chat.distanceFromEnd).toBe(0);
     });
 
-    test('stays pinned when its content grows between its own scroll and the event telling of it', () => {
+    test('stays pinned when content grows between its own scroll and the scroll event', () => {
         open([100, 100, 100, 100, 100]);
         const last = message(10);
         chat.append(last);
@@ -232,7 +232,7 @@ describe('a chat', () => {
         expect(chat.distanceFromEnd).toBe(0);
     });
 
-    test('is unpinned by a scroll away from its end, and then keeps the top edge of its topmost message in view', () => {
+    test('unpins on a scroll away from the end, then keeps the topmost message\'s top edge in place', () => {
         open([100, 100, 100, 100, 100, 100]);
         chat.scrollTop -= 150;
         frame(chat);
@@ -246,7 +246,7 @@ describe('a chat', () => {
         expect(topMessageEdge()).toBe(edge);
     });
 
-    test('stays at its end when it loses its box and gets it back', () => {
+    test('stays at the end after the chat is hidden and shown again', () => {
         open([100, 100, 100, 100, 100, 100]);
         chat.hidden = true;
         frame(chat);
@@ -260,7 +260,7 @@ describe('a chat', () => {
         expect(chat.distanceFromEnd).toBe(0);
     });
 
-    test('keeps its place when it loses its box and gets it back with its scroll position lost', () => {
+    test('restores its place after hide and show reset scrollTop', () => {
         open([100, 100, 100, 100, 100, 100], 150);
         const edge = topMessageEdge();
         chat.hidden = true;

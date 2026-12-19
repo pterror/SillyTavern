@@ -25,21 +25,21 @@ beforeAll(async () => {
 /** @param {string[]} ids */
 const toolsById = ids => new Map(ids.map(id => [id, /** @type {any} */ ({ id })]));
 
-describe('formatting bar tools', () => {
+describe('visibleTools', () => {
     const formatting = ['bold', 'italic', 'underline', 'strike', 'code', 'heading', 'link', 'quote', 'list', 'codeBlock', 'image'];
 
-    test('omits find and replace in an editor without it', () => {
+    test('with an empty toolbarChoice, shows the editor\'s tools in order', () => {
         chosen = [];
         expect(editor.visibleTools(toolsById(formatting)).get().map(tool => tool.id)).toEqual(formatting);
     });
 
-    test('follows the chosen tools and their order', () => {
+    test('follows toolbarChoice order, skipping ids the editor lacks', () => {
         chosen = ['presets', 'bold', 'nothing'];
         expect(editor.visibleTools(toolsById([...formatting, 'find', 'presets'])).get().map(tool => tool.id)).toEqual(['presets', 'bold']);
     });
 });
 
-describe('floating formatting bar place', () => {
+describe('floatingPlace', () => {
     /** @type {typeof import('../public/scripts/chat-text/format-bar.js').floatingPlace} */
     let floatingPlace;
     beforeAll(async () => {
@@ -61,7 +61,7 @@ describe('floating formatting bar place', () => {
         expect(floatingPlace({ start: at(500, 300), end: at(100, 340), width: 100, height: 30, area })).toEqual({ left: 250, top: 262 });
     });
 
-    test('stays inside the visible area with a margin', () => {
+    test('clamps into `area` with an 8px margin', () => {
         expect(floatingPlace({ start: at(0, 300), end: at(10, 300), width: 100, height: 30, area }).left).toBe(8);
         expect(floatingPlace({ start: at(990, 300), end: at(1000, 300), width: 100, height: 30, area }).left).toBe(892);
         const keyboard = { ...area, bottom: 400 };
@@ -71,7 +71,7 @@ describe('floating formatting bar place', () => {
     });
 });
 
-describe('expanded editor Tab keys', () => {
+describe('tabKeys', () => {
     /**
      * @param {string} doc
      * @param {number} anchor

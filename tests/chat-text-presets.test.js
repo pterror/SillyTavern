@@ -25,7 +25,7 @@ beforeAll(async () => {
     presets = await import('../public/scripts/chat-text/presets.js');
 });
 
-describe('remove italics', () => {
+describe('removeItalics', () => {
     test.each([
         ['*a*', 'a'],
         ['_a_', 'a'],
@@ -43,37 +43,37 @@ describe('remove italics', () => {
     });
 });
 
-describe('typography to plain characters', () => {
+describe('typographyToAscii', () => {
     test('replaces quotes, dashes and ellipses outside code and URLs', () => {
         expect(presets.typographyToAscii('“Hi” ‘there’ — «a» 「b」 『c』 ＂d＂ wait… `“code”` https://x.com/a—b'))
             .toBe('"Hi" \'there\' - "a" "b" "c" "d" wait... `“code”` https://x.com/a—b');
     });
 });
 
-describe('desloppify processors', () => {
+describe('builtinPresets', () => {
     const run = (/** @type {string} */ name, /** @type {string} */ text, context = {}) => {
         const preset = presets.builtinPresets().find(p => p.name === name);
         return preset.run(text, context);
     };
 
-    test('replaces all smart quotes', () => {
+    test('Replace Smart Quotes replaces all smart quotes', () => {
         expect(run('Replace Smart Quotes', 'it’s “x” ‘y’ «z»')).toBe('it\'s "x" \'y\' "z"');
     });
 
-    test('turns W++ into a plain field', () => {
+    test('Remove W++ turns W++ into a plain field', () => {
         expect(run('Remove W++', '[Personality("kind" + "brave")]')).toBe('Personality: kind, brave');
     });
 
-    test('replaces the character\'s name with {{char}}', () => {
+    test('Replace Name With {{char}} replaces whole-word characterName', () => {
         expect(run('Replace Name With {{char}}', 'Anna likes Annabel and anna.', { characterName: 'Anna' })).toBe('{{char}} likes Annabel and {{char}}.');
     });
 
-    test('drops lines with line processors', () => {
+    test('Strip Empty Lines and Remove Horizontal Rules drop lines', () => {
         expect(run('Strip Empty Lines', 'a\n\nb')).toBe('a\nb');
         expect(run('Remove Horizontal Rules', 'a\n---\nb')).toBe('a\nb');
     });
 
-    test('runs the defaults as desloppify does', () => {
+    test('Clean up character definitions runs every processor in order', () => {
         const text = '  [Character("Anna")]\n{{char}}\'s_hair_color: red;\n\n\n\nspecies: human\nShe says “hi” — often.  ';
         expect(run('Clean up character definitions (all of the below, in order)', text, { characterName: 'Anna' }))
             .toBe('Name: {{char}}\nHair color: Red\n\nShe says "hi" - often.');

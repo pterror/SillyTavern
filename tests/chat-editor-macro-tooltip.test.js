@@ -41,7 +41,7 @@ beforeAll(async () => {
 const t = (/** @type {TemplateStringsArray} */ strings, /** @type {any[]} */ ...values) => String.raw({ raw: strings }, ...values);
 
 /**
- * What the tooltip beside the cursor says with the cursor at `head` of `doc`, or null when it shows none
+ * Text, `above` and `pos` of the cursor tooltip with the cursor at `head` in `doc`; null when none shows
  * @param {string} doc
  * @param {number} head
  * @param {(source: string) => string | null | undefined} get
@@ -63,8 +63,8 @@ function tooltipAt(doc, head, get, { focused = true, anchor = head, about = () =
     return { above: tooltip.above, pos: tooltip.pos, text: tooltip.create(/** @type {any} */ ({ state })).dom.textContent };
 }
 
-describe('macro tooltip', () => {
-    test('includes the name macros\' descriptions, values, notes and person cards', async () => {
+describe('macroCursorTooltip', () => {
+    test('shows the description, value, about note and person card of name macros', async () => {
         const { macroDescription } = await import('../public/scripts/macro-pill.js');
         expect(tooltipAt('{{char}}', 4, () => 'Ann')?.text).toBe('{{char}}The character\'s name.');
         expect(tooltipAt('{{user}}', 4, () => 'Sam', { about: name => (name === 'user' ? 'Sam is short.' : undefined) })?.text).toBe('Sam{{user}}Sam is short.Your current Persona username.');
@@ -73,7 +73,7 @@ describe('macro tooltip', () => {
         expect(macroDescription('time')).toEqual([]);
     });
 
-    test('describes the macro and its value at the cursor', () => {
+    test('shows above the cursor anywhere inside {{char}}', () => {
         const values = (/** @type {string} */ source) => (source === '{{char}}' ? 'Ann' : undefined);
         const doc = 'Feeling {{char}} today';
         for (const head of [8, 12, 16]) {

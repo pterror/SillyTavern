@@ -20,7 +20,7 @@ let mockEditor;
 const doc = text => Text.of(text.split('\n'));
 
 /**
- * One replacement of what differs between two texts
+ * A ChangeSet with one replacement that turns `from` into `to`
  * @param {string} from
  * @param {string} to
  */
@@ -33,9 +33,8 @@ function between(from, to) {
 }
 
 /**
- * The chat box's editor as chat-box-editor.js makes it over interact's textEditor: edits handed on with ids, a text
- * heard shown with the edits it doesn't include laid over it, the edits not included given with the text they're over,
- * and another text taken as the one elsewhere
+ * Mock of chatBoxEditor (chat-box-editor.js over interact's textEditor): passes edits to `text` with ids, rebases
+ * pending edits onto each heard text that doesn't include them, and implements `unsaved()` and `rebase()`.
  * @param {ReturnType<typeof boxText>} text
  */
 function boxEditor(text) {
@@ -114,8 +113,8 @@ beforeAll(async () => {
 });
 
 /**
- * An editor over a box's text as interact's textEditor is: it hands on each edit with an id, and shows a text heard
- * with the edits it doesn't include laid over it
+ * Minimal editor like interact's textEditor: passes each edit to `text` with an id, and rebases pending edits onto each
+ * heard text that doesn't include them.
  * @param {ReturnType<typeof boxText>} text
  */
 function editorOver(text) {
@@ -162,7 +161,7 @@ function editorOver(text) {
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('boxText', () => {
-    test('applies the editor\'s edits', () => {
+    test('edited() applies edits and sets latest()', () => {
         const text = boxText('hi');
         text.edited([{ from: 2, to: 2, insert: ' there' }], '1:1');
         text.edited([{ from: 0, to: 1, insert: 'H' }, { from: 3, to: 8, insert: 'you' }], '1:2');
@@ -170,7 +169,7 @@ describe('boxText', () => {
         expect(text.latest()).toBe('1:2');
     });
 
-    test('includes every edit when replaced from outside', () => {
+    test('replace() publishes the text with includes set to the latest edit', () => {
         const text = boxText('');
         let heard = 0;
         text.port.watch(() => heard++);
@@ -181,7 +180,7 @@ describe('boxText', () => {
         expect(heard).toBe(1);
     });
 
-    test('lays text typed since over a received draft', async () => {
+    test('heard() rebases edits after `includes` onto the received text', async () => {
         const text = boxText('Dear Hal,');
         const editor = editorOver(text);
         editor.type(' the plan.');
@@ -194,22 +193,22 @@ describe('boxText', () => {
     });
 });
 
-describe('chat end owner', () => {
-    test('returns the last stored message', () => {
+describe('chat-box-draft-owner', () => {
+    test('endOwnerOf: returns the last message with a node_id', () => {
         expect(endOwnerOf([{ node_id: '7' }, { node_id: '9' }, { mes: 'streaming' }], 'Ada.png')).toEqual({ message: '9' });
     });
 
-    test('returns the last visible greeting before any message is stored', () => {
+    test('endOwnerOf: returns the last greeting when no message is stored', () => {
         const greetings = [{ node_id: 'card:1', original_avatar: 'Bo.png', extra: { greeting_id: 2 } }, { node_id: 'card:2', original_avatar: 'Cy.png', extra: { greeting_id: 0 } }];
         expect(endOwnerOf(greetings, null)).toEqual({ greeting: 0, avatar: 'Cy.png' });
         expect(endOwnerOf([{ node_id: 'card:1', extra: { greeting_id: 3 } }], 'Ada.png')).toEqual({ greeting: 3, avatar: 'Ada.png' });
     });
 
-    test('returns the root with nothing visible', () => {
+    test('endOwnerOf: returns { root: true } for no messages', () => {
         expect(endOwnerOf([], 'Ada.png')).toEqual({ root: true });
     });
 
-    test('matches only owners of the same message', () => {
+    test('sameOwner: true only for equal owners', () => {
         expect(sameOwner({ message: '1' }, { message: '1' })).toBe(true);
         expect(sameOwner({ message: '1' }, { root: true })).toBe(false);
         expect(sameOwner({ root: true }, { root: true })).toBe(true);
@@ -218,7 +217,7 @@ describe('chat end owner', () => {
     });
 });
 
-/** A browser storage in memory */
+/** In-memory Storage */
 function memoryStorage() {
     /** @type {Map<string, string>} */
     const items = new Map();
@@ -234,7 +233,7 @@ function memoryStorage() {
     };
 }
 
-/** A browser storage that refuses everything, as in a private window */
+/** Storage whose methods all throw, as in some private windows */
 const rejecting = {
     getItem() {
         throw new Error('refused');
@@ -258,7 +257,7 @@ describe('chatBoxLocalDrafts', () => {
     const one = { text: 'from one', changes: [{ from: 0, to: 0, insert: 'from one', deleted: '' }] };
     const two = { text: 'from two', changes: [{ from: 0, to: 0, insert: 'from two', deleted: '' }], change: 'p/e:1' };
 
-    test('keeps each tab\'s copy separate', () => {
+    test('write/read keep one copy per tab', () => {
         const localDrafts = chatBoxLocalDrafts(memoryStorage());
         localDrafts.write(ada, { message: '1' }, 'one', one);
         localDrafts.write(ada, { message: '1' }, 'two', two);
@@ -267,7 +266,7 @@ describe('chatBoxLocalDrafts', () => {
         expect(localDraftsOf(localDrafts, ada)).toEqual([{ owner: { message: '1' }, tab: 'one', ...one }, { owner: { message: '1' }, tab: 'two', ...two }]);
     });
 
-    test('drops a copy only when the server confirms its text', () => {
+    test('confirm() removes a copy only when the text matches', () => {
         const localDrafts = chatBoxLocalDrafts(memoryStorage());
         localDrafts.write(ada, { message: '1' }, 'one', one);
         localDrafts.confirm(ada, { message: '1' }, 'one', 'what was sent');
@@ -276,7 +275,7 @@ describe('chatBoxLocalDrafts', () => {
         expect(localDraftsOf(localDrafts, ada)).toEqual([]);
     });
 
-    test('keeps a set-apart copy beside the next one', () => {
+    test('setApart() moves the copy to tab~N', () => {
         const localDrafts = chatBoxLocalDrafts(memoryStorage());
         localDrafts.write(ada, { message: '1' }, 'one', one);
         localDrafts.setApart(ada, { message: '1' }, 'one');
@@ -285,7 +284,7 @@ describe('chatBoxLocalDrafts', () => {
         expect(localDraftsOf(localDrafts, ada)).toEqual([{ owner: { message: '1' }, tab: 'one~1', ...one }, { owner: { message: '1' }, tab: 'one~2', ...two }]);
     });
 
-    test('drops every copy of a deleted chat', () => {
+    test('dropChat() removes every copy of that chat only', () => {
         const localDrafts = chatBoxLocalDrafts(memoryStorage());
         localDrafts.write(ada, { message: '2' }, 'one', one);
         localDrafts.write(ada, { greeting: 0, avatar: 'Ada.png' }, 'two', two);
@@ -295,7 +294,7 @@ describe('chatBoxLocalDrafts', () => {
         expect(localDraftsOf(localDrafts, { group_id: 'g' })).toEqual([{ owner: { root: true }, tab: 'one', ...one }]);
     });
 
-    test('keeps nothing and never throws when storage is blocked', () => {
+    test('with guardedStorage, stores nothing and never throws when storage throws or is missing', () => {
         const localDrafts = chatBoxLocalDrafts(guardedStorage(() => /** @type {any} */ (rejecting)));
         expect(() => localDrafts.write(ada, { message: '1' }, 'one', one)).not.toThrow();
         expect(localDrafts.read(ada, { message: '1' }, 'one')).toBeNull();
@@ -309,7 +308,7 @@ describe('chatBoxLocalDrafts', () => {
     });
 });
 
-describe('chat box drafts', () => {
+describe('chat-box.js drafts', () => {
     /** @type {import('../public/scripts/chat-box-draft-owner.js').DraftOwner} */
     let end = { message: '1' };
     /** @type {{ avatar_url: string } | { group_id: string } | null} */
@@ -332,7 +331,7 @@ describe('chat box drafts', () => {
         await box.initChatBox(/** @type {any} */ ({ chat: () => open, endOwner: () => end, setup: () => ({}), macroScope: () => open }));
     });
 
-    test('keeps text written before a chat opens', async () => {
+    test('writeChatBox before arriveChatBox keeps the text as the end owner\'s draft', async () => {
         box.writeChatBox('early');
         box.arriveChatBox(ada, { owner: { message: '1' }, text: '' });
         await settle();
@@ -341,7 +340,7 @@ describe('chat box drafts', () => {
         expect(localDrafts().read(ada, { message: '1' }, 'tab-a')).toMatchObject({ text: 'early', changes: [insert(0, 'early')] });
     });
 
-    test('copies each edit until the server keeps the text', async () => {
+    test('copies each edit to localStorage until chatBoxLeft reports it saved', async () => {
         box.arriveChatBox(ada, { owner: { message: '2' }, text: 'kept for 2' });
         await settle();
         expect(box.chatBoxText()).toBe('kept for 2');
@@ -359,7 +358,7 @@ describe('chat box drafts', () => {
         expect(localDrafts().read(ada, { message: '2' }, 'tab-a')).toBeNull();
     });
 
-    test('lays typed text over a push arriving mid-typing', async () => {
+    test('takeChatBoxPush rebases unsent typing onto a push for this chat', async () => {
         box.arriveChatBox(ada, { owner: { message: '11' }, text: 'base' });
         await settle();
         mockEditor.type(' mine');
@@ -376,10 +375,10 @@ describe('chat box drafts', () => {
         expect(leaving().changes).toEqual([insert(15, ' more')]);
         box.takeChatBoxPush(pushed({ message: '11' }, 'yet other base mine', { tab: 'tab-a', change: 'another page/e:1' }));
         await settle();
-        expect(box.chatBoxText()).toBe('yet other base mine more', 'an edit of another page of this tab is no edit of this one');
+        expect(box.chatBoxText()).toBe('yet other base mine more', 'a change id from another page of this tab includes none of this page\'s edits');
     });
 
-    test('drops every copy on the next chat open', async () => {
+    test('openingChatBox carries every stored copy; chatBoxLeft removes the saved ones', async () => {
         box.arriveChatBox(ada, { owner: { message: '3' }, text: '' });
         await settle();
         const crashed = { text: 'from a crashed tab', changes: [insert(0, 'from a crashed tab')] };
@@ -397,7 +396,7 @@ describe('chat box drafts', () => {
         expect(localDrafts().all()).toEqual([]);
     });
 
-    test('shows the draft and sets aside an unconfirmed copy on arrival', async () => {
+    test('arriveChatBox shows the server draft and sets an unconfirmed local copy apart as tab~1', async () => {
         const unconfirmed = { text: 'unconfirmed for 5', changes: [insert(0, 'unconfirmed for 5')] };
         localDrafts().write(ada, { message: '5' }, 'tab-a', unconfirmed);
         box.arriveChatBox(ada, { owner: { message: '5' }, text: 'kept for 5' });
@@ -410,7 +409,7 @@ describe('chat box drafts', () => {
         localDrafts().remove(ada, { message: '5' }, 'tab-a~1');
     });
 
-    test('keeps a sent text\'s copy until the chat ends past it', async () => {
+    test('takeChatBoxText keeps the sent copy until chatBoxFollowEnd moves past its message', async () => {
         box.arriveChatBox(ada, { owner: { message: '2' }, text: 'Hi Kit.' });
         await settle();
         end = { message: '2' };
@@ -426,7 +425,7 @@ describe('chat box drafts', () => {
         expect(leaving()).toMatchObject({ owner: { message: '3' }, text: 'next', changes: [insert(0, 'next')] });
     });
 
-    test('keeps the text when the end moves by what was written', async () => {
+    test('chatBoxFollowEnd moves the draft to the new end owner', async () => {
         mockEditor.type(', about the reply');
         end = { message: '4' };
         box.chatBoxFollowEnd();
@@ -436,7 +435,7 @@ describe('chat box drafts', () => {
         expect(localDrafts().read(ada, { message: '4' }, 'tab-a')?.text).toBe('next, about the reply');
     });
 
-    test('keeps the text on a cut back to a message with a draft', async () => {
+    test('chatBoxFollowCut rebases typed text onto the draft of the cut-to message', async () => {
         box.chatBoxFollowCut({ owner: { message: '1' }, text: 'next, what 1 had' });
         await settle();
         expect(box.chatBoxText()).toBe('next, about the reply');
@@ -447,7 +446,7 @@ describe('chat box drafts', () => {
         expect(localDrafts().read(ada, { message: '4' }, 'tab-a')).toBeNull();
     });
 
-    test('ignores end changes of another chat', async () => {
+    test('chatBoxFollowEnd ignores the end of another open chat', async () => {
         open = { group_id: 'g' };
         end = { root: true };
         box.chatBoxFollowEnd();
@@ -455,7 +454,7 @@ describe('chat box drafts', () => {
         expect(leaving()?.owner).toEqual({ message: '1' });
     });
 
-    test('keeps its text when arriving where the box already is', async () => {
+    test('arriveChatBox at the current owner keeps typed text', async () => {
         box.arriveChatBox({ group_id: 'g' }, { owner: { root: true }, text: 'at the root' });
         await settle();
         mockEditor.type(', edited');
@@ -464,7 +463,7 @@ describe('chat box drafts', () => {
         expect(box.chatBoxText()).toBe('at the root, edited');
     });
 
-    test('renders macros with the chat\'s values', async () => {
+    test('macroValue uses macro_values from arriveChatBox and speaker-null takeMacroValues', async () => {
         const { takeMacroValues } = await import('../public/scripts/macro-values.js');
         open = { group_id: 'mac' };
         box.arriveChatBox({ group_id: 'mac' }, { owner: { root: true }, text: 'Hi {{char}}, {{input}}', macro_values: { values: { '{{char}}': 'Mac' } } });
@@ -484,7 +483,7 @@ describe('chat box drafts', () => {
         await settle();
     });
 
-    test('keeps its text when storage is blocked', async () => {
+    test('keeps text and carries it in openingChatBox when localStorage throws', async () => {
         globalThis.localStorage = /** @type {any} */ (rejecting);
         box.arriveChatBox({ group_id: 'g' }, { owner: { message: '8' }, text: '' });
         await settle();
@@ -495,7 +494,7 @@ describe('chat box drafts', () => {
         globalThis.localStorage = /** @type {any} */ (storage);
     });
 
-    test('empties the box at once on a move', async () => {
+    test('moveChatBox empties the box at once and rebases text typed meanwhile onto the arrived draft', async () => {
         box.arriveChatBox(ada, { owner: { message: '20' }, text: '' });
         await settle();
         mockEditor.type('for 20');
@@ -514,7 +513,7 @@ describe('chat box drafts', () => {
         localDrafts().remove(ada, { message: '20' }, 'tab-a');
     });
 
-    test('ignores the response of a superseded move', async () => {
+    test('moveChatBox ignores arrive() and undo() of a superseded move', async () => {
         const first = box.moveChatBox({ chat: ada, owner: { message: '22' } });
         const second = box.moveChatBox({ chat: ada, owner: { message: '23' } });
         first.arrive({ owner: { message: '22' }, text: 'not this' });
@@ -528,7 +527,7 @@ describe('chat box drafts', () => {
         expect(localDrafts().read(ada, { message: '23' }, 'tab-a')).toBeNull();
     });
 
-    test('restores the box after a rejected move', async () => {
+    test('moveChatBox undo() restores the text with typing kept; a later arrive() is ignored', async () => {
         box.arriveChatBox(ada, { owner: { message: '30' }, text: 'kept for 30' });
         await settle();
         mockEditor.type(', mine');
@@ -552,7 +551,7 @@ describe('chat box drafts', () => {
         await settle();
     });
 
-    test('carries every copy on a move to an opening chat', async () => {
+    test('moveChatBox with opening: true carries every copy and rebases onto the opened chat\'s draft', async () => {
         box.arriveChatBox(ada, { owner: { message: '40' }, text: '' });
         await settle();
         mockEditor.type('left in 40');
@@ -571,7 +570,7 @@ describe('chat box drafts', () => {
         localDrafts().remove(ada, { message: '40' }, 'tab-a');
     });
 
-    test('restores text taken for a send that is not made', async () => {
+    test('giveBackChatBoxText restores taken text unless the box has moved', async () => {
         box.arriveChatBox(ada, { owner: { message: '50' }, text: '' });
         await settle();
         mockEditor.type('pressed');
@@ -592,7 +591,7 @@ describe('chat box drafts', () => {
         localDrafts().remove(ada, { message: '50' }, 'tab-a');
     });
 
-    test('keeps its text on a move to where the box is', async () => {
+    test('moveChatBox to the current owner keeps the text', async () => {
         const stay = { group_id: 'stay' };
         box.arriveChatBox(stay, { owner: { root: true }, text: 'kept' });
         await settle();

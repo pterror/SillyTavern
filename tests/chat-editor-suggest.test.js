@@ -13,21 +13,21 @@ beforeAll(async () => {
  */
 const reader = text => (from, to) => text.slice(from, to);
 
-describe('mention suggestions', () => {
-    test('offers each person after @ as their macro', async () => {
+describe('mentionSuggestions', () => {
+    test('after @, offers each person with their macro as detail', async () => {
         const mentions = suggest.mentionSuggestions(name => (name === 'char' ? { name: 'Seraphina', avatarUrl: '', about: '' } : null));
         const completions = await mentions(reader('hi @se'), 6, false);
         expect(completions?.from).toBe(4);
         expect(completions?.options.map(option => [option.label, option.detail])).toEqual([['user', '{{user}}'], ['Seraphina', '{{char}}']]);
     });
 
-    test('offers nothing without an @ starting a word', async () => {
+    test('returns undefined without a word-initial @', async () => {
         const mentions = suggest.mentionSuggestions(() => null);
         expect(await mentions(reader('mail@x'), 6, false)).toBeUndefined();
         expect(await mentions(reader('plain'), 5, false)).toBeUndefined();
     });
 
-    test('replaces the @ and typed text with the macro', async () => {
+    test('apply() replaces the @ and the typed text with the macro', async () => {
         const mentions = suggest.mentionSuggestions(() => null);
         const completions = await mentions(reader('hi @us'), 6, false);
         /** @type {any[]} */
