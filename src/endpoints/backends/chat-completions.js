@@ -96,7 +96,7 @@ import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationS
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 /**
- * The key a request sends: the secret its settings choose (`connectionSecret`).
+ * API key for the request: the secret chosen by `secret_id` (`connectionSecret`).
  * @param {import('express').Request} request
  * @returns {string}
  */
@@ -246,14 +246,11 @@ function setJsonObjectFormat(bodyParams, messages, jsonSchema) {
  * Sends a request to Claude API.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text - the actual
- * `type: 'text'` content block(s) only, never a `type: 'thinking'` block - onto the message tree via the
- * shared `persistAssistantReply()`, for both streaming (teed via `forwardAndPersistCompactStream()`, accumulating
- * only `content_block_delta` events whose `delta.type === 'text_delta'`) and non-streaming. Purely additive:
- * the bytes/JSON actually sent to the client are unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * Stores only `text` blocks (streamed: `text_delta`), never `thinking`.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendClaudeRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -467,7 +464,7 @@ async function sendClaudeRequest(request, response, persist, warnings = null, on
 
             const blocks = Array.isArray(generateResponseJson?.content) ? generateResponseJson.content : [];
             const schemaTool = request.body.json_schema ? blocks.find(block => block?.type === 'tool_use' && block.name === request.body.json_schema.name) : undefined;
-            // A structured answer is the input of the tool the request forces (`tool_choice`)
+            // With `json_schema`, the reply is the forced tool's `input` (`tool_choice`).
             const persistedText = schemaTool ? JSON.stringify(schemaTool.input ?? {}) : blocks.filter(block => block?.type === 'text').map(block => block.text).join('');
             if (persist) {
                 await answerReply(reply, persist, persistedText, { data: reply });
@@ -488,16 +485,11 @@ async function sendClaudeRequest(request, response, persist, warnings = null, on
  * Sends a request to Google AI API.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming - in both cases extracting only real
- * `candidates[0].content.parts` entries with `!part.thought` (Gemini's own "thought"/reasoning parts
- * are excluded), matching this function's own existing, unmodified non-streaming `responseText`
- * extraction below verbatim. Purely additive: the bytes/JSON actually sent to the client are
- * unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * Stores `candidates[0].content.parts` without `part.thought`, as `responseText` does.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendMakerSuiteRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -851,16 +843,11 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
  * Sends a request to AI21 API.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. AI21's `/chat/completions` endpoint is real,
- * verified OpenAI-Chat-Completions-shaped (`{choices: [{message: {content}}]}` non-streaming,
- * `{choices: [{delta: {content}}]}` per SSE chunk while streaming - see `body` above: this function
- * always builds and sends a real `messages: [...]` request to that same endpoint). Purely additive:
- * the bytes/JSON actually sent to the client are unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * The response is OpenAI-shaped; `content` / `delta.content` is the reply.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendAI21Request(request, response, persist, warnings = null, onDispatched = null) {
@@ -949,17 +936,11 @@ async function sendAI21Request(request, response, persist, warnings = null, onDi
  * Sends a request to MistralAI API.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. MistralAI's `/chat/completions` endpoint is
- * standard, verified OpenAI-Chat-Completions-shaped (`{choices: [{message: {content}}]}`
- * non-streaming, `{choices: [{delta: {content}}]}` per SSE chunk while streaming - see `requestBody`
- * above: this function always builds and sends a real `messages: [...]` request to that same
- * endpoint, no Mistral-specific response reshaping). Purely additive: the bytes/JSON actually sent to
- * the client are unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * The response is OpenAI-shaped; `content` / `delta.content` is the reply.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendMistralAIRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -1057,24 +1038,12 @@ async function sendMistralAIRequest(request, response, persist, warnings = null,
  * Sends a request to Cohere API.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. Cohere's `/v2/chat` endpoint (`apiUrl` below) is
- * genuinely NOT an OpenAI-Chat-Completions clone - verified against this function's own request body
- * (`messages`, not a `prompt`/legacy `chat_history` shape) and against the real Cohere v2 response
- * shape this codebase's own client already parses (`extractMessageFromData()` in public/script.js
- * reads `data.message.content[0].text`/`data.message.tool_plan`). Non-streaming extraction here matches that shape exactly: every real `type: 'text'`
- * block in `message.content` (never any other block type, mirroring sendClaudeRequest's own
- * `content`-array filter), falling back to `message.tool_plan` only when there is no real text content
- * (a tool-call-only reply, where `tool_plan` is the only human-readable text in the response at all -
- * the same fallback the existing client-side `extractMessageFromData()` already relies on). Streaming
- * mirrors this identically, accumulating `content-delta`/`tool-plan-delta` events' own
- * `delta.message.content.text` field - the exact same event types/field `parseStreamData()` already
- * treats as real reply-text chunks. Purely additive: the bytes/JSON actually sent to the client are
- * unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * Cohere v2 shape: stores `message.content` `text` blocks, else `message.tool_plan`, as `extractMessageFromData()`
+ * in public/script.js reads it; streamed: `content-delta` / `tool-plan-delta`.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendCohereRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -1188,22 +1157,11 @@ async function sendCohereRequest(request, response, persist, warnings = null, on
  * Sends a request to DeepSeek API.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. DeepSeek's `/chat/completions` endpoint is
- * standard, verified OpenAI-Chat-Completions-shaped (`{choices: [{message: {content}}]}`
- * non-streaming, `{choices: [{delta: {content}}]}` per SSE chunk while streaming - see `requestBody`
- * above: this function always builds and sends a real `messages: [...]` request to that same
- * endpoint). DeepSeek's reasoner models place reasoning output in a SEPARATE `reasoning_content` field
- * alongside (not inside) `content`, both non-streaming (`message.reasoning_content`) and while
- * streaming (`delta.reasoning_content`) - persistence here reads only `content`/`delta.content`, never
- * `reasoning_content`, so reasoning output is never mistaken for the reply, exactly like this
- * function's own existing, unmodified client-facing response (`response.send(generateResponseJson)`
- * as-is) already leaves `reasoning_content` untouched too. Purely additive: the bytes/JSON actually
- * sent to the client are unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * The response is OpenAI-shaped; `content` / `delta.content` is the reply. `reasoning_content` is not stored.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendDeepSeekRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -1324,19 +1282,11 @@ async function sendDeepSeekRequest(request, response, persist, warnings = null, 
  * Sends a request to XAI API.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. xAI's `/chat/completions` endpoint is standard,
- * verified OpenAI-Chat-Completions-shaped (`{choices: [{message: {content}}]}` non-streaming,
- * `{choices: [{delta: {content}}]}` per SSE chunk while streaming - see `requestBody` above: this
- * function always builds and sends a real `messages: [...]` request to that same endpoint). Grok's
- * reasoning models can likewise carry reasoning output in a separate field alongside `content` -
- * persistence here reads only `content`/`delta.content`, exactly matching this function's own existing
- * client-facing response, which forwards `generateResponseJson` unmodified. Purely additive: the
- * bytes/JSON actually sent to the client are unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * The response is OpenAI-shaped; `content` / `delta.content` is the reply. Reasoning fields are not stored.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendXaiRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -1451,18 +1401,11 @@ async function sendXaiRequest(request, response, persist, warnings = null, onDis
  * Sends a request to AI/ML API.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. AI/ML API's `/chat/completions` endpoint is
- * standard, verified OpenAI-Chat-Completions-shaped (`{choices: [{message: {content}}]}`
- * non-streaming, `{choices: [{delta: {content}}]}` per SSE chunk while streaming - see `requestBody`
- * above: this function always builds and sends a real `messages: [...]` request to that same
- * endpoint, an aggregator that proxies many underlying models but exposes a single uniform
- * OpenAI-compatible surface). Purely additive: the bytes/JSON actually sent to the client are
- * unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * The response is OpenAI-shaped; `content` / `delta.content` is the reply.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendAimlapiRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -1575,19 +1518,11 @@ async function sendAimlapiRequest(request, response, persist, warnings = null, o
  * Sends a request to Electron Hub.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. Electron Hub's `/chat/completions` endpoint is a
- * multi-model aggregator exposing a standard, verified OpenAI-Chat-Completions-shaped surface
- * (`{choices: [{message: {content}}]}` non-streaming, `{choices: [{delta: {content}}]}` per SSE chunk
- * while streaming - see `requestBody` above: this function always builds and sends a real
- * `messages: [...]` request to that same endpoint, no ElectronHub-specific response reshaping). No
- * reasoning/thinking-adjacent field (e.g. a separate `reasoning_content`) is read/exposed anywhere in
- * this function - checked, not assumed - so plain `content`/`delta.content` is the whole reply.
- * Purely additive: the bytes/JSON actually sent to the client are unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * The response is OpenAI-shaped; `content` / `delta.content` is the reply.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendElectronHubRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -1707,21 +1642,11 @@ async function sendElectronHubRequest(request, response, persist, warnings = nul
  * Sends a request to Chutes.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. Chutes' `/chat/completions` endpoint is a
- * multi-model aggregator exposing a standard, verified OpenAI-Chat-Completions-shaped surface
- * (`{choices: [{message: {content}}]}` non-streaming, `{choices: [{delta: {content}}]}` per SSE chunk
- * while streaming - see `requestBody` above: this function always builds and sends a real
- * `messages: [...]` request to that same endpoint, no Chutes-specific response reshaping). Chutes
- * hosts reasoning-capable open models and this function does forward a `reasoning_effort` request
- * field, but no reasoning/thinking-adjacent RESPONSE field (e.g. a separate `reasoning_content`) is
- * read/exposed anywhere in this function - checked, not assumed - so plain `content`/`delta.content`
- * is the whole reply. Purely additive: the bytes/JSON actually sent to the client are unaffected
- * either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * The response is OpenAI-shaped; `content` / `delta.content` is the reply.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendChutesRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -1830,22 +1755,11 @@ async function sendChutesRequest(request, response, persist, warnings = null, on
  * Sends a request to MiniMax.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. This function targets MiniMax's own
- * `/chat/completions` endpoint (`apiUrl` above, either the global or CN host) with a real
- * `messages: [...]` request body it builds itself (`requestBody` above) - it does NOT build a
- * MiniMax-native-shaped request, and does not reshape the response in any way before
- * `response.send(generateResponseJson)`, so no MakerSuite/Cohere-style reuse of a pre-existing
- * reshaped `responseText` applies here: this is a standard, verified OpenAI-Chat-Completions-shaped
- * body (`{choices: [{message: {content}}]}` non-streaming, `{choices: [{delta: {content}}]}` per SSE
- * chunk while streaming), same as AI21/MistralAI/DeepSeek/AI-ML-API/xAI/Chutes/ElectronHub. No
- * reasoning/thinking-adjacent field (e.g. a separate `reasoning_content`) is read/exposed anywhere in
- * this function - checked, not assumed - so plain `content`/`delta.content` is the whole reply.
- * Purely additive: the bytes/JSON actually sent to the client are unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * The response is OpenAI-shaped; `content` / `delta.content` is the reply.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendMinimaxRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -1933,22 +1847,11 @@ async function sendMinimaxRequest(request, response, persist, warnings = null, o
 /**
  * @param {express.Request} request Express request object (contains request.body with all generate_data)
  * @param {express.Response} response Express response object
- * @param {object|null} [persist] `pendingAssistantPersist` from the `/generate` route (`null`/`undefined`
- * for every non-raw-action call). When set, persists the ASSISTANT's real reply text onto the message
- * tree via the shared `persistAssistantReply()`, for both streaming (teed via
- * `forwardAndPersistCompactStream()`) and non-streaming. Azure OpenAI's deployment-based URL/auth scheme
- * (`azure_base_url`/`azure_deployment_name`/`azure_api_version`/`api-key` header - see `url`/`config`
- * above) only affects WHERE/HOW the request is sent, never the response shape: Azure serves Microsoft's
- * own hosted copy of the real OpenAI Chat Completions API, so the response body this function already
- * forwards unmodified (`response.send(json)`) is standard, verified OpenAI-Chat-Completions-shaped
- * (`{choices: [{message: {content}}]}` non-streaming, `{choices: [{delta: {content}}]}` per SSE chunk
- * while streaming). Azure can front reasoning models (this function forwards `reasoning_effort` for
- * `OPENAI_REASONING_EFFORT_MODELS`), but no reasoning/thinking-adjacent RESPONSE field (e.g. a separate
- * `reasoning_content`) is read/exposed anywhere in this function - checked, not assumed - so plain
- * `content`/`delta.content` is the whole reply. Purely additive: the bytes/JSON actually sent to the
- * client are unaffected either way.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The `/generate`
- * route's per-request warnings - passed to the stream writer, or set as the reply's `warnings`, only when non-empty.
+ * @param {object|null} [persist] `pendingAssistantPersist` from `/generate`, or null. When set, the reply is
+ * stored via `persistAssistantReply()`; the response to the client is unchanged.
+ * The response is OpenAI-shaped; `content` / `delta.content` is the reply.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ * warnings; sent with the stream, or as the reply's `warnings`, when non-empty.
  * @param {(() => void) | null} [onDispatched] Called once the backend request has been sent.
  */
 async function sendAzureOpenAIRequest(request, response, persist, warnings = null, onDispatched = null) {
@@ -2050,7 +1953,7 @@ router.post('/status', carriedSettings('the connection was not checked'), async 
     try {
         const connection = await connectionOfRequest(request);
         const source = chatSourceOf(connection);
-        if (source === undefined) return statusResponse.status(400).send({ error: true, message: 'The connection is not a chat completion one.' });
+        if (source === undefined) return statusResponse.status(400).send({ error: true, message: 'Not a chat completion connection.' });
         statusResponse.locals.chatSource = source;
         const reverseProxy = connection.url;
 
@@ -2439,14 +2342,14 @@ function chatCompletionConnection(connection, directories, macroContext, llamaCp
 }
 
 /**
- * What the stored chat completion connection is sent with the given messages, read from the settings alone.
+ * Request body for the stored chat completion connection, from `messages` and the settings only.
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('../../settings-reads.js').SettingsContext} params.settingsContext
  * @param {string} params.type
  * @param {{ role: string, content: any }[]} params.messages
  * @param {import('../../name-substitution.js').NameContext} params.macroContext
- * @param {string|null} [params.model] The model the prompt was built for; the settings' model when not given.
+ * @param {string|null} [params.model] Model the prompt was built for; defaults to the settings' model.
  * @param {number} [params.responseLength]
  * @param {string|null} [params.chatId]
  * @param {object} [params.toolsPayload]
@@ -2508,8 +2411,8 @@ export async function chatCompletionParameters(directories, {
  * @param {string[]} [params.stealthClientToolNames]
  * @param {import('../../page-writes.js').QuietPrompt} [params.quiet]
  * @param {number} [params.responseLength]
- * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
- * @param {boolean} [params.dryRun] Builds the prompt without changing anything a send would.
+ * @param {boolean} [params.skipWorldInfoAndNote] Omit lorebook entries and the author's note.
+ * @param {boolean} [params.dryRun] Build the prompt without side effects.
  * @returns {Promise<{ params: object, prompt: object[], promptManagerParts?: () => { parts: import('../../prompt/chat-prompt.js').PromptManagerPart[], overridden: string[] }, settings: object, source: string|undefined, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, name1: string, name2: string, enabledClientToolNames: Set<string>, enabledStealthClientToolNames: Set<string>, warnings: Array<{kind: string, key: string, message: string, entries?: string[]}>, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionChatCompletionRequest(directories, {
@@ -2999,7 +2902,7 @@ function storeTokenCountRowsInBackground(directories, rows) {
  */
 
 /**
- * Stores the backend's tool calls as a tool turn whose results the page supplies with a `tool_result` request.
+ * Stores the backend's tool calls as a pending tool turn; the page sends the results with a `tool_result` request.
  * @param {ToolCallHandOff & { leafNodeId: string, isSwipe: boolean, toolCalls: any[] }} params
  * @returns {Promise<{ok: false, status: number, message: string} | {ok: 'pending', pendingToolCalls: {node_id: string, tool_call_id: string, name: string, arguments: object}[], leafNodeId: string} | {ok: 'aborted', leafNodeId: string}>}
  */
@@ -3111,7 +3014,7 @@ async function resolvePendingToolResults(chat, nodeId, toolResults) {
 }
 
 /**
- * A chat completion generation: from a turn of a stored chat (the page names it), or from a prompt the request carries.
+ * Chat completion generation, from a stored chat turn (`node_id`) or from a prompt in the request body.
  */
 export const generateChatCompletion = withGenerationStop(async function (request, response) {
     let pendingAssistantPersist = response.locals.unstoredReply ?? null;
@@ -3491,7 +3394,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
 
             const isClaude = /(?:^|\/)claude[-_]/.test(request.body.model);
             if (isClaude && cachingAtDepth !== -1 && Array.isArray(request.body.messages)) {
-                // Inline markers replace NanoGPT's automatic placement, so the system prompt needs its own
+                // Inline cache markers disable NanoGPT's automatic placement, so the system prompt needs its own marker.
                 if (enableSystemPromptCache) {
                     cachingSystemPromptForOpenRouter(request.body.messages, cacheTTL);
                 }

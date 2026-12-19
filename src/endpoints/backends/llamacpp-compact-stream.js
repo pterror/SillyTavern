@@ -47,8 +47,8 @@ export function encodeIndexFrame(index) {
 }
 
 /**
- * @param {import('../../reply-logprobs.js').TokenLogprobs} probabilities the candidates of the token the next content
- *   frame carries
+ * @param {import('../../reply-logprobs.js').TokenLogprobs} probabilities candidates for the token in the next
+ *   content frame
  */
 export function encodeProbabilitiesFrame(probabilities) {
     const json = Buffer.from(JSON.stringify(probabilities), 'utf-8');
@@ -98,7 +98,7 @@ export function encodeControlFrame(data) {
 }
 
 /**
- * The stream's answer about its reply: the reply (`ReplyAnswer`), with what wasn't saved of it
+ * Control frame with the stored reply (`ReplyAnswer`) and any not-saved warnings; null when there is neither.
  * @param {import('../../assistant-reply-persist.js').ReplyAnswer|null} persisted
  * @param {object|null|undefined} persist
  * @returns {Buffer|null}
@@ -422,8 +422,8 @@ export function createBackpressureWriter(res) {
  * @param {import('express').Response} response
  * @param {object} [persist]
  * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings]
- * @param {number} [choiceCount] how many choices the request asked for (`n`): each streams under its own index, and
- *   the stream is done once each has stopped
+ * @param {number} [choiceCount] the request's `n`; each choice streams under its own index, and the stream
+ *   ends when all have stopped
  */
 export async function pipeLlamaCppCompactStream(upstreamResponse, response, persist, warnings = null, choiceCount = 1) {
     if (!upstreamResponse.ok || !upstreamResponse.body) {

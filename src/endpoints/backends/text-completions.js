@@ -42,25 +42,16 @@ import { fetchOutgoing } from '../../outgoing-fetch.js';
 export const router = express.Router();
 
 /**
- * Re-shapes Ollama's own JSON-lines generation stream (`{"response": "...", "thinking": "..."}` per
- * line, NOT SSE) into the same compact binary wire format (llamacpp-compact-stream.js,
- * X-ST-Stream-Format: compact-v1) every other raw-action streaming path in this file uses - unlike
- * those, this always re-encodes (there is no "forward the upstream bytes untouched" fallback here:
- * Ollama's own wire shape was never SSE-JSON to begin with, so a caller with `persist` unset still
- * gets the exact same compact re-shaping, just without the persistence side effect).
- *
- * `persist` (`pendingAssistantPersist`, see the `/generate` route below) is OPTIONAL: when set, this
- * accumulates `json.response` into a running buffer and persists it via `persistAssistantReply()`
- * once the stream ends (or the client disconnects early - whatever was generated so far is still a
- * real, if partial, reply, not nothing), writing its `reply` control frame (`encodeReplyFrame`) last, same
- * as `forwardAndPersistCompactStream()`.
+ * Converts Ollama's JSON-lines stream (`{"response", "thinking"}` per line, not SSE) to the compact-v1 format
+ * (llamacpp-compact-stream.js). Always re-encodes, even with `persist` unset, since there are no SSE bytes to forward.
  * @param {Response} jsonStream JSON stream
  * @param {import('express').Request} request Express request
  * @param {import('express').Response} response Express response
- * @param {object} [persist] `pendingAssistantPersist` - see above.
- * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] The
- * `/generate` route's per-request warnings - when non-empty, written as their own control frame
- * (`{control: {warnings: ...}}`) before any content.
+ * @param {object} [persist] `pendingAssistantPersist` from `/generate`. When set, `json.response` is stored via
+ *   `persistAssistantReply()` when the stream ends or the client disconnects (a partial reply is kept), then the
+ *   `encodeReplyFrame` control frame is written last, as in `forwardAndPersistCompactStream()`.
+ * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings] `/generate`
+ *   warnings; when non-empty, written as a `{control: {warnings}}` frame before any content.
  * @returns {Promise<any>} Nothing valuable
  */
 async function parseOllamaStream(jsonStream, request, response, persist, warnings = null) {
@@ -152,8 +143,8 @@ async function parseOllamaStream(jsonStream, request, response, persist, warning
  * @param {import('express').Response} response
  * @param {object|null|undefined} persist
  * @param {(json: any) => string|undefined} extractText
- * @param {((json: any) => import('../../reply-logprobs.js').TokenLogprobs | null)|null} [extractProbabilities] the
- *   candidates of the event's token
+ * @param {((json: any) => import('../../reply-logprobs.js').TokenLogprobs | null)|null} [extractProbabilities]
+ *   candidates for the event's token
  * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings]
  * @returns {Promise<void>}
  */
@@ -411,9 +402,9 @@ router.post('/props', carriedSettings('the server\'s properties were not read'),
  * @param {string} [params.userMessageText]
  * @param {object} [params.userMessageExtra]
  * @param {import('../../page-writes.js').QuietPrompt} [params.quiet]
- * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
- * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
- * @param {boolean} [params.dryRun] Builds the prompt without changing anything a send would.
+ * @param {boolean} [params.skipWorldInfoAndNote] Omit lorebook entries and the author's note.
+ * @param {boolean} [params.forceName2] Start the reply line with `name2`.
+ * @param {boolean} [params.dryRun] Build the prompt without side effects.
  * @returns {Promise<{ params: object, prompt: string, backend: {type: string, serverUrl: string, model: string|undefined, secretId: string|undefined}, stream: boolean, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, tokenizerIdentity: string|null, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, name1: string, name2: string, warnings: object[], itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionTextCompletionRequest(directories, {
@@ -495,7 +486,7 @@ export async function buildRawActionTextCompletionRequest(directories, {
 }
 
 /**
- * The tokenizer a text generation backend's prompts are counted and encoded with.
+ * Tokenizer for a text generation backend's prompts.
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('express').Request} [params.request]
@@ -526,7 +517,7 @@ export async function textgenTokenizer(directories, { request, backend, settings
 }
 
 /**
- * The request a reply to given text is sent to the stored text generation backend with: no chat goes in.
+ * Request for `prompt` alone (no chat) against the stored text generation backend.
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('express').Request} [params.request]
@@ -548,7 +539,7 @@ export async function textgenRawRequest(directories, { request, settingsContext,
 }
 
 /**
- * A text completion generation: from a turn of a stored chat (the page names it), or from a prompt the request carries.
+ * Text completion generation, from a stored chat turn (`node_id`) or from a prompt in the request body.
  */
 export const generateTextCompletion = withGenerationStop(async function (request, response) {
     if (!request.body) return response.sendStatus(400);
@@ -795,8 +786,8 @@ export const generateTextCompletion = withGenerationStop(async function (request
             if (completionsReply.ok) {
                 /** @type {any} */
                 const answered = await completionsReply.json();
-                // llama.cpp answers several choices as an array of results, which can't carry what the server stored: the
-                // page is answered with the first, the others being stored as its alternatives
+                // llama.cpp returns `n` choices as an array, which can't carry the stored messages: reply with the
+                // first; the others are stored as its alternatives.
                 /** @type {any} */
                 const data = pendingAssistantPersist && Array.isArray(answered) ? { ...answered[0] } : answered;
 
@@ -843,8 +834,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
 const ollama = express.Router();
 
 /**
- * The text completion server of the type a route serves, as the request's connection has it; none when the connection
- * is another.
+ * The request connection's text completion server if its type is `type`, else none.
  * @param {import('express').Request} request
  * @param {string} type
  */
@@ -885,7 +875,7 @@ ollama.post('/download', carriedSettings('the model was not downloaded'), async 
 
 const tabby = express.Router();
 
-// What TabbyAPI's download takes (its `DownloadRequest`).
+// Fields of TabbyAPI's `DownloadRequest`.
 const TABBY_DOWNLOAD_FIELDS = ['repo_id', 'repo_type', 'folder_name', 'revision', 'token', 'include', 'exclude', 'chunk_limit', 'timeout'];
 
 tabby.post('/download', carriedSettings('the model was not downloaded'), async function (request, response) {

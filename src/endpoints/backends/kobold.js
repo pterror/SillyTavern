@@ -41,9 +41,9 @@ export const router = express.Router();
  * @param {string} [params.userMessageText]
  * @param {object} [params.userMessageExtra]
  * @param {object} [params.macroExtras]
- * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
- * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
- * @param {boolean} [params.dryRun] Builds the prompt without changing anything a send would.
+ * @param {boolean} [params.skipWorldInfoAndNote] Omit lorebook entries and the author's note.
+ * @param {boolean} [params.forceName2] Start the reply line with `name2`.
+ * @param {boolean} [params.dryRun] Build the prompt without side effects.
  * @returns {Promise<{ params: object, prompt: string, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, name1: string, name2: string, warnings: object[], itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionKoboldRequest(directories, {
@@ -115,7 +115,7 @@ export async function buildRawActionKoboldRequest(directories, {
 }
 
 /**
- * The tokenizer a KoboldAI or Horde prompt is counted and encoded with, and the Kobold server's abilities.
+ * Tokenizer for KoboldAI / Horde prompts, plus the Kobold server's `koboldFlags`.
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('express').Request} [params.request]
@@ -140,7 +140,7 @@ export async function koboldTokenizer(directories, { request, settingsContext, i
 }
 
 /**
- * The parameters a reply to given text is sent to the stored KoboldAI server, or the Horde, with: no chat goes in.
+ * Generation parameters for `prompt` alone (no chat) against the stored KoboldAI server or the Horde.
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('express').Request} [params.request]
@@ -162,7 +162,7 @@ export async function koboldRawParameters(directories, { request, settingsContex
 }
 
 /**
- * A KoboldAI generation: from a turn of a stored chat (the page names it), or from a prompt the request carries.
+ * KoboldAI generation, from a stored chat turn (`node_id`) or from a prompt in the request body.
  */
 export const generateKobold = withGenerationStop(async function (request, response_generate) {
     if (!request.body) return response_generate.sendStatus(400);
