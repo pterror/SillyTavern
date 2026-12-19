@@ -32,7 +32,7 @@ async function post(route, body, session) {
     const headers = { ...getRequestHeaders(), ...(session === undefined ? {} : { 'X-ST-Session': session }) };
     const response = await fetch(`/api/settings/${route}`, { method: 'POST', headers, body: JSON.stringify(body) });
     const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(typeof answer?.error === 'string' ? answer.error : `settings/${route}: HTTP ${response.status}`);
+    if (!response.ok) throw new Error(typeof answer?.error === 'string' ? answer.error : `The settings request failed (HTTP ${response.status}).`);
     return answer;
 }
 

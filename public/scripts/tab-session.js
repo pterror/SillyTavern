@@ -67,7 +67,7 @@ export function tabSession() {
  */
 export function homeSession() {
     const session = tabSession();
-    if (session === null) throw new Error('homeSession: no session before prepareTabSession');
+    if (session === null) throw new Error('This tab has no session yet. Reload the page.');
     return session;
 }
 
