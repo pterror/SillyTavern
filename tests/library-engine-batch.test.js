@@ -43,8 +43,8 @@ async function openLibrary() {
 /** @param {number} i */
 const card = i => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: `C${i}`, data: { name: `C${i}`, description: `card ${i}`, first_mes: 'Hi.' } });
 
-describe('batch imports', () => {
-    test('shares commits across card writes in a batch', async () => {
+describe('LibraryEngine.beginBatch', () => {
+    test('writeCard calls in a batch share commits', async () => {
         const { lib, directories, commits } = await openLibrary();
         lib.beginBatch();
         const n = 12;
@@ -57,13 +57,13 @@ describe('batch imports', () => {
         expect(cards.map(c => /** @type {any} */ (c).data.description)).toEqual(Array.from({ length: n }, (_, i) => `card ${i}`));
     });
 
-    test('commits each card separately outside a batch', async () => {
+    test('writeCard commits once per card outside a batch', async () => {
         const { lib, directories, commits } = await openLibrary();
         await Promise.all(Array.from({ length: 4 }, (_, i) => lib.writeCard(directories, `c${i}.png`, card(i))));
         expect(commits()).toBe(4);
     });
 
-    test('fails a rejected write alone and stores the others', async () => {
+    test('a rejected commit fails alone and the other writes store', async () => {
         const { lib, directories } = await openLibrary();
         lib.beginBatch();
         await lib.writeCard(directories, 'a.png', card(0));

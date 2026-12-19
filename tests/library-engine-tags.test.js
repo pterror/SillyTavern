@@ -19,7 +19,7 @@ let directories;
 let library;
 
 /**
- * A value with `keys` taken off each tag definition in it (an object with a string `id`).
+ * Returns a deep mapper that drops `keys` from each tag definition (an object with a string `id`).
  * @param {string[]} keys
  */
 const withoutDefinitionKeys = keys => {
@@ -34,7 +34,7 @@ const withoutDefinitionKeys = keys => {
 };
 
 /**
- * `target` with each of `methods` answering through `strip`; each batch of an async iterable goes through it.
+ * Proxies `target` so each of `methods` returns its result through `strip`; async iterables go through it per batch.
  * @param {any} target
  * @param {string[]} methods
  * @param {(value: any) => any} strip
@@ -57,8 +57,8 @@ function returningWithout(target, methods, strip) {
     });
 }
 
-// The engine's definitions name their entity (`thing`), and it keeps upstream's colors in a tag's look; the old store
-// did neither, so each side is compared without what only it has.
+// Engine definitions carry `thing` and keep color/color2 in the tag's look, not as fields; the old store has color
+// fields and no `thing`. Each side drops the keys only it has.
 const OLD_DEFINITION_METHODS = ['createTagDefinition', 'deleteTagDefinition', 'getTagDefinitionsByIds', 'queryTags', 'findTagsByNames', 'getTagChangesSince', 'streamTagDefinitionBatches'];
 const ENGINE_DEFINITION_METHODS = ['create', 'delete', 'byIds', 'query', 'findByNames', 'changes'];
 
@@ -103,9 +103,9 @@ async function pageIds(query, limit = 3) {
     }
 }
 
-describe('tag writer', () => {
-    test('lists a written tag with its coerced order and skips unchanged rewrites', async () => {
-        oracle.begin('tag writer lists a written tag with its coerced order and skips unchanged rewrites');
+describe('LibraryEngine.writeTag', () => {
+    test('coerces sort_order into the manual order and skips unchanged rewrites', async () => {
+        oracle.begin('LibraryEngine.writeTag coerces sort_order into the manual order and skips unchanged rewrites');
         const tags = [
             { id: 'a', name: 'Alpha', sort_order: 3 },
             { id: 'b', name: 'beta', sort_order: '1' },
@@ -127,8 +127,8 @@ describe('tag writer', () => {
         expect(a?.tagOrder).toBeNull();
     });
 
-    test('lists a key named only by assignments once defined', async () => {
-        oracle.begin('tag writer lists a key named only by assignments once defined');
+    test('lists a tag key known only from tagAssign in tagPage once defined', async () => {
+        oracle.begin('LibraryEngine.writeTag lists a tag key known only from tagAssign in tagPage once defined');
         await library.writeCard(directories, 'x.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'x', data: { name: 'x' } }));
         const id = library.nextId++;
         const [character] = await library.ids(lib.TYPE.character, ['x.png']);
@@ -185,7 +185,7 @@ async function settle() {
         if (!counts.some((/** @type {any} */ c) => c.approximate)) return;
         await new Promise(resolve => setTimeout(resolve, 5));
     }
-    throw new Error('a merge never finished');
+    throw new Error('settle: tagCounts still approximate after 400 polls');
 }
 
 async function setUpEntities(r, characters = 16, groups = 5) {
@@ -295,9 +295,9 @@ async function compareReads(keys, tagIds, minimum = 20) {
     expect(await tagMap(library.tags.backupAssignments())).toEqual(await tagMap(/** @type {any} */ (await metadataDb.streamEntityTagAssignmentBatches(directories))));
 }
 
-describe('tags against the old store', () => {
-    test.each([7, 8, 9])('matches the old store for definitions, merges and prunes (seed %i)', async (seed) => {
-        oracle.begin(`tags against the old store matches the old store for definitions, merges and prunes (seed ${seed})`);
+describe('library.tags vs. old store', () => {
+    test.each([7, 8, 9])('create, assign, edit, delete, prune and change feeds match (seed %i)', async (seed) => {
+        oracle.begin(`library.tags vs. old store create, assign, edit, delete, prune and change feeds match (seed ${seed})`);
         const r = rng(seed);
         const keys = await setUpEntities(r);
         const entityEnds = [await metadataDb.getEntityTagChangesEnd(directories), await library.tags.entityChangesEnd()];
@@ -402,7 +402,7 @@ async function manualPages(query, filter = {}, pageSize = 3) {
         if (!r.cursor) return ids;
         cursor = r.cursor;
     }
-    throw new Error('a manual walk never ended');
+    throw new Error('manualPages: no last page after 500 pages');
 }
 
 const oldManual = (/** @type {any} */ filter, /** @type {number} */ pageSize) => manualPages(p => metadataDb.queryTags(directories, { ...p, after: p.cursor ? metadataDb.decodeTagQueryCursor(p.cursor, 'manual') : null }), filter, pageSize);
@@ -445,9 +445,9 @@ async function setUpOrderedTags(r, n = 24) {
     return ids;
 }
 
-describe('moves and reorders against the old store', () => {
-    test.each([11, 12])('writes and orders moves as the old store does (seed %i)', async (seed) => {
-        oracle.begin(`moves and reorders against the old store writes and orders moves as the old store does (seed ${seed})`);
+describe('tags.moveDefinition and reorderDefinitions vs. old store', () => {
+    test.each([11, 12])('random moves match in sortOrders and manual pages (seed %i)', async (seed) => {
+        oracle.begin(`tags.moveDefinition and reorderDefinitions vs. old store random moves match in sortOrders and manual pages (seed ${seed})`);
         const r = rng(seed);
         const ids = await setUpOrderedTags(r);
         await compareManual();
@@ -468,8 +468,8 @@ describe('moves and reorders against the old store', () => {
         await compareOrders(ids);
     });
 
-    test('handles ties, spent gaps and unordered anchors as the old store does', async () => {
-        oracle.begin('moves and reorders against the old store handles ties, spent gaps and unordered anchors as the old store does');
+    test('moveDefinition matches across ties, spent gaps and unordered anchors', async () => {
+        oracle.begin('tags.moveDefinition and reorderDefinitions vs. old store moveDefinition matches across ties, spent gaps and unordered anchors');
         const tags = [['a', 1], ['b', 1], ['c', 1], ['d', 'no'], ['e', 'no'], ['f', 'no'], ['g', 'x'], ['h', 5], ['i', 6]];
         for (const [id, order] of tags) await both.create({ id, name: `name ${id}`, ...(order === undefined ? {} : { sort_order: order }) });
         let spread = 0;
@@ -491,8 +491,8 @@ describe('moves and reorders against the old store', () => {
         await compareOrders(tags.map(([id]) => /** @type {string} */ (id)));
     });
 
-    test.each(['alphabetical', 'by_entries'])('matches the old store for a reorder in %s mode with queued work', async (mode) => {
-        oracle.begin(`moves and reorders against the old store matches the old store for a reorder in ${mode} mode with queued work`);
+    test.each(['alphabetical', 'by_entries'])('reorderDefinitions in %s mode matches with queued edits and moves', async (mode) => {
+        oracle.begin(`tags.moveDefinition and reorderDefinitions vs. old store reorderDefinitions in ${mode} mode matches with queued edits and moves`);
         const r = rng(mode.length);
         const ids = await setUpOrderedTags(r);
         library.tags.passBatch = 5;
@@ -524,7 +524,7 @@ describe('moves and reorders against the old store', () => {
     });
 });
 
-describe('reorder pass', () => {
+describe('tags reorder pass', () => {
     const storedManual = async () => {
         const ids = [];
         let after;
@@ -537,8 +537,8 @@ describe('reorder pass', () => {
         return library.tags.tagKeys(ids);
     };
 
-    test('shows where queued moves leave tags in a read while draining', async () => {
-        oracle.begin('reorder pass shows where queued moves leave tags in a read while draining');
+    test('manual query shows queued moves and edits while the pass drains', async () => {
+        oracle.begin('tags reorder pass manual query shows queued moves and edits while the pass drains');
         const ids = await setUpOrderedTags(rng(5));
         library.tags.passBatch = 4;
         await library.tags.reorderDefinitions(ids[2], { before: ids[15] }, 'alphabetical');
@@ -556,8 +556,8 @@ describe('reorder pass', () => {
         expect(await library.tags.query({ sort: 'manual', pageSize: 2, cursor: cursorBefore })).not.toBe('invalid-cursor');
     });
 
-    test('accepts a cursor only in its own order', async () => {
-        oracle.begin('reorder pass accepts a cursor only in its own order');
+    test('a manual cursor is invalid once reorderDefinitions changes the order', async () => {
+        oracle.begin('tags reorder pass a manual cursor is invalid once reorderDefinitions changes the order');
         const ids = await setUpOrderedTags(rng(6));
         const stored = /** @type {any} */ (await library.tags.query({ sort: 'manual', pageSize: 2 })).cursor;
         const oldStored = /** @type {any} */ (await metadataDb.queryTags(directories, { sort: 'manual', pageSize: 2 })).cursor;
@@ -573,8 +573,8 @@ describe('reorder pass', () => {
         expect(await library.tags.query({ sort: 'manual', pageSize: 2, cursor: underPass })).toBe('invalid-cursor');
     });
 
-    test('orders tags with moved counts and new tags after the rest', async () => {
-        oracle.begin('reorder pass orders tags with moved counts and new tags after the rest');
+    test('by_entries puts tags whose counts changed and new tags after the rest', async () => {
+        oracle.begin('tags reorder pass by_entries puts tags whose counts changed and new tags after the rest');
         const ids = await setUpOrderedTags(rng(8));
         library.tags.passBatch = 3;
         await library.tags.reorderDefinitions(ids[0], { after: ids[1] }, 'by_entries');
@@ -599,8 +599,8 @@ describe('reorder pass', () => {
         for (const key of [...behind, 'made-meanwhile']) expect(byKey[key]).toBeGreaterThanOrEqual(live - 4);
     });
 
-    test('leaves a tag in place when its queued anchor was deleted', async () => {
-        oracle.begin('reorder pass leaves a tag in place when its queued anchor was deleted');
+    test('emits tag-move-failed and leaves the tag in place when its anchor was deleted', async () => {
+        oracle.begin('tags reorder pass emits tag-move-failed and leaves the tag in place when its anchor was deleted');
         const ids = await setUpOrderedTags(rng(10));
         for (const [o, e] of [
             [await metadataDb.reorderTagDefinitions(directories, ids[1], { after: ids[2] }, 'alphabetical'), await library.tags.reorderDefinitions(ids[1], { after: ids[2] }, 'alphabetical')],
@@ -629,8 +629,8 @@ describe('reorder pass', () => {
         await compareOrders(ids.filter((_, i) => i !== 4 && i !== 6));
     });
 
-    test('resumes a stopped pass from its recorded place', async () => {
-        oracle.begin('reorder pass resumes a stopped pass from its recorded place');
+    test('resumes after reopen from the position stored in tagPass', async () => {
+        oracle.begin('tags reorder pass resumes after reopen from the position stored in tagPass');
         const ids = await setUpOrderedTags(rng(9));
         await metadataDb.reorderTagDefinitions(directories, ids[4], { before: ids[0] }, 'alphabetical');
         await metadataDb.runTagReorderPassIfNeeded(directories);
@@ -648,7 +648,7 @@ describe('reorder pass', () => {
     });
 });
 
-describe('restore and the settings import against the old store', () => {
+describe('tags.restore and importSettingsTags vs. old store', () => {
     /** @type {any} */
     let cryptoModule;
     let uuids = 0;
@@ -720,8 +720,8 @@ describe('restore and the settings import against the old store', () => {
         undefinedTagIds: [...result.undefinedTagIds].sort((a, b) => (a.key < b.key ? -1 : 1)),
     });
 
-    test.each([true, false])('restores as the old store does (overwrite %s)', async (overwrite) => {
-        oracle.begin(`restore and the settings import against the old store restores as the old store does (overwrite ${overwrite})`);
+    test.each([true, false])('restore matches (overwrite %s)', async (overwrite) => {
+        oracle.begin(`tags.restore and importSettingsTags vs. old store restore matches (overwrite ${overwrite})`);
         const keys = await setUp();
         const { tags, tagMap } = backup(keys);
         const [old, eng] = await sameUuids(
@@ -736,8 +736,8 @@ describe('restore and the settings import against the old store', () => {
         await compareOrders(ids);
     });
 
-    test('queues a restore\'s orders behind queued moves', async () => {
-        oracle.begin('restore and the settings import against the old store queues a restore\'s orders behind queued moves');
+    test('restore queues its sort orders behind a pending reorder', async () => {
+        oracle.begin('tags.restore and importSettingsTags vs. old store restore queues its sort orders behind a pending reorder');
         const keys = await setUp();
         await metadataDb.reorderTagDefinitions(directories, 'keep', { after: 'other' }, 'alphabetical');
         await library.tags.reorderDefinitions('keep', { after: 'other' }, 'alphabetical');
@@ -755,8 +755,8 @@ describe('restore and the settings import against the old store', () => {
         await compareOrders(['keep', 'renamed', 'other', 'named', 'brand-new', 'alpha-new', 'ordered-new', 'odd']);
     });
 
-    test('imports settings tags and tag_map as the old store does', async () => {
-        oracle.begin('restore and the settings import against the old store imports settings tags and tag_map as the old store does');
+    test('importSettingsTags matches for settings.json and settings/ tags and tag_map', async () => {
+        oracle.begin('tags.restore and importSettingsTags vs. old store importSettingsTags matches for settings.json and settings/ tags and tag_map');
         const keys = await setUp();
         await library.tags.markSeedPending();
         const legacy = { tags: [{ id: 'keep', name: 'Keep from settings' }, { id: 'dropped', name: 'Dropped' }, { id: 's1', name: 'zeta' }, { id: 's2', name: 'Beta', sort_order: 0.25 }, { bad: true }], tag_map: { [keys[4]]: ['s1', 's2', 'nowhere'], 'nobody.png': ['s1'] }, other: 1 };
@@ -784,8 +784,8 @@ describe('restore and the settings import against the old store', () => {
         expect(await library.store.meta(['settings_tags_migrated', 'tags_seed_pending'])).toEqual([null, null]);
     });
 
-    test('adds upstream\'s default tags once to a new store without them', async () => {
-        oracle.begin('restore and the settings import against the old store adds upstream\'s default tags once to a new store without them');
+    test('importSettingsTags adds the default tags once to a new store', async () => {
+        oracle.begin('tags.restore and importSettingsTags vs. old store importSettingsTags adds the default tags once to a new store');
         await setUpEntities(rng(22), 1, 0);
         await library.tags.markSeedPending();
         await sameUuids(() => metadataDb.migrateSettingsTagsIfNeeded(directories), () => library.tags.importSettingsTags(directories));

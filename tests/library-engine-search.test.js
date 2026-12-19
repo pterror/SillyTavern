@@ -95,7 +95,7 @@ async function allPages(params) {
     return { keys, first };
 }
 
-describe('library search', () => {
+describe('LibraryEngine.query search', () => {
     test('pages every match once in each order', async () => {
         const model = await build(150);
         const body = (/** @type {any} */ x, /** @type {string} */ w, /** @type {boolean} */ prefix) => holds(x.description, w, prefix) || x.members.some((/** @type {string} */ m) => holds(m, w, prefix));
@@ -138,7 +138,7 @@ describe('library search', () => {
         }
     }, 120_000);
 
-    test('matches a quoted phrase as name: does', async () => {
+    test('a quoted phrase matches what name:"..." matches', async () => {
         const card = (/** @type {string} */ avatar, /** @type {string} */ name, /** @type {string} */ description) => library.writeCard({}, avatar, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name, description, data: { name, description } }), { dateAdded: 1 });
         await card('abc.png', 'a b c', '');
         await card('alpha.png', 'Alpha Beta Gamma', '');
@@ -156,7 +156,7 @@ describe('library search', () => {
         expect(await find('"10/10"')).toEqual(['other.png']);
     });
 
-    test('finds a write in the next query', async () => {
+    test('sees writeCard and deleteEntity in the next query', async () => {
         await library.writeCard({}, 'a.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Quiet', description: 'an old tower' } }), { dateAdded: 1 });
         const find = async (/** @type {string} */ s) => (/** @type {any} */ (await library.query({ search: s, sortField: 'search', limit: 5 }))).rows.map((/** @type {any} */ r) => r.id);
         expect(await find('tower')).toEqual(['a.png']);
@@ -168,8 +168,8 @@ describe('library search', () => {
     });
 });
 
-describe('word pairs', () => {
-    test('keeps pairs from the first write without a rebuild', async () => {
+describe('LibraryEngine.keepPairs', () => {
+    test('builds word pairs from the first write without a rebuild', async () => {
         const phrase = async () => (/** @type {any} */ (await library.query({ search: '"dark knight"', sortField: 'search', limit: 100, includeGroups: true }))).rows.map((/** @type {any} */ r) => r.id).sort();
         await build(60);
         const without = await phrase();
