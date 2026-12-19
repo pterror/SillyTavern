@@ -21,8 +21,8 @@ function decoded(text, decode) {
 }
 
 /**
- * The background a stored CSS `url(...)` names, as the `background/name` setting holds it: a file in the backgrounds
- * folder by its name, any other image by its path (which, unlike a background's name, holds a `/`).
+ * Converts a CSS `url(...)` to a `background/name` value: the file name for images under `backgrounds/`, else the
+ * image path. Only paths contain `/`.
  * @param {unknown} css
  * @returns {string | null}
  */
@@ -34,8 +34,8 @@ export function backgroundOfCss(css) {
 }
 
 /**
- * Upstream chat metadata as this app keeps it: the locked background as the chat's statement of `background/name`,
- * the locked persona as its statement of the persona in use (`persona`), and the rest as metadata.
+ * Converts upstream chat metadata: `custom_background` becomes a `background/name` statement, `persona` a `persona`
+ * statement; other keys stay metadata.
  * @param {Record<string, unknown>} metadata
  * @returns {{ metadata: Record<string, unknown>, statements: import('./settings-cascade.js').Statement[] }}
  */

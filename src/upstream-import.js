@@ -45,9 +45,9 @@ export async function upstreamImportPending(lib) {
 }
 
 /**
- * Keeps upstream's characters' extra books for the import, which runs once the characters are in the store.
+ * Stores upstream `charLore` for `importCharLore`, which runs after characters are imported.
  * @param {import('./library-engine.js').LibraryEngine} lib
- * @param {Record<string, any>} settings Upstream's settings, as its files hold them.
+ * @param {Record<string, any>} settings upstream settings.json
  */
 export async function saveUpstreamCharLore(lib, settings) {
     const charLore = CHAR_LORE_PATHS.map(p => getAtPath(settings, p)).find(Array.isArray);
@@ -172,8 +172,8 @@ async function runImport(store, directories) {
      * @param {string} name
      * @param {'chats' | 'groupChats'} kind
      * @param {{avatar?: string, groupId?: string}} owner
-     * @param {{ file: string, metadata: Record<string, unknown> }} [groupMetadata] The chat's metadata as an upstream
-     *   group file from before chat file headers kept it.
+     * @param {{ file: string, metadata: Record<string, unknown> }} [groupMetadata] Chat metadata from a pre-1.19.0
+     *   group file (see `oldGroupChatMetadata`).
      */
     const importChatFile = async (file, tree, treeSpeaker, name, kind, owner, groupMetadata) => {
         const where = rel(file);
@@ -183,7 +183,7 @@ async function runImport(store, directories) {
         }
         const named = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
         if (named.length) {
-            report.present.push({ file: where, why: `its owner has a chat named "${name}" already` });
+            report.present.push({ file: where, why: `owner already has a chat named "${name}"` });
             return;
         }
         const parsed = parseChatFile(await fs.promises.readFile(file, 'utf8'));
@@ -194,7 +194,7 @@ async function runImport(store, directories) {
         const header = /** @type {Record<string, any> | null} */ (parsed.header);
         let metadata = header?.chat_metadata;
         if (groupMetadata && hasContent(metadata) && JSON.stringify(metadata) !== JSON.stringify(groupMetadata.metadata)) {
-            report.notImported.push({ file: groupMetadata.file, why: `the metadata of chat "${name}": its chat file has other metadata of its own` });
+            report.notImported.push({ file: groupMetadata.file, why: `metadata of chat "${name}": chat file has its own metadata` });
         } else if (groupMetadata) {
             metadata = groupMetadata.metadata;
         }
@@ -203,7 +203,7 @@ async function runImport(store, directories) {
             tree, treeSpeaker, name, messages, metadata, actor,
         });
         if (!imported.ok) {
-            report.notImported.push({ file: where, why: `the chat couldn't be stored (${imported.reason})` });
+            report.notImported.push({ file: where, why: `cannot store chat: ${imported.reason}` });
             return;
         }
         map.chats[where] = `b${imported.bookmark}`;
@@ -255,7 +255,7 @@ async function runImport(store, directories) {
     for (const [group, left] of groupChatMetadata) {
         const listed = new Set(groupChats.get(group));
         for (const id of left.keys()) {
-            report.notImported.push({ file: /** @type {string} */ (groupFiles.get(group)), why: `the metadata of chat "${id}": ${listed.has(id) ? 'no chat file' : 'the group doesn\'t list the chat'}` });
+            report.notImported.push({ file: /** @type {string} */ (groupFiles.get(group)), why: `metadata of chat "${id}": ${listed.has(id) ? 'no chat file' : 'chat not listed in group'}` });
         }
     }
 
@@ -338,7 +338,7 @@ function readMap(mapPath) {
         const importMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
         if (importMap && typeof importMap.chats === 'object' && importMap.chats !== null) return { chats: importMap.chats };
     } catch {
-        // None yet.
+        // Missing or invalid map: start empty.
     }
     return { chats: {} };
 }
@@ -381,12 +381,12 @@ function directoriesIn(dir) {
 }
 
 /**
- * Upstream before 1.19.0 (SillyTavern#4805) kept each group chat's metadata in the group file: the current chat's as
- * `chat_metadata`, the others' by chat id as `past_metadata`.
+ * Before 1.19.0 (SillyTavern#4805) upstream kept group chat metadata in the group file: the current chat's as
+ * `chat_metadata`, others' by chat id in `past_metadata`.
  * @param {unknown} chatId
  * @param {unknown} chatMetadata
  * @param {unknown} pastMetadata
- * @returns {Map<string, Record<string, unknown>>} each chat's metadata that has any, by chat id
+ * @returns {Map<string, Record<string, unknown>>} non-empty metadata by chat id
  */
 function oldGroupChatMetadata(chatId, chatMetadata, pastMetadata) {
     /** @type {Map<string, Record<string, unknown>>} */
@@ -413,18 +413,18 @@ function messageOf(err) {
 
 /**
  * @param {import('./users.js').UserDirectoryList} directories
- * @returns {Promise<void>} once no import of the user's upstream data is running
+ * @returns {Promise<void>} resolves when no upstream import is running for `directories`
  */
 export async function upstreamImportSettled(directories) {
     await running.get(path.resolve(directories.root))?.catch(() => {});
 }
 
-/** @type {Map<string, Promise<void>>} by account folder, the import of its upstream data the server is to make */
+/** @type {Map<string, Promise<void>>} account root -> pending upstream import */
 const expected = new Map();
 
 /**
- * The server is to import the upstream data of the account at `root` (`resumeUpstreamImport`), which is done, or
- * found not needed or failed, once `done` settles.
+ * Registers a pending upstream import (`resumeUpstreamImport`) for `root`; `done` settles when it finishes, is
+ * skipped, or fails.
  * @param {string} root
  * @param {Promise<unknown>} done
  */
@@ -434,8 +434,8 @@ export function expectUpstreamImport(root, done) {
 
 /**
  * @param {import('./users.js').UserDirectoryList} directories
- * @returns {Promise<void>} once the account's upstream data the server is to import is imported, so what refers to it
- *   (upstream's itemized prompts) finds it
+ * @returns {Promise<void>} resolves after the pending upstream import settles, so dependents (upstream itemized
+ *   prompts) find the imported chats
  */
 export async function upstreamDataImported(directories) {
     await expected.get(path.resolve(directories.root));

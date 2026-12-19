@@ -169,9 +169,9 @@ test('imports an old upstream group\'s chat metadata into its chats', async () =
     assert.equal('chat_metadata' in group || 'past_metadata' in group, false);
     const why = run.notImported.filter(n => n.file === `groups/${id}.json`).map(n => n.why).sort();
     assert.deepEqual(why, [
-        'the metadata of chat "Old gone": no chat file',
-        'the metadata of chat "Old headed": its chat file has other metadata of its own',
-        'the metadata of chat "Old unlisted": the group doesn\'t list the chat',
+        'metadata of chat "Old gone": no chat file',
+        'metadata of chat "Old headed": chat file has its own metadata',
+        'metadata of chat "Old unlisted": chat not listed in group',
     ]);
 });
 
