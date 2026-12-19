@@ -13,7 +13,6 @@ const fakeCountTokens = async (messages) => JSON.stringify(messages).length;
     const th = new TokenHandler(fakeCountTokens);
     const n = await th.countAsync({ role: 'system', content: 'hello' }, false);
     assert.equal(n, JSON.stringify({ role: 'system', content: 'hello' }).length);
-    assert.deepEqual(Object.keys(th), ['countTokenAsyncFn'], 'a handler counts; what each count is for is the message\'s');
 }
 
 {

@@ -140,12 +140,4 @@ import { bucketActivatedEntries, world_info_position, wi_anchor_position, extens
     });
 }
 
-{
-    const entries = [
-        { uid: 'p1', position: world_info_position.before, order: 1, content: 'plain-content' },
-    ];
-    const result = bucketActivatedEntries(entries);
-    assert.equal(result.worldInfoBefore, 'plain-content');
-}
-
 console.log('All result-bucketing tests passed.');

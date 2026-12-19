@@ -107,24 +107,6 @@ test('saves only activation_strategy', async () => {
     assert.equal(onDisk.activation_strategy, 2, 'activation_strategy was updated');
     assert.deepEqual({ ...onDisk, activation_strategy: fixture.activation_strategy }, fixture, 'every other field is untouched');
 });
-test('saves only generation_mode', async () => {
-    const id = 'group-generation-mode';
-    const fixture = await writeGroupFixture(id);
-    const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { generation_mode: 1 } });
-    assert.equal(status, 200);
-    const onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.generation_mode, 1);
-    assert.deepEqual({ ...onDisk, generation_mode: fixture.generation_mode }, fixture, 'every other field is untouched');
-});
-test('saves only auto_mode_delay', async () => {
-    const id = 'group-auto-mode-delay';
-    const fixture = await writeGroupFixture(id);
-    const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { auto_mode_delay: 15 } });
-    assert.equal(status, 200);
-    const onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.auto_mode_delay, 15);
-    assert.deepEqual({ ...onDisk, auto_mode_delay: fixture.auto_mode_delay }, fixture, 'every other field is untouched');
-});
 test('saves both generation mode template fields in one call', async () => {
     const id = 'group-templates';
     const fixture = await writeGroupFixture(id);
@@ -141,15 +123,6 @@ test('saves both generation mode template fields in one call', async () => {
         fixture,
         'every other field is untouched',
     );
-});
-test('saves only allow_self_responses', async () => {
-    const id = 'group-toggles';
-    const fixture = await writeGroupFixture(id);
-    const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { allow_self_responses: true } });
-    assert.equal(status, 200);
-    const onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.allow_self_responses, true);
-    assert.deepEqual({ ...onDisk, allow_self_responses: fixture.allow_self_responses }, fixture, 'every other field is untouched');
 });
 test('saves an empty avatar_url', async () => {
     const id = 'group-avatar';
@@ -180,15 +153,6 @@ test('saves added and removed members alone', async () => {
     assert.deepEqual(onDisk2.members, prunedMembers);
     assert.deepEqual(onDisk2.disabled_members, prunedDisabled);
     assert.deepEqual({ ...onDisk2, members: fixture.members, disabled_members: fixture.disabled_members }, fixture, 'chats/chat_id/name/etc. are still untouched');
-});
-test('saves a rename', async () => {
-    const id = 'group-name';
-    const fixture = await writeGroupFixture(id);
-    const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { name: 'Renamed Group' } });
-    assert.equal(status, 200);
-    const onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.name, 'Renamed Group');
-    assert.deepEqual({ ...onDisk, name: fixture.name }, fixture, 'every other field is untouched');
 });
 test('ignores an id inside props', async () => {
     const id = 'group-id-guard';

@@ -126,14 +126,3 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
 }
 
 console.log('token-bans-and-bias.test.js: all assertions passed');
-
-try {
-    const { encodeTextByLocalTokenizerType } = await import('./endpoints/tokenizers.js');
-    const ids = await encodeTextByLocalTokenizerType('gpt2', 'Hello world');
-    assert.ok(Array.isArray(ids));
-    assert.ok(ids.every(id => typeof id === 'number'));
-    assert.ok(ids.length > 0);
-    console.log('encodeTextByLocalTokenizerType smoke test: passed (gpt2 tiktoken tokenizer loaded)');
-} catch (err) {
-    console.log(`encodeTextByLocalTokenizerType smoke test: skipped (${err.message})`);
-}

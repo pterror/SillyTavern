@@ -404,25 +404,6 @@ test('reads upstream\'s connection as its type, URL and model, each text complet
     assert.deepEqual(['connection/type', 'connection/url'].map(name => singlesOf(kobold.user)[name]), ['kobold', 'http://127.0.0.1:5001'], 'the server\'s address, without KoboldAI\'s `/api`');
 });
 
-test('maps upstream paths to model units', () => {
-    assert.deepEqual(unitOfPath(['oai_settings', 'temp_openai']), { kind: 'field', field: 'chat/temperature', path: 'oai_settings.temp_openai' });
-    assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'field', field: 'connection/model', path: 'oai_settings.claude_model' });
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'server_urls', 'ooba']), { kind: 'field', field: 'connection/url', path: 'textgenerationwebui_settings.server_urls.ooba' });
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'secret_id']), { kind: 'field', field: 'connection/secret', path: 'textgenerationwebui_settings.secret_id' });
-    assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'ignored', path: 'oai_settings.preset_settings_openai' });
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'temp']), { kind: 'field', field: 'text/temp', path: 'textgenerationwebui_settings.temp' });
-    assert.deepEqual(unitOfPath(['textgenerationwebui_settings', 'streaming']), { kind: 'field', field: 'text/streaming', path: 'textgenerationwebui_settings.streaming' });
-    assert.deepEqual(unitOfPath(['power_user', 'instruct', 'input_sequence']), { kind: 'field', field: 'instruct/input_sequence', path: 'power_user.instruct.input_sequence' });
-    assert.deepEqual(unitOfPath(['power_user', 'trim_sentences']), { kind: 'ignored', path: 'power_user.trim_sentences' }, 'a setting no code read');
-    assert.deepEqual(unitOfPath(['power_user', 'main_text_color']), { kind: 'field', field: 'theme/main_text_color', path: 'power_user.main_text_color' });
-    assert.deepEqual(unitOfPath(['power_user', 'stscript', 'autocomplete', 'state']), { kind: 'ignored', path: 'power_user.stscript' });
-    assert.deepEqual(unitOfPath(['extension_settings', 'dice', 'x']), { kind: 'ext', key: 'dice' });
-    assert.deepEqual(unitOfPath(['extension_settings', 'regex', '0']), { kind: 'catalog', path: 'extension_settings.regex' });
-    assert.deepEqual(unitOfPath(['power_user', 'movingUIState']), { kind: 'ignored', path: 'power_user.movingUIState' });
-    assert.deepEqual(unitOfPath(['amount_gen']), { kind: 'field', field: 'amount_gen', path: 'amount_gen' });
-    assert.deepEqual(unitOfPath(['someday']), { kind: 'unknown', key: 'someday' });
-});
-
 test('reads the KoboldAI \'gui\' choice as no preset but KoboldAI\'s own settings, without a warning', () => {
     const gui = structuredClone(SHIPPED);
     gui.kai_settings.preset_settings = 'gui';

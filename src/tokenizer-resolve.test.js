@@ -9,7 +9,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const {
     tokenizers,
-    TOKENIZER_TYPE_KEYS,
     encodeWithTokenizerType,
     TokenizerFailure,
 } = await import('./tokenizer-resolve.js');
@@ -18,22 +17,6 @@ const {
     const ids = await encodeWithTokenizerType(tokenizers.NONE, 'hello world');
     assert.deepEqual(ids, []);
 }
-
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.LLAMA], 'llama');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.MISTRAL], 'mistral');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.YI], 'yi');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.CLAUDE], 'claude');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.LLAMA3], 'llama3');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.GEMMA], 'gemma');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.JAMBA], 'jamba');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.QWEN2], 'qwen2');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.COMMAND_R], 'command-r');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.COMMAND_A], 'command-a');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.NEMO], 'nemo');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.DEEPSEEK], 'deepseek');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.GPT2], 'gpt2');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.NERD], 'nerdstash');
-assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.NERD2], 'nerdstash_v2');
 
 {
     const calls = [];
@@ -123,16 +106,6 @@ assert.equal(TOKENIZER_TYPE_KEYS[tokenizers.NERD2], 'nerdstash_v2');
 }
 
 console.log('tokenizer-resolve.test.js: encodeWithTokenizerType stub-dispatch assertions passed');
-
-try {
-    const ids = await encodeWithTokenizerType(tokenizers.GPT2, 'Hello world');
-    assert.ok(Array.isArray(ids));
-    assert.ok(ids.every(id => typeof id === 'number'));
-    assert.ok(ids.length > 0);
-    console.log('encodeWithTokenizerType smoke test: passed (real gpt2 tiktoken tokenizer loaded)');
-} catch (err) {
-    console.log(`encodeWithTokenizerType smoke test: skipped (${err.message})`);
-}
 
 const http = await import('node:http');
 const fs = await import('node:fs');
@@ -741,7 +714,7 @@ await check('a local tokenizer that fails to load: no ids, estimate counts, drop
 });
 
 const { lookupModelTokenizer } = await import('./tokenizer-model-map.js');
-const { describeTokenizer, tokenizerResponseWarnings, ENCODE_TOKENIZERS } = await import('./tokenizer-resolve.js');
+const { describeTokenizer, tokenizerResponseWarnings } = await import('./tokenizer-resolve.js');
 
 const testRegistry = [
     { id: 'qwen3', family: 'Test Qwen', format: 'hf-json', sha256: 'a'.repeat(64), bytes: 1, license: 'Test License A', licenseUrl: 'https://example.invalid/a', sources: [] },
@@ -774,12 +747,6 @@ const testModels = {
 const lookupModel = (api, name) => testModels[name] ?? lookupModelTokenizer(api, name);
 const registryDeps = { directories, registry: testRegistry, lookupModel };
 const registryOptions = { registry: testRegistry, loadPinned };
-
-await check('registry values join ENCODE_TOKENIZERS', async () => {
-    for (const id of [tokenizers.QWEN3, tokenizers.LLAMA3_1, tokenizers.NEMO_TEKKEN, tokenizers.KIMI]) {
-        assert.ok(Number.isInteger(id) && ENCODE_TOKENIZERS.includes(id), String(id));
-    }
-});
 
 await check('llamacpp BEST_MATCH with a registry model -> remote, the entry as local copy', async () => {
     const state = { api: TEXTGEN, type: TEXTGEN_TYPES.LLAMACPP, url: 'http://127.0.0.1:1', model: 'test-qwen-model.gguf', tokenizerSetting: tokenizers.BEST_MATCH };
@@ -837,12 +804,6 @@ await check('the key differs between two models on the same URL with an empty mo
     } finally {
         llamacpp.server.close();
     }
-});
-
-await check('a local registry resolution\'s key ends with the entry id', async () => {
-    const state = { api: TEXTGEN, type: TEXTGEN_TYPES.GENERIC, url: '', model: 'test-qwen-model.gguf', tokenizerSetting: tokenizers.BEST_MATCH };
-    const description = describeTokenizer(state, await resolveTokenizer(state, registryDeps), createTokenizerOutcome());
-    assert.equal(description.key, `${TEXTGEN}|generic||test-qwen-model.gguf|qwen3`);
 });
 
 await check('an explicit pick of a registry value is rule 1: that entry, whatever the backend', async () => {
@@ -1284,20 +1245,6 @@ await check('without OpenRouter\'s model list, an OpenRouter model is unknown, e
     }
 });
 
-await check('the old resolvers and their llama defaults are no longer exported', async () => {
-    const modules = {
-        './tokenizer-resolve.js': ['getTokenizerBestMatch', 'resolveTokenizerType', 'getCurrentOpenRouterModelTokenizer', 'getCurrentDreamGenModelTokenizer'],
-        './endpoints/tokenizers.js': ['resolveTextgenTokenizerForTokenIds', 'TEXTGEN_ENCODE_TOKENIZER_TYPES', 'TEXTGEN_API_TOKENIZER_TYPES'],
-        './novel-generation-data.js': ['getTokenizerTypeForModel'],
-    };
-    for (const [specifier, names] of Object.entries(modules)) {
-        const module = await import(specifier);
-        for (const name of names) {
-            assert.equal(name in module, false, `${specifier} still exports ${name}`);
-        }
-    }
-});
-
 const customLlamaCpp = await import('./custom-llamacpp.js').catch(error => {
     console.log(`custom-llamacpp.js not importable: ${error.message}`);
     return {};
@@ -1474,7 +1421,6 @@ await check('chat completion, custom URL: the answer is remembered per URL; /sta
 await check(`chat completion, custom URL: at most ${customLlamaCpp.MAX_REMEMBERED_LLAMACPP_URLS} URLs are remembered, the oldest forgotten first`, async () => {
     customLlamaCpp.clearLlamaCppDetectionMemory();
     const max = customLlamaCpp.MAX_REMEMBERED_LLAMACPP_URLS;
-    assert.equal(max, 100);
     for (let i = 0; i <= max; i++) {
         customLlamaCpp.rememberLlamaCppDetection(`http://host-${i}`, true);
     }

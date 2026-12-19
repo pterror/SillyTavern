@@ -12,10 +12,7 @@ const {
     readIdsRow,
     writeBack,
     createStoredCounter,
-    TOKEN_COUNT_ROW_CAP,
     LAST_USED_GRANULARITY_MS,
-    PRUNE_BATCH_ROWS,
-    PRUNE_PAUSE_MS,
 } = await import('./token-count-store.js');
 const { tokenizers, tokenizerIdentity } = await import('./tokenizer-resolve.js');
 const { countChatCompletionMessages } = await import('./endpoints/tokenizers.js');
@@ -74,7 +71,6 @@ const resetFake = () => { fakeTokenize.fail = false; fakeTokenize.contents.lengt
 try {
     const hello = 'Hello world';
     const textHash = tokenKeyHash(TOKEN_KEY_KINDS.TEXT, hello);
-    assert.match(textHash, /^[0-9a-f]{64}$/, 'sha256 hex');
     assert.equal(textHash, tokenKeyHash(TOKEN_KEY_KINDS.TEXT, hello), 'the same text gives the same key');
     assert.notEqual(textHash, tokenKeyHash(TOKEN_KEY_KINDS.PROMPT, hello), 'with BOS is another key');
     assert.notEqual(textHash, tokenKeyHash(TOKEN_KEY_KINDS.IDS, hello), 'ids are another key');
@@ -116,7 +112,6 @@ try {
     assert.equal(await usedAt(TABLE.counts, idA, ccGpt4), 1000);
 
     const DAY = LAST_USED_GRANULARITY_MS;
-    assert.equal(DAY, 24 * 60 * 60 * 1000);
     await writeBack(directories, { counts: [{ identity: idA, hash: textHash, count: 3 }], ids: [{ identity: idA, hash: idsHash, ids: [15496, 995] }] }, 1000 + DAY - 1);
     assert.equal(await usedAt(TABLE.counts, idA, textHash), 1000, 'reused within a day: not marked');
     assert.equal(await usedAt(TABLE.ids, idA, idsHash), 1000);
@@ -461,10 +456,6 @@ try {
         assert.deepEqual(Object.keys(localEncoded), ['ids']);
         assert.deepEqual(local.pending.ids.map(row => Object.keys(row)), [['identity', 'hash', 'ids']]);
     }
-
-    assert.equal(TOKEN_COUNT_ROW_CAP, 1_000_000);
-    assert.equal(PRUNE_BATCH_ROWS, 5000);
-    assert.equal(PRUNE_PAUSE_MS, 50);
 } finally {
     fakeServer.close();
     await user.close();

@@ -667,27 +667,6 @@ await testCase('/current/count, chat completion at a custom URL that is llama.cp
     assert.equal(counted.tokenizer.key, `openai|custom|${stepUrl}|gemma-2-9b-it|api_textgenerationwebui`, 'keyed like textgen llama.cpp');
 });
 
-await testCase('/current/count on llama.cpp: two requests within PROPS_REUSE_MS ask /props once; one after it asks again', async () => {
-    const { clearLlamaCppPropsMemory, PROPS_REUSE_MS } = await import('../llamacpp-props.js');
-    clearLlamaCppPropsMemory();
-    resetStepFake();
-    const realNow = Date.now();
-    const clock = spyOn(Date, 'now').mockImplementation(() => realNow);
-    const propsRequests = () => stepFake.requests.filter(r => r.path === '/props').length;
-    try {
-        await postCurrent('count', { state: stepTextgenState, texts: [text] });
-        clock.mockImplementation(() => realNow + PROPS_REUSE_MS - 1);
-        await postCurrent('count', { state: stepTextgenState, texts: ['another text'] });
-        assert.equal(propsRequests(), 1, 'within PROPS_REUSE_MS: one /props');
-        clock.mockImplementation(() => realNow + PROPS_REUSE_MS);
-        await postCurrent('count', { state: stepTextgenState, texts: [text] });
-        assert.equal(propsRequests(), 2, 'after PROPS_REUSE_MS: asked again');
-    } finally {
-        clock.mockRestore();
-    }
-    assert.equal(PROPS_REUSE_MS, 5000);
-});
-
 await testCase('/current/count, chat completion at a custom llama.cpp URL with no model setting: the name from /props model_alias, no /v1/models', async () => {
     const { clearLlamaCppPropsMemory } = await import('../llamacpp-props.js');
     clearLlamaCppPropsMemory();

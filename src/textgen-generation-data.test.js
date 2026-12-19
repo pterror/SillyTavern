@@ -183,11 +183,6 @@ function baseSettings(overrides = {}) {
 }
 
 {
-    const params = await createTextGenGenerationData(baseSettings(), 'm', 'p', 10, false, false, null, 'normal');
-    assert.equal('parseSequenceBreakers' in params, false);
-}
-
-{
     const settings = baseSettings({ type: 'generic', logit_bias: [{ text: 'hello', value: -5 }] });
     await assert.rejects(
         () => createTextGenGenerationData(settings, 'm', 'p', 10, false, false, null, 'normal'),

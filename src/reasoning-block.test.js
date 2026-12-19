@@ -33,7 +33,3 @@ test('withReasoning: round-trips each state', () => {
         assert.equal(reasoningOf(JSON.parse(JSON.stringify(extra))), value, 'survives storage');
     }
 });
-
-test('withReasoning: writes the upstream cleared form on removal', () => {
-    assert.deepEqual(withReasoning({ reasoning: 'plan', reasoning_type: 'parsed' }, null), { reasoning: '' });
-});

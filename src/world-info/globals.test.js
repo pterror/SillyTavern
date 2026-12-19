@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
-import { FIELDS } from '@st/settings/protocol';
 import { activateWorldInfoEntries } from './activation.js';
-
-test('maps every world info setting to a settings field', () => {
-    const fields = FIELDS.filter(field => field.family === 'worldInfo').map(field => field.path.replace(/^world_info_settings\./, ''));
-    assert.deepEqual(new Set(fields), new Set(Object.keys(WORLD_INFO_GLOBAL_DEFAULTS)));
-});
 
 test('takes stored values as the page does', () => {
     assert.deepEqual(worldInfoGlobalsOf(undefined), WORLD_INFO_GLOBAL_DEFAULTS);

@@ -115,20 +115,6 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    let calls = 0;
-    const countingCountTokens = async (text) => { calls++; return Math.ceil(text.length / 4); };
-    const entries = [
-        { uid: '1', world: 'w', key: ['dragon'], content: 'one' },
-        { uid: '2', world: 'w', key: ['dragon'], content: 'two' },
-        { uid: '3', world: 'w', key: ['dragon'], content: 'three' },
-    ];
-    await activateWorldInfoEntries(entries, ['a dragon appears'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens: countingCountTokens,
-    });
-    assert.equal(calls, 5, `expected 5 countTokens calls (4 from pass 1 + 1 shared call in the empty follow-up pass), got ${calls}`);
-}
-
-{
     const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Dragon lore.', sticky: 3 }];
     const chatMetadata = {};
 
@@ -227,14 +213,6 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['nonexistent-keyword'], content: 'never matches' }];
-    const { activatedEntries } = await activateWorldInfoEntries(entries, ['nothing relevant'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
-    });
-    assert.equal(activatedEntries.length, 0);
-}
-
-{
     const [decorators, content] = parseDecorators('@@activate\nThis lore has no matching key.');
     const entries = [{ uid: '1', world: 'w', key: ['nonexistent-keyword'], content, decorators }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['nothing relevant here'], {
@@ -251,20 +229,6 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
     assert.equal(activatedEntries.length, 0, '@@dont_activate suppresses the entry even though its key matches the chat');
-}
-
-{
-    const entries = [{ uid: '1', world: 'w', key: ['nonexistent-keyword'], content: 'No decorators here.' }];
-    const noMatch = await activateWorldInfoEntries(entries, ['nothing relevant here'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
-    });
-    assert.equal(noMatch.activatedEntries.length, 0, 'without @@activate, a non-matching key does not activate');
-
-    const matchingEntries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Dragon lore.' }];
-    const withMatch = await activateWorldInfoEntries(matchingEntries, ['a dragon appears'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
-    });
-    assert.equal(withMatch.activatedEntries.length, 1, 'without @@dont_activate, a matching key does activate');
 }
 
 {

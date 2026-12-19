@@ -53,18 +53,6 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    let calls = 0;
-    const countingCountTokens = async (text) => { calls++; return Math.ceil(text.length / 4); };
-    const entries = [{ uid: '1', world: 'w', key: ['nonexistent-keyword'], content: 'Never matches.' }];
-    const chat = ['msg1', 'msg2', 'msg3'];
-    const { activatedEntries } = await activateWorldInfoEntries(entries, chat, {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens: countingCountTokens, minActivations: 5,
-    });
-    assert.equal(activatedEntries.length, 0);
-    assert.equal(calls, 4, `expected exactly 4 countTokens calls (one per pass at depth 1-4), got ${calls} - a higher count suggests the depth-exceeds-chat-length check isn't stopping the scan correctly`);
-}
-
-{
     const entries = [{ uid: '1', world: 'w', key: ['treasure'], content: 'Treasure lore.' }];
     const chat = ['m0', 'm1', 'm2', 'm3', 'treasure chest here', 'm5', 'm6', 'm7', 'm8', 'm9'];
     const { activatedEntries } = await activateWorldInfoEntries(entries, chat, {

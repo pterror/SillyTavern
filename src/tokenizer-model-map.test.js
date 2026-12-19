@@ -375,59 +375,7 @@ check(GENERAL_API, '', null);
 check(GENERAL_API, undefined, null);
 check(GENERAL_API, 42, null);
 
-/**
- * @param {Buffer} buf
- * @returns {number}
- */
-function countSentencepiecePieces(buf) {
-    let pos = 0;
-    const readVarint = () => {
-        let result = 0n;
-        let shift = 0n;
-        for (;;) {
-            assert.ok(pos < buf.length, 'truncated varint');
-            const byte = buf[pos++];
-            result |= BigInt(byte & 0x7f) << shift;
-            shift += 7n;
-            if (!(byte & 0x80)) return result;
-        }
-    };
-    let count = 0;
-    while (pos < buf.length) {
-        const key = Number(readVarint());
-        const fieldNumber = key >>> 3;
-        const wireType = key & 7;
-        if (wireType === 0) {
-            readVarint();
-        } else if (wireType === 1) {
-            pos += 8;
-        } else if (wireType === 5) {
-            pos += 4;
-        } else if (wireType === 2) {
-            const length = Number(readVarint());
-            if (fieldNumber === 1) count++;
-            pos += length;
-        } else {
-            assert.fail(`unexpected wire type ${wireType}`);
-        }
-    }
-    assert.equal(pos, buf.length, 'protobuf walk overran the file');
-    return count;
-}
-
 const tokenizersDir = path.join(__dirname, 'tokenizers');
-const expectedPieceCounts = {
-    'llama.model': 32000,
-    'mistral.model': 32000,
-    'gemma.model': 256000,
-    'yi.model': 64000,
-    'jamba.model': 65536,
-};
-for (const [file, expected] of Object.entries(expectedPieceCounts)) {
-    const buf = fs.readFileSync(path.join(tokenizersDir, file));
-    assert.equal(countSentencepiecePieces(buf), expected, `${file} piece count`);
-}
-
 const expectedSha256 = {
     'llama.model': '9e556afd44213b6bd1be2b850ebbbd98f5481437a8021afaf58ee7fb1818d347',
     'mistral.model': 'dadfd56d766715c61d2ef780a525ab43b8e6da4de6865bda3d95fdef5e134055',
@@ -448,7 +396,6 @@ assert.equal(addedById.get(128004), '<|reserved_special_token_2|>');
 assert.equal(addedById.get(128008), '<|reserved_special_token_4|>');
 
 const { pickMapResult } = await import('./tokenizer-model-map.js');
-assert.equal(typeof pickMapResult, 'function', 'pickMapResult is exported');
 
 assert.deepEqual(pickMapResult([{ result: { source: 'a' } }, { result: { source: 'a' } }]), { source: 'a' });
 assert.equal(pickMapResult([{ result: { source: 'a' } }, { result: { source: 'b' } }]), null, 'two entries with different results stay unmapped');

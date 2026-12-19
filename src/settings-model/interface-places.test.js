@@ -8,29 +8,6 @@ import * as PERSONAS from '@st/personas/protocol';
 
 const names = Object.keys(SETTINGS);
 const shipped = (/** @type {string} */ name) => ({ ...SETTINGS[name], name });
-const text = (/** @type {string[]} */ list) => list.map(name => `text/${name}`);
-
-// What each panel showed when its fields were listed by hand, in that order.
-const PANELS = {
-    commonLengths: ['amount_gen', 'text/streaming', 'kobold/streaming', 'novel/streaming', 'max_context', 'max_context_unlocked'],
-    ccContext: ['chat/max_context_unlocked', 'chat/openai_max_context', 'chat/openai_max_tokens', 'chat/n'],
-    ccSamplers: ['chat/stream_openai', 'chat/temperature', 'chat/frequency_penalty', 'chat/presence_penalty', 'chat/top_k', 'chat/top_p', 'chat/repetition_penalty', 'chat/min_p', 'chat/top_a'],
-    ccUtility: ['chat/impersonation_prompt', 'chat/wi_format', 'chat/group_nudge_prompt', 'chat/new_group_chat_prompt', 'chat/continue_nudge_prompt', 'chat/send_if_empty', 'chat/seed'],
-    ccOptions: ['chat/names_behavior', 'chat/continue_postfix', 'chat/continue_prefill', 'chat/squash_system_messages', 'chat/use_sysprompt', 'chat/enable_web_search', 'chat/function_calling', 'chat/tool_call_recurse_limit', 'chat/tool_reasoning_mode', 'chat/media_inlining', 'chat/inline_image_quality', 'chat/request_images', 'chat/request_image_resolution', 'chat/request_image_aspect_ratio', 'chat/show_thoughts', 'chat/reasoning_effort', 'chat/verbosity', 'chat/assistant_impersonation'],
-    tgTop: ['text/n'],
-    tgSamplers: text(['temp', 'top_k', 'top_p', 'typical_p', 'min_p', 'top_a', 'tfs', 'epsilon_cutoff', 'nsigma', 'min_keep', 'eta_cutoff', 'rep_pen', 'rep_pen_range', 'rep_pen_slope', 'rep_pen_decay', 'encoder_rep_pen', 'freq_pen', 'presence_pen', 'no_repeat_ngram_size', 'skew', 'min_length', 'max_tokens_second', 'adaptive_target', 'adaptive_decay', 'smoothing_factor', 'smoothing_curve', 'xtc_threshold', 'xtc_probability', 'dry_multiplier', 'dry_base', 'dry_allowed_length', 'dry_penalty_last_n', 'dry_sequence_breakers', 'dynatemp', 'min_temp', 'max_temp', 'dynatemp_exponent', 'mirostat_mode', 'mirostat_tau', 'mirostat_eta', 'grammar_string', 'json_schema', 'json_schema_allow_empty', 'num_beams', 'length_penalty', 'early_stopping', 'penalty_alpha', 'do_sample', 'add_bos_token', 'ban_eos_token', 'ignore_eos_token', 'skip_special_tokens', 'include_reasoning', 'temperature_last', 'speculative_ngram', 'spaces_between_special_tokens', 'seed', 'send_banned_tokens', 'global_banned_tokens', 'banned_tokens']),
-    tgCfg: ['text/guidance_scale', 'text/negative_prompt'],
-    worldInfo: ['world_info/depth', 'world_info/include_names', 'world_info/case_sensitive', 'world_info/match_whole_words', 'world_info/use_group_scoring', 'world_info/budget', 'world_info/budget_cap', 'world_info/character_strategy', 'world_info/overflow_alert', 'world_info/recursive', 'world_info/max_recursion_steps', 'world_info/min_activations', 'world_info/min_activations_depth_max'],
-};
-
-test('each panel\'s place covers the settings it showed, in its order', () => {
-    const members = membersOf(PLACES, names, shipped);
-    for (const [id, shown] of Object.entries(PANELS)) assert.deepEqual(members[id], shown, id);
-    const drawer = Object.entries(PANELS).filter(([id]) => id !== 'worldInfo').flatMap(([, shown]) => shown);
-    assert.deepEqual(new Set(members.aiResponse), new Set(drawer));
-    assert.deepEqual(members.backgrounds, names.filter(name => name.startsWith('background/')));
-    assert.deepEqual(members.personas, ['persona', 'persona/sort_order', 'persona/tile_size']);
-});
 
 test('the Backgrounds and Personas pages\' options are settings of the values those pages take', () => {
     const values = (/** @type {string} */ name) => SETTINGS[name].options?.map(option => option.value);

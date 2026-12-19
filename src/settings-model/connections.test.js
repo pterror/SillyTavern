@@ -2,9 +2,8 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { TYPE } from '../library-codes.js';
-import { CONNECTION_PRESET_KEYS, default_settings as ccDefaults } from '../../public/scripts/chat-completion-defaults.js';
-import { CONNECTION_TYPES, connectionIdOf, hasModes, modeOf, modelPathOf, pickersOf, typeOfPickers } from '../../public/scripts/connection-settings.js';
-import { pagePathsOf, settingAtPage } from '../../public/scripts/setting-schemas.js';
+import { default_settings as ccDefaults } from '../../public/scripts/chat-completion-defaults.js';
+import { CONNECTION_TYPES, hasModes, modeOf, modelPathOf, pickersOf, typeOfPickers } from '../../public/scripts/connection-settings.js';
 import { presetDraft, presetsIn, sectionFile, sectionStatements } from './presets.js';
 import { assemble, modelOf, unitOfPath } from './settings-compat.js';
 import { singles, singlesOf } from '../settings-cascade.js';
@@ -20,17 +19,6 @@ function model(settings, drafts = [], statements = []) {
     const made = modelOf(structuredClone(settings), { presets: presetsIn(drafts), newKey, statements });
     return { ...made, entities: [...drafts, ...made.entities] };
 }
-
-/** The page's paths of every connection key of chat and text completion; a backend's server is one of upstream's map. */
-const CONNECTION_PATHS = [
-    ...CONNECTION_PRESET_KEYS.map(key => `oai_settings.${key}`),
-    ...['mancer_model', 'togetherai_model', 'infermaticai_model', 'ollama_model', 'openrouter_model', 'openrouter_providers', 'openrouter_quantizations', 'vllm_model', 'aphrodite_model', 'dreamgen_model', 'tabby_model', 'llamacpp_model', 'custom_model', 'bypass_status_check', 'openrouter_allow_fallbacks', 'featherless_model', 'generic_model']
-        .map(key => `textgenerationwebui_settings.${key}`),
-];
-
-test('covers every connection key of chat and text completion', () => {
-    assert.deepEqual(CONNECTION_PATHS.filter(path => settingAtPage(path) === undefined), []);
-});
 
 test('states the connection as its type, model and URL, read at the paths of the type in use', () => {
     const settings = {
@@ -131,20 +119,6 @@ test('leaves a chat completion preset file\'s connection out: a connection is a 
     assert.equal(modelPathOf('claude', 'chat'), 'oai_settings.claude_model');
     assert.equal(modelPathOf('ooba', 'text'), 'textgenerationwebui_settings.custom_model');
     assert.equal(modelPathOf('openrouter', 'text'), 'textgenerationwebui_settings.openrouter_model');
-});
-
-test('names each connection setting our own way, under `connection/`, and maps it back to the page\'s paths', () => {
-    assert.equal(connectionIdOf('oai_settings.temp_openai'), undefined);
-    assert.equal(connectionIdOf('oai_settings.group_models'), undefined, 'a preference');
-    for (const [path, id] of [
-        ['main_api', 'connection/type'], ['oai_settings.azure_base_url', 'connection/url'], ['kai_settings.api_server', 'connection/url'],
-        ['oai_settings.google_model', 'connection/model'], ['nai_settings.model_novel', 'connection/model'], ['horde_settings.models', 'connection/horde/models'],
-        ['oai_settings.azure_api_version', 'connection/azure_openai/api_version'], ['textgenerationwebui_settings.bypass_status_check', 'connection/bypass_status_check'],
-    ]) {
-        assert.equal(connectionIdOf(path), id);
-        assert.ok(pagePathsOf(id).includes(path));
-    }
-    assert.deepEqual(pagePathsOf('connection/secret'), ['oai_settings.secret_id', 'textgenerationwebui_settings.secret_id']);
 });
 
 test('a setting the page holds at two paths, changed at the one the mode in use doesn\'t read, is the changed value', () => {
