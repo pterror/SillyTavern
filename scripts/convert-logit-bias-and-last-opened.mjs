@@ -93,7 +93,9 @@ async function fieldsOf(lib, entity) {
 async function convert(store, handle) {
     const { lib, chats } = store;
     const user = await lib.entity(TYPE.user, handle);
-    if (user?.values.some((/** @type {any} */ v) => typeof v.field === 'string' && (v.field.startsWith('o:') || v.field.startsWith('b:')))) {
+    // A store converted before 26b859b34 keeps its b: choices until restore-theme-choices.mjs takes them: only o: marks
+    // the format before statement lists.
+    if (user?.values.some((/** @type {any} */ v) => typeof v.field === 'string' && v.field.startsWith('o:'))) {
         console.log('  in the format before statement lists: convert-settings-statements.mjs converts it, this too');
         return;
     }
@@ -110,7 +112,8 @@ async function convert(store, handle) {
     const keys = biasKeys(lists, handle);
     const keyOfName = biasKeyOf(keys, presets, names);
     const drafts = biasPresetsOf(lists, keys, { presets, names, taken: new Set(names.keys()) });
-    for (const draft of drafts) console.log(`  preset ${draft.key}: "${draft.values.name}", a logit bias list${lists.find(list => keys.get(list.name) === draft.key)?.recovered ? ', recovered from history' : ''}`);
+    for (const draft of drafts) console.log(`  preset "${draft.values.name}" made from the logit bias list "${lists.find(list => keys.get(list.name) === draft.key)?.name ?? draft.values.name}"${lists.find(list => keys.get(list.name) === draft.key)?.recovered ? ', recovered from history' : ''}`);
+    const nameOf = (/** @type {string} */ key) => String(drafts.find(draft => draft.key === key)?.values.name ?? [...names].find(([, k]) => k === key)?.[0] ?? key);
 
     /**
      * @param {unknown} list
@@ -162,12 +165,12 @@ async function convert(store, handle) {
         }
         const fallback = lists.length && !givesBias(list, presets) ? keyOfName(DEFAULT_LIST) : undefined;
         if (fallback !== undefined) {
-            console.log(`  ${label}: the logit bias preset ${fallback}, of the list "${DEFAULT_LIST}", switched on`);
+            console.log(`  ${label}: preset "${nameOf(fallback)}" switched on, the logit bias list "${DEFAULT_LIST}" upstream used where none was chosen`);
             list = [...list, switchStatement(fallback)];
         }
         const opened = await lastOpened(lib, user.id, list);
         if (opened) {
-            if (opened.list !== list) console.log(`  ${label}: the world the lorebook editor last opened, ${JSON.stringify(opened.key)}, stated as world_info/last_opened`);
+            if (opened.list !== list) console.log(`  ${label}: world_info/last_opened stated, the world the lorebook editor last opened`);
             if (opened.clear) console.log(`  ${label}: the former record of the world the lorebook editor last opened cleared`);
             list = opened.list;
             clear = opened.clear;
@@ -217,7 +220,7 @@ async function convert(store, handle) {
 
     if (!dry && drafts.length) await writeDrafts(lib, drafts, { actor });
     for (const [entity, changes, label] of writes) {
-        console.log(`  ${label}: ${changes.map(([field, value]) => `${field} (${Array.isArray(value) ? `${value.length} statements` : 'set'})`).join(', ')}`);
+        for (const [field] of changes) console.log(`  ${label}: ${field === ORPHANS ? 'the settings kept for characters not in the library' : 'its settings'} written, choices of logit bias lists in it now switches of their presets`);
         if (dry) continue;
         /** @type {object[]} */
         const records = [];
@@ -231,7 +234,7 @@ async function convert(store, handle) {
     }
     const ids = lists.flatMap(list => list.ids);
     if (ids.length) {
-        console.log(`  the logit bias lists ${lists.filter(list => list.ids.length).map(list => JSON.stringify(list.name)).join(', ')}, presets now: deleted`);
+        for (const list of lists.filter(each => each.ids.length)) console.log(`  the logit bias list "${list.name}" kept before presets deleted: a preset holds it now`);
         if (!dry) {
             /** @type {object[]} */
             const records = [];
@@ -241,7 +244,7 @@ async function convert(store, handle) {
     }
     if (clear && !dry) await lib.store.commit([clear]);
     for (const { tree, key, field, list, label } of chatWrites) {
-        console.log(`  ${label}: ${list.length} statements at ${field}`);
+        console.log(`  ${label}: its settings written, choices of logit bias lists in it now switches of their presets`);
         if (dry) continue;
         const done = await chats.mergeMetadata({ tree, at: key, set: list.length ? { [field]: list } : {}, unset: list.length ? [] : [field], actor: { user: handle, session: null } });
         if (!done.ok) throw new Error(`the ${label} wasn't converted: ${done.reason}`);

@@ -3,10 +3,16 @@
 // sampler preset `<api>:<name>` with its prompts, prompt orders and logit bias as part entities, a template
 // `<kind>:<name>` and a theme `<name>` holding their files. A level chose one by the entity's id (`b:<section>` at the
 // user, an owner's `bundles`) or by its key (a tab's, device's or world's `bundles`, a chat's `bundle:<section>`).
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { TYPE } from '../src/library-codes.js';
 import { itemField } from '../src/entity-values.js';
 import { singlesOf } from '../src/settings-cascade.js';
 import { SECTION_LABELS, holdsSection, presetsFromFiles } from '../src/settings-model/presets.js';
+import { BUNDLE_FOLDERS } from '../src/bundle-files.js';
+import { FILES_ASIDE } from '../src/settings-store.js';
+import { apiOfConnectionType } from '../src/settings-model/connection-catalogs.js';
 
 export const FORMER_TYPES = Object.freeze([TYPE.samplerPreset, TYPE.template, TYPE.theme]);
 
@@ -133,6 +139,8 @@ export async function formerRecords(lib, entitiesOf) {
         }
     }
     return {
+        /** Every record, in the order of `FORMER_TYPES` and then of the entities' keys. */
+        all: [...byId.values()],
         /**
          * The record a choice of a section names, by its entity's id or key.
          * @param {string} section
@@ -168,4 +176,146 @@ export function presetOfRecord(record, into) {
     into.names.set(madeName, draft.key);
     into.presets.set(draft.key, /** @type {any[]} */ (draft.values.statements));
     return { key: draft.key, draft, name: madeName, warnings: made.warnings };
+}
+
+/** The kind of entity of each section's former records, and its key, from a file's name (54a149325^ `bundleEntityOf`). */
+const ENTITY_OF_SECTION = Object.freeze({
+    preset: (/** @type {string} */ kind, /** @type {string} */ name) => ({ type: TYPE.samplerPreset, key: `${kind}:${name}` }),
+    template: (/** @type {string} */ kind, /** @type {string} */ name) => ({ type: TYPE.template, key: `${kind}:${name}` }),
+    theme: (/** @type {string} */ _kind, /** @type {string} */ name) => ({ type: TYPE.theme, key: name }),
+});
+
+/**
+ * The files the app set aside on making the store's former records of them (fe0c05c9b to 54a149325), of which the
+ * store holds no record: each section's, as a record. A file set aside again under its name was given a suffix; those
+ * are left out, the record of the name being the store's.
+ * @param {any} lib
+ * @param {string} root the user's folder
+ * @returns {Promise<FormerRecord[]>}
+ */
+export async function asideRecords(lib, root) {
+    /** @type {FormerRecord[]} */
+    const out = [];
+    for (const [section, folder] of Object.entries(BUNDLE_FOLDERS)) {
+        const dir = path.join(root, FILES_ASIDE, folder);
+        if (!fs.existsSync(dir)) continue;
+        const [head, kind = ''] = section.split('.');
+        const entityOf = ENTITY_OF_SECTION[/** @type {keyof typeof ENTITY_OF_SECTION} */ (head)];
+        for (const file of fs.readdirSync(dir).filter(name => name.endsWith('.json')).sort()) {
+            const name = file.slice(0, -'.json'.length);
+            const { type, key } = entityOf(kind, name);
+            if (await lib.entity(type, key)) continue;
+            try {
+                out.push({ section, name, file: JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) });
+            } catch {
+                console.log(`  the ${section} file "${name}" set aside isn't valid JSON: left out`);
+            }
+        }
+    }
+    return out;
+}
+
+/** The connection profiles' fields naming another former entity (54a149325^ refs.js), by the entity's id. */
+const PROFILE_REFS = Object.freeze(['preset', 'instruct', 'context', 'sysprompt', 'reasoning-template', 'proxy', 'regex-preset']);
+/** The fields naming a preset or template by `<kind>:<name>`, which upstream's profile named by the name alone. */
+const KIND_PREFIXED = Object.freeze(['preset', 'instruct', 'context', 'sysprompt', 'reasoning-template']);
+
+/**
+ * The key of the entity a former ref names: refs were stored as the entity's id.
+ * @param {any} lib
+ * @param {unknown} ref
+ * @returns {Promise<any>} the entity; undefined where there is none
+ */
+async function entityOfRef(lib, ref) {
+    if (typeof ref !== 'string' || !/^\d+$/.test(ref)) return undefined;
+    const [entity] = await lib.entities([BigInt(ref)]);
+    return entity ?? undefined;
+}
+
+/**
+ * The connection profiles the store kept as entities (b21a31e35 to 30791c70c), each as upstream's profile
+ * (30791c70c^ connection-catalogs.js `profileToUpstream`): its API from the connection entity it named, the presets and
+ * templates by their names, the proxy by its name and the regex preset by its id.
+ * @param {any} lib
+ * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
+ * @returns {Promise<Record<string, any>[]>}
+ */
+export async function formerProfiles(lib, entitiesOf) {
+    /** @type {Record<string, any>[]} */
+    const out = [];
+    for await (const entity of entitiesOf(lib, TYPE.connectionProfile)) {
+        if (!entity.values.some((/** @type {any} */ v) => v.field === DEFINED)) continue;
+        const { values } = await readEntity(lib, entity);
+        /** @type {Record<string, any>} */
+        const profile = { id: entity.key, ...values };
+        delete profile.connection;
+        const connection = await entityOfRef(lib, values.connection);
+        const type = connection ? (await readEntity(lib, connection)).values.type : undefined;
+        if (typeof type === 'string' && apiOfConnectionType(type)) profile.api = apiOfConnectionType(type);
+        for (const field of PROFILE_REFS) {
+            const named = await entityOfRef(lib, values[field]);
+            if (!named) continue;
+            profile[field] = KIND_PREFIXED.includes(field) ? named.key.slice(named.key.indexOf(':') + 1) : named.key;
+        }
+        out.push(profile);
+    }
+    return out;
+}
+
+/**
+ * The templates the store bound to models (`TYPE.modelTemplateBinding`, until 30791c70c), as upstream's
+ * `model_templates_mappings`.
+ * @param {any} lib
+ * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
+ * @returns {Promise<Record<string, Record<string, string>>>}
+ */
+export async function formerBindings(lib, entitiesOf) {
+    /** @type {Record<string, Record<string, string>>} */
+    const out = {};
+    for await (const entity of entitiesOf(lib, TYPE.modelTemplateBinding)) {
+        if (!entity.values.some((/** @type {any} */ v) => v.field === DEFINED)) continue;
+        const { values } = await readEntity(lib, entity);
+        /** @type {Record<string, string>} */
+        const binding = {};
+        for (const kind of ['instruct', 'context']) {
+            const named = await entityOfRef(lib, values[kind]);
+            if (named) binding[kind] = named.key.slice(named.key.indexOf(':') + 1);
+        }
+        out[entity.key] = binding;
+    }
+    return out;
+}
+
+/**
+ * The saved proxies, as upstream's `proxies`.
+ * @param {any} lib
+ * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
+ */
+export async function proxiesOf(lib, entitiesOf) {
+    /** @type {Record<string, any>[]} */
+    const out = [];
+    for await (const entity of entitiesOf(lib, TYPE.proxy)) {
+        if (entity.values.some((/** @type {any} */ v) => v.field === DEFINED)) out.push({ name: entity.key, ...(await readEntity(lib, entity)).values });
+    }
+    return out;
+}
+
+/**
+ * Upstream's connection manager settings the app set aside on making the store (fe0c05c9b), from the settings folder
+ * or the single settings file.
+ * @param {string} root the user's folder
+ * @returns {Record<string, any> | undefined}
+ */
+export function asideConnectionManager(root) {
+    const aside = path.join(root, FILES_ASIDE);
+    const read = (/** @type {string} */ file) => {
+        try {
+            return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : undefined;
+        } catch {
+            return undefined;
+        }
+    };
+    const extensions = read(path.join(aside, 'settings', 'extension_settings.json')) ?? read(path.join(aside, 'settings.json'))?.extension_settings;
+    const manager = extensions?.connectionManager;
+    return manager && typeof manager === 'object' ? manager : undefined;
 }

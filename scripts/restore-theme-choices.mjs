@@ -1,29 +1,34 @@
 #!/usr/bin/env node
-// For a store convert-settings-statements.mjs converted before 26b859b34: switches on again the theme, presets and
-// templates each level chose before presets (54a149325), and takes back the theme colors the page stated since the
-// conversion only because its color pickers showed the defaults (fixed in 069468333). Run it with the server stopped;
-// --dry-run prints what it would change.
+// For a store convert-settings-statements.mjs converted: makes a preset of every theme, sampler preset, template and
+// connection profile the store kept as an entity before presets (54a149325), which no conversion read since, and of
+// each file the app set aside of which it kept none; switches on again those each level chose, and takes back the
+// theme colors the page stated since the conversion only because its color pickers showed the defaults (fixed in
+// 069468333). Run it with the server stopped; repair-converted-settings.mjs runs it with the others.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const USAGE = `Usage: bun scripts/restore-theme-choices.mjs --data-root <data folder> [--user <handle>] [--dry-run]
-For each user folder holding a store/ (or only --user's) that the settings converter converted: each level (the user, a
-tab, device, world, character, group, bookmark or chat) that chose a theme, sampler preset or template before presets
-switches it on again, unless it switches one of that kind on already; one kept only as the record of that time becomes
-a preset. A chat's former choices are taken back. A level no longer states a theme color at its default that the page
-stated there since the conversion. Running it again changes nothing. Stop the server first.`;
+const USAGE = `Usage: bun scripts/restore-theme-choices.mjs
+For each user folder under data/ holding a store/ that the settings converter converted (--data-root and --user choose
+others): every theme, sampler preset, template and connection profile kept as a record from before presets, and every
+file set aside then of which the store kept none, becomes a preset, unless a preset of its name holding its kind is
+there; a connection profile's states its connection, with the key upstream had active for its type where it named
+none. Each level (the user, a tab, device, world, character, group, bookmark or chat) that chose a theme, sampler
+preset or template before presets switches it on again, unless it switches one of that kind on already, and the user
+the connection profile it chose, taking back its own statements of the connection settings that preset states. A
+chat's former choices are taken back. A level no longer states a theme color at its default that the page stated
+there since the conversion. Each change is printed on a line of its own, by setting and preset name, never a value.
+Running it again changes nothing. Stop the server first.`;
 
-const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' }, help: { type: 'boolean' } } });
-if (args.help || !args['data-root']) {
+const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, help: { type: 'boolean' } } });
+if (args.help) {
     console.log(USAGE);
-    process.exit(args.help ? 0 : 1);
+    process.exit(0);
 }
-const dataRoot = path.resolve(args['data-root']);
-const dry = args['dry-run'] === true;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dataRoot = path.resolve(args['data-root'] ?? path.join(ROOT, 'data'));
 process.chdir(ROOT);
 
 const { setConfigFilePath } = await import('../src/util.js');
@@ -32,14 +37,17 @@ const { loadEngine } = await import('../engine/load.js');
 const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('../src/user-stores.js');
 const { CHAT_STATEMENTS, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
-const { singleOf, singlesOf } = await import('../src/settings-cascade.js');
-const { holdsSection, switchStatement } = await import('../src/settings-model/presets.js');
+const { singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
+const { SECTION_LABELS, biasPresetNamed, holdsSection, presetDraft, presetsIn, switchStatement } = await import('../src/settings-model/presets.js');
+const { profilePresets, secretKeyOf } = await import('../src/settings-model/settings-compat.js');
+const { upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
+const { CONNECTION_MODE, CONNECTION_SECRET, CONNECTION_TYPE } = await import('../public/scripts/settings.js');
 const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { schemaOf, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { CHAT_CHOICE, CHOICE, formerRecords, presetOfRecord } = await import('./former-choices.mjs');
+const { CHAT_CHOICE, CHOICE, asideConnectionManager, asideRecords, formerBindings, formerProfiles, formerRecords, presetOfRecord, proxiesOf } = await import('./former-choices.mjs');
 setStoreEngine(() => loadEngine().binding);
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
@@ -64,6 +72,10 @@ const valueAt = (entity, field) => {
 };
 /** @param {unknown} value */
 const isMap = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** The user's choice of a connection profile, before presets (54a149325^ refs.js): the profile entity's id. */
+const PROFILE_CHOICE = 's:profile';
+/** @param {string} section */
+const kindOf = section => (section === 'theme' ? 'theme' : `${SECTION_LABELS[/** @type {keyof typeof SECTION_LABELS} */ (section)]} ${section.startsWith('template.') ? 'template' : 'preset'}`);
 
 /**
  * A CSS color's channels, alpha 1 when not given; undefined for another value.
@@ -123,7 +135,8 @@ async function valueAfter(lib, entity, field, id) {
 
 /**
  * A field's history around the conversion: the list the converter wrote (null where it wrote none), and the newest
- * value before it.
+ * value before it. The conversion is the oldest write by the converter's session: the one-off scripts after it, this
+ * one among them, write as that session too.
  * @param {any} lib
  * @param {bigint} entity
  * @param {string} field
@@ -131,7 +144,7 @@ async function valueAfter(lib, entity, field, id) {
  */
 async function aroundConversion(lib, entity, field, session) {
     const changes = await changesOf(lib, entity, field);
-    const converted = changes.findIndex(change => change.session === session);
+    const converted = changes.findLastIndex(change => change.session === session);
     if (converted === -1) return { written: null, before: undefined };
     const written = changes[converted].kind === 'delete' ? [] : await valueAfter(lib, entity, field, changes[converted].id);
     const earlier = changes.slice(converted + 1).find(change => change.kind !== 'delete');
@@ -139,10 +152,36 @@ async function aroundConversion(lib, entity, field, session) {
 }
 
 /**
+ * The connection profile the user chose before presets: the profile entity's key, from the store's history where a
+ * save deleted the choice since.
+ * @param {any} lib
+ * @param {any} user
+ * @returns {Promise<string | undefined>}
+ */
+async function chosenProfile(lib, user) {
+    let id = valueAt(user, PROFILE_CHOICE);
+    if (id === undefined) {
+        const last = (await changesOf(lib, user.id, PROFILE_CHOICE)).find(change => change.kind !== 'delete');
+        id = last ? await valueAfter(lib, user.id, PROFILE_CHOICE, last.id) : undefined;
+    }
+    if (typeof id !== 'string' || !/^\d+$/.test(id)) return undefined;
+    const [profile] = await lib.entities([BigInt(id)]);
+    return profile?.key;
+}
+
+/**
+ * An import's warning about a connection profile without the values it quotes after the profile's name: a model, a
+ * server's address, a proxy's name.
+ * @param {string} warning
+ */
+const withoutValues = warning => warning.replace(/(its (?:API|model|server URL|proxy|tokenizer)) "(?:[^"\\]|\\.)*"/g, '$1');
+
+/**
  * @param {any} store
  * @param {string} handle
+ * @param {string} root the user's folder
  */
-async function restore(store, handle) {
+async function restore(store, handle, root) {
     const { lib, chats } = store;
     const [session] = await lib.store.chatQuery('ids', { space: SPACE.session, keys: [CONVERTER_SESSION] });
     if (session === null || session === undefined) {
@@ -159,10 +198,76 @@ async function restore(store, handle) {
         presets.set(preset.key, valueAt(preset, 'statements') ?? []);
         names.set(String(valueAt(preset, 'name') ?? preset.key), preset.key);
     }
-    const into = { names, presets, taken: new Set(names.keys()), newKey: (/** @type {string} */ hint) => keyOf(handle, hint) };
+    const newKey = (/** @type {string} */ hint) => keyOf(handle, hint);
+    const nameOf = (/** @type {string} */ key) => [...names].find(([, k]) => k === key)?.[0] ?? key;
+    // A chat completion file's choice of a logit bias list switches on that list's preset, which
+    // convert-logit-bias-and-last-opened.mjs makes: it runs first.
+    const biasKeyOf = (/** @type {string} */ name) => biasPresetNamed([...presets].map(([key, statements]) => ({ key, name: nameOf(key), statements })), name);
+    const into = { names, presets, taken: new Set(names.keys()), newKey, biasKeyOf };
     const former = await formerRecords(lib, entitiesOf);
     /** @type {any[]} */
     const drafts = [];
+    const holds = (/** @type {string} */ section, /** @type {string} */ key) => holdsSection(section, singlesOf({ statements: presets.get(key) ?? [] }));
+    /**
+     * Forgets a preset `presetOfRecord` made that is left out.
+     * @param {ReturnType<typeof presetOfRecord>} found
+     */
+    const forget = found => {
+        if (!found.draft || found.name === undefined) return;
+        presets.delete(found.key);
+        names.delete(found.name);
+        into.taken.delete(found.name);
+    };
+
+    // Every former record, and each file set aside of which the store holds none, becomes a preset, unless a preset of
+    // its name holds its section already: one a level chose is switched on there below.
+    for (const record of [...former.all, ...await asideRecords(lib, root)]) {
+        const found = presetOfRecord(record, into);
+        if (!found.draft) continue;
+        // Made, it wouldn't count as the section's on a later run, which would make it again.
+        if (!holds(record.section, found.key)) {
+            forget(found);
+            console.log(`  the ${kindOf(record.section)} "${record.name}" kept before presets states no setting this app has: left out`);
+            continue;
+        }
+        for (const warning of found.warnings) console.log(`  ${warning}`);
+        drafts.push(found.draft);
+        console.log(`  preset "${found.name}" made from the ${kindOf(record.section)} "${record.name}" kept before presets`);
+    }
+
+    // Every former connection profile, and each one set aside of which the store holds none, becomes a connection
+    // preset as an import of upstream's settings makes it, stating the key upstream had active for its type where it
+    // chose none. One a run made before is there under its key.
+    const profiles = await formerProfiles(lib, entitiesOf);
+    const manager = asideConnectionManager(root);
+    for (const profile of Array.isArray(manager?.profiles) ? manager.profiles : []) {
+        if (profile && typeof profile === 'object' && !(await lib.entity(TYPE.connectionProfile, String(profile.id)))) profiles.push(profile);
+    }
+    /** @type {Map<string, string>} */
+    const regexPresets = new Map();
+    for (const profile of profiles) {
+        const id = profile['regex-preset'];
+        if (typeof id === 'string' && presets.has(newKey(`preset:regex:${id}`))) regexPresets.set(id, newKey(`preset:regex:${id}`));
+    }
+    const view = presetsIn([...presets].map(([key, statements]) => presetDraft(key, nameOf(key), statements)));
+    const made = profilePresets({ profiles }, await formerBindings(lib, entitiesOf), view, newKey, await proxiesOf(lib, entitiesOf), regexPresets);
+    for (const [index, draft] of made.drafts.entries()) {
+        if (await lib.entity(TYPE.preset, draft.key)) continue;
+        const stated = singlesOf({ statements: draft.values.statements });
+        const type = stated[CONNECTION_TYPE.name];
+        if (typeof type === 'string' && stated[CONNECTION_SECRET.name] === undefined) {
+            const active = upstreamActiveSecret({ root }, secretKeyOf(type, { main_api: stated[CONNECTION_MODE.name] === 'text' ? 'textgenerationwebui' : 'openai' }));
+            if (active) draft.values.statements = [...draft.values.statements, ...singles({ [CONNECTION_SECRET.name]: active })];
+        }
+        const name = String(draft.values.name);
+        drafts.push(draft);
+        presets.set(draft.key, draft.values.statements);
+        names.set(name, draft.key);
+        into.taken.add(name);
+        const settings = Object.keys(singlesOf({ statements: draft.values.statements }));
+        console.log(`  preset "${name}" made from the connection profile "${profiles[index].name ?? profiles[index].id}", stating ${settings.join(', ') || 'no setting'}`);
+    }
+    for (const warning of made.warnings) console.log(`  ${withoutValues(warning)}`);
 
     /**
      * A list switching on, at its end, each preset its level chose before presets, unless it switches one of that
@@ -178,15 +283,22 @@ async function restore(store, handle) {
             if (out.some(statement => statement.value === true && statement.aspect.startsWith(SWITCH) && holdsSection(section, singlesOf({ statements: presets.get(statement.aspect.slice(SWITCH.length)) ?? [] })))) continue;
             const record = former.chosen(section, ref);
             if (!record) {
-                console.log(`  ${label}: a choice of ${section} made before presets names nothing there: left out`);
+                console.log(`  ${label}: its choice of a ${kindOf(section)} made before presets names none the store holds: left out`);
                 continue;
             }
             const found = presetOfRecord(record, into);
+            // Switched on, it wouldn't count as the section's on a later run, which would make it again.
+            if (!holds(section, found.key)) {
+                forget(found);
+                console.log(`  ${label}: the ${kindOf(section)} "${record.name}" it chose before presets states no setting this app has: left out`);
+                continue;
+            }
             for (const warning of found.warnings) console.log(`  ${warning}`);
             if (found.draft) {
                 drafts.push(found.draft);
-                console.log(`  preset ${found.key}: "${found.name}", the ${section} chosen before presets`);
+                console.log(`  preset "${found.name}" made from the ${kindOf(section)} "${record.name}" chosen before presets`);
             }
+            console.log(`  ${label}: preset "${nameOf(found.key)}" switched on, the ${kindOf(section)} it chose before presets`);
             out = [...out, switchStatement(found.key)];
         }
         return out;
@@ -206,8 +318,25 @@ async function restore(store, handle) {
             return name !== undefined && COLORS.includes(name) && !had.has(name) && channels(statement.value) !== undefined
                 && channels(statement.value) === channels(/** @type {any} */ (schemaOf(name))?.default);
         });
-        if (taken.length) console.log(`  ${label}: the default theme colors the page stated since the conversion taken back: ${taken.map(singleOf).join(', ')}`);
+        for (const statement of taken) console.log(`  ${label}: ${singleOf(statement)} taken back, the default the page stated there since the conversion`);
         return taken.length ? list.filter(statement => !taken.includes(statement)) : list;
+    };
+
+    /**
+     * A list switching on, at its end, the preset made of the connection profile the level chose before presets, unless
+     * it switches that preset on or off already; the level's own statements of the connection settings the preset states
+     * are taken back, as applying a preset does, so the connection is the profile's.
+     * @param {Statement[]} list
+     * @param {unknown} id the profile's id
+     */
+    const withProfile = (list, id) => {
+        const key = typeof id === 'string' && id !== '' ? newKey(`preset:profile:${id}`) : undefined;
+        if (key === undefined || !presets.has(key) || list.some(statement => statement.aspect === `${SWITCH}${key}`)) return list;
+        const gives = new Set(Object.keys(singlesOf({ statements: presets.get(key) ?? [] })).filter(name => name.startsWith('connection/')));
+        const taken = list.filter(statement => gives.has(String(singleOf(statement))));
+        for (const statement of taken) console.log(`  user: ${singleOf(statement)} taken back, which the preset "${nameOf(key)}" switched on states`);
+        console.log(`  user: preset "${nameOf(key)}" switched on, the connection profile it chose before presets`);
+        return [...list.filter(statement => !taken.includes(statement)), switchStatement(key)];
     };
 
     /** @type {[any, [string, unknown][], string][]} each entity's changes */
@@ -234,7 +363,7 @@ async function restore(store, handle) {
             if (last) choices[field.slice(CHOICE.length)] = await valueAfter(lib, user.id, field, last.id);
         }
         const { written } = await aroundConversion(lib, user.id, LIST, session);
-        const list = unpinned(choosing(now, choices, 'user'), written, 'user');
+        const list = withProfile(unpinned(choosing(now, choices, 'user'), written, 'user'), await chosenProfile(lib, user) ?? manager?.selectedProfile);
         if (list !== now) changes.push([LIST, list]);
         writes.push([user, changes, 'user']);
     }
@@ -299,12 +428,11 @@ async function restore(store, handle) {
         }
     }
 
-    if (!dry && drafts.length) await writeDrafts(lib, drafts, { actor });
+    if (drafts.length) await writeDrafts(lib, drafts, { actor });
     for (const [entity, changes, label] of writes) {
         const kept = changes.filter(([field, value]) => value !== undefined || entity.values.some((/** @type {any} */ v) => v.field === field));
         if (!kept.length) continue;
-        console.log(`  ${label}: ${kept.map(([field, value]) => (value === undefined ? `-${field}` : `${field} (${Array.isArray(value) ? `${value.length} statements` : 'set'})`)).join(', ')}`);
-        if (dry) continue;
+        for (const [field] of kept) if (field.startsWith(CHOICE)) console.log(`  ${label}: its choice of a ${kindOf(field.slice(CHOICE.length))} made before presets taken back`);
         /** @type {object[]} */
         const records = [];
         const stamped = historyWrites(await lib.stamper(actor, records));
@@ -316,8 +444,7 @@ async function restore(store, handle) {
         await lib.store.commit(records);
     }
     for (const { tree, at, key, field, list, taken, label } of chatWrites) {
-        console.log(`  ${label}: ${list.length} statements at ${field}, taking back ${taken.join(', ')}`);
-        if (dry) continue;
+        for (const key of taken) console.log(`  ${label}: its choice of a ${kindOf(key.slice(CHAT_CHOICE.length))} made before presets taken back`);
         const by = { user: handle, session: null };
         const done = await chats.mergeMetadata({ tree, at: key, set: list.length ? { [field]: list } : {}, unset: at === null ? taken : [], actor: by });
         if (!done.ok) throw new Error(`the ${label} wasn't restored: ${done.reason}`);
@@ -340,8 +467,8 @@ if (holders?.length) {
 }
 try {
     for (const handle of handles) {
-        console.log(`${handle}${dry ? ' (dry run)' : ''}`);
-        await restore(await userStore({ root: path.join(dataRoot, handle) }, handle), handle);
+        console.log(handle);
+        await restore(await userStore({ root: path.join(dataRoot, handle) }, handle), handle, path.join(dataRoot, handle));
     }
 } finally {
     await closeUserStores();

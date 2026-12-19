@@ -52,16 +52,11 @@ export function valueNow(name, value) {
     return valueFromUpstream(name, value);
 }
 
-/** @param {unknown} value */
-const shown = value => {
-    const text = JSON.stringify(value);
-    return text === undefined || text.length <= 60 ? String(text) : `${Array.isArray(value) ? `a list of ${value.length}` : 'a value'}`;
-};
-
 /**
  * A list with each value of a setting stated alone in the app's form; the same list when none changes.
  * @param {unknown} list
- * @param {(line: string) => void} tell gets each value changed, as `setting: old -> new`
+ * @param {(line: string) => void} tell gets each setting whose value changed, by name: never the value, which may be
+ *   a prompt's text or an address
  * @returns {unknown}
  */
 export function withValuesNow(list, tell) {
@@ -73,7 +68,7 @@ export function withValuesNow(list, tell) {
         const value = valueNow(name, statement.value);
         if (JSON.stringify(value) === JSON.stringify(statement.value)) return statement;
         more = true;
-        tell(`${name}: ${shown(statement.value)} -> ${shown(value)}`);
+        tell(`${name} stated in the app's form`);
         return { ...statement, value };
     });
     return more ? out : list;

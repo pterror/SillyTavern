@@ -96,7 +96,9 @@ const converted = (list, label) => withValuesNow(list, line => console.log(`  ${
 async function convert(store, handle) {
     const { lib, chats } = store;
     const user = await lib.entity(TYPE.user, handle);
-    if (user?.values.some((/** @type {any} */ v) => typeof v.field === 'string' && (v.field.startsWith('o:') || v.field.startsWith('b:')))) {
+    // A store converted before 26b859b34 keeps its b: choices until restore-theme-choices.mjs takes them: only o: marks
+    // the format before statement lists.
+    if (user?.values.some((/** @type {any} */ v) => typeof v.field === 'string' && v.field.startsWith('o:'))) {
         console.log('  in the format before statement lists: convert-settings-statements.mjs converts it, this too');
         return;
     }
@@ -106,7 +108,7 @@ async function convert(store, handle) {
     const writes = [];
     for await (const preset of entitiesOf(lib, TYPE.preset)) {
         const list = valueAt(preset, 'statements');
-        const next = converted(list, `preset ${preset.key}`);
+        const next = converted(list, `preset "${valueAt(preset, 'name') ?? preset.key}"`);
         if (next !== list) writes.push([preset, [['statements', next]]]);
     }
     for (const type of PLACE_TYPES) {

@@ -268,7 +268,7 @@ const SECRET_KEY_OF_TYPE = Object.freeze({ openai_compatible: 'api_key_custom', 
  * @param {string} type
  * @param {Record<string, any>} settings upstream's, for Vertex AI's auth mode
  */
-function secretKeyOf(type, settings) {
+export function secretKeyOf(type, settings) {
     if (type === 'vertexai' && at(settings, 'oai_settings.vertexai_auth_mode') === 'full') return 'vertexai_service_account_json';
     if (type === 'openai_compatible' && settings.main_api === 'textgenerationwebui') return 'api_key_generic';
     return SECRET_KEY_OF_TYPE[type] ?? `api_key_${type}`;
@@ -404,7 +404,7 @@ const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: '
  * @returns {{ drafts: EntityDraft[], selected: string | undefined, warnings: string[] }} `selected`: the key of the
  *   profile upstream had selected
  */
-function profilePresets(manager, bindings, presets, newKey, proxies, regexPresets) {
+export function profilePresets(manager, bindings, presets, newKey, proxies, regexPresets) {
     /** @type {EntityDraft[]} */
     const drafts = [];
     /** @type {string[]} */
