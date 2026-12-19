@@ -1,16 +1,14 @@
 import { nameMacroSpans } from './name-macros.js';
 
 /**
- * Who wrote a stored message's text, which says what its name macros are. Text a model generated is content, not a
- * template: a name macro in it is text, shown and sent as written. Text a person wrote (a card's greeting, the person's
- * own message, a message a person edited) is a template: its name macros are filled in from the message's scope, in
- * every view and in the prompt alike.
+ * Authorship decides how name macros in a message's text are treated. Model-generated text is content: its macros
+ * stay literal in views and in the prompt. Person-written text (a greeting, a user message, an edited message) is a
+ * template: its name macros are filled from the message's scope, in views and in the prompt alike.
  *
- * Kept in the message's `extra`:
- * - `generated`: the ranges `[from, to)` of `mes` (UTF-16 offsets) the model wrote and no person has edited since; `[]`
- *   for text a person wrote. A message without it is told by the marks upstream's generation leaves
- *   (`isUpstreamGenerated`), which a write records it in place of only where they would tell it wrong: a generated
- *   reply a person edited, a continuation of what a person wrote. A message stored before this was recorded has none.
+ * `extra.generated`: `[from, to)` ranges of `mes` (UTF-16 offsets) the model wrote and nobody edited since; `[]` for
+ * person-written text. When absent, `isUpstreamGenerated` decides; writes record `generated` only where that
+ * heuristic would be wrong (an edited generated reply, a continuation of person-written text). Messages stored before
+ * the field existed lack it.
  * @typedef {[number, number][]} Spans
  */
 
@@ -22,9 +20,9 @@ const extraOf = extra => (extra && typeof extra === 'object' && !Array.isArray(e
 
 /**
  * @param {Record<string, any>} message
- * @returns {boolean} whether upstream's generation wrote the message: a character's message with the API or model that
- *   generated it, or generation times. Upstream filled the macros of what a person sent into the text it stored, so
- *   anything else holds no macros of its own, as upstream drew it: a greeting, a message sent as someone.
+ * @returns {boolean} whether upstream generated the message: a non-user, non-system message with `extra.api`,
+ *   `extra.model` or generation times. Upstream substituted macros before storing what a person sent, so other
+ *   messages (greetings, messages sent as a character) hold no unfilled macros.
  */
 export function isUpstreamGenerated(message) {
     if (!message || message.is_user === true || message.is_system === true) return false;
@@ -34,8 +32,8 @@ export function isUpstreamGenerated(message) {
 
 /**
  * @param {unknown} spans
- * @param {number} length the text's
- * @returns {Spans | null} the spans, in order, apart and within the text; null when they aren't spans
+ * @param {number} length text length
+ * @returns {Spans | null} `spans` if sorted, non-overlapping, non-empty and within `length`; otherwise null
  */
 export function validSpans(spans, length) {
     if (!Array.isArray(spans)) return null;
@@ -58,7 +56,7 @@ const textOf = message => (typeof message?.mes === 'string' ? message.mes : '');
 
 /**
  * @param {Record<string, any>} message
- * @returns {Spans} the ranges of its text a model wrote
+ * @returns {Spans} ranges of `mes` a model wrote
  */
 export function generatedSpansOf(message) {
     const text = textOf(message);
@@ -78,15 +76,14 @@ function overlapsSpans(spans, from, to) {
 }
 
 /**
- * How a view draws a message's name macros, by where each is in its text
  * @typedef {object} MacroAuthorship
- * @property {Spans} generated the ranges a model wrote, whose name macros are drawn as written
- * @property {true} [allLiteral] every name macro in it is text, edited or not: a reasoning's, which is the model's
+ * @property {Spans} generated model-written ranges; name macros there render literally
+ * @property {true} [allLiteral] every name macro renders literally, edited or not (used for reasoning text)
  */
 
 /**
  * @param {Record<string, any>} message
- * @returns {MacroAuthorship | null} none when every name macro in it is drawn from its scope
+ * @returns {MacroAuthorship | null} null when every name macro is filled from scope
  */
 export function macroAuthorshipOf(message) {
     const generated = generatedSpansOf(message);
@@ -95,7 +92,7 @@ export function macroAuthorshipOf(message) {
 
 /**
  * @param {unknown} authorship
- * @returns {MacroAuthorship | null} as a view was sent it, checked
+ * @returns {MacroAuthorship | null} the validated authorship a view received, or null
  */
 export function macroAuthorshipFrom(authorship) {
     if (!authorship || typeof authorship !== 'object') return null;
@@ -104,7 +101,7 @@ export function macroAuthorshipFrom(authorship) {
 }
 
 /**
- * The name macros in a text whose values a view draws from its scope: all but those in text a model wrote
+ * Name macros in `text` that a view fills from scope: all except those inside generated spans.
  * @param {string} text
  * @param {MacroAuthorship | null} authorship
  * @returns {string[]}
@@ -116,15 +113,13 @@ export function scopedMacroSources(text, authorship) {
 }
 
 /**
- * Where a view draws a text's name macros as written
  * @typedef {object} AuthorshipLookup
- * @property {(from: number, to: number) => boolean} literal whether a model wrote text there, whose name macros are
- *   drawn as written
+ * @property {(from: number, to: number) => boolean} literal whether name macros in the range render literally
  */
 
 /**
  * @param {MacroAuthorship | null} authorship
- * @returns {AuthorshipLookup | undefined} none when every name macro is drawn from its scope's values
+ * @returns {AuthorshipLookup | undefined} undefined when every name macro is filled from scope
  */
 export function authorshipLookup(authorship) {
     if (!authorship) return undefined;
@@ -132,9 +127,9 @@ export function authorshipLookup(authorship) {
 }
 
 /**
- * A message's text as the prompt sends it: what a model wrote as written, what a person wrote filled in
+ * `mes` as sent in the prompt: generated spans verbatim, the rest passed through `fill`.
  * @param {Record<string, any>} message
- * @param {(text: string) => string} fill fills in a run of text a person wrote, in the message's scope
+ * @param {(text: string) => string} fill fills name macros in a person-written run, in the message's scope
  * @returns {string}
  */
 export function filledMessageText(message, fill) {

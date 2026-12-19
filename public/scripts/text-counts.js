@@ -1,13 +1,11 @@
 import { textCountKey } from './text-count-key.js';
 
 /**
- * A text's count as the server answered it, and the tokenizer that counted it
  * @typedef {{ count: number, tokenizer: unknown }} Counted
  */
 
 /**
- * The counts the server answered for each text, by its `textCountKey`, then by the tokenizer that counted it: its
- * `countingKey`, which every answer's counts carry
+ * Server counts by `textCountKey`, then by tokenizer `countingKey`.
  * @type {Map<string, Map<string | null, Counted>>}
  */
 const known = new Map();
@@ -15,13 +13,13 @@ const known = new Map();
 /** @type {Set<() => void>} */
 const listeners = new Set();
 
-/** @type {string | null} the tokenizer the settings choose now, as the answer to asking for it named it; null until one has */
+/** @type {string | null} `countingKey` of the selected tokenizer, as last reported by the server; null until reported */
 let current = null;
 
-/** Changes each time the tokenizer does: a count shown before is of another tokenizer */
+/** Incremented on each tokenizer change, so views can detect counts drawn under the previous one. */
 let generation = 0;
 
-/** @type {Map<object, () => string | null>} the texts shown now, by what shows each, that a change of tokenizer recounts */
+/** @type {Map<object, () => string | null>} displayed texts by owner, recounted on tokenizer change */
 const shown = new Map();
 
 const changed = () => {
@@ -32,7 +30,7 @@ const changed = () => {
  * @param {string} key a text's `textCountKey`
  * @param {string | null} tokenizerKey
  * @param {Counted} counted
- * @returns {boolean} whether it is another count than the one known
+ * @returns {boolean} whether `counted` differs from the stored count
  */
 function keep(key, tokenizerKey, counted) {
     const counts = known.get(key) ?? new Map();
@@ -45,8 +43,7 @@ function keep(key, tokenizerKey, counted) {
 }
 
 /**
- * Takes the counts an answer carried, as the server's `TextCounts`: counts by text key, their tokenizer's description
- * and its `countingKey`
+ * Stores counts from a server `TextCounts` payload: counts by text key, the tokenizer description and its `countingKey`.
  * @param {{ counts?: Record<string, unknown>, tokenizer?: unknown, key?: unknown } | null | undefined} answer
  */
 export function takeTextCounts(answer) {
@@ -60,10 +57,10 @@ export function takeTextCounts(answer) {
 }
 
 /**
- * Takes the counts of texts an answer carried by their texts
+ * Stores counts keyed by text rather than by text key.
  * @param {Iterable<readonly [string, number]>} counts
- * @param {unknown} tokenizer its description
- * @param {string | null} tokenizerKey its `countingKey`
+ * @param {unknown} tokenizer tokenizer description
+ * @param {string | null} tokenizerKey tokenizer `countingKey`
  */
 export function takeCountsOf(counts, tokenizer, tokenizerKey) {
     let took = false;
@@ -75,8 +72,8 @@ export function takeCountsOf(counts, tokenizer, tokenizerKey) {
 
 /**
  * @param {string} text
- * @returns {Counted | undefined} the text's count under the tokenizer the settings choose now, when an answer carried it;
- *   before any answer named that tokenizer, the latest count; an empty text's is 0
+ * @returns {Counted | undefined} the count under the current tokenizer if known; before any tokenizer is reported, the
+ *   most recent count; 0 for an empty text
  */
 export function countOf(text) {
     if (text === '') return { count: 0, tokenizer: null };
@@ -86,9 +83,9 @@ export function countOf(text) {
 }
 
 /**
- * Hears each change of the known counts or of the tokenizer they are shown under
+ * Calls `listener` whenever stored counts or the current tokenizer change.
  * @param {() => void} listener
- * @returns {() => void} stops hearing them
+ * @returns {() => void} unsubscribe
  */
 export function watchTextCounts(listener) {
     listeners.add(listener);
@@ -97,15 +94,14 @@ export function watchTextCounts(listener) {
     };
 }
 
-/** @returns {number} which tokenizer counts are shown under, as `countUnder` changes it */
+/** @returns {number} counter incremented by `countUnder` on each tokenizer change */
 export function textCountsGeneration() {
     return generation;
 }
 
 /**
- * Shows only the counts of the tokenizer the settings choose now, as the answer to asking for it names it: a count of
- * any other, whenever its answer comes, isn't shown
- * @param {string} tokenizerKey its `countingKey`
+ * Sets the current tokenizer. Counts from any other tokenizer, including late responses, stop being shown.
+ * @param {string} tokenizerKey tokenizer `countingKey`
  */
 export function countUnder(tokenizerKey) {
     if (tokenizerKey === current) return;
@@ -115,10 +111,10 @@ export function countUnder(tokenizerKey) {
 }
 
 /**
- * Lets a change of tokenizer recount a shown text, until the returned function is called
- * @param {object} owner what shows it
- * @param {() => string | null} text the text it shows now; null for none
- * @returns {() => void}
+ * Registers a displayed text for recount on tokenizer change.
+ * @param {object} owner registration key
+ * @param {() => string | null} text returns the displayed text, or null
+ * @returns {() => void} unregister
  */
 export function showsText(owner, text) {
     shown.set(owner, text);
@@ -127,7 +123,7 @@ export function showsText(owner, text) {
     };
 }
 
-/** @returns {string[]} the distinct texts shown now, which a change of tokenizer recounts */
+/** @returns {string[]} distinct non-empty registered texts, to recount on tokenizer change */
 export function shownTexts() {
     return [...new Set([...shown.values()].map(text => text()).filter(text => typeof text === 'string' && text !== ''))];
 }
@@ -136,15 +132,15 @@ export function shownTexts() {
 let card = null;
 
 /**
- * Has a change of tokenizer recount the card the character editor shows, by its fields as the card's counts count them
- * @param {{ avatar: () => string | null, take: (counts: unknown) => void }} shown `avatar`: the card shown now, if any;
- *   `take`: takes its counts
+ * Registers the character editor's card for recount on tokenizer change.
+ * @param {{ avatar: () => string | null, take: (counts: unknown) => void }} shown `avatar` returns the shown card's
+ *   avatar or null; `take` receives the recounted field counts
  */
 export function recountShownCard(shown) {
     card = shown;
 }
 
-/** @returns {{ avatar: () => string | null, take: (counts: unknown) => void } | null} what shows the card a change of tokenizer recounts */
+/** @returns {{ avatar: () => string | null, take: (counts: unknown) => void } | null} the card registered by `recountShownCard` */
 export function shownCard() {
     return card;
 }

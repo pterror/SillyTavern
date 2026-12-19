@@ -1,15 +1,14 @@
 /**
- * A text's count, as the server counted it
  * @typedef {{ count: number, tokenizer?: unknown }} ShownCount
  */
 
 /**
- * The count of a text, drawn the same wherever a text is shown or edited. Its element keeps one size whatever it shows.
- * A count that isn't of the text as it is now stays shown, marked `aria-busy`, until the text's own comes; with none
- * shown yet, `…` is. A text with nothing to count (`current` and no count) shows none.
+ * Token count element shared by text views and editors; it keeps a fixed size. A stale count (`current` false) stays
+ * shown with `aria-busy` until the fresh one arrives; with nothing shown yet it shows `…`. `current` with no count
+ * clears it.
  * @param {import('./macro-pill.js').Translate} t
  * @returns {{ element: HTMLElement, show: (counted: ShownCount | null | undefined, current: boolean) => void, forget: () => void }}
- *   `forget` stops showing the count shown, as one of a tokenizer no longer counting
+ *   `forget` clears the shown count, e.g. after a tokenizer change
  */
 export function tokenCount(t) {
     const element = document.createElement('span');

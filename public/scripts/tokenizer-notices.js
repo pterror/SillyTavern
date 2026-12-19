@@ -74,7 +74,7 @@ function writeSeenNotices(seenNoticeIds) {
     try {
         sessionStorage.setItem(SEEN_NOTICES_KEY, JSON.stringify(seenNoticeIds));
     } catch {
-        // Not deduped then.
+        // sessionStorage unavailable: notices won't be deduplicated.
     }
 }
 

@@ -10,10 +10,10 @@ import { nameMacrosIn, withNameValues } from './name-macros.js';
 import { textCount } from './text-count.js';
 
 /**
- * Prompt text boxes (persona description, author's note, prompts, story string, overrides) shown as card fields are: the
- * text drawn by the reader, edited in the shared editor when the person starts an edit. Solid owns the values,
- * edit state, controls and widget lifetimes. The textarea is a compatibility boundary for existing settings code:
- * writes publish values and reads use the current surface value; editor changes mirror back as input events.
+ * Prompt text boxes (persona description, author's note, prompts, story string, overrides) render like card fields:
+ * the reader shows the text, and the shared editor opens on edit. Solid owns values, edit state, controls and widget
+ * lifetimes. The textarea stays as a compatibility boundary for legacy settings code: writes to it publish values,
+ * reads return the current surface value, and editor changes are mirrored back as input events.
  */
 
 /**
@@ -21,11 +21,11 @@ import { textCount } from './text-count.js';
  * @property {() => import('./macro-values.js').MacroScope} macroScope
  * @property {(macroName: string) => import('./macro-pill.js').MacroPerson | null} macroPerson
  * @property {import('./macro-pill.js').Translate} t
- * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens the server's count of a text no
- *   request saves; never rejects
+ * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens server
+ *   count for unsaved text; never rejects
  */
 
-/** How long typing pauses before a text no request saves is counted, in milliseconds */
+/** Typing debounce before counting unsaved text, in milliseconds. */
 const DRAFT_COUNT_AFTER_MS = 400;
 
 /** @type {TextBoxDeps} */
@@ -44,8 +44,8 @@ const made = new WeakSet();
 const surfaces = new WeakMap();
 
 /**
- * Makes a text box of each textarea under a root that says it is one, by `data-text-box`: `notes` for text drawn as a
- * card's description is, `literal` for text drawn as written
+ * Calls `textBox` on each textarea under `root` with `data-text-box`: `notes` renders like a card description,
+ * `literal` renders the text as written.
  * @param {ParentNode} root
  */
 function textBoxesIn(root) {
@@ -116,8 +116,8 @@ export function textBox(textarea) {
 /**
  * Widget ports shared by composed prompt and override surfaces; they never discover values through DOM.
  * @param {{kind?: 'notes'|'literal', placeholder?: string, scope?: () => import('./macro-values.js').MacroScope, tab?: boolean, editorClass?: string, label?: string, overlays?: readonly import('@pterror/interact-editor/reader').Overlay[]}} [options]
- *   `scope`: the scope the text's macros are filled in from as it is now; the open chat's by default. `overlays`: drawn
- *   over the text, read or edited
+ *   `scope`: current macro scope; defaults to the open chat's. `overlays`: drawn over the text in both read and edit
+ *   modes
  * @returns {Parameters<import('/ui/entry.js').NewUi['textBox']>[3]}
  */
 export function promptTextPorts({ kind = 'literal', placeholder = '', scope = () => deps.macroScope(), tab = false, editorClass = 'text_box_editor macro_preview_content mes_text', label, overlays = [] } = {}) {
@@ -169,7 +169,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
                 drawerStackChanged();
             }).catch(error => {
                 if (stopped) return;
-                console.error('The editor could not be loaded', error);
+                console.error('promptTextPorts: failed to load editor', error);
                 done();
             });
             return {
@@ -193,11 +193,11 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
 }
 
 /**
- * The change from one text to another as one replacement, from where they first differ to where they last do, so what
- * is selected outside it stays where it is
+ * Minimal single replacement turning `from` into `to` (common prefix and suffix trimmed), so a selection outside the
+ * changed range keeps its position.
  * @param {string} from
  * @param {string} to
- * @returns {{ from: number, to: number, insert: string } | null} none when they are the same
+ * @returns {{ from: number, to: number, insert: string } | null} null when equal
  */
 function changeBetween(from, to) {
     if (from === to) return null;
@@ -246,7 +246,7 @@ function expandedCssEditor(host, text, at, changed, done) {
         drawerStackChanged();
     }).catch(error => {
         if (stopped) return;
-        console.error('The CSS editor could not be loaded', error);
+        console.error('expandedCssEditor: failed to load editor', error);
         done();
     });
     return {
@@ -294,26 +294,26 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
 }
 
 /**
- * The open chat's macro scope for texts written with a persona, which `{{user}}` names.
- * @param {() => string} persona the persona's avatar, as it is now
+ * The open chat's macro scope with `persona` as `{{user}}`.
+ * @param {() => string} persona returns the persona's current avatar
  * @returns {() => import('./macro-values.js').MacroScope}
  */
 export const personaScope = persona => () => ({ ...deps.macroScope(), persona: persona() });
 
 /**
- * Opens a text in the expanded editor, its macros filled in from `scope`, by default the open chat's.
+ * Opens `text` in the expanded editor; macros fill from `scope` (default: the open chat's).
  * @param {object} options
  * @param {string} options.text
  * @param {'notes'|'literal'} [options.kind]
  * @param {string} [options.placeholder]
- * @param {boolean} [options.css] edited as CSS source
- * @param {boolean} [options.macros] whether it offers a preview with its names filled in
+ * @param {boolean} [options.css] edit as CSS source
+ * @param {boolean} [options.macros] offer a preview with macros filled in
  * @param {boolean} [options.tab]
  * @param {boolean} [options.modal]
- * @param {{ read(): string, show(text: string): void }} [options.state] the text box it expands, which shows each change
+ * @param {{ read(): string, show(text: string): void }} [options.state] the text box being expanded; receives each change
  * @param {(text: string) => void} options.changed
  * @param {() => void} [options.closed]
- * @param {() => import('./macro-values.js').MacroScope} [options.scope] as it is now
+ * @param {() => import('./macro-values.js').MacroScope} [options.scope] returns the current scope
  */
 export function expandText({ text, kind = 'literal', placeholder = '', css = false, macros = false, tab = false, modal = false, state, changed, closed = () => {}, scope = () => deps.macroScope() }) {
     const ports = css ? { editor: expandedCssEditor } : promptTextPorts({ kind, placeholder, scope, tab,
