@@ -293,7 +293,7 @@ impl Store {
         let count = load_workers(limit);
         let budget = Arc::new(Budget::new(limit, count));
         eprintln!(
-            "st-engine: a bulk load's memory budget is {} MiB (its allocations held at {} MiB), over {count} workers",
+            "st-engine: bulk load memory budget {} MiB (allocations capped at {} MiB), {count} workers",
             budget.budget >> 20,
             budget.limit >> 20
         );
@@ -674,7 +674,7 @@ impl Loader {
                 }
                 if i != n {
                     return Err(StoreError::Entry(format!(
-                        "a scope's name order holds {i} entities and its count {n}"
+                        "scope name order has {i} entities, count is {n}"
                     )));
                 }
             }
@@ -1327,7 +1327,7 @@ impl Loader {
             let numbered = numbering();
             let carried = carried.join().unwrap_or_else(|_| {
                 Err(StoreError::Failed(
-                    "the tags' carriers by name term panicked".into(),
+                    "tag carriers by name term: thread panicked".into(),
                 ))
             });
             (numbered, carried)
@@ -1587,7 +1587,7 @@ fn work(
             deriver(rec.kind)
                 .derive(&rec, at, &view, &mut o)
                 .map_err(|e| {
-                    StoreError::Failed(format!("the {} record at {}: {e}", rec.kind.name, at.pos))
+                    StoreError::Failed(format!("{} record at {}: {e}", rec.kind.name, at.pos))
                 })?;
             drop(view);
             records.put(at.pos, &rec, at.len);
@@ -1892,11 +1892,11 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Refuses a store a bulk load is being installed in, which only `recover` finishes or undoes
+/// Rejects a store with a bulk load mid-install; only `recover` finishes or undoes it.
 pub(super) fn refuse_installing(dir: &Path) -> StoreResult<()> {
     if dir.join(LOAD_DIR).exists() {
         return Err(StoreError::Rejected(format!(
-            "a bulk load is being installed in {}; an open for writing finishes or undoes it",
+            "bulk load being installed in {}; open for writing to finish or undo it",
             dir.display()
         )));
     }
@@ -1912,7 +1912,7 @@ pub(super) fn recover(dir: &Path, cfg: &log::Config) -> StoreResult<()> {
         let mut it = m.split(' ').map(str::parse::<u64>);
         let (Some(Ok(first)), Some(Ok(last))) = (it.next(), it.next()) else {
             return Err(StoreError::Entry(format!(
-                "a bulk load's install marker in {} doesn't read",
+                "unreadable bulk load install marker in {}",
                 staging.display()
             )));
         };

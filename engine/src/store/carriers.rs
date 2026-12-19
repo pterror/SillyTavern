@@ -31,7 +31,7 @@ pub fn one_name(texts: &[&[u8]]) -> Result<Vec<u8>, StoreError> {
     match texts {
         [] => Ok(Vec::new()),
         [t] => Ok(t.to_vec()),
-        _ => Err(entry_err("a tag's name holds more than one text")),
+        _ => Err(entry_err("tag name has more than one text")),
     }
 }
 

@@ -126,9 +126,9 @@ impl<'a> Layer<'a> {
 
 #[cfg(test)]
 thread_local! {
-    /// The point reads and scans this thread's views have made: tests assert on work done with it.
+    /// Count of point reads and scans by this thread's views, for tests that assert on work done.
     pub static READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// The entries this thread has laid into layers (`apply`): with `READS`, the work a derivation did.
+    /// Count of entries this thread has applied to layers (`apply`); with `READS`, measures a derivation's work.
     pub static APPLIED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -141,7 +141,7 @@ pub struct View<'a> {
     pub(super) snap: Option<&'a Snapshot<'a>>,
     pub(super) log: &'a Log,
     pub(super) memo: Option<&'a Memo>,
-    /// Where a snapshot's reads note what they depend on (`super::visits`).
+    /// Records the keys a snapshot's reads depend on (`super::visits`).
     pub(super) visited: Option<&'a Visited>,
 }
 
@@ -356,7 +356,7 @@ impl View<'_> {
         self.ks.inserted()
     }
 
-    /// Notes `key` among what a snapshot's reads depend on, for a value derived from it that is kept between reads.
+    /// Records a dependency on `key`, for a derived value cached across reads.
     pub fn depends_on(&self, key: &[u8]) {
         if let Some(v) = self.visited {
             v.key(key);
@@ -505,7 +505,7 @@ impl View<'_> {
                         }
                     }
                     let mut vals = vals.into_iter().rev();
-                    let mut v = vals.next().expect("the key came from a source");
+                    let mut v = vals.next().expect("key came from a source");
                     for newer in vals {
                         v = newer.over(&k, &v);
                     }
@@ -621,7 +621,7 @@ impl View<'_> {
         }
         Ok(out
             .into_iter()
-            .map(|r| r.expect("every record read"))
+            .map(|r| r.expect("all records read"))
             .collect())
     }
 
