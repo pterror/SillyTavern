@@ -281,7 +281,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         await log.close();
         const [file] = logFiles(dir);
         fs.truncateSync(path.join(dir, file), Number(end));
-        await assert.rejects(engine.Store.open(dir), /the runs cover the log up to/);
+        await assert.rejects(engine.Store.open(dir), /runs cover the log up to/);
     });
 }
 
@@ -301,7 +301,7 @@ for (const [name, engine] of Object.entries(bindings)) {
                 ...(i % 2 ? [{ kind: 'tagAssign', entity: e, tag: 100n, assigned: true }] : []),
             ]);
         }
-        await assert.rejects(store.commit([{ kind: 'entityCreate', entity: 9n, type: 0, key: 'Ana.png', added: 1 }]), /has that key already/);
+        await assert.rejects(store.commit([{ kind: 'entityCreate', entity: 9n, type: 0, key: 'Ana.png', added: 1 }]), /with that key exists/);
         assert.deepEqual(await store.libraryIds([[0, 'Ana.png'], [0, 'nobody.png'], [2, 'tag-a']]), [3n, null, 100n]);
         assert.equal(await store.libraryNextId(), 101n);
         const page = await store.libraryPage({ characters: true, groups: true, sort: { key: 0 }, limit: 3, count: true });
@@ -321,7 +321,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         assert.deepEqual(entity.tags, [100n]);
         assert.deepEqual(entity.values.map(v => [v.field, v.text ?? v.json]).sort(), [[1, 'émile'], ['ext:depth_prompt', '{"depth":4}']]);
         await store.commit([{ kind: 'entityUpdate', entity: 3n, type: 0, key: 'zz.png', added: 5000 }]);
-        await assert.rejects(store.commit([{ kind: 'entityUpdate', entity: 1n, type: 0, key: 'zz.png', added: 1 }]), /has that key already/);
+        await assert.rejects(store.commit([{ kind: 'entityUpdate', entity: 1n, type: 0, key: 'zz.png', added: 1 }]), /with that key exists/);
         assert.deepEqual(await store.libraryIds([[0, 'Ana.png'], [0, 'zz.png']]), [null, 3n]);
         assert.deepEqual((await store.libraryPage({ characters: true, sort: { key: 2, desc: true }, limit: 1 })).ids, [3n]);
         await store.close();
