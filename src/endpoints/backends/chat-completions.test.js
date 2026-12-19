@@ -519,7 +519,7 @@ async function run() {
         settings.oai_settings.azure_base_url = url;
         settings.oai_settings.azure_deployment_name = 'test-deployment';
         settings.oai_settings.azure_api_version = '2024-02-01';
-        // A URL the user gives gets only the key the settings choose.
+        // A user-given URL gets only the `secret_id` key.
         settings.oai_settings.secret_id = writeSecret(directories, SECRET_KEYS.AZURE_OPENAI, 'test-azure-openai-key');
         writeAllSettings(directories, settings);
     }
@@ -803,7 +803,7 @@ async function run() {
             }
             res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }));
         }, { servesProps: true });
-        // A URL the user gives gets only the key the settings choose.
+        // A user-given URL gets only the `secret_id` key.
         const customSecret = writeSecret(directories, SECRET_KEYS.CUSTOM, 'custom-key');
         writeSecret(directories, SECRET_KEYS.LLAMACPP, 'textgen-llamacpp-key');
         const settings = buildSettingsFixture();

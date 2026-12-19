@@ -1808,7 +1808,7 @@ async function run() {
             type: 'llamacpp',
             llamacpp_model: model,
             server_urls: { llamacpp: backend.url },
-            // A server the user gives gets only the key the settings choose.
+            // A user-given server gets only the `secret_id` key.
             secret_id: secretId,
         });
         writeAllSettings(directories, settings);

@@ -64,7 +64,7 @@ function settingsFor(url, { autoParse = true } = {}) {
 }
 
 /**
- * A text completion backend that answers every request with the reply, whole or streamed in small pieces.
+ * Fake text completion backend answering every request with `reply`, whole or streamed in small pieces.
  * @param {string} reply
  */
 async function startBackend(reply) {
@@ -131,8 +131,7 @@ async function post(urlPath, body) {
 }
 
 /**
- * A chat of its own: the store keeps one node for the same message under the same parent, so each chat's first
- * message is told apart by the chat's name.
+ * Saves a new chat. The store dedupes identical messages under one parent, so the first message gets `name` appended.
  * @param {string} name
  * @param {Record<string, any>[]} messages
  */

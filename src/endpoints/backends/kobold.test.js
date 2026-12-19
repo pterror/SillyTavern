@@ -121,7 +121,7 @@ const fakeTokenizerOptions = {
     encodeLocal: async (_key, text) => Array.from(String(text ?? '')).map(ch => ch.codePointAt(0)),
 };
 
-/** What a KoboldCpp that streams, and takes nothing newer, answers when asked its versions. */
+/** Version answers of a streaming KoboldCpp with no newer features. */
 const VERSIONS = {
     '/v1/info/version': { result: '1.0.0' },
     '/extra/version': { result: 'KoboldCpp', version: '1.30' },
@@ -129,9 +129,9 @@ const VERSIONS = {
 };
 
 /**
- * A KoboldAI server whose API (`/api`) the handler answers, given each path within it.
+ * Fake KoboldAI server; `handler` gets requests with the `/api` prefix stripped.
  * @param {(req: any, res: any, body: string) => any} handler
- * @param {Record<string, object>} [versions] what it answers asked its versions, before the handler
+ * @param {Record<string, object>} [versions] version endpoint answers, checked before `handler`
  */
 async function startFakeBackend(handler, versions = VERSIONS) {
     const server = http.createServer((req, res) => {

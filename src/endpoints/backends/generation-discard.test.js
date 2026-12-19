@@ -78,7 +78,7 @@ function chatSettings(url) {
 
 /**
  * @param {{ count?: number, delayMs?: number, format: (text: string, last: boolean) => string, holdTokenizeAfterEnd?: boolean }} options
- *   holdTokenizeAfterEnd: once the reply has ended, /tokenize answers only when `state.release()` is called
+ *   holdTokenizeAfterEnd: after the reply ends, /tokenize waits for `state.release()`
  */
 async function startPacedBackend({ count = 30, delayMs = 60, format, holdTokenizeAfterEnd = false }) {
     /** @type {() => void} */
@@ -163,7 +163,7 @@ async function waitFor(check, timeoutMs = 5000) {
 }
 
 /**
- * Starts a streamed reply and reads it until `until` holds of what it streamed.
+ * Starts a streamed reply and reads until `until(streamed)` is true.
  * @returns {Promise<{ id: string, branch: any, streamed: { text: string, nodeId: string|null }, drain: () => Promise<void> }>}
  */
 async function startReply({ base, avatar, until = (/** @type {{ text: string }} */ s) => s.text !== '' }) {
@@ -200,8 +200,7 @@ async function startReply({ base, avatar, until = (/** @type {{ text: string }} 
 }
 
 /**
- * What is stored after the generation's chat began: the session's path from its greeting, and every reply under the
- * message sent.
+ * Messages stored since `newBranch`: the session path past the greeting, and every reply under the sent message.
  */
 async function storedAfter(avatar, branch) {
     const now = await sessionPath(user.store, { avatar }, branch.session);

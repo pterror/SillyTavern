@@ -15,7 +15,7 @@ import { mockOutgoing } from '../../../tests/util/outgoing-mock.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/** @type {Map<string, string>} where a fixed server's requests go instead, by its origin */
+/** @type {Map<string, string>} redirect target by fixed-server origin */
 const redirected = new Map();
 {
     await mockOutgoing(async (url, opts, realFetch) => {
@@ -55,15 +55,14 @@ const REASONING = { auto_parse: true, prefix: '<think>', suffix: '</think>' };
 }
 
 /**
- * The text choice `index` is generated with: the first is the shortest, so it ends while the others go on.
+ * Text of choice `index`; choice 0 is shortest, so it ends while the others still stream.
  * @param {number} index
  */
 const choiceText = (index) => `<think>Plan ${index}.</think>Reply ${index}.${' More words.'.repeat(index)}`;
 const choiceSplit = (/** @type {number} */ index) => ({ mes: `Reply ${index}.${' More words.'.repeat(index)}`, reasoning: `Plan ${index}.` });
 
 /**
- * A backend that answers with `n` choices, whole or streamed with the choices' pieces interleaved, in the format the
- * path asks for.
+ * Fake backend answering with `n` choices in the request path's format, whole or streamed with choices interleaved.
  */
 async function startBackend() {
     const server = http.createServer((req, res) => {
