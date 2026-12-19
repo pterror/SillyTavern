@@ -136,9 +136,9 @@ const avatar_styles = {
 };
 
 const chat_styles = {
-    DEFAULT: 0,
-    BUBBLES: 1,
-    DOCUMENT: 2,
+    DEFAULT: 'flat',
+    BUBBLES: 'bubbles',
+    DOCUMENT: 'document',
 };
 
 export const send_on_enter_options = {
@@ -284,19 +284,19 @@ function applyChatDisplay() {
     $('#chat_display').val(power_user.chat_display).prop('selected', true);
 
     switch (power_user.chat_display) {
-        case 0: {
+        case chat_styles.DEFAULT: {
             console.debug('applying default chat');
             $('body').removeClass('bubblechat');
             $('body').removeClass('documentstyle');
             break;
         }
-        case 1: {
+        case chat_styles.BUBBLES: {
             console.debug('applying bubblechat');
             $('body').addClass('bubblechat');
             $('body').removeClass('documentstyle');
             break;
         }
-        case 2: {
+        case chat_styles.DOCUMENT: {
             console.debug('applying document style');
             $('body').removeClass('bubblechat');
             $('body').addClass('documentstyle');
@@ -674,7 +674,7 @@ export async function loadPowerUserSettings(settings) {
         }
     }
 
-    if (typeof power_user.chat_display !== 'number') {
+    if (!Object.values(chat_styles).includes(power_user.chat_display)) {
         power_user.chat_display = chat_styles.DEFAULT;
     }
 
@@ -1329,7 +1329,7 @@ jQuery(() => {
     });
 
     $('#chat_display').on('change', function () {
-        const value = Number($(this).find(':selected').val());
+        const value = String($(this).find(':selected').val());
         const changed = power_user.chat_display !== value;
         power_user.chat_display = value;
         applyChatDisplay();

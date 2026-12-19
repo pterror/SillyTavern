@@ -226,7 +226,7 @@ test('keeps names and marks rendered across theme and display changes', async ({
         await expect(page.locator('body')).toHaveClass(/bubblechat/);
         await expectMarks();
 
-        await page.evaluate(() => { window['$']('#chat_display').val('0').trigger('change'); });
+        await page.evaluate(() => { window['$']('#chat_display').val('flat').trigger('change'); });
         await expect(page.locator('body')).not.toHaveClass(/bubblechat/);
         await expectMarks();
 

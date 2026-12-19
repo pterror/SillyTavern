@@ -158,7 +158,8 @@ Each switch is as the first statement covering the setting has it, so switches s
 - Values are held in the app's own forms, and upstream's codes and shapes are read and written only at the import
   and export of upstream's files (`public/scripts/upstream-values.js`): a tokenizer's id, in settings and requests, is its key,
   lowercased (`best_match`, `llama3`); names behavior, the world info character strategy, the story string's position
-  and role, the avatar style, send on Enter and tag import are named choices; the toast position
+  and role, the avatar style, the chat style (`flat`, `bubbles`, `document`), send on Enter and tag import are named
+  choices; the toast position
   is named without toastr's class (`top_center`); a prompt order is the one order (upstream keeps one per character id
   and reads only the global one, 100001); a prompt's injection position is `relative` or `absolute`. The connection
   types `google_ai_studio` and `text_generation_webui` are upstream's `makersuite` and `ooba`. The world info format

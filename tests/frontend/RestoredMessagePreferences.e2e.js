@@ -10,7 +10,7 @@ test('message information stays visible in every chat layout, independently of a
     });
     const message = page.locator('#chat .mes[mesid="0"]');
     await expect(message).toBeVisible();
-    for (const layout of [0, 1, 2]) {
+    for (const layout of ['flat', 'bubbles', 'document']) {
         await page.evaluate(async layout => {
             const { power_user, applyPowerUserSettings } = await import('/scripts/power-user.js');
             const { chat } = await import('/scripts/chat-state.js');

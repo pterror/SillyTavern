@@ -500,8 +500,8 @@ test('reads every setting at the closer places before the user’s', () => {
     assert.equal(sources['power_user.main_text_color'], `preset:${keyOf('Azure')}`);
     assert.equal(settings.power_user.theme, undefined, 'and no setting names it');
     assert.notEqual(userTemp, 1.25);
-    const shown = assemble(model, { places: [{ level: 'device', statements: [value('theme/chat_display', 1)] }] });
-    assert.equal(shown.settings.power_user.chat_display, 1);
+    const shown = assemble(model, { places: [{ level: 'device', statements: [value('theme/chat_display', 'bubbles')] }] });
+    assert.equal(shown.settings.power_user.chat_display, 'bubbles');
     assert.equal(shown.sources['power_user.chat_display'], 'device');
 });
 

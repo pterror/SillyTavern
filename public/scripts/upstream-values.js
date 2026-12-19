@@ -5,7 +5,7 @@
 
 import {
     CHAT_NAMES_BEHAVIOR, CHAT_PROMPTS, CHAT_WI_FORMAT, CHAT_PROMPT_ORDER, CONTEXT_PROMPTS, CONTEXT_PROMPT_ORDER, CONTEXT_STORY_STRING_POSITION,
-    CONTEXT_STORY_STRING_ROLE, SEND_ON_ENTER, TAG_IMPORT_SETTING, THEME_AVATAR_STYLE, THEME_TOASTR_POSITION, TOKENIZER,
+    CONTEXT_STORY_STRING_ROLE, SEND_ON_ENTER, TAG_IMPORT_SETTING, THEME_AVATAR_STYLE, THEME_CHAT_DISPLAY, THEME_TOASTR_POSITION, TOKENIZER,
     WORLD_INFO_CHARACTER_STRATEGY,
 } from './settings.js';
 
@@ -24,6 +24,7 @@ const UPSTREAM_CODES = Object.freeze({
     [CONTEXT_STORY_STRING_POSITION.name]: Object.freeze({ in_prompt: 0, in_chat: 1 }),
     [CONTEXT_STORY_STRING_ROLE.name]: Object.freeze({ system: 0, user: 1, assistant: 2 }),
     [THEME_AVATAR_STYLE.name]: Object.freeze({ circle: 0, rectangle: 1, square: 2, rounded: 3 }),
+    [THEME_CHAT_DISPLAY.name]: Object.freeze({ flat: 0, bubbles: 1, document: 2 }),
     [THEME_TOASTR_POSITION.name]: Object.freeze({
         top_left: 'toast-top-left', top_center: 'toast-top-center', top_right: 'toast-top-right',
         bottom_left: 'toast-bottom-left', bottom_center: 'toast-bottom-center', bottom_right: 'toast-bottom-right',

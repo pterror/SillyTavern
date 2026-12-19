@@ -3421,7 +3421,7 @@ export const THEME_CLIP_BEHIND_OVERLAYS = setting('theme/clip_behind_overlays', 
     default: false,
 });
 export const THEME_AVATAR_STYLE = setting('theme/avatar_style', { page: ['power_user.avatar_style'], sections: ['theme'], file: 'avatar_style', default: 'circle' });
-export const THEME_CHAT_DISPLAY = setting('theme/chat_display', { page: ['power_user.chat_display'], sections: ['theme'], file: 'chat_display', default: 0 });
+export const THEME_CHAT_DISPLAY = setting('theme/chat_display', { page: ['power_user.chat_display'], sections: ['theme'], file: 'chat_display', default: 'flat' });
 export const THEME_TOASTR_POSITION = setting('theme/toastr_position', {
     page: ['power_user.toastr_position'],
     sections: ['theme'],
