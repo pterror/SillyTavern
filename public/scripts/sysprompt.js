@@ -5,7 +5,7 @@ import { resetScrollHeight } from './utils.js';
 const $enabled = $('#sysprompt_enabled');
 const $content = $('#sysprompt_content');
 const $postHistory = $('#sysprompt_post_history');
-// Chat completion's quick edit of the same two texts.
+// Chat completion quick-edit fields mirroring content and post_history.
 const $quickContent = $('#main_prompt_quick_edit_textarea');
 const $quickPostHistory = $('#jailbreak_prompt_quick_edit_textarea');
 const $contentBlock = $('#SystemPromptBlock');
@@ -27,7 +27,7 @@ function toggleSystemPromptDisabledControls() {
 }
 
 /**
- * Shows the system prompt's values as the server resolves them for the window's range.
+ * Applies server-resolved system prompt values to power_user.sysprompt and the UI.
  * @param {Record<string, any>} prompt
  */
 export async function sysPromptFromServer(prompt) {

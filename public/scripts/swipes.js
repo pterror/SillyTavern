@@ -46,7 +46,7 @@ export function canJumpToSwipeForMessage(messageId) {
 
 /**
  * @param {number} messageId
- * @param {{ node_id: string } | { greeting_id: number, avatar: string }} to a sibling of it, as `nameOf` names it
+ * @param {{ node_id: string } | { greeting_id: number, avatar: string }} to a sibling, in `nameOf` form
  */
 async function go(messageId, to) {
     const message = chat[messageId];
@@ -56,8 +56,8 @@ async function go(messageId, to) {
 }
 
 /**
- * The values of a listed alternative's macros: its speaker's, with the persona it was written with, in the card the
- * list is of, or in the open chat; the item came with those it draws
+ * Macro values for a listed alternative: scoped to its speaker and persona, in `card` or else the open chat, seeded
+ * with the values the item was sent with.
  * @param {{ name: string, role: string, macros: { values: Record<string, string | null>, about?: import('./macro-values.js').MentionAbout } | null, authorship: { persona: string | null } | null }} item
  * @param {string | null} card
  * @returns {MacroValues}

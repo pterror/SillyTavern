@@ -2,9 +2,8 @@ import { getRequestHeaders } from './request-headers.js';
 import { PageOutdatedError, isPageOutdated } from './asset-url.js';
 
 /**
- * What became of asking the server to move the chat to another alternative. `rejected` is the server's `reason` for a
- * refusal it explains (409), with the rest of what it answered (`refusal`), 'outdated' when the server serves a newer
- * page than this one, or 'error' when it failed otherwise.
+ * Result of a chat switch request. `rejected` is the 409 body's `reason` (full body in `refusal`), 'outdated' when
+ * the server serves a newer page, or 'error' otherwise.
  * @typedef {{ chatMove: any } | { rejected: string, refusal?: any } | { unreachable: true }} SwitchOutcome
  */
 
@@ -20,12 +19,12 @@ export async function askSwitch(path, body) {
         response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
     } catch (error) {
         if (error instanceof PageOutdatedError) return { rejected: 'outdated' };
-        console.warn(`[switch] ${path} could not be reached:`, error);
+        console.warn(`[switch] ${path}: fetch failed`, error);
         return { unreachable: true };
     }
     const chatMove = await response.json().catch(() => null);
     if (response.ok && chatMove !== null) return { chatMove };
-    console.warn(`[switch] ${path} responded ${response.status}:`, chatMove);
+    console.warn(`[switch] ${path}: HTTP ${response.status}`, chatMove);
     if (response.status === 409 && typeof chatMove?.reason === 'string') return { rejected: chatMove.reason, refusal: chatMove };
     if (isPageOutdated()) return { rejected: 'outdated' };
     return { rejected: 'error' };

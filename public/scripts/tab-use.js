@@ -1,22 +1,22 @@
 import { getRequestHeaders } from './request-headers.js';
 import { tabSession } from './tab-session.js';
 
-/** The least time between two reports of the user acting in the tab; input within it is reported once it is over. */
+/** Minimum interval between tab-use reports; input inside the interval is reported when it ends. */
 export const TAB_USE_REPORT_MS = 3000;
 
 const INPUTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
 
-/** Tells the server the user acted in the window, which makes it the window used last. */
+/** POSTs /api/tab/used so the server treats this tab as the most recently used. */
 function reportTabUse() {
     const window = tabSession();
     if (window === null) return;
     void fetch('/api/tab/used', { method: 'POST', headers: { ...getRequestHeaders(), 'X-ST-Session': window }, keepalive: true })
-        .catch(err => console.error('Reporting the tab\'s use failed:', err));
+        .catch(err => console.error('reportTabUse: request failed', err));
 }
 
 /**
- * Reports the tab's use (`report`) on the user's input while the page has focus, at most once per TAB_USE_REPORT_MS,
- * and on the page gaining focus. A report held back for that time is sent when the page goes away.
+ * Calls `report` on trusted input while focused, at most once per TAB_USE_REPORT_MS, and on window focus.
+ * A throttled report still pending is sent on pagehide.
  * @param {{ scope?: any, report?: () => void, now?: () => number, hasFocus?: () => boolean }} [o]
  */
 export function watchTabUse({

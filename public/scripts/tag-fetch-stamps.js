@@ -10,12 +10,12 @@ export function tagFetchStamp() {
     return ++tagClock;
 }
 
-/** The stamp of the latest fetch each held character's or group's tag ids were taken from, by key. */
+/** Per character/group key: stamp of the latest fetch the held tag ids came from. */
 const heldTagReads = new Map();
 
 /**
- * Whether tag ids fetched at `fetchStamp` are newer than what the tab holds for the key: no local change is pending
- * or was saved since, and the held ones weren't taken from a later fetch.
+ * True if tag ids fetched at `fetchStamp` may replace the held ones: no local change is pending or saved after the
+ * fetch, and the held ids don't come from a later fetch.
  * @param {string} key
  * @param {number|undefined} fetchStamp
  * @returns {boolean}
@@ -29,7 +29,7 @@ export function isFetchedTagIdsCurrent(key, fetchStamp) {
 }
 
 /**
- * The held character's or group's tag ids are now the ones a fetch at `fetchStamp` read.
+ * Records that the held tag ids for `key` now come from the fetch at `fetchStamp`.
  * @param {string} key
  * @param {number|undefined} fetchStamp
  */
