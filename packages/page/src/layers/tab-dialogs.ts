@@ -1,46 +1,47 @@
-// A modal dialog belongs to the tab it was opened in, named by a string. Switching away from that tab parks the dialog
-// and showing the tab again shows it again; switching never cancels it. Parking closes it with its `close` event kept
-// from every listener, because the dialog's owner reads `close` as its answer, and a modal left open would keep the
-// shown tab inert. A parked dialog is also kept from display, since styles like `.popup` display a closed dialog. A
-// dialog opened since the last input stays where it is: that input may be the one switching tabs.
+// Each modal dialog is owned by the tab it opened in. Hiding that tab parks the dialog; showing the tab reopens it.
+// Switching tabs never cancels a dialog.
+// - Parking calls `close()` but stops the resulting `close` event from reaching any listener: owners treat `close` as
+//   the answer, and leaving the modal open would make the visible tab inert.
+// - Parked dialogs also get `display: none !important`, since styles like `.popup` display closed dialogs.
+// - A dialog opened after the latest input is not parked: that input may be the tab switch itself.
 
 type Held = {
     owner: string;
-    // The count of inputs as it opened.
+    // Value of `inputs` when it opened.
     input: number;
-    // While parked, its own inline `display`, given back as it shows again.
+    // Inline `display` saved while parked, restored on reopen.
     parked: { display: string; priority: string } | null;
-    // The `close` events of parking still to come, which are kept from its listeners.
+    // Pending `close` events caused by parking, to be suppressed.
     muted: number;
 };
 
 const asked = new WeakSet<HTMLDialogElement>();
 
-// A dialog drawn outside every tab's body by page code (`ask`) belongs to the tab of the input that asked it.
+// Marks a dialog rendered outside any tab body (by `ask`) as owned by the tab of the latest input.
 export function askedByInput(dialog: HTMLDialogElement) {
     asked.add(dialog);
 }
 
 export type TabDialogs = {
-    // The owners whose tabs are in sight now; given again whenever they change.
+    // Call with the owners of the visible tabs whenever they change.
     inSight(owners: ReadonlySet<string>): void;
     stop(): void;
 };
 
-// `tabOf`: the page tab whose body holds an element, or null. `old`: the owner of every other dialog, the old page's.
+// `tabOf`: tab whose body contains the element, or null. `old`: owner of every other dialog (the old page).
 export function parkTabDialogs(
     document: Document,
     tabOf: (element: Element) => string | null,
     old: string,
 ): TabDialogs {
     const view = document.defaultView!;
-    // In the order they first opened, which is the order they are shown again in.
+    // Insertion order is open order, which is also reopen order.
     const held = new Map<HTMLDialogElement, Held>();
     let inputs = 0;
     let lastTab = old;
     let shown: ReadonlySet<string> = new Set();
 
-    // A popover outside every tab's body (the palette, a menu) acts for the tab the input before it was in.
+    // null for a popover outside every tab body (palette, menu), so input there keeps the previous `lastTab`.
     const regionOf = (target: Element): string | null => {
         const tab = tabOf(target);
         if (tab !== null) return tab;
@@ -76,7 +77,7 @@ export function parkTabDialogs(
     view.addEventListener('pointerdown', onInput, true);
     view.addEventListener('keydown', onInput, true);
     document.addEventListener('toggle', onToggle, true);
-    // On the window, so that it runs before every other listener of the event.
+    // Capture on the window so it runs before every other `close` listener.
     view.addEventListener('close', onClose, true);
     return {
         inSight(owners) {

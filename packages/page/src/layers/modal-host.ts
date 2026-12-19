@@ -1,7 +1,6 @@
-// While a modal dialog is open, every node outside it is inert, the top layer included, so a popover shown then from
-// outside it couldn't be used. Every popover the page shows while one is open is moved into the topmost open modal as
-// it opens, and back where it was as it closes. A modal that closes or leaves the page with a popover still in it
-// gives it back and shows it again: in the next modal down, or where it was.
+// While a modal is open everything outside it is inert, top layer included, so popovers shown from outside would be
+// unusable. Each popover opened while a modal is open is moved into the topmost modal, and moved back when it closes.
+// If the modal closes or is removed first, the popover is moved back and reshown (into the next modal down, if any).
 
 type Home = { parent: Node; next: Node | null; host: HTMLDialogElement };
 
@@ -10,7 +9,7 @@ const isModal = (element: Element): element is HTMLDialogElement =>
 
 export function hostPopoversInModals(document: Document): () => void {
     const homes = new Map<HTMLElement, Home>();
-    // When each open modal opened, in order; one whose `toggle` hasn't come yet opened last.
+    // Open sequence number per modal; one whose `toggle` hasn't fired yet counts as newest.
     const openedAt = new Map<HTMLDialogElement, number>();
     let opened = 0;
 
@@ -42,7 +41,7 @@ export function hostPopoversInModals(document: Document): () => void {
         home.parent.insertBefore(element, home.next?.parentNode === home.parent ? home.next : null);
     };
 
-    // A popover whose modal is closed or gone goes home and is shown again; one its owner took out is forgotten.
+    // Moves back and reshows popovers whose modal closed or was removed. Forgets popovers their owner moved elsewhere.
     function release() {
         for (const [element, home] of [...homes]) {
             if (element.parentNode !== home.host) {

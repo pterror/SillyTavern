@@ -2,7 +2,7 @@ import { onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useUi } from './context.ts';
 
-/** The caller owns the layer's host; this surface owns its controls and focus registration. */
+/** The caller owns the host element; this component owns the controls and focus-action registration. */
 export function EditorLayer(props: {
     host: HTMLElement;
     title: string;

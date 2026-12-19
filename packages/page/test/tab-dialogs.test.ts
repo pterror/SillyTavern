@@ -9,7 +9,7 @@ afterEach(() => {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-// A page tab's body, `old`'s dialogs drawn outside it, and the parking between them, with `old` in sight.
+// Tab body `page`, with dialogs outside it owned by `old`; `old` starts visible.
 function page() {
     const parking = parkTabDialogs(
         document,
@@ -24,7 +24,7 @@ function page() {
     return { parking, body };
 }
 
-// Shows a dialog modal in `parent`, firing the `toggle` happy-dom doesn't; the `close` events its owner hears.
+// Opens a modal dialog in `parent` and fires `toggle` if happy-dom did not. Returns the `close` events its owner sees.
 async function modal(parent: HTMLElement) {
     const dialog = document.createElement('dialog');
     parent.append(dialog);

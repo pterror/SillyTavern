@@ -6,32 +6,32 @@ import { useUi } from '../context.ts';
 export type Box = { left: number; top: number; right: number; bottom: number };
 export type Anchor = { getBoundingClientRect(): Box };
 
-// The browser's source option is newer than the pinned DOM declarations.
+// `source` is newer than the pinned DOM type declarations.
 interface AnchoredPopover extends HTMLElement {
     showPopover(options?: { source?: HTMLElement }): void;
 }
 
-// `start`: under the anchor from its left edge; `end`: under it, ending at its right edge; `right`: beside it.
+// `start`: below, left-aligned. `end`: below, right-aligned. `right`: to the right, top-aligned.
 export type Align = 'start' | 'end' | 'right';
 
 export type FloatOptions = {
     anchor: () => Anchor | undefined;
     close: () => void;
     align?: Align;
-    // Elements a press on doesn't close it besides the element itself, such as the button that toggles it.
+    // Extra elements where a press doesn't close it, e.g. its toggle button.
     also?: () => (Element | undefined)[];
-    // false: the element holds framed panels of its own, so it isn't framed itself.
+    // false: skip `FLOATING_CLASS`, for elements containing their own framed panels.
     framed?: boolean;
 };
 
-// The app's frame for floating menus and panels (public/style.css); `st-float` only places it.
+// Frame styling for floating menus and panels (public/style.css); `st-float` only positions.
 export const FLOATING_CLASS = 'st-floating';
 const FLOAT_CLASS = 'st-float';
 
 const GAP = 6;
 const EDGE = 8;
 
-// The point the element's top-left corner goes to, kept inside the viewport.
+// Position of the element's top-left corner, clamped to the viewport with `EDGE` px margin.
 function placedAt(anchor: Box, element: HTMLElement, align: Align): Box {
     const width = element.offsetWidth;
     const height = element.offsetHeight;
@@ -43,10 +43,10 @@ function placedAt(anchor: Box, element: HTMLElement, align: Align): Box {
     return { left: x, top: y, right: x, bottom: y };
 }
 
-// Shows `element()` as a popover against `anchor()` while the calling component is mounted, and calls `close` on a
-// press outside it or on Escape. Escape with focus inside it is its Cancel, after that of a field in it; with focus
-// elsewhere (the field it was opened from) it is a command run before the field's own and the old page's drawers.
-// Either takes the key, so dismiss's own Escape, which closes on a key nothing took, doesn't run as well.
+// Shows `element()` as a popover at `anchor()` while the calling component is mounted; calls `close` on an outside
+// press or Escape. With focus inside, Escape is its focus-action cancel (after any field inside it). With focus
+// elsewhere (e.g. the field that opened it), a capture-phase command handles Escape before the field and the old
+// page's drawers. Both consume the key, so dismiss's fallback Escape doesn't also fire.
 export function float(element: () => HTMLElement | undefined, options: FloatOptions) {
     const { commands, focusActions, t } = useUi();
     onSettled(() => {
@@ -67,7 +67,7 @@ export function float(element: () => HTMLElement | undefined, options: FloatOpti
             open: { get: () => true, watch: () => () => undefined },
             side: 'right',
         });
-        // `side: 'right'` puts the corner at the point's right and top, which placedAt made the corner itself.
+        // `side: 'right'` places the corner at the box's right/top, and placedAt returns a zero-size box at the corner.
         const stopDismissing = dismiss({
             elements: [el, ...(options.also?.() ?? []).filter((e): e is Element => e !== undefined)],
             to: (open) => {
@@ -107,10 +107,9 @@ export function float(element: () => HTMLElement | undefined, options: FloatOpti
 
 export { hostPopoversInModals } from './modal-host.ts';
 
-// A ref that shows its element as a manual popover, in the top layer, while it is mounted: opened from `source()` when
-// it gives one, and opened again from each one it gives after. The ref may be given a new element, as when a `Show`
-// mounts it again, and each is shown as it is mounted, whenever that is. Placing and closing it are the caller's. It is
-// hidden before it goes, so a modal it was shown in gives it back to its place first (`hostPopoversInModals`).
+// Ref that shows its element as a manual popover in the top layer while mounted, reopening with each new `source()`.
+// Handles the ref receiving a new element (e.g. a `Show` remounting). Positioning and closing are the caller's. Hidden
+// on cleanup so `hostPopoversInModals` moves it back to its original parent first.
 export function inTopLayer(source?: () => HTMLElement | undefined) {
     const [element, setElement] = createSignal<HTMLElement | undefined>(undefined);
     createEffect(

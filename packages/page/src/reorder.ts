@@ -4,7 +4,7 @@ import type { Dragging, Point } from '@pterror/interact-list/drag';
 
 export type Placement = { before: string } | { after: string };
 
-/** Vertical row reordering. Elements supply geometry; only the caller's snapshots change their order. */
+/** Vertical row reordering. Elements supply geometry only; order changes only via new `keys()` from the caller. */
 export function createReorder(options: {
     keys: () => readonly string[];
     move: (key: string, placement: Placement) => Promise<void>;
@@ -125,7 +125,7 @@ export function createReorder(options: {
                     const row = rows.get(key);
                     return row === undefined ? [] : [{ key, box: row.getBoundingClientRect() }];
                 });
-                // Returning the dragged key clears a previously valid gap in interact's drag primitive.
+                // interact's drag clears a previously valid gap when the target is the dragged key.
                 for (const row of visibleRows) {
                     if (at.y <= row.box.bottom)
                         return { target: row.key, after: at.y > (row.box.top + row.box.bottom) / 2 };

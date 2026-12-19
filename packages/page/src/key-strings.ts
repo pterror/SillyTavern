@@ -1,6 +1,6 @@
 import type { Strings } from '@pterror/interact-keybinds/strings';
 
-/** Every word keybinds' UI shows (the cheatsheet, the settings, the palette, the menu), translated */
+/** Translated strings for keybinds' UI (cheatsheet, settings, palette, menu) */
 export function keyStrings(t: (text: string) => string): Strings {
     return {
         actions: t('Actions'),

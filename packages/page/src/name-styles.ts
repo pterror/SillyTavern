@@ -10,12 +10,12 @@ import {
 } from '@st/protocol/name-styles';
 import type { NameStyles, ResolvedNameStyle, ResolvedMark } from '@st/protocol/name-styles';
 
-// Inside it, every name is drawn still: the frame a motion shows readers whose device asks for less motion.
+// Disables name animations inside the element, as `prefers-reduced-motion` does.
 export const NAME_STYLE_STILL_CLASS = 'name-style-still';
 
-// The app's motions (a look names them, `name-style-<name>`): each moves only what no effect sets and nothing that takes
-// room, so a motion goes with every effect and moves nothing around the name. A glint passing (shimmer) and a slow
-// light (drift) are a mask over the letters; breathe and flicker fade; float lifts the name without moving the line.
+// Keyframes `name-style-<name>`, referenced by styles. Each animates only properties no effect sets and nothing that
+// affects layout, so any motion combines with any effect without moving surrounding text. shimmer and drift animate a
+// mask; breathe and flicker animate opacity; float animates `top` on a relatively positioned span.
 const MOTIONS_CSS = [
     `@keyframes name-style-shimmer { from { -webkit-mask-image: linear-gradient(100deg, #000 40%, rgb(0 0 0 / 45%) 50%, #000 60%); mask-image: linear-gradient(100deg, #000 40%, rgb(0 0 0 / 45%) 50%, #000 60%); -webkit-mask-size: 250% 100%; mask-size: 250% 100%; -webkit-mask-position: 100% 0; mask-position: 100% 0; } to { -webkit-mask-image: linear-gradient(100deg, #000 40%, rgb(0 0 0 / 45%) 50%, #000 60%); mask-image: linear-gradient(100deg, #000 40%, rgb(0 0 0 / 45%) 50%, #000 60%); -webkit-mask-size: 250% 100%; mask-size: 250% 100%; -webkit-mask-position: 0% 0; mask-position: 0% 0; } }`,
     `@keyframes name-style-drift { from { -webkit-mask-image: linear-gradient(90deg, #000, rgb(0 0 0 / 55%), #000); mask-image: linear-gradient(90deg, #000, rgb(0 0 0 / 55%), #000); -webkit-mask-size: 200% 100%; mask-size: 200% 100%; -webkit-mask-position: 0% 0; mask-position: 0% 0; } to { -webkit-mask-image: linear-gradient(90deg, #000, rgb(0 0 0 / 55%), #000); mask-image: linear-gradient(90deg, #000, rgb(0 0 0 / 55%), #000); -webkit-mask-size: 200% 100%; mask-size: 200% 100%; -webkit-mask-position: 200% 0; mask-position: 200% 0; } }`,
@@ -26,8 +26,8 @@ const MOTIONS_CSS = [
     '@media (prefers-reduced-motion: reduce) { .name-box .named { animation: none; } }',
 ];
 
-// The note takes no room in the line; a picture side shows only when its thing's look turns it on, and shows the
-// thing's own picture unless its look crops it or draws another image.
+// The note (`::after`) is absolutely positioned so it takes no line space. Picture slots are hidden until a thing's
+// style enables a side; they show the thing's picture unless the style crops or replaces it.
 export const NAME_BASE_CSS = [
     `.${NAME_BOX_CLASS} { position: relative; }`,
     '.named { position: relative; }',
@@ -42,7 +42,7 @@ export type NameStyleSheet = {
     add: (scope: string, nameStyles: NameStyles) => void;
     drop: (scope: string) => void;
     css: () => string;
-    // Whether the trigger mark is drawn at all; true until a view brings it.
+    // True until a view supplies the mark setting.
     markVisible: () => boolean;
     onMarkVisible: (listener: (visible: boolean) => void) => () => void;
 };
@@ -54,7 +54,7 @@ const nameStyleOfThing = (nameStyles: NameStyles, thing: string): ResolvedNameSt
     return style === undefined ? undefined : nameStyles.styles[style];
 };
 
-// A thing's rules come from the newest scope that draws it, and go when none does.
+// A thing's rules come from the most recently set scope containing it, and are removed when no scope does.
 export function createNameStyleSheet(write: (css: string) => void): NameStyleSheet {
     const byScope = new Map<string, ScopeEntry>();
     let mark: ResolvedMark | null = null;

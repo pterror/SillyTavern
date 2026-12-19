@@ -7,49 +7,48 @@ import { keyParse } from '@pterror/interact-keybinds/key-parse';
 import { keybinds } from '@pterror/interact-keybinds/keybinds';
 import { mouseParse } from '@pterror/interact-keybinds/mouse-parse';
 
-// Every action a person can take by a key, a click with a modifier, the palette or the right-click menu: one
-// registry, bound with keybinds, laid over by the person's own bindings.
+// Single registry of commands reachable by key, modified click, palette or context menu. Bound with keybinds; user
+// overrides replace a command's default `keys`/`mouse`.
 
 export type Command = {
     id: string;
     label: string;
-    /** App-owned classes for this command's menu and palette rows */
+    /** Classes added to the command's menu and palette rows */
     className?: string;
-    /** The heading it is listed under in the help's list, the cheatsheet and the key settings */
+    /** Heading in the help list, cheatsheet and key settings */
     category: string;
     keys?: readonly string[];
     mouse?: readonly string[];
-    /** `false` leaves the event to whatever else handles it */
+    /** Return `false` to leave the event unhandled */
     run: (event: Event) => boolean | void;
-    /** Whether it applies now; it is offered and runs only then */
+    /** When false, the command is neither listed as available nor run */
     when?: () => boolean;
-    /** Whether its keys also run while text is typed into a field */
+    /** Keys also fire while focus is in a text field */
     typing?: boolean;
     /**
-     * Bound, but left out of the palette, the cheatsheet, the help's list and the key settings: a guard or another
-     * way to reach something listed (Escape where focus isn't), not an action of its own
+     * Bound, but omitted from the palette, cheatsheet, help list and key settings. For guards and alternate bindings
+     * of a listed action (e.g. Escape outside the focused element).
      */
     hidden?: boolean;
-    /** Its icon's Font Awesome class (`fa-gear`), shown where it is listed and wherever it is given a control */
+    /** Font Awesome class, e.g. `fa-gear` */
     icon?: string;
-    /** The menus it is listed in (`placedIn`) */
+    /** Menus listing the command; see `placedIn` */
     menus?: readonly MenuPlace[];
 };
 
 /**
- * A place in a menu: the items of a group are listed together, in `order`, and the groups by their names; what tells
- * them apart is the names' order alone (`1-panels`, `2-chat`)
+ * Items of a `group` are listed together, sorted by `order`. Groups are sorted by name, so names carry their order
+ * (`1-panels`, `2-chat`).
  */
 export type MenuPlace = { menu: string; group: string; order: number };
 
 export type Placement = {
-    /** Where its keys are listened to; the window by default */
+    /** Defaults to the window */
     target?: EventTarget;
     capture?: boolean;
     /**
-     * Its keys also run with focus inside an open popover or dialog, where keybinds' overlay rule blocks what listens
-     * outside it: they are bound on each overlay while it is open, as well as on the window. For commands about the
-     * focused element itself (confirm or cancel a field).
+     * Also bind on each open popover or dialog, since keybinds' overlay rule blocks listeners outside it. For commands
+     * acting on the focused element (confirm or cancel a field).
      */
     everywhere?: boolean;
 };
@@ -71,7 +70,7 @@ type Registration = { commands: readonly Command[]; placement: Placement };
 const keyLookup = bindingLookup((step) => keyParse(step));
 const mouseLookup = bindingLookup((step) => mouseParse(step));
 
-/** A binding that doesn't parse (an old or mistyped one a person kept) is left out rather than stopping every other */
+/** Filter for bindings that parse; a stale or mistyped user binding is dropped instead of throwing for all */
 function parses(lookup: (binding: string) => string) {
     return (binding: string) => {
         try {
@@ -92,8 +91,8 @@ function parsable(command: Command): Command {
 }
 
 /**
- * Whether a modal dialog is open and `target` is outside it. The page outside a modal is inert, so what is bound there
- * doesn't run, wherever focus has fallen (keybinds' overlay rule asks only where the key event happened).
+ * True if a modal dialog is open and `target` is outside it. The page behind a modal is inert, so its bindings must
+ * not run regardless of focus; keybinds' overlay rule only checks the key event's target.
  */
 function outsideModal(target: EventTarget): boolean {
     if (typeof document === 'undefined') return false;
@@ -101,12 +100,12 @@ function outsideModal(target: EventTarget): boolean {
     return modals.length > 0 && !modals.some((modal) => target instanceof Node && modal.contains(target));
 }
 
-/** A key something else already took (CodeMirror accepting a suggestion), or one an input method is composing */
+/** Already handled (e.g. CodeMirror accepting a suggestion) or part of IME composition */
 function taken(event: Event): boolean {
     return event.defaultPrevented || (event instanceof KeyboardEvent && event.isComposing);
 }
 
-/** A command's bindings as people see them: one list of parts (`Ctrl`, `K`) per binding */
+/** Display parts per binding, e.g. `['Ctrl', 'K']` */
 export function displayedBindings(command: Pick<Command, 'keys' | 'mouse'>): readonly (readonly string[])[] {
     return bindingParts({
         ...(command.keys ? { keys: command.keys.filter(parses(keyLookup)) } : {}),
@@ -116,7 +115,6 @@ export function displayedBindings(command: Pick<Command, 'keys' | 'mouse'>): rea
 
 export type Commands = ReturnType<typeof createCommands>;
 
-/** The page's one registry of commands */
 export function createCommands() {
     const registrations: Registration[] = [];
     const listeners = new Set<() => void>();
@@ -131,7 +129,6 @@ export function createCommands() {
         for (const listener of listeners) listener();
     }
 
-    /** Each command with the person's bindings laid over its own */
     function withOverrides(list: readonly Command[]): Command[] {
         const overrides = store.get();
         return list.map((command) => {
@@ -164,7 +161,7 @@ export function createCommands() {
         );
     }
 
-    /** Binds every registration again: one keybinds() per place, its commands in the order they were registered */
+    /** One keybinds() per target and phase, commands in registration order */
     function rebind() {
         for (const stop of stops) stop();
         stops = [];
@@ -205,7 +202,7 @@ export function createCommands() {
         for (const type of ['beforetoggle', 'toggle', 'close']) document.addEventListener(type, changed, true);
     }
 
-    /** Adds commands, bound at once; the returned function takes them out again */
+    /** Returns an unregister function */
     function registerCommands(list: readonly Command[], placement: Placement = {}): () => void {
         const registration: Registration = { commands: list, placement };
         registrations.push(registration);
@@ -221,7 +218,7 @@ export function createCommands() {
         };
     }
 
-    /** Every command, once per id (the first registered), with the person's bindings, in the order registered */
+    /** First registration per id, in registration order, with overrides applied */
     function allCommands(): readonly Command[] {
         const seen = new Set<string>();
         const all: Command[] = [];
@@ -235,7 +232,7 @@ export function createCommands() {
         return withOverrides(all);
     }
 
-    /** The registration of each id that applies now: its `when` holds, and focus is where its keys are listened to */
+    /** First registration per id whose `when` holds and whose target contains focus (or is the window) */
     function availableCommands(): readonly Command[] {
         const focused = typeof document === 'undefined' ? null : document.activeElement;
         const seen = new Set<string>();
@@ -256,7 +253,7 @@ export function createCommands() {
         return withOverrides(found);
     }
 
-    /** The commands listed in `menu` that apply now, by group and order, each with the group it starts if it does */
+    /** Available commands in `menu`, sorted by group then order; `startsGroup` marks the first of each later group */
     function placedIn(menu: string): { command: Command; startsGroup: boolean }[] {
         const placed = availableCommands().flatMap((command) => {
             const place = command.menus?.find((each) => each.menu === menu);
@@ -279,7 +276,7 @@ export function createCommands() {
         };
     }
 
-    /** Where the person's bindings are kept; until set, they are kept nowhere */
+    /** Until called, overrides live only in memory */
     function keepBindingsIn(storage: BindingStorage) {
         stopStore();
         store = bindingStore(storage);
@@ -291,7 +288,7 @@ export function createCommands() {
         tell();
     }
 
-    /** The person's bindings: read, heard and set, as keybinds' settings and rebind take them */
+    /** Override store in the shape keybinds' settings and rebind expect */
     const bindingOverrides = {
         get: () => store.get(),
         set: (overrides: Overrides) => {
@@ -302,7 +299,7 @@ export function createCommands() {
 
     type Entry = { label: string; category: string; keys?: readonly string[]; mouse?: readonly string[] };
 
-    /** Each command's label, category and default bindings, once per id (the first registered) */
+    /** Default bindings of the first registration per id */
     function entries(withHidden: boolean): Record<string, Entry> {
         const seen = new Set<string>();
         const schema: Record<string, Entry> = {};
@@ -322,15 +319,15 @@ export function createCommands() {
         return schema;
     }
 
-    /** The schema keybinds' settings and cheatsheet take: each command not hidden */
+    /** Schema for keybinds' settings and cheatsheet; excludes hidden commands */
     function commandSchema(): Record<string, Entry> {
         return entries(false);
     }
 
     /**
-     * Every binding more than one command has, by keybinds' conflict check over the bindings in effect. Commands that
-     * share a key and never apply at once (Escape for a field and for a drawer) are listed too: which runs is the order
-     * they were registered in and their `when`. Hidden commands are bound, so they are counted.
+     * Bindings shared by more than one command, per keybinds' conflict check over effective bindings. Includes pairs
+     * whose `when` never overlap (Escape for a field and a drawer); registration order and `when` decide which runs.
+     * Hidden commands are bound, so they count.
      */
     function bindingConflicts(): readonly Conflict[] {
         const bindings = bound(entries(true), store.get());
@@ -353,7 +350,7 @@ export function createCommands() {
         return [...found].map(([binding, ids]) => ({ binding, ids: [...ids] }));
     }
 
-    /** Until the returned function is called, no command runs from its bindings: a binding is being recorded */
+    /** Suspends all bindings (while recording a new one) until the returned function is called */
     function pause(): () => void {
         pauses += 1;
         let resumed = false;
@@ -364,7 +361,7 @@ export function createCommands() {
         };
     }
 
-    /** A command's first binding as people see it on this platform (`Ctrl+Space`), or none if it has none */
+    /** First binding formatted for this platform, e.g. `Ctrl+Space` */
     function displayedKeys(id: string): string | undefined {
         const command = allCommands().find((each) => each.id === id);
         return command === undefined ? undefined : displayedBindings(command)[0]?.join('+');

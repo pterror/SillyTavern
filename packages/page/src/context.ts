@@ -5,7 +5,7 @@ import type { Commands } from './commands.ts';
 import type { FocusActions } from './focus-actions.ts';
 
 export type Ui = {
-    // The client of the session old code acts for (docs/design/tabs.md, stage 1); a surface in a tab uses its tab's.
+    // Client of the old page's session (docs/design/tabs.md, stage 1). Surfaces inside a tab use `useTab().client`.
     client: Client;
     commands: Commands;
     focusActions: FocusActions;
@@ -20,12 +20,11 @@ export function useUi(): Ui {
     return useContext(UiContext);
 }
 
-// How a page opens (`tabs.openPage`): `preview` for a plain click, `new` for one with Ctrl, Alt or the middle button,
-// `subject` the key of what it is to show, by which a tab already showing it is found.
+// Options for `tabs.openPage`. `preview`: plain click. `new`: Ctrl, Alt or middle click. `subject`: key of the shown
+// item, used to find a tab already showing it.
 export type OpenHow = { preview?: boolean; new?: boolean; subject?: string };
 
-// The tab a surface is drawn in: its session's client, and whether it's the window's active tab. `openPage` opens a page
-// from it (`tabs.openPage`), answering the client of the page's tab's session or why it couldn't.
+// Tab containing the surface. `openPage` calls `tabs.openPage` and resolves to the new tab's client, or an error.
 export type Tab = {
     id: string;
     session: Accessor<string>;

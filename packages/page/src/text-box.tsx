@@ -2,11 +2,10 @@ import { Show, createEffect, createSignal, flush, onCleanup } from 'solid-js';
 import { elementSetup } from './element.ts';
 import { useUi } from './context.ts';
 
-// A view's count of the text it holds, and the tokenizer that counted it, as the page's other counts name theirs.
+// Server-side count of `text`; `key` names the tokenizer, as other page counts do.
 export type Counted = { text: string; count: number | null; key: string | null };
 
-// The count of a shown text: `show` takes the text shown now and, from a view that carries one, the count of the text
-// it holds.
+// `show` takes the displayed text and, if the view carries one, its precomputed count.
 export type TextCount = {
     show(text: string, counted?: Counted): void;
     stop(): void;
@@ -28,12 +27,11 @@ export type TextBoxPorts = {
         update(text: string): void;
         stop(): void;
     };
-    // `draft`: a text no request saves, counted on its own.
+    // `draft`: text that is never saved, so it is counted locally.
     count(this: void, host: HTMLElement, options?: { draft?: boolean }): TextCount;
 };
 
-// Where a text's count is drawn, the same while the text is read and while it is edited. `counted`: the count a view
-// carries of the text it holds.
+// Count display shared by the reader and the editor. `counted`: precomputed count carried by the view.
 export function CountSlot(props: {
     class: string;
     count: (host: HTMLElement) => TextCount;
@@ -87,7 +85,7 @@ export function createTextBox(initial: string) {
 type State = ReturnType<typeof createTextBox>;
 type Props = { state: State; placeholder: string; old: TextBoxPorts };
 
-/** A prompt's controls and widget lifetime; persistence enters through explicit value writes. */
+/** Prompt controls and widget lifetime. Persistence happens only through `old.changed`. */
 export function TextBox(props: Props) {
     const { t } = useUi();
     const [editing, setEditing] = createSignal<{ text: string; at: number } | null>(null);

@@ -28,7 +28,7 @@ export type SurfaceOptions = {
     t: (text: string) => string;
 };
 
-// The class the app frames floating surfaces with (public/style.css)
+// Defined in public/style.css
 const FLOATING = 'st-floating';
 
 function surface(name: string): HTMLElement {
@@ -40,9 +40,9 @@ function surface(name: string): HTMLElement {
 }
 
 /**
- * The cheatsheet: every binding in effect by category, those that don't apply now `aria-disabled`, a manual popover
- * centred on the window while `open` holds. It never takes focus, so the page's bindings keep running while it shows
- * (a shortcut pressed with the modifier still held). A press outside or an Escape nothing took closes it.
+ * Manual popover centered on the viewport, listing effective bindings by category; unavailable ones get
+ * `aria-disabled`. Never takes focus, so page bindings keep working while it shows (a shortcut pressed with the
+ * modifier still held). Closes on an outside press or an unhandled Escape.
  */
 function cheatsheetOver(
     commands: Commands,
@@ -101,8 +101,8 @@ function cheatsheetOver(
 }
 
 /**
- * keybinds' settings panel in an element, over the commands not hidden: rebinding, conflicts, reset. Made again when
- * the commands change, not when only their bindings do. The page's commands don't run while a binding is recorded.
+ * keybinds' settings panel for non-hidden commands. Rebuilt when the schema changes, not on override changes.
+ * Commands are paused while a binding is recorded.
  */
 function keySettingsIn(commands: Commands, element: HTMLElement, strings: Strings): () => void {
     const recorded = (input: Input): Input => ({
@@ -135,12 +135,7 @@ function keySettingsIn(commands: Commands, element: HTMLElement, strings: String
     };
 }
 
-/**
- * The palette, the right-click menu and the cheatsheet over the page's commands, and the commands that open the
- * palette and the cheatsheet
- */
-// A palette or menu row: the command's own classes, its icon before its label, and a rule above it where it starts
-// a group of a menu's items.
+// `command-group-start` draws a rule above the first item of a menu group.
 function drawRow(element: Element, command: Command | undefined, startsGroup: boolean) {
     element.setAttribute(
         'class',
@@ -157,11 +152,11 @@ function drawRow(element: Element, command: Command | undefined, startsGroup: bo
     if (!icon) element.prepend(drawn);
 }
 
+/** Palette, context menu and cheatsheet, plus the commands that open the palette and cheatsheet */
 export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
     const strings = keyStrings(t);
     let paletteCommands = new Map<string, Command>();
     let menuCommands = new Map<string, Command>();
-    // The menu's commands that start a group of its items, drawn with a rule above
     let groupStarts = new Set<string>();
     const paletteElement = surface('commandPalette');
     const commandPalette = palette({
@@ -189,7 +184,7 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
         },
         strings,
     });
-    // Escape is taken here, so what Escape does under the surface (closing a drawer) doesn't also run
+    // Handle Escape here so it doesn't also reach handlers underneath (closing a drawer)
     const stopCancels = [
         focusActions.attach(paletteElement, {
             cancel: () => {
@@ -204,7 +199,7 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
     ];
 
     const sheetElement = surface('commandCheatsheet');
-    // A list longer than the window scrolls, so the keyboard can reach it; opening it still moves no focus
+    // Focusable so keyboard users can scroll a long list; opening still doesn't move focus
     sheetElement.tabIndex = 0;
     sheetElement.setAttribute('role', 'region');
     sheetElement.setAttribute('aria-label', t('Keyboard shortcuts'));
@@ -239,7 +234,7 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
             },
         },
     ]);
-    // Before the page's own Escape (a drawer's, a field's): with the cheatsheet open, Escape closes only it
+    // Capture phase, ahead of the page's Escape handlers: with the cheatsheet open, Escape closes only it
     const stopClose = commands.register(
         [
             {
@@ -260,15 +255,14 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
 
     return {
         palette: commandPalette.open,
-        /** Opens the menu with these commands below the anchor; with none that apply it opens nothing */
+        /** Opens below `anchor`; does nothing if `list` is empty */
         openMenu: (anchor: Anchor, list: readonly Command[], starts: ReadonlySet<string> = new Set()) => {
             menuCommands = new Map(list.map((command) => [command.id, command]));
             groupStarts = new Set(starts);
             menu.openAt(anchor, list);
         },
-        /** Whether the menu is open */
         menuOpen: () => menu.open.get(),
-        /** Opens the menu `name` below the anchor: the commands placed in it (`Command.menus`) that apply now */
+        /** Opens menu `name` below `anchor` with its available commands (`Command.menus`) */
         openMenuOf: (anchor: Anchor, name: string) => {
             const placed = commands.placedIn(name);
             menuCommands = new Map(placed.map(({ command }) => [command.id, command]));
@@ -278,7 +272,7 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
                 placed.map(({ command }) => command),
             );
         },
-        /** Shows the key settings in an element, until the returned function is called */
+        /** Returns a function that removes the panel */
         keySettings: (element: HTMLElement) => keySettingsIn(commands, element, strings),
         stop() {
             for (const stopCancel of stopCancels) stopCancel();

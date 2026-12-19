@@ -20,7 +20,8 @@ function Suggestions(props: {
     status: string;
 }) {
     let menu: HTMLDivElement | undefined;
-    // As wide as its field: a shrink-to-fit width changes with the left edge that placement sets from the width.
+    // Fixed to the field's width: a shrink-to-fit width would depend on the left edge, which placement computes from
+    // the width.
     const fitWidth = () => {
         if (menu) menu.style.width = `${String(props.anchor.offsetWidth)}px`;
     };
@@ -69,7 +70,7 @@ function Suggestions(props: {
     );
 }
 
-/** An editable combobox: Solid draws the options; interact owns movement and floating/dismissal behavior. */
+/** Editable combobox. Solid renders the options; interact handles navigation, floating and dismissal. */
 export function Autocomplete(props: {
     id: string;
     label: string;

@@ -7,52 +7,49 @@ import type { NameStyleSheet } from './name-styles.ts';
 
 export type ActionResult = { ok: true; outcome?: unknown } | { ok: false; error: string; outcome?: unknown };
 
-// What one session shows, and the actions it sends.
+// Views and actions of one session.
 export type Client = {
-    // Resolves once the window shows what the action did.
+    // Resolves once the window has applied the push carrying the action's result.
     send(type: string, payload: unknown, file?: File): Promise<ActionResult>;
-    // Sends `value` (JSON) as `type`'s payload with at most one request in flight per `key`. A value written meanwhile
-    // waits; when the request answers, only the newest is sent, and only if it differs from the one just sent.
+    // Sends `value` (JSON) as the payload of `type`, at most one request in flight per `key`. Values written while a
+    // request is in flight are coalesced: on its answer only the newest is sent, and only if it differs from the last.
     write(type: string, key: string, value: unknown): void;
-    // Resolves once each key's newest value is answered, first sending any the server didn't take; true when it took
-    // every one.
+    // Resolves once every key's newest value is answered, resending any the server rejected. True if all were taken.
     flush(): Promise<boolean>;
     view<T>(key: string): Accessor<T | undefined>;
-    // The session the client acts for is another now: its views are opened there, after telling the server the chat
-    // the old page shows in it (left out, the server's stands).
+    // Call after `session()` changes: reopens every view in the new session. `chat` is sent first as `chat.open` or
+    // `chat.close`; if undefined, the server keeps its current chat.
     sessionMoved: (chat?: ChatOwner | null) => Promise<void>;
     reread: (key: string) => Promise<void>;
-    // When the view was last read, 0 until it is.
+    // Read version of the view; 0 until first read.
     version: (key: string) => number;
 };
 
-// A browser tab of the app: one stream carries what every session it shows needs, into one store of entities that
-// all its sessions' views reference.
+// One browser tab. A single push stream feeds one entity store shared by the views of every session in the tab.
 export type PageWindow = {
     home: Client;
-    // The client of `session`, made on first use.
+    // Created on first use.
     client(session: string): Client;
-    // The window no longer shows `session` (its tab is closed): its client is forgotten, and no longer synced.
+    // Forgets the client of `session` (e.g. its tab closed); it is left out of later `window.sync` calls.
     release(session: string): void;
-    // A client acting for whichever session `session` names at the time. `chat`: the chat the old page shows in it,
-    // told to the server on reconnect.
+    // Client whose session is re-read from `session()` on every request. `chat()` is sent with `window.sync`.
     follow(session: () => string, chat: () => ChatOwner | null): Client;
     receive(push: ViewPush): void;
-    // The stream is connected anew: tells the server what the window holds and shows, and resolves once it has sent
-    // what is missing.
+    // Call after the stream reconnects: sends `window.sync` (held hashes and open views) and resolves once the
+    // server has pushed what is missing.
     reconnected(): Promise<void>;
 };
 
 export type WindowOptions = {
     headers: () => Record<string, string>;
-    // The session that identifies the window to the server; the window can move to another one.
+    // Session identifying the window to the server; may change over time.
     home: () => string;
     nameStyleSheet?: NameStyleSheet | undefined;
 };
 
 const ENDPOINT = '/api/ui/action';
 
-// Each entity object carries its key, so a list read back from the store names its ids.
+// Non-enumerable key on each entity object, so list edits can map stored items back to entity keys.
 const KEY = Symbol('entity key');
 
 type Entity = Record<string, unknown> & { [KEY]?: string };
@@ -69,9 +66,8 @@ function merged(view: unknown, change: unknown): unknown {
     return view;
 }
 
-// A value sent whole that holds no entity, as a new value whose records reuse those of `before` at the same id (or, for
-// records without one, the same place), reconciled: what draws a record keeps it, and what reads the value is told it
-// changed.
+// For a whole-value set without entities: reconciles each record of `value` into the matching record of `before` (by
+// `id`, else by index) and reuses it, so rendered rows keep their identity while readers still see the change.
 function kept(before: unknown, value: unknown): unknown {
     if (!Array.isArray(before) || !Array.isArray(value)) return value;
     const byId = new Map<unknown, unknown>();
@@ -115,7 +111,7 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
 
     let conn: string | null = null;
     let applied = 0;
-    // The connections before `conn`: what was to come on one of them never will.
+    // Superseded connections; waiters on them resolve at once since their pushes will never arrive.
     const gone = new Set<string>();
     const reached = (at: NonNullable<At>) => (at.conn === conn && at.seq <= applied) || gone.has(at.conn);
     let waiting: { at: NonNullable<At>; done: () => void }[] = [];
@@ -126,7 +122,7 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
             return false;
         });
     };
-    // A connection the window hasn't been pushed anything on yet is the newest: an answer can name it first.
+    // An unseen connection id is taken as the newest: an action answer can name it before its first push.
     const begin = (next: string) => {
         if (next === conn || gone.has(next)) return;
         if (conn !== null) gone.add(conn);
@@ -140,7 +136,7 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
         return reached(at) ? Promise.resolve() : new Promise((done) => waiting.push({ at, done }));
     };
 
-    // The entities a change names, which the window must hold once the push's own are made.
+    // Collects entity keys referenced by `change`; each must exist once the push's own entities are created.
     const named = (change: unknown, into: Set<string>) => {
         if (Array.isArray(change)) for (const item of change) named(item, into);
         if (!isRecord(change)) return;
@@ -184,7 +180,7 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
         }
     };
 
-    // The views whose names the sheet draws, each under its root key.
+    // Root keys whose `nameStyles` are registered with `nameStyleSheet`.
     const nameScopes = new Set<string>();
 
     let syncing: Promise<void> | null = null;
@@ -203,8 +199,8 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
         });
     };
 
-    // A push applies to what the window holds as the server last sent it; when it doesn't (a base the window doesn't
-    // have, an entity it doesn't hold), the window tells the server what it does hold instead.
+    // False if a base hash doesn't match or the push references an entity the window lacks; the caller then resyncs
+    // instead of applying.
     const fits = (push: ViewPush): boolean => {
         const made = new Set(push.entities.map((change) => change.k));
         const names = new Set<string>();
@@ -338,7 +334,7 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
     const makeClient = (session: () => string, chat: (() => ChatOwner | null) | null): Client => {
         const [moves, setMoves] = createSignal(0);
         const mine: Shown = { session, keys: new Set(), chat, moved: () => setMoves((count) => count + 1) };
-        // `session` is not reactive: what reads a view by it reads this too, so it reads again once the session moves.
+        // `session()` is not reactive; reading `moves()` here reruns view accessors after `moved()`.
         const rootOf = (key: string) => {
             moves();
             return rootKey(session(), key);
@@ -353,8 +349,8 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
             return answer.ok ? { ok: true, ...outcome } : { ok: false, error: answer.error, ...outcome };
         };
 
-        // `taken`: the JSON of the value the server last took; `flight`: the request in flight, settled after its
-        // answer is handled.
+        // `taken`: JSON of the value the server last accepted. `flight`: in-flight request, settled after its answer
+        // is handled.
         type Slot = { type: string; value: string; taken: string | null; flight: Promise<void> | null };
         const slots = new Map<string, Slot>();
         const sendSlot = (slot: Slot) => {

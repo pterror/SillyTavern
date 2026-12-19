@@ -14,12 +14,12 @@ import type { Named } from '@st/protocol/name-styles';
 export { nameClass };
 export type { Named };
 
-// `picture`: the thing's small picture where this place draws it beside the name (its look says on which sides).
+// `picture`: URL shown beside the name, on the sides the thing's style enables.
 export type NameOptions = { picture?: string | null; selected?: boolean };
 
 const boxClass = (thing: string) => `${NAME_BOX_CLASS} ${nameStyleBoxClass(thing)}`;
 const pictureClass = (side: 'before' | 'after') => `${NAME_PICTURE_CLASS} ${namePictureClass(side)}`;
-// The thing's own picture, which its look may crop or draw another image in place of.
+// The style may crop this picture or replace it with another image.
 const pictureStyle = (src: string) => `${NAME_PICTURE_PROPERTY}: url(${JSON.stringify(src)})`;
 
 export function Name(props: { named: Named } & NameOptions) {
@@ -66,8 +66,8 @@ export function nameElement(named: Named, options: NameOptions = {}, document = 
 
 export type Wrap = { class: string; attributes: Record<string, string> };
 
-// The two spans a name written in a text is wrapped in, outermost first, for a reader that draws ranges of the text it
-// already holds: the box (its small pictures and note) and the name's own span. `picture`: the thing's own picture.
+// Wrapper spans for a name inside text, outermost first: the box (pictures and note) and the name span. For readers
+// that decorate ranges of existing text instead of inserting elements.
 export function inlineName(thing: string, picture: string | null): [Wrap, Wrap] {
     const box = {
         class: `${boxClass(thing)} ${NAME_INLINE_CLASS}`,

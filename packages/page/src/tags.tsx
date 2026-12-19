@@ -86,7 +86,7 @@ export function TagChips(props: { view: TagChipsView; actions: TagChipsPorts }) 
     );
 }
 
-/** Expansion belongs to the row lifecycle, rather than a separately mounted root. */
+/** Expanded state lives with the row, not in a separately mounted root. */
 export function InlineTags(props: { tags: readonly TagChip[] }) {
     const [expanded, setExpanded] = createSignal(false);
     const visible = () => {

@@ -9,11 +9,11 @@ import type { User } from '@st/server-ui';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vite-plus/test';
 import { createWindow } from '../src/client.ts';
 
-// The page's client against the server's views: what a window shows is what each view reads, however it was sent.
+// Client against real server views: a window's store must equal what each view reads, however the change was pushed.
 
 const alice: User = { handle: 'alice', directories: { root: '/users/alice' } };
 type Item = { id: string; text: string };
-// What the test area reads.
+// Backing data of the test area.
 const stored = {
     items: [] as Item[],
     note: '',
@@ -51,7 +51,7 @@ const ui = createUi(
     { userOf: () => alice, chatOf: async () => null },
 );
 const app = express();
-// The page runs in a document of another origin than the server's.
+// The test document's origin differs from the server's.
 app.use((request, response, next) => {
     response.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' });
     if (request.method === 'OPTIONS') response.sendStatus(204);
@@ -87,7 +87,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 const newSession = () => `00000000-0000-4000-9000-${String(++stored.sessions).padStart(12, '0')}`;
 
-// A window whose stream is connected, with `lose` deciding which pushes never arrive.
+// Window with a connected stream; pushes for which `lose` returns true are dropped.
 async function connected(home = newSession(), lose: (push: ViewPush) => boolean = () => false) {
     const page = createWindow({ headers: () => ({}), home: () => home });
     const pushes: ViewPush[] = [];
@@ -299,7 +299,7 @@ test('flushes once the newest value is answered, sending again one the server di
     expect(flushed).toBe(true);
 });
 
-// A seeded generator, so a failure repeats.
+// Seeded LCG so failures are reproducible.
 const generator = (seed: number) => () => {
     seed = (seed * 1103515245 + 12345) % 2147483648;
     return seed / 2147483648;
@@ -313,7 +313,7 @@ test.each([7, 11, 23])(
         const leaf = (): unknown => pick([1, 'a', null, true, [1, 2], { x: pick([1, 2]) }, ['p', { q: 1 }]]);
         type State = { entities: Record<string, Record<string, unknown>>; value: unknown };
         const ids = ['e1', 'e2', 'e3', 'e4', 'e5'];
-        // An entity's fields name no entity, so no entity reaches itself.
+        // Entity fields contain no refs, so there are no cycles.
         const shape = (depth: number, refs = true): unknown => {
             const kind = random();
             if (depth > 2 || kind < 0.3 || (!refs && kind < 0.6)) return leaf();
@@ -327,7 +327,7 @@ test.each([7, 11, 23])(
             entities: Object.fromEntries(ids.map((id) => [id, { id, text: leaf(), more: shape(1, false) }])),
             value: shape(0),
         });
-        // The value with refs as entities: `mark` makes the server's, `plain` what the page should show.
+        // Replaces refs with entities. `mark` true: the server's form; false: what the page should show.
         const resolved = (state: State, value: unknown, mark: boolean): unknown => {
             if (Array.isArray(value)) return value.map((each) => resolved(state, each, mark));
             if (value === null || typeof value !== 'object') return value;

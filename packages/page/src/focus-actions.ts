@@ -1,26 +1,26 @@
 import { createCommands } from './commands.ts';
 import type { Commands } from './commands.ts';
 
-// The commands about the element that has focus: a field's Confirm and Cancel, a list's Next and Previous, a control's
-// Activate. Each is one command; an element gives its own action for it, found from the focused element outward.
+// One command per `FocusAction` (field confirm/cancel, list next/previous, control activate). Elements attach their own
+// handlers, resolved from the focused element outward.
 
 export type FocusAction = 'confirm' | 'cancel' | 'next' | 'previous' | 'activate';
 
-/** `false` passes the key on: to the next element out that has the action, then to whatever else handles it */
+/** Return `false` to pass the key to the next ancestor's handler, then to other listeners */
 export type Handler = (event: Event) => boolean | void;
 
 export type Actions = Partial<Record<FocusAction, Handler>> & {
-    /** Whether the element's actions apply now; they do by default */
+    /** Defaults to true */
     when?: () => boolean;
 };
 
 export type FocusActions = {
     /**
-     * Gives an element (and what is inside it) its own actions, tried after the ones it was given before; the returned
-     * function takes these off
+     * Applies to the element and its descendants. Tried after actions attached earlier to the same element. Returns a
+     * detach function.
      */
     attach: (element: Element, actions: Actions) => () => void;
-    /** The action of the element that has focus and of each element around it that has one, nearest first */
+    /** Combined handler of the focused element and its ancestors, nearest first; undefined if none */
     of: (action: FocusAction) => Handler | undefined;
 };
 
@@ -78,7 +78,7 @@ export function createFocusActions(commands: Commands, t: (text: string) => stri
     };
 }
 
-/** A registry and its focus actions, for a surface mounted on its own (a test) */
+/** For tests that mount a surface standalone */
 export function testCommands(): { commands: Commands; focusActions: FocusActions } {
     const commands = createCommands();
     return { commands, focusActions: createFocusActions(commands, (text) => text) };

@@ -9,7 +9,7 @@ import { askedByInput } from './tab-dialogs.ts';
 export { parkTabDialogs } from './tab-dialogs.ts';
 export type { TabDialogs } from './tab-dialogs.ts';
 
-/** A composed native dialog; the caller owns its state and resolves its result when onAnswer runs. */
+/** Modal native dialog. The caller owns its state and handles the result in `onAnswer`. */
 export function DialogSurface(props: {
     title: string;
     children: JSX.Element;
@@ -80,8 +80,8 @@ export function DialogSurface(props: {
     );
 }
 
-// `input`: a line, or with `editor` a text edited in the editor those ports give, answered as written.
-// `pick`: one of `options`, as buttons, under what `body` draws; the answer is the option's id.
+// `input`: a single line, answered trimmed (empty answers null); with `editor`, edited in that editor and answered
+// untrimmed. `pick`: one button per option below `body`; answers the option's `id`.
 export type Question =
     | { kind: 'input'; message: string; value: string; editor?: TextBoxPorts }
     | {

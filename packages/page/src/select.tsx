@@ -7,7 +7,7 @@ import type { PartProps } from '@pterror/interact-solid/interact';
 
 export type SelectOption = { value: string; label: string };
 
-/** The app's theme around interact's select behavior. */
+/** interact's select behavior with the app's styling. */
 export function Select(props: {
     id: string;
     label: string;
@@ -38,7 +38,7 @@ export function Select(props: {
     const Popover = (part: PartProps) => {
         const [mount, setMount] = createSignal<Element>(document.body);
         onSettled(() => {
-            // Keep a popup inside its containing panel, but outside a wrapping label's activation behavior.
+            // Inside the containing panel, but outside any wrapping label so clicks don't activate it.
             setMount(trigger?.closest('label')?.parentElement ?? trigger?.parentElement ?? document.body);
         });
         return (

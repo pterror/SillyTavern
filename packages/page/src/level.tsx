@@ -1,8 +1,8 @@
 import { levelName } from '@st/protocol/levels';
 import { useUi } from './context.ts';
 
-// A level by its slider name, in its color (`[data-level]`, `public/css/settings-panel.css`). `name`: the place's own
-// name, as the slider gives it (a device's).
+// Colored via `[data-level]` in `public/css/settings-panel.css`. `name`: optional instance name (e.g. a device's),
+// appended in parentheses.
 export function LevelName(props: { level: string; name?: string | null }) {
     const { t } = useUi();
     const label = () => t(levelName(props.level));

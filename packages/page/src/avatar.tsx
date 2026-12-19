@@ -1,11 +1,11 @@
 import { For, Show } from 'solid-js';
 import type { Avatar, Thumbnail } from '@st/protocol';
 
-// The thumbnail's URL as drawn: its still when animated thumbnails are off (`public/scripts/displayed-thumbnail.js`).
+// Uses `still` when animated thumbnails are off; mirrors `public/scripts/displayed-thumbnail.js`.
 export const shownThumbnail = (thumbnail: Thumbnail, animated: boolean): string =>
     !animated && thumbnail.still !== null ? thumbnail.still : thumbnail.url;
 
-// A character's or group's image, drawn as the character list draws it; `class` is added to its box.
+// Character or group avatar, using the character list's markup; `class` is added to the outer element.
 export function AvatarImage(props: { avatar: Avatar; animated: boolean; title: string; class?: string }) {
     const count = () => props.avatar.images.length;
     return (
