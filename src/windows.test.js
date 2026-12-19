@@ -37,7 +37,7 @@ async function newStore() {
     await store.lib.writeCard(directories, avatar, card);
     /** @type {import('@st/server-ui').User} */
     const user = { handle, directories: /** @type {any} */ (directories) };
-    // `look` edits the thing its state names, by its id.
+    // Test area: its subject is the entity whose id is in tab state `look`.
     const look = {
         id: 'look',
         actsOnChat: false,
@@ -54,7 +54,7 @@ async function newStore() {
     const list = async (/** @type {string} */ home) => /** @type {import('@st/tabs/protocol').ListView} */ (await tabs.area.views[VIEW](context(home)));
     const [tree] = await store.people.trees([{ avatar }]);
     const treeSpeaker = (await store.people.byAvatar([avatar])).get(avatar) ?? null;
-    /** Sends `texts` in the session's chat, each after the last. */
+    /** Appends `texts` in order at the session's pointer. */
     const send = async (/** @type {string} */ session, /** @type {string[]} */ texts) => {
         const done = await store.chats.appendMessages({ tree, treeSpeaker, after: (await store.chats.pointer(session))?.at ?? null, contents: texts.map(mes => ({ name: 'User', is_user: true, mes })), actor: { user: handle, session } });
         assert.ok(done.ok);

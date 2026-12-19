@@ -176,7 +176,7 @@ const backgroundPorts = {
         },
         async remove(user, file) {
             const directories = directoriesOf(user);
-            if (sanitize(file) !== file) throw new Error(`Not a background's name: ${file}`);
+            if (sanitize(file) !== file) throw new Error(`invalid background name: ${file}`);
             await removeImage(await libOf(user), TYPE.background, file);
             await fs.promises.rm(path.join(directories.backgrounds, file), { force: true });
             await retargetCovers(user.directories.root, file, '');
@@ -223,7 +223,7 @@ const backgroundPorts = {
             const chat = await openChat(context);
             if (!chat) throw new Error('No chat is open');
             const merged = await chat.store.chats.mergeMetadata({ tree: chat.tree, at: chat.at, set: { [LIST_KEY]: list }, unset: [], actor: chat.actor });
-            if (!merged.ok) throw new Error(`The chat's state wasn't written: ${merged.reason}`);
+            if (!merged.ok) throw new Error(`cannot write chat state: ${merged.reason}`);
         },
         async saveImage(context, upload) {
             const chat = await openChat(context);
@@ -233,7 +233,7 @@ const backgroundPorts = {
             const [key] = await chat.store.lib.store.libraryKeys([chat.tree]);
             const folder = sanitize(speaker?.name || key?.key || 'chat');
             const extension = path.extname(upload.name).toLowerCase();
-            if (!IMAGE_EXTENSIONS.has(extension.slice(1))) throw new Error(`Not an image to keep: ${upload.name}`);
+            if (!IMAGE_EXTENSIONS.has(extension.slice(1))) throw new Error(`not an image: ${upload.name}`);
             const target = path.join(directories.userImages, folder, sanitize(`${folder}_${humanizedDateTime()}${extension}`));
             await fs.promises.mkdir(path.dirname(target), { recursive: true });
             const image = await fs.promises.readFile(upload.path);
@@ -292,8 +292,7 @@ export const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 const contextOf = owner => ({ avatar: owner && 'avatar' in owner ? owner.avatar : null, groupId: owner && 'group' in owner ? owner.group : null });
 
 /**
- * Keeps the model list a chat completion status check answers, for the source the check names
- * (`response.locals.chatSource`).
+ * Middleware: stores the model list from a chat completion status response for `response.locals.chatSource`.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('express').NextFunction} next
@@ -307,7 +306,7 @@ export function rememberModelLists(request, response, next) {
             const user = uiUser(request);
             rememberModelList(request.user.directories, source, body.data)
                 .then(changed => changed && ui.changed(user, SETTINGS_VIEWS))
-                .catch(error => console.error('[model lists] not kept:', error));
+                .catch(error => console.error('[model lists] cannot store model list:', error));
         }
         return json(body);
     };
@@ -315,7 +314,7 @@ export function rememberModelLists(request, response, next) {
 }
 
 /**
- * A status check that finds a KoboldAI server another kind than was known: the settings show it as the kind it is.
+ * Middleware: refreshes settings views when a status check changes a KoboldAI server's detected flavor.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('express').NextFunction} next
@@ -347,12 +346,12 @@ const settingsPorts = {
     },
     async write(context, owner, range, entries) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) throw new Error(`The settings of ${context.user.handle} aren't open`);
+        if (!document) throw new Error(`settings not open: ${context.user.handle}`);
         return document.writeAll(settingsWriteContextOf(context, owner), range, entries);
     },
     async switchPreset(context, owner, range, key, on) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) throw new Error(`The settings of ${context.user.handle} aren't open`);
+        if (!document) throw new Error(`settings not open: ${context.user.handle}`);
         return document.switchAt(settingsWriteContextOf(context, owner), range, key, on);
     },
     async places(context, owner) {
@@ -373,7 +372,7 @@ const settingsPorts = {
     },
     async editStatements(context, owner, level, change) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) throw new Error(`The settings of ${context.user.handle} aren't open`);
+        if (!document) throw new Error(`settings not open: ${context.user.handle}`);
         return document.editAt(settingsWriteContextOf(context, owner), level, /** @type {any} */ (change));
     },
     held: heldOf,
@@ -392,7 +391,7 @@ const settingsPorts = {
     },
     async setViewState({ user, session, device }, name, value) {
         const document = settingsDocumentOf(user.directories);
-        if (!document) throw new Error(`The settings of ${user.handle} aren't open`);
+        if (!document) throw new Error(`settings not open: ${user.handle}`);
         const places = await document.placesOf({ session, device });
         await document.state(places, name, value, { session, device, avatar: null, groupId: null, line: null, actor: { user: user.handle, session } });
     },
@@ -417,9 +416,9 @@ async function chatOfTab(context) {
 }
 
 /**
- * @param {Record<string, any>} entry an alternative as the chat engine reads it; a card greeting, or the opening that
- *   stands in for one, is dated by when the card wrote the greeting's text (`written`)
- * @param {string | null} [avatar] the chat's character, whose card greetings an opening naming no `original_avatar` is
+ * @param {Record<string, any>} entry chat engine swipe; card greetings (and openings standing in for them) are dated
+ *   by `written`, the time the card wrote the greeting text
+ * @param {string | null} [avatar] chat character; owner of card greetings for openings without `original_avatar`
  * @returns {import('@st/swipes/server').Swipe}
  */
 const swipeOf = (entry, avatar = null) => ({
@@ -435,7 +434,7 @@ const swipeOf = (entry, avatar = null) => ({
 });
 
 /**
- * @param {Record<string, any>} entry an alternative as the chat engine reads it
+ * @param {Record<string, any>} entry chat engine swipe
  * @returns {import('@st/swipes/protocol').Authorship | null}
  */
 function authorshipOf(entry) {
@@ -445,7 +444,7 @@ function authorshipOf(entry) {
 }
 
 /**
- * @param {unknown} greeting an opening's `greeting`, as the chat engine names the card greeting it is
+ * @param {unknown} greeting an opening's `greeting` (card greeting reference)
  * @returns {{ avatar: string, id: number } | null}
  */
 function greetingOf(greeting) {
@@ -518,8 +517,7 @@ async function listedSwipes(context, target) {
 }
 
 /**
- * The listed alternatives, each with the values of the macros it draws. They are read out of the chat, so their macros
- * read no messages.
+ * Adds macro values to each listed swipe. Evaluated outside the chat, so message macros see no messages.
  * @param {import('@st/server-ui').ViewContext} context
  * @param {import('@st/swipes/protocol').Target} target
  * @param {import('@st/swipes/server').Listed | null} listed
@@ -680,9 +678,9 @@ onUserStoreOpened(({ lib, events, root, handle }) => {
     const user = /** @type {any} */ ({ handle, directories: { root } });
     lib.store.watch((/** @type {unknown} */ changes) => {
         ui.storeChanged(user, changes);
-        outsideReadings(() => tabs.storeChanged(user, changes)).catch(error => console.error('[tabs] Pages whose subject is deleted were not closed:', error));
+        outsideReadings(() => tabs.storeChanged(user, changes)).catch(error => console.error('[tabs] cannot close pages with deleted subjects:', error));
     });
-    // A job step leaves the loops it found in memory.
+    // Job steps keep found loops in memory only, so refresh the view.
     events.on('worldbuildingJobStep', () => ui.changed(user, ['worldbuilding.loopsLeftByJobs']));
 });
 
@@ -729,7 +727,7 @@ export const characterEditor = characterEditorArea(characterEditorPorts({ libOf,
     },
     async show(context, avatar, id, order) {
         const document = settingsDocumentOf(context.user.directories);
-        if (!document) throw new Error('the settings aren\'t open');
+        if (!document) throw new Error('settings not open');
         const tab = { session: context.session, device: context.device };
         return showEditorGreeting(document, tab, { user: context.user.handle, session: context.session }, avatar, id, order);
     },
@@ -739,14 +737,14 @@ resolveChatLinkNameStyles((context, scope, things, o) => nameStyles.nameStylesOf
 /**
  * @param {import('@st/server-ui').User} user
  * @param {string[]} texts
- * @returns {Promise<{ counts: number[], key: string } | null>} `key`: the tokenizer that counted them
+ * @returns {Promise<{ counts: number[], key: string } | null>} `key` identifies the tokenizer used
  */
 async function countWorldTexts(user, texts) {
     try {
         const counted = await countWithConnection(directoriesOf(user), {}, texts);
         return counted ? { counts: counted.counts, key: counted.key } : null;
     } catch (error) {
-        console.error('Could not count a world\'s texts:', error);
+        console.error('cannot count world texts:', error);
         return null;
     }
 }
@@ -952,7 +950,7 @@ export const tabs = tabsArea(tabPorts, [
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
     pageOf(PERSONAS_PAGE, personas.area),
     pageOf(CHARACTER_EDITOR_PAGE, characterEditor.area),
-    // No area of its own: the character list is read through the character routes.
+    // No area: the character list uses the character routes.
     CHARACTERS_PAGE,
 ]);
 
@@ -961,7 +959,7 @@ export const ui = createUi([backgrounds, settings, personas.area, presetsArea({ 
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),
     },
-    // Each read of a view is one reading (`engine/reads.js`); a view read in parts reads them all in it.
+    // One reading (`engine/reads.js`) per view read, spanning all its parts.
     reading() {
         const one = openReading();
         return { run: one.run, end: one.end, visited: one.visited };
@@ -975,12 +973,12 @@ export const ui = createUi([backgrounds, settings, personas.area, presetsArea({ 
 });
 
 /**
- * The looks of what an old page's answer draws, kept as what that place of the tab draws (`scope`), so a look's edit
- * answers them again. A thing's look is drawn by its entity id; a request with no tab draws none.
+ * Name styles for `things` (entity ids) drawn by a legacy page, recorded under `scope` so a style edit pushes them
+ * again. Requests without a session get none.
  * @param {import('express').Request} request
  * @param {string} scope
  * @param {(string | bigint | null | undefined)[]} things
- * @param {{ adding?: boolean }} [o] more of what the scope draws, kept with what it drew
+ * @param {{ adding?: boolean }} [o] `adding`: add `things` to the scope's existing set instead of replacing it
  * @returns {Promise<import('@st/protocol/name-styles').NameStyles>}
  */
 export async function pageNameStyles(request, scope, things, { adding = false } = {}) {

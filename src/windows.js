@@ -2,9 +2,9 @@ import { TYPE } from './library-codes.js';
 import { entitiesOf, readJson, writeJson } from './json-entities.js';
 
 /**
- * The field holding a window's tabs (`@st/tabs/server` `Stored`), on the window's entity keyed by its home session.
- * A new form of `Stored` gets a new field: a window kept in an older one is no longer read, and starts afresh.
- * Retired, never to be reused: 'tabs', 'layout'.
+ * Field of the window entity (keyed by home session) holding its `@st/tabs/server` `Stored`.
+ * Bump the field name when `Stored` changes shape; windows under an old name are not read and start empty.
+ * Retired, do not reuse: 'tabs', 'layout'.
  */
 const TABS_FIELD = 'areas';
 
