@@ -1,5 +1,5 @@
-// Popovers and modal dialogs as browsers have them and happy-dom doesn't: showing and hiding a popover, with its
-// `beforetoggle` before, `:popover-open` matching it shown, and `:modal` matching a dialog shown modal.
+// Polyfills what happy-dom lacks: `showPopover`/`hidePopover` (firing `beforetoggle` first), the `:popover-open`
+// selector, and `:modal` for a dialog opened with `showModal`.
 
 const OPEN = 'data-test-popover-open';
 const MODAL = 'data-test-modal';

@@ -134,10 +134,9 @@ import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { render, Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 
-// Where a character list is drawn, and the old page's ports it acts through. A list without a bulk selection has no
-// `bulk`; `bulkActions` are its own, in place of the character list's. `rowsKind` 'group' draws its rows as the group
-// editor's, whose member actions `rowAction` runs. `pageSizes`: the page sizes it offers, and what their control is
-// called.
+// Host elements for a character list and the old-page ports it calls. `bulk` is absent for a list without bulk
+// selection; `bulkActions` replace the character list's defaults. `rowsKind: 'group'` draws group editor rows, whose
+// member actions go to `rowAction`. `pageSizes`: offered page sizes and the control's label.
 export type CharacterListHosts = {
     bulk?: HTMLElement;
     bulkActions?: BulkItem[];
@@ -181,10 +180,9 @@ export type StartOptions = {
         tags: AssignedPorts;
     };
     headers: () => Record<string, string>;
-    // The window's home session, which identifies the window; its empty tabs' launcher is drawn in it.
+    // Home session; identifies the window, and the empty-tab launcher draws in it.
     home: () => string;
-    // The session old code acts for: the chat tab's, or the window's home while it has none (docs/design/tabs.md,
-    // stage 1).
+    // Session old code acts for: the chat tab's, or `home` while there is no chat tab (docs/design/tabs.md, stage 1).
     oldSession: () => string;
     t: (text: string, key?: string) => string;
     quietPrompt: (prompt: string) => Promise<string>;
@@ -193,24 +191,24 @@ export type StartOptions = {
     activations: ActivationsOldPage;
     usageStats: UsageStatsOldPage;
     recentHistory: Omit<RecentHistoryOldPage, 'go' | 'animatedThumbnails'> & {
-        // Draws the chat where the chat tab is; why it couldn't, or null.
+        // Draws `chat` in the chat tab. Resolves to an error message, or null.
         show(chat: ChatOwner): Promise<string | null>;
     };
     tabs: TabsOldPage & {
-        // The window's chat tab's session changed: null, it has none.
+        // `session` is null when the window has no chat tab.
         chatTabChanged(session: string | null): void;
-        // The window no longer shows the session: its tab is closed.
+        // The session's tab was closed.
         released(session: string): void;
     };
     characters: CharactersOldPage;
     characterEditor: CharacterEditorOldPage & {
-        // The tags of the character `avatar` for its editor page: `show` hears its list now and after each change.
+        // Tags of character `avatar` on its editor page. Calls `show` now and after each change.
         tags(
             avatar: string,
             show: (view: Parameters<ReturnType<typeof createAssigned>['show']>[0]) => void,
         ): { input: InputPorts; tags: AssignedPorts; stop(): void };
-        // The tags of a new character, its ids as `read` gives them, set by `write`: `show` hears its list now, after
-        // each change of the tags, and on `refresh` (once `read` gives others).
+        // Tags of an unsaved character, held by the caller (`read`/`write` tag ids). Calls `show` now, after each
+        // change, and on `refresh` (for when `read` returns different ids).
         newTags(
             read: () => string[],
             write: (ids: string[]) => void,
@@ -232,20 +230,20 @@ export type StartOptions = {
         tgSamplers: HTMLElement;
         tgCfg: HTMLElement;
         usageStats: UsageStatsButtons;
-        // The main area, whose `tab-shows-<kind>` class names the kind of the window's active tab. Its groups are drawn
-        // in `tabStrip`; `home` and `pageTabs`, where the launcher and the page tabs were drawn, are hidden.
-        // `chat`: the old chat's body, moved into the group holding the chat tab.
+        // `main` gets class `tab-shows-<kind>` for the active tab's kind; tab groups draw in `tabStrip`. `home` and
+        // `pageTabs` are the old launcher and page-tab hosts, now hidden. `chat`: the old chat body, moved into the
+        // group holding the chat tab.
         main: HTMLElement;
         tabStrip: HTMLElement;
         home: HTMLElement;
         pageTabs: HTMLElement;
         chat: HTMLElement;
-        // The button left of the chat box that opens the chat's menu.
+        // Chat menu button, left of the chat box.
         optionsButton: HTMLElement;
     };
 };
 
-// The pages the rail opens, in its order.
+// Rail pages, in display order.
 const RAIL_PAGES = [
     CHARACTERS_PAGE.id,
     WORLDBUILDING_PAGE.id,
@@ -259,7 +257,7 @@ const RAIL_PAGES = [
 
 export function start(options: StartOptions) {
     hostPopoversInModals(document);
-    // The owner of the old page's dialogs: the chat tab, whichever it is.
+    // Owner id for the old page's dialogs; they belong to whichever tab is the chat tab.
     const oldDialogs = 'old';
     const tabDialogs = parkTabDialogs(
         document,
@@ -268,11 +266,11 @@ export function start(options: StartOptions) {
     );
     const nameStyleSheet = documentNameStyleSheet(document);
     const pageWindow = createWindow({ headers: options.headers, home: options.home, nameStyleSheet });
-    // Old code's surfaces show what its session shows.
+    // Client for surfaces drawn in old code's containers; follows `oldSession`.
     const client = pageWindow.follow(options.oldSession, options.currentChat);
-    // Brings the trigger mark's rules, which every chat draws.
+    // Loads the trigger-mark CSS rules every chat uses.
     client.view(RENDERED_VIEW);
-    // As the character list does, images follow the animated-thumbnails setting as old code's tab resolves it.
+    // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
     const focusActions = createFocusActions(commands, options.t);
@@ -283,8 +281,8 @@ export function start(options: StartOptions) {
     };
     const openPage = pageOpener(pageWindow, shown);
     const tabs = tabsCompat(pageWindow, openPage, shown);
-    // What is drawn in the window's own session: the strip, the page tabs' host and the launcher an empty tab shows,
-    // which opens from the tab shown.
+    // Tab for surfaces in the home session: the tab strip, the page-tab host and the empty-tab launcher, which opens
+    // pages from the active tab.
     const windowTab: Tab = {
         id: 'window',
         session: options.home,
@@ -309,10 +307,9 @@ export function start(options: StartOptions) {
             container,
         );
     const mount = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, oldTab);
-    // The pages a tab can show, by the id their area gives them; complete before the tabs are drawn, at the end.
+    // Page id -> page. Must be complete before the tabs are drawn (at the end of `start`).
     const pages: Record<string, PageLabel & { body: () => JSX.Element }> = {};
-    // Opens the page's tab from the old page's and sends its session the action that says what to show; why it couldn't,
-    // or null.
+    // Opens `page` from the old page's tab and sends it `type`/`payload`. Resolves to an error message, or null.
     const showInPage = async (page: string, type: string, payload: unknown): Promise<string | null> => {
         const opened = await tabs.openPage(page);
         if ('error' in opened) return opened.error;
@@ -320,9 +317,9 @@ export function start(options: StartOptions) {
         return shown.ok ? null : shown.error;
     };
 
-    // Opens the character's editor from the tab the window shows: the tab already editing it, else the group's preview
-    // tab, or with `permanent` a tab of its own; with `greeting`, on that greeting (the greeting tab, paged to it).
-    // Why it couldn't, or null.
+    // Opens `avatar`'s editor from the active tab: in the tab already editing it, else the group's preview tab, or a
+    // new tab if `permanent`. With `greeting`, switches to the greeting field tab and pages to it. Resolves to an error
+    // message, or null.
     const openCharacterEditor = async (
         avatar: string,
         { permanent = false, greeting }: { permanent?: boolean; greeting?: { id: number; hash: number } } = {},
@@ -341,11 +338,11 @@ export function start(options: StartOptions) {
         const paged = await opened.client.send('characterEditor.showGreeting', { ...greeting, order: Date.now() });
         return paged.ok ? null : paged.error;
     };
-    // Opens a new character's editor from the tab the window shows: in the group's preview tab, or with `permanent` a
-    // tab of its own. Why it couldn't, or null.
+    // Opens a new-character editor from the active tab, in the group's preview tab or a new tab if `permanent`.
+    // Resolves to an error message, or null.
     const newCharacter = async ({ permanent = false }: { permanent?: boolean } = {}): Promise<string | null> => {
         const opened = await tabs.openPageFromShown(CHARACTER_EDITOR_PAGE.id, {
-            // A subject no tab has, so the open doesn't show the editor tab the user was in last.
+            // Unique subject, so this doesn't reuse the last editor tab.
             subject: `new:${crypto.randomUUID()}`,
             preview: !permanent,
         });
@@ -353,13 +350,13 @@ export function start(options: StartOptions) {
         const started = await opened.client.send('characterEditor.new', {});
         return started.ok ? null : started.error;
     };
-    // An open with Ctrl, Alt, Cmd or the middle button, which opens a permanent tab (docs/design/tabs.md, "Opening").
+    // Ctrl, Alt, Cmd or middle click opens a permanent tab (docs/design/tabs.md, "Opening").
     const heldOpen = (event: Event | undefined) =>
         (event instanceof MouseEvent || event instanceof KeyboardEvent) &&
         (event.ctrlKey || event.altKey || event.metaKey || (event instanceof MouseEvent && event.button === 1));
 
     const presets = presetsCompat(client);
-    // A page tab's session, as a surface drawn for it outside the tab's own body sees it.
+    // `Tab` for a surface drawn outside a page tab's body but acting in its session.
     const sessionTab = (session: string): Tab => ({
         id: `session:${session}`,
         session: () => session,
@@ -367,9 +364,8 @@ export function start(options: StartOptions) {
         active: () => tabs.active()?.session === session,
         openPage: tabs.openPage,
     });
-    // The elements holding the lists drawn, and the one the person last pressed or focused in.
-    // Lists offering a bulk action register the same command id; it acts on the list holding focus, else on the one
-    // used last of those shown, else on the first shown.
+    // Regions of mounted character lists, and the one last pressed or focused in. Bulk-action lists share command
+    // ids; a command applies to the focused list, else the last used visible one, else the first visible one.
     const listRegions: HTMLElement[] = [];
     let usedList: HTMLElement | null = null;
     const noteUsedList = (event: Event) => {
@@ -389,8 +385,8 @@ export function start(options: StartOptions) {
         if (usedList && listRegions.includes(usedList) && regionShown(usedList)) return usedList;
         return listRegions.find(regionShown) ?? null;
     };
-    // Draws a character list into its hosts, in `tab`. `idPrefix` goes before its controls' element ids; `region`
-    // holds the whole list (its rows' parent when absent).
+    // Mounts a character list into `hosts` in `tab`. `idPrefix` prefixes the controls' element ids; `region` contains
+    // the whole list (default: the rows' parent).
     const mountCharacterList = (
         hosts: CharacterListHosts,
         tab: Tab,
@@ -419,7 +415,7 @@ export function start(options: StartOptions) {
             applies: () => activeList() === region,
         });
         if (hosts.bulk) disposers.push(commands.register(bulkCommands));
-        // A row's menu acts on the row's list, whichever list the palette acts on.
+        // A row's menu acts on its own list, regardless of `activeList()`.
         const menuCommands = actionMenu(actions, hosts.actions, options.t, { items: hosts.bulkActions });
         const rowActions = {
             state: actions,
@@ -477,7 +473,7 @@ export function start(options: StartOptions) {
             ...browser,
             controls,
             actions,
-            // Its rows and page controls, to draw again elsewhere (the group members' popout): they share its page.
+            // Exposed for redrawing elsewhere (the group members' popout); copies share this list's page state.
             Rows,
             Pagination,
             async confirmDelete(count: number, samples: BulkTagView['samples']) {
@@ -635,8 +631,7 @@ export function start(options: StartOptions) {
             />
         ),
     };
-    // The window's background is the one its active tab shows. The chat tab's client is the old page's, which follows
-    // the chat tab's session.
+    // The background follows the active tab. The chat tab uses `client`, which follows the chat tab's session.
     const activeClient = () => {
         const active = tabs.active();
         if (!active) return pageWindow.home;
@@ -746,7 +741,6 @@ export function start(options: StartOptions) {
         body: () => <Characters old={options.characters} />,
     };
 
-    // The character's tags on its editor page: an input to add one, and the list of its own.
     const CharacterEditorTags = (props: { avatar: string }) => {
         const list = createAssigned();
         const ports = options.characterEditor.tags(props.avatar, (view) => list.show(view));
@@ -766,7 +760,6 @@ export function start(options: StartOptions) {
             </div>
         );
     };
-    // A new character's tags on its editor page.
     const NewCharacterTags = (props: { ids: string[]; set: (ids: string[]) => void }) => {
         const list = createAssigned();
         const tab = useTab();
@@ -810,7 +803,7 @@ export function start(options: StartOptions) {
         ...options.recentHistory,
         animatedThumbnails: backgrounds.animatedThumbnails,
         async go(chat, nodeId) {
-            // A plain click on a line (docs/design/tabs.md, "Opening").
+            // Plain click: opens in a preview tab (docs/design/tabs.md, "Opening").
             const go = nodeId === null ? { opening: true as const } : { message: nodeId };
             const rejected = await tabs.open(chat.owner, { go, preview: true });
             return rejected ?? (await options.recentHistory.show(chat.owner));
@@ -829,7 +822,7 @@ export function start(options: StartOptions) {
     };
     commands.register([
         {
-            // The chat menu's way to the Recent history page (`page.open.recentHistory`)
+            // Chat menu entry for the Recent history page; same target as `page.open.recentHistory`.
             id: 'history.recent',
             label: options.t('Recent history'),
             category: options.t('Chat'),
@@ -862,9 +855,9 @@ export function start(options: StartOptions) {
         ),
         windowTab,
     );
-    // The chat's menu is drawn from the commands placed in it; the old one (`#options`) stays hidden, its links run
-    // by those commands.
-    // A press on the button closes the open menu, as any press outside it does; the click then leaves it closed.
+    // The chat menu is built from commands placed in it; the old `#options` menu stays hidden and its links are run by
+    // those commands.
+    // Pressing the button closes an open menu like any outside press; `menuWasOpen` stops the click reopening it.
     let menuWasOpen = false;
     options.containers.optionsButton.addEventListener(
         'pointerdown',
@@ -882,7 +875,6 @@ export function start(options: StartOptions) {
         },
         { capture: true },
     );
-    // Each side area's element, beside the main area.
     const sideElement = (side: Side) => {
         const element = document.createElement('div');
         element.id = `layout_${side}`;
@@ -896,7 +888,7 @@ export function start(options: StartOptions) {
         bottom: sideElement('bottom'),
     };
     main.after(...Object.values(sides));
-    // The window, telling the old page of each session it no longer shows.
+    // `pageWindow` that also notifies the old page of each released session.
     const releasing: typeof pageWindow = {
         ...pageWindow,
         release(session) {
@@ -947,7 +939,7 @@ export function start(options: StartOptions) {
         },
         windowTab,
     );
-    // The launcher and the page tabs' bodies are drawn in the groups (`Layout`).
+    // `Layout` draws the launcher and page-tab bodies in the tab groups instead.
     home.hidden = true;
     pageTabs.hidden = true;
 
@@ -956,23 +948,23 @@ export function start(options: StartOptions) {
             pageWindow.receive(push);
         },
         reconnected: () => pageWindow.reconnected(),
-        // The old page's session changed: its surfaces show the new one's views.
+        // Call when `oldSession()` changes; old-page surfaces switch to the new session's views.
         oldSessionMoved: () => client.sessionMoved(options.currentChat()),
         tabs: {
             open: tabs.open,
-            // Opens the page from the tab the window shows: the session of its tab, or why it couldn't.
+            // Opens `page` from the active tab. Resolves to its tab's session, or an error.
             openPage: async (page: string): Promise<{ session: string } | { error: string }> => {
                 const opened = await tabs.openPageFromShown(page);
                 return 'error' in opened ? opened : { session: opened.session };
             },
-            // Shows the tab, and the area it is in; why it couldn't, or null.
+            // Activates tab `id` and reveals its area. Resolves to an error message, or null.
             activate: async (id: string): Promise<string | null> => {
                 const shown = await pageWindow.home.send('tabs.activate', { id });
                 if (!shown.ok) return shown.error;
                 options.tabs.shown();
                 return null;
             },
-            // The window's chat tab's session, once its tabs are read; null while it has none.
+            // Chat tab's session; undefined until the tabs view loads, null if there is no chat tab.
             chatSession: (): string | null | undefined =>
                 tabs.view() === undefined ? undefined : (tabs.chatTab()?.session ?? null),
         },
@@ -1000,18 +992,16 @@ export function start(options: StartOptions) {
         },
         backgrounds,
         characterEditor: {
-            // Opens the character's editor (`openCharacterEditor`), permanent when `event` held Ctrl, Alt or Cmd or was
-            // a middle click, on `greeting` when given; why it couldn't, or null.
+            // `openCharacterEditor`, permanent if `heldOpen(event)`. Resolves to an error message, or null.
             open: (avatar: string, event?: Event, greeting?: { id: number; hash: number }) =>
                 openCharacterEditor(avatar, { permanent: heldOpen(event), ...(greeting ? { greeting } : {}) }),
-            // Opens a new character's editor (`newCharacter`), permanent as `open` is; why it couldn't, or null.
+            // `newCharacter`, permanent if `heldOpen(event)`. Resolves to an error message, or null.
             create: (event?: Event) => newCharacter({ permanent: heldOpen(event) }),
         },
         personas: personasCompat(client),
         presets,
         characterLists: {
-            // Draws a character list: in a page tab's session, or the old page's when none is given. The answer's
-            // `dispose` takes it away.
+            // Mounts in page-tab `session`, or the old page's session if omitted. Call the result's `dispose` to unmount.
             mount(
                 hosts: CharacterListHosts,
                 where: { session?: string; idPrefix?: string; region?: HTMLElement } = {},
@@ -1039,7 +1029,7 @@ export function start(options: StartOptions) {
                     )) !== null
                 );
             },
-            // Draws the members list (`members`, as `characterLists.mount` drew it) again in a popout.
+            // Redraws `members` (from `characterLists.mount`) in a popout.
             popout(host: HTMLElement, members: ReturnType<typeof mountCharacterList>) {
                 return mount(host, () => (
                     <>
@@ -1320,7 +1310,7 @@ export function start(options: StartOptions) {
         activations,
         worldbuilding,
         help: {
-            // Shows the topic `name` names in the help's tab; why it couldn't, or null.
+            // Shows help topic `name` in the help tab. Resolves to an error message, or null.
             open: (name: string) => showInPage(HELP_PAGE.id, 'help.open', { name }),
         },
         recentHistory: {
