@@ -16,17 +16,17 @@ use crate::search::Scope;
 pub const KEY_FIELD: u32 = 0;
 pub const CONTENT_FIELD: u32 = 4;
 pub const KEY_ITEMS_BY_TEXT: u64 = 239;
-// (b, key text, e) → count (Add): the entry's key items with exactly that text.
+// (b, key text, e) → count (Add) of the entry's key items with exactly that text.
 pub const KEY_ENTRIES_BY_TEXT: u64 = 248;
-// (b, folded name, e) → the entry's names with that fold (each `put_bytes`): names the index finds in a text.
+// (b, folded name, e) → the entry's names with that fold (each `put_bytes`); the names found by fold lookup.
 pub const NAMES_BY_FOLD: u64 = 249;
-// (b, e, name) → (): names that are checked one by one, never looked up (patterns and names with a macro).
+// (b, e, name) → (): names checked one by one instead of looked up (patterns, names with a macro).
 pub const NAMES_CHECKED_ONE_BY_ONE: u64 = 250;
 
 const WORLD_KEYS: u64 = 0;
 const OWNED_KEYS: u64 = 3;
 
-// An entry's `caseSensitive` and `matchWholeWords`: a world's own fields, a card book's extensions.
+// `caseSensitive` and `matchWholeWords`: fields in a world book, extensions in a card book.
 const WORLD_CASE_SENSITIVE: u64 = 131;
 const WORLD_MATCH_WHOLE_WORDS: u64 = 132;
 const CARD_CASE_SENSITIVE: u64 = 174;
@@ -70,7 +70,7 @@ fn add_to_count(view: &View, out: &mut Out, stored_key: Vec<u8>, change: i64) ->
     Ok(())
 }
 
-// The world's count of key items per text and the entry's own, which list the entries with a key.
+// Updates the world's per-text key item counts and the entry's own (`KEY_ENTRIES_BY_TEXT`).
 fn change_key_items(
     view: &View,
     out: &mut Out,
@@ -153,7 +153,7 @@ pub fn entry_deleted(view: &View, out: &mut Out, book: u64, entry: u64) -> Resul
     change_key_items(view, out, book, entry, count_changes(texts, -1))
 }
 
-/// The other entries of the world with a key of exactly `key_text`, by id: the first `limit` labels.
+/// Labels of up to `limit` other entries in the world with a key exactly `key_text`.
 pub fn entries_with_key(
     view: &View,
     book: u64,
@@ -170,7 +170,7 @@ pub fn entries_with_key(
     let mut more = false;
     for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), limit + 2)? {
         let other = get_u64(&stored_key, &mut prefix.len())
-            .ok_or_else(|| StoreError::Entry("a key's entry doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad KEY_ENTRIES_BY_TEXT key".into()))?;
         if other == entry {
             continue;
         }
@@ -183,9 +183,8 @@ pub fn entries_with_key(
     Ok(Js::Obj(vec![("entries", Js::Arr(entries)), ("more", Js::Bool(more))]))
 }
 
-/// The texts of the world's keys that start with `typed`, in byte order, each with the number of keys of the world with
-/// that text: the first `limit` of them. A text is stored by `put_bytes`, whose escaping of each byte is its own, so
-/// the escaped `typed` without the terminator is a prefix of every text that starts with it.
+/// Up to `limit` key texts in the world starting with `typed`, in byte order, each with its key count. `put_bytes`
+/// escapes each byte independently, so escaped `typed` minus its terminator prefixes every text starting with it.
 pub fn key_suggestions(view: &View, book: u64, typed: &[u8], limit: usize) -> Result<Js, StoreError> {
     if key_list(view, book)?.is_none() {
         return Ok(Js::Null);
@@ -196,15 +195,15 @@ pub fn key_suggestions(view: &View, book: u64, typed: &[u8], limit: usize) -> Re
     prefix.truncate(prefix.len() - 2);
     let mut suggestions = Vec::new();
     for (stored_key, value) in view.scan(&prefix, &key::prefix_end(&prefix), limit)? {
-        let count = counter_value(&value).ok_or_else(|| StoreError::Entry("a counter doesn't decode".into()))?;
+        let count = counter_value(&value).ok_or_else(|| StoreError::Entry("bad counter".into()))?;
         let mut at = head.len();
-        let text = get_bytes(&stored_key, &mut at).ok_or_else(|| StoreError::Entry("a key's text doesn't decode".into()))?;
+        let text = get_bytes(&stored_key, &mut at).ok_or_else(|| StoreError::Entry("bad KEY_ITEMS_BY_TEXT key".into()))?;
         suggestions.push(Js::Obj(vec![("text", Js::Text(text)), ("keys", Js::Num(count as f64))]));
     }
     Ok(Js::Arr(suggestions))
 }
 
-/// JavaScript's `String.prototype.trim` white space.
+/// White space as JavaScript's `String.prototype.trim` defines it.
 fn js_space(c: char) -> bool {
     matches!(
         c,
@@ -225,9 +224,9 @@ fn js_space(c: char) -> bool {
     )
 }
 
-/// Each character lowercased on its own and every sigma made `σ`. Lowercasing a text maps each character on its own
-/// but for a capital sigma, which becomes `σ` or `ς` by what is around it, so where a text holds a name, with its case
-/// or lowercased as the matcher compares them, its fold holds the name's fold.
+/// Lowercases each character independently and maps `ς` to `σ`. Whole-text lowercasing is per character except for
+/// capital sigma, which becomes `σ` or `ς` by context; folding both to `σ` guarantees that a text containing a name
+/// (as written or lowercased, as the matcher compares) has a fold containing the name's fold.
 pub fn names_fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
     for c in text.chars() {
@@ -238,8 +237,7 @@ pub fn names_fold(text: &str) -> String {
     folded
 }
 
-/// What the matcher reads as a regular expression is of this shape (more of this shape fail to parse and are read as
-/// text).
+/// Whether the matcher would treat `name` as a regex. Some of these fail to parse and are matched as text.
 fn pattern_shaped(name: &str) -> bool {
     let text = name.as_bytes();
     text.len() > 2
@@ -255,8 +253,7 @@ enum NameLookup {
     Never,
 }
 
-/// How a name is found in a text: the matcher reads the name trimmed, never one that is empty so, and a name with a
-/// macro or a pattern can't be looked up.
+/// The matcher trims names and never matches an empty one; names with a macro or a pattern can't be looked up.
 fn name_lookup(name: &[u8]) -> NameLookup {
     if name.windows(2).any(|w| w == b"{{") {
         return NameLookup::OneByOne;
@@ -305,7 +302,7 @@ fn one_by_one_key(book: u64, entry: u64, name: &[u8]) -> Vec<u8> {
     stored_key
 }
 
-/// Every change of an entry's names passes here (`name_suggestion`): its names before and after.
+/// Every change to an entry's names goes through here (from `name_suggestion`).
 pub fn names_written(out: &mut Out, book: u64, entry: u64, old: &BTreeSet<Vec<u8>>, new: &BTreeSet<Vec<u8>>) {
     if old == new {
         return;
@@ -333,7 +330,7 @@ pub fn names_written(out: &mut Out, book: u64, entry: u64, old: &BTreeSet<Vec<u8
 }
 
 fn corrupt_names(what: &str) -> StoreError {
-    StoreError::Entry(format!("{what} doesn't decode"))
+    StoreError::Entry(format!("names index: bad {what}"))
 }
 
 fn flag_of(view: &View, entry: u64, code: u64) -> Result<Js, StoreError> {
@@ -390,14 +387,14 @@ impl LinkLookup<'_, '_> {
         Ok(true)
     }
 
-    /// Whether any name of the book is in the index: a world with none (an imported book, before its offer) costs a
-    /// text one read instead of one per character.
+    /// Whether the book has any name in the index. Lets a world with none (e.g. an imported book before its offer)
+    /// cost one read per text instead of one per character.
     fn has_names_by_fold(&self) -> Result<bool, StoreError> {
         let book_prefix = key::id(NAMES_BY_FOLD, self.book);
         Ok(!self.view.scan(&book_prefix, &key::prefix_end(&book_prefix), 1)?.is_empty())
     }
 
-    /// The greatest name ≤ `q` with any entry after it, as its fold.
+    /// Greatest name fold ≤ `q`.
     fn name_at_most(&self, q: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
         let book_prefix = key::id(NAMES_BY_FOLD, self.book);
         let mut end = book_prefix.clone();
@@ -408,10 +405,10 @@ impl LinkLookup<'_, '_> {
             return Ok(None);
         };
         let mut at = book_prefix.len();
-        Ok(Some(get_bytes(stored_key, &mut at).ok_or_else(|| corrupt_names("a name's fold"))?))
+        Ok(Some(get_bytes(stored_key, &mut at).ok_or_else(|| corrupt_names("name fold"))?))
     }
 
-    /// Every entry with a name of this fold; false when the bound came first.
+    /// Visits every entry with a name of this fold; false if the read budget ran out.
     fn entries_named(&mut self, fold: &[u8]) -> Result<bool, StoreError> {
         let mut prefix = key::id(NAMES_BY_FOLD, self.book);
         put_bytes(&mut prefix, fold);
@@ -422,11 +419,11 @@ impl LinkLookup<'_, '_> {
                 if !self.spend(1) {
                     return Ok(false);
                 }
-                let other = get_u64(stored_key, &mut prefix.len()).ok_or_else(|| corrupt_names("a name's entry"))?;
+                let other = get_u64(stored_key, &mut prefix.len()).ok_or_else(|| corrupt_names("name entry"))?;
                 let mut names = Vec::new();
                 let mut at = 0;
                 while at < value.len() {
-                    names.push(get_bytes(value, &mut at).ok_or_else(|| corrupt_names("a name"))?);
+                    names.push(get_bytes(value, &mut at).ok_or_else(|| corrupt_names("name"))?);
                 }
                 if !self.candidate(other, names)? {
                     return Ok(false);
@@ -440,9 +437,9 @@ impl LinkLookup<'_, '_> {
         }
     }
 
-    /// Every name whose fold starts `q`, longest first: each seek finds the greatest name at most `q[..k]`; one that is
-    /// a prefix of `q` is found and the next seek is below it, else no name is between it and `q[..k]` that agrees with
-    /// `q` further than it does, so the next seek is at what they share.
+    /// Visits every name fold that is a prefix of `q`, longest first. Each seek finds the greatest fold ≤ `q[..k]`.
+    /// If it is a prefix of `q`, it is visited and the next seek is below it; otherwise no fold between it and
+    /// `q[..k]` shares more of `q`, so the next seek is at their common prefix.
     fn names_starting(&mut self, q: &[u8], listed: &mut BTreeSet<Vec<u8>>) -> Result<bool, StoreError> {
         let mut k = q.len();
         while k > 0 {
@@ -475,8 +472,8 @@ impl LinkLookup<'_, '_> {
                     return Ok(false);
                 }
                 let mut at = prefix.len();
-                let other = get_u64(stored_key, &mut at).ok_or_else(|| corrupt_names("a name's entry"))?;
-                let name = get_bytes(stored_key, &mut at).ok_or_else(|| corrupt_names("a name"))?;
+                let other = get_u64(stored_key, &mut at).ok_or_else(|| corrupt_names("name entry"))?;
+                let name = get_bytes(stored_key, &mut at).ok_or_else(|| corrupt_names("name"))?;
                 if !self.candidate(other, [name])? {
                     return Ok(false);
                 }
@@ -490,9 +487,9 @@ impl LinkLookup<'_, '_> {
     }
 }
 
-/// The entries whose names `text` may write, each with those names and its matching flags, for the matcher to check:
-/// every name the index finds in the text's fold, then every name checked one by one, in at most `max_reads`
-/// reads. `complete` is false when the bound came first; what was found until then is kept.
+/// Entries whose names may occur in `text`, with those names and matching flags, for the matcher to confirm: names
+/// found in the text's fold, then the one-by-one names, within `max_reads` reads. `complete` is false if the budget
+/// ran out; candidates found so far are kept.
 pub fn link_candidates(
     view: &View,
     book: u64,
@@ -622,8 +619,8 @@ fn counted_quantifier(chars: &[char], at: usize) -> Option<usize> {
     (chars.get(i) == Some(&'}')).then_some(i + 1)
 }
 
-/// Text every match of the JavaScript regular expression `source` holds verbatim; None with an alternation outside a
-/// group.
+/// Literal runs that every match of the JavaScript regex `source` contains verbatim; None if it has an alternation
+/// outside a group.
 pub fn regex_runs(source: &str) -> Option<Vec<Vec<char>>> {
     let chars: Vec<char> = source.chars().collect();
     let mut runs: Vec<Vec<char>> = Vec::new();
@@ -715,8 +712,8 @@ pub fn regex_runs(source: &str) -> Option<Vec<Vec<char>>> {
     Some(runs)
 }
 
-/// Under `i` a match can hold another case of the run, so only ASCII words between ASCII separators count, and under
-/// `u` none with an `s`, which U+017F folds to.
+/// Under `i` a match may differ in case from the run, so only ASCII words between ASCII separators count; under `u`,
+/// also none containing `s`, since U+017F folds to it.
 fn bounded_words(run: &[char], ignore_case: bool, unicode: bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut at = 0;

@@ -241,10 +241,10 @@ pub(super) fn parse_varints<const N: usize>(b: &[u8]) -> Result<[u64; N], StoreE
     let mut at = 0;
     for v in &mut out {
         *v = get_uvarint(b, &mut at)
-            .map_err(|_| StoreError::Entry("an entry doesn't decode".into()))?;
+            .map_err(|_| StoreError::Entry("bad entry".into()))?;
     }
     if at != b.len() {
-        return Err(StoreError::Entry("an entry has bytes left over".into()));
+        return Err(StoreError::Entry("entry has trailing bytes".into()));
     }
     Ok(out)
 }
@@ -266,10 +266,10 @@ impl Cur {
         let mut at = 0;
         while at < b.len() {
             if n == v.len() {
-                return Err(StoreError::Entry("a value head has too many parts".into()));
+                return Err(StoreError::Entry("value head has too many parts".into()));
             }
             v[n] = get_uvarint(b, &mut at)
-                .map_err(|_| StoreError::Entry("a value head doesn't decode".into()))?;
+                .map_err(|_| StoreError::Entry("bad value head".into()))?;
             n += 1;
         }
         let head = || {
@@ -290,7 +290,7 @@ impl Cur {
                 pos: v[0],
                 len: v[1],
             })),
-            _ => Err(StoreError::Entry("a value head has an unknown form".into())),
+            _ => Err(StoreError::Entry("value head has unknown form".into())),
         }
     }
 
@@ -656,7 +656,7 @@ fn materialize(view: &View, h: Owner, f: &FieldRef, head: &Head) -> Result<Vec<u
     for (_, l) in edits(view, h, f, head)? {
         let (e, _) = view.record(l.pos)?;
         text = apply_edit(&text, id(&e, 2), id(&e, 3), bytes(&e, 4))
-            .ok_or_else(|| StoreError::Entry(format!("an edit of {h:?}'s text is out of range")))?;
+            .ok_or_else(|| StoreError::Entry(format!("text edit of {h:?} out of range")))?;
     }
     Ok(text)
 }
@@ -959,7 +959,7 @@ impl Deriver for TextEdit {
                     rec.values[6].clone(),
                 ],
             )
-            .expect("a textValue of a textEdit's values"));
+            .expect("textEdit values hold a textValue"));
         }
         Ok(rec)
     }
@@ -981,7 +981,7 @@ impl Deriver for TextEdit {
             )?;
         }
         let mut head = Head::get(view, h, f)?
-            .ok_or_else(|| StoreError::Entry(format!("a textEdit of {h:?} with no value")))?;
+            .ok_or_else(|| StoreError::Entry(format!("textEdit of {h:?} has no value")))?;
         let wants_old = match h {
             Owner::Entity(entity) => {
                 super::searched::wants(view, entity, f)?
@@ -995,7 +995,7 @@ impl Deriver for TextEdit {
         if wants_old {
             let old = materialize(view, h, f, &head)?;
             let new = apply_edit(&old, id(rec, 2), id(rec, 3), bytes(rec, 4)).ok_or_else(|| {
-                StoreError::Entry(format!("an edit of {h:?}'s text is out of range"))
+                StoreError::Entry(format!("text edit of {h:?} out of range"))
             })?;
             match h {
                 Owner::Entity(entity) => {
@@ -1009,7 +1009,7 @@ impl Deriver for TextEdit {
             }
         }
         head.size = head.size.checked_sub(id(rec, 3)).ok_or_else(|| {
-            StoreError::Entry(format!("a textEdit of {h:?} removes more than it has"))
+            StoreError::Entry(format!("textEdit of {h:?} removes more than it has"))
         })? + bytes(rec, 4).len() as u64;
         text_shape(view, out, h, f, Some((head.full.pos, head.edits + 1)))?;
         head.edits += 1;

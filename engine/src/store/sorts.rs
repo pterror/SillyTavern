@@ -1,6 +1,6 @@
-// A world's entries in each of the sorts a list can be read in, one counted tree per (book, sort), kept by every write
-// of a field a sort reads. A leaf is the sort's key, then the ties' (order descending, then uid ascending), then the
-// entity: read forward it is the ascending sort, backward the descending one (whose ties then run the other way).
+// One counted tree per (book, sort) holding the world's entries in that sort, updated on every write of a field a
+// sort reads. Leaf = sort key, tie-breakers (order descending, then uid ascending), entity. Read forward for
+// ascending, backward for descending (which also reverses the tie-breakers).
 use super::StoreError;
 use super::books::EntryKey;
 use std::collections::BTreeMap;
@@ -15,13 +15,13 @@ use crate::log::format::FieldRef;
 
 pub const SORTED_EDGE: u64 = 251;
 pub const SORTED_COUNT: AddMapKind = AddMapKind::new(252);
-// entity → the fields its leaves were placed by.
+// entity → the sort fields its current leaves were built from.
 pub const SORTED_LEAF: u64 = 253;
 
 pub static SORTED: TreeKind = TreeKind::new(SORTED_EDGE, SORTED_COUNT, is_sorted_leaf);
 
-// Upstream's entry field codes (`ENTRY_KEYS` in src/world-info-engine.js, from 100); a character's own book stores
-// `insertion_order` and `enabled` in place of `order` and `disable`.
+// Upstream entry field codes (`ENTRY_KEYS` in src/world-info-engine.js, from 100). A character's own book stores
+// `insertion_order` and `enabled` instead of `order` and `disable`.
 const CONSTANT: u64 = 105;
 const ORDER: u64 = 110;
 const DISABLE: u64 = 112;
@@ -84,7 +84,7 @@ pub fn entity_of_leaf(leaf: &[u8]) -> Result<u64, StoreError> {
     get_bytes(leaf, &mut at)
         .and_then(|_| get_bytes(leaf, &mut at))
         .and_then(|_| get_u64(leaf, &mut at))
-        .ok_or_else(|| StoreError::Entry("a sorted leaf doesn't decode".into()))
+        .ok_or_else(|| StoreError::Entry("bad sorted leaf".into()))
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -167,7 +167,7 @@ fn uid_of(own_key: &EntryKey) -> u64 {
     }
 }
 
-// Titles sort as upstream's `localeCompare` roughly does: case folded, then as written.
+// Approximates upstream's `localeCompare`: case-folded, then as written.
 fn title_part(sort_fields: &SortFields) -> Vec<u8> {
     let title = sort_fields.get(COMMENT, false).unwrap_or_default();
     let text = String::from_utf8_lossy(title);
@@ -220,7 +220,7 @@ fn encoded(sort_fields: &SortFields) -> Vec<u8> {
 }
 
 fn decoded(bytes: &[u8]) -> Result<SortFields, StoreError> {
-    let bad = || StoreError::Entry("an entry's sorted facts don't decode".into());
+    let bad = || StoreError::Entry("bad SORTED_LEAF value".into());
     let (mut at, mut values) = (0, Vec::new());
     while at < bytes.len() {
         let code = get_u64(bytes, &mut at).ok_or_else(bad)?;
@@ -231,13 +231,13 @@ fn decoded(bytes: &[u8]) -> Result<SortFields, StoreError> {
     Ok(SortFields { values })
 }
 
-// The facts the entity's leaves were placed by, as this record's earlier hooks left them: a record's hooks all read
-// the view from before it, and a field changing form is announced as the old form's removal and the new write.
+// Sort fields the entity's leaves were built from, including this record's earlier hooks. Read from `writes` because
+// every hook of a record sees the pre-record view, and a field changing form arrives as a removal plus a write.
 fn placed_sort_fields(writes: &LayeredWrites, entity: u64) -> Result<Option<SortFields>, StoreError> {
     writes.read(&sort_fields_key(entity))?.map(|bytes| decoded(&bytes)).transpose()
 }
 
-// Moves the entity's leaves from the facts they were placed by to `facts` (none: out of every sort).
+// Moves the entity's leaves to match `sort_fields` (None: remove from every sort).
 fn place(
     writes: &mut LayeredWrites,
     book: u64,
@@ -267,7 +267,7 @@ fn place(
     Ok(())
 }
 
-// The view with what this record's derive has written so far.
+// This record's derive output so far, as a layer.
 fn written_so_far(out: &Out) -> BTreeMap<Vec<u8>, Val> {
     let mut layer = BTreeMap::new();
     for (stored_key, value) in &out.entries {
@@ -344,7 +344,7 @@ pub fn count(view: &View, book: u64, sort: Sort) -> Result<u64, StoreError> {
     tree::count(view, &sorted_tree(book, sort), CountScope::Every)
 }
 
-// The entities at ranks `skip..skip + amount` of the sort, read backward when `descending`.
+// Entities at ranks `skip..skip + amount`, counted from the end when `descending`.
 pub fn from_rank(
     view: &View,
     book: u64,

@@ -27,19 +27,19 @@ pub const BACKGROUND: u64 = 35;
 pub const PERSONA_IMAGE: u64 = 36;
 pub const USER_IMAGE: u64 = 37;
 pub const TAB_VIEW: u64 = 38;
-// A user's looks (the theme and their shared looks) and a bookmark's look (docs/design/name-styles.md).
+// Name styles: a user's theme and shared styles, and a bookmark's style (docs/design/name-styles.md).
 pub const NAME_STYLE: u64 = 39;
-// The tab session a tab with none starts from (src/tab-start.js).
+// Session a new tab without one starts from (src/tab-start.js).
 pub const TAB_USE: u64 = 40;
-// An account's own picture, as uploaded (src/account-avatar.js).
+// Account avatar as uploaded (src/account-avatar.js).
 pub const ACCOUNT_IMAGE: u64 = 41;
-// A message pinned to the top of recent history (src/pins.js).
+// Message pinned to the top of recent history (src/pins.js).
 pub const PIN: u64 = 42;
-// A browser window's tabs, keyed by its home session (src/windows.js).
+// Browser window's tabs, keyed by its home session (src/windows.js).
 pub const WINDOW: u64 = 43;
-// The areas' state for a tab, keyed by its session (src/tab-states.js).
+// Per-tab area state, keyed by session (src/tab-states.js).
 pub const TAB_STATE: u64 = 44;
-// A preset: settings read where a setting selects it (src/settings-model/presets.js).
+// Preset: settings applied wherever a setting selects it (src/settings-model/presets.js).
 pub const PRESET: u64 = 45;
 pub const LAST_TYPE: u64 = PRESET;
 
@@ -208,7 +208,7 @@ pub fn rank_host(scope: &Scope, e: u64) -> Vec<u8> {
 }
 
 fn world_book(w: &[u8]) -> u64 {
-    parse_uvarint(w).expect("a lorebook scope is a book's id")
+    parse_uvarint(w).expect("lorebook scope is a book id")
 }
 
 pub fn host_numbered(k: &[u8], v: &[u8], n: Option<u64>) -> Result<Vec<u8>, StoreError> {
@@ -228,7 +228,7 @@ pub fn host_bytes(l: Loc, n: Option<u64>) -> Vec<u8> {
 }
 
 pub fn parse_host(b: &[u8]) -> Result<(Loc, Option<u64>), StoreError> {
-    let bad = || entry_err("a host entry doesn't decode");
+    let bad = || entry_err("bad host entry");
     let mut at = 0;
     let pos = get_uvarint(b, &mut at).map_err(|_| bad())?;
     let len = get_uvarint(b, &mut at).map_err(|_| bad())?;
@@ -259,7 +259,7 @@ pub(super) fn current(view: &View, out: &Out, k: &[u8]) -> Result<Option<Vec<u8>
             return match v {
                 Val::Put(b) => Ok(Some(b.clone())),
                 Val::Del => Ok(None),
-                _ => Err(entry_err("a host entry is written as a number")),
+                _ => Err(entry_err("host entry stored as a number")),
             };
         }
     }
@@ -286,7 +286,7 @@ fn set_rank(
             Ok(())
         }
         None if n.is_none() => Ok(()),
-        None => Err(entry_err("a numbered entity has no entry for its scope")),
+        None => Err(entry_err("numbered entity has no entry for its scope")),
     }
 }
 
@@ -318,9 +318,9 @@ pub fn uvarint(v: u64) -> Vec<u8> {
 
 pub fn parse_uvarint(b: &[u8]) -> Result<u64, StoreError> {
     let mut at = 0;
-    let v = get_uvarint(b, &mut at).map_err(|_| entry_err("a number entry doesn't decode"))?;
+    let v = get_uvarint(b, &mut at).map_err(|_| entry_err("bad number entry"))?;
     if at != b.len() {
-        return Err(entry_err("a number entry has bytes left over"));
+        return Err(entry_err("number entry has trailing bytes"));
     }
     Ok(v)
 }
@@ -331,7 +331,7 @@ fn entry_err(why: &str) -> StoreError {
 
 pub fn counter(view: &View, k: &[u8]) -> Result<i64, StoreError> {
     match view.get(k)? {
-        Some(b) => counter_value(&b).ok_or_else(|| entry_err("a counter doesn't decode")),
+        Some(b) => counter_value(&b).ok_or_else(|| entry_err("bad counter")),
         None => Ok(0),
     }
 }
@@ -386,7 +386,7 @@ pub fn entities_of_type(
         for (k, b) in &batch {
             let mut at = prefix.len();
             let decoded =
-                get_bytes(k, &mut at).ok_or_else(|| entry_err("an entity key doesn't decode"))?;
+                get_bytes(k, &mut at).ok_or_else(|| entry_err("bad entity key"))?;
             let e = parse_uvarint(b)?;
             if out.len() == limit {
                 return Ok((out, true));
@@ -410,7 +410,7 @@ pub fn tags_of(view: &View, e: u64) -> Result<Vec<u64>, StoreError> {
         .into_iter()
         .map(|(k, _)| {
             let mut at = start.len();
-            get_u64(&k, &mut at).ok_or_else(|| entry_err("a membership key doesn't decode"))
+            get_u64(&k, &mut at).ok_or_else(|| entry_err("bad membership key"))
         })
         .collect()
 }
@@ -600,15 +600,15 @@ fn unnumber(
     fav: bool,
     e: u64,
 ) -> Result<(), StoreError> {
-    let n = rank(view, s, e)?.ok_or_else(|| entry_err("an ordered entity has no number"))?;
+    let n = rank(view, s, e)?.ok_or_else(|| entry_err("ordered entity has no number"))?;
     let size = counter(view, &count_key(s, kind, fav))?;
-    let last = u64::try_from(size - 1).map_err(|_| entry_err("a numbering is empty"))?;
+    let last = u64::try_from(size - 1).map_err(|_| entry_err("numbering is empty"))?;
     if n != last {
         let lk = rand_key(s, kind, fav, last);
         let moved = parse_uvarint(
             &view
                 .get(&lk)?
-                .ok_or_else(|| entry_err("a numbering has a hole"))?,
+                .ok_or_else(|| entry_err("numbering has a hole"))?,
         )?;
         out.put(rand_key(s, kind, fav, n), uvarint(moved));
         set_rank(view, out, s, moved, Some(n))?;
@@ -687,7 +687,7 @@ pub fn tag_sources(view: &View, tag: u64) -> Result<Vec<u64>, StoreError> {
         let end = key::prefix_end(&start);
         for (k, _) in view.scan(&start, &end, usize::MAX)? {
             let mut at = start.len();
-            let t = get_u64(&k, &mut at).ok_or_else(|| entry_err("a merge key doesn't decode"))?;
+            let t = get_u64(&k, &mut at).ok_or_else(|| entry_err("bad merge key"))?;
             if !out.contains(&t) {
                 out.push(t);
             }
@@ -715,7 +715,7 @@ impl Deriver for EntityCreate {
         let kk = entity_key_key(kind, k);
         if view.get(&kk)?.is_some() {
             return Err(StoreError::Rejected(format!(
-                "an entity of type {kind} has that key already"
+                "entity of type {kind} with that key exists"
             )));
         }
         out.put(key::id(key::ENTITY, e), host_bytes(at, None));
@@ -780,7 +780,7 @@ impl Deriver for EntityUpdate {
         if k != old_k.as_slice() {
             if kind == books::ENTRY || kind == books::OWNED {
                 return Err(StoreError::Rejected(format!(
-                    "an entity of type {kind} keeps its key"
+                    "entity of type {kind} can't change its key"
                 )));
             }
             if kind == books::BOOK {
@@ -789,7 +789,7 @@ impl Deriver for EntityUpdate {
             let kk = entity_key_key(kind, k);
             if view.get(&kk)?.is_some() {
                 return Err(StoreError::Rejected(format!(
-                    "an entity of type {kind} has that key already"
+                    "entity of type {kind} with that key exists"
                 )));
             }
             out.del(entity_key_key(kind, &old_k));
@@ -904,7 +904,7 @@ impl Deriver for EntityDelete {
         };
         if kind == TAG && view.get(&key::id(key::MERGE, e))?.is_none() {
             return Err(StoreError::Rejected(format!(
-                "tag {e} goes with a tagMerge first"
+                "tag {e}: delete requires a tagMerge first"
             )));
         }
         if kind == books::BOOK {
@@ -1047,7 +1047,7 @@ fn delete_entity(
 
 fn field_of_key(k: &[u8], entity_end: usize) -> Result<FieldRef, StoreError> {
     let mut at = entity_end;
-    let bad = || entry_err("a field key doesn't decode");
+    let bad = || entry_err("bad field key");
     get_u64(k, &mut at).ok_or_else(bad)?;
     match k.get(at) {
         Some(1) => {
@@ -1246,7 +1246,7 @@ pub(super) fn position_bytes(position: u64, l: Loc) -> Vec<u8> {
 
 pub(super) fn parse_position(b: &[u8]) -> Result<(u64, Loc), StoreError> {
     let mut at = 0;
-    let bad = || entry_err("an item place doesn't decode");
+    let bad = || entry_err("bad item place");
     let p = get_uvarint(b, &mut at).map_err(|_| bad())?;
     Ok((p, parse_loc(b.get(at..).ok_or_else(bad)?)?))
 }
@@ -1467,7 +1467,7 @@ impl Deriver for TagMerge {
         let tag = id(rec, 0);
         let mk = key::id(key::MERGE, tag);
         if view.get(&mk)?.is_some() {
-            return Err(StoreError::Rejected(format!("tag {tag} is merged already")));
+            return Err(StoreError::Rejected(format!("tag {tag} already merged")));
         }
         let target = match rec.values[1] {
             Value::Id(into) => resolve_tag(view, into)?,
@@ -1499,7 +1499,7 @@ impl Deriver for TagMerge {
         for (k, _) in view.scan(&start, &key::prefix_end(&start), usize::MAX)? {
             let mut a = start.len();
             let from =
-                get_u64(&k, &mut a).ok_or_else(|| entry_err("a merge key doesn't decode"))?;
+                get_u64(&k, &mut a).ok_or_else(|| entry_err("bad merge key"))?;
             out.del(k);
             if let Some(t) = target {
                 out.put(key::ids(key::MERGED_INTO, t, from), Vec::new());
@@ -1532,14 +1532,14 @@ pub fn fold_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
         return Ok(false);
     };
     let mut at = fp.len();
-    let tag = get_u64(&fk, &mut at).ok_or_else(|| entry_err("a fold key doesn't decode"))?;
+    let tag = get_u64(&fk, &mut at).ok_or_else(|| entry_err("bad fold key"))?;
     let target = resolve_tag(view, tag)?;
     let start = key::id(key::MEMBER, tag);
     let carriers = view.scan(&start, &key::prefix_end(&start), FOLD_SLICE)?;
     let mut local = std::collections::BTreeMap::new();
     for (mk, v) in &carriers {
         let mut at = start.len();
-        let e = get_u64(mk, &mut at).ok_or_else(|| entry_err("a membership key doesn't decode"))?;
+        let e = get_u64(mk, &mut at).ok_or_else(|| entry_err("bad membership key"))?;
         let l = parse_host(v)?.0;
         let mut layers = vec![super::derive::Layer::Sorted(&local)];
         layers.extend(view.layers.iter().copied());

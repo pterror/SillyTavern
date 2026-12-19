@@ -13,11 +13,11 @@ use crate::log::format::{FieldRef, Record, get_uvarint};
 pub const NAMES_STATE_OF_ENTRY: u64 = 242;
 // (b, e) → (): the book's offered entries.
 pub const SUGGESTED_ENTRIES: u64 = 243;
-// (b, e) → the mark record's place, then the names it marked (a JSON list).
+// (b, e) → mark record's `Loc`, then the names it marked (JSON list).
 pub const SUGGESTION_MARKS: u64 = 244;
-// (b, part) → count (Add): named entries, offered entries, marks.
+// (b, part) → count (Add); part is NAMED_COUNT, SUGGESTED_COUNT or MARKS_COUNT.
 pub const NAME_SUGGESTION_COUNTS: u64 = 245;
-// (b) → MARKING or UNDOING, while the book's offer field says so: the running job's marker.
+// (b) → MARKING | UNDOING: the running job, present while the book's suggestion field says so.
 pub const NAME_SUGGESTION_RUNNING: u64 = 246;
 
 pub const SUGGESTION_FIELD: &[u8] = b"\x01nameSuggestion";
@@ -41,7 +41,7 @@ pub fn is_suggestion_field(f: &FieldRef) -> bool {
 }
 
 fn corrupt(what: &str) -> StoreError {
-    StoreError::Entry(format!("{what} doesn't decode"))
+    StoreError::Entry(format!("bad {what}"))
 }
 
 fn state_key(e: u64) -> Vec<u8> {
@@ -113,7 +113,7 @@ fn marked_strings(names: Option<&[u8]>) -> Option<BTreeSet<Vec<u8>>> {
     }
 }
 
-/// The entry's names: its keys the names field marks.
+/// Keys of the entry that its names field marks.
 fn names_of(fields: &Fields) -> BTreeSet<Vec<u8>> {
     let Some(marked) = marked_strings(fields.names.as_deref()) else {
         return BTreeSet::new();
@@ -197,8 +197,8 @@ fn mark_of(view: &View, book: u64, e: u64) -> Result<Option<Mark>, StoreError> {
         return Ok(None);
     };
     let mut read_at = 0;
-    let pos = get_uvarint(&b, &mut read_at).map_err(|_| corrupt("a names offer's mark"))?;
-    let len = get_uvarint(&b, &mut read_at).map_err(|_| corrupt("a names offer's mark"))?;
+    let pos = get_uvarint(&b, &mut read_at).map_err(|_| corrupt("names offer mark"))?;
+    let len = get_uvarint(&b, &mut read_at).map_err(|_| corrupt("names offer mark"))?;
     Ok(Some(Mark {
         at: Loc { pos, len },
         names: b[read_at..].to_vec(),
@@ -278,7 +278,7 @@ pub fn book_deleted(out: &mut Out, book: u64) {
     }
 }
 
-// A commit writes it after the entry's names, whose write drops any mark. `[]` takes the mark away.
+// Committed after the entry's names, whose write drops any mark. `[]` removes the mark.
 pub struct NameSuggestionMark;
 
 impl Deriver for NameSuggestionMark {
@@ -345,7 +345,7 @@ fn first_of(view: &View, structure: u64, book: u64, limit: usize) -> Result<Vec<
         let mut read_at = prefix.len();
         found.push(
             crate::keyspace::val::get_u64(&stored_key, &mut read_at)
-                .ok_or_else(|| corrupt("a names offer's key"))?,
+                .ok_or_else(|| corrupt("names offer key"))?,
         );
     }
     Ok(found)
@@ -393,7 +393,7 @@ pub fn job_chunk(view: &View, book: u64, limit: usize) -> Result<Js, StoreError>
             kept.extend(marked.iter().cloned());
             (kept, marked)
         } else {
-            let mark = mark_of(view, book, e)?.ok_or_else(|| corrupt("a names offer's mark"))?;
+            let mark = mark_of(view, book, e)?.ok_or_else(|| corrupt("names offer mark"))?;
             let taken: BTreeSet<Vec<u8>> = super::relations::json_strings_of_list(&mark.names)
                 .unwrap_or_default()
                 .into_iter()
@@ -422,7 +422,7 @@ pub fn running_jobs(view: &View) -> Result<Js, StoreError> {
     for (stored_key, value) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
         let mut read_at = prefix.len();
         let book = crate::keyspace::val::get_u64(&stored_key, &mut read_at)
-            .ok_or_else(|| corrupt("a names offer's job marker"))?;
+            .ok_or_else(|| corrupt("names offer job marker"))?;
         let job: &[u8] = if value.first() == Some(&MARKING) { b"marking" } else { b"undoing" };
         jobs.push(Js::Obj(vec![("book", Js::Big(book)), ("job", Js::Text(job.to_vec()))]));
     }

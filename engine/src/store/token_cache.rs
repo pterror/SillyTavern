@@ -35,7 +35,7 @@ fn lru_key(table: u64, used: u64, identity: &[u8], hash: &[u8]) -> Vec<u8> {
 fn decode(b: &[u8]) -> Result<(u64, Vec<u8>), StoreError> {
     let mut at = 0;
     let used = get_u64(b, &mut at)
-        .ok_or_else(|| StoreError::Entry("a token cache entry doesn't decode".into()))?;
+        .ok_or_else(|| StoreError::Entry("bad token cache entry".into()))?;
     Ok((used, b[at..].to_vec()))
 }
 
@@ -118,7 +118,7 @@ pub fn evict_step(
     let found = view.scan(&p, &key::prefix_end(&p), take)?;
     for (k, _) in &found {
         let mut at = p.len();
-        let bad = || StoreError::Entry("a token cache order key doesn't decode".into());
+        let bad = || StoreError::Entry("bad token cache order key".into());
         get_u64(k, &mut at).ok_or_else(bad)?;
         let identity = get_bytes(k, &mut at).ok_or_else(bad)?;
         let hash = get_bytes(k, &mut at).ok_or_else(bad)?;

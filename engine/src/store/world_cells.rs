@@ -1,5 +1,5 @@
-//! The cells of a board or a grid: each cell is the entries that pass all its filters (the view's own and one per
-//! axis), read from the index of one of them and checked against the rest, so a cell's cost follows its results.
+//! Cells of a board or grid. A cell holds the entries passing all its filters (the view's own plus one per axis). It
+//! is read from one filter's index and checked against the rest, so its cost scales with its results.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -16,8 +16,8 @@ use super::world_search::{self, Chip, Depth, Reach, SCANNED_AT_ONCE, reaches};
 use crate::search::Scope;
 use crate::search::query::{CheckFn, Clause, DocCheck, Filter, StatsCache, Tighten};
 
-// Region heads drawn above an entry in a cell: its grouping relation's targets, and theirs. A cell draws at most this
-// many heads per entry in it, `CELL_HEADS_ABOVE` in packages/areas/worldbuilding/protocol.ts.
+// Max region heads drawn above each entry in a cell (its grouping relation's target, that target's, ...). Must match
+// `CELL_HEADS_ABOVE` in packages/areas/worldbuilding/protocol.ts.
 const HEADS_ABOVE: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +46,7 @@ impl From<Chip> for AxisFilter {
 
 pub struct CellAsk {
     pub filters: Vec<AxisFilter>,
-    // Entries drawn; 0 counts only.
+    // Entries to draw; 0 means count only.
     pub limit: usize,
 }
 
@@ -57,9 +57,9 @@ pub struct CellsQuery {
     pub clauses: Vec<Clause>,
     pub chips: Vec<Chip>,
     pub cells: Vec<CellAsk>,
-    // A cell's count stops here: past it the count is shown as "N+".
+    // Count cap per cell; beyond it the count is shown as "N+".
     pub count_up_to: usize,
-    // The index keys one cell's walk reads at most; a walk that reaches it ends with its count capped.
+    // Max index keys one cell's walk reads; reaching it ends the walk with its count capped.
     pub walk_steps: usize,
 }
 
@@ -130,7 +130,7 @@ enum Went {
 }
 
 impl Walk<'_> {
-    // Takes one entry the leading index read: counted when it passes, and the walk says whether to go on.
+    // Handles one entry from the leading index: counts it if it passes, and returns whether to continue.
     fn take(&mut self, entity: u64) -> Result<Went, StoreError> {
         if self.steps_left == 0 {
             self.matched.capped = true;
@@ -173,8 +173,7 @@ impl Walk<'_> {
         }
     }
 
-    // Walks down from `target` through the sources of `kind` in drawing order (each source, then what is under it,
-    // then the next), each entry once.
+    // Depth-first walk from `target` through sources of `kind` in drawing order, visiting each entry once.
     fn region(&mut self, kind: u64, target: u64) -> Result<(), StoreError> {
         let mut frames: Vec<(u64, Option<Vec<u8>>)> = vec![(target, None)];
         let mut visited = HashSet::from([target]);
@@ -215,7 +214,7 @@ impl Walk<'_> {
                 let leaf: tree::OrderKey = leaf
                     .as_slice()
                     .try_into()
-                    .map_err(|_| StoreError::Entry("a world order leaf isn't 16 bytes".into()))?;
+                    .map_err(|_| StoreError::Entry("world order leaf: not 16 bytes".into()))?;
                 let entity = tree::entity_of_order_key(&leaf);
                 if !relations::is_entry_of(self.view, self.book, entity)? {
                     continue;
@@ -228,8 +227,8 @@ impl Walk<'_> {
     }
 }
 
-// The filter whose index leads the walk: a direct target's sources, a target's region, then the world order's entries
-// with or without a relation of the kind.
+// Picks the filter whose index leads the walk. Preference: a direct target's sources, a target's region, then world
+// order entries with or without a relation of the kind.
 fn leading(filters: &[AxisFilter]) -> Option<usize> {
     let rank = |filter: &AxisFilter| match filter.is {
         Is::Target(_, Depth::Directly) => 0,
@@ -317,15 +316,15 @@ struct Node {
     members: Vec<u64>,
 }
 
-// The cell's entries under the region heads of the grouping kind: an entry with a relation of that kind is drawn in
-// its target's region, and that target in its own target's, up to HEADS_ABOVE heads; a head that isn't in the cell is
-// drawn for where its members are.
+// Nests the cell's entries under region heads of the grouping kind: an entry with that relation is drawn in its
+// target's region, the target in its own target's, up to HEADS_ABOVE levels. Heads not in the cell are still drawn
+// to place their members.
 fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]) -> Result<Vec<Js>, StoreError> {
     let mut nodes: HashMap<u64, Node> = HashMap::new();
     let mut roots: Vec<u64> = Vec::new();
     let mut placed: HashSet<u64> = HashSet::new();
     let cap = hits.len() * (1 + HEADS_ABOVE);
-    // `path`: the entries being placed below this one, so a loop of the grouping kind ends at the entry it came back to.
+    // `path`: entries on the current placement chain, so a cycle of the grouping kind stops at the repeated entry.
     #[allow(clippy::too_many_arguments)]
     fn place(
         view: &View,
@@ -358,7 +357,7 @@ fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]
         }
         for head in heads {
             place(view, kind, head, cap, path, nodes, roots, placed)?;
-            let node = nodes.get_mut(&head).expect("a placed head has a node");
+            let node = nodes.get_mut(&head).expect("placed head has a node");
             if !node.members.contains(&entity) {
                 node.members.push(entity);
             }
@@ -400,7 +399,7 @@ fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]
         }
         path.pop();
         let Js::Obj(mut fields) = card else {
-            return Err(StoreError::Entry("a card isn't an object".into()));
+            return Err(StoreError::Entry("card is not an object".into()));
         };
         fields.retain(|(name, _)| *name != "region");
         fields.push(("region", Js::Arr(members)));

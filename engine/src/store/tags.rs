@@ -85,7 +85,7 @@ impl TagSortKey {
     }
 
     pub fn parse(b: &[u8]) -> Result<TagSortKey, StoreError> {
-        let bad = || StoreError::Entry("a tag's place doesn't decode".into());
+        let bad = || StoreError::Entry("bad tag place".into());
         let mut at = 0;
         let name_key = get_bytes(b, &mut at).ok_or_else(bad)?;
         let folder_type = get_bytes(b, &mut at).ok_or_else(bad)?;
@@ -927,7 +927,7 @@ pub fn page(view: &View, q: &Query) -> Result<Page, StoreError> {
         let (s, p) = streams[b].buf.pop_front().unwrap();
         examined += 1;
         let t = suffix_tag(q.sort, &s)
-            .ok_or_else(|| StoreError::Entry("a tag order key doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad tag order key".into()))?;
         if check(q, &names, &p) && !stamped_by(view, t, q.unstamped)? {
             ids.push(t);
             if ids.len() == q.limit {
@@ -1084,7 +1084,7 @@ pub fn unused_page(view: &View, limit: usize) -> Result<Vec<u64>, StoreError> {
         };
         let (s, _) = streams[b].buf.pop_front().unwrap();
         let t = suffix_tag(ALPHA, &s)
-            .ok_or_else(|| StoreError::Entry("a tag order key doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad tag order key".into()))?;
         if unused(view, t)? {
             out.push(t);
             if out.len() == limit {
@@ -1126,7 +1126,7 @@ pub fn max_order(view: &View) -> Result<Option<f64>, StoreError> {
                 let b: [u8; 8] = k
                     .get(p.len() + 1..p.len() + 9)
                     .and_then(|b| b.try_into().ok())
-                    .ok_or_else(|| StoreError::Entry("a tag order key doesn't decode".into()))?;
+                    .ok_or_else(|| StoreError::Entry("bad tag order key".into()))?;
                 let bits = u64::from_be_bytes(b);
                 let bits = if bits >> 63 == 1 {
                     bits & !(1 << 63)
@@ -1153,7 +1153,7 @@ pub fn feed(
     let start = key::id(structure, after.saturating_add(1));
     let found = view.scan(&start, &key::prefix_end(&p), limit + 1)?;
     let more = found.len() > limit;
-    let bad = || StoreError::Entry("a change feed key doesn't decode".into());
+    let bad = || StoreError::Entry("bad change feed key".into());
     let entries = found
         .into_iter()
         .take(limit)
@@ -1178,7 +1178,7 @@ pub fn feed_end(view: &View, structure: u64) -> Result<u64, StoreError> {
             Some((k, _)) => {
                 let mut at = p.len();
                 get_u64(&k, &mut at)
-                    .ok_or_else(|| StoreError::Entry("a change feed key doesn't decode".into()))?
+                    .ok_or_else(|| StoreError::Entry("bad change feed key".into()))?
             }
             None => 0,
         },

@@ -48,13 +48,12 @@ pub struct ResultsQuery {
     pub card_text_characters: usize,
     pub clauses: Vec<Clause>,
     pub chips: Vec<Chip>,
-    /// The page at `from` (none: the first), then each page after the one before, until `pages` are read or the
-    /// results end.
+    /// Reads up to `pages` consecutive pages starting at cursor `from` (None: the first page).
     pub from: Option<String>,
     pub pages: usize,
     pub limit: usize,
-    /// The keys a region's walk reads (the results with no words) in all the run's pages: a page that reaches it ends
-    /// there with a cursor that goes on, and the run ends at it.
+    /// Max index keys a region walk (results with no words) reads across all pages of the run. A page that hits it
+    /// ends with a continuation cursor, and the run stops there.
     pub walk_steps: usize,
 }
 
@@ -231,7 +230,7 @@ pub(super) fn relevance_page(
 ) -> Result<Page, StoreError> {
     let resume = match cursor {
         None => None,
-        Some(cursor) => Some(parse_relevance_cursor(cursor).ok_or_else(|| rejected("that isn't a cursor of this search"))?),
+        Some(cursor) => Some(parse_relevance_cursor(cursor).ok_or_else(|| rejected("cursor from another search"))?),
     };
     let mut q = query::Query {
         scope,
@@ -301,7 +300,7 @@ fn sources_page(
             cursor
                 .strip_prefix('d')
                 .and_then(unhex)
-                .ok_or_else(|| rejected("that isn't a cursor of this search"))?,
+                .ok_or_else(|| rejected("cursor from another search"))?,
         ),
     };
     let prefix = relations::relations_of_kind_targeting_prefix(book, lead.kind, lead.target);
@@ -373,7 +372,7 @@ fn region_page(
             after: None,
         }],
         Some(cursor) => {
-            parse_walk_cursor(cursor, lead.target).ok_or_else(|| rejected("that isn't a cursor of this search"))?
+            parse_walk_cursor(cursor, lead.target).ok_or_else(|| rejected("cursor from another search"))?
         }
     };
     let mut entries = Vec::new();
@@ -399,7 +398,7 @@ fn region_page(
                 next: Some(walk_cursor(&frames)),
             });
         }
-        frames.last_mut().expect("a frame was read").after = Some(after);
+        frames.last_mut().expect("frame was read").after = Some(after);
         if frames.iter().any(|frame| frame.node == source) {
             continue;
         }
@@ -491,7 +490,7 @@ fn world_page(view: &View, book: u64, cursor: Option<&str>, limit: usize) -> Res
             cursor
                 .strip_prefix('k')
                 .and_then(unhex)
-                .ok_or_else(|| rejected("that isn't a cursor of this selection"))?,
+                .ok_or_else(|| rejected("cursor from another selection"))?,
         ),
     };
     let mut start = prefix.clone();
@@ -532,7 +531,7 @@ fn listed_page(view: &View, book: u64, listed: &[u64], cursor: Option<&str>, lim
         Some(cursor) => cursor
             .strip_prefix('i')
             .and_then(|at| at.parse::<usize>().ok())
-            .ok_or_else(|| rejected("that isn't a cursor of this selection"))?,
+            .ok_or_else(|| rejected("cursor from another selection"))?,
     };
     let mut entries = Vec::new();
     for (at, &entity) in listed.iter().enumerate().skip(from) {
@@ -563,7 +562,7 @@ fn matches_page(
         Some(cursor) => cursor
             .strip_prefix('s')
             .and_then(unhex_u64)
-            .ok_or_else(|| rejected("that isn't a cursor of this selection"))?,
+            .ok_or_else(|| rejected("cursor from another selection"))?,
     };
     let filters = if chips.is_empty() {
         Vec::new()
@@ -587,8 +586,8 @@ fn matches_page(
     })
 }
 
-// Only the chips-only walk is in an order writes can change: a reorder in the leading chip's region can move an entry
-// across its cursor. That walk reads at most `walk_steps` keys of the region, then ends with a cursor that goes on.
+// Only the chips-only walk uses an order writes can change: a reorder in the leading chip's region can move an entry
+// across its cursor. It reads at most `walk_steps` region keys, then ends with a continuation cursor.
 pub fn walk_selected(
     view: &View,
     cache: &StatsCache,

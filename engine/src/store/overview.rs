@@ -116,13 +116,13 @@ fn draw_entry(
     layout: &[RegionLayout],
     path: &mut Vec<u64>,
 ) -> Result<RenderedEntry, StoreError> {
-    let entity = *path.last().expect("a drawn entry is on its path");
+    let entity = *path.last().expect("path ends at the drawn entry");
     let book = grouping.book();
     let (own_key, deleted_entry_placeholder) = match uid_in(view, book, entity)? {
         Some(own_key) => (Some(own_key), false),
         None => match relations::deletion_in_progress(view, entity)? {
             Some(deleting) if deleting.book == book => (None, true),
-            _ => return Err(StoreError::Entry(format!("{entity} isn't an entry of this world"))),
+            _ => return Err(StoreError::Entry(format!("{entity} not an entry of this world"))),
         },
     };
     let occurrence = occurrence_key(grouping, path);
@@ -356,7 +356,7 @@ fn locate_occurrence(
         Some(ParsedOccurrence::InAnotherList) => return Ok(None),
         None => {
             return Err(rejected(format!(
-                "{requested_occurrence:?} isn't an occurrence's key"
+                "bad occurrence key {requested_occurrence:?}"
             )));
         }
     };
@@ -443,7 +443,7 @@ pub fn step_in_reading_order(
             let at = order
                 .iter()
                 .position(|requested_occurrence| *requested_occurrence == occurrence)
-                .expect("located in its own drawing");
+                .expect("entry found in its own drawing");
             step_across_top_level(view, grouping, layout, total, order, at, rank, steps)
         }
     }
@@ -645,7 +645,7 @@ pub fn read_overview(
     for (index, top) in found.into_iter().enumerate() {
         let top_entry = draw_entry(view, grouping, levels, &mut grouping.path_from(top))?;
         let Js::Obj(mut fields) = rendered_js(view, grouping, layout, keys_list, &top_entry)? else {
-            unreachable!("a card is an object")
+            unreachable!("card is an object")
         };
         fields.push(("topLevelRank", Js::Num((first_rank + index as u64) as f64)));
         entries.push(Js::Obj(fields));
@@ -665,7 +665,7 @@ pub fn read_overview(
     ]))
 }
 
-// The world's entries ungrouped, ranks `first_rank..end_rank` of `sort` (`descending`: read from its end).
+// Ungrouped world entries at ranks `first_rank..end_rank` of `sort`; `descending` reads from the end.
 pub fn read_sorted_overview(
     view: &View,
     book: u64,
@@ -685,7 +685,7 @@ pub fn read_sorted_overview(
     for (index, top) in found.into_iter().enumerate() {
         let top_entry = draw_entry(view, grouping, &[], &mut grouping.path_from(top))?;
         let Js::Obj(mut fields) = rendered_js(view, grouping, layout, keys_list, &top_entry)? else {
-            unreachable!("a card is an object")
+            unreachable!("card is an object")
         };
         fields.push(("topLevelRank", Js::Num((first_rank + index as u64) as f64)));
         entries.push(Js::Obj(fields));
@@ -714,8 +714,8 @@ pub fn cards_per_top_level_entry(regions: &[RegionLayout]) -> u64 {
     cards
 }
 
-// `loaded_ranges` comes most recently asked first; a range is cut, in that order and then the unrequested sections' in kind
-// order, so the whole read draws at most `max_cards` cards.
+// `loaded_ranges` is most-recently-requested first. Ranges are truncated in that order, then unrequested sections in
+// kind order, so the read draws at most `max_cards` cards.
 pub fn read_backlinks(
     view: &View,
     book: u64,
@@ -753,7 +753,7 @@ pub fn read_backlinks(
     for (kind, (first_rank, end_rank, step_landed_on)) in ranges {
         let grouping = Grouping::Backlinks { book, kind, entry };
         let Js::Obj(overview_fields) = read_overview(view, grouping, layout, first_rank, end_rank, step_landed_on)? else {
-            unreachable!("an overview's read is an object")
+            unreachable!("overview read is an object")
         };
         let mut section = vec![
             ("kind", Js::Text(kind.to_string().into_bytes())),

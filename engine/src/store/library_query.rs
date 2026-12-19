@@ -490,7 +490,7 @@ fn driver(view: &View, f: &Filter, r: &Resolved, union: bool) -> Result<Driver, 
             best = Some((by, scope, sources, n));
         }
     }
-    let (by, scope, sources, size) = best.expect("the whole library is a candidate");
+    let (by, scope, sources, size) = best.expect("whole library is a candidate");
     let world_left = f.world.is_some() && by != By::World;
     let covers = !r.empty
         && r.all.len() == usize::from(by == By::Required)
@@ -536,7 +536,7 @@ fn range_set(
                     for (k, _) in &got {
                         let (_, e) =
                             split_order_key(&k[prefix_len..], k_sort).ok_or_else(|| {
-                                StoreError::Entry("an order key doesn't decode".into())
+                                StoreError::Entry("bad order key".into())
                             })?;
                         if seen.insert(e) {
                             out.push((e, kind, fav));
@@ -622,7 +622,7 @@ impl Stream {
         }
         for (k, _) in found {
             let (sk, e) = split_order_key(&k[self.prefix.len()..], sort)
-                .ok_or_else(|| StoreError::Entry("an order key doesn't decode".into()))?;
+                .ok_or_else(|| StoreError::Entry("bad order key".into()))?;
             self.buf.push_back((sk, e));
         }
         Ok(())
@@ -695,7 +695,7 @@ fn page_sort(q: &Query) -> (u64, bool, Option<bool>) {
     match q.sort {
         Sort::Key { sort, desc } => (sort, desc, None),
         Sort::Fav { desc } => (library::BY_NAME, false, Some(desc)),
-        Sort::Random { .. } => unreachable!("a random page has no sort key"),
+        Sort::Random { .. } => unreachable!("random page has no sort key"),
     }
 }
 
@@ -1004,7 +1004,7 @@ pub fn entity_with(view: &View, e: u64, only: Option<&Only>) -> Result<Option<En
     };
     for (ik, v) in view.scan(&from, &key::prefix_end(&ip), usize::MAX)? {
         let mut at = ip.len();
-        let bad = || StoreError::Entry("an item key doesn't decode".into());
+        let bad = || StoreError::Entry("bad item key".into());
         let list = get_u64(&ik, &mut at).ok_or_else(bad)?;
         let position = get_u64(&ik, &mut at).ok_or_else(bad)?;
         out.items.push((list, parse_uvarint(&v)?, position));
@@ -1074,7 +1074,7 @@ pub fn entities_only(
                 for (ik, v) in view.scan(&lp, &key::prefix_end(&lp), usize::MAX)? {
                     let mut at = lp.len();
                     let position = get_u64(&ik, &mut at)
-                        .ok_or_else(|| StoreError::Entry("an item key doesn't decode".into()))?;
+                        .ok_or_else(|| StoreError::Entry("bad item key".into()))?;
                     let item = parse_uvarint(&v)?;
                     item_keys.push(key::field(key::HEAD, e, &library::item_field(list, item)));
                     mine.push((list, item, position));
@@ -1191,7 +1191,7 @@ pub fn entities_only(
             continue;
         };
         let rec = |i: Option<usize>| i.map(|i| &recs[i]);
-        let info = rec(plan.fixed[0]).expect("an entity's record");
+        let info = rec(plan.fixed[0]).expect("entity record");
         let kind = super::kinds::id(info, 1);
         let added = match info.values[3] {
             Value::F64(t) => t,
@@ -1307,7 +1307,7 @@ pub fn keys_many(view: &View, ids: &[u64]) -> Result<Vec<Option<super::EntityKey
         .iter()
         .map(|b| {
             b.as_ref().map(|_| {
-                let r = recs.next().expect("a record per entry");
+                let r = recs.next().expect("one record per entry");
                 (super::kinds::id(&r, 1), super::kinds::bytes(&r, 2).to_vec())
             })
         })
@@ -1321,7 +1321,7 @@ pub fn by_hash(view: &View, which: u64, hash: &[u8], limit: usize) -> Result<Vec
         .map(|(k, _)| {
             let mut at = p.len();
             get_u64(&k, &mut at)
-                .ok_or_else(|| StoreError::Entry("a hash key doesn't decode".into()))
+                .ok_or_else(|| StoreError::Entry("bad hash key".into()))
         })
         .collect()
 }
@@ -1507,7 +1507,7 @@ impl Numbering {
             )? {
                 let mut at = p.len();
                 let number = get_u64(&rk, &mut at)
-                    .ok_or_else(|| StoreError::Entry("a numbering key doesn't decode".into()))?;
+                    .ok_or_else(|| StoreError::Entry("bad numbering key".into()))?;
                 out.push((off + number, parse_uvarint(&v)?, *k, *fav));
             }
             left -= take;

@@ -140,7 +140,7 @@ pub fn source_of_leaf(leaf: &[u8]) -> Result<u64, StoreError> {
     let mut read_at = 0;
     get_bytes(leaf, &mut read_at)
         .and_then(|_| get_u64(leaf, &mut read_at))
-        .ok_or_else(|| corrupt("a source's leaf doesn't decode"))
+        .ok_or_else(|| corrupt("bad source leaf"))
 }
 
 fn sources_of_kind_prefix(book: u64, kind: u64) -> Vec<u8> {
@@ -166,7 +166,7 @@ fn next_target_of_relations_in_use_of_kind(
     };
     get_u64(&stored_key, &mut prefix.len())
         .map(Some)
-        .ok_or_else(|| corrupt("a sources tree's key doesn't decode"))
+        .ok_or_else(|| corrupt("bad sources tree key"))
 }
 
 pub fn sortable_bits(number: f64) -> u64 {
@@ -241,7 +241,7 @@ fn stored_relation_value(stored: &StoredRelation) -> Vec<u8> {
 }
 
 fn stored_relation_of_value(value: &[u8]) -> Result<StoredRelation, StoreError> {
-    let bad = || corrupt("a relation's value doesn't decode");
+    let bad = || corrupt("bad relation value");
     let (&bits, rest) = value.split_first().ok_or_else(bad)?;
     let state = match bits & !1 {
         0 => RelationState::InUse,
@@ -285,7 +285,7 @@ pub fn position_and_source_of_relation_of_kind_targeting(
     stored_key: &[u8],
 ) -> Result<(Vec<u8>, u64), StoreError> {
     let mut read_at = prefix.len();
-    let bad = || corrupt("a relation-by-target key doesn't decode");
+    let bad = || corrupt("bad relation-by-target key");
     let position = get_bytes(stored_key, &mut read_at).ok_or_else(bad)?;
     let source = get_u64(stored_key, &mut read_at).ok_or_else(bad)?;
     Ok((position, source))
@@ -296,7 +296,7 @@ fn kind_position_and_source_of_relation_targeting(
     stored_key: &[u8],
 ) -> Result<(u64, Vec<u8>, u64), StoreError> {
     let mut read_at = prefix.len();
-    let bad = || corrupt("a relation-by-target key doesn't decode");
+    let bad = || corrupt("bad relation-by-target key");
     let kind = get_u64(stored_key, &mut read_at).ok_or_else(bad)?;
     let position = get_bytes(stored_key, &mut read_at).ok_or_else(bad)?;
     let source = get_u64(stored_key, &mut read_at).ok_or_else(bad)?;
@@ -307,7 +307,7 @@ fn counter_at(reader: &impl ReadDerived, stored_key: &[u8]) -> Result<u64, Store
     match reader.read(stored_key)? {
         Some(stored) => counter_value(&stored)
             .and_then(|count| u64::try_from(count).ok())
-            .ok_or_else(|| corrupt("a relation count doesn't decode")),
+            .ok_or_else(|| corrupt("bad relation count")),
         None => Ok(0),
     }
 }
@@ -433,7 +433,7 @@ pub fn deletion_in_progress(
         return Ok(None);
     };
     let mut read_at = 0;
-    let bad = || corrupt("a deletion in progress doesn't decode");
+    let bad = || corrupt("bad deletion in progress");
     let book = get_u64(&stored, &mut read_at).ok_or_else(bad)?;
     let order_value = get_u64(&stored, &mut read_at).ok_or_else(bad)?;
     Ok(Some(DeletionInProgress { book, order_value }))
@@ -463,7 +463,7 @@ pub fn stored_relations_of_entry(
     let mut out = StoredRelationSet::new();
     for (stored_key, value) in reader.read_under(&prefix)? {
         let mut read_at = prefix.len();
-        let bad = || corrupt("a relation key doesn't decode");
+        let bad = || corrupt("bad relation key");
         let kind = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         let target = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         out.insert((kind, target), stored_relation_of_value(&value)?);
@@ -502,7 +502,7 @@ fn targets_in_use_of_kind_where(
     for (stored_key, value) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
         let mut read_at = prefix.len();
         let target = get_u64(&stored_key, &mut read_at)
-            .ok_or_else(|| corrupt("a relation key doesn't decode"))?;
+            .ok_or_else(|| corrupt("bad relation key"))?;
         let stored = stored_relation_of_value(&value)?;
         if stored.state == RelationState::InUse && keep(&stored) {
             out.push(target);
@@ -767,7 +767,7 @@ fn make_retained_while_target_is_deleted(
     for (stored_key, _) in found.into_iter().take(limit) {
         let (kind, _, source) = kind_position_and_source_of_relation_targeting(&prefix, &stored_key)?;
         let Some(before) = stored_relation(writes, source, kind, target)? else {
-            return Err(corrupt("a relation in use has no relation of its source"));
+            return Err(corrupt("in-use relation missing from its source"));
         };
         let source_relations = stored_relations_of_entry(writes, source)?;
         let mut after_relations = source_relations.clone();
@@ -806,11 +806,11 @@ fn put_back_in_use(
     let mut changed = Vec::new();
     for (stored_key, _) in found.into_iter().take(limit) {
         let mut read_at = prefix.len();
-        let bad = || corrupt("a kept relation key doesn't decode");
+        let bad = || corrupt("bad kept relation key");
         let source = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         let kind = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         let Some(before) = stored_relation(writes, source, kind, target)? else {
-            return Err(corrupt("a kept relation has no relation of its source"));
+            return Err(corrupt("kept relation missing from its source"));
         };
         let source_relations = stored_relations_of_entry(writes, source)?;
         let after = StoredRelation {
@@ -999,9 +999,9 @@ pub fn relation_step(view: &View, out: &mut Out, limit: usize) -> Result<Option<
     let restores = key::of(RESTORE_IN_PROGRESS);
     let step = if let Some((stored_key, _)) = view.read_first_under(&deletions)? {
         let entry = get_u64(&stored_key, &mut deletions.len())
-            .ok_or_else(|| corrupt("a deletion in progress doesn't decode"))?;
+            .ok_or_else(|| corrupt("bad deletion in progress"))?;
         let deleting = deletion_in_progress(view, entry)?
-            .ok_or_else(|| corrupt("a deletion in progress doesn't decode"))?;
+            .ok_or_else(|| corrupt("bad deletion in progress"))?;
         let (changed_sources, more) =
             make_retained_while_target_is_deleted(&mut writes, deleting.book, entry, limit)?;
         RelationStep {
@@ -1012,8 +1012,8 @@ pub fn relation_step(view: &View, out: &mut Out, limit: usize) -> Result<Option<
         }
     } else if let Some((stored_key, value)) = view.read_first_under(&restores)? {
         let entry = get_u64(&stored_key, &mut restores.len())
-            .ok_or_else(|| corrupt("a restore in progress doesn't decode"))?;
-        let book = get_u64(&value, &mut 0).ok_or_else(|| corrupt("a restore in progress doesn't decode"))?;
+            .ok_or_else(|| corrupt("bad restore in progress"))?;
+        let book = get_u64(&value, &mut 0).ok_or_else(|| corrupt("bad restore in progress"))?;
         let (changed_sources, more) = put_back_in_use(&mut writes, book, entry, limit)?;
         RelationStep {
             book,
@@ -1260,7 +1260,7 @@ fn object_fields(object: &[u8]) -> Vec<(Vec<u8>, Range<usize>)> {
     };
     parser
         .object_fields()
-        .expect("a relation that parsed is an object")
+        .expect("parsed relation is an object")
 }
 
 fn object_rewritten(object: &[u8], change: &ItemChange) -> Vec<u8> {
@@ -1400,7 +1400,7 @@ pub fn rewrites_merging_relation_kind(
         let retained_prefix = retained_by_kind_prefix(book, merged);
         for (stored_key, _) in view.scan(&retained_prefix, &key::prefix_end(&retained_prefix), usize::MAX)? {
             let source = get_u64(&stored_key, &mut retained_prefix.len())
-                .ok_or_else(|| corrupt("a kept relation key doesn't decode"))?;
+                .ok_or_else(|| corrupt("bad kept relation key"))?;
             if !sources.contains(&source) && sources.len() == limit {
                 more = true;
                 break;
@@ -1411,10 +1411,10 @@ pub fn rewrites_merging_relation_kind(
     let mut rewrites = Vec::new();
     for source in sources {
         let Some(before) = stored_relations_field(view, source)? else {
-            return Err(corrupt("an entry with relations has no relations field"));
+            return Err(corrupt("indexed entry has no relations field"));
         };
         let items = items_of(&before)
-            .ok_or_else(|| corrupt("an entry's indexed relations don't parse"))?;
+            .ok_or_else(|| corrupt("bad indexed relations"))?;
         let json = merged_field(&before, &items, merged, into);
         rewrites.push(rewrite_js(source, Some(before), json));
     }
@@ -1508,7 +1508,7 @@ pub fn pending_worldbuilding_jobs(view: &View) -> Result<Js, StoreError> {
     for structure in [DELETION_IN_PROGRESS, RESTORE_IN_PROGRESS] {
         let prefix = key::of(structure);
         for (_, value) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
-            let book = get_u64(&value, &mut 0).ok_or_else(|| corrupt("a job marker doesn't decode"))?;
+            let book = get_u64(&value, &mut 0).ok_or_else(|| corrupt("bad job marker"))?;
             relation_steps.push(Js::Big(book));
         }
     }
@@ -1516,7 +1516,7 @@ pub fn pending_worldbuilding_jobs(view: &View) -> Result<Js, StoreError> {
     let prefix = key::of(KINDS_BEING_MERGED);
     for (stored_key, value) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
         let mut read_at = prefix.len();
-        let bad = || corrupt("a kind being merged doesn't decode");
+        let bad = || corrupt("bad kind being merged");
         let book = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         let merged = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         let into = get_u64(&value, &mut 0).ok_or_else(bad)?;
@@ -1530,7 +1530,7 @@ pub fn pending_worldbuilding_jobs(view: &View) -> Result<Js, StoreError> {
     let prefix = key::of(KIND_MERGE_RECORDS_DUE);
     for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
         let mut read_at = prefix.len();
-        let bad = || corrupt("a merge record due doesn't decode");
+        let bad = || corrupt("bad pending merge record");
         let book = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         let merged = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         records_due.push(Js::Obj(vec![
@@ -1643,8 +1643,8 @@ fn entry_key_in(view: &View, book: u64, entity: u64) -> Result<Option<EntryKey>,
 
 const POSITION_DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-// A whole number is a head letter and the digits it calls for: 'a'..='z' head 1..=26 digits, 'Z'..='A' head 1..=26
-// digits of the numbers below "a0".
+// A whole number is a head char followed by the digit count it encodes: 'a'..='z' → 1..=26 digits; 'Z'..='A' →
+// 1..=26 digits, for numbers below "a0".
 fn whole_number_digits(head: u8) -> Option<usize> {
     match head {
         b'a'..=b'z' => Some(usize::from(head - b'a') + 1),
@@ -1797,7 +1797,7 @@ fn position_bisecting(low: Option<&[u8]>, high: Option<&[u8]>) -> Option<Vec<u8>
             None => return None,
         }
     }
-    unreachable!("the loop returns")
+    unreachable!("loop returns")
 }
 
 fn neighbour_positions(
@@ -1877,8 +1877,8 @@ fn neighbour_positions(
     }))
 }
 
-/// `over`: the entry's relations as an earlier edit of the same write left them, applied over instead of the stored
-/// field; `before` stays the stored field, so the write's history records the whole change at once.
+/// `over`: the entry's relations as left by an earlier edit in the same write, used instead of the stored field.
+/// `before` stays the stored field, so the write's history records the whole change at once.
 pub fn relation_edit(
     view: &View,
     book: u64,
@@ -2066,8 +2066,9 @@ pub fn relations_of_new_entry(view: &View, book: u64, kind: u64, target: u64) ->
     Ok(Js::Obj(vec![("json", Js::Text(json))]))
 }
 
-// `replace`: the source's other relations in use of `kind` go, its first one (in the field's order) becoming the one to
-// `target` with its other fields kept. Relations kept while their target is deleted stay as written.
+// `replace`: the source's first in-use relation of `kind` (in field order) is retargeted to `target`, keeping its other
+// fields; its other in-use relations of `kind` are removed. Relations kept because their target is being deleted
+// are left as written.
 pub fn bulk_relation_rewrites(
     view: &View,
     book: u64,

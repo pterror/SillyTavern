@@ -98,7 +98,7 @@ pub fn entity_deleted(view: &View, out: &mut Out, entity: u64) -> Result<(), Sto
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let path = get_bytes(&k, &mut at)
-            .ok_or_else(|| StoreError::Entry("a duplicate-of key doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad duplicate-of key".into()))?;
         let mk = path_key(MTIME, &path);
         if let Some(b) = view.get(&mk)? {
             dead(out, parse_loc(&b)?);
@@ -152,7 +152,7 @@ pub fn mtime_paths_after(
         .map(|(k, _)| {
             let mut at = p.len();
             get_bytes(&k, &mut at)
-                .ok_or_else(|| StoreError::Entry("a local import key doesn't decode".into()))
+                .ok_or_else(|| StoreError::Entry("bad local import key".into()))
         })
         .collect()
 }

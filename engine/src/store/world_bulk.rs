@@ -10,7 +10,7 @@ use crate::keyspace::val::get_u64;
 use crate::log::format::FieldRef;
 use crate::search::query::StatsCache;
 
-// (b, job) → (): kept while the book's field of that bulk job exists.
+// (b, job) → (): present while the book's field for that bulk job exists.
 pub const BULK_JOBS: u64 = 247;
 
 pub const BULK_JOB_FIELD_PREFIX: &[u8] = b"\x01bulkJob:";
@@ -54,7 +54,7 @@ pub fn running_jobs(view: &View) -> Result<Js, StoreError> {
     let mut jobs = Vec::new();
     for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
         let mut read_at = prefix.len();
-        let bad = || StoreError::Entry("a bulk job's marker doesn't decode".into());
+        let bad = || StoreError::Entry("bad bulk job marker".into());
         let book = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         let job = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         jobs.push(Js::Obj(vec![
@@ -79,7 +79,7 @@ pub struct BulkQuery {
     pub except: HashSet<u64>,
     pub cursor: Option<String>,
     pub limit: usize,
-    /// The keys a chips-only selection's walk reads in this chunk.
+    /// Max index keys a chips-only selection's walk reads in this chunk.
     pub walk_steps: usize,
     pub action: BulkAction,
 }
@@ -104,7 +104,8 @@ fn relations_in_use_targeting(view: &View, book: u64, entity: u64) -> Result<u64
     Ok(count.min(RELATION_CHANGES_PER_STEP as u64))
 }
 
-// Each deletion makes up to RELATION_CHANGES_PER_STEP relations targeting its entry kept in its own commit.
+// Number of leading `walked` deletions that fit one commit. Each costs 1 plus its in-use relations targeting the
+// entry (capped at RELATION_CHANGES_PER_STEP), since those relations are kept in the same commit.
 fn deletions_fitting_a_step(
     view: &View,
     query: &BulkQuery,
@@ -189,7 +190,7 @@ pub fn bulk_chunk(view: &View, cache: &StatsCache, query: &BulkQuery) -> Result<
     ]))
 }
 
-// `capped`: at least `matching` are selected; a walk that spends its `walk_steps` first stops below `cap`.
+// `capped`: `matching` is a lower bound, either past `cap` or because the walk used up its `walk_steps`.
 pub fn selection_count(
     view: &View,
     cache: &StatsCache,

@@ -17,7 +17,8 @@ fn corrupt(why: &str) -> StoreError {
     StoreError::Entry(format!("counted order tree: {why}"))
 }
 
-// No leaf's key may be a prefix of another's: `is_leaf` tells a leaf from a node's prefix by its form alone.
+// Invariant: no leaf key is a prefix of another key, since `is_leaf` distinguishes a leaf from a node prefix by
+// shape alone.
 pub struct TreeKind {
     edge: u64,
     count: AddMapKind,
@@ -32,7 +33,7 @@ pub static WORLD_ORDER: TreeKind = TreeKind {
     is_leaf: |prefix| prefix.len() == ORDER_KEY_BYTES,
 };
 
-// A space must be a prefix-free encoding, so no tree's keys are another tree's.
+// `space` must be a prefix-free encoding, so trees never share keys.
 pub struct Tree {
     kind: &'static TreeKind,
     space: Vec<u8>,
@@ -214,7 +215,7 @@ pub enum CountSlot {
     StrongRelationOfKind(u64),
     DeletedWhileRelationsTargetIt,
     DeletedEntryPlaceholderForKind(u64),
-    // The entries a tree's owner marks, by the mark's number.
+    // Entries the tree's owner marks, by mark number.
     Marked(u64),
 }
 
@@ -234,7 +235,7 @@ impl CountSlot {
 
 fn slot_count_key(tree: &Tree, node_prefix: &[u8], slot: CountSlot) -> Result<Vec<u8>, StoreError> {
     let mut stored_key =
-        slot_counts_prefix(tree, node_prefix).ok_or_else(|| corrupt("a counted slot on a tree that keeps none"))?;
+        slot_counts_prefix(tree, node_prefix).ok_or_else(|| corrupt("counted slot on tree without slot counts"))?;
     stored_key.extend_from_slice(&slot.bytes());
     Ok(stored_key)
 }
@@ -254,12 +255,12 @@ fn digit_counts(
         return Ok(Vec::new());
     };
     map_counts(&bytes)
-        .ok_or_else(|| corrupt("a count map doesn't decode"))?
+        .ok_or_else(|| corrupt("bad count map"))?
         .into_iter()
         .map(|(listed_digit, amount)| {
             u8::try_from(listed_digit)
                 .map(|digit| (digit, amount))
-                .map_err(|_| corrupt("a digit past 255"))
+                .map_err(|_| corrupt("digit past 255"))
         })
         .collect()
 }
@@ -284,7 +285,7 @@ fn child_edge(
         || child[..node_prefix.len()] != *node_prefix
         || child[node_prefix.len()] != digit
     {
-        return Err(corrupt("an edge doesn't extend its node"));
+        return Err(corrupt("edge does not extend its node"));
     }
     Ok(Some(child))
 }
@@ -297,7 +298,7 @@ fn digit_of(entry: &[u8], node_prefix: &[u8]) -> Result<u8, StoreError> {
     entry
         .get(node_prefix.len())
         .copied()
-        .ok_or_else(|| corrupt("a leaf's key is a prefix of a node's"))
+        .ok_or_else(|| corrupt("leaf key is a prefix of a node key"))
 }
 
 fn shared_prefix_length(one: &[u8], other: &[u8]) -> usize {
@@ -335,7 +336,7 @@ fn slot_counts_under_edge(
     for (stored_key, value) in reader.read_under(&prefix)? {
         let slot_bytes = stored_key[prefix.len()..].to_vec();
         let slot_counts_by_digit: Vec<(u8, u64)> = map_counts(&value)
-            .ok_or_else(|| corrupt("a held map doesn't decode"))?
+            .ok_or_else(|| corrupt("bad held map"))?
             .into_iter()
             .filter_map(|(listed_digit, amount)| {
                 u8::try_from(listed_digit)
@@ -358,7 +359,7 @@ pub fn insert_entry(
     slots: &[CountSlot],
 ) -> Result<(), StoreError> {
     if !is_leaf(tree, entry) {
-        return Err(corrupt("a key inserted that isn't a leaf's"));
+        return Err(corrupt("inserted key is not a leaf key"));
     }
     let mut node_prefix: Vec<u8> = Vec::new();
     loop {
@@ -371,7 +372,7 @@ pub fn insert_entry(
         let shared = shared_prefix_length(&child, entry);
         if shared == child.len() {
             if is_leaf(tree, &child) {
-                return Err(corrupt("an entry inserted twice"));
+                return Err(corrupt("entry inserted twice"));
             }
             add_along_edge(writes, tree, &node_prefix, digit, slots, 1)?;
             node_prefix = child;
@@ -393,7 +394,7 @@ pub fn insert_entry(
         );
         for (slot_bytes, amount) in under_slot_counts {
             let mut split_slot_count_key =
-                slot_counts_prefix(tree, &split_node).expect("held counts come from a tree that keeps them");
+                slot_counts_prefix(tree, &split_node).expect("tree keeps slot counts");
             split_slot_count_key.extend_from_slice(&slot_bytes);
             writes.add_at_digit(split_slot_count_key, child[shared], amount as i64);
         }
@@ -445,11 +446,11 @@ pub fn remove_entry(
     slots: &[CountSlot],
 ) -> Result<(), StoreError> {
     let path = path_to(writes, tree, entry)?
-        .ok_or_else(|| corrupt("an entry removed that isn't in the tree"))?;
+        .ok_or_else(|| corrupt("removed entry not in tree"))?;
     for (node_prefix, digit) in &path {
         add_along_edge(writes, tree, node_prefix, *digit, slots, -1)?;
     }
-    let (last, digit) = path.last().expect("a path has its leaf's edge");
+    let (last, digit) = path.last().expect("path ends at the leaf edge");
     writes.del(edge_key(tree, last, *digit));
     if last.is_empty() {
         return Ok(());
@@ -459,7 +460,7 @@ pub fn remove_entry(
         return Ok(());
     };
     let remaining_child = child_edge(writes, tree, last, only_digit)?
-        .ok_or_else(|| corrupt("a counted digit has no edge"))?;
+        .ok_or_else(|| corrupt("counted digit has no edge"))?;
     let (parent_node, parent_digit) = &path[path.len() - 2];
     writes.put(edge_key(tree, parent_node, *parent_digit), remaining_child);
     writes.del(edge_key(tree, last, only_digit));
@@ -480,7 +481,7 @@ pub fn add_slot_count(
     amount: i64,
 ) -> Result<(), StoreError> {
     let path = path_to(writes, tree, entry)?
-        .ok_or_else(|| corrupt("a counted slot on an entry that isn't in the tree"))?;
+        .ok_or_else(|| corrupt("counted slot on entry not in tree"))?;
     for (node_prefix, digit) in path {
         writes.add_at_digit(slot_count_key(tree, &node_prefix, slot)?, digit, amount);
     }
@@ -491,7 +492,7 @@ pub fn add_slot_count(
 pub enum CountScope {
     Every,
     TopLevel(Option<u64>),
-    // The entries with a strong relation of the kind.
+    // Entries with a strong relation of the kind.
     StrongRelationOf(u64),
     Marked(u64),
     Unmarked(u64),
@@ -519,7 +520,7 @@ fn counts_under(
         for (digit, amount) in &mut counts {
             *amount = amount
                 .checked_sub(count_at_digit(&marked, *digit))
-                .ok_or_else(|| corrupt("more entries marked than in the tree"))?;
+                .ok_or_else(|| corrupt("marked count exceeds tree count"))?;
         }
         counts.retain(|(_, amount)| *amount > 0);
         return Ok(counts);
@@ -542,7 +543,7 @@ fn counts_under(
     for (digit, amount) in &mut counts {
         let visible_count = (*amount + count_at_digit(&places, *digit))
             .checked_sub(count_at_digit(&with_kind, *digit) + count_at_digit(&deleted, *digit));
-        *amount = visible_count.ok_or_else(|| corrupt("more entries held or deleted than in the tree"))?;
+        *amount = visible_count.ok_or_else(|| corrupt("held + deleted count exceeds tree count"))?;
     }
     counts.retain(|(_, amount)| *amount > 0);
     Ok(counts)
@@ -625,7 +626,7 @@ fn collect_under(
             continue;
         }
         let child = child_edge(reader, tree, node_prefix, digit)?
-            .ok_or_else(|| corrupt("a counted digit has no edge"))?;
+            .ok_or_else(|| corrupt("counted digit has no edge"))?;
         if is_leaf(tree, &child) {
             out.push(child);
         } else {
@@ -662,13 +663,12 @@ pub fn top_level_from_rank(
     from_rank(reader, tree, CountScope::TopLevel(kind), skip, amount)?
         .into_iter()
         .map(|leaf| {
-            OrderKey::try_from(leaf.as_slice()).map_err(|_| corrupt("a world order leaf isn't 16 bytes"))
+            OrderKey::try_from(leaf.as_slice()).map_err(|_| corrupt("world order leaf: not 16 bytes"))
         })
         .collect()
 }
 
-/// One tree read by a descent shared with others (`merged_select`): only its entries under `fixed`, counted in
-/// `scope`.
+/// One tree in a `merged_select` descent: its entries under `fixed`, counted in `scope`.
 pub struct Part<'a> {
     pub tree: &'a Tree,
     pub scope: CountScope,
@@ -701,7 +701,7 @@ impl Descent<'_, '_> {
             _ if amount == 0 => Under::Nothing,
             Under::Node(node_prefix) => {
                 let child = child_edge(reader, self.part.tree, &node_prefix, digit)?
-                    .ok_or_else(|| corrupt("a counted digit has no edge"))?;
+                    .ok_or_else(|| corrupt("counted digit has no edge"))?;
                 Under::Edge(child, amount)
             }
             under => under,
@@ -715,9 +715,9 @@ impl Descent<'_, '_> {
     }
 }
 
-/// The entries of several trees laid out in one order by the `width` bytes after each one's `fixed`: the bytes of the
-/// entries the `skip`-th one is among, and how many of those come before it. Reads one node per tree for each byte it
-/// descends, so its cost is the key's length, not the number of entries. None when there are no more than `skip`.
+/// Selects the 0-based `skip`-th entry across several trees merged in order of the `width` bytes after each part's
+/// `fixed`. Returns those `width` bytes and how many entries with the same bytes precede it. Reads one node per tree
+/// per byte descended: O(key length), not O(entries). None if there are at most `skip` entries.
 pub fn merged_select(
     reader: &impl ReadDerived,
     parts: &[Part],
