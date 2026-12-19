@@ -72,7 +72,7 @@ async function frameArrives(frames, match) {
     return false;
 }
 
-test('sends tags-changed for each tag definition written', async () => {
+test('/api/characters/changes/stream: sends tags-changed for each tags.create', async () => {
     const stream = await openStream();
     try {
         const { tags } = user.store.lib;
@@ -89,7 +89,7 @@ test('sends tags-changed for each tag definition written', async () => {
     }
 });
 
-test('sends no tags-changed for a commit without tag changes', async () => {
+test('/api/characters/changes/stream: sends no tags-changed for a writeCard commit', async () => {
     const stream = await openStream();
     try {
         await user.store.lib.writeCard(user.directories, 'Plain.png', JSON.stringify({ name: 'Plain', data: { name: 'Plain' } }));
@@ -100,7 +100,7 @@ test('sends no tags-changed for a commit without tag changes', async () => {
     }
 });
 
-test('sends views-changed without a library change for a saved view write', async () => {
+test('/api/characters/changes/stream: sends views-changed and no empty library frame for saved view writes', async () => {
     const views = await import('../src/saved-views.js');
     const stream = await openStream();
     try {

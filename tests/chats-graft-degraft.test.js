@@ -63,7 +63,7 @@ function sessionMessages(avatar) {
 }
 
 describe('POST /api/chats/message/graft', () => {
-    test('inserts a node between two adjacent nodes and returns its id, with the line below the one it follows', async () => {
+    test('inserts a node between adjacent nodes; returns node_id and `shown` below after_node_id', async () => {
         const { avatar, ids: [n0, n1] } = await seedChain();
 
         const res = await postJson('/api/chats/message/graft', {
@@ -146,7 +146,7 @@ describe('POST /api/chats/message/swipe/delete', () => {
         expect((await fixture.repliesOf(user.store, { avatar }, (await sessionMessages(avatar))[0].node_id)).length).toBe(1);
     });
 
-    test('moves the tab\'s session to the parent when the shown swipe goes', async () => {
+    test('moves the session pointer to the parent when deleting the shown swipe', async () => {
         const { avatar, ids: [, n1, n2] } = await seedChain();
         await postJson('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: n2, contents: [makeMessage('other')] });
         await postJson('/api/chats/message/select', { avatar_url: avatar, node_id: n2 });

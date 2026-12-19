@@ -42,7 +42,7 @@ function seedContentDirectory(filenames) {
     }
 }
 
-describe('content.log writes', () => {
+describe('checkForNewContent content.log', () => {
     let userRoot;
     let backgroundsDir;
     let directories;
@@ -91,7 +91,7 @@ describe('content.log writes', () => {
         expect(fs.readFileSync(logPath)).toEqual(before);
     });
 
-    test('appends only a new entry on a later seed pass', async () => {
+    test('appends only the new filename on a later run', async () => {
         seedContentDirectory(['a.png', 'b.png']);
         await contentManager.checkForNewContent([directories]);
         appendSpy.mockClear();

@@ -53,7 +53,7 @@ async function sessionMessages() {
 }
 
 describe('POST /api/chats/message/cut', () => {
-    test('cuts from the session path, answers with the line below the message named, and asks before dropping a bookmark', async () => {
+    test('cuts on the session path, returns `shown` below `below`, and answers 409 confirm before dropping a bookmark', async () => {
         const [g, u1, b1, u2, b2] = await fixture.seedMessages(user.store, { avatar: 'Bob.png' }, null, ['g', 'u1', 'b1', 'u2', 'b2'].map(msg), { session: SESSION });
         await fixture.seedMessages(user.store, { avatar: 'Bob.png' }, u2, [msg('b2x')], { session: '0190a1b2-0000-7000-8000-00000000beef' });
         const cut = await post('/api/chats/message/cut', { first_node_id: b1, last_node_id: b1, below: u1 });

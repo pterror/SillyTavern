@@ -75,7 +75,7 @@ async function frameArrives(frames, match, within = 4000) {
     return false;
 }
 
-test('pushes chat state changed by another session only', async () => {
+test('/api/characters/changes/stream: pushes `state` for its chat only on mergeMetadata from another session', async () => {
     const stream = await openStream('?token=statetab0001&session=0190a1b2-0000-7000-8000-0000000000c1');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
@@ -112,7 +112,7 @@ test('pushes chat state changed by another session only', async () => {
     }
 });
 
-test('carries the views of the sessions a window shows once the page has told it what it holds', async () => {
+test('/api/characters/changes/stream: sends `views` only after window.sync lists the session\'s views', async () => {
     const stream = await openStream('?token=viewstab0001&session=0190a1b2-0000-7000-8000-0000000000d1');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
@@ -134,7 +134,7 @@ test('carries the views of the sessions a window shows once the page has told it
     }
 });
 
-test('pushes the state without a deleted linked lorebook', async () => {
+test('/api/characters/changes/stream: pushes `state` without world_info after books.delete of the linked book', async () => {
     const stream = await openStream('?token=statetab0002&session=0190a1b2-0000-7000-8000-0000000000c2');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
@@ -163,7 +163,7 @@ test('pushes the state without a deleted linked lorebook', async () => {
     }
 });
 
-test('sends no library change for a write without characters or groups', async () => {
+test('/api/characters/changes/stream: sends no empty library frame for a tags.create', async () => {
     const stream = await openStream();
     try {
         await user.store.lib.tags.create({ id: 'state-stream-tag', name: 'State stream tag' }, { freeName: false });

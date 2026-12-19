@@ -173,7 +173,7 @@ function makeMessage({ branches = undefined } = {}) {
 }
 
 describe('createBranch() on an unsaved message', () => {
-    test('creates no branch and reports why', async () => {
+    test('returns undefined and warns through toastr', async () => {
         setChat([makeMessage()]);
         global.toastr.warning.mockClear();
 
@@ -186,7 +186,7 @@ describe('createBranch() on an unsaved message', () => {
         expect(global.toastr.warning).toHaveBeenCalledWith(expect.stringContaining('isn\'t saved yet'), 'Branch creation failed');
     });
 
-    test('creates none for one of its swipes', async () => {
+    test('returns undefined with a swipeId', async () => {
         setChat([makeMessage()]);
 
         expect(await bookmarks.createBranch(0, { swipeId: 1 })).toBeUndefined();

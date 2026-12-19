@@ -17,7 +17,7 @@ afterAll(() => {
     fs.rmSync(fixtureRoot, { recursive: true, force: true });
 });
 
-describe('RisuRealm URLs', () => {
+describe('parseRisuUrl', () => {
     const id = '7adb0ed8d81855c820b3506980fb40f054ceef010ff0c4bab73730c0ebe92279';
     test.each([
         [`https://realm.risuai.net/character/${id}`, id],
@@ -33,7 +33,7 @@ describe('RisuRealm URLs', () => {
     });
 });
 
-describe('Perchance slugs', () => {
+describe('parsePerchanceSlug', () => {
     const slug = '6903e991c90fd1dba52c036d917e99c6.gz';
     test.each([
         [`https://perchance.org/ai-character-chat?data=Personality_Advisor~${slug}`, slug],
