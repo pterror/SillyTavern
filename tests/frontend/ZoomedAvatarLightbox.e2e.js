@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, charactersButton, openCharactersPage } from './frontent-test-utils.js';
+import { testSetup } from './frontent-test-utils.js';
+import { createCharacter, openCharacter } from './llamacpp-mock.js';
 
 async function awaitAppReady(page) {
     await page.evaluate(() => new Promise(resolve => {
@@ -13,10 +14,7 @@ async function awaitAppReady(page) {
  */
 async function openChatWithCharacterMessage(page) {
     const name = 'ZoomedAvatarLightbox';
-    await openCharactersPage(page);
-    await charactersButton(page, 'create').click();
-    await page.locator('#character_name_pole').fill(name);
-    await page.locator('#create_button').evaluate(el => el.click());
+    await openCharacter(page, await createCharacter(page, name));
     await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
     await page.evaluate(async (name) => {
         await window['stTest'].context().sendAs({ name, text: 'hello' });

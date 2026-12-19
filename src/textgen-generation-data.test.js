@@ -104,7 +104,6 @@ function baseSettings(overrides = {}) {
     assert.equal(params.dynamic_temperature, true);
 
     const genericParams = await createTextGenGenerationData(baseSettings({ type: 'generic', dynatemp: true, min_temp: 0.5, max_temp: 1.5 }), 'm', 'p', 10, false, false, null, 'normal');
-    assert.equal(genericParams.temperature, genericParams.temperature);
     assert.equal(genericParams.dynamic_temperature, undefined);
 }
 
@@ -162,7 +161,6 @@ function baseSettings(overrides = {}) {
 
     const customOrderParams = await createTextGenGenerationData(baseSettings({ type: 'aphrodite', samplers_priorities: ['temperature', 'dry'] }), 'm', 'p', 10, false, false, null, 'normal');
     assert.deepEqual(customOrderParams.sampler_priority, ['temperature', 'dry']);
-    assert.equal(customOrderParams.repetition_penalty, customOrderParams.repetition_penalty);
     assert.equal('rep_pen' in customOrderParams, false);
 }
 

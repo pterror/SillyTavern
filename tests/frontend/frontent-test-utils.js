@@ -240,39 +240,6 @@ export async function setClipBehindOverlays(page, on) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} value
- */
-export async function setDrawerBarPosition(page, value) {
-    const select = page.locator('#drawer_bar_position');
-    if (await select.inputValue() === value) return;
-    await select.evaluate((el, v) => {
-        el.value = v;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-    }, value);
-    await awaitPowerUserSettingStored(page, 'drawer_bar_position');
-    await page.waitForFunction(v => ['bottom', 'left', 'right'].every(position => {
-        const bodyClass = `drawerBar${position[0].toUpperCase()}${position.slice(1)}`;
-        return document.body.classList.contains(bodyClass) === (v === position);
-    }), value);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} value
- */
-export async function setDrawerBarMobilePosition(page, value) {
-    const select = page.locator('#drawer_bar_position_mobile');
-    if (await select.inputValue() === value) return;
-    await select.evaluate((el, v) => {
-        el.value = v;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-    }, value);
-    await awaitPowerUserSettingStored(page, 'drawer_bar_position_mobile');
-    await page.waitForFunction(v => document.body.classList.contains('drawerBarMobileBottom') === (v === 'bottom'), value);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
  * @param {string[]} avatars
  */
 export async function cacheCharacters(page, avatars) {
@@ -419,21 +386,6 @@ export function stackMismatches(page, {
  */
 export function cardFieldEditor(page, id) {
     return page.locator('.char_info_tab_panel', { has: page.locator(`#${id}`) }).locator('.chat-editor .cm-content');
-}
-
-/**
- * Replaces the text of a card field being edited, as typed into its editor
- * @param {import('@playwright/test').Page} page
- * @param {string} id the field's textarea id
- * @param {string} text
- */
-export async function fillCardField(page, id, text) {
-    const editor = cardFieldEditor(page, id);
-    await expect(editor).toBeVisible();
-    await editor.focus();
-    await page.keyboard.press('ControlOrMeta+a');
-    if (text) await page.keyboard.insertText(text);
-    else await page.keyboard.press('Delete');
 }
 
 /**
