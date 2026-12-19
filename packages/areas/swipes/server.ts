@@ -13,34 +13,34 @@ import { contextKey, defineArea, entity, patch } from '@st/server-ui';
 import type { ActionContext, ActionResult, ViewContext } from '@st/server-ui';
 
 export type Swipe = {
-    /** its node id; an unstored card greeting's as the page names it */
+    /** Node id; for an unstored card greeting, the id the page assigns. */
     id: string;
     nodeId: string | null;
-    /** the card greeting it is (a stored opening: the one it is linked to), by its character and id */
+    /** Card greeting this is (for a stored opening, the greeting it links to). */
     greeting: { avatar: string; id: number } | null;
     text: string;
     name: string;
     isUser: boolean;
     isSystem: boolean;
     date: string | number | null;
-    /** the values of the name macros it draws, with what the mentions among them say */
+    /** Name macro values used by the text. */
     macros?: MacroValues;
     authorship?: Authorship | null;
 };
 
-/** a card's greetings, `ids[k]` the id of `greetings[k]` */
+/** `ids[k]` is the id of `greetings[k]`. */
 export type ListedCard = { avatar: string; ids: number[]; greetings: string[]; defaultPosition: number | null };
 
 export type Listed = {
     swipes: Swipe[];
     current: number | null;
-    /** every card an alternative is a greeting of */
+    /** Every card with a greeting among the swipes. */
     cards: ListedCard[];
-    /** the card a new greeting is added to */
+    /** Card new greetings are added to. */
     addsTo: string | null;
     /**
-     * the open chat's openings, each with its node id (null for a card greeting no stored opening holds) and the card
-     * greeting it is or null, when the list is of a card the chat offers
+     * The open chat's openings when the list is of a card the chat offers, else null. `nodeId` is null for a card
+     * greeting no stored opening holds.
      */
     firstMessageSwipes: { nodeId: string | null; greeting: { avatar: string; id: number } | null }[] | null;
 };
@@ -48,7 +48,7 @@ export type Listed = {
 export type Ports = {
     list(context: ViewContext, target: Target): Promise<Listed | null>;
     hash(text: string): number;
-    // `context`: the tab the texts are counted for, whose settings the tokenizer reads.
+    // `context`: the tab whose settings configure the tokenizer.
     counts: {
         stored(context: ViewContext, tokenizer: TokenizerState, texts: string[]): Promise<(number | null)[]>;
         count(
@@ -73,7 +73,7 @@ export type Ports = {
     ): Promise<{ ok: true } | { ok: false; reason: string }>;
 };
 
-/** a card's operation, the card being named apart */
+/** A `swipes.greeting` op without `avatar`. */
 export type GreetingChange = GreetingOp extends infer Op ? (Op extends unknown ? Omit<Op, 'avatar'> : never) : never;
 
 function newOpenList(target: Target, tokenizer: TokenizerState | null): OpenList {
@@ -110,7 +110,7 @@ type OpenList = {
     query: string;
     items: Item[];
     current: number | null;
-    /** the cards the list's greeting operations may change */
+    /** Cards the list's greeting ops may change. */
     cards: Set<string>;
     addsTo: string | null;
     tokenCounts: Map<string, number>;
@@ -185,8 +185,8 @@ export function swipesArea(ports: Ports) {
         chatOpen: false,
     };
 
-    // Reads the open list's rows as the store holds them now, and keeps them as the list's. Each view of the list reads
-    // them itself, so that what changes them marks every view drawn from them.
+    // Reads the list's rows from the store and caches them on `openList`. Each view calls this itself so store changes
+    // mark every view derived from the rows.
     const readRows = async (context: ViewContext, openList: OpenList) => {
         const listed = await ports.list(context, openList.target);
         if (!listed) {
@@ -197,8 +197,8 @@ export function swipesArea(ports: Ports) {
             return null;
         }
         const hash = (text: string) => ports.hash(text);
-        // What a row shows besides its own message (its place, its card, the open chat's openings, the scope its macros
-        // are drawn in) follows from the list's target and the tab's chat.
+        // A row's content besides its message (position, card, chat openings, macro scope) depends on the target and the
+        // tab's chat, so both go into the entity key.
         const scope = contextKey([openList.target, context.chat?.tree ?? null]);
         const items = itemsOf(listed, hash).map((item) => entity(`swipes.item:${scope}:${item.id}`, item));
         openList.items = items;
@@ -286,7 +286,7 @@ export function swipesArea(ports: Ports) {
                 const before = openList.counting ?? Promise.resolve();
                 const counting = before
                     .then(() => countMisses(context, openList, misses))
-                    .catch((error: unknown) => console.error('[swipes] counting failed:', error))
+                    .catch((error: unknown) => console.error('[swipes] token counting failed:', error))
                     .finally(() => {
                         if (openList.counting === counting) openList.counting = null;
                         openList.tell();
@@ -348,7 +348,7 @@ export function swipesArea(ports: Ports) {
     }
 
     const all: ActionResult = { changed: [...VIEWS] };
-    // A write to the store marks the list's views by itself; they show it before the answer.
+    // Store writes mark the views via `storeChanged`, so `changed` is empty; `own` pushes them before the answer.
     const wrote: ActionResult = { changed: [], own: [...VIEWS] };
 
     return defineArea({

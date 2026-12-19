@@ -76,7 +76,7 @@ export function createSeen() {
             const old = all.sort((a, b) => b.used - a.used).slice(MAX_ENTRIES);
             for (const entry of old) write.delete(entry.key);
         } catch {
-            // Not kept: the next open asks the server, as always.
+            // Best-effort cache: on failure the next open fetches from the server.
         }
     }
 

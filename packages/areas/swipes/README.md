@@ -1,13 +1,13 @@
-Swipes owns its dialog, rows, search controls, reader hosts, editor hosts and confirmation UI in Solid. The
-existing chat text engine and CodeMirror editor are widgets mounted into supplied hosts; their ports return update,
-focus and disposal operations, never DOM elements for the parent to move or replace.
+Swipes renders its dialog, rows, search controls, reader and editor hosts, and confirmation UI in Solid. The chat
+text engine and the CodeMirror editor are widgets mounted into hosts Swipes supplies; their ports return update, focus
+and dispose operations, never DOM elements for the parent to move or replace.
 
-Each row's text surface starts with plain text and mounts its shared reader when lazy drawing requests it. Paint
-requests copy match ranges and keep an immutable stamp, so updates to the live search view cannot masquerade as
-already drawn highlights. Drawing completes synchronously before row measurement. Context changes (speaker, role
-or macro values) replace and dispose the reader; normal text/match updates retain it. Disposed surfaces reject later
-draws. The dialog's observers and scheduled background work stop with their owner, including late open/cache answers.
+Each row's text surface starts as plain text and mounts the shared reader when lazy drawing requests it. Paint
+requests copy their match ranges and carry an immutable stamp, so later changes to the live search view can't pass as
+already-drawn highlights. Drawing completes synchronously before rows are measured. Context changes (speaker, role or
+macro values) dispose and replace the reader; text and match updates reuse it. A disposed surface rejects later draws.
+The dialog's observers and scheduled background work stop with their owner, including late open/cache responses.
 
-Initial placement settles before the first frame. Background drawing preserves the current alternative's position
-as rows above it acquire their rendered heights. Existing bounded initial mounting, idle drawing, search marking,
-token counts, offline list cache and server-side greeting/message operations remain in place.
+Initial placement settles before the first frame. Background drawing keeps the current swipe in place as rows above it
+get their rendered heights. Other behavior: bounded initial mounting, idle drawing, search marking, token counts, an
+offline list cache, and server-side greeting/message operations.

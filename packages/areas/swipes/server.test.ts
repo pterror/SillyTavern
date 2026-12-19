@@ -30,7 +30,7 @@ const said = (text: string, nodeId: string): Swipe => ({
     date: null,
 });
 
-/** an alternative that is greeting `id` of `avatar`'s card: stored as `nodeId`, or not stored */
+/** A swipe for greeting `id` of `avatar`'s card; stored as `nodeId`, or unstored if null. */
 const greetingAlt = (text: string, avatar: string, id: number, nodeId: string | null = null): Swipe => ({
     ...said(text, nodeId ?? `card:${id}:${avatar}`),
     nodeId,

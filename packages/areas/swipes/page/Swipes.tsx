@@ -10,13 +10,13 @@ import { TextSurface, createTextSurface } from './TextSurface.tsx';
 import { createSeen } from './seen.ts';
 import type { Seen } from './seen.ts';
 
-/** An alternative's text drawn for reading, with the parts a search matched marked: pairs of positions in the text */
+/** Read-only renderer for a swipe's text. `matches`: flat `[from, to, from, to, ...]` offsets of search hits. */
 export type TextReader = {
     show(text: string, matches: readonly number[] | null): void;
     stop(): void;
 };
 
-/** An alternative's text in the editor every text uses, started on the text and heard on each edit */
+/** The shared text editor mounted on a swipe's text; reports each edit via `changed`. */
 export type EditorOf = {
     text(): string;
     focus(at?: number): void;
@@ -24,7 +24,7 @@ export type EditorOf = {
 };
 
 export type OldPage = {
-    /** card: the card whose greetings the list is, which the item's macros are filled in from; none for a chat's list */
+    /** `card`: card whose greetings the list shows, used for macro expansion; null for a chat's list. */
     reader(
         host: HTMLElement,
         item: { name: string; role: Item['role']; macros: Item['macros']; authorship: Item['authorship'] },
@@ -42,7 +42,7 @@ export type OldPage = {
     date(value: string | number): string;
     tokenizer(): Record<string, unknown> | null;
     cantGo(mesId: number): string | null;
-    /** to: the message to show, by its node id, or for a card greeting no stored opening holds by the greeting */
+    /** `to`: message to show by node id, or by `card` for a card greeting no stored opening holds. */
     go(mesId: number, to: { nodeId: string | null; card: { avatar: string; id: number } | null }): Promise<void>;
     remove(mesId: number, index: number): Promise<void>;
     confirmRemove(): boolean;
@@ -279,8 +279,8 @@ function Dialog(props: {
         const item = itemAt(index);
         return item ? rows.get(item.id) : undefined;
     };
-    // Rows still at their content-visibility size estimate would take their real sizes after a scroll and move its
-    // target out of view.
+    // Lay out rows around `at` first: rows still at their content-visibility size estimate would take real sizes after
+    // the scroll and push the target out of view.
     const layAround = (at: number) => {
         const view = scroller?.clientHeight ?? 0;
         const lay = (row: RowState) => {
@@ -436,7 +436,7 @@ function Dialog(props: {
     };
     const reorders = 'message' in props.openedList.target;
     const canReorder = (item: Item) => isCardRow(item) || (reorders && item.nodeId !== null);
-    // a card orders its own greetings: a card row moves among its card's rows only
+    // A card orders its own greetings, so a card row only moves among its card's rows.
     const reordersWith = (item: Item, other: Item) =>
         reorders ? other.nodeId !== null : isCardRow(other) && other.card!.avatar === item.card?.avatar;
     const canRemove = (item: Item) => !greetingsList && item.nodeId !== null && total() > 1;
@@ -577,7 +577,8 @@ function Dialog(props: {
     };
     const handles = new WeakMap<Element, Item>();
     const handled = () => (document.activeElement ? handles.get(document.activeElement) : undefined);
-    // `place`: where among the rows that can be reordered the focused handle's row goes, from its index and the last's
+    // `targetOf(at, last)`: destination among the reorderable rows for the focused handle's row, given its index and
+    // the last index.
     const keyMove = (targetOf: (at: number, last: number) => readonly [number, 'before' | 'after']) => () => {
         const item = handled();
         if (!item) return false;
@@ -727,8 +728,8 @@ function Dialog(props: {
                     </p>
                 </Show>
                 <div class="swipes-frame">
-                    {/* A search hides what doesn't match by one class on the list (rows only say they match), so it
-                        changes as many rows as it finds, not every row. */}
+                    {/* Filtering uses one class on the list plus a class on matching rows, so a search touches only
+                        the matching rows, not every row. */}
                     <ol
                         class={['swipes-list', { filtering: matches() !== null }]}
                         ref={(el: HTMLOListElement) => (scroller = el)}

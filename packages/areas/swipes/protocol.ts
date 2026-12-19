@@ -26,37 +26,40 @@ export type Item = {
     role: 'user' | 'assistant' | 'system';
     date: string | number | null;
     nodeId: string | null;
-    /** the card greeting it is (a stored opening: the one it is linked to), on the card of its character */
+    /** Card greeting this row is (for a stored opening, the greeting it links to), on its character's card. */
     card: CardGreetingRef | null;
-    /** the open chat's opening that is this greeting, by its node id (null for a card greeting no stored opening holds); null when the chat offers none */
+    /**
+     * The open chat's opening for this greeting: its node id, or null for a card greeting no stored opening holds.
+     * null when the chat doesn't offer this greeting.
+     */
     inChat: { nodeId: string | null } | null;
-    /** the values of the name macros it draws, by each macro's source, with what the mentions among them say */
+    /** Name macro values used by the text. */
     macros: MacroValues | null;
-    /** who wrote it, as its macros are drawn; none for a text whose macros are all drawn from the list's scope */
+    /** Authorship for macro expansion; null when all macros expand from the list's scope. */
     authorship: Authorship | null;
 };
 
-/** name macros' values, by each macro's source, with what the mentions of the persona and the character say */
 type MemberAbout = { avatar: string; name: string; about: string };
 
+/** `values`: name macro values by macro source. `about`: what mentions of the persona and character resolve to. */
 export type MacroValues = {
     values: Record<string, string | null>;
     about?: { user?: string; char?: string | MemberAbout[]; group?: MemberAbout[] };
 };
 
 /**
- * the persona its name macros are filled in with (null for the chat's now) and the ranges `[from, to)` of its text a
- * model wrote, whose name macros are drawn as written
+ * `persona`: persona used for name macros (null: the chat's current one). `generated`: `[from, to)` ranges of
+ * model-written text, whose name macros are drawn as written.
  */
 export type Authorship = { persona: string | null; generated: [number, number][] };
 
-/** a card greeting by its character and id, with its text's hash as the card's operations take it, at `position` of its card */
+/** Card greeting by character and id. `hash`: text hash the card operations expect. `position`: index on the card. */
 export type CardGreetingRef = { avatar: string; id: number; position: number; hash: number };
 
-/** a card the list's rows are greetings of */
+/** A card whose greetings appear as rows. */
 export type CardView = {
     avatar: string;
-    /** `ids[k]` the id of `greetings[k]` */
+    /** `ids[k]` is the id of `greetings[k]`. */
     ids: number[];
     greetings: string[];
     hashes: number[];
@@ -69,9 +72,9 @@ export type ListView = {
     total: number;
     complete: boolean;
     current: number | null;
-    /** every card a row is a greeting of; a character's list, or its chat's, has its card even with no greetings */
+    /** Every card with a greeting row; a character's (or its chat's) list includes its card even with no greetings. */
     cards: CardView[];
-    /** the card a new greeting is added to; null for a group's first message */
+    /** Card new greetings are added to; null for a group's first message. */
     addsTo: string | null;
     chatOpen: boolean;
 };
