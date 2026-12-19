@@ -3,6 +3,7 @@
 // sampler preset `<api>:<name>` with its prompts, prompt orders and logit bias as part entities, a template
 // `<kind>:<name>` and a theme `<name>` holding their files. A level chose one by the entity's id (`b:<section>` at the
 // user, an owner's `bundles`) or by its key (a tab's, device's or world's `bundles`, a chat's `bundle:<section>`).
+// The connection profiles, the user's connection per source and the bindings of templates to models were entities too.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -318,4 +319,38 @@ export function asideConnectionManager(root) {
     const extensions = read(path.join(aside, 'settings', 'extension_settings.json')) ?? read(path.join(aside, 'settings.json'))?.extension_settings;
     const manager = extensions?.connectionManager;
     return manager && typeof manager === 'object' ? manager : undefined;
+}
+
+/**
+ * The connections the user kept per source (`TYPE.connection`, until b2e31417f), of those the ids given name, each as
+ * the upstream profile that would state its type, mode, model and server (`profilePresets`), with its reverse proxy
+ * apart. A capability's connection (Extras, a browser's speech, a translator), which names no API, is left out.
+ * @param {any} lib
+ * @param {string[]} ids
+ * @returns {Promise<{ id: string, type: string, profile: Record<string, any>, proxy: { url: string, password: string } | undefined }[]>}
+ */
+export async function formerConnections(lib, ids) {
+    const out = [];
+    for (const id of ids) {
+        const entity = await entityOfRef(lib, id);
+        if (!entity || !entity.values.some((/** @type {any} */ v) => v.field === DEFINED)) continue;
+        const { values } = await readEntity(lib, entity);
+        const api = typeof values.type === 'string' ? apiOfConnectionType(values.type) : undefined;
+        if (!api) continue;
+        const family = String(values.type).split(':')[0];
+        const given = (/** @type {string} */ field) => typeof values[field] === 'string' && values[field] !== '';
+        out.push({
+            id: String(entity.id),
+            type: String(values.type),
+            profile: {
+                id: `connection:${entity.key}`,
+                api,
+                ...(family === 'openai' ? { mode: 'cc' } : family === 'textgenerationwebui' ? { mode: 'tc' } : {}),
+                ...(given('model') ? { model: values.model } : {}),
+                ...(given('url') ? { 'api-url': values.url } : {}),
+            },
+            proxy: given('reverse_proxy') ? { url: String(values.reverse_proxy), password: given('proxy_password') ? String(values.proxy_password) : '' } : undefined,
+        });
+    }
+    return out;
 }

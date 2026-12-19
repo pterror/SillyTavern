@@ -41,13 +41,14 @@ const { singleOf, singles, singlesOf } = await import('../src/settings-cascade.j
 const { SECTION_LABELS, biasPresetNamed, holdsSection, presetDraft, presetsIn, switchStatement } = await import('../src/settings-model/presets.js');
 const { profilePresets, secretKeyOf } = await import('../src/settings-model/settings-compat.js');
 const { upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
-const { CONNECTION_MODE, CONNECTION_SECRET, CONNECTION_TYPE } = await import('../public/scripts/settings.js');
+const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_SECRET, CONNECTION_TYPE, CONNECTION_URL } = await import('../public/scripts/settings.js');
 const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { schemaOf, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { CHAT_CHOICE, CHOICE, asideConnectionManager, asideRecords, formerBindings, formerProfiles, formerRecords, presetOfRecord, proxiesOf } = await import('./former-choices.mjs');
+const { CHAT_CHOICE, CHOICE, asideConnectionManager, asideRecords, formerBindings, formerConnections, formerProfiles, formerRecords, presetOfRecord, proxiesOf } = await import('./former-choices.mjs');
+const { SecretManager } = await import('../src/endpoints/secrets.js');
 setStoreEngine(() => loadEngine().binding);
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
@@ -74,6 +75,12 @@ const valueAt = (entity, field) => {
 const isMap = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 /** The user's choice of a connection profile, before presets (54a149325^ refs.js): the profile entity's id. */
 const PROFILE_CHOICE = 's:profile';
+/** The user's connections per source, before b2e31417f: the ones it kept, and the one in use (connection entity ids). */
+const SOURCES = 's:sources';
+const IN_USE = 's:textGeneration';
+const SOURCE_FIELDS = Object.freeze([SOURCES, IN_USE, 's:remembered.openai', 's:remembered.textgenerationwebui']);
+/** The secrets key of reverse proxies' passwords (`SECRET_KEYS.PROXY`). */
+const PROXY_SECRET_KEY = 'api_key_proxy';
 /** @param {string} section */
 const kindOf = section => (section === 'theme' ? 'theme' : `${SECTION_LABELS[/** @type {keyof typeof SECTION_LABELS} */ (section)]} ${section.startsWith('template.') ? 'template' : 'preset'}`);
 
@@ -152,18 +159,26 @@ async function aroundConversion(lib, entity, field, session) {
 }
 
 /**
- * The connection profile the user chose before presets: the profile entity's key, from the store's history where a
- * save deleted the choice since.
+ * A field of the user's, from the store's history where a save deleted it since.
+ * @param {any} lib
+ * @param {any} user
+ * @param {string} field
+ */
+async function formerValue(lib, user, field) {
+    const now = valueAt(user, field);
+    if (now !== undefined) return now;
+    const last = (await changesOf(lib, user.id, field)).find(change => change.kind !== 'delete');
+    return last ? valueAfter(lib, user.id, field, last.id) : undefined;
+}
+
+/**
+ * The connection profile the user chose before presets: the profile entity's key.
  * @param {any} lib
  * @param {any} user
  * @returns {Promise<string | undefined>}
  */
 async function chosenProfile(lib, user) {
-    let id = valueAt(user, PROFILE_CHOICE);
-    if (id === undefined) {
-        const last = (await changesOf(lib, user.id, PROFILE_CHOICE)).find(change => change.kind !== 'delete');
-        id = last ? await valueAfter(lib, user.id, PROFILE_CHOICE, last.id) : undefined;
-    }
+    const id = await formerValue(lib, user, PROFILE_CHOICE);
     if (typeof id !== 'string' || !/^\d+$/.test(id)) return undefined;
     const [profile] = await lib.entities([BigInt(id)]);
     return profile?.key;
@@ -250,24 +265,87 @@ async function restore(store, handle, root) {
         if (typeof id === 'string' && presets.has(newKey(`preset:regex:${id}`))) regexPresets.set(id, newKey(`preset:regex:${id}`));
     }
     const view = presetsIn([...presets].map(([key, statements]) => presetDraft(key, nameOf(key), statements)));
-    const made = profilePresets({ profiles }, await formerBindings(lib, entitiesOf), view, newKey, await proxiesOf(lib, entitiesOf), regexPresets);
-    for (const [index, draft] of made.drafts.entries()) {
-        if (await lib.entity(TYPE.preset, draft.key)) continue;
+    const proxies = await proxiesOf(lib, entitiesOf);
+    /**
+     * A connection preset's draft stating the key upstream had active for its type, where it states none.
+     * @param {any} draft
+     */
+    const withActiveSecret = draft => {
         const stated = singlesOf({ statements: draft.values.statements });
         const type = stated[CONNECTION_TYPE.name];
-        if (typeof type === 'string' && stated[CONNECTION_SECRET.name] === undefined) {
-            const active = upstreamActiveSecret({ root }, secretKeyOf(type, { main_api: stated[CONNECTION_MODE.name] === 'text' ? 'textgenerationwebui' : 'openai' }));
-            if (active) draft.values.statements = [...draft.values.statements, ...singles({ [CONNECTION_SECRET.name]: active })];
-        }
+        if (typeof type !== 'string' || stated[CONNECTION_SECRET.name] !== undefined) return;
+        const active = upstreamActiveSecret({ root }, secretKeyOf(type, { main_api: stated[CONNECTION_MODE.name] === 'text' ? 'textgenerationwebui' : 'openai' }));
+        if (active) draft.values.statements = [...draft.values.statements, ...singles({ [CONNECTION_SECRET.name]: active })];
+    };
+    /** @param {any} draft */
+    const add = draft => {
         const name = String(draft.values.name);
         drafts.push(draft);
         presets.set(draft.key, draft.values.statements);
         names.set(name, draft.key);
         into.taken.add(name);
+    };
+    const made = profilePresets({ profiles }, await formerBindings(lib, entitiesOf), view, newKey, proxies, regexPresets);
+    for (const [index, draft] of made.drafts.entries()) {
+        if (await lib.entity(TYPE.preset, draft.key)) continue;
+        withActiveSecret(draft);
+        add(draft);
         const settings = Object.keys(singlesOf({ statements: draft.values.statements }));
-        console.log(`  preset "${name}" made from the connection profile "${profiles[index].name ?? profiles[index].id}", stating ${settings.join(', ') || 'no setting'}`);
+        console.log(`  preset "${draft.values.name}" made from the connection profile "${profiles[index].name ?? profiles[index].id}", stating ${settings.join(', ') || 'no setting'}`);
     }
     for (const warning of made.warnings) console.log(`  ${withoutValues(warning)}`);
+
+    // The user's own connection of each source it kept: a connection preset stating what a profile's would, named after
+    // its type, and its model too where the user kept several of the type; none where a preset states just that
+    // connection already, which stands for it. None is switched on but the one in use, where the user chose no profile.
+    const user = await lib.entity(TYPE.user, handle);
+    /** @type {Set<string>} */
+    const sourceIds = new Set();
+    for (const field of user ? SOURCE_FIELDS : []) {
+        const value = await formerValue(lib, user, field);
+        for (const id of Array.isArray(value) ? value : [value]) if (typeof id === 'string' && /^\d+$/.test(id)) sourceIds.add(id);
+    }
+    const sources = await formerConnections(lib, [...sourceIds]);
+    const inUse = user ? await formerValue(lib, user, IN_USE) : undefined;
+    /** @type {string | undefined} the preset giving the connection in use */
+    let inUseKey;
+    const connectionOf = (/** @type {Statement[]} */ statements) => JSON.stringify(Object.entries(singlesOf({ statements })).filter(([name]) => name.startsWith('connection/')).sort());
+    const sourceDrafts = profilePresets({ profiles: sources.map(source => source.profile) }, undefined, view, newKey, proxies, new Map());
+    const typesOf = sourceDrafts.drafts.map(draft => String(singlesOf({ statements: draft.values.statements })[CONNECTION_TYPE.name] ?? ''));
+    for (const [index, draft] of sourceDrafts.drafts.entries()) {
+        const source = sources[index];
+        if (await lib.entity(TYPE.preset, draft.key)) {
+            if (source.id === inUse) inUseKey = draft.key;
+            continue;
+        }
+        const type = typesOf[index];
+        // A reverse proxy is the connection's server, and its password the secret sent, else none.
+        if (source.proxy) {
+            draft.values.statements = [...draft.values.statements.filter((/** @type {Statement} */ s) => singleOf(s) !== CONNECTION_URL.name), ...singles({ [CONNECTION_URL.name]: source.proxy.url })];
+        }
+        if (!source.proxy) withActiveSecret(draft);
+        const same = [...presets].find(([, statements]) => connectionOf(statements) === connectionOf(draft.values.statements) && !source.proxy?.password);
+        if (same) {
+            console.log(`  the user's ${type} connection kept before presets is what preset "${nameOf(same[0])}" states: not made again`);
+            if (source.id === inUse) inUseKey = same[0];
+            continue;
+        }
+        if (source.proxy?.password) {
+            const id = new SecretManager({ root }).writeSecret(PROXY_SECRET_KEY, source.proxy.password, source.proxy.url);
+            draft.values.statements = [...draft.values.statements, ...singles({ [CONNECTION_SECRET.name]: id })];
+            console.log(`  its reverse proxy's password stored as a secret, for the user's ${type} connection`);
+        }
+        const model = singlesOf({ statements: draft.values.statements })[CONNECTION_MODEL.name];
+        const base = typesOf.filter(each => each === type).length > 1 && typeof model === 'string' ? `${type} connection (${model})` : `${type} connection`;
+        let name = base;
+        for (let n = 2; names.has(name); n++) name = `${base} ${n}`;
+        draft.values.name = name;
+        add(draft);
+        if (source.id === inUse) inUseKey = draft.key;
+        const settings = Object.keys(singlesOf({ statements: draft.values.statements }));
+        console.log(`  preset "${name}" made from the user's ${type} connection kept before presets, stating ${settings.join(', ')}`);
+    }
+    for (const warning of sourceDrafts.warnings) console.log(`  ${withoutValues(warning).replace(/^connection profile "[^"]*"/, 'the user\'s connection')}`);
 
     /**
      * A list switching on, at its end, each preset its level chose before presets, unless it switches one of that
@@ -323,26 +401,27 @@ async function restore(store, handle, root) {
     };
 
     /**
-     * A list switching on, at its end, the preset made of the connection profile the level chose before presets, unless
-     * it switches that preset on or off already; the level's own statements of the connection settings the preset states
-     * are taken back, as applying a preset does, so the connection is the profile's.
+     * A list switching on, at its end, the preset giving the connection the user had: the connection profile it chose
+     * before presets, else the connection it had in use. Not where the list switches that preset on or off already; the
+     * list's own statements of the connection settings the preset states are taken back, as applying a preset does, so
+     * the connection is the preset's.
      * @param {Statement[]} list
-     * @param {unknown} id the profile's id
+     * @param {unknown} profile the id of the profile chosen
      */
-    const withProfile = (list, id) => {
-        const key = typeof id === 'string' && id !== '' ? newKey(`preset:profile:${id}`) : undefined;
+    const withConnection = (list, profile) => {
+        const chosen = typeof profile === 'string' && profile !== '';
+        const key = chosen ? newKey(`preset:profile:${profile}`) : inUseKey;
         if (key === undefined || !presets.has(key) || list.some(statement => statement.aspect === `${SWITCH}${key}`)) return list;
         const gives = new Set(Object.keys(singlesOf({ statements: presets.get(key) ?? [] })).filter(name => name.startsWith('connection/')));
         const taken = list.filter(statement => gives.has(String(singleOf(statement))));
         for (const statement of taken) console.log(`  user: ${singleOf(statement)} taken back, which the preset "${nameOf(key)}" switched on states`);
-        console.log(`  user: preset "${nameOf(key)}" switched on, the connection profile it chose before presets`);
+        console.log(`  user: preset "${nameOf(key)}" switched on, ${chosen ? 'the connection profile it chose' : 'the connection it had in use'} before presets`);
         return [...list.filter(statement => !taken.includes(statement)), switchStatement(key)];
     };
 
     /** @type {[any, [string, unknown][], string][]} each entity's changes */
     const writes = [];
 
-    const user = await lib.entity(TYPE.user, handle);
     if (user) {
         const now = /** @type {Statement[]} */ (valueAt(user, LIST) ?? []);
         /** @type {[string, unknown][]} */
@@ -363,7 +442,7 @@ async function restore(store, handle, root) {
             if (last) choices[field.slice(CHOICE.length)] = await valueAfter(lib, user.id, field, last.id);
         }
         const { written } = await aroundConversion(lib, user.id, LIST, session);
-        const list = withProfile(unpinned(choosing(now, choices, 'user'), written, 'user'), await chosenProfile(lib, user) ?? manager?.selectedProfile);
+        const list = withConnection(unpinned(choosing(now, choices, 'user'), written, 'user'), await chosenProfile(lib, user) ?? manager?.selectedProfile);
         if (list !== now) changes.push([LIST, list]);
         writes.push([user, changes, 'user']);
     }
