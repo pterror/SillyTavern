@@ -27,7 +27,7 @@ pub const BACKGROUND: u64 = 35;
 pub const PERSONA_IMAGE: u64 = 36;
 pub const USER_IMAGE: u64 = 37;
 pub const TAB_VIEW: u64 = 38;
-// Name styles: a user's theme and shared styles, and a bookmark's style (docs/design/name-styles.md).
+// Name styles: a user's theme and shared styles, and a bookmark's style.
 pub const NAME_STYLE: u64 = 39;
 // Session a new tab without one starts from (src/tab-start.js).
 pub const TAB_USE: u64 = 40;
