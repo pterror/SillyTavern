@@ -27,8 +27,7 @@ function getAllKeys(obj, prefix = '') {
 }
 
 /**
- * Fills each key `target` lacks from `defaults`, recursing into objects both have. Arrays are values: a configured
- * list is kept whole.
+ * Deep-fills keys missing from `target` with `defaults`. Arrays are not merged: a configured list is kept whole.
  * @param {object} target
  * @param {object} defaults
  * @returns {object} `target`

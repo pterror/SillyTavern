@@ -1,7 +1,7 @@
 import { STATUS_CODES } from 'node:http';
 
-// Bun serves its own module for a bare 'undici', whose dispatchers do nothing; the package's own request() goes
-// through the dispatcher `initOutgoingRequests` sets (the private request filter and the request proxy).
+// Import 'undici/index.js', not bare 'undici': Bun maps the bare name to its built-in module, whose dispatchers are
+// no-ops. The package's request() uses the dispatcher `initOutgoingRequests` installs (private request filter, proxy).
 import { getGlobalDispatcher, interceptors, request } from 'undici/index.js';
 
 const MAX_REDIRECTIONS = 20;
@@ -34,7 +34,7 @@ function requestBody(body, headers) {
     }
     if (body instanceof Uint8Array) return body;
     if (body instanceof ArrayBuffer) return new Uint8Array(body);
-    throw new TypeError(`fetchOutgoing() sends a string, URLSearchParams or bytes as a body, not ${Object.prototype.toString.call(body)}`);
+    throw new TypeError(`fetchOutgoing(): body must be a string, URLSearchParams or bytes, got ${Object.prototype.toString.call(body)}`);
 }
 
 /**
@@ -51,11 +51,10 @@ function responseHeaders(raw) {
 }
 
 /**
- * The server's outgoing requests, made with undici's request() and answered as a web Response: redirects are followed
- * and compressed replies decompressed, as fetch() does. A request that fails, before the response or while its body is
- * read, is rejected with an Error whose message says why (refused, blocked by the private request filter, unresolvable,
- * the connection closed mid-reply, ...) and which carries the reason's `code`. An abort rejects as undici reports it:
- * the signal's reason, or an error named AbortError. Aborting, or cancelling the body, closes the connection.
+ * fetch()-like wrapper over undici's request() for all outgoing server requests: follows redirects, decompresses, and
+ * returns a web Response. Failures (before the response or while reading the body) reject with an Error carrying the
+ * cause's `code` (see `outgoingRequestError`). Aborts reject with the signal's reason or an AbortError. Aborting or
+ * cancelling the body closes the connection.
  * @param {string | URL} input
  * @param {{ method?: string, headers?: HeadersInit, body?: BodyInit | null, signal?: AbortSignal | null }} [init]
  * @returns {Promise<Response>}
@@ -106,10 +105,9 @@ export async function fetchOutgoing(input, init = {}) {
 }
 
 /**
- * @param {unknown} error What undici's request() or its body rejected with.
- * @param {boolean} midReply Whether the response had begun.
- * @returns {unknown} An Error saying why the request failed, with the reason's `code` and the original as `cause`; an
- *   abort is returned as it is.
+ * @param {unknown} error rejection from undici's request() or its body
+ * @param {boolean} midReply whether the response had started
+ * @returns {unknown} Error with the cause's `code` and the original as `cause`; aborts are returned unchanged
  */
 export function outgoingRequestError(error, midReply) {
     if (!(error instanceof Error) || error.name === 'AbortError') return error;

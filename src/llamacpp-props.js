@@ -119,7 +119,7 @@ async function askProps(backend, key, reuse) {
  * @param {string} url
  * @param {string} model
  * @param {import('./users.js').UserDirectoryList|undefined} directories
- * @param {string} [secretId] the stored secret the connection's settings choose
+ * @param {string} [secretId] `connection/secret` id
  * @returns {LlamaCppPropsBackend}
  */
 export function textgenLlamaCppBackend(url, model, directories, secretId = undefined) {

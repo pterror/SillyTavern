@@ -85,7 +85,7 @@ await testCase('a variant suffix OpenRouter doesn\'t list itself is looked up wi
 });
 
 await testCase('the list is fetched again once it is more than an hour old', async () => {
-    // Whole milliseconds: elapsed times taken from a fractional base aren't exact.
+    // Integer ms: elapsed times from a fractional base aren't exact.
     const realNow = Math.floor(performance.now());
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
@@ -143,7 +143,7 @@ globalThis.DATA_ROOT = root;
 const directories = { root };
 const { writeSecret, SECRET_KEYS } = await import('./endpoints/secrets.js');
 const secretId = writeSecret(directories, SECRET_KEYS.OPENROUTER, 'sk-or-test');
-// The status endpoints read the connection from the account's settings, through its store.
+// Status endpoints read the connection from the user's stored settings.
 {
     const engine = (await import('../engine/load.js')).loadEngine().binding;
     (await import('./user-stores.js')).setStoreEngine(() => engine);
@@ -154,7 +154,7 @@ const { router: textCompletionsRouter } = await import('./endpoints/backends/tex
 
 /**
  * @param {import('express').Router} router
- * @param {Record<string, unknown>} connection the settings that name the connection, by upstream's paths
+ * @param {Record<string, unknown>} connection connection settings by upstream path
  */
 async function postStatus(router, connection) {
     writeSettingsKeys(directories, connection);

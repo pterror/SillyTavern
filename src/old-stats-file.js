@@ -7,8 +7,8 @@ const STATS_FILE = 'stats.json';
 export const STATS_BACKUP_FILE = 'stats.pre-derived.json';
 
 /**
- * Keeps a user's old stats file as `stats.pre-derived.json`, once: an existing backup is never written again.
- * @param {string} root The user's data root.
+ * Backs up a user's old stats file to `STATS_BACKUP_FILE`; never overwrites an existing backup.
+ * @param {string} root user data root
  */
 export function keepOldStatsFile(root) {
     const from = path.join(root, STATS_FILE);
@@ -17,12 +17,12 @@ export function keepOldStatsFile(root) {
     try {
         fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
     } catch (error) {
-        if (error?.code !== 'EEXIST') console.error(`Could not keep the old stats file of ${root} as ${STATS_BACKUP_FILE}:`, error);
+        if (error?.code !== 'EEXIST') console.error(`cannot back up ${STATS_FILE} of ${root} to ${STATS_BACKUP_FILE}:`, error);
     }
 }
 
 /**
- * Keeps every user's old stats file (see keepOldStatsFile()).
+ * `keepOldStatsFile` for every user.
  */
 export async function keepOldStatsFiles() {
     try {
@@ -30,6 +30,6 @@ export async function keepOldStatsFiles() {
             keepOldStatsFile(getUserDirectories(handle).root);
         }
     } catch (error) {
-        console.error('Could not keep the old stats files:', error);
+        console.error('cannot back up old stats files:', error);
     }
 }

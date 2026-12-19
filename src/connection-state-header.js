@@ -10,7 +10,7 @@ import { tokenizerOf } from './tokenizer-ids.js';
  * @property {string} [tokenizerSetting]
  * @property {string[]} [hordeModels]
  * @property {string} [explicitTokenizer]
- * @property {string} [secretId] the stored secret the connection's settings choose (`connection/secret`)
+ * @property {string} [secretId] `connection/secret` id
  */
 
 /**

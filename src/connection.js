@@ -8,30 +8,26 @@ import { settingsDocumentOf } from './settings-documents.js';
 import { readAllSettings } from './settings-store.js';
 import { koboldCppAt } from './backend-status.js';
 
-// The connection a generation, a status check or a count reads (docs/design/settings.md, Presets): its settings by name
-// (`connection/type`, `mode`, `url`, `model`, `secret` and the type's options) as the context's places resolve them.
+// Resolves the `connection/*` settings that generation, status checks and token counts use (docs/design/settings.md, Presets).
 
-/** Every connection setting's declaration. */
 const DECLARATIONS = [
     CONNECTION_TYPE, CONNECTION_MODE, CONNECTION_URL, CONNECTION_SECRET, CONNECTION_MODEL, CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_PROMPT_POST_PROCESSING, CONNECTION_OPENROUTER_USE_FALLBACK, CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_OPENROUTER_ALLOW_FALLBACKS, CONNECTION_OPENROUTER_MIDDLEOUT, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_NANOGPT_PROVIDER, CONNECTION_NANOGPT_PAYG_OVERRIDE, CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_OPENAI_COMPATIBLE_INCLUDE_BODY, CONNECTION_OPENAI_COMPATIBLE_EXCLUDE_BODY, CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, CONNECTION_VERTEXAI_AUTH_MODE, CONNECTION_VERTEXAI_REGION, CONNECTION_VERTEXAI_EXPRESS_PROJECT_ID, CONNECTION_ZAI_ENDPOINT, CONNECTION_WORKERS_AI_ACCOUNT_ID, CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME, CONNECTION_AZURE_OPENAI_API_VERSION, CONNECTION_HORDE_MODELS, CONNECTION_HORDE_AUTO_ADJUST_RESPONSE_LENGTH, CONNECTION_HORDE_AUTO_ADJUST_CONTEXT_LENGTH, CONNECTION_HORDE_TRUSTED_WORKERS_ONLY,
 ];
 
 /**
  * @typedef {object} Connection
- * @property {string | undefined} type `connection/type`; none: no connection is chosen
- * @property {'chat' | 'text' | undefined} mode the mode the type is used in
- * @property {string} url `connection/url`; '' the service's own address
- * @property {string} model the model stated, else the type's default; '' none
- * @property {string | null} secret the id of the stored secret chosen, null for none
- * @property {boolean} koboldCpp for a KoboldAI connection, whether its server was last found to be KoboldCpp
- * @property {Readonly<Record<string, unknown>>} values every connection setting's value, by name: a type's options
- *   are read from it with `read(X, values)`
+ * @property {string | undefined} type `connection/type`; undefined when none is chosen
+ * @property {'chat' | 'text' | undefined} mode
+ * @property {string} url `connection/url`; '' means the service's default address
+ * @property {string} model `connection/model`, else the type's default; '' for none
+ * @property {string | null} secret `connection/secret` id, or null
+ * @property {boolean} koboldCpp KoboldAI type whose server was last detected as KoboldCpp
+ * @property {Readonly<Record<string, unknown>>} values connection setting values by name; read type options with `read(X, values)`
  */
 
 /**
- * The connection the values of its settings make.
- * @param {Readonly<Record<string, unknown>>} values each connection setting's value by name, as it resolves
- * @param {(url: string) => boolean | undefined} [koboldCppOf] what the KoboldAI server at a URL was last found to be
+ * @param {Readonly<Record<string, unknown>>} values resolved connection setting values by name
+ * @param {(url: string) => boolean | undefined} [koboldCppOf] last KoboldCpp detection result for a URL
  * @returns {Connection}
  */
 export function connectionOf(values, koboldCppOf = koboldCppAt) {
@@ -55,7 +51,6 @@ export function connectionOf(values, koboldCppOf = koboldCppAt) {
 }
 
 /**
- * The connection the settings choose in a context.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} context
  * @returns {Connection}
@@ -67,12 +62,12 @@ export function connectionFor(directories, context) {
         const answers = document.resolve(context.places ?? [], names);
         return connectionOf(Object.fromEntries(names.map(name => [name, answers[name]?.value])));
     }
-    // Settings not yet held as a model are upstream's.
+    // No settings document yet: the user's settings are still in upstream's format.
     return connectionOfUpstream(readAllSettings(directories));
 }
 
 /**
- * The connection upstream's settings (the page's shape) choose, through the page's mapping of its paths.
+ * Reads the connection from upstream-format settings via `connectionOfPage`.
  * @param {Record<string, any>} settings
  * @returns {Connection}
  */
@@ -82,7 +77,7 @@ export function connectionOfUpstream(settings) {
 }
 
 /**
- * What of a connection the settings' limits follow (`@st/settings/model-limits`).
+ * The fields `@st/settings/model-limits` keys its limits on.
  * @param {Connection} connection
  * @returns {import('../packages/areas/settings/model-limits.ts').LimitedConnection}
  */
@@ -91,8 +86,7 @@ export function limitedConnectionOf(connection) {
 }
 
 /**
- * The API the connection generates with, by upstream's name of it (`main_api`): KoboldAI's server, when KoboldCpp,
- * generates as a text completion server.
+ * Upstream's `main_api` for the connection. KoboldCpp maps to `textgenerationwebui`.
  * @param {Connection} connection
  * @returns {'openai' | 'textgenerationwebui' | 'kobold' | 'novel' | 'koboldhorde' | undefined}
  */
@@ -101,7 +95,7 @@ export function apiOf(connection) {
 }
 
 /**
- * The chat completion source a connection in chat mode is.
+ * `chat_completion_source`; undefined unless in chat mode.
  * @param {Connection} connection
  * @returns {string | undefined}
  */
@@ -110,7 +104,7 @@ export function chatSourceOf(connection) {
 }
 
 /**
- * The text completion type a connection generating as a text completion server is: KoboldAI's, KoboldCpp.
+ * `textgen_types` value when `apiOf` is `textgenerationwebui` (includes KoboldCpp).
  * @param {Connection} connection
  * @returns {string | undefined}
  */
@@ -119,7 +113,6 @@ export function textTypeOf(connection) {
 }
 
 /**
- * KoboldAI's API address for the connection's server.
  * @param {Connection} connection
  */
 export function koboldApiOf(connection) {
@@ -127,7 +120,7 @@ export function koboldApiOf(connection) {
 }
 
 /**
- * The model a chat completion request names: the connection's; none for OpenRouter's "the website's choice".
+ * Model for a chat completion request; null for OpenRouter's `OR_Website` (let the site choose).
  * @param {Connection} connection
  * @returns {string | null}
  */

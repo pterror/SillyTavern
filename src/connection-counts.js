@@ -8,11 +8,11 @@ import { tokenizerOf } from './tokenizer-ids.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 
 /**
- * The tokenizer state of a kind of connection, as its stored settings make it.
+ * Tokenizer state for the connection in `settingsContext`.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
- * @param {string} [api] The kind of connection; the chosen one's when not given.
- * @param {{ model?: string|null }} [overrides] The chat completion model a prompt was built for.
+ * @param {string} [api] `main_api` name; defaults to the chosen connection's
+ * @param {{ model?: string|null }} [overrides] `model`: chat completion model the prompt was built for
  * @returns {import('./tokenizer-resolve.js').TokenizerState|null}
  */
 export function tokenizerStateFor(directories, settingsContext, api = undefined, { model } = {}) {
@@ -44,7 +44,7 @@ export function tokenizerStateFor(directories, settingsContext, api = undefined,
 }
 
 /**
- * What tells one tokenizer's counts from another's: the tokenizer's identity, the model file and build for llama.cpp
+ * Cache key for counts: the tokenizer's identity (model file and build for llama.cpp), else `describeTokenizer`'s key.
  * @param {import('./tokenizer-resolve.js').TokenizerState} state
  * @param {{ resolved: import('./tokenizer-resolve.js').ResolvedTokenizer, outcome: import('./tokenizer-resolve.js').TokenizerOutcome, identity: () => Promise<string | null> }} opened
  * @returns {Promise<string>}
@@ -54,7 +54,7 @@ export async function countingKey(state, opened) {
 }
 
 /**
- * Texts counted as a connection counts them: a chat completion's as one message each, another's as text.
+ * Chat completion counts each text as one message; other APIs count plain text.
  * @param {import('./token-count-store.js').StoredCounter} counter
  * @param {import('./tokenizer-resolve.js').TokenizerState} state
  * @param {string[]} texts
@@ -67,12 +67,12 @@ export function countTextsWith(counter, state, texts) {
 }
 
 /**
- * Texts counted as the chosen connection counts them: a chat completion's as one message each, another's as text.
+ * `countTextsWith` for the chosen connection.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
  * @param {string[]} texts
- * @returns {Promise<{ counts: number[], tokenizer: object|null, key: string, warnings?: object[] }|null>} Null when no
- *   connection is chosen; `key`: the `countingKey` of the tokenizer that counted them.
+ * @returns {Promise<{ counts: number[], tokenizer: object|null, key: string, warnings?: object[] }|null>} null when no
+ *   connection is chosen; `key` is the tokenizer's `countingKey`
  */
 export async function countWithConnection(directories, settingsContext, texts) {
     let state;

@@ -31,8 +31,8 @@ export function isLlamaCppProps(data) {
 /**
  * @param {string} url
  * @param {Record<string, string>} headers
- * @returns {Promise<boolean|undefined>} undefined when the server gave no answer about itself: unreachable, or a 5xx
- *   (llama.cpp answers 503 while it loads a model)
+ * @returns {Promise<boolean|undefined>} undefined when unreachable or 5xx (llama.cpp answers
+ *   503 while loading a model)
  */
 export async function probeLlamaCpp(url, headers) {
     let reply;
@@ -77,7 +77,7 @@ export function clearLlamaCppDetectionMemory() {
 }
 
 /**
- * Only the server's own answer is remembered, so a URL probed while its server was down is probed again next time.
+ * Caches only definite answers, so a URL that was down is probed again next time.
  * @param {string} url
  * @param {Record<string, string>} headers
  * @returns {Promise<boolean>}
@@ -95,7 +95,7 @@ export async function refreshLlamaCppDetection(url, headers) {
 /**
  * @param {import('./users.js').UserDirectoryList|undefined} directories
  * @param {string} includeHeaders
- * @param {string} [secretId] the setting `connection/secret`: the custom URL is the user's, so only the key it names is sent
+ * @param {string} [secretId] `connection/secret`; only this key is sent, since the custom URL is user-supplied
  * @returns {Record<string, string>}
  */
 export function customEndpointHeaders(directories, includeHeaders, secretId = '') {
@@ -114,7 +114,7 @@ export function customEndpointHeaders(directories, includeHeaders, secretId = ''
 /**
  * @param {string|undefined} url
  * @param {import('./users.js').UserDirectoryList|undefined} directories
- * @param {string} [includeHeaders] read from the settings, as they resolve in `settingsContext`, when not given
+ * @param {string} [includeHeaders] defaults to the value resolved in `settingsContext`
  * @param {import('./settings-reads.js').SettingsContext} [settingsContext]
  * @returns {Promise<CustomLlamaCppEndpoint|null>}
  */
@@ -146,7 +146,7 @@ export async function lookupCustomLlamaCppModel(endpoint) {
         const status = await fetchTextgenStatus(trimV1(endpoint.url), TEXTGEN_TYPES.LLAMACPP, { headers: { 'Content-Type': 'application/json', ...endpoint.headers } });
         return status.ok ? knownModelName(status.result) : null;
     } catch (error) {
-        logBackendFailure(endpoint.url, error, () => console.warn(`Model lookup failed for the custom llama.cpp URL: ${error}`));
+        logBackendFailure(endpoint.url, error, () => console.warn(`custom llama.cpp model lookup failed: ${error}`));
         return null;
     }
 }

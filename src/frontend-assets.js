@@ -36,8 +36,7 @@ function contentHash(content) {
 }
 
 /**
- * @param {string} reference
- * @import / src / href value
+ * @param {string} reference an import, `src` or `href` value
  * @returns {boolean}
  */
 function isLocalReference(reference) {
@@ -61,7 +60,7 @@ export class FrontendAssets {
      * @param {object} options
      * @param {string} options.publicDirectory
      * @param {() => string|undefined} options.userCssPath
-     * @param {() => Promise<Record<string, string>>} [options.moduleAliases] import map entries over the public files'
+     * @param {() => Promise<Record<string, string>>} [options.moduleAliases] import map entries that take precedence over public files
      */
     constructor(options) {
         this.options = options;
@@ -73,7 +72,7 @@ export class FrontendAssets {
         this.textSources = new Map();
         /** @type {{mtimeMs: number, size: number, text: string}|null} */
         this.indexSource = null;
-        /** @type {string|null} the build of the page the index was last rendered as */
+        /** @type {string|null} build id the index was last rendered for */
         this.buildId = null;
     }
 

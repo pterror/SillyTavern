@@ -10,13 +10,13 @@ const STOP_WAIT_MS = 15000;
  * @property {string} id
  * @property {string|undefined} owner
  * @property {boolean} stopped
- * @property {boolean} discarded the page no longer wants the reply: nothing of it is stored
+ * @property {boolean} discarded the page dropped the reply; nothing of it may be stored
  * @property {Array<() => void>} flushHooks
  * @property {Array<() => void|Promise<void>>} aborts
- * @property {{mes: string, node_id: string, extra?: object, alternatives?: {node_id: string, mes: string, extra: object}[]}|null} persisted
- *   the reply stored, as the generation answers with it (`ReplyAnswer`)
- * @property {(() => Promise<void>)|null} removePersisted removes what `persisted` stored
- * @property {Set<Promise<unknown>>} persists the storings of the reply under way
+ * @property {{mes: string, node_id: string, extra?: object, alternatives?: {node_id: string, mes: string, extra: object}[]}|null} persisted the stored reply,
+ *   shaped as `ReplyAnswer`
+ * @property {(() => Promise<void>)|null} removePersisted deletes `persisted` from the store
+ * @property {Set<Promise<unknown>>} persists in-flight reply writes
  * @property {{pending: object, text: string, reason: string, warning: object}|null} [unsaved]
  * @property {boolean} done
  * @property {number} startedAt
@@ -139,7 +139,7 @@ export function onGenerationStopFlush(response, fn) {
 /**
  * @param {StopEntry|undefined} entry
  * @param {{mes: string, node_id: string, extra?: object}|null} persisted
- * @param {() => Promise<void>} remove removes what was stored, when the generation is discarded
+ * @param {() => Promise<void>} remove deletes the stored reply on discard
  */
 export function recordGenerationPersisted(entry, persisted, remove) {
     if (!entry || !persisted) return;
@@ -149,14 +149,14 @@ export function recordGenerationPersisted(entry, persisted, remove) {
 
 /**
  * @param {StopEntry|undefined} entry
- * @returns {boolean} whether the generation is discarded, so its reply is not to be stored
+ * @returns {boolean} true when discarded; the caller must not store the reply
  */
 export function isGenerationDiscarded(entry) {
     return !!entry?.discarded;
 }
 
 /**
- * Runs a storing of the generation's reply, which a discard waits for before it answers.
+ * Runs a reply write and tracks it in `persists`, so `discardGenerationById` waits for it.
  * @template T
  * @param {StopEntry|undefined} entry
  * @param {() => Promise<T>} run
@@ -172,8 +172,7 @@ export function trackGenerationPersist(entry, run) {
 }
 
 /**
- * Ends the generation's work: its flushes, which hand what was generated so far on to be stored, when `flush`; then its
- * aborts.
+ * Runs the flush hooks (hand off the partial reply for storing) when `flush`, then the aborts.
  * @param {StopEntry} entry
  * @param {{ flush: boolean }} options
  */
@@ -199,7 +198,7 @@ async function halt(entry, { flush }) {
 
 /**
  * @param {StopEntry} entry
- * @returns {Promise<boolean>} whether it did not end within the stop's wait
+ * @returns {Promise<boolean>} true if it did not finish within `STOP_WAIT_MS`
  */
 async function settledInTime(entry) {
     let timer;
@@ -214,8 +213,8 @@ async function settledInTime(entry) {
 /**
  * @param {string} id
  * @param {string|undefined} handle
- * @returns {Promise<{state: 'unknown'} | {state: 'stopped'|'finished'|'stopping'|'discarded', reply: StopEntry['persisted']}>} reply: the
- *   generation's answer about its reply (`ReplyAnswer`), once stored
+ * @returns {Promise<{state: 'unknown'} | {state: 'stopped'|'finished'|'stopping'|'discarded', reply: StopEntry['persisted']}>} `reply`:
+ *   the stored `ReplyAnswer`, once stored
  */
 export async function stopGenerationById(id, handle) {
     const entry = entries.get(id);
@@ -230,9 +229,8 @@ export async function stopGenerationById(id, handle) {
 }
 
 /**
- * Cancels the generation and stores nothing of its reply: what a stop or the generation's end stored already is removed,
- * and a reply stored after this is removed as it is stored. 'discarding' when the generation hadn't ended within the
- * wait; 'failed' when what was stored could not be removed.
+ * Cancels the generation and deletes its reply, including one stored later. 'discarding': it did not finish within
+ * `STOP_WAIT_MS`; 'failed': the stored reply could not be deleted.
  * @param {string} id
  * @param {string|undefined} handle
  * @returns {Promise<{state: 'unknown'|'discarded'|'discarding'|'failed'}>}
@@ -254,7 +252,7 @@ export async function discardGenerationById(id, handle) {
         try {
             await remove();
         } catch (error) {
-            console.error('Could not remove the reply of a discarded generation:', error);
+            console.error('cannot delete discarded generation reply:', error);
             return { state: 'failed' };
         }
     }
