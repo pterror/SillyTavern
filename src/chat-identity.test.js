@@ -35,7 +35,7 @@ async function writeBook(name) {
 }
 
 /**
- * A reply under the opening that makes the chat read book `book`
+ * A reply under the opening whose chat state selects book `book`
  * @param {string} mes
  * @param {string} book
  * @returns {Promise<string>}
@@ -55,7 +55,7 @@ async function identityOf(node) {
 
 /**
  * @param {string} node
- * @returns {Promise<string[]>} the messages under the opening with `node`'s identity
+ * @returns {Promise<string[]>} messages under the opening with the same identity as `node`
  */
 async function sameAs(node) {
     const [parent] = await chats.messageIds([opening]);

@@ -29,8 +29,8 @@ const a = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000e1' };
 const by = (/** @type {{ name: string, avatar: string }} */ who, /** @type {string} */ mes, /** @type {Record<string, any>} */ extra = {}) => ({ name: who.name, is_user: false, is_system: false, mes, original_avatar: who.avatar, extra });
 
 /**
- * The openings as the openings index lays them out, read the long way: every card greeting decoded, after its group's
- * openings, and each group's last opening compared with its greeting's text.
+ * Reference layout of a tree's openings, computed without the openings index: each card greeting after its group's
+ * openings, unless the group's last opening holds the greeting's text.
  * @param {any} chats
  * @param {bigint} tree
  * @returns {Promise<({ greeting: { card: bigint, id: number } } | { node: bigint, holds: number | null })[]>}
@@ -59,8 +59,8 @@ async function longWayOpenings(chats, tree) {
 }
 
 /**
- * Checks every answer about a tree's openings against that layout read the long way: the count, each place's opening, each opening's
- * place, each place's siblings on either side.
+ * Checks the openings index against `longWayOpenings`: count, opening at each place, place of each opening, and
+ * siblings on either side.
  * @param {any} chats
  * @param {bigint} tree
  */

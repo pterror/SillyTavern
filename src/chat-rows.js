@@ -1,12 +1,12 @@
 /**
- * Names a row of the chat list: renames the bookmark `bookmark`, or the one at the message, or bookmarks the message.
+ * Names a chat list row: renames `bookmark`, else the bookmark at `nodeId`, else creates one there.
  * @param {import('./chat-engine.js').ChatEngine} chats
  * @param {object} p
  * @param {bigint} p.tree
- * @param {string} p.nodeId the message; '' with `bookmark`
- * @param {string} p.bookmark '' for the one at the message, if any
+ * @param {string} p.nodeId '' when `bookmark` is given
+ * @param {string} p.bookmark '' to use the bookmark at `nodeId`, if any
  * @param {string} p.name
- * @param {import('./chat-engine.js').Actor} p.actor who bookmarks the message
+ * @param {import('./chat-engine.js').Actor} p.actor
  * @returns {Promise<{ ok: true, bookmark?: bigint } | { ok: false, reason: string }>}
  */
 export async function nameRow(chats, { tree, nodeId, bookmark, name, actor }) {

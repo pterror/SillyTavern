@@ -38,7 +38,7 @@ export function parseChatFile(raw) {
     const header = entries.length > 0 && isChatHeaderEntry(entries[0]) ? entries[0] : null;
     const messages = header ? entries.slice(1) : entries;
     if (messages.length === 0) {
-        return { error: 'it has no messages, and the tree cannot hold a chat without one' };
+        return { error: 'no messages; a chat needs at least one' };
     }
     return { header, messages };
 }

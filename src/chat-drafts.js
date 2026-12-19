@@ -3,26 +3,24 @@ import { cardGreetingsOf } from './first-message-state.js';
 import { draftWriteOf } from './chat-engine.js';
 
 /**
- * What a draft follows, as the engine keys it: a stored message, a chat's root (its tree), or a card's greeting (the
- * card entity and the greeting's id)
+ * Engine key: a stored message, a tree's root, or a card greeting (card entity id + greeting id).
  * @typedef {import('./chat-engine.js').DraftOwner} DraftOwner
  */
 
 /**
- * The message a draft responds to, as the page names it
+ * The page's form of `DraftOwner`.
  * @typedef {{ message: string } | { greeting: number, avatar: string } | { root: true }} WireDraftOwner
  */
 
 /**
- * A draft as an answer carries it: the end of the chat the answer leaves the page at, the text written after it, and
- * the values of the name macros in it and what the mentions among them say (`draftWithMacros`)
+ * The draft at the chat end the response leaves the page at; `macro_values` from `draftWithMacros`.
  * @typedef {{ owner: WireDraftOwner, text: string, macro_values?: { values: Record<string, string | null>, about?: import('./endpoints/macros.js').MentionAbout } }} WireDraft
  */
 
 /**
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {string} avatar
- * @returns {Promise<boolean>} whether the card's greetings can open this chat: the chat's own card, or a member's
+ * @returns {Promise<boolean>} whether `avatar`'s greetings can open this chat: it is the chat's card or a group member
  */
 export async function opensChat(chat, avatar) {
     if (chat.avatar !== null) return avatar === chat.avatar;
@@ -32,10 +30,9 @@ export async function opensChat(chat, avatar) {
 }
 
 /**
- * The engine's key for a draft the page names in this chat; null when it names nothing the chat can end at
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {unknown} wire
- * @returns {Promise<DraftOwner | null>}
+ * @returns {Promise<DraftOwner | null>} null if `wire` names nothing this chat can end at
  */
 export async function draftOwnerOf(chat, wire) {
     const given = /** @type {Record<string, unknown> | null} */ (wire && typeof wire === 'object' && !Array.isArray(wire) ? wire : null);
@@ -58,7 +55,6 @@ export async function draftOwnerOf(chat, wire) {
 }
 
 /**
- * The page's name for a draft's owner
  * @param {import('./user-stores.js').UserStore} store
  * @param {DraftOwner} owner
  * @returns {Promise<WireDraftOwner | null>}
@@ -74,7 +70,7 @@ export async function wireOwnerOf(store, owner) {
 }
 
 /**
- * The draft at the end of the chat the session is at (`ChatEngine.endOwner`)
+ * Draft at the session's chat end (`ChatEngine.endOwner`).
  * @param {import('./chat-request.js').ChatContext} chat
  * @returns {Promise<WireDraft | undefined>}
  */
@@ -85,8 +81,8 @@ export async function endDraft(chat) {
 }
 
 /**
- * A frame for each draft the committed records wrote: the draft as that record made it, and the tab and edit of the
- * save it came from, so that tab lays only its later edits over it
+ * One frame per draft written by `records`, with the source `tab` and `change` so that tab reapplies only later
+ * edits.
  * @param {import('./user-stores.js').UserStore} store
  * @param {Record<string, any>[]} records
  * @returns {Promise<{ type: 'draft', tree: { avatar: string } | { group: string }, owner: WireDraftOwner, text: string, tab?: string, change?: string }[]>}

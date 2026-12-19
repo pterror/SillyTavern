@@ -10,18 +10,17 @@ import { messageWriter } from './message-writer.js';
  * @property {bigint} tree
  * @property {import('./chat-codec.js').Speaker | null} treeSpeaker
  * @property {import('./request-session.js').RequestSession} session
- * @property {string | null} device the browser's device id, as the request names it
+ * @property {string | null} device browser device id from the request
  * @property {import('./chat-engine.js').StateOp[]} [replyChanges]
- * @property {string | null} avatar the character whose tree it is; null for a group's
- * @property {string | null} groupId the group whose tree it is; null for a character's
+ * @property {string | null} avatar null for a group chat
+ * @property {string | null} groupId null for a character chat
  * @property {import('./users.js').UserDirectoryList} [directories]
- * @property {import('./pending-first-message.js').PendingFirstMessage | null} [pendingFirstMessage] the opening the page sent that waits for what goes under it
- * @property {string} [openedAt] the node that opening was stored as
+ * @property {import('./pending-first-message.js').PendingFirstMessage | null} [pendingFirstMessage] page-sent opening, stored with the first message under it
+ * @property {string} [openedAt] node id the opening was stored as
  * @property {({ owner: import('./chat-drafts.js').DraftOwner } & import('./chat-engine.js').DraftSave) | null} [draftSent]
- *   the draft whose text the request's action took, with the changes it was written with: the write that stores what it
- *   sent takes that text out of the draft
- * @property {(origin?: 'model' | 'person' | 'upstream') => Promise<import('./message-authorship.js').MessageWriter>} [writer] who
- *   the request's writes of messages are by: a person's by default
+ *   the draft whose text this request sends; the write that stores the message also removes that text from the draft
+ * @property {(origin?: 'model' | 'person' | 'upstream') => Promise<import('./message-authorship.js').MessageWriter>} [writer]
+ *   author of the messages this request writes; default 'person'
  */
 
 /**

@@ -33,8 +33,7 @@ export const MODE = Object.freeze({ following: 1, pinned: 2 });
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 
 /**
- * The place of the sibling beside one at `place`: before is the previous one, or for the first the last, as the left
- * arrow goes round; after is the next one
+ * Index of the sibling on `side`. 'before' wraps from the first to the last (like the left arrow); 'after' doesn't wrap.
  * @param {{ index: number, count: number }} place
  * @param {'before' | 'after'} side
  * @returns {number | null} null when there is none
@@ -143,8 +142,8 @@ function producedChanges(ops, state) {
 /**
  * @param {ProducedChange[]} changes
  * @param {(json: string, records: object[]) => Promise<string>} link (`withWorldLinks`)
- * @param {object[]} records where the records of a book the links make go
- * @returns {Promise<ProducedChange[]>} the changes as they are stored, each world_info value a link to its book
+ * @param {object[]} records receives records for books the links create
+ * @returns {Promise<ProducedChange[]>} stored form: each world_info value replaced by a link to its book
  */
 async function linkedChanges(changes, link, records) {
     const out = [];
@@ -177,11 +176,11 @@ function patchedContent(now, edit) {
 }
 
 /**
- * What the store reads a message's identity from (`identity::Probe` in engine/src/store/identity.rs): `content` as it
- * is written, spoken as `speaker`, making the changes `produced`, their world_info values linked as they are stored,
- * after those stored message `changesOf` makes when given. Two messages with one identity are the same message.
+ * Identity input for the store (`identity::Probe` in engine/src/store/identity.rs): written `content`, `speaker`, and
+ * the `produced` changes (world_info values linked) applied after those of stored message `changesOf`, if given.
+ * Messages with equal identity are the same message.
  * @param {Record<string, any>} content
- * @param {bigint | null} speaker the character it is spoken as, as stored (`speakerIdOf`) or as it will be (`speakerFor`)
+ * @param {bigint | null} speaker stored (`speakerIdOf`) or to-be-stored (`speakerFor`) speaker id
  * @param {{ key: string, json: string | null }[]} produced
  * @param {bigint} [changesOf]
  */
@@ -212,16 +211,15 @@ export function storedForm(msg) {
 }
 
 /**
- * A card greeting a tree's first message offers: of the character `card` (a character's tree's own character, or a
- * group's member), by its id.
+ * A card greeting offered as a tree's first message. `card` is the tree's own character or a group member.
  * @typedef {{ card: bigint, id: number, text: string }} TreeGreeting
  */
 
 /**
- * The character whose card greetings an opening can be: its speaker's, else the tree's own (a user's opening in a
- * character's tree). A group's tree is no character, so a user's opening there is no greeting.
+ * The character whose greetings an opening can match: its speaker, else the tree's character (a user opening in a
+ * character tree). A group tree isn't a character, so a user opening there matches no greeting.
  * @param {bigint} tree
- * @param {bigint | null} speaker the character the opening is stored as spoken by
+ * @param {bigint | null} speaker stored speaker id
  * @returns {bigint}
  */
 function firstMessageCard(tree, speaker) {
@@ -231,9 +229,8 @@ function firstMessageCard(tree, speaker) {
 const GROUP_SPAN = 2n ** 32n;
 
 /**
- * The group a tree keeps the openings from a card greeting in: the greeting's id + 1 for the tree's own character's,
- * the character's id × 2³² + the greeting's id + 1 for another's (a group member's). Group 0 holds the openings from no
- * greeting. Both ids are below 2³².
+ * Opening group for a card greeting: `id + 1` for the tree's own character, `card * 2^32 + id + 1` for another
+ * character (a group member). Group 0 holds openings from no greeting. Both ids must be below 2^32.
  * @param {bigint} tree
  * @param {bigint} card
  * @param {number} id
@@ -247,12 +244,11 @@ export function greetingGroup(tree, card, id) {
 }
 
 /**
- * A tree's first message as it is written: one with the text of a card greeting of its character (`firstMessageCard`) is
- * that greeting, linked with the greeting's id and the hash of the text it had; any other keeps the greeting it came
- * from, unlinked.
+ * A first message whose text equals a greeting of `card` is linked to it (greeting id + text hash); any other keeps
+ * its origin greeting, unlinked.
  * @param {Record<string, any>} content
- * @param {TreeGreeting[]} greetings the tree's card greetings
- * @param {bigint} card the character the opening's greetings are of
+ * @param {TreeGreeting[]} greetings
+ * @param {bigint} card from `firstMessageCard`
  * @returns {Record<string, any>}
  */
 export function linkedToCard(content, greetings, card) {
@@ -269,8 +265,8 @@ export function linkedToCard(content, greetings, card) {
 }
 
 /**
- * @param {Record<string, any>} msg an imported message
- * @returns {Record<string, any>} it without the swipes upstream keeps on it, which `swipesOf` makes alternatives of
+ * @param {Record<string, any>} msg imported message
+ * @returns {Record<string, any>} `msg` without upstream's swipe fields (`swipesOf` turns those into alternatives)
  */
 function withoutSwipes(msg) {
     const clone = { ...msg };
@@ -322,10 +318,9 @@ function swipesOf(msg) {
 }
 
 /**
- * @param {Record<string, any> | null | undefined} o a message
- * @returns {{ original_avatar?: string, force_avatar?: string, force_avatar_url?: string, force_avatar_url_still?: string }} the
- *   avatar it is drawn with, and the thumbnails `resolveAvatars` gave it, which an alternative of another speaker's shows
- *   when it is swiped to
+ * @param {Record<string, any> | null | undefined} o message
+ * @returns {{ original_avatar?: string, force_avatar?: string, force_avatar_url?: string, force_avatar_url_still?: string }}
+ *   avatar fields and `resolveAvatars` thumbnails; needed when swiping to an alternative by another speaker
  */
 function avatarOf(o) {
     /** @type {Record<string, string>} */
@@ -355,10 +350,9 @@ function swipeEntry(nodeId, o, itemized) {
  * @property {(avatars: string[]) => Promise<Map<string, Speaker>>} byAvatar
  * @property {(ids: bigint[]) => Promise<Map<bigint, { group: boolean, name: string, created: number }>>} owners
  * @property {(card: bigint) => Promise<{ greetings: { id: number, text: string }[], defaultId: number | null, defaultEpoch: number } | null>} [greetingModel]
- *   a card's greetings with text, its default and the default's epoch
- * @property {(cards: bigint[]) => Promise<Map<bigint, Map<number, number>>>} [greetingTimes] when each of the cards'
- *   greetings had its text written (ms), by card and greeting id, for those the store knows; reads no whole card
- * @property {(tree: bigint) => Promise<{ id: bigint, avatar: string }[]>} [members] a group tree's member cards, in order
+ * @property {(cards: bigint[]) => Promise<Map<bigint, Map<number, number>>>} [greetingTimes] card -> greeting id ->
+ *   text write time (ms), where known; doesn't read whole cards
+ * @property {(tree: bigint) => Promise<{ id: bigint, avatar: string }[]>} [members] group member cards, in order
  * @property {Books} [books]
  */
 
@@ -381,18 +375,18 @@ function swipeEntry(nodeId, o, itemized) {
  */
 
 /**
- * @typedef {object} ListRow a row of a tree's list
- * @property {'at' | 'group' | 'bookmark'} kind a message tabs are at, a group of leaves shown as its latest, or a
- *   bookmark at a message no tip shows
+ * @typedef {object} ListRow
+ * @property {'at' | 'group' | 'bookmark'} kind 'at': a message tabs are at; 'group': leaves shown as the latest;
+ *   'bookmark': a bookmark at a message no tip shows
  * @property {bigint} tree
- * @property {string | null} at the message the row shows; null for a bookmark at the tree's root
- * @property {string | null} bookmark the bookmark naming the row, if any
- * @property {string | null} name its name
- * @property {{ node_id: string | null, number: number | null } | null} split a group's: the message its leaves split
- *   off at, by its number (from 0); both null at the tree's root
- * @property {number} others how many more leaves a group folds
- * @property {string | null} group a group's, for `historyLeaves`
- * @property {string} position the row's place in the list, to read the rows after it
+ * @property {string | null} at null for a bookmark at the tree's root
+ * @property {string | null} bookmark
+ * @property {string | null} name
+ * @property {{ node_id: string | null, number: number | null } | null} split for 'group': where the leaves split off
+ *   (message number from 0); both null at the root
+ * @property {number} others for 'group': number of other leaves
+ * @property {string | null} group for 'group': id for `historyLeaves`
+ * @property {string} position cursor for the rows after this one
  * @property {number} message_count
  * @property {boolean} count_estimate
  * @property {string | null} last_mes
@@ -405,10 +399,10 @@ function swipeEntry(nodeId, o, itemized) {
  * @property {'at' | 'group'} kind
  * @property {bigint} tree
  * @property {HistoryMessage} message where tabs are, or the group's latest leaf
- * @property {{ node_id: string | null, number: number | null } | null} split a group's: the message its leaves split off
- *   at, by its number in the chat (from 0); both null at the tree's root
- * @property {number} leaves how many leaves a group has
- * @property {string | null} group a group's, for `historyLeaves`
+ * @property {{ node_id: string | null, number: number | null } | null} split for 'group': where the leaves split off
+ *   (message number from 0); both null at the root
+ * @property {number} leaves for 'group': leaf count
+ * @property {string | null} group for 'group': id for `historyLeaves`
  */
 
 /**
@@ -425,11 +419,9 @@ function swipeEntry(nodeId, o, itemized) {
  */
 
 /**
- * The card greetings a tree's first message offers (`cardGreetings`): a character's tree's card's, a group's tree's
- * every member's, in member order, each card's in its order. Greeting k is `greetings[k]` (as the page shows it), of
- * the character `cards[k]` (its avatar `avatars[k]`), by its id `ids[k]`, the card's default epoch being `epochs[k]`.
- * `defaultAt` is where the tree's default is: the default of its first character with greetings; null when that one
- * has none.
+ * Greetings offered as a tree's first message (`cardGreetings`): the character's, or every member's in member order.
+ * Parallel arrays: greeting k is `greetings[k]` (page form) of `cards[k]`/`avatars[k]`, id `ids[k]`, default epoch
+ * `epochs[k]`. `defaultAt` is the index of the first card-with-greetings' default; null if it has none.
  * @typedef {{ greetings: Record<string, any>[], ids: number[], cards: bigint[], avatars: string[], epochs: number[], defaultAt: number | null }} CardGreetings
  */
 
@@ -437,27 +429,23 @@ function swipeEntry(nodeId, o, itemized) {
 const NO_GREETINGS = Object.freeze({ greetings: [], ids: [], cards: [], avatars: [], epochs: [], defaultAt: null });
 
 /**
- * A card greeting by its character and id
  * @typedef {{ card: bigint, id: number }} GreetingRef
  */
 
-/** @typedef {{ node: bigint } | { greeting: GreetingRef, epoch: number }} SameSwipe a stored alternative, or a card greeting with its card's default epoch */
+/** @typedef {{ node: bigint } | { greeting: GreetingRef, epoch: number }} SameSwipe */
 
 /**
- * A card greeting as the store's openings index reads it: its card, id and text
  * @typedef {{ card: bigint, id: number, text: string }} OpeningGreeting
  */
 
 /**
- * One of a tree's openings at its place: a card greeting no stored opening stands in for, or a stored opening and the
- * greeting it stands in for
+ * An opening at `index`: an unstored card greeting, or a stored opening with the greeting it holds (if any).
  * @typedef {{ index: number, greeting: OpeningGreeting } | { index: number, node: bigint, holds: OpeningGreeting | null }} OpeningEntry
  */
 
 /**
- * A tree's openings as the store's `openings` query answers: how many there are and are stored; each card's greeting
- * count, default and default epoch; the place of each opening asked about (null for none of the tree's); where the
- * greeting asked about begins and the opening that stands in for it; the openings asked for
+ * Result of the store's `openings` query. `places` is null for ids not in the tree; `greeting` is the requested
+ * greeting's index and the stored opening standing in for it.
  * @typedef {object} Openings
  * @property {number} total
  * @property {number} stored
@@ -468,47 +456,46 @@ const NO_GREETINGS = Object.freeze({ greetings: [], ids: [], cards: [], avatars:
  */
 
 /**
- * Where a new message goes among its alternatives (`docs/design/ordered-lists.md`): last, first, right after a
- * sibling (by node id), or as a version made from a sibling, after it and the versions made from it before.
+ * Position among alternatives (`docs/design/ordered-lists.md`): last, first, right after sibling `after`, or as a
+ * version of sibling `from` (after it and its earlier versions).
  * @typedef {{ last: true } | { first: true } | { after: string } | { from: string }} InsertPosition
  */
 /** @type {InsertPosition} */
 export const LAST = Object.freeze({ last: true });
 
 /**
- * The message a draft responds to: a stored message; a tree, its root; or a card entity and one of its greetings' ids
+ * What a draft follows: a stored message, a tree root, or a card entity + greeting id.
  * @typedef {{ message: bigint } | { tree: bigint, greeting?: number }} DraftOwner
  */
 
 /**
- * A text written over a draft: the text and the changes from the draft it was written over (its base) to it, which
- * undone give that base (`baseOf`); `tab` and `change` name the tab it was written in and the latest of that tab's
- * edits it holds, told with the draft it makes
+ * A draft save: `text` plus `changes` from its base (undoing them yields the base, `baseOf`). `tab` and `change`
+ * identify the source tab and its latest edit included, echoed with the resulting draft.
  * @typedef {{ text: string, changes: import('./draft-merge.js').DraftChange[], tab?: string, change?: string }} DraftSave
  */
 
 /**
- * What wrote each draft record committed: the draft it made, and the tab and edit of the save it came from
+ * Committed draft record -> resulting text and source save.
  * @type {WeakMap<object, { text: string, tab?: string, change?: string }>}
  */
 const draftWrites = new WeakMap();
 
 /**
- * @param {object} record a committed draft record
- * @returns {{ text: string, tab?: string, change?: string } | undefined} the draft it made, and the save it came from
+ * @param {object} record committed draft record
+ * @returns {{ text: string, tab?: string, change?: string } | undefined}
  */
 export function draftWriteOf(record) {
     return draftWrites.get(record);
 }
 
 /**
- * The record that makes a draft what it is to be: an edit of what is kept, the whole text when nothing is, an empty
- * value when it is to be empty; none when it is unchanged. It is based on the draft as read (`ChatEngine.draftAt`).
+ * Record turning draft `now` into `next`: an edit of the stored text, the whole text if none is stored, an empty value
+ * to clear; null if unchanged. Based on `now` as read by `ChatEngine.draftAt`.
  * @param {DraftOwner} owner
- * @param {{ text: string, version: bigint | null }} now the draft as it is
- * @param {string} next the draft it is to be
+ * @param {{ text: string, version: bigint | null }} now
+ * @param {string} next
  * @param {{ user: bigint, session?: bigint }} who
- * @param {{ tab?: string, change?: string }} from the save it comes from
+ * @param {{ tab?: string, change?: string }} from source save
  * @returns {object | null}
  */
 function draftRecord(owner, now, next, who, { tab, change }) {
@@ -523,8 +510,8 @@ function draftRecord(owner, now, next, who, { tab, change }) {
 export class PlaceError extends Error {}
 
 /**
- * @param {unknown} given a request's `insertAt`
- * @returns {InsertPosition | null} null when it names no place
+ * @param {unknown} given request `insertAt`
+ * @returns {InsertPosition | null} null if invalid
  */
 export function insertPositionOf(given) {
     if (given === undefined || given === null) return LAST;
@@ -542,19 +529,20 @@ const EPOCH = 2 ** 32;
 /**
  * @param {number | null} greetingId
  * @param {number} epoch
- * @returns {number} the remembered choice as it is stored
+ * @returns {number} stored form of the choice
  */
 export function greetingChoice(greetingId, epoch) {
     return greetingId === null ? 0 : epoch * EPOCH + greetingId + 1;
 }
 
 /**
- * The one way a commit puts a message under a parent. No two messages under one parent are the same message (one
- * identity, `contentProbe`). A message placed where one with its identity is merges into that one: what is under it is
- * placed under that one in turn, its bookmarks go to it, and it is deleted with its own state changes. Placements read
- * the tree as the commit leaves it, so each counts those before it in the commit: the store's index finds the stored
- * messages under a parent with an identity, and what the commit has written, moved or edited so far is held here.
- * `finish` gives the commit's session records the messages that stay, and deletes the merged messages.
+ * All placements of messages under a parent within one commit go through here.
+ * Invariant: no two children of a parent share an identity (`contentProbe`). Placing a message where a same-identity
+ * sibling exists merges it into that sibling: its children are placed under the sibling (recursively), its bookmarks
+ * move to it, and it is deleted with its own state changes.
+ * Lookups see the tree as the commit leaves it so far: stored messages come from the store's identity index, and
+ * this commit's writes, moves and edits are tracked here. `finish` retargets the commit's session records to the
+ * surviving messages and deletes the merged ones.
  */
 class Placement {
     /**
@@ -568,24 +556,24 @@ class Placement {
         this.tree = tree;
         this.records = records;
         this.actorPart = { user: who.user, ...(who.session === null ? {} : { session: who.session }) };
-        /** @type {Map<bigint, { parent: bigint | null, key: string }>} where each message this commit writes, moves or edits is, with its identity */
+        /** @type {Map<bigint, { parent: bigint | null, key: string }>} parent and identity of each message this commit writes, moves or edits */
         this.placed = new Map();
-        /** @type {Map<bigint, bigint | null>} the parent of each message this commit moves */
+        /** @type {Map<bigint, bigint | null>} new parent of each moved message */
         this.parents = new Map();
-        /** @type {Set<bigint>} messages that leave their parent in this commit and aren't moved yet */
+        /** @type {Set<bigint>} messages leaving their parent in this commit, not yet moved */
         this.away = new Set();
         /** @type {Set<bigint>} */
         this.written = new Set();
-        /** @type {Map<bigint, bigint>} each merged message, to the one it merged into */
+        /** @type {Map<bigint, bigint>} merged message -> merge target */
         this.into = new Map();
-        /** @type {Set<bigint>} messages deleted with nothing to merge into */
+        /** @type {Set<bigint>} messages deleted without a merge target */
         this.removed = new Set();
-        /** @type {Set<bigint>} the roots of the subtrees the commit deletes besides */
+        /** @type {Set<bigint>} roots of subtrees this commit also deletes */
         this.deleted = new Set();
     }
 
     /**
-     * Says which subtrees the commit deletes besides, so nothing is placed with or into them
+     * Registers subtrees this commit also deletes, so nothing is placed into them.
      * @param {bigint[]} roots
      */
     deleting(roots) {
@@ -594,7 +582,7 @@ class Placement {
 
     /**
      * @param {bigint[]} ids
-     * @returns {Promise<string[]>} their identities as the commit leaves them so far
+     * @returns {Promise<string[]>} identities as of this point in the commit
      */
     async storedKeys(ids) {
         const stored = ids.filter(id => !this.placed.has(id));
@@ -614,7 +602,7 @@ class Placement {
 
     /**
      * @param {bigint} id
-     * @returns {boolean} whether `id` is in a list as the commit leaves it so far, where it is stored unless it is placed
+     * @returns {boolean} whether `id` is still in a list at this point in the commit (at its stored place unless placed)
      */
     stays(id) {
         return !this.into.has(id) && !this.removed.has(id) && !this.deleted.has(id) && !this.away.has(id);
@@ -622,7 +610,7 @@ class Placement {
 
     /**
      * @param {bigint | null} parent
-     * @returns {Promise<Set<bigint>>} what is under `parent` as the commit leaves it so far
+     * @returns {Promise<Set<bigint>>} children of `parent` at this point in the commit
      */
     async kids(parent) {
         const stored = parent !== null && this.written.has(parent) ? [] : await this.engine.children(this.tree, parent);
@@ -635,7 +623,7 @@ class Placement {
      * @param {bigint | null} parent
      * @param {string} key
      * @param {bigint | null} [except]
-     * @returns {Promise<bigint | null>} the message under `parent` with identity `key`, other than `except`
+     * @returns {Promise<bigint | null>} child of `parent` with identity `key`, excluding `except`
      */
     async match(parent, key, except = null) {
         for (const [id, at] of this.placed) if (at.parent === parent && at.key === key && id !== except && this.stays(id)) return id;
@@ -647,10 +635,10 @@ class Placement {
     }
 
     /**
-     * A new message under `parent`, written by `write` unless one with its identity is there
+     * Adds a message under `parent`; `write` runs only if no child has identity `key`.
      * @param {bigint | null} parent
-     * @param {string} key its identity
-     * @param {() => bigint | Promise<bigint>} write writes the message's records, without its parent's list's place
+     * @param {string} key
+     * @param {() => bigint | Promise<bigint>} write writes the message's records, except its list place
      * @returns {Promise<{ id: bigint, made: boolean }>}
      */
     async add(parent, key, write) {
@@ -663,10 +651,9 @@ class Placement {
     }
 
     /**
-     * Moves a stored message under `parent`
      * @param {bigint} id
      * @param {bigint | null} parent
-     * @returns {Promise<bigint>} the message, or the one it merged into
+     * @returns {Promise<bigint>} `id`, or the message it merged into
      */
     async move(id, parent) {
         const [key] = await this.storedKeys([id]);
@@ -683,7 +670,7 @@ class Placement {
     }
 
     /**
-     * Merges message `from` into `to`, the same message under the same parent
+     * Merges `from` into `to`: same identity, same parent.
      * @param {bigint} from
      * @param {bigint} to
      */
@@ -698,7 +685,7 @@ class Placement {
     }
 
     /**
-     * Says that `id` leaves its parent in this commit, before it is moved (`move`)
+     * Marks `id` as leaving its parent; call before `move`.
      * @param {bigint} id
      */
     leaving(id) {
@@ -706,7 +693,7 @@ class Placement {
     }
 
     /**
-     * Deletes a message with nothing under it, which has nothing to merge into
+     * Deletes a childless message that has no merge target.
      * @param {bigint} id
      */
     remove(id) {
@@ -714,7 +701,7 @@ class Placement {
     }
 
     /**
-     * A stored message edited in place to have identity `key`
+     * Records an in-place edit of `id` to identity `key`.
      * @param {bigint} id
      * @param {string} key
      */
@@ -724,7 +711,7 @@ class Placement {
 
     /**
      * @param {bigint} id
-     * @returns {bigint} the message that stays of `id`
+     * @returns {bigint} `id`, or its merge target
      */
     survivor(id) {
         let at = id;
@@ -734,20 +721,20 @@ class Placement {
 
     /**
      * @param {bigint} id
-     * @returns {boolean} whether the commit merges or removes `id`
+     * @returns {boolean} whether this commit merges or removes `id`
      */
     gone(id) {
         return this.into.has(id) || this.removed.has(id);
     }
 
-    /** @returns {bigint[]} the messages merged into others */
+    /** @returns {bigint[]} */
     merged() {
         return [...this.into.keys()];
     }
 
     /**
-     * Points the commit's session records and moved bookmarks at the messages that stay, and deletes the merged ones
-     * and those removed that no subtree the commit deletes holds
+     * Retargets the commit's session records and moved bookmarks to surviving messages, and deletes merged and removed
+     * messages not already inside a deleted subtree.
      */
     async finish() {
         const session = this.actorPart.session;
@@ -801,15 +788,15 @@ export class ChatEngine {
     }
 
     /**
-     * @returns {import('./store-revision.js').StoreRevision} the store's revision now: take it before a read's queries
+     * @returns {import('./store-revision.js').StoreRevision} current revision; take it before a read's queries
      */
     revision() {
         return /** @type {any} */ (this.store).revision();
     }
 
     /**
-     * Runs `write` after the writes queued before it in the tree's lane, as a change (`changing`): it reads the store
-     * as its turn finds it, and runs again when its commit conflicts.
+     * Queues `write` in the tree's lane as a change (`changing`). It reads the store when its turn comes and is retried
+     * on commit conflict.
      * @template T
      * @param {bigint | string} tree
      * @param {() => Promise<T>} write
@@ -875,7 +862,7 @@ export class ChatEngine {
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string} p.user
-     * @param {string} p.header The request's session header: a session, or 'none'.
+     * @param {string} p.header request session header: a session id or 'none'
      * @returns {Promise<{ session: string | null, identifier: string }>}
      */
     async resolveSession({ tree, user, header }) {
@@ -890,12 +877,11 @@ export class ChatEngine {
      */
     async owner(tree) {
         const owner = (await this.people.owners([tree])).get(tree);
-        if (!owner) throw new Error(`Tree ${tree} is no character's or group's`);
+        if (!owner) throw new Error(`tree ${tree} has no character or group owner`);
         return owner;
     }
 
     /**
-     * Whether another bookmark of the tree has the name.
      * @param {bigint} tree
      * @param {string} name
      * @param {bigint | null} [except]
@@ -948,9 +934,9 @@ export class ChatEngine {
     }
 
     /**
-     * A new session with `from`'s history up to `length`, at its entry `cursor`: the place a tab sharing `from` was
-     * at. A place `from`'s history doesn't hold (the tab's record of it is from elsewhere or out of date) is taken as
-     * `from`'s own.
+     * Creates a session with `from`'s history truncated to `length`, at entry `cursor` (where a tab sharing `from`
+     * was). If `from`'s history doesn't contain that position (stale or foreign tab record), `from`'s current position
+     * is used.
      * @param {object} p
      * @param {string} p.from
      * @param {number} p.length
@@ -1025,7 +1011,7 @@ export class ChatEngine {
     }
 
     /**
-     * Every message of one list, in order: a message's replies, or one group of a tree's openings.
+     * All messages of one list, in order: a message's replies, or one opening group of a tree.
      * @param {bigint} tree
      * @param {bigint | null} parent
      * @param {bigint | number} group
@@ -1043,7 +1029,6 @@ export class ChatEngine {
     }
 
     /**
-     * Whether a tree has any stored opening.
      * @param {bigint} tree
      */
     async hasFirstMessages(tree) {
@@ -1108,8 +1093,8 @@ export class ChatEngine {
 
     /**
      * @param {bigint} tree
-     * @returns {Promise<(content: Record<string, any>, speaker: bigint | null) => Record<string, any>>} a tree's first
-     *   message as it is written, given the character it is stored as spoken by
+     * @returns {Promise<(content: Record<string, any>, speaker: bigint | null) => Record<string, any>>} maps a first
+     *   message and its stored speaker to its written form
      */
     async startWriter(tree) {
         const greetings = ChatEngine.treeGreetings(await this.cardGreetings(tree));
@@ -1117,14 +1102,14 @@ export class ChatEngine {
     }
 
     /**
-     * Writes a tree's stored first messages again by the link rule, against the given card greetings.
+     * Re-applies `linkedToCard` to the tree's stored first messages against `greetings`.
      * @param {object} p
-     * @param {bigint} p.tree a character's tree
-     * @param {{ id: number, text: string }[]} p.greetings its character's
-     * @param {bigint} [p.card] the character whose greetings changed
+     * @param {bigint} p.tree character tree
+     * @param {{ id: number, text: string }[]} p.greetings
+     * @param {bigint} [p.card] character whose greetings changed
      * @param {Actor} p.actor
-     * @param {(message: Record<string, any>) => boolean} [p.only] which of them; all when absent
-     * @returns {Promise<number>} how many changed
+     * @param {(message: Record<string, any>) => boolean} [p.only] filter; default all
+     * @returns {Promise<number>} number changed
      */
     async relinkStarts({ tree, greetings, actor, only = () => true, card = tree }) {
         const own = [
@@ -1144,8 +1129,8 @@ export class ChatEngine {
     }
 
     /**
-     * Link only roots matching this character's new greeting text. Existing origins remain valid;
-     * text equality at read time says whether they still hold the current greeting.
+     * Links only roots whose text matches the new greeting text. Existing origins stay; readers compare text to
+     * decide whether a root still holds the current greeting.
      * @param {bigint} card
      * @param {{ id: number, text: string }} greeting
      * @param {Actor} actor
@@ -1193,8 +1178,7 @@ export class ChatEngine {
     }
 
     /**
-     * The cards whose greetings a tree's openings offer: a character's tree's character, a group's tree's current
-     * members in member order
+     * Cards whose greetings a tree offers: its character, or the group's current members in order.
      * @param {bigint} tree
      * @returns {Promise<bigint[]>}
      */
@@ -1205,15 +1189,15 @@ export class ChatEngine {
     }
 
     /**
-     * A tree's openings in card order (`docs/design/ordered-lists.md`), from the store's counted index of them: each
-     * card greeting, the opening that stands in for it in its place, then the openings from it; then the openings from
-     * no greeting; then the other groups'. Each answer reads O(log n) for each member card, never the cards' greetings.
+     * A tree's openings in card order (`docs/design/ordered-lists.md`) from the store's counted index: per card
+     * greeting, the greeting (or the stored opening holding it) then the openings from it; then openings from no
+     * greeting; then other groups. O(log n) per member card; never reads greeting texts.
      * @param {bigint} tree
      * @param {object} [p]
-     * @param {bigint[]} [p.ids] stored openings whose places to read
-     * @param {GreetingRef | null} [p.greeting] a card greeting whose start to read
-     * @param {number} [p.from] the first place of the openings to read
-     * @param {number} [p.limit] how many openings to read from `from`
+     * @param {bigint[]} [p.ids] stored openings to locate
+     * @param {GreetingRef | null} [p.greeting] greeting whose start index to read
+     * @param {number} [p.from] first index of `entries`
+     * @param {number} [p.limit] number of `entries`
      * @returns {Promise<Openings>}
      */
     async openings(tree, { ids = [], greeting = null, from = 0, limit = 0 } = {}) {
@@ -1224,7 +1208,7 @@ export class ChatEngine {
     /**
      * @param {Openings} openings
      * @param {bigint} card
-     * @returns {number} the card's default epoch; 0 for none of the tree's cards
+     * @returns {number} default epoch; 0 if `card` isn't one of the tree's
      */
     static epochOf(openings, card) {
         return openings.cards.find(c => c.card === card)?.epoch ?? 0;
@@ -1232,7 +1216,7 @@ export class ChatEngine {
 
     /**
      * @param {Openings} openings
-     * @returns {GreetingRef | null} the tree's default greeting: the default of its first card with greetings
+     * @returns {GreetingRef | null} the default of the first card with greetings
      */
     static defaultOf(openings) {
         const first = openings.cards.find(c => c.greetings > 0);
@@ -1240,10 +1224,8 @@ export class ChatEngine {
     }
 
     /**
-     * The openings at places `from` to `from + limit`, each as the page is sent it: a stored one with its id and, when it
-     * stands in for a card greeting, that `greeting`; a card greeting no stored opening stands in for as its card's
-     * greeting with its `greeting`. Each of these two has `written`: when the card last set the greeting's text (ms), null
-     * when the store doesn't know
+     * Page form of `entries`: stored openings with their id (and `greeting` if they hold one), unstored card greetings
+     * with `greeting`. Greeting entries carry `written`: when the card last set the greeting text (ms), or null.
      * @param {bigint} tree
      * @param {OpeningEntry[]} entries
      * @returns {Promise<Record<string, any>[]>}
@@ -1308,12 +1290,12 @@ export class ChatEngine {
     }
 
     /**
-     * Stored as the card's default epoch * 2^32 + the greeting's id + 1, 0 being the tree's default; a choice holds
-     * until its card's default changes. A choice of the tree's own character's greeting is stored as the tree's
-     * (`greetingChoice`), another character's (a group member's) as that character's (`memberGreetingChoice`).
+     * Stored as `epoch * 2^32 + id + 1` (0 = tree default); a choice is void once its card's default epoch changes.
+     * The tree's own character's greeting is stored per tree (`greetingChoice`), a group member's per member
+     * (`memberGreetingChoice`).
      * @param {bigint} session
      * @param {bigint} tree
-     * @returns {Promise<(GreetingRef & { epoch: number }) | null>} the chosen greeting; null for the default
+     * @returns {Promise<(GreetingRef & { epoch: number }) | null>} null for the default
      */
     async cardChoice(session, tree) {
         const chosen = await this.store.chatQuery('greetingChosen', { session, tree });
@@ -1334,13 +1316,13 @@ export class ChatEngine {
     }
 
     /**
-     * The line the actor lands on in the tree below one of its messages, as the page is sent it (`sent`)
+     * The actor's landing line below message `below`, in page form (`sent`).
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {string | null} p.below a message of the line; null for the whole line
+     * @param {string | null} p.below null for the whole line
      * @param {Actor} p.actor
-     * @returns {Promise<{ below: string | null, messages: Record<string, any>[] }>} `below` null, with the whole line,
-     *   when the line has no message `below`
+     * @returns {Promise<{ below: string | null, messages: Record<string, any>[] }>} `below` null (whole line) if the line
+     *   doesn't contain `below`
      */
     async lineBelow({ tree, below, actor }) {
         const { user, session } = await this.knownActorIds(actor);
@@ -1355,8 +1337,7 @@ export class ChatEngine {
      * @param {bigint} tree
      * @param {bigint} user
      * @param {bigint} session
-     * @returns {Promise<object[]>} the records placing the session where it lands in the tree, none when it has a place
-     *   there
+     * @returns {Promise<object[]>} records placing the session at its landing spot; empty if it already has a place
      */
     async placeRecords(tree, user, session) {
         if (await this.store.chatQuery('sessionInTree', { session, tree }) !== null) return [];
@@ -1369,12 +1350,12 @@ export class ChatEngine {
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
      * @param {Record<string, any> | Record<string, any>[]} p.contents
-     * @param {InsertPosition} [p.insertAt] where the first new opening goes, each one after it following the one
-     *   before; with `from`, each is a version made from that opening
+     * @param {InsertPosition} [p.insertAt] position of the first opening; the rest follow in order (with `from`, each
+     *   is a version of that opening)
      * @param {Actor} p.actor
-     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the openings' texts are by
-     * @param {string} [p.keep] a session of the actor's that shows after the add what it showed before: one with no
-     *   place in the tree shows where it lands, which a new opening can change, so it is placed there
+     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer]
+     * @param {string} [p.keep] actor session whose view must not change; if it has no place in the tree it is pinned to
+     *   its current landing spot, since new openings could move it
      * @returns {Promise<{ ok: true, node_ids: (string | null)[], added: number, total: number }>}
      */
     addFirstMessages({ tree, treeSpeaker, contents, insertAt = LAST, actor, writer = null, keep }) {
@@ -1417,13 +1398,13 @@ export class ChatEngine {
     }
 
     /**
-     * A new message as it is written to the tree: a first message linked to a card greeting of its character by its
-     * text (`linkedToCard`) and dated as that greeting (`greetingDated`), with who wrote its text (`authoredContent`)
+     * Stored form of a new message: authorship (`authoredContent`); for a first message also `linkedToCard` and
+     * `greetingDated`.
      * @param {bigint} tree
      * @param {bigint | null} parent null for a first message
      * @param {Record<string, any>} given
      * @param {Speaker | null} treeSpeaker
-     * @param {TreeGreeting[]} greetings the tree's card greetings; read only for a first message
+     * @param {TreeGreeting[]} greetings read only for a first message
      * @param {import('./message-authorship.js').MessageWriter | null} writer
      */
     async contentToStore(tree, parent, given, treeSpeaker, greetings, writer) {
@@ -1433,8 +1414,8 @@ export class ChatEngine {
     }
 
     /**
-     * A new opening holding a greeting of `card` (`linkedToCard`), dated by when the card wrote that greeting's text,
-     * which is when its own text was written; as given when it holds none, or the store doesn't know that time
+     * Dates an opening that holds a greeting of `card` with the greeting's text write time. Unchanged if it holds none
+     * or the time is unknown.
      * @param {Record<string, any>} content
      * @param {bigint} card
      * @returns {Promise<Record<string, any>>}
@@ -1446,14 +1427,14 @@ export class ChatEngine {
     }
 
     /**
-     * Records that store a new message, without its place among its alternatives
-     * @param {object[]} records where the records go
+     * Pushes the records for a new message, excluding its list place.
+     * @param {object[]} records
      * @param {bigint} tree
      * @param {bigint | null} parent
-     * @param {Record<string, any>} content as written (`contentToStore`)
+     * @param {Record<string, any>} content from `contentToStore`
      * @param {Speaker | null} speaker
      * @param {{ time: number, session: bigint | null, user: bigint, sendKey: Buffer | null }} at
-     * @returns {bigint} the new message
+     * @returns {bigint} new message id
      */
     newMessageRecords(records, tree, parent, content, speaker, { time, session, user, sendKey }) {
         const id = this.next.message++;
@@ -1472,13 +1453,13 @@ export class ChatEngine {
      * @param {(StateOp[] | null | undefined)[]} [p.changes]
      * @param {number} [p.author]
      * @param {string | null} [p.ref]
-     * @param {InsertPosition} [p.insertAt] where the first new message goes among its alternatives
+     * @param {InsertPosition} [p.insertAt] position of the first message among its alternatives
      * @param {Actor} p.actor
-     * @param {{ owner: DraftOwner } & DraftSave | null} [p.draftSent] the draft the append sends, with the changes it
-     *   was written with: what it sent is taken out of the draft, and what was written elsewhere stays
-     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the messages' texts are by
-     * @param {(import('./message-authorship.js').MessageWriter | null | undefined)[]} [p.writers] who each message's text
-     *   is by, in place of `writer`
+     * @param {{ owner: DraftOwner } & DraftSave | null} [p.draftSent] draft being sent; the sent text is removed from the
+     *   draft, concurrent edits elsewhere are kept
+     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer]
+     * @param {(import('./message-authorship.js').MessageWriter | null | undefined)[]} [p.writers] per-message override of
+     *   `writer`
      * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[], already_stored?: string[] }>}
      */
     appendMessages({ tree, treeSpeaker, after, contents, sendKeys = [], changes = [], author = AUTHOR.user, ref = null, insertAt = LAST, actor, draftSent = null, writer = null, writers = [] }) {
@@ -1564,8 +1545,7 @@ export class ChatEngine {
 
     /**
      * @param {bigint} tree
-     * @returns {Promise<CardGreetings>} the card greetings the tree's first message offers: a character's tree's
-     *   card's, a group's tree's current members' in member order
+     * @returns {Promise<CardGreetings>}
      */
     async cardGreetings(tree) {
         if (!this.people.greetingModel) return NO_GREETINGS;
@@ -1607,19 +1587,19 @@ export class ChatEngine {
     /**
      * @param {CardGreetings} card
      * @param {GreetingRef} greeting
-     * @returns {number} its place among the card greetings; -1 when the tree offers no such greeting
+     * @returns {number} index in `card`, or -1
      */
     static greetingAt(card, greeting) {
         return card.ids.findIndex((id, k) => id === greeting.id && card.cards[k] === greeting.card);
     }
 
     /**
-     * The alternative of a message, other than the one being edited, with its identity (`contentProbe`): a stored one,
-     * or at a tree's root a card greeting no stored opening holds, whose author is its character.
+     * A sibling with `identity` (`contentProbe`) other than `self`: a stored message, or at the root an unstored card
+     * greeting (authored by its character).
      * @param {bigint} tree
-     * @param {bigint | null} parent the message's parent; null for a first message
+     * @param {bigint | null} parent null for a first message
      * @param {string} identity
-     * @param {{ node?: bigint, greeting?: GreetingRef }} self the alternative being edited: its node, or the card greeting
+     * @param {{ node?: bigint, greeting?: GreetingRef }} self the alternative being edited
      * @returns {Promise<SameSwipe | null>}
      */
     async sameSwipe(tree, parent, identity, self) {
@@ -1629,8 +1609,7 @@ export class ChatEngine {
     }
 
     /**
-     * The card greeting no stored opening holds, other than `self`, with this identity; a card greeting makes no state
-     * changes
+     * An unstored card greeting other than `self` with `identity`; greetings have no state changes.
      * @param {bigint} tree
      * @param {string} identity
      * @param {{ greeting?: GreetingRef }} self
@@ -1649,8 +1628,8 @@ export class ChatEngine {
     /**
      * @param {bigint} tree
      * @param {SameSwipe} same
-     * @returns {Promise<{ node_id: string } | { greeting_id: number, avatar?: string }>} a card greeting by its id, and
-     *   by its character's avatar when that is not the tree's own
+     * @returns {Promise<{ node_id: string } | { greeting_id: number, avatar?: string }>} `avatar` is set for a greeting
+     *   of a character other than the tree's
      */
     async sameNamed(tree, same) {
         if ('node' in same) return { node_id: /** @type {string} */ ((await this.externalIds([same.node]))[0]) };
@@ -1660,7 +1639,7 @@ export class ChatEngine {
     }
 
     /**
-     * Records that make the session show `same`, with what it shows below it
+     * Records making the session show `same` and the line below it.
      * @param {bigint} tree
      * @param {bigint | null} parent
      * @param {SameSwipe} same
@@ -1673,16 +1652,16 @@ export class ChatEngine {
     }
 
     /**
-     * Records that store a card greeting no stored opening holds as the opening that holds it, written as a first
-     * message the page sends with that greeting's content is (`contentToStore`) and placed as `appendMessages` places it
+     * Stores an unstored card greeting as an opening: written via `contentToStore` like a page-sent first message, and
+     * placed as `appendMessages` does.
      * @param {bigint} tree
      * @param {Speaker | null} treeSpeaker
      * @param {GreetingRef} greeting
      * @param {bigint} user
      * @param {bigint} session
      * @param {import('./message-authorship.js').MessageWriter | null} writer
-     * @param {Placement} placing the commit's placement, whose records the opening's go in
-     * @returns {Promise<bigint>} the stored opening
+     * @param {Placement} placing the commit's placement
+     * @returns {Promise<bigint>} opening id
      */
     async storedGreeting(tree, treeSpeaker, greeting, user, session, writer, placing) {
         const records = placing.records;
@@ -1700,9 +1679,8 @@ export class ChatEngine {
     }
 
     /**
-     * For an alternative typed but not stored yet, `content`, under `after` (null: a first message, typed over the card
-     * greeting it names, if any): makes the session show the alternative with its text, when there is one; with
-     * `typing`, the session stays where it is.
+     * For unstored `content` being typed under `after` (null: a first message over the greeting it names, if any):
+     * if a sibling already has that text, shows it in the session, unless `typing`.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
@@ -1710,7 +1688,7 @@ export class ChatEngine {
      * @param {Record<string, any>} p.content
      * @param {boolean} p.typing
      * @param {Actor} p.actor
-     * @returns {Promise<{ node_id: string } | { greeting_id: number, avatar?: string } | null>} the alternative with that text
+     * @returns {Promise<{ node_id: string } | { greeting_id: number, avatar?: string } | null>} the sibling with that text
      */
     showSameSwipe({ tree, treeSpeaker, after, content, typing, actor }) {
         return this.serialized(tree, async () => {
@@ -1725,7 +1703,7 @@ export class ChatEngine {
             if (!typing) {
                 const records = [];
                 const { user, session } = await this.actorIds(actor, records);
-                if (session === null) throw new Error('An alternative is shown through a session');
+                if (session === null) throw new Error('showSameSwipe requires a session');
                 records.push(...await this.showRecords(tree, parent, same, user, session));
                 if (records.length) await this.store.commit(records);
             }
@@ -1734,8 +1712,8 @@ export class ChatEngine {
     }
 
     /**
-     * What the text written in a chat will be sent after: the message the session landed on; at the root, the opening
-     * it shows, stored or a card greeting; with none, the root
+     * What typed text will be sent after: the session's landing message; at the root, the shown opening (stored or a
+     * card greeting); else the root.
      * @param {{ tree: bigint, actor: Actor }} p
      * @returns {Promise<DraftOwner>}
      */
@@ -1755,10 +1733,10 @@ export class ChatEngine {
     }
 
     /**
-     * Runs a write holding, besides the tree's own, the lane of each other tree a draft it writes belongs to: a member's
-     * greeting draft is shared by the member's own chats and every group's
+     * Runs `write` also holding the lanes of other trees that share the drafts it writes (a member's greeting draft is
+     * shared by the member's chats and every group chat).
      * @template T
-     * @param {bigint} tree the tree whose lane the write already holds
+     * @param {bigint} tree lane already held
      * @param {(DraftOwner | null)[]} owners
      * @param {() => Promise<T>} write
      * @returns {Promise<T>}
@@ -1770,7 +1748,7 @@ export class ChatEngine {
 
     /**
      * @param {DraftOwner} owner
-     * @returns {Promise<string>} the draft's text, '' when there is none
+     * @returns {Promise<string>} '' if none
      */
     async draftOf(owner) {
         return (await this.draftAt(owner)).text;
@@ -1778,17 +1756,17 @@ export class ChatEngine {
 
     /**
      * @param {DraftOwner} owner
-     * @returns {Promise<{ text: string, version: bigint | null }>} the draft's text ('' when there is none) and version
+     * @returns {Promise<{ text: string, version: bigint | null }>} text is '' if none
      */
     async draftAt(owner) {
         return (await this.store.chatQuery('draft', owner)) ?? { text: '', version: null };
     }
 
     /**
-     * Keeps a text written over a draft: what it changed since the draft it was written over is laid over the draft as
-     * it is (`mergeDraft`), so nothing written elsewhere since is lost, and a save already in it changes nothing
-     * @param {{ tree: bigint, owner: DraftOwner, save: DraftSave, actor: Actor }} p tree: the chat it's written in
-     * @returns {Promise<string | null>} the draft now; null when the save's changes don't fit its text
+     * Applies the save's changes onto the current draft (`mergeDraft`), keeping concurrent edits; an already-applied
+     * save is a no-op.
+     * @param {{ tree: bigint, owner: DraftOwner, save: DraftSave, actor: Actor }} p tree: chat being typed in
+     * @returns {Promise<string | null>} resulting draft; null if the changes don't apply to the save's text
      */
     saveDraft({ tree, owner, save, actor }) {
         const base = baseOf(save.text, save.changes);
@@ -1817,11 +1795,10 @@ export class ChatEngine {
     }
 
     /**
-     * The greeting group an opening is in: its greeting's, of its character (`firstMessageCard`); 0n for one from no
-     * greeting, and for every opening of a group's own tree.
+     * `greetingGroup` of the opening's greeting (character from `firstMessageCard`); 0n for no greeting.
      * @param {bigint} tree
      * @param {Record<string, any>} content
-     * @param {bigint | null} speaker the character it is stored as spoken by
+     * @param {bigint | null} speaker stored speaker id
      * @returns {Promise<bigint>}
      */
     async openingGroup(tree, content, speaker) {
@@ -1832,8 +1809,8 @@ export class ChatEngine {
     }
 
     /**
-     * Whether an opening's edit moves it: into another greeting group, or into the place of the opening that holds its
-     * greeting by starting to hold it. Any other edit leaves it where it is.
+     * Whether an edit moves an opening: to another greeting group, or into the greeting-holder slot by starting to hold
+     * its greeting.
      * @param {bigint} tree
      * @param {Record<string, any>} before
      * @param {Record<string, any>} after
@@ -1850,16 +1827,15 @@ export class ChatEngine {
     }
 
     /**
-     * Records that put a new or regrouped opening last in its greeting's group, which the store takes as right before
-     * the opening that holds the greeting, unless it is that one (`messagePlace`). One from no greeting is appended last
-     * in group 0.
+     * Places a new or regrouped opening last in its greeting group; the store puts that right before the greeting
+     * holder unless it is the holder (`messagePlace`). Openings from no greeting go last in group 0.
      * @param {bigint} tree
      * @param {bigint} id
      * @param {Record<string, any>} content
-     * @param {bigint | null} speaker the character it is stored as spoken by
+     * @param {bigint | null} speaker stored speaker id
      * @param {bigint} user
      * @param {bigint | null} session
-     * @param {boolean} moving whether it is in a group already (a regroup), so that group 0 needs a record too
+     * @param {boolean} moving regroup of an already placed opening; group 0 then needs a record too
      * @returns {Promise<object[]>}
      */
     async rootPlacement(tree, id, content, speaker, user, session, moving) {
@@ -1869,8 +1845,8 @@ export class ChatEngine {
     }
 
     /**
-     * Records that put each message given, in turn, where `insertAt` says: the first at the place, each later one right
-     * after the one before; with `from`, each a version made from that message, where the store puts its versions.
+     * Returns a placer for successive messages: the first at `insertAt`, each later one right after the previous; with
+     * `from`, each is a version of that message (placed where the store puts versions).
      * @param {InsertPosition} insertAt
      * @param {bigint} user
      * @param {bigint | null} session
@@ -1912,9 +1888,8 @@ export class ChatEngine {
     }
 
     /**
-     * @param {object[]} probes what the store reads each identity from (`contentProbe`, or `{ message }` for a stored
-     *   message)
-     * @returns {Promise<string[]>} their identities
+     * @param {object[]} probes `contentProbe` results, or `{ message }` for stored messages
+     * @returns {Promise<string[]>}
      */
     async identityKeys(probes) {
         if (!probes.length) return [];
@@ -1925,7 +1900,7 @@ export class ChatEngine {
 
     /**
      * @param {Parameters<typeof contentProbe>} probe
-     * @returns {Promise<string>} the identity of a message written as `contentProbe` gives it
+     * @returns {Promise<string>}
      */
     async identityOf(...probe) {
         return (await this.identityKeys([contentProbe(...probe)]))[0];
@@ -1933,7 +1908,7 @@ export class ChatEngine {
 
     /**
      * @param {bigint[]} ids stored messages
-     * @returns {Promise<string[]>} their identities (`contentProbe`)
+     * @returns {Promise<string[]>}
      */
     identities(ids) {
         return this.identityKeys(ids.map(message => ({ message })));
@@ -1943,7 +1918,7 @@ export class ChatEngine {
      * @param {bigint} tree
      * @param {bigint | null} parent null for the tree's openings
      * @param {string} identity
-     * @returns {Promise<bigint[]>} the stored messages under `parent` with this identity
+     * @returns {Promise<bigint[]>} stored children of `parent` with `identity`
      */
     sameMessages(tree, parent, identity) {
         return this.store.chatQuery('sameMessages', { tree, ...(parent === null ? {} : { parent }), identity: Buffer.from(identity, 'latin1') });
@@ -1962,8 +1937,8 @@ export class ChatEngine {
     }
 
     /**
-     * The records that make message `stored` (as the `messages` read gives it) into `content`, each based on the
-     * version of the field it changes as read (`Conflict` in engine/changes.js)
+     * Records turning `stored` (from the `messages` query) into `content`; each is based on the field version read, so
+     * concurrent edits conflict (`Conflict` in engine/changes.js).
      * @param {any} stored
      * @param {Record<string, any>} content
      * @param {Speaker | null} speaker
@@ -2004,17 +1979,17 @@ export class ChatEngine {
     }
 
     /**
-     * Merges message `s`, edited to be the same message as `same`, into it (`Placement.merge`). A card greeting no stored
-     * opening holds is stored first when something is under `s` or a bookmark is on it; otherwise `s` is deleted and the
-     * session shows the greeting. The session shows `same`, with the conversation it showed after `s`.
+     * Merges `s`, edited to match `same`, into it (`Placement.merge`). If `same` is an unstored card greeting, it is
+     * stored first when `s` has children or bookmarks; otherwise `s` is deleted and the session shows the greeting.
+     * Afterward the session shows `same` with the line it showed below `s`.
      * @param {Placement} placing
      * @param {bigint} tree
      * @param {Speaker | null} treeSpeaker
-     * @param {any} s the stored message edited
+     * @param {any} s edited stored message
      * @param {SameSwipe} same
      * @param {{ user: bigint, session: bigint }} who
      * @param {import('./message-authorship.js').MessageWriter | null} writer
-     * @returns {Promise<SameSwipe>} what `s` merged into
+     * @returns {Promise<SameSwipe>} merge target
      */
     async mergeEdited(placing, tree, treeSpeaker, s, same, { user, session }, writer) {
         const records = placing.records;
@@ -2043,9 +2018,8 @@ export class ChatEngine {
     }
 
     /**
-     * An edit that makes a message the same message as another of its alternatives, or as a card greeting no stored
-     * opening holds, is not stored: a `finished` one merges the message into that alternative (`mergeEdited`); any
-     * other is refused.
+     * An edit giving a message the identity of a sibling (or of an unstored card greeting) isn't stored: if `finished`
+     * the message is merged into it (`mergeEdited`), otherwise the edit is rejected.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
@@ -2053,9 +2027,9 @@ export class ChatEngine {
      * @param {number} [p.author]
      * @param {string | null} [p.ref]
      * @param {Actor} p.actor
-     * @param {((content: Record<string, any>, speaker: bigint | null) => Record<string, any>) | null} [p.asStart] how a
-     *   first message is written, given the character it is stored as spoken by, in place of by the card as stored
-     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the edits' texts are by
+     * @param {((content: Record<string, any>, speaker: bigint | null) => Record<string, any>) | null} [p.asStart]
+     *   overrides how first messages are written (default: against the stored card)
+     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer]
      */
     editMessages({ tree, treeSpeaker, edits, author = AUTHOR.user, ref = null, actor, asStart = null, writer = null }) {
         const lorebooks = edits.flatMap(e => (Array.isArray(e.changes) ? e.changes : [])).filter(op => op?.key === WORLD_INFO).map(op => op.value);
@@ -2159,8 +2133,7 @@ export class ChatEngine {
     }
 
     /**
-     * Makes a card greeting the session's opening: the stored opening that holds it, with what goes under it, or the
-     * greeting itself when none does.
+     * Shows a card greeting as the session's opening: the stored opening holding it (with its line), else the greeting.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {GreetingRef} p.greeting
@@ -2181,9 +2154,8 @@ export class ChatEngine {
     }
 
     /**
-     * Moves the tab to a message. Going to a message shows the line under it that ended most recently: the one the tab
-     * showed after it, else the user's, else anyone's (`branchEnd`). With `node_id` null it goes to the tree's opening:
-     * the tab is at the tree's root, showing its default greeting, and nothing is stored.
+     * Moves the tab to `node_id`, showing the most recently ended line below it: the tab's own, else the user's, else
+     * anyone's (`branchEnd`). `node_id` null goes to the root with the default greeting and stores nothing.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.node_id
@@ -2195,7 +2167,7 @@ export class ChatEngine {
     }
 
     /**
-     * goTo, inside a write already serialized on the tree
+     * `goTo` for callers already serialized on the tree.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.node_id
@@ -2208,7 +2180,7 @@ export class ChatEngine {
         if (!s) return { ok: false, reason: 'unknown node' };
         const records = [];
         const { user, session } = await this.actorIds(actor, records);
-        if (session === null) throw new Error('A tab moves through itself');
+        if (session === null) throw new Error('goTo requires a session');
         const moves = await this.selectRecords(tree, s.parent, s.id, user, session);
         const [now] = await this.store.chatQuery('sessions', { ids: [session] });
         const shown = await this.store.chatQuery('followed', { tree, ...(s.parent === null ? {} : { at: s.parent }), session, user });
@@ -2243,8 +2215,8 @@ export class ChatEngine {
     /**
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {GreetingRef | null} p.greeting the chosen greeting; null for the tree's default
-     * @param {number} [p.epoch] its card's default epoch
+     * @param {GreetingRef | null} p.greeting null for the tree's default
+     * @param {number} [p.epoch] the card's default epoch
      * @param {Actor} p.actor
      */
     chooseCardGreeting({ tree, greeting, epoch = 0, actor }) {
@@ -2252,7 +2224,7 @@ export class ChatEngine {
     }
 
     /**
-     * chooseCardGreeting, inside a write already serialized on the tree
+     * `chooseCardGreeting` for callers already serialized on the tree.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {GreetingRef | null} p.greeting
@@ -2262,7 +2234,7 @@ export class ChatEngine {
     async chooseCardGreetingNow({ tree, greeting, epoch, actor }) {
         const records = [];
         const { user, session } = await this.actorIds(actor, records);
-        if (session === null) throw new Error('A greeting is chosen through a session');
+        if (session === null) throw new Error('chooseCardGreeting requires a session');
         const choice = await this.choiceRecords(tree, greeting, epoch, user, session);
         if (!choice.length) return { ok: true };
         records.push(...choice);
@@ -2273,10 +2245,10 @@ export class ChatEngine {
     /**
      * @param {bigint} tree
      * @param {GreetingRef | null} greeting null for the tree's default
-     * @param {number} epoch its card's default epoch
+     * @param {number} epoch the card's default epoch
      * @param {bigint} user
      * @param {bigint} session
-     * @returns {Promise<object[]>} none when the session shows that greeting already
+     * @returns {Promise<object[]>} empty if the session already shows that greeting
      */
     async choiceRecords(tree, greeting, epoch, user, session) {
         const [now] = await this.store.chatQuery('sessions', { ids: [session] });
@@ -2293,7 +2265,6 @@ export class ChatEngine {
     }
 
     /**
-     * Moves a message among its alternatives.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string} p.node_id
@@ -2328,7 +2299,7 @@ export class ChatEngine {
      * @param {Record<string, any>} p.content
      * @param {string | null} [p.sendKey]
      * @param {Actor} p.actor
-     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who its text is by
+     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer]
      */
     graftMessage({ tree, treeSpeaker, after, before, content: given, sendKey = null, actor, writer = null }) {
         return this.serialized(tree, async () => {
@@ -2664,7 +2635,7 @@ export class ChatEngine {
      * @returns {Promise<{ path: bigint[], fi: number, li: number } | { ok: false, reason: string }>}
      */
     async cutRange(p, session) {
-        if (session === null) throw new Error('A path is cut through a session');
+        if (session === null) throw new Error('cutRange requires a session');
         const [a, b] = await Promise.all([this.messageOf(p.tree, p.first), this.messageOf(p.tree, p.last)]);
         if (!a || !b) return { ok: false, reason: 'unknown node' };
         const path = await this.currentPath(p.tree, session);
@@ -2726,7 +2697,7 @@ export class ChatEngine {
             if (node_id !== null && !s) return { ok: false, reason: 'unknown node' };
             const records = [];
             const actorIds = await this.actorIds(actor, records);
-            if (actorIds.session === null) throw new Error('A bookmark is made through a session');
+            if (actorIds.session === null) throw new Error('createBookmark requires a session');
             let label = name ?? chatNameAt(await this.owner(tree), this.now());
             if (suggested || name === null) label = await freeName(label, n => this.nameTaken(tree, n));
             else if (await this.nameTaken(tree, label)) return { ok: false, reason: 'name taken' };
@@ -2745,8 +2716,8 @@ export class ChatEngine {
      * @param {Speaker | null} p.treeSpeaker
      * @param {string | null} p.name
      * @param {Record<string, any>[]} p.messages
-     * @param {Record<string, unknown>} [p.metadata] an upstream chat's `chat_metadata`; its chat variables
-     *   (`variables`) aren't kept, and its locked background becomes the chat's statement of the background
+     * @param {Record<string, unknown>} [p.metadata] upstream `chat_metadata`; `variables` is dropped, a locked
+     *   background becomes the chat's background statement
      * @param {Actor} p.actor
      * @param {boolean} [p.bookmark]
      * @returns {Promise<{ ok: true, bookmark: bigint | null, name: string | null, node_ids: string[] } | { ok: false, reason: string }>}
@@ -2834,10 +2805,10 @@ export class ChatEngine {
     }
 
     /**
-     * Takes back the statements a message itself makes for the keys, so what is stated above it holds under it again.
+     * Removes message `at`'s own statements for `keys`, so inherited values apply again.
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {string} p.at the message
+     * @param {string} p.at message node id
      * @param {string[]} p.keys
      * @param {Actor} p.actor
      * @returns {Promise<{ ok: true } | { ok: false, reason: 'unknown message' }>}
@@ -2865,8 +2836,8 @@ export class ChatEngine {
      * @param {string[]} p.unset
      * @param {Actor} p.actor
      * @param {number} [p.author]
-     * @param {(state: Record<string, unknown>) => { set?: Record<string, unknown>, unset?: string[] }} [p.edit] more
-     *   changes, made from the metadata at `at` as it is when they're written
+     * @param {(state: Record<string, unknown>) => { set?: Record<string, unknown>, unset?: string[] }} [p.edit] extra
+     *   changes computed from the metadata at `at` at write time
      */
     mergeMetadata({ tree, at, set, unset, actor, author = AUTHOR.user, edit }) {
         return this.serialized(tree, async () => {
@@ -3160,8 +3131,8 @@ export class ChatEngine {
     }
 
     /**
-     * The rows of a tree's list (`engine/src/store/recent_history.rs` `listed`): its tips, and its bookmarks at messages no
-     * tip shows. A row shows a message (`at`; null for a bookmark at the tree's root) and the bookmark naming it, if any.
+     * Rows of a tree's chat list (`listed` in engine/src/store/recent_history.rs): its tips, plus bookmarks at messages
+     * no tip shows.
      * @param {bigint} tree
      * @param {{ kind: 'at' | 'group' | 'bookmark', message: bigint | null, split: bigint | null, leaves: number, bookmark: bigint | null, key: [bigint, bigint, bigint] }[]} items
      * @param {boolean} withMetadata
@@ -3222,7 +3193,7 @@ export class ChatEngine {
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string} p.search
-     * @param {string} [p.after] a row's `position`: the rows after it
+     * @param {string} [p.after] `position` of the row to continue after
      * @param {number} p.limit
      * @param {boolean} [p.withMetadata]
      * @param {string} [p.scanCursor]
@@ -3250,7 +3221,6 @@ export class ChatEngine {
     }
 
     /**
-     * The first bookmark at each message, if any.
      * @param {bigint[]} ids
      * @returns {Promise<(bigint | null)[]>}
      */
@@ -3261,8 +3231,8 @@ export class ChatEngine {
     }
 
     /**
-     * Deletes what only the line ending at a message holds: from the message below where it splits off to that message.
-     * @param {EditRequest & { node_id: string }} p `node_id`: the line's tip
+     * Deletes the part of the line unique to tip `node_id`: from just below its split point down to the tip.
+     * @param {EditRequest & { node_id: string }} p
      */
     deleteLine(p) {
         return this.edit(p, async () => {
@@ -3286,11 +3256,11 @@ export class ChatEngine {
     }
 
     /**
-     * Recent history (`engine/src/store/recent_history.rs`): a page of entries, the latest activity first. An entry is a
-     * message tabs are at (`at`), or a group of the leaves that split off at one message (`group`), shown as its latest leaf.
+     * A page of recent history (engine/src/store/recent_history.rs), latest activity first. Entries are messages tabs
+     * are at (`at`) or groups of leaves split off at one message (`group`), shown as the latest leaf.
      * @param {object} p
-     * @param {bigint | null} p.tree the tree's entries; null: every tree's
-     * @param {string | null} [p.before] the `next` of the page before
+     * @param {bigint | null} p.tree null for all trees
+     * @param {string | null} [p.before] previous page's `next`
      * @param {number} p.limit
      * @returns {Promise<{ entries: HistoryEntry[], next: string | null }>}
      */
@@ -3301,10 +3271,10 @@ export class ChatEngine {
     }
 
     /**
-     * A page of a group's leaves (`recentHistory`), the latest first, its shown leaf among them.
+     * A page of a `recentHistory` group's leaves, latest first, including the shown one.
      * @param {object} p
-     * @param {string} p.group the entry's `group`
-     * @param {string | null} [p.before] the `next` of the page before
+     * @param {string} p.group
+     * @param {string | null} [p.before] previous page's `next`
      * @param {number} p.limit
      * @returns {Promise<{ leaves: HistoryMessage[], next: string | null }>}
      */
@@ -3340,7 +3310,7 @@ export class ChatEngine {
     }
 
     /**
-     * @param {any[]} rows the engine's `recentHistory` rows
+     * @param {any[]} rows engine `recentHistory` rows
      * @returns {Promise<HistoryEntry[]>}
      */
     async historyEntries(rows) {
@@ -3485,11 +3455,11 @@ export class ChatEngine {
 
 
     /**
-     * Each message's place among its siblings: a reply's among its parent's replies, an opening's among the tree's
-     * openings, card greetings no stored opening holds counted in (`firstMessageSwipes`' order).
+     * Index and sibling count of each message; for openings, unstored card greetings count as siblings
+     * (`firstMessageSwipes` order).
      * @param {bigint} tree
-     * @param {bigint[]} ids stored messages of the tree
-     * @param {Map<bigint, any>} [given] their stored rows, when the caller has read them
+     * @param {bigint[]} ids
+     * @param {Map<bigint, any>} [given] stored rows, if already read
      * @returns {Promise<{ index: number, count: number }[]>}
      */
     async siblingPlaces(tree, ids, given) {
@@ -3507,8 +3477,7 @@ export class ChatEngine {
     }
 
     /**
-     * The message at `index` among `parent`'s replies, or among the tree's openings when `parent` is null, where a
-     * card greeting no stored opening holds has a place of its own.
+     * Sibling at `index` under `parent`, or among the openings when `parent` is null (unstored card greetings count).
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.parent
@@ -3532,11 +3501,11 @@ export class ChatEngine {
     }
 
     /**
-     * Where a card greeting no stored opening stands in for is among a tree's openings, and its card's default epoch
+     * Index among the openings of an unstored card greeting, with its card's default epoch.
      * @param {bigint} tree
      * @param {GreetingRef} greeting
-     * @returns {Promise<{ index: number, count: number, epoch: number } | null>} null when the tree offers no such greeting,
-     *   or an opening stands in for it
+     * @returns {Promise<{ index: number, count: number, epoch: number } | null>} null if the tree doesn't offer it or a
+     *   stored opening holds it
      */
     async greetingPlace(tree, greeting) {
         const openings = await this.openings(tree, { greeting });
@@ -3545,11 +3514,10 @@ export class ChatEngine {
     }
 
     /**
-     * A message's place among its siblings (`siblingAt`'s places)
+     * Position among siblings, in `siblingAt` indexes.
      * @param {bigint} tree
-     * @param {{ node_id: string } | { greeting: GreetingRef }} of a stored message, or a card greeting no stored opening
-     *   holds
-     * @returns {Promise<{ parent: string | null, index: number, count: number } | null>} null when it is none of the tree's
+     * @param {{ node_id: string } | { greeting: GreetingRef }} of stored message or unstored card greeting
+     * @returns {Promise<{ parent: string | null, index: number, count: number } | null>} null if not in the tree
      */
     async placeOf(tree, of) {
         if ('node_id' in of) {
@@ -3563,15 +3531,15 @@ export class ChatEngine {
     }
 
     /**
-     * The siblings beside each message (`besideIndex`), each as the page would show it gone to (`goTo`): the sibling,
-     * and under it the line that ended there most recently.
+     * Neighbor siblings of each message (`besideIndex`), each with the line `goTo` would show: the sibling and the most
+     * recently ended line below it.
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {({ node_id: string } | { greeting: GreetingRef })[]} p.of as `placeOf` takes them
+     * @param {({ node_id: string } | { greeting: GreetingRef })[]} p.of see `placeOf`
      * @param {Actor} p.actor
-     * @returns {Promise<({ before: Record<string, any>[] | null, after: Record<string, any>[] | null } | null)[]>} null for
-     *   a message that is none of the tree's; a card greeting no stored opening holds is the opening the session would
-     *   show, with its `greeting`
+     * @returns {Promise<({ before: Record<string, any>[] | null, after: Record<string, any>[] | null } | null)[]>} null
+     *   for messages not in the tree; an unstored card greeting appears as the opening the session would show, with
+     *   `greeting`
      */
     async nearSiblings({ tree, of, actor }) {
         const { user, session } = await this.knownActorIds(actor);
@@ -3602,8 +3570,8 @@ export class ChatEngine {
     }
 
     /**
-     * Moves the tab to the message at a place among its siblings (`siblingAt`): a stored one as `goTo` does, a card
-     * greeting no stored opening holds as the tab's choice of greeting.
+     * Moves the tab to the sibling at `index` (`siblingAt`): `goTo` for a stored message, a greeting choice for an
+     * unstored card greeting.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.parent
@@ -3619,15 +3587,14 @@ export class ChatEngine {
     }
 
     /**
-     * Moves the tab to the sibling beside a message (`besideIndex`), as `goToSibling` does.
+     * Moves the tab to the sibling on `side` (`besideIndex`), like `goToSibling`.
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {{ node_id: string } | { greeting: GreetingRef }} p.of the message moved from, as `placeOf` takes it
+     * @param {{ node_id: string } | { greeting: GreetingRef }} p.of starting message, see `placeOf`
      * @param {'before' | 'after'} p.side
      * @param {Actor} p.actor
      * @returns {Promise<{ ok: true, node_id: string | null } | { ok: false, reason: 'unknown node' | 'no sibling' }>}
-     *   node_id null for a card greeting; 'unknown node' when the message moved from is none of the tree's, 'no sibling'
-     *   when it has none on that side
+     *   node_id null for a card greeting
      */
     goBeside({ tree, of, side, actor }) {
         return this.serialized(tree, async () => {
@@ -3640,10 +3607,10 @@ export class ChatEngine {
     }
 
     /**
-     * Moves the tab to a message: a card greeting no stored opening holds, as the tab's choice of greeting
+     * Moves the tab to `to`; an unstored card greeting becomes the tab's greeting choice.
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {{ node_id: string } | { greeting: GreetingRef }} p.to as `placeOf` takes it
+     * @param {{ node_id: string } | { greeting: GreetingRef }} p.to see `placeOf`
      * @param {Actor} p.actor
      * @returns {Promise<{ ok: true, node_id: string | null } | { ok: false, reason: 'unknown node' }>}
      */
@@ -3660,7 +3627,7 @@ export class ChatEngine {
     }
 
     /**
-     * goToSibling's move, inside a write already serialized on the tree
+     * `goToSibling`'s move for callers already serialized on the tree.
      * @param {bigint} tree
      * @param {{ id: bigint } | { greeting: GreetingRef, epoch: number }} there
      * @param {Actor} actor
@@ -3695,8 +3662,7 @@ export class ChatEngine {
     }
 
     /**
-     * Messages of a line as the page is sent them: each with its id, its place among its siblings and what it derives
-     * (bookmarks made at it, whether it has an itemized prompt)
+     * Page form of a line's messages: id, sibling position, bookmarks at each, and the itemized-prompt flag.
      * @param {bigint} tree
      * @param {bigint[]} ids
      */

@@ -26,7 +26,7 @@ const POSITIONS = new Set(Object.values(INJECTION_POSITIONS));
 const ROLES = new Set(Object.values(INJECTION_ROLES));
 
 /**
- * An injection as a chat stores it. `filter` is the source of an STscript closure that decided whether it applies.
+ * `filter`: STscript closure source deciding whether the injection applies.
  * @typedef {object} StoredInjection
  * @property {string} value
  * @property {number} position
@@ -59,8 +59,7 @@ export function storedInjections(chatMetadata) {
 }
 
 /**
- * The injections of a chat that go into its prompts, by their prompt key. One with a filter never does: the filter can't
- * be evaluated.
+ * Prompt injections by prompt key. Filtered injections are skipped: the server can't evaluate STscript.
  * @param {Record<string, unknown> | null | undefined} chatMetadata
  * @returns {import('./prompt/injections.js').Injections}
  */
@@ -89,7 +88,7 @@ export function chatInjections(chatMetadata) {
  * @param {Record<string, unknown>} body `{ text, position?, depth?, role?, scan? }`: position 'before' | 'after' |
  *   'chat' | 'none' (default 'after'), role 'system' | 'user' | 'assistant' (default 'system'), depth a whole number
  *   of messages (default 4)
- * @returns {StoredInjection | string} the injection, or why the request is refused
+ * @returns {StoredInjection | string} the injection, or a refusal reason
  */
 export function injectionOf(body) {
     const { text, position = 'after', depth = DEFAULT_DEPTH, role = 'system', scan = false } = body;

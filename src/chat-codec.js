@@ -291,7 +291,7 @@ export function encodeMessage(message, time, speaker) {
 
 /**
  * @param {Stored} stored
- * @returns {bigint | null} the character a stored message is spoken as
+ * @returns {bigint | null} speaker character id
  */
 export function speakerIdOf(stored) {
     const over = stored.values.find(v => v.field === META.speaker);

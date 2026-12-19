@@ -54,7 +54,7 @@ async function fresh(engine) {
         const at = (await chats.pointer(a.session))?.at ?? null;
         return (/** @type {any} */ (await chats.load({ tree: t, at }))).messages.map((/** @type {any} */ m) => m.node_id);
     };
-    /** @returns {Promise<string[]>} each parent's messages that are the same message as another under it */
+    /** @returns {Promise<string[]>} messages with a same-identity sibling */
     const duplicates = async () => {
         const found = [];
         /** @type {(bigint | null)[]} */

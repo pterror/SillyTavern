@@ -29,14 +29,13 @@ const TRACKED_SESSIONS_MAX = 256;
  */
 
 /**
- * The worlds a reply in the chat reads, as generation chooses them (`resolveWorldInfoCandidates`): the ones used in
- * every chat, the character's own world (unless its card's book stands in for it) and its extra books, the chat's and
- * the persona's. A group's chat reads its members'. A card's own book is not among them: none of its entries can be
- * opened on the worldbuilding page, so none is linked.
+ * Books a reply in this chat reads, matching `resolveWorldInfoCandidates`: global selection, each member's main world
+ * (unless the embedded card book replaces it) and extra books, the chat book, and the persona book. Embedded card books
+ * are excluded: their entries can't be opened on the worldbuilding page.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
  * @param {bigint} tree
- * @param {Record<string, unknown>} metadata the chat's, where it is shown
+ * @param {Record<string, unknown>} metadata chat metadata at the shown position
  * @returns {Promise<bigint[]>}
  */
 export async function chatWorlds(directories, store, tree, metadata) {
@@ -68,11 +67,10 @@ export async function chatWorlds(directories, store, tree, metadata) {
 }
 
 /**
- * The characters taking part in the chat (their avatars) and its group's id, null for a character's chat; null when the
- * chat has no owner.
  * @param {import('./user-stores.js').UserStore} store
  * @param {bigint} tree
- * @returns {Promise<{ group: string | null, members: string[] } | null>}
+ * @returns {Promise<{ group: string | null, members: string[] } | null>} null if the tree has no owner; `group` null for
+ *   a character chat
  */
 async function chatMembers(store, tree) {
     const [owner] = await store.lib.store.libraryKeys([tree]);
@@ -85,12 +83,12 @@ async function chatMembers(store, tree) {
 }
 
 /**
- * Whether a reply in the chat reads `book`: one of `chatWorlds`, or the own book of a character taking part in it whose
- * card names no world that stands in for it (`getCharacterLore`).
+ * Whether a reply in the chat reads `book`: one of `chatWorlds`, or a member's embedded card book when the card's
+ * world link isn't FILE (`getCharacterLore`).
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
  * @param {bigint} tree
- * @param {{ user: string, session: string | null }} actor whose place in the chat it is read at
+ * @param {{ user: string, session: string | null }} actor whose chat position is read
  * @param {bigint} book
  * @returns {Promise<boolean>}
  */
@@ -107,10 +105,10 @@ export async function chatReadsBook(directories, store, tree, actor, book) {
 }
 
 /**
- * Where each text writes a name of an entry of `books`, newest first: the texts share `maxReads` reads. A text that
- * the reads left can't look through whole is answered only when it is the first, which had them all (`complete`
- * false: the links found are right, a later word may be a name it didn't reach); the rest are not answered, so the
- * page asks for them again when it shows them. Every name is matched as the entry's world matches it.
+ * Entry-name matches in `texts` (newest first) for entries of `books`, using each world's matching rules. The texts
+ * share a budget of `maxReads`. If the budget runs out mid-text, only the first text is answered, with
+ * `complete: false` (found links are correct, later names may be missed); the others are omitted and the page
+ * requests them again when shown.
  * @param {References} references
  * @param {bigint[]} books
  * @param {LinkedText[]} texts
@@ -164,7 +162,7 @@ const trackedBySession = new Map();
 let nameStylesOf = async () => ({ styles: {}, things: {} });
 
 /**
- * The looks area's resolution, which the server's wiring hands in.
+ * Sets the name-style resolver; called by the server wiring.
  * @param {NameStylesOf} resolve
  */
 export function resolveChatLinkNameStyles(resolve) {
@@ -172,7 +170,7 @@ export function resolveChatLinkNameStyles(resolve) {
 }
 
 /**
- * Forgets the links tracked for the sessions of the user `handle`, as for an account closed.
+ * Drops tracked links for all sessions of user `handle` (e.g. account closed).
  * @param {string} handle
  */
 export function forgetChatLinks(handle) {
@@ -216,7 +214,7 @@ async function linksFor(directories, store, chat, texts, { adding, handle }) {
 }
 
 /**
- * Each linked entry's world, where it opens, and its own picture, which its look may place beside its name.
+ * World, open location and picture of each linked entry; the name style may show the picture beside the name.
  * @param {import('./user-stores.js').UserStore} store
  * @param {string[]} things
  * @returns {Promise<Record<string, LinkedEntry>>}
@@ -250,13 +248,13 @@ async function linkedEntries(store, things) {
 const displayedText = message => (message && typeof message.mes === 'string' ? message.mes : null);
 
 /**
- * The links an old answer carries for the messages it carries (`messages`, newest last, as a chat's path is), kept as
- * what the tab's chat draws, so a change of a name pushes them again. A request with no tab gets none.
+ * Links for `messages` (newest last, path order). Tracked per tab session so a name change pushes them again;
+ * undefined without a tab session.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {(Record<string, any> | null | undefined)[]} messages
- * @param {{ adding?: boolean, metadata?: Record<string, unknown> }} [o] adding: more of what the tab shows, kept with
- * what it held; metadata: the chat's where it is shown, when the answer has it
+ * @param {{ adding?: boolean, metadata?: Record<string, unknown> }} [o] adding: add to the tab's tracked messages
+ *   instead of replacing them; metadata: chat metadata at the shown position, if the caller has it
  * @returns {Promise<ChatLinks | undefined>}
  */
 export async function chatLinks(directories, chat, messages, { adding = true, metadata } = {}) {
@@ -271,7 +269,7 @@ export async function chatLinks(directories, chat, messages, { adding = true, me
 }
 
 /**
- * The links of stored messages by their ids, read as the chat shows them.
+ * `chatLinks` for stored messages by node id, as displayed.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {unknown[]} nodeIds newest last
@@ -306,7 +304,7 @@ async function landingMetadata(store, tree, actor) {
 
 export const CHAT_LINKS_EVENT = 'chat-links';
 
-// The records that can change which words are an entry's name or which worlds a chat reads.
+// Record kinds that can change entry names or which books a chat reads.
 const KINDS_OF_ENTITIES = new Set(['textValue', 'jsonValue', 'valueDelete', 'itemPlace', 'itemDelete', 'histSet', 'histDelete', 'histEdit']);
 const KINDS_ALWAYS = new Set(['entityDelete', 'histEntityDelete', 'histRestore', 'histRevert', 'nameSuggestionMark', 'bookChoose', 'stateUnset']);
 const NAMED_TYPES = new Set([TYPE.entry, TYPE.book, TYPE.character]);
@@ -343,15 +341,15 @@ async function relink(session, sessionLinks, store) {
 const relinking = new Set();
 
 /**
- * Resolves once no push of relinked chats is running or waiting.
+ * Resolves when no relink push is running or queued.
  * @returns {Promise<void>}
  */
 export async function chatLinksSettled() {
     while (relinking.size > 0) await Promise.all(relinking);
 }
 
-// One relink at a time per store, each reading the store after every commit it covers: pushes leave in the order of
-// the commits they answer, so the last one a tab gets is never older than one before it.
+// One relink at a time per store, each reading after all commits it covers, so pushes go out in commit order and a
+// tab never receives an older push after a newer one.
 onUserStoreOpened(({ events, lib, handle }) => {
     let pending = /** @type {any[] | null} */ (null);
     let running = /** @type {Promise<void> | null} */ (null);

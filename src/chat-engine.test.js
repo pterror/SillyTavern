@@ -61,8 +61,7 @@ function normalized(messages, names) {
 }
 
 /**
- * The messages as the old store holds them, which records no `extra.generated`: each message or alternative the given
- * ones name records the given spans
+ * Messages as the old store holds them (no `extra.generated`), with `recorded` spans set by name.
  * @param {any[]} messages
  * @param {Map<string, [number, number][]>} recorded by name
  * @param {string} label
