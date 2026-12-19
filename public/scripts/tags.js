@@ -43,25 +43,24 @@ export {
     rereadResidentEntityTagIds,
 };
 
-/** Which field of a list's tag filters keeps an actionable filter's state. */
+/** `SavedTagFilters` field holding each actionable filter's state. */
 const ACTIONABLE_FILTER_FIELDS = Object.freeze({
     GROUP: 'groups',
     FAV: 'favorites',
 });
 
 /**
- * A list's tag filters, as the view setting keeping them
+ * A list's tag filters as stored in its `tag_filters` view setting.
  * @typedef {{ selected: string[], excluded: string[], favorites?: 'SELECTED' | 'EXCLUDED', groups?: 'SELECTED' | 'EXCLUDED' }} SavedTagFilters
  */
 
 /**
- * Where a list's tag filters are kept: a view setting.
  * @typedef {{ read(): unknown, write(value: unknown): void }} TagFiltersStore
  */
 
 /**
  * @param {FilterHelper} filterHelper
- * @returns {TagFiltersStore | null} null for a list whose filters aren't kept
+ * @returns {TagFiltersStore | null} null when `filterHelper` belongs to no character list
  */
 function tagFiltersStore(filterHelper) {
     const list = characterListOf(filterHelper);
@@ -69,14 +68,14 @@ function tagFiltersStore(filterHelper) {
     return { read: () => list.view.get('tag_filters', null), write: value => list.view.set('tag_filters', value) };
 }
 
-/** @returns {FilterHelper[]} the filters of every list with a tag bar */
+/** @returns {FilterHelper[]} filters of every character list */
 function tagFilterHelpers() {
     return characterLists().map(list => list.filter);
 }
 
 /**
  * @param {TagFiltersStore} store
- * @returns {SavedTagFilters} a copy
+ * @returns {SavedTagFilters} a sanitized copy
  */
 function savedTagFilters(store) {
     const saved = /** @type {any} */ (store.read());
@@ -90,7 +89,7 @@ function savedTagFilters(store) {
 }
 
 /**
- * Keeps a list's tag filters; none set takes the statement back.
+ * Writes `filters` to `store`; writes undefined when no filter is set, clearing the setting.
  * @param {TagFiltersStore} store
  * @param {SavedTagFilters} filters
  */
@@ -100,7 +99,7 @@ function saveTagFilters(store, filters) {
 }
 
 /**
- * Keeps a tag's filter state among a list's tag filters.
+ * Sets `tagId`'s filter state in `store`.
  * @param {TagFiltersStore} store
  * @param {string} tagId
  * @param {string} state
@@ -115,7 +114,7 @@ function saveTagFilterState(store, tagId, state) {
 }
 
 /**
- * Keeps an actionable filter's state (favorites, groups) among a list's tag filters.
+ * Sets an actionable filter's state (favorites, groups) in `store`.
  * @param {TagFiltersStore} store
  * @param {'favorites' | 'groups'} field
  * @param {string} state
@@ -139,7 +138,7 @@ function tagDefinitionToStore(tag) {
 }
 
 /**
- * Holds the looks of the tags an answer carries.
+ * Adds a response's `nameStyles` to `TAG_NAME_STYLES`.
  * @param {any} withNameStyles
  */
 function setTagNameStyles(withNameStyles) {
@@ -223,7 +222,7 @@ const TAG_FOLDER_DEFAULT_TYPE = 'NONE';
  * @property {string} [folder_type]
  * @property {string} [filter_state]
  * @property {number} [sort_order]
- * @property {string} [thing] its entity id, which its look is drawn by; the server's, never stored
+ * @property {string} [thing] entity id used to look up its name style; set by the server, never stored
  * @property {number} [create_date]
  * @property {boolean} [is_hidden_on_character_card]
  * @property {function} [action]
@@ -398,7 +397,7 @@ async function reportTagAssignsNotAsRequested() {
 }
 
 function reportTagSavesNotStored() {
-    reportTagAssignsNotAsRequested().catch(error => console.error('Could not report assigns of deleted tags:', error));
+    reportTagAssignsNotAsRequested().catch(error => console.error('reportTagSavesNotStored: reportTagAssignsNotAsRequested failed:', error));
     const notStored = tagSavesNotStored.splice(0);
     if (!notStored.length) return;
 
@@ -410,7 +409,7 @@ function reportTagSavesNotStored() {
     toastr.error(lines.join('<br />'), t`Tags could not be saved`, { escapeHtml: false, timeOut: 0, extendedTimeOut: 0 });
 
     rereadResidentEntityTagIds(notStored.map(x => x.key).filter(onlyUnique))
-        .catch(error => console.error('Could not re-read tags after a failed save:', error));
+        .catch(error => console.error('reportTagSavesNotStored: rereadResidentEntityTagIds failed:', error));
 }
 
 /**
@@ -937,7 +936,7 @@ async function postTagQuery(body) {
         if (response.status === 400 && reason === 'invalid-cursor') return 'invalid-cursor';
         if (!response.ok) throw new Error(response.statusText);
         const tagPage = await response.json();
-        if (tagPage?.unchanged !== true && !Array.isArray(tagPage?.rows)) throw new Error('no rows in the answer');
+        if (tagPage?.unchanged !== true && !Array.isArray(tagPage?.rows)) throw new Error('response has no rows');
         setTagNameStyles(tagPage);
         return tagPage;
     } catch (error) {
@@ -996,7 +995,7 @@ const TAG_FIELD_REDRAWS = {
 async function resyncRejectedTag(id) {
     const tagLookup = await fetchTags('/api/tags/by-ids', { ids: [id] });
     if (!tagLookup || !Array.isArray(tagLookup.tags)) {
-        console.error(`Could not re-read refused tag ${id}`);
+        console.error(`resyncRejectedTag: /api/tags/by-ids failed for ${id}`);
         return;
     }
 
@@ -1014,7 +1013,7 @@ async function resyncRejectedTag(id) {
  * @param {Tag} serverTag
  */
 function takeServerTagFields(local, serverTag) {
-    // A tag's filter_state is the page's own, never the stored copy's.
+    // filter_state is page-local; keep it rather than taking the server's.
     const hadFilterState = Object.hasOwn(local, 'filter_state');
     const filterState = local.filter_state;
     for (const key of Object.keys(local)) {
@@ -1182,18 +1181,18 @@ async function dropTagsLocally(drops) {
 }
 
 /**
- * dropTagsLocally() for one tag.
+ * `dropTagsLocally()` for a single tag.
  * @param {string} id
  * @param {{ replaceWithId?: string }} [options]
- * @returns {Promise<{ hadFilter: boolean, moved: boolean }>} what became of the tag filters on `id` (moveTagFilters())
+ * @returns {Promise<{ hadFilter: boolean, moved: boolean }>} result of `moveTagFilters()` for `id`
  */
 async function dropTagLocally(id, { replaceWithId } = {}) {
     return (await dropTagsLocally([{ id, replaceWithId }])).get(id);
 }
 
 /**
- * Entities whose re-read tags were not taken because a tag save of this tab's for them was unanswered, or was
- * answered after the read began. They are re-read once every pending save is answered.
+ * Entity keys whose re-read was discarded because one of this tab's tag saves for them was pending, or completed after
+ * the read started. Re-read once `tagSavesPending` reaches 0.
  * @type {Set<string>}
  */
 const tagRereadsWaiting = new Set();
@@ -1202,7 +1201,7 @@ function rereadEntitiesLeftWaiting() {
     if (!tagRereadsWaiting.size) return;
     const keys = [...tagRereadsWaiting];
     tagRereadsWaiting.clear();
-    rereadResidentEntityTagIds(keys).catch(error => console.error('Could not re-read tags after saving:', error));
+    rereadResidentEntityTagIds(keys).catch(error => console.error('rereadEntitiesLeftWaiting: rereadResidentEntityTagIds failed:', error));
 }
 
 /** @returns {Map<string, string[]>} */
@@ -1234,7 +1233,7 @@ async function rereadResidentEntityTagIds(onlyKeys) {
             const fetchStamp = tagFetchStamp();
             const tagIdsByKey = await fetchTags('/api/tags/for', { ids: keys.slice(i, i + TAG_REQUEST_MAX_IDS) });
             if (!tagIdsByKey) {
-                console.error('Could not re-read the tags of resident characters and groups');
+                console.error('rereadResidentEntityTagIds: /api/tags/for failed');
                 return false;
             }
             for (const [key, serverIds] of Object.entries(tagIdsByKey)) {
@@ -1273,7 +1272,7 @@ async function rereadResidentEntityTagIds(onlyKeys) {
         for (let i = 0; i < toFetch.length; i += TAG_REQUEST_MAX_IDS) {
             const tagLookup = await fetchTags('/api/tags/by-ids', { ids: toFetch.slice(i, i + TAG_REQUEST_MAX_IDS) });
             if (!tagLookup || !Array.isArray(tagLookup.tags)) {
-                console.error('Could not read the definitions of tags resident characters and groups now carry');
+                console.error('rereadResidentEntityTagIds: /api/tags/by-ids failed');
                 return false;
             }
             mergeServerTagDefinitions(tagLookup.tags);
@@ -1303,8 +1302,8 @@ async function rereadResidentEntityTagIds(onlyKeys) {
 }
 
 /**
- * Where this tab's characters' and groups' tags are current to in the server's two logs (/api/tags/assignment-changes).
- * null: not known, so the next ask is answered with a re-read.
+ * This tab's position in the server's character and group tag logs (/api/tags/assignment-changes).
+ * null when unknown; the next request then triggers a full re-read.
  * @type {{ sinceSeq: number, sinceGroupsVersion: number } | null}
  */
 let entityTagChangesCursor = null;
@@ -1313,10 +1312,10 @@ let entityTagChangesAskQueued = false;
 let entityTagChangesChain = Promise.resolve();
 
 /**
- * Brings the tags of the characters and groups this tab holds up to the server's: asks which entities' tags may
- * have changed past this tab's cursors, page by page, and re-reads those it holds. When the server can't say, or more
- * log rows remain than this tab holds entities, re-reads the tags of everything it holds instead. A failed request
- * leaves the cursors where they were, so the next ask covers the same changes.
+ * Syncs tags of resident characters and groups: pages through /api/tags/assignment-changes from
+ * `entityTagChangesCursor` and re-reads the resident entities listed. If the server can't answer, or more log rows
+ * remain than there are resident entities, re-reads all resident entities instead. A failed request leaves the cursor
+ * unchanged, so the next call retries the same range.
  */
 async function takeInEntityTagChanges() {
     for (;;) {
@@ -1351,16 +1350,15 @@ export function onEntityTagsChanged() {
     entityTagChangesChain = entityTagChangesChain.then(() => {
         entityTagChangesAskQueued = false;
         return takeInEntityTagChanges();
-    }).catch(error => console.error('Error taking in tag assignment changes:', error));
+    }).catch(error => console.error('takeInEntityTagChanges failed:', error));
 }
 
 /**
- * Asks the server to delete one tag definition by id, giving `mergeInto` to every entity carrying the tag. Changes
- * nothing in this tab.
+ * Deletes tag `id` on the server, assigning `mergeInto` to every entity that had it. Does not touch local state.
  * @param {string} id
  * @param {string | null} mergeInto
  * @returns {Promise<{ rejected: { id: string, reason: string }[], mergedInto: string | null, target: Tag | null } | null>}
- *   the server's answer (see /api/tags/delete), or null if the request failed
+ *   the /api/tags/delete response, or null if the request failed
  */
 async function deleteTagOnServer(id, mergeInto) {
     try {
@@ -1407,7 +1405,7 @@ async function runWithConcurrency(items, worker, chunkSize = 8) {
  * @param {string} id Character avatar or group id (an entity key)
  * @param {string} tagId
  * @returns {Promise<{ assigned: string | null, defined: boolean } | null>} null if the request failed; else the
- *   server's answer (see /api/tags/assign): the tag the entity got, and whether the server has a tag with that id
+ *   /api/tags/assign response: the tag id actually assigned, and whether the server defines `tagId`
  */
 async function assignTagOnServer(id, tagId) {
     try {
@@ -1434,7 +1432,7 @@ async function assignTagOnServer(id, tagId) {
  * server-side no-op, so this is also safe to call redundantly.
  * @param {string} id Character avatar or group id (an entity key)
  * @param {string} tagId
- * @returns {Promise<boolean>} whether the server stored it
+ * @returns {Promise<boolean>} whether the server stored the change
  */
 async function unassignTagOnServer(id, tagId) {
     try {
@@ -1466,8 +1464,8 @@ function isBogusFolder(tag) {
 }
 
 /**
- * The open folders a list is filtered on.
- * @param {FilterHelper} filter the list's
+ * Folder tags selected in `filter`.
+ * @param {FilterHelper} filter
  * @return {Tag[]}
  */
 function getOpenBogusFolders(filter) {
@@ -1478,20 +1476,20 @@ function getOpenBogusFolders(filter) {
 
 /**
  * @param {string} tagId
- * @returns {boolean} whether a character list draws the tag as a folder entry or shows its folder case
+ * @returns {boolean} whether any character list shows `tagId` as a folder entry or has it open
  */
 function showsFolderEntry(tagId) {
     return characterLists().some(list => list.folders.shows(tagId));
 }
 
-/** Tells the character lists which closed folders there are, or how they are named or ordered, may have changed. */
+/** Notifies character lists that the set, names or order of closed folders may have changed. */
 function onFolderListChanged() {
     for (const list of characterLists()) list.folders.listChanged();
 }
 
 /**
- * What of a held tag the character list's folder entries are drawn from: '' for a tag that is no closed folder,
- * undefined while its definition isn't held.
+ * Signature of the fields folder entries render (name, sort_order) for comparison: '' for a tag that isn't a closed
+ * folder, undefined when the tag isn't in `tagsStore`.
  * @param {string} id
  * @returns {string | undefined}
  */
@@ -1510,8 +1508,8 @@ function folderEntrySignaturesOf(ids) {
 }
 
 /**
- * Tells the character list its folder entries may have changed, when a change to these tags reached a closed folder.
- * @param {Map<string, string | undefined>} before folderEntrySignaturesOf() the tags before the change
+ * Calls `onFolderListChanged` if a change to these tags affected a closed folder.
+ * @param {Map<string, string | undefined>} before `folderEntrySignaturesOf()` taken before the change
  */
 function folderEntriesChangedFrom(before) {
     const plain = (/** @type {string | undefined} */ signature) => signature === '' || signature === undefined;
@@ -1591,7 +1589,7 @@ async function loadTagDefinitionsFromServer() {
             cache: 'no-cache',
         });
         if (!manifestResponse.ok) {
-            console.error(`Failed to read the tag change cursors: ${manifestResponse.statusText}`);
+            console.error(`Failed to read tag change cursors: ${manifestResponse.statusText}`);
             return;
         }
         const { changesSeq, assignmentChanges } = await manifestResponse.json();
@@ -1600,7 +1598,7 @@ async function loadTagDefinitionsFromServer() {
             entityTagChangesCursor = { sinceSeq: assignmentChanges.seq, sinceGroupsVersion: assignmentChanges.groupsVersion };
         }
     } catch (error) {
-        console.error('Error reading the tag change cursors:', error);
+        console.error('Error reading tag change cursors:', error);
     }
 }
 
@@ -1747,7 +1745,7 @@ export function addTagsToEntity(tag, entityId) {
  * @returns {boolean}
  */
 function tagChangeAffectsCurrentView(tagIds) {
-    // A tag the page doesn't hold may be a folder.
+    // A tag missing from tagsStore might be a folder.
     if (tagIds.some(id => !tagsStore.has(id) || isBogusFolder(tagsStore.get(id)))) {
         return true;
     }
@@ -1783,7 +1781,7 @@ function updateEntityRowTags(keys) {
 /**
  * Plain read-only chip data, shared by result and group list snapshots.
  * @param {string[]} ids
- * @param {FilterHelper} filter the list's whose filters mark a chip mandatory
+ * @param {FilterHelper} filter marks chips whose tags it selects as mandatory
  */
 export function inlineTagView(ids, filter) {
     return cachedTagsForIds(ids).filter(tag => !tag.is_hidden_on_character_card).sort(compareTagsForSort).map(tag => ({
@@ -1817,7 +1815,7 @@ function getAllRenderedEntityKeys() {
     return renderedListRows().map(el => el.getAttribute('data-avatar') ?? el.getAttribute('data-grid'));
 }
 
-/** @returns {Element[]} the character lists' drawn rows */
+/** @returns {Element[]} rendered rows of every character list */
 function renderedListRows() {
     return characterLists().flatMap(list => [...list.rowsElement()?.querySelectorAll('[data-avatar], [data-grid]') ?? []]);
 }
@@ -1849,7 +1847,7 @@ async function findTagSuggestions(needle, assignedIds) {
  * this client doesn't already have a definition for - otherwise a server-minted tag would render invisible
  * until some unrelated future refetch pulled it in.
  * @param {object[]} tagDefinitions
- * @param {import('@st/protocol/name-styles').NameStyles} [nameStyles] theirs, as the answer that carried them gave them
+ * @param {import('@st/protocol/name-styles').NameStyles} [nameStyles] name styles from the same response
  */
 function mergeServerTagDefinitions(tagDefinitions, nameStyles) {
     if (nameStyles) addNameStyles(TAG_NAME_STYLES, nameStyles);
@@ -1877,7 +1875,7 @@ const ANTI_TROLL_MAX_TAGS = 50;
  * @param {Character} character - The character
  * @param {object} [options] - Options
  * @param {tag_import_setting} [options.importSetting=null] - Force a tag import setting
- * @param {FilterHelper} [options.folders] the filter of the list whose open folders the character is put in too
+ * @param {FilterHelper} [options.folders] filter whose open folder tags are also added to the character
  * @param {boolean} [options.suppressSuccessToast=false] - Skip this function's own success toast (used when a
  * caller - e.g. the character-import flow - folds a successful result into a single combined notification
  * instead). The error toast still fires on failure, since that's a real problem the combined notification
@@ -1916,7 +1914,7 @@ async function importTags(character, { importSetting = null, folders, suppressSu
  * @param {Character} character - The character
  * @param {object} [options] - Options
  * @param {tag_import_setting} [options.importSetting=null] - Force a tag import setting
- * @param {FilterHelper} [options.folders] the filter of the list whose open folders the character is put in too
+ * @param {FilterHelper} [options.folders] filter whose open folder tags are also added to the character
  * @returns {Promise<string[]>} Array of strings representing the tags to import
  */
 async function handleTagImport(character, { importSetting = null, folders } = {}) {
@@ -2012,7 +2010,7 @@ async function findTagsByNames(names) {
         try {
             tagLookup = await fetchTags('/api/tags/by-names', { names: slice });
         } catch (error) {
-            console.error('Could not look up tags by name:', error);
+            console.error('/api/tags/by-names failed:', error);
         }
         if (!Array.isArray(tagLookup?.tags)) {
             for (const name of slice) found.set(name, getTag(name) ?? null);
@@ -2051,7 +2049,7 @@ export async function readTagsForIds(ids) {
     }
     for (let i = 0; i < missing.length; i += TAG_REQUEST_MAX_IDS) {
         const tagLookup = await fetchTags('/api/tags/by-ids', { ids: missing.slice(i, i + TAG_REQUEST_MAX_IDS) }).catch((error) => {
-            console.error('Could not read tags by id:', error);
+            console.error('/api/tags/by-ids failed:', error);
             return null;
         });
         if (!tagLookup || !Array.isArray(tagLookup.tags) || !Array.isArray(tagLookup.deletedIds)) return null;
@@ -2097,7 +2095,7 @@ function noteMissingTagDefinition(id) {
     missingTagFetchQueued = true;
     queueMicrotask(() => {
         missingTagFetches = missingTagFetches.then(readMissingTagDefinitions)
-            .catch(error => console.error('Could not read the definitions of tags on screen:', error));
+            .catch(error => console.error('readMissingTagDefinitions failed:', error));
     });
 }
 
@@ -2165,18 +2163,18 @@ export async function searchTagsByName(term, { pageSize = FIND_TAG_RESULT_LIMIT,
 }
 
 /**
- * Creates of tags by name that the server hasn't answered yet, so a second request for a name waits for the first
- * instead of making another tag with it.
+ * In-flight tag creations by name, so a concurrent request for the same name awaits the first instead of creating a
+ * duplicate.
  * @type {{ name: string, created: Promise<Tag | null> }[]}
  */
 const tagNamesBeingCreated = [];
 
 /**
- * Gets the tag for each name, creating those no tag on the server has. A new tag is in `tags` only once the server
- * has stored it. Names that could not be created are left out, and listed to the user in one message.
+ * Returns the tag for each name, creating missing ones. A new tag enters `tags` only after the server stores it.
+ * Names that fail to create are omitted and reported in a single toast.
  *
  * @param {string[]} tagNames
- * @returns {Promise<Tag[]>} one tag per name that has a tag now, in the order given
+ * @returns {Promise<Tag[]>} one tag per resolved name, in input order
  */
 async function createNewTags(tagNames) {
     let storedAny = false;
@@ -2218,8 +2216,7 @@ async function createNewTags(tagNames) {
 }
 
 /**
- * A new tag object with default properties and no place in the manual order: the server gives it one when it creates
- * the tag.
+ * A new tag with default properties and no `sort_order`; the server assigns one on create.
  * @param {string} tagName
  * @returns {Tag}
  */
@@ -2235,7 +2232,7 @@ function newTagWithoutOrder(tagName) {
 }
 
 /**
- * Loads a list's kept tag filters into its filter helper.
+ * Loads a list's saved `tag_filters` into `filterHelper`.
  * @param {FilterHelper} filterHelper - The filter helper instance
  */
 function loadFilterStatesForContext(filterHelper) {
@@ -2373,7 +2370,7 @@ function readUsedTagsIfNeeded() {
     usedTagBar.chain = usedTagBar.chain.then(async () => {
         usedTagBar.queued = false;
         if (await readUsedTags()) printAllTagFilters();
-    }).catch(error => console.error('Error reading the used tags for the filter bars:', error));
+    }).catch(error => console.error('readUsedTags failed:', error));
 }
 
 const readUsedTagsSoon = debounce(() => readUsedTagsIfNeeded(), debounce_timeout.standard);
@@ -2384,13 +2381,13 @@ function refreshUsedTagBars() {
     readUsedTagsSoon();
 }
 
-/** @type {IntersectionObserver | null} reads the used tags when a tag bar comes on screen */
+/** @type {IntersectionObserver | null} triggers readUsedTagsIfNeeded when a tag bar becomes visible */
 let tagBarsSeen = null;
 
 /**
- * Reads the used tags when the tag bar comes on screen.
+ * Reads used tags when `bar` becomes visible.
  * @param {Element} bar
- * @returns {() => void} stops watching it
+ * @returns {() => void} stops observing
  */
 export function watchTagFilterBar(bar) {
     const seen = tagBarsSeen ??= new IntersectionObserver((entries) => {
@@ -2426,12 +2423,12 @@ function readSavedFilterTagsIfNeeded() {
     tagFetch.reading = true;
     readSavedFilterTags([...ids])
         .catch(error => {
-            console.error('Error reading the tags of saved filters:', error);
+            console.error('readSavedFilterTags failed:', error);
             tagFetch.failedAt = Date.now();
         })
         .finally(() => {
             tagFetch.reading = false;
-            // A list started meanwhile (a Characters tab) may hold filters on tags not read yet.
+            // A list created during the read (e.g. a Characters tab) may filter on tags not read yet.
             readSavedFilterTagsIfNeeded();
         });
 }
@@ -2500,7 +2497,7 @@ function removeDeletedTagFilters(deletedIds) {
 }
 
 /**
- * A tag a kept filter names that isn't loaded yet, until it is.
+ * Placeholder for a saved filter's tag that isn't loaded yet.
  * @param {string} id
  * @returns {Tag}
  */
@@ -2530,15 +2527,15 @@ function withSavedFilterTags(listedTags, filterHelper) {
 }
 
 /**
- * Draws every list's tag bar again: the group editor's lists are character lists too.
- * @param {number} [_type] a tag_filter_type, which no longer picks the bars
+ * Redraws the tag bar of every character list, including the group editor's.
+ * @param {number} [_type] unused; kept for callers passing a tag_filter_type
  */
 function printTagFilters(_type = tag_filter_type.character) {
     for (const list of characterLists()) printListTagFilters(list);
 }
 
 /**
- * Draws a character list's tag bar again.
+ * Redraws `list`'s tag bar.
  * @param {import('./character-list.js').CharacterList} list
  */
 export function printListTagFilters(list) {
@@ -2553,8 +2550,8 @@ export function printListTagFilters(list) {
 }
 
 /**
- * @param {{ showTags(bar: object): void }} controls the bar's
- * @param {FilterHelper} filterHelper its list's
+ * @param {{ showTags(bar: object): void }} controls
+ * @param {FilterHelper} filterHelper
  * @param {{ actions: object[], visible: boolean, expanded: boolean, folders: Tag[] }} bar
  */
 function showTagBar(controls, filterHelper, { actions, visible, expanded, folders }) {
@@ -2582,7 +2579,7 @@ function showTagBar(controls, filterHelper, { actions, visible, expanded, folder
 
 /**
  * @param {string} state
- * @returns {string} the state a click on the chip moves it to
+ * @returns {string} the state after a click: UNDEFINED -> SELECTED -> EXCLUDED -> UNDEFINED
  */
 function nextFilterState(state) {
     const keys = ['UNDEFINED', 'SELECTED', 'EXCLUDED'];
@@ -2591,7 +2588,7 @@ function nextFilterState(state) {
 }
 
 /**
- * What a character list's tag bar does when its chips are clicked.
+ * Click handlers for `list`'s tag bar chips.
  * @param {import('./character-list.js').CharacterList} list
  */
 export function characterTagFilterUi(list) {
@@ -2649,7 +2646,7 @@ let characterTagKey = null;
 let characterTagDraft = [];
 let characterTagEpoch = 0;
 let characterTagsExpanded = false;
-/** @type {Set<() => void>} the tag lists of `characterTagsOf`, each redrawn when the character panel's is */
+/** @type {Set<() => void>} redraw callbacks of `characterTagsOf` lists, called when the character panel's list redraws */
 const characterTagLists = new Set();
 
 export function selectCharacterTags(id, reset = false) {
@@ -2713,8 +2710,8 @@ export function characterTagsUi() {
 }
 
 /**
- * The tags of the character `avatar`, for an input and a list drawn elsewhere (the character editor page): `show` hears
- * the list now and after each change, until `stop`.
+ * Tag list for character `avatar`, rendered outside the panel (the character editor page). Calls `show` now and after
+ * each change, until `stop`.
  * @param {string} avatar
  * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
  */
@@ -2750,7 +2747,7 @@ export function characterTagsOf(avatar, show) {
 }
 
 /**
- * Shows the tags `ids`, the first 50 unless `expanded`, as a character's list (`characterTagsOf`).
+ * Calls `show` with tags `ids` (first 50 unless `expanded`), shaped like `characterTagsOf`'s view.
  * @param {string[]} ids
  * @param {boolean} expanded
  * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
@@ -2767,8 +2764,8 @@ function showTagList(ids, expanded, show) {
 }
 
 /**
- * The tags of a new character, as `characterTagsOf` gives a character's: its ids are `read`'s, and a choice or a
- * removal `write`s them; `refresh` shows them again once `read` gives others.
+ * `characterTagsOf` for a character not yet created: ids come from `read`, adds and removals go to `write`, and
+ * `refresh` re-renders after `read` changes.
  * @param {() => string[]} read
  * @param {(ids: string[]) => void} write
  * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
@@ -2873,7 +2870,7 @@ export function applyTagsOnGroupSelect() {
 }
 
 /**
- * Data ports for the bulk dialog's composed tag input, without reading its rendered chips.
+ * Data ports for the bulk edit dialog's tag input; never reads its rendered chips.
  */
 export function bulkTagInputUi(choose, ids) {
     return {
@@ -3184,7 +3181,7 @@ export function onTagsChanged() {
     tagOrderChain = tagOrderChain.then(() => {
         tagChangesAskQueued = false;
         return takeInTagChanges();
-    }).catch(error => console.error('Error taking in tag changes:', error));
+    }).catch(error => console.error('takeInTagChanges failed:', error));
 }
 
 
@@ -3360,7 +3357,7 @@ async function onTagsBackupClick() {
         JSON.parse(await blob.text());
         download(blob, filename, 'application/json');
     } catch (error) {
-        console.error('Could not make the tag backup:', error);
+        console.error('Tag backup failed:', error);
         toastr.error(t`The tag backup could not be made.`, t`Tag Backup`);
     }
 }
@@ -3558,7 +3555,7 @@ function writeTagNameDraft(id, name) {
         if (name === null) localStorage.removeItem(TAG_NAME_DRAFT_KEY_PREFIX + id);
         else localStorage.setItem(TAG_NAME_DRAFT_KEY_PREFIX + id, name);
     } catch (error) {
-        console.error(`Could not keep the unsaved name of tag ${id}:`, error);
+        console.error(`writeTagNameDraft: localStorage write failed for ${id}:`, error);
     }
 }
 
@@ -3601,33 +3598,32 @@ const VIEW_TAG_EMPTY_CAPPED_PAGES = 5;
 const VIEW_TAG_PINNED_MAX = 50;
 
 /**
- * The open Manage Tags popup's list. Its list rows are a run of the server's tag list (/api/tags/query) in the sort
- * mode and under the search text, at most VIEW_TAG_MAX_ROWS of them. Above them sit the kept rows: tags created or
- * renamed here whose place is outside the run.
+ * State of the open Manage Tags list. List rows are a window of at most VIEW_TAG_MAX_ROWS from /api/tags/query, in
+ * `sort` order and matching `contains`. Pinned rows above them are tags created or renamed here that fall outside the
+ * window.
  * @typedef {object} ViewTagList
  * @property {{ id: string, count: string, pinned: boolean }[]} rows
  * @property {string} search
  * @property {'' | 'loading' | 'failed' | 'paused' | 'end'} statusKind
  * @property {ReturnType<ReturnType<typeof newUi>['tagManager']['mount']>} surface
  * @property {JQuery<HTMLElement>} container Holds the rows.
- * @property {JQuery<HTMLElement>} topEdge Right above the container; coming into view asks for the rows before.
- * @property {JQuery<HTMLElement>} status Right below the container; coming into view asks for the rows after. Says
- *   what the list is waiting for.
- * @property {string} sort The tag_sort_mode the rows are in.
- * @property {string} contains The search text the rows match.
- * @property {string | null} beforeFirstId The tag right before the first list row in the server's list; null when
- *   the first list row is the list's first.
- * @property {(string | null)[]} trail For each stretch of rows removed from the top, oldest first, what
- *   `beforeFirstId` was while that stretch was the first drawn.
- * @property {boolean} trailCut The trail's oldest entries were dropped.
- * @property {string | null | undefined} endCursor The cursor after the last list row. null: the list ends there.
- *   undefined: not known, and read by that row's id when needed.
- * @property {number} emptyCappedPages Reads in a row that the server's work cap cut short with nothing found.
- * @property {Set<string>} ownIds Tags created or renamed here since the list was last loaded from its start.
- * @property {boolean} dragging A row is being dragged.
- * @property {boolean} stale The rows need re-reading, which waits until the user is done typing or dragging.
- * @property {Set<string>} queued The kinds of read waiting their turn; a kind waits at most once.
- * @property {Promise<void>} chain Reads run one at a time, in the order asked.
+ * @property {JQuery<HTMLElement>} topEdge Sentinel above the container; scrolling it into view loads earlier rows.
+ * @property {JQuery<HTMLElement>} status Sentinel below the container; scrolling it into view loads later rows. Shows
+ *   the loading status.
+ * @property {string} sort tag_sort_mode of the rows.
+ * @property {string} contains Search text the rows match.
+ * @property {string | null} beforeFirstId Id of the server row just before the first list row; null at the start.
+ * @property {(string | null)[]} trail Previous `beforeFirstId` values, oldest first, one per batch of rows trimmed
+ *   from the top.
+ * @property {boolean} trailCut Oldest `trail` entries were dropped.
+ * @property {string | null | undefined} endCursor Cursor after the last list row. null: end of list. undefined:
+ *   unknown; derived from the last row's id when needed.
+ * @property {number} emptyCappedPages Consecutive reads the server's work cap cut short with no rows.
+ * @property {Set<string>} ownIds Tags created or renamed here since the last load from the start.
+ * @property {boolean} dragging A row drag is in progress.
+ * @property {boolean} stale Rows need re-reading; deferred until typing or dragging ends.
+ * @property {Set<string>} queued Pending read kinds; each kind is queued at most once.
+ * @property {Promise<void>} chain Serializes reads in request order.
  * @property {IntersectionObserver | null} observer
  */
 
@@ -3999,7 +3995,7 @@ function askForViewTags(kind) {
         const loaders = { reload: reloadViewTags, refresh: refreshViewTags, after: loadViewTagsAfter, before: loadViewTagsBefore };
         const mayHaveMore = await loaders[kind](state);
         if (mayHaveMore && viewTagList === state) recheckViewTagEdges(state);
-    }).catch(error => console.error('Error reading tags for Manage Tags:', error));
+    }).catch(error => console.error('Manage Tags: read failed:', error));
     return state.chain;
 }
 
@@ -4214,8 +4210,7 @@ function extractCharacterAvatar(avatarSrc) {
 
 function restoreSavedTagFilters() {
     try {
-        // The lists not drawn yet, which take up the rest of their view when drawn: their filters' tags are read
-        // together.
+        // Lists not rendered yet; their filters' tags are then read in one batch.
         for (const list of characterLists()) if (!list.ui()) loadFilterStatesForContext(list.filter);
     } catch (e) {
         console.warn('Failed to restore actionable filter states from account storage', e);
@@ -4286,7 +4281,7 @@ function initTagsDrawerUnderlayClip() {
     }
 
     registerUnderlayClip(update);
-    // eslint-disable-next-line no-restricted-syntax -- watches the page from before the ban: whatever changes it is to say so
+    // eslint-disable-next-line no-restricted-syntax -- legacy drawer code toggles the icon's `up` class without an event
     new MutationObserver(track).observe(icon, { attributes: true, attributeFilter: ['class'] });
     const resizeObserver = new ResizeObserver(() => icon.classList.contains('up') && update());
     resizeObserver.observe(panel);
