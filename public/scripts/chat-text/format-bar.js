@@ -1,8 +1,7 @@
 import { drawButtons, isMac, keyHints, keyboardInset, modifierHeld, showState, view as cmView } from '../../live-editor-lib.js';
 
-// One formatting bar for the window, following the editor that has focus. With a mouse it floats by the selection
-// while text is selected; on touch it is pinned above the on-screen keyboard while an editor has focus, away from the
-// selection menu the system draws by the selection.
+// A single format bar per window, attached to the focused editor. With a mouse it floats near a non-empty selection.
+// On touch it is pinned above the on-screen keyboard while an editor is focused, away from the OS selection menu.
 
 const { EditorView, ViewPlugin } = cmView;
 
@@ -14,42 +13,41 @@ const { EditorView, ViewPlugin } = cmView;
  */
 
 /**
- * What an editor gives the bar
  * @typedef {object} FormatBarOptions
- * @property {() => readonly Tool[]} tools what the bar shows for the editor, read each time the editor gets focus
- * @property {() => string} label what the bar is, for assistive technology
- * @property {(id: string) => readonly string[] | undefined} keyOf a tool's key, as its command is bound
+ * @property {() => readonly Tool[]} tools called on each focus
+ * @property {() => string} label aria-label
+ * @property {(id: string) => readonly string[] | undefined} keyOf key bindings of a tool's command
  */
 
-/** Room between the bar and the selection, and between the bar and the window's edges, in CSS pixels */
+/** Gap to the selection and to the viewport edges, CSS px */
 const MARGIN = 8;
 
-/** Marks a surface the drawer stack doesn't cut what lies behind for: a strip of controls, not an overlay */
+/** data- attribute telling the drawer stack this popover is a control strip, not an overlay that covers content */
 const COVERS_NOTHING = 'coversNothing';
 
 /** @type {{ view: View, options: FormatBarOptions, buttons: readonly Drawn[] } | null} */
 let attached = null;
-/** @type {'touch' | 'pointer' | null} the kind of pointer last pressed on an editor; none before any */
+/** @type {'touch' | 'pointer' | null} last pointer type pressed on an editor */
 let lastPointer = null;
-/** Whether a mouse button pressed on an editor is still down, so a selection is still being drawn */
+/** True while a mouse button pressed on an editor is down (selection in progress) */
 let selecting = false;
 let frame = 0;
-/** Whether the caret is to be scrolled clear of the pinned bar once it is drawn */
+/** Scroll the caret clear of the pinned bar on the next update */
 let revealCaret = false;
 
 /** @type {{ element: HTMLElement, inset: ReturnType<typeof keyboardInset>, buttonsChanged: Set<() => void> } | null} */
 let bar = null;
 
-/** @returns {boolean} whether the bar is pinned above the keyboard rather than floating by the selection */
+/** @returns {boolean} true: pinned above the keyboard; false: floating by the selection */
 function touchMode() {
     return (lastPointer ?? (matchMedia('(pointer: coarse)').matches ? 'touch' : 'pointer')) === 'touch';
 }
 
 /**
- * Where the floating bar goes: above the selection's first line, centered on its span, below its last line when there
- * is no room above, and never past the visible area's edges less the margin
- * @param {Readonly<{ start: Box, end: Box, width: number, height: number, area: Box }>} at the selection's first and
- *   last positions, the bar's size and the visible area, in the window's CSS pixels
+ * Floating bar position: above the selection's first line, or below its last line if there is no room; centered
+ * horizontally on the selection; clamped to `area` minus `MARGIN`.
+ * @param {Readonly<{ start: Box, end: Box, width: number, height: number, area: Box }>} at selection start/end
+ *   coordinates, bar size and visible area, all in CSS px relative to the window
  * @returns {{ left: number, top: number }}
  */
 export function floatingPlace({ start, end, width, height, area }) {
@@ -61,7 +59,7 @@ export function floatingPlace({ start, end, width, height, area }) {
     return { left, top };
 }
 
-/** @returns {Box} the part of the window shown, which an on-screen keyboard or a zoom makes smaller */
+/** @returns {Box} the visual viewport, which shrinks with an on-screen keyboard or pinch zoom */
 function visibleArea() {
     const viewport = window.visualViewport;
     if (!viewport) return { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
@@ -131,15 +129,15 @@ function made() {
 /**
  * @param {EventTarget | null} target
  * @param {View} view
- * @returns {boolean} whether focus going to the target stays with the editor or the bar
+ * @returns {boolean} true if `target` is inside the editor or the bar
  */
 function isWithin(target, view) {
     return target instanceof Node && (view.dom.contains(target) || !!bar?.element.contains(target));
 }
 
 /**
- * Puts the bar back on top when a surface opens over the editor it serves and the editor keeps focus, as a layer an
- * expanded field moves to does; one the editor draws itself (its tooltips) stays above the bar
+ * Re-shows the bar so it stays on top when another popover opens while the editor keeps focus (e.g. an expanded
+ * field's layer). Popovers inside the editor (its tooltips) are left above the bar.
  * @param {Event} event
  */
 function resurface(event) {
@@ -152,14 +150,13 @@ function resurface(event) {
 }
 
 /**
- * Has the bar serve an editor, which has focus
- * @param {View} view
+ * @param {View} view focused editor
  * @param {FormatBarOptions} options
  */
 function attach(view, options) {
     if (attached?.view === view) return;
     const { element, buttonsChanged } = made();
-    // Outside a modal dialog the bar would be inert while the dialog is open, so it goes in the editor's.
+    // Content outside an open modal dialog is inert, so the bar must live inside the editor's dialog.
     const host = view.dom.closest('dialog') ?? document.body;
     if (element.parentElement !== host) {
         if (element.matches(':popover-open')) element.hidePopover();
@@ -173,29 +170,29 @@ function attach(view, options) {
 }
 
 /**
- * Takes the bar from an editor, if it serves it
+ * No-op unless the bar is attached to `view`.
  * @param {View} view
  */
 function detach(view) {
     if (attached?.view !== view) return;
     attached = null;
-    // Not at once: focus going from one editor to another would hide the bar for a frame, and move the main area.
+    // Deferred: hiding now would flash the bar and shift the main area when focus moves between editors.
     schedule();
 }
 
-/** @type {number} the height the main area keeps clear at its bottom, in CSS pixels */
+/** @type {number} current `--layoutBottom`, CSS px */
 let layoutBottom = 0;
 
 /** @param {number} height */
 function keepClear(height) {
     if (height === layoutBottom) return;
     layoutBottom = height;
-    // The main area ends above the pinned bar, so the chat box isn't under it.
+    // Shrinks the main area so the pinned bar doesn't cover the chat box.
     if (height) document.documentElement.style.setProperty('--layoutBottom', `${height}px`);
     else document.documentElement.style.removeProperty('--layoutBottom');
 }
 
-/** @returns {boolean} whether the bar is shown for the editor it serves */
+/** @returns {boolean} */
 function wanted() {
     if (!attached || attached.buttons.length === 0) return false;
     if (touchMode()) return true;
@@ -244,7 +241,7 @@ function update() {
 }
 
 /**
- * The bar for an editor: it serves the editor while focus is in it, and keeps the caret clear of the bar when pinned
+ * Attaches the shared bar to the editor while it has focus, and adds a scroll margin for the pinned bar.
  * @param {FormatBarOptions} options
  * @returns {import('@codemirror/state').Extension}
  */

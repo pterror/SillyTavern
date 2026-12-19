@@ -1,9 +1,11 @@
 /**
- * SillyTavern's syntax over markdown, as `@lezer/markdown` extensions: macros, emoji shortcodes, dialogue quotes, image
- * sizes, lines kept out of markdown, reasoning markers drawn as text, HTML blocks (whole, or with markdown inside when
- * they carry a `markdown` attribute), bare URLs, and `~~` strikethrough (a single `~` is text, as upstream's showdown
- * reads it and as roleplay writes a sung or drawn-out word). The extensions use
- * only the parse context they are handed, so the live editor's own copy of `@lezer/markdown` takes them too.
+ * `@lezer/markdown` extensions for SillyTavern's markdown dialect: name macros, emoji shortcodes, dialogue quotes,
+ * image sizes, escaped lines, reasoning markers, HTML blocks (opaque, or with markdown inside when they have a
+ * `markdown` attribute), bare URLs, and `~~` strikethrough. A single `~` stays text, matching upstream's showdown and
+ * roleplay usage ("sooo~").
+ *
+ * The extensions use only the parse context passed to them, never imports from `@lezer/markdown`, so they also work
+ * with the live editor's bundled copy of the library.
  */
 
 /**
@@ -14,11 +16,11 @@
 
 /**
  * @typedef {object} GrammarOptions
- * @property {Readonly<Record<string, string>>} [emojis] the shortcodes drawn as emoji
- * @property {boolean} [dialogueQuotes] whether quoted speech is a node
- * @property {boolean} [encodeTags] HTML is shown as text: no HTML nodes
- * @property {readonly string[]} [escapeLines] lines that, written exactly, are a paragraph of plain text
- * @property {readonly string[]} [reasoningMarkers] the reasoning prefix and suffix, drawn as text where a body has them
+ * @property {Readonly<Record<string, string>>} [emojis] shortcode name to emoji
+ * @property {boolean} [dialogueQuotes] parse quoted speech as `DialogueQuote`
+ * @property {boolean} [encodeTags] no HTML nodes; HTML renders as text
+ * @property {readonly string[]} [escapeLines] lines that, matched exactly, parse as a plain paragraph
+ * @property {readonly string[]} [reasoningMarkers] reasoning prefix and suffix, parsed as text
  */
 
 const urlStartRegex = /(?:(?:ftp|https?):\/\/|www\.)(?:[a-zA-Z0-9-]+\.?)+[^\s<]*/y;
@@ -91,9 +93,9 @@ const htmlBlockOpenRegex = new RegExp(`^ {0,3}<(${HTML_BLOCK_TAG_NAMES})[^>]*>`,
 export const htmlAttributeRegex = /\s+([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
 /**
- * An HTML block from its open tag to the close tag that balances it, blank lines and all, and the blocks that follow
- * on the close tag's line
- * @param {string} src the text from the open tag on
+ * Matches from a block open tag to its balancing close tag, including blank lines, plus any further HTML blocks that
+ * start on the close tag's line.
+ * @param {string} src text starting at the open tag
  * @returns {{ length: number, openLength: number, closeFrom: number } | null}
  */
 function matchHtmlBlock(src) {
@@ -119,7 +121,7 @@ function matchHtmlBlock(src) {
 
 /**
  * @param {string} openTag
- * @returns {boolean} whether the tag asks for markdown inside its element
+ * @returns {boolean} true if the tag has a `markdown` attribute whose value isn't "0"
  */
 function hasMarkdownAttribute(openTag) {
     const attributes = openTag.trimStart().replace(/^<[^\s/>]+/, '').replace(/\/?>$/, '');
@@ -132,20 +134,20 @@ function hasMarkdownAttribute(openTag) {
 /**
  * @param {BlockContext} cx
  * @param {Line} line
- * @returns {string} the text from the line's position to the end of the input
+ * @returns {string} input from the line's current position to the end
  */
 function restFromLine(cx, line) {
-    // @ts-ignore input is a BlockContext field the published types leave out.
+    // @ts-ignore `input` exists on BlockContext but is missing from the published types.
     return cx.input.read(cx.lineStart + line.pos, cx.input.length);
 }
 
-/** @type {WeakMap<object, Set<number>>} where an HTML block with markdown inside has its close tag, by parse input */
+/** @type {WeakMap<object, Set<number>>} close tag positions of open `HTMLMarkdownBlock`s, per parse input */
 const markdownBlockCloses = new WeakMap();
 
 /**
- * HTML blocks: a block element's open tag to the close tag that balances it is one `HTMLBlock`. With a `markdown`
- * attribute, and its tags on their own lines, it is an `HTMLMarkdownBlock` holding its two `HTMLMarkdownTag` lines
- * and the markdown between them.
+ * A block element from its open tag to the balancing close tag parses as one `HTMLBlock`. If the open tag has a
+ * `markdown` attribute and both tags are on their own lines, it parses instead as an `HTMLMarkdownBlock`: two
+ * `HTMLMarkdownTag` lines with markdown between them.
  * @type {MarkdownConfig}
  */
 const HtmlBlocks = {
@@ -207,9 +209,10 @@ const imageSizeSideRegex = new RegExp(
 );
 
 /**
- * An image size as written after `=`: `W`, `WxH` or `xH`, each side a number with an optional unit, or `*` for auto
+ * Parses the size after `=` in `![alt](url =WxH)`: `W`, `WxH` or `xH`. Each side is a number with an optional CSS
+ * unit, or `*` for auto.
  * @param {string} size
- * @returns {{ width?: string, height?: string } | null} the sides, or none when it isn't a size
+ * @returns {{ width?: string, height?: string } | null} null if not a valid size
  */
 export function parseImageSize(size) {
     const width = imageSizeSideRegex.exec(size)?.[0] ?? '';
@@ -230,7 +233,7 @@ const sizedImageRegex = new RegExp(String.raw`!\[((?:\\[\s\S]|[^\[\]\\])*)\]\([ 
 const sizedDefinitionRegex = new RegExp(String.raw`^ {0,3}\[((?:\\[\s\S]|[^\[\]\\])+)\]:[ \t]*(${DESTINATION})( =[^\s"'()]*)(?:[ \t]+(${TITLE}))?[ \t]*$`, 'd');
 
 /**
- * `![alt](url =WxH)`: an image with an `ImageSize` after its URL; and the same size on a link reference definition
+ * `![alt](url =WxH)` parses as an `Image` with an `ImageSize` child; link reference definitions accept the same size.
  * @type {MarkdownConfig}
  */
 const ImageSizes = {
@@ -285,7 +288,7 @@ const ImageSizes = {
 
 /**
  * @param {Readonly<Record<string, string>>} emojis
- * @returns {MarkdownConfig} `:name:` for each name the table has, as an `Emoji`
+ * @returns {MarkdownConfig} parses `:name:` as `Emoji` when `name` is in `emojis`
  */
 function emojiShortcodes(emojis) {
     const shortcodeRegex = /:([^\s:]+):/y;
@@ -307,11 +310,11 @@ function emojiShortcodes(emojis) {
 const QUOTE_PAIRS = { '"': '"', '“': '”', '«': '»', '「': '」', '『': '』', '＂': '＂' };
 const QuoteDelim = { resolve: 'DialogueQuote', mark: 'DialogueQuoteMark' };
 
-/** @type {WeakMap<object, Set<number>>} where an open quote of a line closes, by inline context */
+/** @type {WeakMap<object, Set<number>>} pending closing-quote positions, per inline context */
 const quoteCloses = new WeakMap();
 
 /**
- * Quoted speech on one line, `"…"` and the other quote pairs, as a `DialogueQuote` with its quote marks
+ * Quoted speech within one line (any pair in `QUOTE_PAIRS`) parses as `DialogueQuote` with `DialogueQuoteMark`s.
  * @type {MarkdownConfig}
  */
 const DialogueQuotes = {
@@ -342,11 +345,11 @@ const DialogueQuotes = {
     }],
 };
 
-/** A name macro where text starts: `{{char}}`, `{{user}}` or `{{group}}`, in any case, with spaces inside the braces */
+/** `{{char}}`, `{{user}}` or `{{group}}` at the start of the string; case-insensitive, spaces allowed inside braces */
 const NAME_MACRO = /^\{\{\s*(?:char|user|group)\s*\}\}/i;
 
 /**
- * A name macro as one `Macro` with its two `MacroMark`s; any other `{{…}}` is text
+ * Name macros parse as `Macro` with two `MacroMark`s; any other `{{…}}` stays text.
  * @type {MarkdownConfig}
  */
 export const Macros = {
@@ -369,7 +372,7 @@ export const Macros = {
 
 /**
  * @param {readonly string[]} lines
- * @returns {MarkdownConfig} each of the lines, written exactly, as a paragraph of plain text
+ * @returns {MarkdownConfig} parses each of `lines`, when matched exactly, as a plain paragraph
  */
 function escapedLines(lines) {
     const set = new Set(lines.filter(Boolean));
@@ -389,8 +392,8 @@ function escapedLines(lines) {
 
 /**
  * @param {readonly string[]} markers
- * @returns {MarkdownConfig} each marker as a `ReasoningMarker` in a line, or a `ReasoningMarkerLine` alone on one, so it
- * is never taken for an HTML tag
+ * @returns {MarkdownConfig} parses markers as `ReasoningMarker` inline, or `ReasoningMarkerLine` when alone on a line,
+ *   so a marker like `<think>` is never parsed as HTML
  */
 function reasoningMarkers(markers) {
     const found = (/** @type {string} */ text) => markers.find(marker => text.trimEnd() === marker);
@@ -422,7 +425,7 @@ function reasoningMarkers(markers) {
 
 /**
  * @param {GrammarOptions} [options]
- * @returns {MarkdownConfig[]} the extensions, for a markdown parser with tables and task lists
+ * @returns {MarkdownConfig[]} for a markdown parser that already has tables and task lists
  */
 export function chatMarkdownExtensions(options = {}) {
     const markers = (options.reasoningMarkers ?? []).map(marker => marker.trim()).filter(Boolean);

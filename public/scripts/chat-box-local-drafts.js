@@ -1,12 +1,11 @@
 /**
- * The chat box's text as the browser keeps it until the server confirms a save of it: per draft (a chat and what the
- * text responds to) and per tab, the text with the changes from the draft it was written over, as a save carries them.
- * Only text the server hasn't confirmed is kept, so a copy is never a draft of its own: the server merges it into its
- * draft, and merging one already in it changes nothing, so any tab may carry any copy, of any chat.
+ * localStorage copies of unsaved chat box text, keyed by (chat, owner, tab), each holding the text and its changes in
+ * the same shape a save sends. A copy is removed once the server confirms it. Re-merging a copy the server already has
+ * is a no-op, so any tab may send any copy.
  *
- * Each tab writes only its own copies, under its tab token (`tab-session.js`, kept in sessionStorage, so it outlives a
- * reload and a duplicated tab takes a new one). A tab that is gone never confirms its copies, so whichever tab opens a
- * chat next carries every copy there is (`all`), and they last until then.
+ * A tab writes only copies under its own tab token (`tab-session.js`; sessionStorage, so it survives reloads and a
+ * duplicated tab gets a new one). Copies from closed tabs are never confirmed by them, so the next chat open from any
+ * tab sends all copies (`all`).
  */
 
 const COPY = 'ChatBoxLocalDraft:';
@@ -33,7 +32,7 @@ const chatOfId = id => (id.startsWith('group:') ? { group_id: id.slice(6) } : id
 const ownerField = owner => JSON.stringify('message' in owner ? { message: owner.message } : 'root' in owner ? { root: true } : { greeting: owner.greeting, avatar: owner.avatar });
 
 /**
- * Browser storage that is absent or refuses (a private window) reads as empty and keeps nothing
+ * Wraps `storage` so that a missing or throwing store (e.g. a private window) reads as empty and ignores writes.
  * @param {() => Storage} storage
  * @returns {CopyStorage}
  */
@@ -50,14 +49,14 @@ export function guardedStorage(storage) {
             try {
                 storage().setItem(key, value);
             } catch {
-                // Not kept: the box still holds the text.
+                // Ignored: the box still holds the text.
             }
         },
         removeItem(key) {
             try {
                 storage().removeItem(key);
             } catch {
-                // Nothing to remove.
+                // Ignored.
             }
         },
     };
@@ -92,13 +91,13 @@ function writeList(storage, key, list) {
  */
 export function chatBoxLocalDrafts(storage) {
     /**
-     * @param {string} chat its id
-     * @param {string} field its owner, as kept
+     * @param {string} chat `chatId` result
+     * @param {string} field `ownerField` result
      * @param {string} tab
      */
     const keyOf = (chat, field, tab) => COPY + JSON.stringify([chat, field, tab]);
 
-    /** @returns {[string, string, string][]} each copy kept: its chat, what it responds to and its tab */
+    /** @returns {[string, string, string][]} [chatId, ownerField, tab] per stored copy */
     const index = () => /** @type {[string, string, string][]} */ (readList(storage, INDEX).filter(e => Array.isArray(e) && e.length === 3 && e.every(part => typeof part === 'string')));
 
     /**
@@ -138,7 +137,6 @@ export function chatBoxLocalDrafts(storage) {
     };
 
     /**
-     * The text as this tab has it, with the changes from the draft it was written over
      * @param {ChatOf} chat
      * @param {DraftOwner} owner
      * @param {string} tab
@@ -156,7 +154,7 @@ export function chatBoxLocalDrafts(storage) {
         read,
         remove,
         /**
-         * @returns {(StoredLocalDraft & { chat: ChatOf })[]} every copy kept, of every chat
+         * @returns {(StoredLocalDraft & { chat: ChatOf })[]} all copies, across chats and tabs
          */
         all() {
             return index().flatMap(([id, field, tab]) => {
@@ -171,7 +169,7 @@ export function chatBoxLocalDrafts(storage) {
             });
         },
         /**
-         * The server keeps a text: a copy of just that text is gone; one written since stays, to be carried again
+         * Removes the copy only if its text equals `text`, the saved text; a copy edited since stays to be resent.
          * @param {ChatOf} chat
          * @param {DraftOwner} owner
          * @param {string} tab
@@ -181,7 +179,7 @@ export function chatBoxLocalDrafts(storage) {
             if (read(chat, owner, tab)?.text === text) remove(chat, owner, tab);
         },
         /**
-         * @param {ChatOf} chat a chat that is gone
+         * @param {ChatOf} chat a deleted chat
          */
         dropChat(chat) {
             const id = chatId(chat);
@@ -190,7 +188,7 @@ export function chatBoxLocalDrafts(storage) {
             writeList(storage, INDEX, kept.filter(([c]) => c !== id));
         },
         /**
-         * Sets this tab's copy for a draft apart from the one the box writes next, so it is carried as it is
+         * Renames this tab's copy to `${tab}~${n}` so the box's next write doesn't overwrite it; it is sent unchanged.
          * @param {ChatOf} chat
          * @param {DraftOwner} owner
          * @param {string} tab

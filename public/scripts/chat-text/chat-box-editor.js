@@ -33,30 +33,31 @@ const { completionStatus } = cmAutocomplete;
  * @property {Element} parent
  * @property {import('../chat-box-text.js').BoxText} text
  * @property {import('./surface.js').TextSetup} setup
- * @property {(source: string) => string | null | undefined} macroValue a macro's value, as the server sent it with the
- *   box's text: null when only known when sent, undefined when it sent none
- * @property {import('./macros.js').MacroValueRequester} [macroValues] where the value of a macro the text has none for is
- *   asked, when it is typed or pasted
- * @property {string} label what the field is, for assistive technology
- * @property {string} maxHeight how tall the box grows, a CSS length
- * @property {Element} [beside] shown above the box, at its end
- * @property {(text: string) => void} [changed] hears the text after each change, typed or written into it
+ * @property {(source: string) => string | null | undefined} macroValue server-sent value; null if only resolvable at
+ *   send time, undefined if the server sent none
+ * @property {import('./macros.js').MacroValueRequester} [macroValues] requests values for macros typed or pasted
+ *   without one
+ * @property {string} label aria-label
+ * @property {string} maxHeight CSS length
+ * @property {Element} [beside] shown in the bar above the box, at its end
+ * @property {(text: string) => void} [changed] called with the full text after each doc change
  */
 
 /**
  * @typedef {object} ChatBoxEditor
  * @property {View} view
  * @property {(text: string) => void} placeholder
- * @property {() => { text: string, changes: import('../chat-box-text.js').BoxChange[] }} unsaved the edits the text
- *   heard last doesn't include, as replacements in that text's positions with what each removes, and that text
- * @property {(base: string) => void} rebase keeps what the box shows, as edits over `base` in place of the text heard
- * @property {() => void} redraw draws the text again, as when its macros' values changed
+ * @property {() => { text: string, changes: import('../chat-box-text.js').BoxChange[] }} unsaved the last server text
+ *   and the local changes not included in it, in that text's offsets
+ * @property {(base: string) => void} rebase replaces the server text with `base`, keeping the shown text as edits on
+ *   top
+ * @property {() => void} redraw e.g. after macro values change
  * @property {() => void} stop
  */
 
 /**
- * The chat box: an editor over the box's text, drawn as messages are, with suggestions for mentions,
- * formatting on keys and the formatting bar, overtype and pasted HTML as markdown, sized to its text
+ * Chat box editor: message rendering, mention suggestions, format keys and bar, overtype, HTML paste as markdown,
+ * auto height.
  * @param {ChatBoxEditorOptions} options
  * @returns {ChatBoxEditor}
  */
@@ -117,7 +118,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     parent.prepend(row);
     return {
         view,
-        /** @returns {boolean} whether suggestions are shown, which take Enter and the arrows */
+        /** @returns {boolean} true while completions are shown; they take Enter and the arrow keys */
         suggesting: () => completionStatus(view.state) === 'active',
         unsaved() {
             const composed = made.unincluded();

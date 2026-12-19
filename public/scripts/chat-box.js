@@ -8,87 +8,83 @@ import { MacroValues as ScopeValues, takeScopeMacroValues } from './macro-values
 import { tabToken } from './tab-session.js';
 
 /**
- * The chat box. Its text is a view of the draft of the message the chat ends on, as the server has it: an action that
- * uses it takes it when the action is taken (`chatBoxText`, `takeChatBoxText`), and whatever puts text in it writes it
- * (`writeChatBox`). The text goes to the server only when the person leaves that end: in the request that moves them
- * (`moveChatBox`), or when the page is hidden. A save carries its text and the changes from the draft it was written
- * over, which the server merges into its draft. Every draft the server writes is pushed to every tab
- * (`takeChatBoxPush`), and shown with what was typed since laid over it, as the editor's text port does. Until the
- * server confirms a text, the browser keeps a copy of it, this tab's own, written on every edit (`chat-box-local-drafts.js`),
- * so a crash or a lost request loses nothing.
+ * Chat box. Its text is the server-side draft for the message the chat ends on (the "end").
  *
- * A move to another end is made at once, as the person makes it: the box's text goes with the end it was written at,
- * and the box is the new end's from then on. The answer to the request that moves them confirms the move, with the new
- * end's draft, which what was typed since is laid over; it never replaces the box. A refusal undoes the move.
+ * - Saves happen only when leaving an end: in the request that moves away (`moveChatBox`), or on page hide. A save
+ *   sends the text plus the changes from the base draft; the server merges them.
+ * - The server pushes every draft write to all tabs (`takeChatBoxPush`); local edits newer than the push are rebased
+ *   onto it.
+ * - Every edit is mirrored to localStorage (chat-box-local-drafts.js) until the server confirms it, so a crash or a
+ *   lost request loses nothing.
+ * - A move switches `here` optimistically. The response confirms it with the new end's draft, which local edits are
+ *   rebased onto (it never replaces them); a rejection restores the previous end.
  */
 
 /**
  * @typedef {import('./chat-box-draft-owner.js').DraftOwner} DraftOwner
  * @typedef {import('./chat-box-text.js').BoxChange} BoxChange
  * @typedef {{ avatar_url: string } | { group_id: string }} ChatOf
- * @typedef {{ values: Record<string, string | null>, about?: import('./macro-values.js').MentionAbout }} DraftMacros each name
- *   macro's value, by its source, with what the mentions among them say
+ * @typedef {{ values: Record<string, string | null>, about?: import('./macro-values.js').MentionAbout }} DraftMacros name
+ *   macro values by source
  * @typedef {{ owner: DraftOwner, text: string, macro_values?: DraftMacros }} Draft
  * @typedef {Partial<ChatOf> & { owner: DraftOwner, text: string, changes: BoxChange[], tab: string, change?: string }} LeftDraft
- *   a draft as a request carries it to be kept
+ *   draft to save, as sent in a request
  */
 
 /**
  * @typedef {object} ChatBoxPage
- * @property {HTMLElement} element where the box goes
- * @property {() => ChatOf | null} chat the chat open now
- * @property {() => DraftOwner} endOwner what the open chat ends on now
- * @property {(values: ScopeValues) => import('./chat-text/surface.js').TextSetup} setup how the box's text is drawn
- * @property {() => import('./macro-values.js').MacroScope} macroScope what the person's messages in the open chat fill
- *   their macros in from
+ * @property {HTMLElement} element
+ * @property {() => ChatOf | null} chat
+ * @property {() => DraftOwner} endOwner
+ * @property {(values: ScopeValues) => import('./chat-text/surface.js').TextSetup} setup
+ * @property {() => import('./macro-values.js').MacroScope} macroScope scope for the user's macros in the open chat
  * @property {string} label
- * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens the server's count of the
- *   unsent text, which no request carries; never rejects
+ * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens must
+ *   not reject
  * @property {import('./macro-pill.js').Translate} t
  */
 
-/** How long typing pauses before the unsent text is counted, in milliseconds */
+/** Typing debounce before counting tokens, ms */
 const COUNT_AFTER_MS = 400;
 
 const localDrafts = chatBoxLocalDrafts(guardedStorage(() => globalThis.localStorage));
 
-/** This page's own, so an edit id of an earlier page of this tab is never taken for one of its own */
+/** Prefix for edit ids, so ids from an earlier page load in the same tab never match this page's */
 const PAGE = Math.random().toString(36).slice(2);
 
 /**
- * @typedef {object} ChatBoxMove a move of the box to another end, made when the person moves (`moveChatBox`)
- * @property {LeftDraft[] | undefined} leaving what the request that moves them carries
- * @property {(draft: Draft | undefined) => void} arrive its answer came, with the new end's draft; nothing when a later
- *   move or undo has taken its place
- * @property {() => void} undo the move was refused: the box is back where it was, with what was typed since; nothing
- *   when a later move has taken its place
+ * @typedef {object} ChatBoxMove returned by `moveChatBox`
+ * @property {LeftDraft[] | undefined} leaving drafts to send with the move request
+ * @property {(draft: Draft | undefined) => void} arrive call with the response's draft; no-op once superseded by a
+ *   later move or undo
+ * @property {() => void} undo call on rejection; restores the previous end, keeping text typed since; no-op once
+ *   superseded
  */
 
 /**
- * @typedef {object} Here the end the box's text responds to, and its draft as this page last heard it
+ * @typedef {object} Here the box's current end
  * @property {ChatOf} chat
- * @property {DraftOwner | null} owner null while only the answer to a move can name it
- * @property {string} base
- * @property {Moving} [moving] the move that brought the box here, until its answer or refusal
+ * @property {DraftOwner | null} owner null until the move response names it
+ * @property {string} base the draft as last received from the server
+ * @property {Moving} [moving] set while the move to here is pending
  */
 
 /**
  * @typedef {object} Moving
  * @property {ChatBoxMove} move
- * @property {string | undefined} since the latest edit of the text the move took away: the edits after it were made
- *   here, and are laid over the draft the answer brings
- * @property {string} carried the box's text the move took away, given back on a refusal
- * @property {Here | null} from where the box was
+ * @property {string | undefined} since id of the latest edit before the move; later edits are rebased onto the
+ *   response's draft
+ * @property {string} carried text cleared by the move, restored on rejection
+ * @property {Here | null} from
  */
 
 /** @type {Here | null} */
 let here = null;
 
-/** @type {ScopeValues | undefined} the values of the box's macros: the person's in the open chat */
+/** @type {ScopeValues | undefined} */
 let values;
 
 /**
- * Takes the values of the macros a draft of a chat's came with: the person's in that chat
  * @param {ChatOf} chat
  * @param {Draft | null | undefined} draft
  */
@@ -98,16 +94,14 @@ function takeDraftMacros(chat, draft) {
 
 const tab = () => tabToken();
 
-/** @returns {string | undefined} the latest edit, as a save and the push of what it made name it */
+/** @returns {string | undefined} `${PAGE}/${editId}`, the form saves send and pushes echo */
 const change = () => {
     const latest = text.latest();
     return latest === undefined ? undefined : `${PAGE}/${latest}`;
 };
 
 /**
- * The edits the box has that its draft as heard doesn't: the text they were written over, and the changes to the box's
- * text
- * @returns {{ base: string, changes: BoxChange[] }}
+ * @returns {{ base: string, changes: BoxChange[] }} edits not yet in `here.base`, and the text they apply to
  */
 function unsaved() {
     const view = editor?.unsaved();
@@ -153,7 +147,7 @@ const isHere = (chat, owner) => here !== null && sameChat(here.chat, chat) && sa
 let page = null;
 
 /**
- * The box's draft is `base` now, and the box keeps what it shows: what it has that `base` doesn't is its unsaved text
+ * Sets the server draft to `base` without changing the shown text; the difference becomes unsaved edits.
  * @param {string} base
  */
 function rebase(base) {
@@ -164,23 +158,23 @@ function rebase(base) {
 }
 
 /**
- * The open chat ended on another message by what was written in it, not by the person moving (a sent message, a stored
- * reply): the box's text now responds to that one, whose draft is new
+ * Call when the open chat's end changes without a user move (a sent message, a stored reply). The box moves to the
+ * new end, which has no draft yet.
  */
 export function chatBoxFollowEnd() {
     follow(null);
 }
 
 /**
- * A cut took the open chat's end back to a message that may have a draft: the box's text now responds to it
- * @param {Draft | undefined} draft that end's draft, as the cut's answer carries it
+ * Call after a cut moves the chat's end back to an earlier message.
+ * @param {Draft | undefined} draft the new end's draft, from the cut response
  */
 export function chatBoxFollowCut(draft) {
     if (draft) follow(draft);
 }
 
 /**
- * @param {Draft | null} known the new end's draft, when the answer that moved it says
+ * @param {Draft | null} known the new end's draft if the response included it
  */
 function follow(known) {
     const chat = page?.chat();
@@ -197,9 +191,9 @@ function follow(known) {
 }
 
 /**
- * Puts the box in its element; the editor library is loaded for it at once
+ * Loads the editor library and mounts the box in `dependencies.element`.
  * @param {ChatBoxPage} dependencies
- * @returns {Promise<void>} when the box can be written in
+ * @returns {Promise<void>} resolves once the editor is mounted
  */
 export async function initChatBox(dependencies) {
     page = dependencies;
@@ -231,8 +225,8 @@ export async function initChatBox(dependencies) {
 }
 
 /**
- * Keeps the text as its end's draft, as the page goes away or is hidden: the request may outlive the page. Until its
- * answer says the text is kept, the browser's copy stays.
+ * Saves the draft on page hide. Uses `keepalive` so the request can outlive the page; the local copy stays until the
+ * response confirms the save.
  * @returns {Promise<void>}
  */
 async function keepLeft() {
@@ -240,24 +234,23 @@ async function keepLeft() {
     if (!leaving) return;
     try {
         const response = await fetch('/api/chats/draft', { method: 'POST', keepalive: true, headers: getRequestHeaders(), body: JSON.stringify(leaving) });
-        if (!response.ok) throw new Error(`The draft save answered ${response.status}`);
+        if (!response.ok) throw new Error(`POST /api/chats/draft: ${response.status}`);
         const draftSave = await response.json();
         chatBoxLeft([{ ...leaving, sent: leaving.text, left: draftSave.left, text: draftSave.text }]);
     } catch (error) {
-        console.warn('The chat box\'s text was not kept:', error);
+        console.warn('chatBox: draft save failed', error);
     }
 }
 
 /**
- * @returns {string} the box's text, for an action taken now that uses it
+ * @returns {string}
  */
 export function chatBoxText() {
     return text.text();
 }
 
 /**
- * Takes the box's text for an action that sends it, leaving the box empty. Text typed since is the box's own; the
- * chat ending past what the text responded to, which a stored send makes it, moves it there.
+ * Clears the box and returns its text for sending. Restore it with `giveBackChatBoxText` if the send is not made.
  * @returns {TakenText}
  */
 export function takeChatBoxText() {
@@ -272,15 +265,14 @@ export function takeChatBoxText() {
 /**
  * @typedef {object} TakenText
  * @property {string} text
- * @property {(DraftOwner & { text: string, changes: BoxChange[] }) | null} sent the draft it was with and the changes it
- *   was written with: what the send takes out of the draft
- * @property {{ chat: ChatOf, owner: DraftOwner } | null} from the end it was taken at
+ * @property {(DraftOwner & { text: string, changes: BoxChange[] }) | null} sent owner and changes, so the server can
+ *   remove the sent text from the draft
+ * @property {{ chat: ChatOf, owner: DraftOwner } | null} from
  */
 
 /**
- * Text taken for a send that isn't made (`takeChatBoxText`) goes back: into the box, before what was written since,
- * while the box is where it was taken; else as this tab's copy for the end it was taken at, which the next open of a
- * chat carries
+ * Restores text from `takeChatBoxText` after a send is not made. If the box is still at `taken.from`, prepends it to
+ * the current text; otherwise stores it as a local copy for that end, which the next chat open sends.
  * @param {TakenText} taken
  */
 export function giveBackChatBoxText(taken) {
@@ -295,7 +287,7 @@ export function giveBackChatBoxText(taken) {
 }
 
 /**
- * Writes text in the box in place of what it has, as the person's own edit (undone as one)
+ * Replaces the box's text as a single undoable user edit.
  * @param {string} written
  */
 export function writeChatBox(written) {
@@ -309,9 +301,8 @@ export function writeChatBox(written) {
 }
 
 /**
- * The draft an action that moves the person away from where their chat ends carries, when the server doesn't have
- * the text yet: with the chat it was written in, its changes, this tab and the latest edit it holds
- * @returns {LeftDraft[] | undefined}
+ * @returns {LeftDraft[] | undefined} the unsaved draft to send with a request that leaves the current end; undefined
+ *   if nothing is unsaved
  */
 export function leavingChatBox() {
     if (!here?.owner) return undefined;
@@ -323,9 +314,9 @@ export function leavingChatBox() {
 }
 
 /**
- * What a request that opens a chat carries: the text it leaves, and every copy the browser kept of text the server
- * hasn't confirmed, from any tab and of any chat, so a copy whose tab is gone lasts only until a chat is opened. A copy
- * already in its draft changes nothing when merged again, so one that a tab still open is writing goes too.
+ * Drafts to send with a chat open: `leavingChatBox()` plus every unconfirmed local copy from any tab and chat, so
+ * copies from closed tabs are flushed. Sending a copy that is already merged is a no-op on the server, so copies of
+ * live tabs are sent too.
  * @returns {LeftDraft[] | undefined}
  */
 export function openingChatBox() {
@@ -337,10 +328,9 @@ export function openingChatBox() {
 }
 
 /**
- * Hears what became of the drafts a request carried, as its answer names them: a copy of a text the server kept, or
- * won't keep because what it responds to is gone, is gone; one the server didn't answer for stays, to be carried again.
- * The draft the server made of it is shown when its push arrives.
- * @param {unknown} left the answer's `left`
+ * Drops local copies the server reports as 'saved' or 'missing' (owner gone). Copies with no result are kept and
+ * resent. The merged draft arrives later as a push.
+ * @param {unknown} left the response's `left`
  */
 export function chatBoxLeft(left) {
     if (!Array.isArray(left)) return;
@@ -353,9 +343,9 @@ export function chatBoxLeft(left) {
 }
 
 /**
- * A draft the server wrote, from any tab or device: shown when the box is at it, with the edits it doesn't hold laid
- * over it. It holds this page's edits up to the one it names, when it came from a save of this page's. While the box
- * moves, the answer to the move brings the draft it shows.
+ * Applies a server draft push (from any tab or device) if the box is at that end. If `frame.change` carries this
+ * page's prefix, the draft includes local edits up to that id. Ignored during a move; the move response carries the
+ * draft instead.
  * @param {{ tree?: { avatar?: string, group?: string }, owner?: DraftOwner, text?: unknown, tab?: unknown, change?: unknown }} frame
  */
 export function takeChatBoxPush(frame) {
@@ -371,16 +361,17 @@ export function takeChatBoxPush(frame) {
 }
 
 /**
- * The person moves to another end, or another chat, as they make the move: the request that moves them carries the
- * box's text (`leaving`, with every copy the browser kept when it opens a chat), and the box is the new end's at once,
- * empty until the answer brings its draft. Text in the box with no end to go with (written before any chat was open,
- * or while a move whose end only its answer names is still on its way) stays, as the new end's. A copy this tab kept
- * for the new end, which no request got kept, is set apart, so the box's own copy never writes over it; the next open
- * of a chat carries it. A move to where the box is changes nothing but carries its text.
+ * Moves the box to another end or chat before the request is sent. Send `move.leaving` with the request (on a chat
+ * open it includes all local copies), then call `arrive` or `undo`.
+ *
+ * The box is cleared until the response brings the new draft. Text with no owner (typed before any chat opened, or
+ * during a move with `owner: null`) stays and belongs to the new end. An existing local copy for the target end is
+ * set apart so the box's copy doesn't overwrite it; the next chat open sends it. A move to the current end only
+ * carries the text.
  * @param {object} to
- * @param {ChatOf | null} [to.chat] the chat moved to; the chat open now when not given
- * @param {DraftOwner | null} [to.owner] the end moved to; null when only the answer can name it (the end of a chat being
- *   opened, or of a path the page doesn't have yet); the end the open chat has now when not given
+ * @param {ChatOf | null} [to.chat] defaults to the open chat
+ * @param {DraftOwner | null} [to.owner] null when only the response can name it (opening a chat, or a path the page
+ *   hasn't loaded); defaults to the open chat's current end
  * @param {boolean} [to.opening] the request opens a chat
  * @returns {ChatBoxMove}
  */
@@ -452,11 +443,10 @@ function undone(move) {
 }
 
 /**
- * The answer to a request that moved the box to `chat` came, with the end's draft: the move it made is confirmed
- * (`ChatBoxMove.arrive`). With no move on its way there, the box moves to that end now, its text kept as a copy for
- * the end it was written at.
+ * Completes the pending move to `chat` (`ChatBoxMove.arrive`). With no pending move, moves the box to `draft.owner`
+ * now; the current text is kept as a local copy for its old end.
  * @param {ChatOf} chat
- * @param {Draft | undefined} draft the end's draft, as the answer carries it
+ * @param {Draft | undefined} draft
  */
 export function arriveChatBox(chat, draft) {
     if (here?.moving && sameChat(here.chat, chat)) {
@@ -472,7 +462,7 @@ export function arriveChatBox(chat, draft) {
 }
 
 /**
- * A request that moved the box to `chat` was refused: the move it made is undone (`ChatBoxMove.undo`)
+ * Undoes the pending move to `chat` (`ChatBoxMove.undo`).
  * @param {ChatOf} chat
  */
 export function chatBoxMoveRejected(chat) {
@@ -480,7 +470,7 @@ export function chatBoxMoveRejected(chat) {
 }
 
 /**
- * A chat that is gone: the browser's copies of text written in it go with it
+ * Deletes local copies for a deleted chat.
  * @param {ChatOf} chat
  */
 export function dropChatBoxChat(chat) {
@@ -488,7 +478,7 @@ export function dropChatBoxChat(chat) {
 }
 
 /**
- * @param {string} shown what the empty box says
+ * @param {string} placeholder
  */
 export function setChatBoxPlaceholder(placeholder) {
     displayedPlaceholder = placeholder;
@@ -499,12 +489,12 @@ export function focusChatBox() {
     editor?.view.focus();
 }
 
-/** @returns {boolean} whether the chat box has focus */
+/** @returns {boolean} */
 export function chatBoxFocused() {
     return editor?.view.hasFocus === true;
 }
 
-/** @returns {boolean} whether the chat box shows suggestions, which take Enter and the arrows */
+/** @returns {boolean} true while completions are shown; they take Enter and the arrow keys */
 export function chatBoxSuggesting() {
     return editor?.suggesting() === true;
 }

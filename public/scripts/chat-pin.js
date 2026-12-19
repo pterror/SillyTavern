@@ -1,19 +1,19 @@
-/** CSS pixels: scrollTop is fractional while scrollHeight and clientHeight are rounded */
+/** CSS px. Needed because scrollTop is fractional while scrollHeight and clientHeight are rounded. */
 const THRESHOLD = 1;
 
 /** @type {HTMLElement | null} */
 let chat = null;
 let pinned = true;
 let lastHeight = 0;
-/** The chat's end, as a scroll position, in the layout last drawn */
+/** Max scrollTop in the last drawn layout */
 let drawnEnd = 0;
-/** The chat's scroll position when it was last taken into account; a scroll to anywhere else is still to be */
+/** scrollTop as of the last `scrolled()`; a different value means a scroll not yet handled */
 let seenTop = 0;
-/** Whether the chat had no box when its size was last seen */
+/** True if the chat had no layout box (e.g. display: none) at the last resize */
 let boxless = false;
 
 /**
- * The topmost message in view and where its top edge is below the chat's top edge, taken when the chat last scrolled
+ * Topmost visible message and its top offset from the chat's top edge, in px. Updated on scroll.
  * @type {{ message: Element, top: number } | null}
  */
 let anchor = null;
@@ -24,16 +24,16 @@ const endOf = () => (chat ? chat.scrollHeight - chat.clientHeight : 0);
 
 const hasBox = () => !!chat && chat.getClientRects().length > 0;
 
-/** @returns {number} the chat's top edge in the viewport */
+/** @returns {number} viewport y of the chat's content top edge */
 const topEdge = () => (chat ? chat.getBoundingClientRect().top + chat.clientTop : 0);
 
 /**
- * Relative, so that a scroll the person is making in another thread (Firefox's) is added to rather than undone.
+ * Scrolls relatively so an in-progress user scroll on another thread (Firefox's async scrolling) is added to rather
+ * than undone.
  * @param {number} delta
  */
 const scrollBy = delta => chat?.scrollBy({ top: delta, behavior: 'instant' });
 
-/** Takes the topmost message in view as what keeps its place */
 function anchorInView() {
     anchor = null;
     if (!chat) return;
@@ -48,7 +48,7 @@ function anchorInView() {
     }
 }
 
-/** Takes in a scroll of the chat, which was made against the layout last drawn */
+/** Handles a scroll. Compares against `drawnEnd` because the scroll was made against the last drawn layout. */
 function scrolled() {
     if (!chat) return;
     pinned = atEnd() || chat.scrollTop >= drawnEnd - THRESHOLD;
@@ -57,8 +57,8 @@ function scrolled() {
 }
 
 /**
- * Moves the chat so it is read where it was before its height changed
- * @param {boolean} placeLost whether the chat's scroll position was lost, as when it gets its box back
+ * Restores the reading position after a height change.
+ * @param {boolean} placeLost the scroll position was reset, as when the chat regains its layout box
  */
 function keepPlace(placeLost) {
     if (!chat) return;
@@ -82,7 +82,7 @@ function keepPlace(placeLost) {
     if (moved !== 0) scrollBy(moved);
 }
 
-// Runs after layout and before the frame is drawn, once for any change in the height of the chat or of what is in it.
+// ResizeObserver callbacks run after layout and before paint, batching all size changes of a frame.
 const sizes = new ResizeObserver((entries) => {
     if (!chat) return;
     for (const entry of entries) {
@@ -94,7 +94,7 @@ const sizes = new ResizeObserver((entries) => {
     }
     const placeLost = boxless;
     boxless = false;
-    // A scroll made since the frame began, in an animation frame callback, has its event only in the next frame.
+    // A scroll made in a requestAnimationFrame callback fires its event only next frame, so check scrollTop here.
     if (!placeLost && chat.scrollTop !== seenTop) scrolled();
     keepPlace(placeLost);
     pinned = pinned || atEnd();
@@ -103,12 +103,13 @@ const sizes = new ResizeObserver((entries) => {
 });
 
 /**
- * Keeps the chat where it is read when its box or its content changes height. The chat is pinned while it is at its
- * end, whatever brought it there, including content too short to scroll; only a scroll that leaves the end unpins it.
- * While pinned, any change in height keeps it at its end. Otherwise a change in the box's own height keeps what is at
- * its bottom edge in place, and a change in its content's height keeps the top edge of the topmost message in view
- * where it is on screen. What is in view is taken again each time the chat scrolls.
- * @param {HTMLElement} element the chat
+ * Keeps the reading position in `element` stable across height changes.
+ * - Pinned (at the bottom, including content too short to scroll): stays at the bottom. Only a user scroll away from
+ *   the bottom unpins.
+ * - Unpinned, container height changed: keeps the content at the bottom edge in place.
+ * - Unpinned, content height changed: keeps the topmost visible message at the same screen position. The anchor
+ *   message is re-picked on every scroll.
+ * @param {HTMLElement} element the chat container
  */
 export function initChatPin(element) {
     chat = element;
@@ -119,8 +120,7 @@ export function initChatPin(element) {
     boxless = !hasBox();
     anchorInView();
     chat.addEventListener('scroll', () => {
-        // A chat that gets its box back has lost its scroll position, which is not a scroll: its place is kept once its
-        // size is seen.
+        // Regaining a layout box resets scrollTop; that is not a user scroll. The resize observer restores the place.
         if (!boxless && hasBox() && element.scrollTop !== seenTop) scrolled();
     }, { passive: true });
     sizes.observe(chat);
@@ -128,7 +128,7 @@ export function initChatPin(element) {
 }
 
 /**
- * Whatever is put into the chat is told here, so a change in its height keeps the chat where it is read.
+ * Call for each element added to the chat, so its height changes are tracked.
  * @param {Element} element
  */
 export function watchChatContent(element) {

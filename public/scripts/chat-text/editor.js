@@ -43,11 +43,9 @@ const { Compartment, StateField } = cmState;
  */
 
 /**
- * What editors read from the page
  * @typedef {object} EditorPage
- * @property {() => boolean} hotkeys whether the formatting keys are on (`enable_md_hotkeys`)
- * @property {() => readonly string[]} toolbarChoice the commands a person put on the toolbar, in order; none when they
- *   chose none, and the toolbar holds every formatting command
+ * @property {() => boolean} hotkeys `enable_md_hotkeys`
+ * @property {() => readonly string[]} toolbarChoice user's toolbar tool ids in order; empty means the default set
  * @property {(file: File) => Promise<string>} uploadImage
  * @property {(macroName: string, speaker: string) => import('../macro-pill.js').MacroPerson | null} person
  * @property {import('../macro-pill.js').Translate} t
@@ -61,16 +59,16 @@ export function initChatEditors(dependencies) {
     page = dependencies;
 }
 
-/** What a text box has of the browser's, which CodeMirror turns off: spelling checks, correction, capitals */
+/** Re-enables browser text aids that CodeMirror turns off by default */
 export const BROWSER_TEXT_AIDS = { spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' };
 
-/** Find and replace, which an editor may not have */
+/** Default toolbar tools that an editor may lack (`find: false`) */
 const SEARCH_TOOLS = ['find'];
 
-/** Keys the page has for an editor (Mod+Enter accepts an edit or sends), which CodeMirror's own keys would take first */
+/** Removed from CodeMirror's keymap so the page gets them (Mod-Enter: accept edit / send) */
 const PAGE_KEYS = new Set(['Mod-Enter']);
 
-/** CodeMirror's keys for the editor, less those the page binds as commands (undo, redo, select all) */
+/** CodeMirror's default keys, minus undo, redo and select all, which the page binds as commands */
 export const editorKeymap = () => [
     { key: 'Shift-Delete', run: shiftDelete },
     ...defaultKeymap.filter(binding => !PAGE_KEYS.has(binding.key ?? '') && binding.run !== selectAll),
@@ -81,7 +79,8 @@ export const editorKeymap = () => [
 const shiftDelete = view => view.state.selection.ranges.every(range => range.empty) && deleteCharForward(view);
 
 /**
- * Tab writes a tab character, or one at the start of each selected line; Shift+Tab takes one from each
+ * Tab inserts a tab, or indents each selected line if the selection spans lines; Shift-Tab removes one leading tab
+ * per line.
  * @returns {import('@codemirror/state').Extension}
  */
 export function tabKeys() {
@@ -117,8 +116,7 @@ export function tabKeys() {
 }
 
 /**
- * An icon for a toolbar button
- * @param {string} name a Font Awesome icon
+ * @param {string} name Font Awesome icon class
  * @returns {() => Element}
  */
 const icon = name => () => {
@@ -129,8 +127,8 @@ const icon = name => () => {
 };
 
 /**
- * Lets an image be chosen, uploads it, and writes it in where the cursor was, with its size so its space is kept
- * before it loads
+ * Picks and uploads an image, then inserts markdown for it at the cursor. The ` =WxH` size suffix lets the renderer
+ * reserve space before the image loads.
  * @param {View} view
  * @returns {boolean}
  */
@@ -171,12 +169,11 @@ async function imageSize(file) {
     }
 }
 
-/** @param {string} id @returns {string} the name of a tool the page has a key for */
+/** @param {string} id @returns {string} label from `FORMAT_KEYS` */
 const labelOf = id => FORMAT_KEYS.find(key => key.id === id)?.label(page.t) ?? id;
 
 /**
- * The markdown formatting commands, and an image upload, as tools
- * @returns {Tool[]}
+ * @returns {Tool[]} markdown formatting tools plus image upload
  */
 export function formatTools() {
     const { toggleStyle, hasStyle } = markdownFormat;
@@ -196,26 +193,25 @@ export function formatTools() {
 }
 
 /**
- * The tool that draws macros as written instead of their values
+ * Toggles showing macros as raw source instead of their values.
  * @param {import('@codemirror/view').Command} toggle
- * @param {() => boolean} on whether they are drawn as written
+ * @param {() => boolean} on true while raw source is shown
  * @returns {Tool}
  */
 export function macroTool(toggle, on) {
     return { id: 'macros', label: labelOf('macros'), icon: icon('fa-file-code'), run: toggle, on };
 }
 
-/** @returns {Tool} the tool that opens find and replace */
+/** @returns {Tool} */
 export function findTool() {
     return { id: 'find', label: labelOfEditorKey('find'), icon: icon('fa-magnifying-glass'), run: openSearchPanel };
 }
 
-/** @param {string} id @returns {string} the name of an editor action the page has a key for */
+/** @param {string} id @returns {string} label from `EDITOR_KEYS` */
 const labelOfEditorKey = id => EDITOR_KEYS.find(key => key.id === id)?.label(page.t) ?? id;
 
 /**
- * The editor's other actions (searching, selecting, how a paste is kept), as tools
- * @returns {Tool[]}
+ * @returns {Tool[]} search, selection, history and paste mode tools
  */
 export function editTools() {
     /** @type {(id: string, name: string, run: import('@codemirror/view').Command, applies?: (state: import('@codemirror/state').EditorState) => boolean) => Tool} */
@@ -233,29 +229,28 @@ export function editTools() {
     ];
 }
 
-/** @type {WeakMap<View, ReadonlyMap<string, Tool>>} each editor's tools, for the page's commands to run on it */
+/** @type {WeakMap<View, ReadonlyMap<string, Tool>>} looked up by `focusedTool` */
 const toolsOf = new WeakMap();
 
 /**
- * Lets the page's formatting commands run on an editor while it has focus
+ * Registers `view`'s tools so page commands can run them while it has focus.
  * @param {View} view
- * @param {ReadonlyMap<string, Tool>} byId the editor's tools by id
- * @returns {() => void} takes the editor out again
+ * @param {ReadonlyMap<string, Tool>} byId
+ * @returns {() => void} unregisters
  */
 export function commandKeys(view, byId) {
     toolsOf.set(view, byId);
     return () => toolsOf.delete(view);
 }
 
-/** @returns {View | null} the editor that has focus */
+/** @returns {View | null} */
 function focusedEditor() {
     const at = document.activeElement?.closest('.cm-editor');
     return at instanceof HTMLElement ? EditorView.findFromDOM(at) : null;
 }
 
 /**
- * The tool of the editor that has focus, for the page's formatting command
- * @param {string} id the tool's id
+ * @param {string} id tool id
  * @returns {Readonly<{ view: View, tool: Tool }> | null}
  */
 export function focusedTool(id) {
@@ -265,9 +260,9 @@ export function focusedTool(id) {
 }
 
 /**
- * The tools an editor's toolbar shows: those the person chose, in their order, of the editor's own; when they chose
- * none, every formatting command and, where the editor has it, find and replace
- * @param {ReadonlyMap<string, Tool>} byId the editor's tools by id
+ * Toolbar tools: `page.toolbarChoice()` filtered to the editor's tools; if empty, all format tools plus find (when the
+ * editor has it).
+ * @param {ReadonlyMap<string, Tool>} byId
  * @returns {import('@pterror/interact-editor/toolbar').Watched<readonly Tool[]>}
  */
 export function visibleTools(byId) {
@@ -282,9 +277,8 @@ export function visibleTools(byId) {
 }
 
 /**
- * A tool's key, as the page binds its command
- * @param {string} id the tool's id
- * @returns {readonly string[] | undefined}
+ * @param {string} id tool id
+ * @returns {readonly string[] | undefined} display steps of the first key bound to the tool's page command
  */
 function keyOf(id) {
     if (!newUiStarted()) return undefined;
@@ -293,8 +287,8 @@ function keyOf(id) {
 }
 
 /**
- * The window's formatting bar, serving an editor while it has focus with the tools `visibleTools` gives of its own
- * @param {ReadonlyMap<string, Tool>} byId the editor's tools by id
+ * Format bar extension showing `visibleTools(byId)`.
+ * @param {ReadonlyMap<string, Tool>} byId
  * @returns {import('@codemirror/state').Extension}
  */
 export function formatBarOf(byId) {
@@ -302,11 +296,10 @@ export function formatBarOf(byId) {
 }
 
 /**
- * How an editor draws its text: its grammar, its look with macros as the given pieces, and the classes styling it
+ * Grammar, decorations (macros drawn via `pill`) and content classes for `setup`.
  * @param {TextSetup} setup
  * @param {(source: string, from: number) => import('@pterror/interact-editor/look').Piece | undefined} pill
- * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] where the editor's text is a model's
- *   now
+ * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] model-generated ranges
  * @returns {import('@codemirror/state').Extension}
  */
 export function renderedWith(setup, pill, authorship = () => undefined) {
@@ -318,10 +311,10 @@ export function renderedWith(setup, pill, authorship = () => undefined) {
 }
 
 /**
- * Who wrote an editor's text, as its macros are drawn, in the editor's positions: what a model wrote until the first
- * edit, which makes the text the person's
- * @param {string} initial the text as stored
- * @param {import('../text-authorship.js').MacroAuthorship | null | undefined} authorship in its positions
+ * Tracks model-generated ranges (which affect macro drawing), converted to editor offsets. The first edit clears them:
+ * an edited text counts as the user's.
+ * @param {string} initial stored text, which may contain `\r\n`
+ * @param {import('../text-authorship.js').MacroAuthorship | null | undefined} authorship offsets into `initial`
  */
 function authorshipField(initial, authorship) {
     /** @type {import('../text-authorship.js').MacroAuthorship} */
@@ -341,7 +334,7 @@ function authorshipField(initial, authorship) {
 }
 
 /**
- * How an editor takes a paste: as plain text, with the picker for keeping its formatting
+ * Pastes as plain text, with a picker to keep the formatting instead.
  * @param {TextSetup} setup
  * @returns {import('@codemirror/state').Extension}
  */
@@ -354,70 +347,66 @@ export function pasteFor(setup) {
     });
 }
 
-/** @returns {EditorPage} what editors read from the page */
+/** @returns {EditorPage} */
 export const editorPage = () => page;
 
 /**
- * The editor's text holds each line break as `\n`, as CodeMirror's document does: `\r\n` and `\r` in a text as stored are
- * one line break each there, so positions in the stored text and the editor's differ by a `\r\n`'s `\r` before them
+ * Normalizes line breaks to `\n`, as CodeMirror's document does. Offsets therefore differ from the stored text by one
+ * per preceding `\r\n` (see `editorPosition`).
  * @param {string} text
  * @returns {string}
  */
 const editorText = text => text.replace(/\r\n?/g, '\n');
 
 /**
- * @param {string} text a text as stored
- * @param {number} at a position in it
- * @returns {number} the position in the editor's text
+ * @param {string} text stored text
+ * @param {number} at offset in `text`
+ * @returns {number} offset in the editor's document
  */
 const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.length ?? 0);
 
 /**
  * @typedef {object} ChatEditorOptions
- * @property {Element} parent where the editor goes
- * @property {TextSetup} setup how the text is drawn
- * @property {(source: string) => string | null | undefined} macroValue a macro's value, as the text came with it
- * @property {import('./macros.js').MacroValueRequester} [macroValues] where the value of a macro the text has none for is
- *   asked, when it is typed or pasted; none leaves those macros without one
- * @property {string} speaker whose text it is, for mentions
- * @property {(macroName: string) => import('../macro-pill.js').MacroPerson | null} [person] who a mention names; by
- *   default the page's person for the speaker
- * @property {string} initial the text
- * @property {(text: string) => void} [edited] hears the text after each edit
- * @property {(text: string) => Promise<unknown>} [save] stores the text, answering when it is stored
- * @property {import('@pterror/interact-editor/text-editor').Text} [text] the text as kept elsewhere, which says the
- *   latest of the editor's edits it includes: the editor shows it with the edits it doesn't include laid over it, and
- *   `save` isn't used
- * @property {import('@pterror/interact-editor/text-editor').Edit} [edit] hears each edit, with the id `text` names it by
- * @property {boolean} [find] whether the editor has find and replace; it has by default
- * @property {readonly Tool[]} [tools] tools of its own, in place of the default tool of the same id (`undo`, `redo`)
- * @property {string} [className] classes of the element holding the editor
- * @property {string} [label] what the field is, for assistive technology
+ * @property {Element} parent
+ * @property {TextSetup} setup
+ * @property {(source: string) => string | null | undefined} macroValue
+ * @property {import('./macros.js').MacroValueRequester} [macroValues] requests values for macros typed or pasted
+ *   without one; if omitted they stay unresolved
+ * @property {string} speaker for mentions
+ * @property {(macroName: string) => import('../macro-pill.js').MacroPerson | null} [person] defaults to
+ *   `page.person(name, speaker)`
+ * @property {string} initial
+ * @property {(text: string) => void} [edited] called with the full text after each edit
+ * @property {(text: string) => Promise<unknown>} [save] resolves once stored
+ * @property {import('@pterror/interact-editor/text-editor').Text} [text] external text source that reports which
+ *   editor edit it includes; edits newer than that are rebased onto it. When given, `save` is not used.
+ * @property {import('@pterror/interact-editor/text-editor').Edit} [edit] called for each edit with its id
+ * @property {boolean} [find] default true
+ * @property {readonly Tool[]} [tools] override default tools with the same id (`undo`, `redo`)
+ * @property {string} [className] added to the holder element
+ * @property {string} [label] aria-label
  * @property {string} [placeholder]
  * @property {() => import('./search.js').PresetContext} [presetContext]
- * @property {import('@codemirror/state').Extension} [extensions] more of the editor
- * @property {readonly import('@pterror/interact-editor/reader').Overlay[]} [overlays] drawn over the text, as a reader
- *   draws them
+ * @property {import('@codemirror/state').Extension} [extensions]
+ * @property {readonly import('@pterror/interact-editor/reader').Overlay[]} [overlays] same overlays the reader draws
  */
 
 /**
  * @typedef {object} ChatEditor
  * @property {View} view
- * @property {() => string} text the text as edited: as it opened until an edit, then with its line breaks as `\n`
- * @property {() => Promise<void>} save stores the text as edited now
- * @property {(from: number, to?: number) => void} place selects from one position in the text as it opened to another,
- *   and scrolls to it
- * @property {() => void} redraw draws the text again, as when its macros' values changed
- * @property {() => { text: string, changes: import('../chat-box-text.js').BoxChange[] }} unincluded the edits the text
- *   heard last doesn't include, as replacements in that text's positions with what each removes, and that text
- * @property {() => string | undefined} latest the id of the latest edit
+ * @property {() => string} text `initial` unchanged until the first edit; after that, with `\n` line breaks
+ * @property {() => Promise<void>} save
+ * @property {(from: number, to?: number) => void} place selects and scrolls to a range given in `initial` offsets
+ * @property {() => void} redraw e.g. after macro values change
+ * @property {() => { text: string, changes: import('../chat-box-text.js').BoxChange[] }} unincluded the last external
+ *   text and the local changes not included in it, in that text's offsets
+ * @property {() => string | undefined} latest id of the latest edit
  * @property {() => void} stop
  */
 
 /**
- * An editor over chat text: the reader's grammar and look with macros as pills, markdown formatting from the keys and
- * the formatting bar, find and replace with its presets, suggestions for mentions, and pasted
- * HTML as markdown. Each edit is handed on; `save` stores the text through the page's own save.
+ * Chat text editor: reader grammar and rendering with macro pills, markdown format keys and bar, find and replace
+ * with presets, mention suggestions, HTML paste as markdown.
  * @param {ChatEditorOptions} options
  * @returns {ChatEditor}
  */
