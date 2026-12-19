@@ -94,11 +94,11 @@ fn check(s: &Store, model: &[u64]) {
         assert_eq!(order::first(v, L())?, model.first().copied());
         assert_eq!(order::last(v, L())?, model.last().copied());
         for (i, x) in model.iter().enumerate() {
-            assert_eq!(order::rank(v, L(), *x)?, i as u64 + 1, "the place of {x}");
+            assert_eq!(order::rank(v, L(), *x)?, i as u64 + 1, "rank of {x}");
             assert_eq!(
                 order::at_rank(v, L(), i as u64 + 1)?,
                 Some(*x),
-                "the node at {}",
+                "at_rank {}",
                 i + 1
             );
         }
@@ -157,7 +157,7 @@ fn random_edits_match_plain_list() {
             let p = key::of(order::LIST_LINK);
             assert!(
                 v.scan(&p, &key::prefix_end(&p), 1)?.is_empty(),
-                "an emptied list leaves no links"
+                "emptied list left links"
             );
             for p in [
                 key::of(order::LIST_HEAD),
@@ -166,7 +166,7 @@ fn random_edits_match_plain_list() {
             ] {
                 assert!(
                     v.scan(&p, &key::prefix_end(&p), 1)?.is_empty(),
-                    "an emptied list leaves nothing"
+                    "emptied list left entries"
                 );
             }
             Ok(())
@@ -204,12 +204,12 @@ fn insert_cost_is_logarithmic() {
     let h = order::LEVELS as u64;
     assert!(
         append_max.reads <= 4 * h + 2,
-        "an append read {} entries",
+        "append read {} entries",
         append_max.reads
     );
     assert!(
         append_max.writes <= 3 * order::LEVELS + 1,
-        "an append wrote {} entries",
+        "append wrote {} entries",
         append_max.writes
     );
 
@@ -226,11 +226,11 @@ fn insert_cost_is_logarithmic() {
     let (mean_reads, mean_writes) = (reads / ops, writes as u64 / ops);
     assert!(
         mean_reads <= 12 * log4 + 4 * h,
-        "a middle insert read {mean_reads} entries on average"
+        "middle insert read {mean_reads} entries on average"
     );
     assert!(
         mean_writes <= 4 * log4 + 3 * h,
-        "a middle insert wrote {mean_writes} entries on average"
+        "middle insert wrote {mean_writes} entries on average"
     );
 
     let rank_reads = Arc::new(AtomicU64::new(0));
@@ -246,7 +246,7 @@ fn insert_cost_is_logarithmic() {
     })
     .unwrap();
     let mean = rank_reads.load(Ordering::Relaxed);
-    assert!(mean <= 12 * log4, "a place read {mean} entries on average");
+    assert!(mean <= 12 * log4, "rank read {mean} entries on average");
     s.close();
     let _ = fs::remove_dir_all(dir);
 }
@@ -257,7 +257,7 @@ fn heights_are_geometric_and_fixed() {
     let tall = (0..n).filter(|x| order::height(*x) > 1).count();
     assert!(
         (n / 4 - n / 40..n / 4 + n / 40).contains(&(tall as u64)),
-        "{tall} of {n} are taller than one"
+        "{tall} of {n} nodes have height > 1"
     );
     assert_eq!(order::height(12345), order::height(12345));
 }

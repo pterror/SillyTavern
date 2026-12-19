@@ -328,8 +328,8 @@ impl Model {
     }
 }
 
-// Every tree of sources against RELATIONS_BY_TARGET: the same sources in the same order, each found at its rank and
-// ranked where it is found, and no tree for a (kind, target) nothing in use targets. Answers the trees' sources.
+// Checks each sources tree against RELATIONS_BY_TARGET (same sources, same order, rank and select agree, no tree for
+// an untargeted (kind, target)); returns the trees' sources.
 fn sources_trees(store: &Store) -> BTreeMap<(u64, u64), Vec<u64>> {
     read(store, |view| {
         let mut by_target: BTreeMap<(u64, u64), SourcesByPosition> = BTreeMap::new();
@@ -351,7 +351,7 @@ fn sources_trees(store: &Store) -> BTreeMap<(u64, u64), Vec<u64>> {
             assert_eq!(crate::keyspace::val::get_u64(&stored_key, &mut read_at), Some(B));
             let kind = crate::keyspace::val::get_u64(&stored_key, &mut read_at).unwrap();
             let target = crate::keyspace::val::get_u64(&stored_key, &mut read_at).unwrap();
-            assert!(by_target.contains_key(&(kind, target)), "a tree for ({kind}, {target}) that nothing targets");
+            assert!(by_target.contains_key(&(kind, target)), "sources tree for ({kind}, {target}) with no target in use");
         }
         for ((kind, target), in_order) in by_target {
             let sources = relations::sources_tree(B, kind, target);
@@ -611,7 +611,7 @@ fn writes_keep_relation_indexes()
             assert_eq!(
                 dump(&store),
                 fresh(&model),
-                "seed {seed}: the tree depends on its history"
+                "seed {seed}: tree depends on history"
             );
             store.close();
         }
@@ -621,7 +621,7 @@ fn writes_keep_relation_indexes()
             step(&store, &mut model, &mut rng, &mut next);
         }
         model.check(&store);
-        assert_eq!(dump(&store), fresh(&model), "seed {seed} after a reopen");
+        assert_eq!(dump(&store), fresh(&model), "seed {seed}: after reopen");
         store.close();
         let _ = fs::remove_dir_all(&dir);
     }
@@ -934,27 +934,27 @@ fn delete_and_restore_step_sources() {
     assert!(top_of(&store, None).iter().all(|entity| *entity != 10));
     store
         .commit_wait(vec![create(11, ENTRY, "1:1")])
-        .expect("the deleted entry's key can be taken while its deletion runs");
+        .expect("reuse deleted entry's key during deletion");
     store
         .commit_wait(vec![hist_set_relations(next_change(), 100 + sources - 1, "[]")])
-        .expect("a user removes one of the relations still in use");
+        .expect("remove an in-use relation");
     assert_eq!(in_use_targeting(&store, IN, 10), 2);
-    assert_eq!(steps_until_done(&store, 1), 1004, "the relations still in use, one a step");
+    assert_eq!(steps_until_done(&store, 1), 1004, "one in-use relation per step");
     assert!(read(&store, |view| relations::deletion_in_progress(view, 10)).is_none());
-    assert_eq!(top_of(&store, Some(IN)).len() as u64, sources + 1, "every source and the new entry under key 1");
+    assert_eq!(top_of(&store, Some(IN)).len() as u64, sources + 1, "all sources plus the new entry under key 1");
     assert_eq!(
         read(&store, |view| relations::relations_of_entry(view, 100)),
         relations::parse_relations_field(json_of(&[(IN, 10, "a", false), (OWES, 10, "b", true)]).as_bytes()),
-        "the source's field still holds what it wrote"
+        "source field unchanged"
     );
     store
         .commit_wait(vec![hist_set_relations(next_change(), 101, "[]")])
-        .expect("a user removes a kept relation");
+        .expect("remove a kept relation");
     store
         .commit_wait(vec![restore_record(10, "1:9999", next_change())])
-        .expect("the entry is restored under a free key");
-    assert_eq!(steps_until_done(&store, 2000), 1, "the first 1,000 came back in the restore's own commit");
-    assert_eq!(in_use_targeting(&store, IN, 10), sources - 2, "all but the two a user removed are back");
+        .expect("restore entry under a free key");
+    assert_eq!(steps_until_done(&store, 2000), 1, "first 1,000 restored in the restore commit");
+    assert_eq!(in_use_targeting(&store, IN, 10), sources - 2, "all but the two removed are restored");
     assert_eq!(top_of(&store, Some(IN)), vec![11, 101, 100 + sources - 1, 10]);
     store.close();
     let _ = fs::remove_dir_all(&dir);
@@ -973,7 +973,7 @@ fn dangling_relation_commit_is_rejected() {
             set_json(11, field(), &strong(&[(IN, 10, "a")])),
             create(11, ENTRY, "1:2"),
         ])
-        .expect("a loop written in one commit");
+        .expect("write a loop in one commit");
     let rejected = |result: StoreResult<Vec<u64>>| matches!(result, Err(StoreError::Rejected(_)));
     assert!(rejected(store.commit_wait(vec![
         create(12, ENTRY, "1:3"),
@@ -986,14 +986,14 @@ fn dangling_relation_commit_is_rejected() {
     assert!(rejected(store.commit_wait(vec![drop_value(B, relations::relation_kind_field(IN))])));
     store
         .commit_wait(vec![drop_value(B, relations::relation_kind_field(OWES))])
-        .expect("a kind nothing uses goes");
-    assert!(rejected(store.commit_wait(vec![rec("entityDelete", vec![Value::Id(10)])])), "erasing an entry others name");
+        .expect("delete an unused kind");
+    assert!(rejected(store.commit_wait(vec![rec("entityDelete", vec![Value::Id(10)])])), "entityDelete of a targeted entry accepted");
     store
         .commit_wait(vec![
             rec("entityDelete", vec![Value::Id(10)]),
             rec("entityDelete", vec![Value::Id(11)]),
         ])
-        .expect("a loop erased in one commit");
+        .expect("erase a loop in one commit");
     assert!(dump(&store).iter().all(|(stored_key, _)| !commit_checks::is_check(stored_key)));
     store.close();
     let _ = fs::remove_dir_all(&dir);
@@ -1105,7 +1105,7 @@ fn loop_check_finds_loop_only_entries() {
     store
         .commit_wait(vec![set_json(12, field(), &json_of(&[(IN, 10, "a", true)]))])
         .unwrap();
-    assert_eq!(unreachable(&[13], 10), vec![], "the weak one is at the top");
+    assert_eq!(unreachable(&[13], 10), vec![], "weak relation is at the top");
     assert_eq!(top_of(&store, Some(IN)), vec![12]);
     store.close();
     let _ = fs::remove_dir_all(&dir);
@@ -1150,7 +1150,7 @@ fn kind_merge_rewrites_sources() {
     let (rewrites, more) = rewrites_of(&read(&store, |view| {
         relations::rewrites_merging_relation_kind(view, B, OWES, IN, 10)
     }));
-    assert_eq!((rewrites.len(), more), (1, false), "only the live source; the deleted one keeps its field");
+    assert_eq!((rewrites.len(), more), (1, false), "only the live source; deleted source keeps its field");
     store
         .commit_wait(vec![hist_set_relations(5, rewrites[0].0, &rewrites[0].1)])
         .unwrap();
@@ -1160,14 +1160,14 @@ fn kind_merge_rewrites_sources() {
     assert!(String::from_utf8_lossy(&folded[&(IN, 10)].item).contains(r#""note":"kept""#));
     store
         .commit_wait(vec![drop_value(B, relations::relation_kind_field(OWES))])
-        .expect("the merged kind's name goes while a deleted entry still holds its record");
+        .expect("delete merged kind's name while a deleted entry holds its record");
     let pending = read(&store, relations::pending_worldbuilding_jobs);
     assert!(format!("{pending:?}").contains("mergeRecordsDue\", Arr([])"));
     let kept = read(&store, |view| relations::relations_retained(view, B, 13));
     let Js::Obj(fields) = kept else { panic!("{kept:?}") };
     let Js::Text(json) = &fields.iter().find(|(name, _)| *name == "json").unwrap().1 else { panic!() };
     let json = String::from_utf8(json.clone()).unwrap();
-    assert_eq!(json, json_of(&[(IN, 11, "a", false)]), "a restore rewrites the merged kind by the record");
+    assert_eq!(json, json_of(&[(IN, 11, "a", false)]), "restore rewrites the merged kind from the record");
     store
         .commit_wait(vec![restore_record(13, "1:4", 6), hist_set_relations(7, 13, &json)])
         .unwrap();

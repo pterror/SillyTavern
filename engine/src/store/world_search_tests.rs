@@ -219,7 +219,7 @@ fn all_pages_walking(store: &Store, query: &str, chips: &[Chip], limit: usize, w
         assert_eq!(
             one_page_walking(store, query, chips, cursor, limit, walk_steps),
             (occurrences.clone(), next.clone()),
-            "reading a cursor again reads the same page"
+            "rereading a cursor gives the same page"
         );
         pages.push(occurrences);
         match next {
@@ -257,13 +257,13 @@ fn search_pages_live_world_entries() {
         cards.iter().map(|card| text_of(field(card, "occurrence"))).collect()
     };
     let read_in_a_run: Vec<Vec<String>> = run_pages.iter().map(occurrences_of).collect();
-    assert_eq!(read_in_a_run, paged, "a run is the pages one after another, to the end");
+    assert_eq!(read_in_a_run, paged, "run equals the pages read in sequence");
     assert_eq!(field(&run_pages[0], "cursor"), &Js::Null);
     assert_eq!(next_of(&run_pages[0]), Some(text_of(field(&run_pages[1], "cursor"))));
     let later = results(&store, "lamp", &[], next_of(&run_pages[0]), 2, 3);
-    assert_eq!(list(field(&later, "pages")), &run_pages[1..3], "a run from a later cursor reads the same pages");
+    assert_eq!(list(field(&later, "pages")), &run_pages[1..3], "run from a later cursor reads the same pages");
     let (_, next) = one_page(&store, "lamp the", &[], None, 1);
-    assert!(next.unwrap().contains('.'), "a cursor of several words carries their weights");
+    assert!(next.unwrap().contains('.'), "multi-word cursor carries word weights");
     let searched = results(&store, "lamp", &[], None, 1, 1);
     let card = &list(field(&list(field(&searched, "pages"))[0], "entries"))[0];
     assert_eq!(text_of(field(card, "cell")), "entry");
@@ -282,11 +282,11 @@ fn chip_narrows_search_to_region() {
         set(&["102", "103", "104", "108", "109"])
     );
     assert_eq!(found(&store, "lamp", &[any_depth(101), directly(102)]), set(&["104", "109"]));
-    assert_eq!(found(&store, "loop", &[any_depth(106)]), set(&["107"]), "the target itself is never in its region");
-    assert_eq!(found(&store, "loop", &[any_depth(101)]), set(&[]), "a loop nothing above holds ends the walk");
+    assert_eq!(found(&store, "loop", &[any_depth(106)]), set(&["107"]), "target is not in its own region");
+    assert_eq!(found(&store, "loop", &[any_depth(101)]), set(&[]), "unanchored loop ends the walk");
     assert_eq!(found(&store, "old", &[any_depth(101)]), set(&["104"]));
     TEST_CHIP_WALK_VISITS.with(|bounds| bounds.set(Some(1)));
-    assert_eq!(found(&store, "old", &[any_depth(101)]), set(&[]), "a walk past the bound answers no");
+    assert_eq!(found(&store, "old", &[any_depth(101)]), set(&[]), "walk past the bound finds nothing");
     TEST_CHIP_WALK_VISITS.with(|bounds| bounds.set(None));
     store.close();
 }
@@ -313,15 +313,15 @@ fn wordless_chip_reads_region_in_order() {
     assert_eq!(
         all_pages(&store, "", &[any_depth(101), directly(102)], 100).concat(),
         ["102/104", "102/109"],
-        "a directly chip leads, the others check"
+        "directly chip leads; others filter"
     );
     let stepped = all_pages_walking(&store, "", &[any_depth(101)], 100, 2);
-    assert!(stepped.len() > 1, "a page stops at its steps' bound and its cursor goes on");
+    assert!(stepped.len() > 1, "page stops at walk_steps with a continuing cursor");
     assert_eq!(stepped.concat(), expected);
     assert_eq!(
         one_page(&store, "", &[any_depth(102)], Some("w0000000000000065".into()), 10),
         (Vec::<String>::new(), None),
-        "a cursor that isn't this search's reads an empty last page"
+        "foreign cursor reads an empty last page"
     );
     assert_eq!(one_page(&store, "lamp", &[], Some("rnot a cursor".into()), 10), (Vec::<String>::new(), None));
     store.close();
@@ -336,16 +336,16 @@ fn page_run_shares_one_walk_bound() {
     for steps in 1..=4 {
         let run = results_walking(&store, "", &[any_depth(101)], None, 100, 1, steps);
         let pages = list(field(&run, "pages"));
-        assert!(pages.len() <= steps, "each page reads a step at least, so {steps} steps read at most {steps} pages");
+        assert!(pages.len() <= steps, "each page costs at least one step, so {steps} steps read at most {steps} pages");
         let mut walked: Vec<String> = pages.iter().flat_map(occurrences_of).collect();
         let mut cursor = next_of(pages.last().unwrap());
-        assert!(cursor.is_some(), "the run ends at the bound with a cursor that goes on");
+        assert!(cursor.is_some(), "run ends at the bound with a continuing cursor");
         while let Some(at) = cursor {
             let (more, next) = one_page(&store, "", &[any_depth(101)], Some(at), 1);
             walked.extend(more);
             cursor = next;
         }
-        assert_eq!(walked, expected, "going on from where the run stopped reads the rest in order");
+        assert_eq!(walked, expected, "continuing from the run's cursor reads the rest in order");
     }
     store.close();
 }

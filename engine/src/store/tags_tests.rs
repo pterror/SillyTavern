@@ -216,7 +216,7 @@ fn read_all(s: &Store, q: &Query) -> Vec<u64> {
             None => return out,
         }
     }
-    panic!("a tag walk never ended");
+    panic!("tag walk did not end");
 }
 
 fn wait_folds(s: &Store) {
@@ -230,7 +230,7 @@ fn wait_folds(s: &Store) {
     {
         assert!(
             std::time::Instant::now() < deadline,
-            "a fold never finished"
+            "fold did not finish"
         );
         s.inner.ks.pool().exec.pause(std::time::Duration::from_millis(5));
     }

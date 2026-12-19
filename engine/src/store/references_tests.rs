@@ -229,7 +229,7 @@ fn js_trimmed(name: &str) -> &str {
     name.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
-/// Every name of another entry the text's fold holds, and every name with a pattern's shape or a macro.
+/// Reference: names of other entries found in the text's fold, plus every pattern-shaped or macro name.
 fn names_in(text: &str, entry: u64, entries: &BTreeMap<u64, Ent>, list: u64) -> BTreeSet<(u64, String)> {
     let folded = references::names_fold(text);
     let mut found = BTreeSet::new();
@@ -299,7 +299,7 @@ impl Model {
                 }
                 Ok(stored)
             });
-            assert_eq!(stored, key_entries, "book {book} entries per key text");
+            assert_eq!(stored, key_entries, "book {book}: entries per key text");
             for (e, ent) in entries {
                 let content = ent.values.get(&(CONTENT, false)).cloned().unwrap_or_default();
                 let page = read(s, |v| references::link_candidates(v, *book, *e, &content, usize::MAX));
@@ -507,7 +507,7 @@ fn deleted_book_leaves_nothing() {
     for structure in [references::KEY_ENTRIES_BY_TEXT, references::NAMES_BY_FOLD, references::NAMES_CHECKED_ONE_BY_ONE] {
         let prefix = super::kinds::key::of(structure);
         let left = read(&s, |v| v.scan(&prefix, &super::kinds::key::prefix_end(&prefix), usize::MAX));
-        assert!(left.is_empty(), "structure {structure} keeps {} keys", left.len());
+        assert!(left.is_empty(), "structure {structure} left {} keys", left.len());
     }
 }
 
@@ -630,7 +630,7 @@ fn field_write_touches_own_totals_only() {
             .contains(&s)
         })
         .collect();
-    assert!(stat_keys.len() <= 10, "{} stat keys for one field write", stat_keys.len());
+    assert!(stat_keys.len() <= 10, "one field write touched {} stat keys", stat_keys.len());
     s.commit_wait_current(vec![rename]).unwrap();
     let after = read(&s, |v| book_stat(v, 1));
     assert_eq!(after.entries, before.entries);
@@ -709,10 +709,10 @@ fn text_finds_folded_names_within_bound() {
     r.push(set_json(12, 132, "false"));
     s.commit_wait_current(r).unwrap();
     let entries = |t: &str| linked(&s, 1, t);
-    assert_eq!(entries("the οδοσa road"), vec![10, 14, 15], "a sigma in a word is the name's final sigma");
+    assert_eq!(entries("the οδοσa road"), vec![10, 14, 15], "word-internal sigma matches a final sigma");
     assert_eq!(entries("to i̇stanbul"), vec![11, 14, 15]);
-    assert_eq!(entries("ILSE VARRO"), vec![12, 13, 14, 15], "case is the matcher's to check");
-    assert_eq!(entries("a trigger"), vec![14, 15], "a key that is no name links nothing");
+    assert_eq!(entries("ILSE VARRO"), vec![12, 13, 14, 15], "case is left to the matcher");
+    assert_eq!(entries("a trigger"), vec![14, 15], "non-name key links nothing");
 
     let page = read(&s, |v| references::link_candidates(v, 1, 0, "Ilse Varro", usize::MAX));
     let Js::Arr(list) = field(&page, "candidates") else { panic!() };
@@ -727,7 +727,7 @@ fn text_finds_folded_names_within_bound() {
     assert_eq!(field(&read(&s, |v| references::link_candidates(v, 1, 12, "Ilse", usize::MAX)), "complete"), &Js::Bool(true));
     assert!(!linked(&s, 1, "Ilse").is_empty());
     let own = read(&s, |v| references::link_candidates(v, 1, 12, "Ilse", usize::MAX));
-    assert!(!candidates_found(&own).iter().any(|(e, _)| *e == 12), "an entry's own names are left out");
+    assert!(!candidates_found(&own).iter().any(|(e, _)| *e == 12), "entry's own names excluded");
 
     s.commit_wait_current(vec![set_names(13, &[])]).unwrap();
     assert_eq!(entries("ILSE VARRO"), vec![12, 14, 15]);
@@ -745,14 +745,14 @@ fn nameless_world_costs_one_read() {
     let text = "Ilse walks to the harbour and back again. ".repeat(20);
     let page = read(&s, |v| references::link_candidates(v, 1, 0, &text, usize::MAX));
     assert_eq!(field(&page, "complete"), &Js::Bool(true));
-    assert_eq!(field(&page, "reads"), &Js::Num(1.0), "a trigger is no name, so nothing is in the index");
+    assert_eq!(field(&page, "reads"), &Js::Num(1.0), "trigger is not a name; index is empty");
     assert!(candidates_found(&page).is_empty());
     assert_eq!(field(&read(&s, |v| references::link_candidates(v, 1, 0, &text, 0)), "complete"), &Js::Bool(false));
 
     s.commit_wait_current(vec![set_names(10, &["Ilse"])]).unwrap();
     let named = read(&s, |v| references::link_candidates(v, 1, 0, &text, usize::MAX));
     let Js::Num(reads) = field(&named, "reads") else { panic!() };
-    assert!(*reads > 20.0, "with a name, every start of the text is looked up");
+    assert!(*reads > 20.0, "with a name indexed, every text offset is looked up");
     assert_eq!(linked(&s, 1, &text), vec![10]);
 }
 
@@ -781,7 +781,7 @@ fn entries_with_key_listed_by_id() {
     assert_eq!(key_entries(12, 2), (vec![thing(10), thing(11)], Js::Bool(true)));
     assert_eq!(key_entries(14, 4), (vec![thing(10), thing(11), thing(12), thing(13)], Js::Bool(false)));
     s.commit_wait_current(vec![drop_value(11, key_field(0, 0))]).unwrap();
-    assert_eq!(key_entries(10, 10).0, vec![thing(11), thing(12), thing(13), thing(14)], "its other item still has the key");
+    assert_eq!(key_entries(10, 10).0, vec![thing(11), thing(12), thing(13), thing(14)], "other item still has the key");
     s.commit_wait_current(vec![drop_value(11, key_field(0, 1)), delete(13)]).unwrap();
     assert_eq!(key_entries(10, 10).0, vec![thing(12), thing(14)]);
     assert_eq!(read(&s, |v| references::entries_with_key(v, 99, 10, b"ledger", 3)), Js::Null);

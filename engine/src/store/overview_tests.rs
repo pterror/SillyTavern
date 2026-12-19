@@ -564,12 +564,12 @@ fn entry_sources_ranked_with_regions() {
     assert_eq!(step(Some("1@101/102"), OverviewStep::ToParent), landing("1@101/102", 0.0));
     assert_eq!(step(Some("1@101/102/106"), OverviewStep::ToParent), landing("1@101/102", 0.0));
     assert_eq!(step(Some("1@101/102"), OverviewStep::ToFirstChild), landing("1@101/102/106", 0.0));
-    assert_eq!(step(Some("1@108/109"), OverviewStep::InReadingOrder(1)), None, "another list's occurrence");
-    assert_eq!(step(Some("1@101/111"), OverviewStep::InReadingOrder(1)), None, "not a source of this list");
+    assert_eq!(step(Some("1@108/109"), OverviewStep::InReadingOrder(1)), None, "occurrence from another list");
+    assert_eq!(step(Some("1@101/111"), OverviewStep::InReadingOrder(1)), None, "not a source in this list");
     let rejected = store.chat_query(|view| {
         overview::step_in_reading_order(view, backlinks_of(101), &TWO_BY_TWO_THEN_ONE, Some("102"), OverviewStep::ToParent)
     });
-    assert!(matches!(rejected, Err(StoreError::Rejected(_))), "a key of the world's overview names no list here");
+    assert!(matches!(rejected, Err(StoreError::Rejected(_))), "overview key matches no list");
     store.close();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -623,13 +623,13 @@ fn entry_page_fits_one_read_budget() {
             ("in".to_string(), 1.0, 0.0, Vec::new()),
             ("owes".to_string(), 1.0, 0.0, vec!["2@108/105".to_string()]),
         ],
-        "the range asked last is read first; what is left of the budget goes to the rest"
+        "most recent range read first; remaining budget to the rest"
     );
     let lantern = sections(101, vec![loaded_range(IN_KIND, 1, 3), loaded_range(OWES, 0, 5)], 10, 100);
     assert_eq!(
         sections_of(&lantern),
         [("in".to_string(), 5.0, 1.0, vec!["1@101/103".to_string(), "1@101/104".to_string()])],
-        "a loaded range of a kind that no longer points at it reads nothing"
+        "stale loaded range reads nothing"
     );
     assert_eq!(sections(111, Vec::new(), 10, 100), Js::Obj(vec![("sections", Js::Arr(Vec::new()))]));
     assert_eq!(sections(999, Vec::new(), 10, 100), Js::Null);

@@ -137,9 +137,9 @@ impl Rng {
     }
 }
 
-// The openings against today's rule, read from what is stored: each card's greetings with text (the default after
-// `ext:greeting_default_position` of all items), each after its group's openings, the group's last standing in when it
-// is linked to the greeting with exactly its text; then group 0; then the other groups by number.
+// Reference model of opening order, computed from stored records: per card, greetings with text (default placed
+// after `ext:greeting_default_position` items), each preceded by its group's openings, the group's last standing in
+// when linked to the greeting with exactly its text; then group 0; then other groups by number.
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Naive {
@@ -227,7 +227,7 @@ fn check(s: &Store, t: u64, cards: Vec<u64>) -> (usize, usize) {
         let held = expected.iter().filter(|n| matches!(n, Naive::Stored(_, Some(_)))).count();
         let slots = expected.iter().filter(|n| matches!(n, Naive::Greeting(..))).count();
         let all = Openings::of(v, t, &cards)?;
-        assert_eq!(all.total(), expected.len() as u64, "the count, {expected:?}");
+        assert_eq!(all.total(), expected.len() as u64, "total, {expected:?}");
         let got: Vec<Naive> = (0..all.total()).map(|i| all.at(v, i).map(|o| as_naive(o.unwrap()))).collect::<StoreResult<_>>()?;
         assert_eq!(got, expected);
         assert_eq!(all.at(v, all.total())?, None);
@@ -235,7 +235,7 @@ fn check(s: &Store, t: u64, cards: Vec<u64>) -> (usize, usize) {
         for (index, n) in expected.iter().enumerate() {
             match n {
                 Naive::Stored(m, holds) => {
-                    assert_eq!(all.place_of(v, *m)?, Some(index as u64), "the place of {m}");
+                    assert_eq!(all.place_of(v, *m)?, Some(index as u64), "place_of {m}");
                     if let Some(g) = holds {
                         starts.entry(*g).or_insert(index as u64);
                     }
@@ -246,7 +246,7 @@ fn check(s: &Store, t: u64, cards: Vec<u64>) -> (usize, usize) {
             }
         }
         for (&(c, i), &index) in &starts {
-            assert_eq!(all.greeting_start(v, c, i)?.map(|(at, _)| at), Some(index), "where greeting {i} of {c} begins");
+            assert_eq!(all.greeting_start(v, c, i)?.map(|(at, _)| at), Some(index), "greeting_start of ({c}, {i})");
         }
         Ok((held, slots))
     })
@@ -274,7 +274,7 @@ impl World {
         if self.rng.below(2) == 0 { self.positions << 20 } else { self.rng.below(1 << 30) }
     }
 
-    /// A default greeting id no item of the card has: a card never has two greetings of one id.
+    /// A default greeting id unused by the card's items; greeting ids are unique per card.
     fn free_default(&mut self, card: usize) -> Option<u64> {
         let free: Vec<u64> = [0, 7, 8].into_iter().filter(|i| !self.items[card].contains(i) && *i != self.defaults[card]).collect();
         (!free.is_empty()).then(|| free[self.rng.below(free.len() as u64) as usize])
@@ -427,7 +427,7 @@ fn the_openings_are_todays_order_through_every_change() {
                 check(&s, 1, vec![]);
             }
         }
-        assert!(held > 50 && slots > 50, "the runs meet openings that stand in ({held}) and greetings that show ({slots})");
+        assert!(held > 50 && slots > 50, "too few stand-ins ({held}) or shown greetings ({slots})");
         drop(s);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -489,8 +489,8 @@ fn a_card_of_3000_greetings_answers_in_few_reads() {
         assert_eq!(all.greeting_start(v, 1, N)?, Some((N / 3, Some(12))));
         Ok(())
     }));
-    assert!(at_default < limit, "the default's place read {at_default} times");
-    println!("a card of {N} greetings: the default's place, {at_default} reads");
+    assert!(at_default < limit, "default place took {at_default} reads");
+    println!("{N} greetings: default place took {at_default} reads");
     let place = reads(Box::new(|v| {
         let all = Openings::of(v, 1, &[1])?;
         assert_eq!(all.place_of(v, 13)?, Some(1500 + 1));
@@ -498,8 +498,8 @@ fn a_card_of_3000_greetings_answers_in_few_reads() {
         assert_eq!(all.at(v, 2999)?, Some(Opening::Greeting { card: 1, id: 2997 }));
         Ok(())
     }));
-    assert!(place < limit, "a place and two selects read {place} times");
-    println!("a card of {N} greetings: a place and two selects, {place} reads");
+    assert!(place < limit, "place_of + 2 selects took {place} reads");
+    println!("{N} greetings: place_of + 2 selects took {place} reads");
     drop(s);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -532,8 +532,8 @@ fn an_imported_chat_with_a_stand_in_for_each_of_3000_greetings_answers_in_few_re
         }
         Ok(worst)
     });
-    assert!(worst < 400, "an opening's place and select read {worst} times");
-    println!("{N} groups: an opening's select and place, at most {worst} reads");
+    assert!(worst < 400, "place_of + select took {worst} reads");
+    println!("{N} groups: place_of + select took at most {worst} reads");
     s.commit_wait(vec![item_text(1, 1234, "greeting 1234, edited")]).unwrap();
     check(&s, 1, vec![1]);
     drop(s);
@@ -567,18 +567,17 @@ fn a_greeting_moved_or_edited_on_a_large_card_writes_little() {
         n
     };
     let moved = writes(item_place(1, 5, (N + 10) << 20));
-    assert!(moved < 200, "a move wrote {moved} entries");
-    println!("{N} greetings with a stand-in each: a greeting moved, {moved} entries written");
+    assert!(moved < 200, "greeting move wrote {moved} entries");
+    println!("{N} greetings with stand-ins: move wrote {moved} entries");
     let edited = writes(item_text(1, 5, "greeting 5, edited"));
-    assert!(edited < 200, "an edit of a greeting an opening stands in for wrote {edited} entries");
+    assert!(edited < 200, "stand-in greeting edit wrote {edited} entries");
     let removed = writes(item_delete(1, 6));
-    assert!(removed < 200, "a greeting removed wrote {removed} entries");
-    println!("an edit of a greeting with a stand-in wrote {edited} entries; a greeting removed, {removed}");
+    assert!(removed < 200, "greeting removal wrote {removed} entries");
+    println!("stand-in greeting edit wrote {edited} entries; removal wrote {removed}");
     drop(s);
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// `cards` characters of `greetings` greetings each, and each one's chat with an opening of every greeting, from card
 fn made_from(m: u64, origin: u64) -> Record {
     rec(
         "messagePlace",
@@ -619,9 +618,9 @@ fn versions_of_a_message_go_oldest_first_after_it_and_what_was_made_from_it() {
     }
     s.commit_wait(vec![rec("messageDelete", vec![Value::Id(21), Value::Absent, Value::Absent, Value::Time(0)])]).unwrap();
     s.commit_wait(vec![reply(24, 10, 1, "version 24"), made_from(24, 20)]).unwrap();
-    assert_eq!(listed(&s, swipes), vec![20, 211, 22, 221, 23, 24, 30], "a deleted version's versions are its origin's");
-    assert!(s.commit_wait(vec![reply(25, 10, 1, "again"), made_from(25, 20), made_from(25, 22)]).is_err(), "a message is made once");
-    assert!(s.commit_wait(vec![append(26, 1, "an opening"), made_from(26, 20)]).is_err(), "a version is an alternative of its origin");
+    assert_eq!(listed(&s, swipes), vec![20, 211, 22, 221, 23, 24, 30], "deleted version's versions move to its origin");
+    assert!(s.commit_wait(vec![reply(25, 10, 1, "again"), made_from(25, 20), made_from(25, 22)]).is_err(), "made_from twice accepted");
+    assert!(s.commit_wait(vec![append(26, 1, "an opening"), made_from(26, 20)]).is_err(), "version must be an alternative of its origin");
     drop(s);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -638,25 +637,25 @@ fn a_greetings_versions_go_oldest_first_before_the_opening_that_holds_it() {
     assert_eq!(listed(&s, group), vec![10, 11]);
     check(&s, 1, vec![1]);
     s.commit_wait(opening(12, "hello")).unwrap();
-    assert_eq!(listed(&s, group), vec![10, 11, 12], "the opening holding the greeting is last");
+    assert_eq!(listed(&s, group), vec![10, 11, 12], "stand-in is last in group");
     for (m, after) in [(13, vec![10, 11, 13, 12]), (14, vec![10, 11, 13, 14, 12])] {
         s.commit_wait(opening(m, &format!("edit {m}"))).unwrap();
-        assert_eq!(listed(&s, group), after, "each edit of the greeting goes directly before it");
+        assert_eq!(listed(&s, group), after, "greeting edit goes just before the stand-in");
         check(&s, 1, vec![1]);
     }
     s.commit_wait(vec![append(15, 1, "edit of the stand-in"), link(15, Some(0)), made_from(15, 12)]).unwrap();
-    assert_eq!(listed(&s, group), vec![10, 11, 13, 14, 15, 12], "a version made from the one holding the greeting goes before it");
+    assert_eq!(listed(&s, group), vec![10, 11, 13, 14, 15, 12], "version made from the stand-in goes before it");
     s.commit_wait(vec![append(16, 1, "edit of edit 1"), link(16, Some(0)), made_from(16, 10)]).unwrap();
     assert_eq!(listed(&s, group), vec![10, 16, 11, 13, 14, 15, 12]);
     s.commit_wait(vec![place(11, Some(12), None)]).unwrap();
-    assert_eq!(listed(&s, group), vec![10, 16, 13, 14, 15, 11, 12], "nothing goes after the current version");
+    assert_eq!(listed(&s, group), vec![10, 16, 13, 14, 15, 11, 12], "current version stays last");
     check(&s, 1, vec![1]);
     let shown = query(&s, |v| Ok(Openings::of(v, 1, &[1])?.at(v, 6)?));
     assert_eq!(shown, Some(Opening::Stored { id: 12, holds: Some((1, 0)) }));
     s.commit_wait(vec![text_value(1, FieldRef::Code(13), "hello, edited")]).unwrap();
     check(&s, 1, vec![1]);
     let shown = query(&s, |v| Ok(Openings::of(v, 1, &[1])?.at(v, 7)?));
-    assert_eq!(shown, Some(Opening::Greeting { card: 1, id: 0 }), "the card's new text is the current version, after the old one");
+    assert_eq!(shown, Some(Opening::Greeting { card: 1, id: 0 }), "new card text is the current version, after the old one");
     drop(s);
     fs::remove_dir_all(dir).unwrap();
 }

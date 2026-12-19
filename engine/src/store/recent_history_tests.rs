@@ -48,7 +48,7 @@ fn opt(v: Option<u64>) -> Value {
 
 const USER: u64 = 1;
 
-/// A store with sessions 1 to 4 and user 1, and the messages it has written, by id: (tree, parent).
+/// Store with sessions 1-4 and user 1; `msgs` maps id -> (tree, parent).
 struct Chats {
     s: Store,
     dir: PathBuf,
@@ -119,21 +119,21 @@ impl Chats {
         )
     }
 
-    /// Sends a message as session `ses`, which moves there.
+    /// Sends a message as session `ses`, moving it there.
     fn send(&mut self, ses: u64, tree: u64, parent: Option<u64>) -> u64 {
         let (m, r) = self.append_rec(Some(ses), tree, parent);
         self.s.commit_wait(vec![r]).unwrap();
         m
     }
 
-    /// Sends a message the user wrote as session `ses`, which moves there.
+    /// Sends a user-written message as session `ses`, moving it there.
     fn send_own(&mut self, ses: u64, tree: u64, parent: Option<u64>) -> u64 {
         let (m, r) = self.append_flagged(Some(ses), tree, parent, 1 << chat::FLAG_IS_USER);
         self.s.commit_wait(vec![r]).unwrap();
         m
     }
 
-    /// A chain of `n` messages below `parent`, sent by no session; the last of them.
+    /// Appends `n` messages below `parent` without a session; returns the last.
     fn chain(&mut self, tree: u64, parent: Option<u64>, n: usize) -> u64 {
         let mut at = parent;
         let mut recs = Vec::new();
@@ -196,7 +196,7 @@ impl Chats {
     }
 }
 
-/// What an entry shows, without its activity: a message tabs are at, or a group's split, latest leaf and count.
+/// An entry without its activity: a message with tabs, or a group's (split, latest leaf, count).
 #[derive(Debug, PartialEq)]
 enum Displayed {
     At(u64, u64),
@@ -231,13 +231,13 @@ fn swipe_of_last_message_is_no_tip()
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, r2)],
-        "a swipe leaves no leaf"
+        "swipe adds no leaf"
     );
     c.go(1, r1);
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, r1)],
-        "nor does going back to one"
+        "going back to a swipe adds no leaf"
     );
     let u2 = c.send(1, 1, Some(r1));
     let r3 = c.send(1, 1, Some(u2));
@@ -245,7 +245,7 @@ fn swipe_of_last_message_is_no_tip()
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, r2), Displayed::Group(me, Some(u), r3, 1)],
-        "the line left ends at r3, which branches off u"
+        "left line ends at r3, split at u"
     );
     let u3 = c.send(1, 1, Some(r2));
     let r4 = c.send(1, 1, Some(u3));
@@ -253,7 +253,7 @@ fn swipe_of_last_message_is_no_tip()
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, r3), Displayed::Group(me, Some(u), r4, 1)],
-        "the place gone back to is no leaf while the chat is at it"
+        "current place is not a leaf"
     );
     c.go(1, r4);
     assert_eq!(
@@ -264,7 +264,7 @@ fn swipe_of_last_message_is_no_tip()
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, r5), Displayed::Group(me, Some(u), r4, 2)],
-        "r4 is left for r5, which branches off u too"
+        "r4 left for r5, also split at u"
     );
     assert_eq!(c.leaves(me, Some(u)), vec![r4, r3]);
     c.close();
@@ -287,14 +287,14 @@ fn moving_from_tip_splits_or_ends_it() {
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, d)],
-        "back at the leaf, it is where the chat is"
+        "returning to a leaf removes it"
     );
     let e = c.send(1, 1, Some(d));
     c.go(1, b);
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, b), Displayed::Group(me, Some(b), e, 1)],
-        "the line went on to e"
+        "line continued to e"
     );
     let x = c.send(1, 1, None);
     assert_eq!(
@@ -304,7 +304,7 @@ fn moving_from_tip_splits_or_ends_it() {
             Displayed::Group(me, None, b, 1),
             Displayed::Group(me, Some(b), e, 1)
         ],
-        "another opening splits off at the tree's root"
+        "new opening splits at the root"
     );
     c.close();
 }
@@ -456,7 +456,7 @@ fn tree_entries_merge_by_activity() {
             Displayed::At(two, b2),
             Displayed::Group(two, Some(g2), a2, 1)
         ],
-        "b1 is an alternative of where it went, and a1 no leaf while the chat is at it"
+        "b1 is an alternative of the target; a1 is current, so not a leaf"
     );
     let all =
         c.s.derived(|v| recent_history::entries(v, None, None, usize::MAX))
@@ -495,26 +495,26 @@ fn every_tab_ends_lines_of_its_tree() {
     assert_eq!(
         displayed(c.entries(Some(1))),
         vec![Displayed::At(1, b), Displayed::At(1, a)],
-        "each tab's place is a tip"
+        "every tab position is a tip"
     );
     c.go(1, b);
     assert_eq!(
         displayed(c.entries(Some(1))),
         vec![Displayed::At(1, b), Displayed::Group(1, Some(g), a, 1)],
-        "two tabs at one message are one entry"
+        "two tabs on one message share an entry"
     );
     c.go(2, a);
     assert_eq!(
         displayed(c.entries(Some(1))),
         vec![Displayed::At(1, a), Displayed::At(1, b)],
-        "a message another tab is at is no leaf"
+        "message with another tab is not a leaf"
     );
     c.s.commit_wait(vec![rec("positionDelete", vec![Value::Id(2)])])
         .unwrap();
     assert_eq!(
         displayed(c.entries(Some(1))),
         vec![Displayed::Group(1, c.msgs[&a].1, a, 1), Displayed::At(1, b)],
-        "a gone tab's place stays a tip"
+        "closed tab's position stays a tip"
     );
     c.close();
 }
@@ -528,17 +528,17 @@ fn a_message_the_user_wrote_is_a_tip() {
     assert_eq!(
         displayed(c.entries(Some(1))),
         vec![Displayed::At(1, u2), Displayed::Group(1, Some(g), u1, 1)],
-        "u1 has no reply, and stays a tip when its alternative is sent"
+        "u1 (no reply) stays a tip after its alternative is sent"
     );
     c.go(1, g);
     assert_eq!(
         displayed(c.entries(Some(1))),
         vec![Displayed::At(1, g), Displayed::Group(1, Some(g), u2, 2)],
-        "nor does going back above it end it"
+        "going back above u1 keeps it a tip"
     );
     let r = c.send(1, 1, Some(g));
     let r2 = c.send(1, 1, Some(g));
-    assert_eq!(c.leaves(1, Some(g)), vec![u2, u1], "a reply's alternative is still no tip: {r}, {r2}");
+    assert_eq!(c.leaves(1, Some(g)), vec![u2, u1], "reply alternative is not a tip: {r}, {r2}");
     c.close();
 }
 
@@ -572,7 +572,7 @@ fn message_and_reply_in_one_commit_continue() {
             Displayed::Group(me, None, r, 1),
             Displayed::Group(me, Some(g), a, 1)
         ],
-        "at the tree's root the chat shows no message of its own"
+        "at the root no message is shown"
     );
     c.close();
 }

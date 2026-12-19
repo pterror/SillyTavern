@@ -714,7 +714,7 @@ fn unset_clears_value_and_book_link() {
     assert_eq!(linking(&s, 101), vec![1]);
     assert_eq!(world_at(&s, 1, Some(1)).as_deref(), Some(&b"\x01101 \"B\""[..]));
     let rejected = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Rejected(_)));
-    assert!(rejected(vec![unset(1, Some(Hang::Message(0)))]), "the hang is the change's");
+    assert!(rejected(vec![unset(1, Some(Hang::Message(0)))]), "unset must keep the change's hang");
     assert!(rejected(vec![unset(9, None)]), "no change 9");
     let cleared = Record::new(kind_by_name("stateCleared").unwrap(), vec![
         Value::Id(1),
@@ -729,12 +729,12 @@ fn unset_clears_value_and_book_link() {
         Value::Absent,
     ])
     .unwrap();
-    assert!(rejected(vec![cleared]), "stateCleared is the engine's");
+    assert!(rejected(vec![cleared]), "stateCleared is engine-internal");
     s.commit_wait(vec![unset(1, Some(Hang::Message(1)))]).unwrap();
     assert_eq!(linking(&s, 101), Vec::<u64>::new());
     assert_eq!(world_at(&s, 1, Some(1)), None);
     assert_eq!(world_at(&s, 1, Some(0)).as_deref(), Some(&b"\x01100"[..]));
-    assert!(rejected(vec![unset(1, None)]), "a cleared change holds no value");
+    assert!(rejected(vec![unset(1, None)]), "cleared change has no value");
     let active = s.derived(|v| super::chat_query::active_changes(v, 1)).unwrap();
     let Js::Arr(rows) = active else { panic!() };
     let row = rows

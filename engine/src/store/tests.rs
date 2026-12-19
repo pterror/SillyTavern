@@ -183,7 +183,7 @@ fn derived_values_follow_commits() {
     assert_eq!(
         s.stats().replay_records,
         0,
-        "a clean close flushes everything"
+        "clean close left records to replay"
     );
     model.check(&s);
     drop(s);
@@ -345,7 +345,7 @@ fn cleaning_drops_replaced_records() {
     assert!(st.relocated_records > 0, "{st:?}");
     model.check(&s);
     let files = log_files(&dir);
-    assert!(files[0] > 0, "the first files were removed: {files:?}");
+    assert!(files[0] > 0, "first log files not removed: {files:?}");
     assert!(matches!(
         s.feed(0, 10),
         Err(StoreError::Log(LogError::Removed(0)))
@@ -405,7 +405,7 @@ fn a_snapshot_reads_one_state_across_commits_and_cleaning() {
     let files = log_files(&dir);
     assert!(
         files[0] > kept[0],
-        "the files only the snapshot read stayed: {kept:?}, then {files:?}"
+        "files read only by the snapshot were kept: {kept:?}, then {files:?}"
     );
     model.check(&s);
     s.close();
@@ -1147,7 +1147,7 @@ fn assert_same_files(dir: &Path, before: &BTreeMap<PathBuf, Vec<u8>>) {
         .chain(now.keys())
         .filter(|p| before.get(*p) != now.get(*p))
         .collect();
-    assert!(changed.is_empty(), "a refused open changed {changed:?}");
+    assert!(changed.is_empty(), "refused open changed {changed:?}");
 }
 
 const QUIET: StoreConfig = StoreConfig {

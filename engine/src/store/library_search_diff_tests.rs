@@ -326,7 +326,7 @@ fn relevance_pages(
         }
         if p.ids.is_empty() {
             return Err(format!(
-                "an empty page says more follow, after {} ids",
+                "empty page with more set, after {} ids",
                 out.len()
             ));
         }

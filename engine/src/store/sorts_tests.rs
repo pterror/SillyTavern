@@ -123,7 +123,7 @@ fn check(store: &Store, model: &BTreeMap<u64, Entry>, when: &str) {
             .unwrap();
         assert_eq!(got, want, "{sort:?} after {when}");
         let total = store.chat_query(|view| sorts::count(view, B, sort)).unwrap();
-        assert_eq!(total as usize, want.len(), "{sort:?}'s count after {when}");
+        assert_eq!(total as usize, want.len(), "{sort:?} count after {when}");
         if want.len() > 2 {
             let back = store.chat_query(|view| sorts::from_rank(view, B, sort, true, 1, 2)).unwrap();
             let reversed: Vec<u64> = want.iter().rev().skip(1).take(2).copied().collect();
@@ -190,7 +190,7 @@ fn write_field(changes: &mut Changes, rng: &mut Rng, entity: u64, entry: &mut En
         }
     };
     let Some(Value::Field(FieldRef::Code(code_number))) = record.values.get(1).cloned() else {
-        unreachable!("a set names its field")
+        unreachable!("set has a field")
     };
     let value = format!("{:?}", record.values.get(2));
     if entry.stored.get(&code_number) == Some(&value) {
@@ -260,7 +260,7 @@ fn writes_keep_sorts() {
         store.commit_wait(records).unwrap();
         check(&store, &model, &format!("round {round}"));
     }
-    assert!(model.values().filter(|e| e.live).count() > 20, "the rounds leave a sizeable world");
+    assert!(model.values().filter(|e| e.live).count() > 20, "rounds left too few live entries");
     store.close();
     let _ = fs::remove_dir_all(&dir);
 }

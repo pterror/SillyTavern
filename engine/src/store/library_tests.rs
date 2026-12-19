@@ -199,7 +199,7 @@ fn all_pages(s: &Store, mut q: Query) -> (Vec<u64>, Page) {
     while let Some(c) = cursor {
         q.cursor = Some(c);
         let p = s.library_page(&q).unwrap();
-        assert!(!p.more, "a page under the cap says more");
+        assert!(!p.more, "page under the cap has more set");
         ids.extend(&p.ids);
         cursor = p.cursor;
     }
@@ -756,7 +756,7 @@ fn pages_follow_every_change() {
         }
         check(&s, &lib.m);
     }
-    assert!(s.stats().ks.flushes > 0, "the test never flushed");
+    assert!(s.stats().ks.flushes > 0, "no flush happened");
     s.close();
     drop(s);
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
@@ -824,7 +824,7 @@ fn merged_tag_carriers_read_as_target() {
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "the fold never finished"
+            "fold did not finish"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }

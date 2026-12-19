@@ -407,7 +407,7 @@ fn relevance_pages(s: &Store, q: &Query, c: &Clause, by_offset: bool) -> Vec<(u6
         } else {
             after = p.next.clone();
             weights = p.weights.clone();
-            assert!(after.is_some(), "a page with more has a next");
+            assert!(after.is_some(), "more implies next");
         }
     }
 }
@@ -560,7 +560,7 @@ fn tag_merge_moves_carrier_matches() {
     {
         assert!(
             std::time::Instant::now() < deadline,
-            "the fold never finished"
+            "fold did not finish"
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -669,14 +669,14 @@ fn tag_filters_lead_during_merges() {
             x.tags.insert(3);
         }
     }
-    assert!(unfolded(&s, 1), "the merge's carriers wait to move");
+    assert!(unfolded(&s, 1), "merge carriers not yet moved");
     check(&ents, "in flight");
     s.pause_folds(false);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while unfolded(&s, 1) {
         assert!(
             std::time::Instant::now() < deadline,
-            "the fold never finished"
+            "fold did not finish"
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -841,7 +841,7 @@ fn merged_tag_old_name_matches_nothing() {
     for tag in merged {
         assert!(
             s.get(&key::id(key::MOVING, tag)).unwrap().is_none(),
-            "the fold is tag {tag}'s only walk"
+            "fold is the only walk of tag {tag}"
         );
     }
     let sort = Sort::Key {
@@ -878,7 +878,7 @@ fn merged_tag_old_name_matches_nothing() {
     while merged.iter().any(|&t| unfolded(&s, t)) {
         assert!(
             std::time::Instant::now() < deadline,
-            "the folds never finished"
+            "folds did not finish"
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -985,7 +985,7 @@ fn next_page_continues_after_creates() {
             assert_eq!(got, want, "{word} limit {limit}");
         }
     }
-    assert!(tied_cursors > 0, "some page ends among the tied");
+    assert!(tied_cursors > 0, "no page ended inside a tie");
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -1092,8 +1092,8 @@ fn next_page_keeps_first_page_idfs() {
             );
         }
     }
-    assert!(tied_cursors > 0, "some page ends among the tied");
-    assert!(moved > 0, "the created cards moved some order");
+    assert!(tied_cursors > 0, "no page ended inside a tie");
+    assert!(moved > 0, "created cards moved no order");
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

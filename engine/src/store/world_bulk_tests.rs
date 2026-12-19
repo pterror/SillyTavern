@@ -124,7 +124,7 @@ fn running_bulk_job_found_by_marker() {
     assert_eq!(
         list(&jobs).len(),
         1,
-        "a field whose number isn't written as one is no job"
+        "non-number job field is no job"
     );
     assert!(matches!(field(&list(&jobs)[0], "job"), Js::Num(job) if *job == 3.0));
     store
@@ -132,7 +132,7 @@ fn running_bulk_job_found_by_marker() {
         .unwrap();
     assert!(
         list(&running()).is_empty(),
-        "a JSON value is no job's field"
+        "JSON value is not a job field"
     );
     store
         .commit_wait(vec![set_text(1, job_field("3"), "{}")])
@@ -150,7 +150,7 @@ fn world_walk_continues_past_changes() {
     assert_eq!(
         walk_all(&store, &Selected::World, 3),
         vec![101, 111, 102, 103, 104, 105, 106, 107, 108, 109],
-        "in its keys' order, the deleted entry left out"
+        "key order, deleted entry excluded"
     );
     let (first, cursor) = walk(&store, &Selected::World, None, 3);
     assert_eq!(first, vec![101, 111, 102]);
@@ -222,17 +222,17 @@ fn move_to_replaces_and_put_in_adds() {
     assert_eq!(
         entities,
         vec![105, 104, 109],
-        "the target isn't put in itself, and one already only in it is left"
+        "target not put in itself; entry already only in it unchanged"
     );
     let (new_one, moved_one) = (&moved[0].1, &moved[1].1);
     assert!(!new_one.contains("\"102\"") && new_one.contains("\"targetEntry\":\"103\""));
     assert!(
         position_of(new_one, 103).as_str() > "c",
-        "after the region's last"
+        "after the region's last entry"
     );
     assert!(
         position_of(moved_one, 103) > position_of(new_one, 103),
-        "each later than the one before it"
+        "positions ascend"
     );
     assert_eq!(
         moved[2].1,
@@ -293,7 +293,7 @@ fn count_skips_exceptions_up_to_cap() {
     assert_eq!(
         count(&store, &Selected::World, &[101, 110, 999], 3),
         (9.0, false),
-        "the whole world's count is kept"
+        "whole-world count kept"
     );
     let chip = Selected::Filter {
         clauses: Vec::new(),
@@ -306,12 +306,12 @@ fn count_skips_exceptions_up_to_cap() {
     assert_eq!(
         count(&store, &chip, &[], 100),
         (5.0, false),
-        "an entry in two places of the region counts once"
+        "entry in two places of the region counted once"
     );
     assert_eq!(
         count_walking(&store, &chip, &[], 100, 2),
         (2.0, true),
-        "a walk that spends its steps first stops below the cap, capped"
+        "walk out of steps stops below the cap, capped"
     );
     store.close();
 }

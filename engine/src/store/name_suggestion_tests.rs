@@ -162,7 +162,7 @@ fn check(store: &Store, model: &BTreeMap<u64, Entry>, when: &str) {
     }
     assert_eq!(count(store, 0), named, "named entries after {when}");
     assert_eq!(count(store, 1), offered.len() as i64, "offered entries after {when}");
-    assert_eq!(suggested_index(store), offered, "the offered index after {when}");
+    assert_eq!(suggested_index(store), offered, "SUGGESTED_ENTRIES after {when}");
 }
 
 const TITLES: [&str; 5] = ["Gerold Venn", " Gerold Venn ", "Ilse", "", "  "];
@@ -307,7 +307,7 @@ fn writes_track_named_or_suggested() {
         reached.0 = reached.0.max(count(&store, 0));
         reached.1 = reached.1.max(count(&store, 1));
     }
-    assert!(reached.0 > 1 && reached.1 > 1, "the rounds reach both states: {reached:?}");
+    assert!(reached.0 > 1 && reached.1 > 1, "rounds missed a state: {reached:?}");
     store.close();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -389,8 +389,8 @@ fn suggestion_marks_last_until_names_rewritten() {
     assert_eq!(field(&suggestion(&store), "state"), &Js::Null);
     let offered_names = suggestion(&store);
     let Js::Obj(example) = field(&offered_names, "example") else { panic!() };
-    assert_eq!(example[1].1, Js::Text(b"Gerold Venn".to_vec()), "the example is the first offered entry, by its label");
-    assert_eq!(chunk(&store), vec![], "no job runs");
+    assert_eq!(example[1].1, Js::Text(b"Gerold Venn".to_vec()), "example is the first offered entry's label");
+    assert_eq!(chunk(&store), vec![], "no running job");
 
     store.commit_wait(vec![set_text(B, name_suggestion::suggestion_field(), "marking")]).unwrap();
     let pending = store.chat_query(relations::pending_worldbuilding_jobs).unwrap();
@@ -418,14 +418,14 @@ fn suggestion_marks_last_until_names_rewritten() {
     let pending = store.chat_query(relations::pending_worldbuilding_jobs).unwrap();
     assert_eq!(texts_of_books(field(&pending, "nameSuggestions")), Vec::<u64>::new());
     let label = store.chat_query(|view| entry_label::named(view, Some(0), 101)).unwrap();
-    assert_eq!(label.label_kind, LabelKind::Name, "a name with the title's words shows the title as a name");
+    assert_eq!(label.label_kind, LabelKind::Name, "title words in a name give LabelKind::Name");
 
     store
         .commit_wait(vec![changes.set(102, entry_label::names_field(), r#"["Ilse","lamp"]"#, true)])
         .unwrap();
-    assert_eq!(marks(&store), BTreeSet::from([101, 104]), "the author's own names write drops the mark");
+    assert_eq!(marks(&store), BTreeSet::from([101, 104]), "names write drops the mark");
     store.commit_wait(vec![changes.soft_delete(104)]).unwrap();
-    assert_eq!(marks(&store), BTreeSet::from([101]), "a deleted entry has no mark");
+    assert_eq!(marks(&store), BTreeSet::from([101]), "deleted entry keeps no mark");
     assert_eq!(field(&suggestion(&store), "marks"), &Js::Num(1.0));
 
     store.commit_wait(vec![set_text(B, name_suggestion::suggestion_field(), "undoing")]).unwrap();
@@ -437,7 +437,7 @@ fn suggestion_marks_last_until_names_rewritten() {
     assert_eq!(field(&suggestion(&store), "marks"), &Js::Num(0.0));
     assert_eq!(field(&suggestion(&store), "suggestedEntries"), &Js::Num(1.0));
     store.commit_wait(vec![mark(102, r#"["Ilse"]"#), mark(102, "[]")]).unwrap();
-    assert!(marks(&store).is_empty(), "[] takes a mark away, with no names write");
+    assert!(marks(&store).is_empty(), "[] removes the mark without a names write");
     store.close();
     let _ = fs::remove_dir_all(&dir);
 }
