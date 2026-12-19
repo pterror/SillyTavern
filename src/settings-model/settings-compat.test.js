@@ -9,6 +9,7 @@ import { holdsSection, presetOf, presetsFromFiles, presetsIn, switchStatement } 
 import { nameIs, resolveField, singlesOf, switchesOf } from '../settings-cascade.js';
 import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
 import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
+import { foldedPrompts } from './merged-prompts.js';
 
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
@@ -225,11 +226,13 @@ function lost(settings, back) {
 }
 
 /**
- * Upstream's settings with each value the app holds in a form of its own in that form, as an import reads them.
+ * Upstream's settings with each value the app holds in a form of its own in that form, as an import reads them: the
+ * chat completion prompts folded by upstream's identifiers first.
  * @param {Record<string, any>} settings
  */
 function inOurForms(settings) {
     const out = structuredClone(settings);
+    if (out.oai_settings && Object.hasOwn(out.oai_settings, 'prompts')) out.oai_settings.prompts = foldedPrompts(out.oai_settings.prompts).prompts;
     for (const name of CONVERTED_SETTINGS) {
         for (const page of pagePathsOf(name)) {
             const keys = page.split('.');

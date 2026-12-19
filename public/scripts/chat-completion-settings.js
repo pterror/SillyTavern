@@ -137,10 +137,10 @@ function setupChatCompletionPromptManager(openAiSettings) {
         toggleDisabled: [],
         sortableDelay: getSortableDelay(),
         defaultPrompts: {
-            main: default_main_prompt,
-            nsfw: default_nsfw_prompt,
-            jailbreak: default_jailbreak_prompt,
-            enhanceDefinitions: default_enhance_definitions_prompt,
+            system_prompt: default_main_prompt,
+            auxiliary_prompt: default_nsfw_prompt,
+            post_history_instructions: default_jailbreak_prompt,
+            enhance_definitions: default_enhance_definitions_prompt,
         },
         promptOrder: {
             strategy: 'global',

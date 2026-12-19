@@ -24,7 +24,7 @@ function mount() {
         forbid_overrides: true,
     };
     const view: PromptEditView = {
-        id: 'main',
+        id: 'system_prompt',
         prefix: 'test_',
         draft,
         reset: { ...draft, name: 'Default', content: 'Default content' },

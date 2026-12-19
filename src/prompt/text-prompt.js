@@ -358,17 +358,17 @@ export async function buildTextCompletionPrompt(input) {
     if (!storyStringAtDepth) sections.push({ ...storyString, order: 0 });
     const fieldSection = (/** @type {string} */ id) => [...card, ...persona].find(field => field.id === id);
     sections.push(...storyEntries(storyPromptsInOrder(prompts, promptOrder), storyStringId, {
-        main: { id: 'system', text: system, part: 'system_prompt' },
-        worldInfoBefore: { id: 'lore-before', join: '\n', part: 'world_info' },
-        worldInfoAfter: { id: 'lore-after', join: '\n', part: 'world_info' },
-        charDescription: fieldSection('card:description'),
-        charPersonality: fieldSection('card:personality'),
+        system_prompt: { id: 'system', text: system, part: 'system_prompt' },
+        world_info_before: { id: 'lore-before', join: '\n', part: 'world_info' },
+        world_info_after: { id: 'lore-after', join: '\n', part: 'world_info' },
+        char_description: fieldSection('card:description'),
+        char_personality: fieldSection('card:personality'),
         scenario: fieldSection('card:scenario'),
-        personaDescription: fieldSection('persona'),
-        anchorBefore: { id: 'anchor-before', join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' },
-        anchorAfter: { id: 'anchor-after', join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' },
-        dialogueExamples: { id: 'story:examples', text: mesExamples },
-        dialogueExamplesRaw: { id: 'story:examples:raw', text: rawExamples },
+        persona_description: fieldSection('persona'),
+        extension_prompts_before: { id: 'anchor-before', join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' },
+        extension_prompts_after: { id: 'anchor-after', join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' },
+        chat_examples: { id: 'story:examples', text: mesExamples },
+        chat_examples_raw: { id: 'story:examples:raw', text: rawExamples },
     }));
     lore.worldInfoBeforeEntries.forEach((text, i) => sections.push({ id: `lore:before:${i}`, parent: 'lore-before', order: i, text, part: 'world_info' }));
     lore.worldInfoAfterEntries.forEach((text, i) => sections.push({ id: `lore:after:${i}`, parent: 'lore-after', order: i, text, part: 'world_info' }));

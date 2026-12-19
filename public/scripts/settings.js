@@ -2649,21 +2649,21 @@ export const CHAT_PROMPTS = setting('chat/prompts', {
     default: [
         // The system prompt and the post-history instructions are the settings sysprompt/content and
         // sysprompt/post_history, which text completion reads too; these markers place them.
-        { name: 'System Prompt', system_prompt: true, role: 'system', identifier: 'main', marker: true },
-        { name: 'Auxiliary Prompt', system_prompt: true, role: 'system', content: '', identifier: 'nsfw' },
-        { identifier: 'dialogueExamples', name: 'Chat Examples', system_prompt: true, marker: true },
+        { name: 'System Prompt', system_prompt: true, role: 'system', identifier: 'system_prompt', marker: true },
+        { name: 'Auxiliary Prompt', system_prompt: true, role: 'system', content: '', identifier: 'auxiliary_prompt' },
+        { identifier: 'chat_examples', name: 'Chat Examples', system_prompt: true, marker: true },
         {
             name: 'Post-History Instructions',
             system_prompt: true,
             role: 'system',
-            identifier: 'jailbreak',
+            identifier: 'post_history_instructions',
             marker: true,
         },
-        { identifier: 'chatHistory', name: 'Chat History', system_prompt: true, marker: true },
-        { identifier: 'worldInfoAfter', name: 'World Info (after)', system_prompt: true, marker: true },
-        { identifier: 'worldInfoBefore', name: 'World Info (before)', system_prompt: true, marker: true },
+        { identifier: 'chat_history', name: 'Chat History', system_prompt: true, marker: true },
+        { identifier: 'world_info_after', name: 'World Info (after)', system_prompt: true, marker: true },
+        { identifier: 'world_info_before', name: 'World Info (before)', system_prompt: true, marker: true },
         {
-            identifier: 'enhanceDefinitions',
+            identifier: 'enhance_definitions',
             role: 'system',
             name: 'Enhance Definitions',
             content:
@@ -2671,10 +2671,10 @@ export const CHAT_PROMPTS = setting('chat/prompts', {
             system_prompt: true,
             marker: false,
         },
-        { identifier: 'charDescription', name: 'Char Description', system_prompt: true, marker: true },
-        { identifier: 'charPersonality', name: 'Char Personality', system_prompt: true, marker: true },
+        { identifier: 'char_description', name: 'Char Description', system_prompt: true, marker: true },
+        { identifier: 'char_personality', name: 'Char Personality', system_prompt: true, marker: true },
         { identifier: 'scenario', name: 'Scenario', system_prompt: true, marker: true },
-        { identifier: 'personaDescription', name: 'Persona Description', system_prompt: true, marker: true },
+        { identifier: 'persona_description', name: 'Persona Description', system_prompt: true, marker: true },
     ],
 });
 export const CHAT_PROMPT_ORDER = setting('chat/prompt_order', {
@@ -3185,7 +3185,7 @@ export const INSTRUCT_SEQUENCES_AS_STOP_STRINGS = setting('instruct/sequences_as
 // (sysprompt/*) and Start Reply With (user_prompt_bias), each formatting them its own way: text completion puts
 // the separator before each example block and the chat start after the examples; chat completion sends each as
 // a system message (a group chat's start is chat/new_group_chat_prompt), the system prompt at its prompt list's
-// `main` marker, the post-history instructions at `jailbreak` and Start Reply With as the reply's start.
+// `system_prompt` marker, the post-history instructions at `post_history_instructions` and Start Reply With as the reply's start.
 export const CONTEXT_EXAMPLE_SEPARATOR = setting('context/example_separator', {
     page: ['power_user.context.example_separator'],
     sections: ['template.context'],
@@ -3241,28 +3241,28 @@ export const CONTEXT_PROMPTS = setting('context/prompts', {
     file: 'prompts',
     default: [
         {
-            identifier: 'main',
+            identifier: 'system_prompt',
             name: 'System Prompt',
             marker: true,
             prefix: '',
             suffix: '\n',
-            when: { not: { empty: 'main' } },
+            when: { not: { empty: 'system_prompt' } },
         },
         {
-            identifier: 'charDescription',
+            identifier: 'char_description',
             name: 'Char Description',
             marker: true,
             prefix: '',
             suffix: '\n',
-            when: { not: { empty: 'charDescription' } },
+            when: { not: { empty: 'char_description' } },
         },
         {
-            identifier: 'charPersonality',
+            identifier: 'char_personality',
             name: 'Char Personality',
             marker: true,
             prefix: '{{char}}\'s personality: ',
             suffix: '\n',
-            when: { not: { empty: 'charPersonality' } },
+            when: { not: { empty: 'char_personality' } },
         },
         {
             identifier: 'scenario',
@@ -3273,12 +3273,12 @@ export const CONTEXT_PROMPTS = setting('context/prompts', {
             when: { not: { empty: 'scenario' } },
         },
         {
-            identifier: 'personaDescription',
+            identifier: 'persona_description',
             name: 'Persona Description',
             marker: true,
             prefix: '',
             suffix: '\n',
-            when: { not: { empty: 'personaDescription' } },
+            when: { not: { empty: 'persona_description' } },
         },
     ],
 });
@@ -3287,11 +3287,11 @@ export const CONTEXT_PROMPT_ORDER = setting('context/prompt_order', {
     sections: ['template.context'],
     file: 'prompt_order',
     default: [
-        { identifier: 'main', enabled: true },
-        { identifier: 'charDescription', enabled: true },
-        { identifier: 'charPersonality', enabled: true },
+        { identifier: 'system_prompt', enabled: true },
+        { identifier: 'char_description', enabled: true },
+        { identifier: 'char_personality', enabled: true },
         { identifier: 'scenario', enabled: true },
-        { identifier: 'personaDescription', enabled: true },
+        { identifier: 'persona_description', enabled: true },
     ],
 });
 export const SYSPROMPT_CONTENT = setting('sysprompt/content', {

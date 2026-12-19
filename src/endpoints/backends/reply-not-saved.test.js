@@ -81,10 +81,10 @@ function chatSettings(url) {
             chat_completion_source: 'custom', custom_model: 'test-model', custom_url: url,
             openai_max_context: 4096, openai_max_tokens: 300, temp_openai: 1, freq_pen_openai: 0, pres_pen_openai: 0, top_p_openai: 1,
             prompts: [
-                { identifier: 'main', name: 'Main Prompt', role: 'system', content: 'You are {{char}}.', system_prompt: true },
-                { identifier: 'chatHistory', name: 'Chat History', role: 'system', content: '', system_prompt: true },
+                { identifier: 'system_prompt', name: 'Main Prompt', role: 'system', content: 'You are {{char}}.', system_prompt: true },
+                { identifier: 'chat_history', name: 'Chat History', role: 'system', content: '', system_prompt: true },
             ],
-            prompt_order: [{ identifier: 'main', enabled: true }, { identifier: 'chatHistory', enabled: true }],
+            prompt_order: [{ identifier: 'system_prompt', enabled: true }, { identifier: 'chat_history', enabled: true }],
         },
     };
 }

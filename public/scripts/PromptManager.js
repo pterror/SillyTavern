@@ -16,7 +16,7 @@ import { t } from './i18n.js';
 import { isMobile } from './RossAscends-mods.js';
 import { getRememberedTokenizerDescription } from './tokenizers.js';
 import { renderCountBasis } from './tokenizer-notices.js';
-import { valueFromUpstream, valueToUpstream } from './upstream-values.js';
+import { promptsFromUpstream, promptsToUpstream, valueFromUpstream, valueToUpstream } from './upstream-values.js';
 import { CHAT_PROMPTS } from './settings.js';
 
 function debouncePromise(func, delay) {
@@ -56,7 +56,7 @@ const registerPromptManagerMigration = () => {
 
             const findPrompt = (identifier) => settings.prompts.find(prompt => identifier === prompt.identifier);
             if (settings.nsfw_prompt) {
-                findPrompt('nsfw').content = settings.nsfw_prompt;
+                findPrompt('auxiliary_prompt').content = settings.nsfw_prompt;
                 delete settings.nsfw_prompt;
             }
         }
@@ -291,26 +291,26 @@ class PromptCollection {
 class PromptManager {
     get promptSources() {
         return {
-            charDescription: t`Character Description`,
-            charPersonality: t`Character Personality`,
+            char_description: t`Character Description`,
+            char_personality: t`Character Personality`,
             scenario: t`Character Scenario`,
-            personaDescription: t`Persona Description`,
-            worldInfoBefore: t`World Info (↑Char)`,
-            worldInfoAfter: t`World Info (↓Char)`,
+            persona_description: t`Persona Description`,
+            world_info_before: t`World Info (↑Char)`,
+            world_info_after: t`World Info (↓Char)`,
         };
     }
 
     constructor() {
         this.systemPrompts = [
-            'main',
-            'nsfw',
-            'jailbreak',
-            'enhanceDefinitions',
+            'system_prompt',
+            'auxiliary_prompt',
+            'post_history_instructions',
+            'enhance_definitions',
         ];
 
         this.overridablePrompts = [
-            'main',
-            'jailbreak',
+            'system_prompt',
+            'post_history_instructions',
         ];
 
         this.overriddenPrompts = [];
@@ -330,10 +330,10 @@ class PromptManager {
             warningTokenThreshold: 1500,
             dangerTokenThreshold: 500,
             defaultPrompts: {
-                main: '',
-                nsfw: '',
-                jailbreak: '',
-                enhanceDefinitions: '',
+                system_prompt: '',
+                auxiliary_prompt: '',
+                post_history_instructions: '',
+                enhance_definitions: '',
             },
         };
 
@@ -660,8 +660,8 @@ class PromptManager {
                 this.saveServiceSettings().then(() => this.render());
             };
 
-            const nsfwPrompt = this.getPromptById('nsfw');
-            const nsfwElementId = this.updateQuickEdit('nsfw', nsfwPrompt);
+            const nsfwPrompt = this.getPromptById('auxiliary_prompt');
+            const nsfwElementId = this.updateQuickEdit('auxiliary_prompt', nsfwPrompt);
             document.getElementById(nsfwElementId).addEventListener('blur', handleQuickEditSave);
         }
 
@@ -713,8 +713,8 @@ class PromptManager {
         eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, (/** @type {{ keys?: string[] } | undefined} */ event) => {
             if (event?.keys && !event.keys.some(key => key === 'prompts' || key === 'prompt_order')) return;
             this.sanitizeServiceSettings();
-            const nsfw = this.getPromptById('nsfw');
-            if (nsfw && document.getElementById('nsfw_prompt_quick_edit_textarea')) this.updateQuickEdit('nsfw', nsfw);
+            const nsfw = this.getPromptById('auxiliary_prompt');
+            if (nsfw && document.getElementById('auxiliary_prompt_quick_edit_textarea')) this.updateQuickEdit('auxiliary_prompt', nsfw);
             this.closePromptSurface();
             this.clearEditor();
             this.renderDebounced();
@@ -930,12 +930,12 @@ class PromptManager {
      */
     isPromptEditAllowed(prompt) {
         const forceEditPrompts = [
-            'charDescription',
-            'charPersonality',
+            'char_description',
+            'char_personality',
             'scenario',
-            'personaDescription',
-            'worldInfoBefore',
-            'worldInfoAfter',
+            'persona_description',
+            'world_info_before',
+            'world_info_after',
         ];
         return forceEditPrompts.includes(prompt.identifier) || !prompt.marker;
     }
@@ -947,16 +947,16 @@ class PromptManager {
      */
     isPromptToggleAllowed(prompt) {
         const forceTogglePrompts = [
-            'charDescription',
-            'charPersonality',
+            'char_description',
+            'char_personality',
             'scenario',
-            'personaDescription',
-            'worldInfoBefore',
-            'worldInfoAfter',
-            'main',
-            'jailbreak',
-            'chatHistory',
-            'dialogueExamples',
+            'persona_description',
+            'world_info_before',
+            'world_info_after',
+            'system_prompt',
+            'post_history_instructions',
+            'chat_history',
+            'chat_examples',
         ];
         return prompt.marker && !forceTogglePrompts.includes(prompt.identifier) ? false : !this.configuration.toggleDisabled.includes(prompt.identifier);
     }
@@ -1144,7 +1144,7 @@ class PromptManager {
      */
     createQuickEdit(identifier, title) {
         const prompt = this.getPromptById(identifier);
-        const textareaIdentifier = `${identifier}_prompt_quick_edit_textarea`;
+        const textareaIdentifier = `${identifier}_quick_edit_textarea`;
         const html = `<div class="range-block m-t-1">
                         <div class="justifyLeft">${title}</div>
                         <div class="wide100p">
@@ -1175,7 +1175,7 @@ class PromptManager {
      * @returns {string} The ID of the updated textarea element.
      */
     updateQuickEdit(identifier, prompt) {
-        const elementId = `${identifier}_prompt_quick_edit_textarea`;
+        const elementId = `${identifier}_quick_edit_textarea`;
         const textarea = /** @type {HTMLTextAreaElement} */(document.getElementById(elementId));
         textarea.value = prompt.content;
 
@@ -1234,7 +1234,7 @@ class PromptManager {
 
             if (allowedTrigger) {
                 promptCollection.add(this.preparePrompt(prompt));
-            } else if (entry.identifier === 'main') {
+            } else if (entry.identifier === 'system_prompt') {
                 // Some extensions require main prompt to be present for relative inserts.
                 // So we make a GMO-free vegan replacement.
                 const replacementPrompt = structuredClone(prompt);
@@ -1362,7 +1362,7 @@ class PromptManager {
 
             const tokenBudget = this.serviceSettings.openai_max_context - this.serviceSettings.openai_max_tokens;
             if (this.tokenUsage > tokenBudget * 0.8 &&
-                'chatHistory' === prompt.identifier) {
+                'chat_history' === prompt.identifier) {
                 const warningThreshold = this.configuration.warningTokenThreshold;
                 const dangerThreshold = this.configuration.dangerTokenThreshold;
 
@@ -1485,7 +1485,7 @@ class PromptManager {
         const promptExport = {
             version: this.configuration.version,
             type: type,
-            data: { ...data, prompts: valueToUpstream(CHAT_PROMPTS.name, data.prompts) },
+            data: { ...data, prompts: valueToUpstream(CHAT_PROMPTS.name, data.prompts), prompt_order: promptsToUpstream(data.prompt_order) },
         };
 
         const serializedObject = JSON.stringify(promptExport, null, 4);
@@ -1541,11 +1541,11 @@ class PromptManager {
 
         if ('global' === this.configuration.promptOrder.strategy) {
             const promptOrder = this.getPromptOrderForCharacter({ id: this.configuration.promptOrder.dummyId });
-            Object.assign(promptOrder, importData.data.prompt_order);
+            Object.assign(promptOrder, promptsFromUpstream(importData.data.prompt_order));
         } else if ('character' === this.configuration.promptOrder.strategy) {
             if ('character' === importData.type) {
                 const promptOrder = this.getPromptOrderForCharacter(this.activeCharacter);
-                Object.assign(promptOrder, importData.data.prompt_order);
+                Object.assign(promptOrder, promptsFromUpstream(importData.data.prompt_order));
             }
         } else {
             throw new Error('Prompt order strategy not supported.');
@@ -1646,7 +1646,7 @@ class PromptManager {
             injection_depth: prompt.injection_depth ?? DEFAULT_DEPTH, injection_order: prompt.injection_order ?? DEFAULT_ORDER,
             injection_trigger: [...(prompt.injection_trigger ?? [])], forbid_overrides: prompt.forbid_overrides ?? false,
         };
-        const names = { main: 'Main Prompt', nsfw: 'Nsfw Prompt', jailbreak: 'Jailbreak Prompt', enhanceDefinitions: 'Enhance Definitions' };
+        const names = { system_prompt: 'Main Prompt', auxiliary_prompt: 'Nsfw Prompt', post_history_instructions: 'Jailbreak Prompt', enhance_definitions: 'Enhance Definitions' };
         const reset = prompt.system_prompt ? { ...draft, name: names[prompt.identifier] ?? draft.name, role: 'system',
             content: this.configuration.defaultPrompts[prompt.identifier] ?? draft.content, injection_trigger: [],
             forbid_overrides: this.overridablePrompts.includes(prompt.identifier) ? false : draft.forbid_overrides,
@@ -1672,7 +1672,7 @@ class PromptManager {
                 if (current !== original) return false;
                 if (current) Object.assign(current, changes);
                 else this.addPrompt({ ...changes }, prompt.identifier);
-                if (prompt.identifier === 'nsfw') this.updateQuickEdit(prompt.identifier, this.getPromptById(prompt.identifier));
+                if (prompt.identifier === 'auxiliary_prompt') this.updateQuickEdit(prompt.identifier, this.getPromptById(prompt.identifier));
                 await this.saveServiceSettings();
                 this.render();
                 return true;

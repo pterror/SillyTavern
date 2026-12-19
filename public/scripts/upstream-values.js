@@ -1,10 +1,10 @@
-// Upstream's forms of the setting values the app holds in forms of its own: an import (`importUpstream`, an upstream
-// file's `sectionStatements`, the prompt manager's import) reads upstream's into ours, and an export to upstream's files
-// (`sectionFile`, `exportUpstream`, the prompt manager's export) writes ours as upstream's. Nothing else reads
-// upstream's forms.
+// Upstream's forms of the setting values the app holds in forms of its own, the built-in prompts' identifiers among
+// them: an import (`importUpstream`, an upstream file's `sectionStatements`, the prompt manager's import) reads
+// upstream's into ours, and an export to upstream's files (`sectionFile`, `exportUpstream`, the prompt manager's export)
+// writes ours as upstream's. Nothing else reads upstream's forms.
 
 import {
-    CHAT_NAMES_BEHAVIOR, CHAT_PROMPTS, CHAT_WI_FORMAT, CHAT_PROMPT_ORDER, CONTEXT_PROMPT_ORDER, CONTEXT_STORY_STRING_POSITION,
+    CHAT_NAMES_BEHAVIOR, CHAT_PROMPTS, CHAT_WI_FORMAT, CHAT_PROMPT_ORDER, CONTEXT_PROMPTS, CONTEXT_PROMPT_ORDER, CONTEXT_STORY_STRING_POSITION,
     CONTEXT_STORY_STRING_ROLE, SEND_ON_ENTER, TAG_IMPORT_SETTING, THEME_AVATAR_STYLE, THEME_TOASTR_POSITION, TOKENIZER,
     WORLD_INFO_CHARACTER_STRATEGY,
 } from './settings.js';
@@ -38,6 +38,59 @@ const UPSTREAM_PROMPT_ORDER_ID = 100001;
 /** Upstream's placeholder of the world info entries' text in `chat/wi_format`, and our macro of it. */
 const UPSTREAM_WORLD_INFO = '{0}';
 const WORLD_INFO_MACRO = '{{worldInfo}}';
+
+/**
+ * The built-in prompts' identifiers, upstream's to ours. The context template's markers that upstream has no prompt of
+ * (the extension prompts' and the unformatted examples') were the app's own former ones.
+ */
+const UPSTREAM_PROMPT_IDS = Object.freeze({
+    main: 'system_prompt', nsfw: 'auxiliary_prompt', jailbreak: 'post_history_instructions',
+    enhanceDefinitions: 'enhance_definitions', charDescription: 'char_description', charPersonality: 'char_personality',
+    personaDescription: 'persona_description', worldInfoBefore: 'world_info_before', worldInfoAfter: 'world_info_after',
+    dialogueExamples: 'chat_examples', dialogueExamplesRaw: 'chat_examples_raw', chatHistory: 'chat_history',
+    anchorBefore: 'extension_prompts_before', anchorAfter: 'extension_prompts_after',
+});
+
+/** @type {Readonly<Record<string, string>>} */
+const OUR_PROMPT_IDS = Object.freeze(Object.fromEntries(Object.entries(UPSTREAM_PROMPT_IDS).map(([upstream, ours]) => [ours, upstream])));
+
+/**
+ * A condition of a context template's prompt with each `empty` prompt identifier mapped.
+ * @param {unknown} when
+ * @param {Readonly<Record<string, string>>} ids
+ * @returns {unknown}
+ */
+function conditionWith(when, ids) {
+    if (!when || typeof when !== 'object') return when;
+    const c = /** @type {Record<string, unknown>} */ (when);
+    if (typeof c.empty === 'string') return { ...c, empty: ids[c.empty] ?? c.empty };
+    if (c.not !== undefined) return { ...c, not: conditionWith(c.not, ids) };
+    for (const key of ['all', 'any']) if (Array.isArray(c[key])) return { ...c, [key]: c[key].map(inner => conditionWith(inner, ids)) };
+    return when;
+}
+
+/**
+ * Prompts or a prompt order's entries with their built-in identifiers, and their conditions', mapped.
+ * @param {unknown} list
+ * @param {Readonly<Record<string, string>>} ids
+ * @returns {unknown}
+ */
+function withPromptIds(list, ids) {
+    if (!Array.isArray(list)) return list;
+    return list.map(entry => {
+        if (!entry || typeof entry !== 'object') return entry;
+        const out = { ...entry };
+        if (typeof out.identifier === 'string' && Object.hasOwn(ids, out.identifier)) out.identifier = ids[out.identifier];
+        if (out.when !== undefined) out.when = conditionWith(out.when, ids);
+        return out;
+    });
+}
+
+/** Prompts or a prompt order's entries with upstream's built-in identifiers as ours; ours are kept. @param {unknown} list */
+export const promptsFromUpstream = list => withPromptIds(list, UPSTREAM_PROMPT_IDS);
+
+/** Prompts or a prompt order's entries with our built-in identifiers as upstream's. @param {unknown} list */
+export const promptsToUpstream = list => withPromptIds(list, OUR_PROMPT_IDS);
 
 /** A prompt's position, upstream's to ours: among the prompts in order, or at a depth in the chat. */
 const UPSTREAM_INJECTION_POSITIONS = Object.freeze({ relative: 0, absolute: 1 });
@@ -77,8 +130,9 @@ const withPositions = (prompts, position) => (Array.isArray(prompts)
  */
 export function valueFromUpstream(name, value) {
     if (Object.hasOwn(UPSTREAM_CODES, name)) return codeFromUpstream(UPSTREAM_CODES[name], value);
-    if (name === CHAT_PROMPT_ORDER.name || name === CONTEXT_PROMPT_ORDER.name) return orderFromUpstream(value);
-    if (name === CHAT_PROMPTS.name) return withPositions(value, position => codeFromUpstream(UPSTREAM_INJECTION_POSITIONS, position));
+    if (name === CHAT_PROMPT_ORDER.name || name === CONTEXT_PROMPT_ORDER.name) return promptsFromUpstream(orderFromUpstream(value));
+    if (name === CHAT_PROMPTS.name) return promptsFromUpstream(withPositions(value, position => codeFromUpstream(UPSTREAM_INJECTION_POSITIONS, position)));
+    if (name === CONTEXT_PROMPTS.name) return promptsFromUpstream(value);
     if (name === CHAT_WI_FORMAT.name) return typeof value === 'string' ? value.replaceAll(UPSTREAM_WORLD_INFO, WORLD_INFO_MACRO) : value;
     return value;
 }
@@ -95,12 +149,13 @@ export function valueToUpstream(name, value) {
         return typeof value === 'string' && Object.hasOwn(codes, value) ? codes[value] : value;
     }
     if (name === CHAT_PROMPT_ORDER.name || name === CONTEXT_PROMPT_ORDER.name) {
-        return Array.isArray(value) ? [{ character_id: UPSTREAM_PROMPT_ORDER_ID, order: structuredClone(value) }] : value;
+        return Array.isArray(value) ? [{ character_id: UPSTREAM_PROMPT_ORDER_ID, order: promptsToUpstream(structuredClone(value)) }] : value;
     }
-    if (name === CHAT_PROMPTS.name) return withPositions(value, position => (typeof position === 'string' && Object.hasOwn(UPSTREAM_INJECTION_POSITIONS, position) ? UPSTREAM_INJECTION_POSITIONS[/** @type {'relative' | 'absolute'} */ (position)] : position));
+    if (name === CHAT_PROMPTS.name) return promptsToUpstream(withPositions(value, position => (typeof position === 'string' && Object.hasOwn(UPSTREAM_INJECTION_POSITIONS, position) ? UPSTREAM_INJECTION_POSITIONS[/** @type {'relative' | 'absolute'} */ (position)] : position)));
+    if (name === CONTEXT_PROMPTS.name) return promptsToUpstream(value);
     if (name === CHAT_WI_FORMAT.name) return typeof value === 'string' ? value.replace(/\{\{\s*worldInfo\s*\}\}/gi, UPSTREAM_WORLD_INFO) : value;
     return value;
 }
 
 /** The settings whose values an import reads from upstream's forms. */
-export const CONVERTED_SETTINGS = Object.freeze([...Object.keys(UPSTREAM_CODES), CHAT_PROMPT_ORDER.name, CONTEXT_PROMPT_ORDER.name, CHAT_PROMPTS.name, CHAT_WI_FORMAT.name]);
+export const CONVERTED_SETTINGS = Object.freeze([...Object.keys(UPSTREAM_CODES), CHAT_PROMPT_ORDER.name, CONTEXT_PROMPT_ORDER.name, CHAT_PROMPTS.name, CONTEXT_PROMPTS.name, CHAT_WI_FORMAT.name]);

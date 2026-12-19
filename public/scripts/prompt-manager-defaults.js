@@ -7,23 +7,23 @@ export const chatCompletionDefaultPrompts = { prompts: structuredClone(CHAT_PROM
 
 export const promptManagerDefaultPromptOrder = [
     {
-        'identifier': 'main',
+        'identifier': 'system_prompt',
         'enabled': true,
     },
     {
-        'identifier': 'worldInfoBefore',
+        'identifier': 'world_info_before',
         'enabled': true,
     },
     {
-        'identifier': 'personaDescription',
+        'identifier': 'persona_description',
         'enabled': true,
     },
     {
-        'identifier': 'charDescription',
+        'identifier': 'char_description',
         'enabled': true,
     },
     {
-        'identifier': 'charPersonality',
+        'identifier': 'char_personality',
         'enabled': true,
     },
     {
@@ -31,27 +31,27 @@ export const promptManagerDefaultPromptOrder = [
         'enabled': true,
     },
     {
-        'identifier': 'enhanceDefinitions',
+        'identifier': 'enhance_definitions',
         'enabled': false,
     },
     {
-        'identifier': 'nsfw',
+        'identifier': 'auxiliary_prompt',
         'enabled': true,
     },
     {
-        'identifier': 'worldInfoAfter',
+        'identifier': 'world_info_after',
         'enabled': true,
     },
     {
-        'identifier': 'dialogueExamples',
+        'identifier': 'chat_examples',
         'enabled': true,
     },
     {
-        'identifier': 'chatHistory',
+        'identifier': 'chat_history',
         'enabled': true,
     },
     {
-        'identifier': 'jailbreak',
+        'identifier': 'post_history_instructions',
         'enabled': true,
     },
 ];
@@ -75,7 +75,7 @@ export function promptOrderWithDefault(promptOrder) {
 }
 
 /**
- * The prompt list with the system prompt's texts at its `main` and `jailbreak` markers: none while it is off.
+ * The prompt list with the system prompt's texts at its `system_prompt` and `post_history_instructions` markers: none while it is off.
  * @param {Record<string, any>[]} prompts
  * @param {{ enabled?: boolean, content?: string, post_history?: string } | undefined} sysprompt
  * @returns {Record<string, any>[]}
@@ -83,6 +83,6 @@ export function promptOrderWithDefault(promptOrder) {
 export function withSystemPrompt(prompts, sysprompt) {
     const on = Boolean(sysprompt?.enabled);
     /** @type {Record<string, string>} */
-    const texts = { main: on ? sysprompt?.content ?? '' : '', jailbreak: on ? sysprompt?.post_history ?? '' : '' };
+    const texts = { system_prompt: on ? sysprompt?.content ?? '' : '', post_history_instructions: on ? sysprompt?.post_history ?? '' : '' };
     return prompts.map(prompt => (Object.hasOwn(texts, prompt.identifier) ? { ...prompt, content: texts[prompt.identifier] } : prompt));
 }

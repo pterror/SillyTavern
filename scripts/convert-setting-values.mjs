@@ -13,12 +13,12 @@ For each user folder holding a store/ (or only --user's): each statement of a se
 becomes the app's, at the user, each tab, device, world, character, group, bookmark, preset and chat, and in the
 characters' and groups' settings kept for those not in the library. The tokenizer's numeric id is its name, upstream's
 numeric codes of names behavior, the world info character strategy, the story string's position and role, the avatar
-style, send on Enter and tag import choices are names, the toast position is its name without toastr's
-class, the connection types makersuite and ooba are google_ai_studio and text_generation_webui, a prompt order is the
-global order alone, a prompt's injection position is relative or absolute, and the world info format template's {0}
-is the macro {{worldInfo}}. A store in the format before statement
-lists is left to convert-settings-statements.mjs, which does this too. Running it again changes nothing. Stop the server
-first.`;
+style, send on Enter and tag import choices are names, the toast position is its name without toastr's class, the
+connection types makersuite and ooba are google_ai_studio and text_generation_webui, a prompt order is the global order
+alone, a prompt's injection position is relative or absolute, the built-in prompts' identifiers in prompt lists, prompt
+orders and context template conditions are the app's (charDescription is char_description, main is system_prompt), and
+the world info format template's {0} is the macro {{worldInfo}}. A store in the format before statement lists is left
+to convert-settings-statements.mjs, which does this too. Running it again changes nothing. Stop the server first.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' }, help: { type: 'boolean' } } });
 if (args.help || !args['data-root']) {

@@ -16,7 +16,7 @@ const settings = (/** @type {Record<string, any>} */ extra = {}) => ({
         persona_data: { 'me.png': { description: 'A tall traveller.' }, 'you.png': { description: 'Not chosen.' } },
         instruct: { input_sequence: '### Input:' },
     },
-    oai_settings: { prompts: [{ identifier: 'main', name: 'Main', content: 'Write the next reply.' }] },
+    oai_settings: { prompts: [{ identifier: 'system_prompt', name: 'Main', content: 'Write the next reply.' }] },
     ...extra,
 });
 

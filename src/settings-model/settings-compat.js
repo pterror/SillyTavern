@@ -528,6 +528,9 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
         }
     }
 
+    // It reads the prompts by upstream's identifiers.
+    warnings.push(...foldUpstreamPrompts(settings));
+
     // Upstream's codes and shapes of values, as ours.
     for (const setting of CONVERTED_SETTINGS) {
         for (const path of pagePathsOf(setting)) {
@@ -535,8 +538,6 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
             if (value !== undefined) put(settings, path, valueFromUpstream(setting, value));
         }
     }
-
-    warnings.push(...foldUpstreamPrompts(settings));
 
     // With instruct mode off upstream wrote the chat as `Name: text` lines, which the Plain template writes; the
     // template's values it held were in no use. Always-add-name, which named the reply there only, is the template's

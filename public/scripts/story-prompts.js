@@ -17,17 +17,17 @@
  */
 
 const STORY_MARKERS = Object.freeze({
-    main: 'System Prompt',
-    worldInfoBefore: 'World Info (before)',
-    worldInfoAfter: 'World Info (after)',
-    charDescription: 'Char Description',
-    charPersonality: 'Char Personality',
+    system_prompt: 'System Prompt',
+    world_info_before: 'World Info (before)',
+    world_info_after: 'World Info (after)',
+    char_description: 'Char Description',
+    char_personality: 'Char Personality',
     scenario: 'Scenario',
-    personaDescription: 'Persona Description',
-    anchorBefore: 'Extension Prompts (before)',
-    anchorAfter: 'Extension Prompts (after)',
-    dialogueExamples: 'Chat Examples',
-    dialogueExamplesRaw: 'Chat Examples (unformatted)',
+    persona_description: 'Persona Description',
+    extension_prompts_before: 'Extension Prompts (before)',
+    extension_prompts_after: 'Extension Prompts (after)',
+    chat_examples: 'Chat Examples',
+    chat_examples_raw: 'Chat Examples (unformatted)',
 });
 
 /**

@@ -43,9 +43,9 @@ test('ignores a late inspection response for an older editor', async ({ page }) 
         const { promptManager: pm } = await import('/scripts/chat-completion-settings.js');
         await pm.refreshPreview();
         const generate = pm.tryGenerate;
-        pm.sentMessages.set('chatHistory', [{ role: 'user', content: '<img src=x>', tokens: 3 }]);
+        pm.sentMessages.set('chat_history', [{ role: 'user', content: '<img src=x>', tokens: 3 }]);
         pm.tryGenerate = () => new Promise(resolve => { window['__releasePromptInspect'] = () => { pm.tryGenerate = generate; resolve(); }; });
-        const target = document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="chatHistory"]');
+        const target = document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="chat_history"]');
         void pm.handleInspect({ target });
         pm.handleNewPrompt();
     });

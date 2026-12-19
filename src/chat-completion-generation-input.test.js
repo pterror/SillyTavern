@@ -129,15 +129,15 @@ function buildSettingsFixture() {
             impersonation_prompt: '[Write the next reply as {{user}}.]',
             assistant_prefill: '',
             prompts: [
-                { identifier: 'main', name: 'Main Prompt', role: 'system', content: 'You are {{char}}.', system_prompt: true },
-                { identifier: 'worldInfoBefore', name: 'World Info (before)', role: 'system', content: '', system_prompt: true },
-                { identifier: 'charDescription', name: 'Char Description', role: 'system', content: '', system_prompt: true },
-                { identifier: 'charPersonality', name: 'Char Personality', role: 'system', content: '', system_prompt: true },
+                { identifier: 'system_prompt', name: 'Main Prompt', role: 'system', content: 'You are {{char}}.', system_prompt: true },
+                { identifier: 'world_info_before', name: 'World Info (before)', role: 'system', content: '', system_prompt: true },
+                { identifier: 'char_description', name: 'Char Description', role: 'system', content: '', system_prompt: true },
+                { identifier: 'char_personality', name: 'Char Personality', role: 'system', content: '', system_prompt: true },
                 { identifier: 'scenario', name: 'Scenario', role: 'system', content: '', system_prompt: true },
-                { identifier: 'worldInfoAfter', name: 'World Info (after)', role: 'system', content: '', system_prompt: true },
-                { identifier: 'dialogueExamples', name: 'Chat Examples', role: 'system', content: '', system_prompt: true },
-                { identifier: 'chatHistory', name: 'Chat History', role: 'system', content: '', system_prompt: true },
-                { identifier: 'jailbreak', name: 'Post-History Instructions', role: 'system', content: '', system_prompt: true },
+                { identifier: 'world_info_after', name: 'World Info (after)', role: 'system', content: '', system_prompt: true },
+                { identifier: 'chat_examples', name: 'Chat Examples', role: 'system', content: '', system_prompt: true },
+                { identifier: 'chat_history', name: 'Chat History', role: 'system', content: '', system_prompt: true },
+                { identifier: 'post_history_instructions', name: 'Post-History Instructions', role: 'system', content: '', system_prompt: true },
             ],
             prompt_order: [],
         },
@@ -312,8 +312,8 @@ async function run() {
     assert.equal(input.wiFormat, '{{worldInfo}}');
     const savedIds = buildSettingsFixture().oai_settings.prompts.map(p => p.identifier);
     assert.deepEqual(input.prompts.map(p => p.identifier).slice(0, savedIds.length), savedIds, 'prompts are the saved ones first');
-    assert.ok(input.prompts.some(p => p.identifier === 'personaDescription'), 'and every default prompt they lack, as the prompt manager adds it');
-    assert.ok(input.promptOrder.some(entry => entry.identifier === 'personaDescription'), 'the default order when none is saved');
+    assert.ok(input.prompts.some(p => p.identifier === 'persona_description'), 'and every default prompt they lack, as the prompt manager adds it');
+    assert.ok(input.promptOrder.some(entry => entry.identifier === 'persona_description'), 'the default order when none is saved');
 
     assert.equal(input.charDescription, 'Rex is a Rex.', 'charDescription resolves via the real getCharacterCardFields(), including macro substitution');
     assert.equal(input.systemPromptOverride, '', 'systemPromptOverride resolves from fields.system (empty card system_prompt here, but the real preferCharacterPrompt-gated path)');

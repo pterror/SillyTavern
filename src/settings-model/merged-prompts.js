@@ -12,7 +12,7 @@ export const FOLDED_CC_KEYS = Object.freeze({
     assistant_prefill: { setting: USER_PROMPT_BIAS.name, shipped: '' },
 });
 
-/** The chat completion prompts whose texts are the system prompt's, with the setting and upstream's default. */
+/** The chat completion prompts whose texts are the system prompt's, by upstream's identifiers (these read and write its files), with the setting and upstream's default. */
 const FOLDED_PROMPTS = Object.freeze({
     main: { setting: SYSPROMPT_CONTENT.name, shipped: 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.' },
     jailbreak: { setting: SYSPROMPT_POST_HISTORY.name, shipped: '' },

@@ -93,7 +93,7 @@ const CASES = {
         order: (o) => { o.push({ identifier: 'abs1', enabled: true }, { identifier: 'abs2', enabled: true }, { identifier: 'abs3', enabled: true }); o.splice(2, 0, { identifier: 'rel1', enabled: true }); },
         page,
     },
-    'absolute main': { prompts: defaultPrompts().map(p => p.identifier === 'main' ? { ...p, injection_position: 'absolute', injection_depth: 2, injection_order: 100 } : p), page },
+    'absolute main': { prompts: defaultPrompts().map(p => p.identifier === 'system_prompt' ? { ...p, injection_position: 'absolute', injection_depth: 2, injection_order: 100 } : p), page },
     'tool calls': {
         chat: [...chat.slice(0, 3), { name: 'Aria', mes: 'calling', is_user: false, is_system: true, extra: { tool_invocations: [{ id: 't1', name: 'look', parameters: '{}', result: 'Seen.' }, { id: 't2', name: 'listen', parameters: '{}', result: '' }] } }, chat[3]],
         settings: { chat_completion_source: 'openai', function_calling: true }, tools: true,

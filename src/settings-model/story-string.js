@@ -15,19 +15,19 @@ const OUTLET_REFERENCE = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
 
 /** @type {Readonly<Record<string, string>>} */
 const FIELD_MARKERS = Object.freeze({
-    system: 'main',
-    description: 'charDescription',
-    personality: 'charPersonality',
+    system: 'system_prompt',
+    description: 'char_description',
+    personality: 'char_personality',
     scenario: 'scenario',
-    persona: 'personaDescription',
-    wiBefore: 'worldInfoBefore',
-    loreBefore: 'worldInfoBefore',
-    wiAfter: 'worldInfoAfter',
-    loreAfter: 'worldInfoAfter',
-    anchorBefore: 'anchorBefore',
-    anchorAfter: 'anchorAfter',
-    mesExamples: 'dialogueExamples',
-    mesExamplesRaw: 'dialogueExamplesRaw',
+    persona: 'persona_description',
+    wiBefore: 'world_info_before',
+    loreBefore: 'world_info_before',
+    wiAfter: 'world_info_after',
+    loreAfter: 'world_info_after',
+    anchorBefore: 'extension_prompts_before',
+    anchorAfter: 'extension_prompts_after',
+    mesExamples: 'chat_examples',
+    mesExamplesRaw: 'chat_examples_raw',
 });
 
 const NAMES = Object.freeze(['char', 'user']);

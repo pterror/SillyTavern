@@ -37,9 +37,9 @@ const KNOWN_INTO_MAIN = [
 
 /** @type {Readonly<Record<string, import('../prompt-itemization.js').PromptPartName>>} */
 const MARKER_PARTS = Object.freeze({
-    main: 'main', worldInfoBefore: 'world_info', worldInfoAfter: 'world_info',
-    charDescription: 'description', charPersonality: 'personality', scenario: 'scenario', personaDescription: 'persona',
-    nsfw: 'auxiliary', jailbreak: 'post_history', bias: 'bias', impersonate: 'impersonate', groupNudge: 'nudge',
+    system_prompt: 'main', world_info_before: 'world_info', world_info_after: 'world_info',
+    char_description: 'description', char_personality: 'personality', scenario: 'scenario', persona_description: 'persona',
+    auxiliary_prompt: 'auxiliary', post_history_instructions: 'post_history', bias: 'bias', impersonate: 'impersonate', group_nudge: 'nudge',
 });
 
 /**
@@ -215,22 +215,22 @@ export async function buildChatCompletionPrompt({
         const prompt = prompts.find(item => item && item.identifier === entry.identifier);
         if (!prompt) continue;
         if (entry.enabled && shouldTrigger(prompt, generationType)) collection.push({ ...record(prompt), content: prepare(prompt.content) });
-        else if (entry.identifier === 'main') collection.push({ ...record(prompt), content: prepare('') });
+        else if (entry.identifier === 'system_prompt') collection.push({ ...record(prompt), content: prepare('') });
     }
     const disabled = new Set(orderFor(promptOrder).filter(entry => !entry.enabled).map(entry => entry.identifier));
 
     const systemPrompts = [
-        { identifier: 'worldInfoBefore', role: 'system', content: '', wrap: (/** @type {string} */ inner) => prepare(formatWorldInfo(inner, wiFormat)) },
-        { identifier: 'worldInfoAfter', role: 'system', content: '', wrap: (/** @type {string} */ inner) => prepare(formatWorldInfo(inner, wiFormat)) },
-        { identifier: 'charDescription', role: 'system', content: charDescription },
-        { identifier: 'charPersonality', role: 'system', content: charPersonality || '' },
+        { identifier: 'world_info_before', role: 'system', content: '', wrap: (/** @type {string} */ inner) => prepare(formatWorldInfo(inner, wiFormat)) },
+        { identifier: 'world_info_after', role: 'system', content: '', wrap: (/** @type {string} */ inner) => prepare(formatWorldInfo(inner, wiFormat)) },
+        { identifier: 'char_description', role: 'system', content: charDescription },
+        { identifier: 'char_personality', role: 'system', content: charPersonality || '' },
         { identifier: 'scenario', role: 'system', content: scenario || '' },
         { identifier: 'impersonate', role: 'system', content: impersonationPrompt ? substituteNames(impersonationPrompt, macroContext) : '' },
-        { identifier: 'quietPrompt', role: 'system', content: quietPrompt },
-        { identifier: 'groupNudge', role: 'system', content: substituteNames(groupNudgePrompt, macroContext) },
+        { identifier: 'quiet_prompt', role: 'system', content: quietPrompt },
+        { identifier: 'group_nudge', role: 'system', content: substituteNames(groupNudgePrompt, macroContext) },
         { identifier: 'bias', role: 'assistant', content: bias },
         ...(personaDescription && personaDescriptionPosition === persona_description_positions.IN_PROMPT
-            ? [{ identifier: 'personaDescription', role: 'system', content: personaDescription }] : []),
+            ? [{ identifier: 'persona_description', role: 'system', content: personaDescription }] : []),
     ];
     for (const prompt of systemPrompts) {
         const index = collection.findIndex(p => p.identifier === prompt.identifier);
@@ -246,7 +246,7 @@ export async function buildChatCompletionPrompt({
     }
     /** @type {string[]} */
     const overridden = [];
-    for (const [identifier, override] of [['main', systemPromptOverride], ['jailbreak', jailbreakPromptOverride]]) {
+    for (const [identifier, override] of [['system_prompt', systemPromptOverride], ['post_history_instructions', jailbreakPromptOverride]]) {
         const index = collection.findIndex(p => p.identifier === identifier);
         if (!override || index < 0 || collection[index].forbid_overrides === true || disabled.has(identifier)) continue;
         collection[index] = { ...collection[index], content: withOriginal(prepare(override), collection[index].content ?? '') };
@@ -268,33 +268,33 @@ export async function buildChatCompletionPrompt({
 
     /** @type {Section[]} */
     const sections = [];
-    const hasHistory = collection.some(p => p.identifier === 'chatHistory');
+    const hasHistory = collection.some(p => p.identifier === 'chat_history');
     const absolute = collection.filter(p => p.injection_position === ABSOLUTE);
-    const added = new Set(['worldInfoBefore', 'main', 'worldInfoAfter', 'charDescription', 'charPersonality', 'scenario', 'personaDescription', 'nsfw', 'jailbreak', 'enhanceDefinitions']);
+    const added = new Set(['world_info_before', 'system_prompt', 'world_info_after', 'char_description', 'char_personality', 'scenario', 'persona_description', 'auxiliary_prompt', 'post_history_instructions', 'enhance_definitions']);
     if (bias && bias.trim().length) added.add('bias');
 
     collection.forEach((prompt, index) => {
         const id = `pm:${prompt.identifier}`;
         if (prompt.injection_position === ABSOLUTE) return;
-        if (prompt.identifier === 'chatHistory') {
+        if (prompt.identifier === 'chat_history') {
             sections.push({ id: 'history', order: index, provider: 'history', budget: 'trim', trimFrom: 'start', priority: 0 });
             return;
         }
-        if (prompt.identifier === 'dialogueExamples') {
+        if (prompt.identifier === 'chat_examples') {
             sections.push({ id: 'examples', order: index, provider: 'examples', budget: 'trim', trimFrom: 'end', priority: pinExamples ? -1 : 1 });
             return;
         }
         const isUserRelative = prompt.system_prompt === false;
         if (!added.has(prompt.identifier) && !isUserRelative) return;
-        if (disabled.has(prompt.identifier) && prompt.identifier !== 'main') return;
+        if (disabled.has(prompt.identifier) && prompt.identifier !== 'system_prompt') return;
         const part = MARKER_PARTS[prompt.identifier] ?? 'other_prompts';
-        if (prompt.identifier === 'main') {
+        if (prompt.identifier === 'system_prompt') {
             sections.push({ id: 'main-slot', order: index });
             sections.push({ id, parent: 'main-slot', at: { first: true }, order: 0, role: /** @type {any} */ (prompt.role || 'system'), text: prompt.content ?? '', part, squash: true });
             return;
         }
-        if (prompt.identifier === 'worldInfoBefore' || prompt.identifier === 'worldInfoAfter') {
-            const lore = prompt.identifier === 'worldInfoBefore' ? worldInfoBeforeEntries : worldInfoAfterEntries;
+        if (prompt.identifier === 'world_info_before' || prompt.identifier === 'world_info_after') {
+            const lore = prompt.identifier === 'world_info_before' ? worldInfoBeforeEntries : worldInfoAfterEntries;
             const wrap = (systemPrompts.find(p => p.identifier === prompt.identifier)?.wrap);
             sections.push({ id, order: index, role: /** @type {any} */ (prompt.role || 'system'), join: '\n', compose: ({ inner }) => wrap(inner), part, squash: true });
             lore.forEach((text, i) => sections.push({ id: `${id}:${i}`, parent: id, order: i, text, part: 'world_info' }));
@@ -308,7 +308,7 @@ export async function buildChatCompletionPrompt({
         ...KNOWN_INTO_MAIN.flatMap(known => entries.filter(entry => entry.key === known.key && besideMain(entry)).map(entry => ({ entry, known }))),
         ...entries.filter(entry => besideMain(entry) && !KNOWN_EXTENSION_PROMPTS.includes(entry.key)).map(entry => ({ entry, known: null })),
     ];
-    const mainRecord = collection.find(p => p.identifier === 'main');
+    const mainRecord = collection.find(p => p.identifier === 'system_prompt');
     const mainInChat = Boolean(mainRecord) && mainRecord?.injection_position !== ABSOLUTE;
 
     /** @type {{ entry: PositionedEntry, role: string, part: string, start: boolean }[]} */
@@ -328,7 +328,7 @@ export async function buildChatCompletionPrompt({
 
     const absoluteList = absolute.map(prompt => ({ prompt, entry: null }));
     for (const { entry, start } of besideMainAbsolute) {
-        const mainIndex = absoluteList.findIndex(item => item.prompt?.identifier === 'main');
+        const mainIndex = absoluteList.findIndex(item => item.prompt?.identifier === 'system_prompt');
         if (mainIndex < 0) continue;
         const main = (absoluteList[mainIndex].prompt);
         absoluteList.splice(start ? mainIndex : mainIndex + 1, 0, { prompt: { ...main, identifier: `into-main:${entry.key}`, content: '' }, entry });
@@ -410,7 +410,7 @@ export async function buildChatCompletionPrompt({
         if (last && last.role === 'assistant' && historyOptions.sendIfEmpty) {
             sections.push({ id: 'history:empty-reply', parent: 'history', order: 1, role: 'user', text: historyOptions.sendIfEmpty, budget: 'drop', priority: -2, part: 'chat_history', squash: true });
         }
-        const nudge = collection.find(p => p.identifier === 'groupNudge');
+        const nudge = collection.find(p => p.identifier === 'group_nudge');
         if (isGroup && nudge && type !== 'impersonate') {
             sections.push({ id: 'history:group-nudge', parent: 'history', order: 2, role: /** @type {any} */ (nudge.role || 'system'), text: nudge.content ?? '', squash: false, part: 'nudge' });
         }
@@ -429,7 +429,7 @@ export async function buildChatCompletionPrompt({
     if (type === 'impersonate' && impersonate) {
         sections.push({ id: 'control:impersonate', parent: controls, order: 0, role: /** @type {any} */ (impersonate.role || 'system'), text: impersonate.content ?? '', part: 'impersonate', squash: true });
     }
-    const quiet = collection.find(p => p.identifier === 'quietPrompt');
+    const quiet = collection.find(p => p.identifier === 'quiet_prompt');
     if (quiet && quiet.content) {
         sections.push({
             id: 'control:quiet', parent: controls, order: 1, role: /** @type {any} */ (quiet.role || 'system'), text: quiet.content, part: 'other_prompts', squash: true,
@@ -563,9 +563,9 @@ function promptManagerIdentifierOf(section, byId) {
     while (at) {
         const entry = /^pm:([^:]+)/.exec(at.id);
         if (entry) return entry[1];
-        if (at.id === 'history') return 'chatHistory';
-        if (at.id === 'examples') return 'dialogueExamples';
-        if (at.id === 'main-slot') return 'main';
+        if (at.id === 'history') return 'chat_history';
+        if (at.id === 'examples') return 'chat_examples';
+        if (at.id === 'main-slot') return 'system_prompt';
         at = at.parent ? byId.get(at.parent) : undefined;
     }
     return section.id;

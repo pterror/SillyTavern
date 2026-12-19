@@ -10,7 +10,7 @@ import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 import { contextWithStoryPrompts } from '../settings-model/story-string.js';
 import { valueFromUpstream } from '../../public/scripts/upstream-values.js';
-import { CONTEXT_PROMPT_ORDER } from '../../public/scripts/settings.js';
+import { CONTEXT_PROMPT_ORDER, CONTEXT_PROMPTS } from '../../public/scripts/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
@@ -122,7 +122,9 @@ async function assertGolden(name, context, instructs) {
         for (const position of [0, 1]) {
             for (const on of PRESENCE) {
                 const input = await inputFor(on, context, instruct, position);
-                const { combinedPrompt } = await buildTextCompletionPrompt({ ...input, prompts: context.prompts, promptOrder: /** @type {any} */ (valueFromUpstream(CONTEXT_PROMPT_ORDER.name, context.prompt_order)) });
+                const prompts = /** @type {any} */ (valueFromUpstream(CONTEXT_PROMPTS.name, context.prompts));
+                const promptOrder = /** @type {any} */ (valueFromUpstream(CONTEXT_PROMPT_ORDER.name, context.prompt_order));
+                const { combinedPrompt } = await buildTextCompletionPrompt({ ...input, prompts, promptOrder });
                 const where = `${name}, instruct ${instruct?.name ?? 'off'}, position ${position}, on: ${FIELDS.filter(field => on[field]).join(' ') || 'none'}`;
                 assert.equal(combinedPrompt, golden.prompts[golden.cases[where]], where);
             }

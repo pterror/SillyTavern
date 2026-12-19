@@ -92,7 +92,7 @@ test.describe('settings actions', () => {
             const { chatCompletionSettings, textCompletionSettings } = stTest.context();
             const order = chatCompletionSettings.prompt_order;
             return {
-                main: chatCompletionSettings.prompts.find(prompt => prompt.identifier === 'main')?.content,
+                main: chatCompletionSettings.prompts.find(prompt => prompt.identifier === 'system_prompt')?.content,
                 quickEdit: /** @type {HTMLTextAreaElement | null} */ (document.getElementById('main_prompt_quick_edit_textarea'))?.value,
                 listed: [...document.querySelectorAll('#completion_prompt_manager_list [data-pm-identifier]')].map(item => item.getAttribute('data-pm-identifier')),
                 ordered: order.map(entry => entry.identifier),
@@ -117,7 +117,7 @@ test.describe('settings actions', () => {
             // @ts-ignore
             const { chatCompletionSettings } = stTest.context();
             const prompts = structuredClone(chatCompletionSettings.prompts);
-            prompts.find(prompt => prompt.identifier === 'main').content = 'From the preset.';
+            prompts.find(prompt => prompt.identifier === 'system_prompt').content = 'From the preset.';
             const promptOrder = structuredClone(chatCompletionSettings.prompt_order).reverse();
             const logitBias = [{ id: 'b1', text: 'lantern', value: -5 }];
             return {

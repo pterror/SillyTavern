@@ -253,7 +253,7 @@ async function run() {
     assert.equal(input.reasoningAddToPrompts, true, 'reasoning settings resolve from power_user.reasoning.*');
     assert.equal(input.reasoningMaxAdditions, 2);
     assert.equal(input.instructWrap, true);
-    assert.deepEqual(input.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['anchorBefore', 'main', 'worldInfoBefore', 'charDescription', 'worldInfoAfter', 'anchorAfter'], 'the context template\'s list');
+    assert.deepEqual(input.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['extension_prompts_before', 'system_prompt', 'world_info_before', 'char_description', 'world_info_after', 'extension_prompts_after'], 'the context template\'s list');
     assert.deepEqual(input.promptOrder, input.prompts.map((/** @type {any} */ prompt) => ({ identifier: prompt.identifier, enabled: true })));
     assert.equal(input.chatStart, '***', 'chatStart is the context template\'s chat_start');
     assert.equal(input.namesAsStopStrings, true, 'namesAsStopStrings resolves from power_user.context.names_as_stop_strings');
