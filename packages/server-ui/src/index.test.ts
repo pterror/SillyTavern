@@ -62,7 +62,7 @@ const area = defineArea({
             ui.storeChanged(alice, 'store');
             return { changed: [], own: ['items'] };
         },
-        // Writes the store, then goes on past the store's telling of it before counting.
+        // Calls `storeChanged`, then waits before changing `count`, so the store change is reported mid-action.
         'items.writeThenCount': async ({ user }, { text }) => {
             items = [{ id: 'a', text }];
             ui.storeChanged(alice, 'store');
@@ -77,7 +77,7 @@ const area = defineArea({
     sessionClosed: (session) => closed.push(session),
 });
 
-// A reading that reads the store when the view is `items`.
+// When true, every read counts as depending on the store, not only reads that hit it.
 let readingItems = false;
 const ui = createUi([area], {
     userOf: (request) => (request.get('X-User') === 'bob' ? bob : alice),
@@ -117,7 +117,7 @@ afterEach(() => {
     for (const connection of connections.splice(0)) connection.close();
 });
 
-// A window on one stream, synced with nothing held.
+// Connects a window and syncs it with nothing held.
 async function windowOf(user = alice, sessions = [newSession()]) {
     const pushes: ViewPush[] = [];
     const connection = ui.connect(user, sessions[0]!, null, (push) => pushes.push(push));

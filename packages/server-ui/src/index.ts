@@ -14,15 +14,14 @@ export { contextKey, entity } from './held.ts';
 export { sessionState } from './session-state.ts';
 export type { SessionState, SessionStore } from './session-state.ts';
 
-// `handle` is who the user is, and users are told apart by it alone: one folder has many spellings.
+// Users are compared by `handle` only, since one folder path can be spelled many ways.
 export type User = { handle: string; directories: { root: string } & Record<string, string> };
 
 export type ChatRef = { tree: string };
 
-// `session`: the tab the view is shown in, which an area keys its own state for the tab by. `actsFor`: the session whose
-// place in its chat and whose tab-level settings the view reads and writes: for a page acting on a chat tab, that tab's,
-// else `session`. `chat`: the chat `actsFor` shows. `device`: the browser the tab is in (`X-ST-Device`), as its latest
-// request named it; null until one does.
+// `session`: the tab showing the view; areas key per-tab state by it. `actsFor`: the session whose chat position and
+// tab-level settings the view reads and writes: the chat tab a page acts on, else `session`. `chat`: the chat shown in
+// `actsFor`. `device`: `X-ST-Device` from the tab's latest request; null until one sends it.
 export type ViewContext = {
     user: User;
     session: string;
@@ -35,10 +34,9 @@ export type Upload = { path: string; name: string; type: string; size: number };
 
 export type ActionContext = ViewContext & { upload: Upload | null };
 
-// `changed`: the views whose state outside the store the action changed; a view whose last read the action's writes to
-// the store changed is marked by them (`storeChanged`, told before a write resolves). `own`: the views that show what
-// the action did, however they were marked, pushed before the answer; the rest follow it. Without it the views of
-// `changed` and `opensViews` are its own.
+// `changed`: views whose non-store state the action changed. Views affected by the action's store writes are marked
+// via `storeChanged`, which fires before the write resolves. `own`: views reflecting the action's effect, however they
+// were marked; they are pushed before the answer, the rest after. Defaults to `changed` plus `opensViews`.
 export type ActionResult =
     | { changed: string[]; opensViews?: string[]; own?: string[]; outcome?: unknown }
     | { rejected: string; changed?: string[]; own?: string[]; outcome?: unknown };
@@ -47,11 +45,11 @@ type Handlers<S extends ActionSchemas> = {
     [T in keyof S]: (context: ActionContext, payload: v.InferOutput<S[T]>) => Promise<ActionResult>;
 };
 
-// A view's value, or its parts: each part is the whole value at that point, or a `patch()` merged into the one before.
-// Entities in it are marked with `entity()`.
+// Returns the view's value, or an async iterable of parts: each part is the whole value so far, or a `patch()` merged
+// into the previous one. Mark entities with `entity()`.
 export type ViewReader = (context: ViewContext) => Promise<unknown> | AsyncIterable<unknown>;
 
-// What a read knows of its caller: only the user, as a caller that isn't a tab has no session and shows nothing.
+// Only the user: a query caller isn't a tab, so it has no session.
 export type QueryContext = { user: User };
 
 type QueryHandlers<S extends ActionSchemas> = {
@@ -69,16 +67,16 @@ export type Area = {
     followChat: string[];
     // Open in every tab from its start, with no view.open.
     openFromStart: string[];
-    // Forgets what the area holds for the session besides its `state`: its tab is shown nowhere now.
+    // Called when no window shows the session's tab anymore; drop per-session data other than `state`.
     sessionClosed: (session: string) => void;
     state: SessionState<unknown> | null;
     subject: Subject | null;
 };
 
-// What the area's page in the session edits: its name, for its tab's title ('' for a thing with none); `gone` once the
-// thing is deleted, which closes the tab; null while it edits nothing. Read through the store, so what it read tells
-// when to read it again. `key`: names the thing among the page's subjects, so `tabs.openPage` finds a tab already on
-// it; none for a thing that is the tab's own, such as a draft.
+// The thing the area's page edits in the session. `name`: tab title ('' if the thing has none). `'gone'`: the thing was
+// deleted; closes the tab. null: editing nothing. Must read through the store so store changes trigger a reread.
+// `key`: identifies the thing among the page's subjects so `tabs.openPage` can reuse a tab already on it; omit for
+// things owned by the tab, such as a draft.
 export type Subject = (user: User, session: string) => Promise<{ name: string; key?: string } | 'gone' | null>;
 
 export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Record<never, never>>(area: {
@@ -90,14 +88,14 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
     followChat?: string[];
     openFromStart?: string[];
     sessionClosed?: (session: string) => void;
-    // The area's state for each session that is the tab's own, kept with the session.
+    // Per-tab state, persisted with the session.
     state?: SessionState<unknown>;
     subject?: Subject;
 }): Area {
     const queries: Area['queries'] = {};
     for (const [type, schema] of Object.entries(area.querySchemas ?? {})) {
         const run = area.queries?.[type];
-        if (!run) throw new Error(`The read ${type} has no handler`);
+        if (!run) throw new Error(`no handler for query ${type}`);
         queries[type] = { schema, run: run as Area['queries'][string]['run'] };
     }
     return {
@@ -120,29 +118,28 @@ class Patch {
     }
 }
 
-// A part of a view read in parts that adds to the part before it: its records' fields are merged in, the rest kept.
+// A view part merged into the previous one: record fields it has replace, fields it omits are kept.
 export const patch = (value: unknown): unknown => new Patch(value);
 
 export const patchOf = (part: unknown): { value: unknown } | null => (part instanceof Patch ? part : null);
 
-// What a read depended on, as the host knows it: `meets` says whether a change the host reports (`storeChanged`) changed
-// any of it.
+// A read's dependencies as tracked by the host. `meets`: whether `changes` (from `storeChanged`) touches any of them.
 export type Visited = { meets: (changes: unknown) => boolean };
 
-// One read of a view as the host runs it: `run` runs the read's code within it, and `visited` is what the read has
-// depended on, so far and as it reads on.
+// Host tracking for one view read. `run` executes read code inside the tracking scope; `visited` returns the
+// dependencies so far (it keeps growing while the read continues).
 export type Reading = { run: <T>(read: () => T) => T; end: () => void; visited: () => Visited };
 
 export type UiOptions = {
     userOf: (request: Request) => User | null;
     chatOf: (user: User, owner: ChatOwner) => Promise<ChatRef | null>;
     reading?: () => Reading;
-    // Without it, the areas' session states are held only while their tabs are.
+    // Without it, session states live in memory only while their tabs are open.
     sessionStore?: SessionStore;
 };
 
-// A window's stream: it carries the sessions attached to it, once the page has told it what it holds (`window.sync`).
-// `actsFor`: the session of the chat tab a page's tab acts on (`ViewContext.actsFor`); null for a tab that acts for itself.
+// A window's push stream for its attached sessions; pushes start after `window.sync`. `actsFor`: see
+// `ViewContext.actsFor`; null for a tab acting for itself.
 export type Connection = {
     attach(session: string, actsFor?: string | null): () => void;
     close(): void;
@@ -150,20 +147,20 @@ export type Connection = {
 
 export type Ui = {
     router: Router;
-    // `POST` a `{ type, payload }` to read what an area answers for a caller that isn't a tab.
+    // `POST { type, payload }` to run an area query for a caller that isn't a tab.
     queryRouter: Router;
     connect(user: User, home: string, device: string | null, push: (push: ViewPush) => void): Connection;
     showChat(user: User, session: string, device: string | null, chat: ChatRef | null): void;
-    // Marks `keys` changed in every tab of the user, for state the store doesn't hold.
+    // Marks views `keys` dirty in every tab of the user, for state outside the store.
     changed(user: User, keys: string[]): void;
-    // Marks changed, in every window of the user, the views being read and those whose last read depended on what
-    // `changes` changed.
+    // Marks dirty, in every window of the user, views currently being read and views whose last read depends on
+    // `changes`.
     storeChanged(user: User, changes: unknown): void;
-    // Forgets the user's tabs, as for a user whose account is closed: the next with their folder starts with none.
+    // Drops all of the user's windows and tabs (e.g. account closed); a later user with the same handle starts fresh.
     closeUser(user: User): void;
 };
 
-// `chat`: the chat the old page shows in the session; `actsFor` as `Connection.attach` names it.
+// `chat`: the chat the old page shows in the session. `actsFor`: as passed to `Connection.attach`.
 type Tab = {
     user: User;
     session: string;
@@ -172,12 +169,12 @@ type Tab = {
     chat: ChatRef | null;
     open: Set<string>;
     windows: Set<Window>;
-    // Settles once the session's states are loaded.
+    // Resolves once the session's states are loaded.
     ready: Promise<void>;
 };
 
-// A view as a window shows it: `reach` the entities its last read reached, itself among them; `visited` what that read
-// depended on. A read is numbered when it starts; a part of one older than the newest part shown is dropped.
+// A view shown in a window. `reach`: entities its last read reached, including its root. `visited`: that read's
+// dependencies. `started` numbers reads as they start; a part from a read older than `applied` is dropped.
 type Shown = {
     tab: Tab;
     key: string;
@@ -190,8 +187,8 @@ type Shown = {
     told: boolean;
 };
 
-// `held`: what the page holds, by entity; `refs`: how many shown views reach each. Every push is computed against
-// `held` and changes it, in `seq` order, which is the order the stream delivers them, so the page's copy is `held`.
+// `held`: the page's entities by key; `refs`: number of shown views reaching each. Pushes are diffed against `held` and
+// update it in `seq` order, which is also the stream's delivery order, so `held` mirrors the page.
 type Window = {
     id: string;
     user: User;
@@ -208,7 +205,8 @@ type Window = {
     tabs: Set<Tab>;
     chain: Promise<unknown>;
     scheduled: boolean;
-    // How many of its actions are running: what they mark is read in their answers' flush, their own views first.
+    // Running actions from this window. While > 0, scheduling is deferred: their answers' flush reads the marked views,
+    // own views first.
     acting: number;
 };
 
@@ -227,13 +225,13 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
     const openFromStart = areas.flatMap((area) => area.openFromStart);
     for (const area of areas) {
         for (const [key, read] of Object.entries(area.views)) {
-            if (views.has(key)) throw new Error(`Two areas define the view ${key}`);
+            if (views.has(key)) throw new Error(`duplicate view ${key}`);
             views.set(key, read);
         }
         for (const [type, schema] of Object.entries(area.schemas)) {
             const run = area.actions[type];
-            if (!run) throw new Error(`The action ${type} has no handler`);
-            if (actions.has(type) || type in viewActions) throw new Error(`Two areas define the action ${type}`);
+            if (!run) throw new Error(`no handler for action ${type}`);
+            if (actions.has(type) || type in viewActions) throw new Error(`duplicate action ${type}`);
             actions.set(type, { schema, run, views: Object.keys(area.views) });
         }
         for (const key of area.followChat) followChat.add(key);
@@ -241,15 +239,15 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
     const queries = new Map<string, Area['queries'][string]>();
     for (const area of areas) {
         for (const [type, query] of Object.entries(area.queries)) {
-            if (queries.has(type)) throw new Error(`Two areas define the read ${type}`);
+            if (queries.has(type)) throw new Error(`duplicate query ${type}`);
             queries.set(type, query);
         }
     }
 
     const states = areas.flatMap((area) => (area.state ? [area.state] : []));
     if (new Set(states.map((state) => state.name)).size < states.length)
-        throw new Error('Two areas define a session state of one name');
-    // The writes of each session's states not yet settled, chained in the order they were made.
+        throw new Error('duplicate session state name');
+    // Pending state writes per user+session, chained in call order.
     const writes = new Map<string, Promise<void>>();
     const userKey = (user: User) => `${user.handle}\0`;
     const writeKey = (user: User, session: string) => `${userKey(user)}${session}`;
@@ -264,7 +262,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
                 const key = writeKey(user, session);
                 const written = (writes.get(key) ?? Promise.resolve())
                     .then(() => sessionStore.write(user, session, name, value))
-                    .catch((error: unknown) => console.error(`[ui] the state ${name} of a tab not stored:`, error));
+                    .catch((error: unknown) => console.error(`[ui] failed to store session state ${name}:`, error));
                 writes.set(key, written);
                 void written.then(() => {
                     if (writes.get(key) === written) writes.delete(key);
@@ -274,7 +272,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         };
         for (const state of states) keptOf(state).keep(keeper);
     }
-    // Settles once every state change of the user's made so far is stored.
+    // Resolves once every state write of the user issued so far is stored.
     const statesStored = async (user: User) => {
         await Promise.all([...writes].filter(([key]) => key.startsWith(userKey(user))).map(([, written]) => written));
     };
@@ -298,7 +296,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         try {
             read = await readStates(tab.user, tab.session);
         } catch (error) {
-            console.error('[ui] the states of a tab not read:', error);
+            console.error('[ui] failed to read session states:', error);
         }
         if (tabs.get(tab.session) !== tab) return;
         for (const state of states) keptOf(state).loaded(tab.user, tab.session, read[state.name]);
@@ -338,7 +336,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         window.push({ type: 'views', conn: window.id, seq: window.seq, entities, drop, read });
     };
 
-    // A view that reached `reach` now reaches `next`: the entities no shown view reaches any more are dropped.
+    // Moves a view's refcounts from `reach` to `next`; entities left with no refs are removed and appended to `drop`.
     const release = (window: Window, reach: Set<string>, next: Set<string>, drop: string[]) => {
         for (const key of next) if (!reach.has(key)) window.refs.set(key, (window.refs.get(key) ?? 0) + 1);
         for (const key of reach) {
@@ -362,8 +360,8 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         if (drop.length > 0 && window.synced && !window.closed) send(window, [], drop, {});
     };
 
-    // Shows a read's part: what the window holds of it becomes the part, and the page is sent the difference. False
-    // when the part is older than what is shown, or the view is no longer shown.
+    // Applies a read's part to `window.held` and pushes the diff. Returns false if the part is stale or the view is no
+    // longer shown.
     const show = (window: Window, shown: Shown, started: number, part: unknown, read: Reading | null): boolean => {
         if (window.closed || started < shown.applied || window.shown.get(shown.root) !== shown) return false;
         shown.applied = started;
@@ -376,7 +374,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
             window.held.set(key, held);
             if (change) entities.push(change);
         };
-        // An entity is sent before what names it, so the page has it when it reads the name.
+        // Entities go before the root so the page has them when it resolves refs.
         for (const [key, { node, refs }] of built.entities) take(key, node, refs, false);
         take(shown.root, built.root, built.refs, merge);
         const reach = reachOf(shown.root, window.held);
@@ -430,14 +428,14 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         }
         if (first.done === true) {
             finish();
-            throw new Error(`The view ${shown.key} read nothing`);
+            throw new Error(`view ${shown.key} yielded no parts`);
         }
         if (!show(window, shown, started, first.value, one)) {
             finish();
             await parts.return?.();
             return;
         }
-        // The later parts don't hold back the window's other views.
+        // Later parts are read in the background so they don't block the window's other views.
         void (async () => {
             try {
                 for (;;) {
@@ -449,7 +447,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
                     }
                 }
             } catch (error) {
-                console.error(`[ui] a later part of the view ${shown.key} not read:`, error);
+                console.error(`[ui] failed to read a later part of view ${shown.key}:`, error);
             } finally {
                 finish();
             }
@@ -457,8 +455,8 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         return;
     };
 
-    // Reads the window's changed views, `first` before the rest; resolves with the push after which the page shows
-    // `first`, as soon as it is sent.
+    // Rereads the window's dirty views, `first` before the rest. Resolves with the `seq` after which the page shows
+    // `first`, as soon as that push is sent.
     const flush = (window: Window, first: string[] = []): Promise<number> =>
         new Promise((resolve) => {
             window.chain = window.chain.then(async () => {
@@ -474,7 +472,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
                     try {
                         await read(window, root);
                     } catch (error) {
-                        console.error(`[ui] the view ${root} not read:`, error);
+                        console.error(`[ui] failed to read view ${root}:`, error);
                     }
                 }
                 resolve(window.seq);
@@ -511,7 +509,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
 
     const windowsOf = (user: User) => [...windows].filter((window) => sameUser(window.user, user));
 
-    // Marks `keys` in every tab of the user; the actor's window is flushed by its caller, the rest are scheduled.
+    // Marks `keys` dirty in every tab of the user. Schedules every window but `actor`, which the caller flushes.
     const markEverywhere = (user: User, keys: Iterable<string>, actor: Window | null) => {
         const all = [...keys];
         for (const window of windowsOf(user)) {
@@ -526,11 +524,11 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         tab.windows.delete(window);
     };
 
-    // The newest window showing the tab: a page that reconnects has its new stream before its old one is gone.
+    // Newest window: a reconnecting page opens its new stream before the old one closes.
     const windowOf = (tab: Tab): Window | null => [...tab.windows].at(-1) ?? null;
 
-    // Marks the views that follow the tab's chat, in it and in the tabs acting for it; `actor`'s window is flushed by its
-    // caller, the rest are scheduled. Answers the roots marked in `actor`.
+    // Marks `followChat` views dirty in the tab and in tabs acting for it. Schedules every window but `actor`, which the
+    // caller flushes. Returns the roots marked in `actor`.
     const markChatFollowers = (tab: Tab, actor: Window | null): string[] => {
         const roots: string[] = [];
         const followers = [...tabs.values()].filter(
@@ -551,7 +549,8 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
     const answerAt = async (window: Window | null, first: string[]) =>
         window && window.synced ? { conn: window.id, seq: await flush(window, first) } : null;
 
-    // The newest connection of the window whose home `tab` is, attached to its sessions or not yet.
+    // Resets the newest window whose home is `tab` to the page's reported state, rereads all its views, then drops
+    // held entities nothing reaches. The window may not have attached its sessions yet.
     const sync = async (tab: Tab, payload: v.InferOutput<(typeof viewActions)['window.sync']>) => {
         const window = [...windows].filter((each) => each.home === tab.session && sameUser(each.user, tab.user)).at(-1);
         if (!window) return null;
@@ -607,7 +606,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
                 try {
                     payload = JSON.parse(payload);
                 } catch {
-                    refuse('the payload is not JSON');
+                    refuse('payload is not JSON');
                     return;
                 }
             }
@@ -615,7 +614,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
             if (type === 'window.sync') {
                 const parsed = v.safeParse(viewActions[type], payload);
                 if (!parsed.success) {
-                    refuse('not what a window holds');
+                    refuse('invalid window.sync payload');
                     return;
                 }
                 respond({ ok: true, at: await sync(tab, parsed.output) });
@@ -624,7 +623,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
             if (type === 'chat.open' || type === 'chat.close') {
                 const parsed = v.safeParse(viewActions[type], payload);
                 if (!parsed.success) {
-                    refuse('not a chat');
+                    refuse('invalid chat owner');
                     return;
                 }
                 tab.chat = type === 'chat.open' ? await chatOf(user, parsed.output as ChatOwner) : null;
@@ -672,7 +671,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
             await statesStored(user);
             const opensViews = 'opensViews' in result ? (result.opensViews ?? []) : [];
             for (const key of opensViews) {
-                if (!views.has(key)) throw new Error(`The action ${type} opens no view ${key}`);
+                if (!views.has(key)) throw new Error(`action ${type} opened unknown view ${key}`);
                 tab.open.add(key);
             }
             const changed = [...new Set([...(result.changed ?? []), ...opensViews])];
@@ -702,7 +701,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
     const router = express.Router();
     router.post('/', (request: Request, response: Response) => {
         act(request, response).catch((error: unknown) => {
-            console.error('[ui] action not finished:', error);
+            console.error('[ui] action failed:', error);
             if (!response.headersSent) response.status(500).send({ ok: false, error: 'internal', at: null });
         });
     });
@@ -713,7 +712,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         const user = userOf(request);
         if (!user) return { status: 400, result: { ok: false, error: 'no user' } };
         const query = queries.get(type);
-        if (!query) return { status: 400, result: { ok: false, error: `no read ${type}` } };
+        if (!query) return { status: 400, result: { ok: false, error: `no query ${type}` } };
         const parsed = v.safeParse(query.schema, body?.payload);
         if (!parsed.success) {
             const issue = parsed.issues.map((i) => `${v.getDotPath(i) ?? type}: ${i.message}`).join('; ');
@@ -722,7 +721,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         try {
             return { status: 200, result: { ok: true, value: await query.run({ user }, parsed.output) } };
         } catch (error) {
-            console.error(`[ui] the read ${type} failed:`, error);
+            console.error(`[ui] query ${type} failed:`, error);
             return { status: 500, result: { ok: false, error: 'internal' } };
         }
     };

@@ -4,9 +4,9 @@ import type { EntityChange, FieldChange } from '@st/protocol';
 
 const entityKeys = new WeakMap<object, string>();
 
-// Marks `value`, a record, as the entity `key`. A window holds one copy of an entity for every view that reaches it, so
-// every read of one key gives the same fields, whatever view or session reads it: what differs by session (what it
-// expanded, how far it scrolled) is a field of the view, not of the entity.
+// Marks the record `value` as entity `key`. A window holds one copy per entity shared by every view reaching it, so
+// every read of a key must produce the same fields regardless of view or session. Per-session data (expansion, scroll
+// position) belongs in the view, not the entity.
 export function entity<T extends object>(key: string, value: T): T {
     entityKeys.set(value, key);
     return value;
@@ -23,23 +23,24 @@ const isRecord = (value: unknown): value is Record<string, unknown> => {
 
 const hash = (text: string): string => createHash('sha1').update(text).digest('base64url').slice(0, 16);
 
-// A short name for what an entity's fields depend on besides the thing it is (a scope, a setting), for its key: equal
-// contexts give equal names.
+// Short stable hash of the inputs an entity's fields depend on besides its identity (a scope, a setting), for use in
+// its key. Equal contexts give equal keys.
 export const contextKey = (context: unknown): string => hash((JSON.stringify(context) as string | undefined) ?? '');
 
-// A value as read (`v`, entities in it as refs; `refs`: whether it holds any), a record's fields, or a list of entities.
+// Leaf: a plain value (`v`, entities replaced by refs; `refs`: whether it contains any). Rec: a record's fields.
+// List: a list of entity keys.
 type Leaf = { t: 'leaf'; h: string; v: unknown; refs: boolean };
 type Rec = { t: 'rec'; h: string; f: Map<string, Node> };
 type List = { t: 'list'; h: string; ids: string[] };
 export type Node = Leaf | Rec | List;
 
-// What a window holds of a node: its hashes, a list's ids, never a value.
+// Server-side copy of a node: hashes and list ids only, never values.
 type HeldLeaf = { t: 'leaf'; h: string; refs: boolean };
 type HeldRec = { t: 'rec'; h: string; f: Map<string, HeldNode> };
 type HeldNode = HeldLeaf | HeldRec | List;
 
-// An entity a window holds: `node` null when only its hash is known (as a reconnecting page reports it), and `hash`
-// null too when not even that is (after a part merged into such an entity). `refs`: the entities its fields name.
+// `node` is null when only the hash is known (reported by a reconnecting page); `hash` is also null when even that is
+// unknown (after merging a part into such an entity). `refs`: entity keys its fields reference.
 export type Held = { node: HeldRec | null; hash: string | null; refs: Set<string> };
 
 const recHash = (fields: Map<string, { h: string }>): string => {
@@ -52,7 +53,7 @@ const listOf = (ids: string[]): List => ({ t: 'list', h: hash(`l${JSON.stringify
 
 export type Built = { root: Rec; refs: Set<string>; entities: Map<string, { node: Rec; refs: Set<string> }> };
 
-// `value` as a record `{ value }` of nodes, with every entity it reaches.
+// Builds `{ value }` as a node tree, collecting every entity it reaches.
 export function build(value: unknown): Built {
     const entities: Built['entities'] = new Map();
     const see = (key: string, found: object) => {
@@ -60,7 +61,7 @@ export function build(value: unknown): Built {
         const refs = new Set<string>();
         const placeholder = { node: { t: 'rec', h: '', f: new Map() } as Rec, refs };
         entities.set(key, placeholder);
-        if (!isRecord(found)) throw new Error(`The entity ${key} is not a record`);
+        if (!isRecord(found)) throw new Error(`entity ${key} is not a record`);
         placeholder.node = recordOf(found, refs);
     };
     const plain = (value: unknown, refs: Set<string>): unknown => {
@@ -126,13 +127,13 @@ const refsIn = (node: Node | HeldNode): boolean => {
     return [...node.f.values()].some(refsIn);
 };
 
-// `next` whole, replacing `held`: set, not reconciled, when either holds entities, as reconciling would write one
-// entity's fields into another.
+// Whole-value replacement. Flagged `a` (set, not reconciled) when either side contains entities, since reconciling
+// would write one entity's fields into another.
 const whole = (next: Node, held: HeldNode | undefined): FieldChange =>
     refsIn(next) || (held !== undefined && refsIn(held)) ? { s: plainOf(next), a: 1 } : { s: plainOf(next) };
 
-// The edits that turn `from` into `to`: the longest run of ids both keep in order is kept, the rest dropped or
-// inserted. What follows the last edit is kept.
+// Edits turning `from` into `to`: keeps the longest common in-order subsequence of ids, drops or inserts the rest.
+// Trailing keeps are omitted.
 export function listEdits(from: string[], to: string[]): (number | string[])[] {
     const at = new Map<string, number>();
     from.forEach((key, index) => {
@@ -145,7 +146,7 @@ export function listEdits(from: string[], to: string[]): (number | string[])[] {
         used.add(index);
         return index;
     });
-    // Longest increasing run of old indices (patience sorting), as the positions in `to` it keeps.
+    // Longest increasing subsequence of old indices (patience sorting), as positions in `to`.
     const tails: number[] = [];
     const before = new Array<number>(to.length).fill(-1);
     old.forEach((index, position) => {
@@ -187,8 +188,8 @@ export function listEdits(from: string[], to: string[]): (number | string[])[] {
     return edits;
 }
 
-// The change that turns `held` into `next`, and what is held after it. `merge`: `next` is a part merged into what is
-// held, as `patch()` reads it: a record's fields it leaves out stay.
+// Returns the change from `held` to `next` and the new held node. `merge`: `next` is a `patch()` part, so record fields
+// it omits are kept.
 function diff(held: HeldNode | undefined, next: Node, merge: boolean): [FieldChange | null, HeldNode] {
     if (held !== undefined && held.h === next.h) return [null, held];
     if (next.t === 'leaf' || held === undefined || held.t !== next.t) return [whole(next, held), kept(next)];
@@ -206,7 +207,7 @@ function diff(held: HeldNode | undefined, next: Node, merge: boolean): [FieldCha
     return [node.h === before.h ? null : { r: changes }, node];
 }
 
-// The change that turns the entity `key` a window holds into `next`, and what it holds after.
+// Returns the change from the held entity `key` to `next` and the new held entity.
 export function diffEntity(
     key: string,
     held: Held | undefined,
@@ -235,7 +236,7 @@ export function diffEntity(
     return { change: { k: key, h: next.h, v: plainOf(next) as Record<string, unknown> }, held: now };
 }
 
-// Every entity `root` reaches through what `held` names.
+// Keys of all entities reachable from `root` through `held` refs, including `root`.
 export function reachOf(root: string, held: Map<string, Held>): Set<string> {
     const reach = new Set<string>([root]);
     const todo = [root];

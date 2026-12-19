@@ -10,7 +10,7 @@ import type { SessionStore, User } from './index.ts';
 
 const alice: User = { handle: 'alice', directories: { root: '/users/alice' } };
 
-// A store of states by user and session, as the wiring keeps them with the session.
+// In-memory SessionStore keyed by user root and session.
 function storeOf(): SessionStore & { kept: Map<string, Record<string, unknown>> } {
     const kept = new Map<string, Record<string, unknown>>();
     const keyOf = (user: User, session: string) => `${user.directories.root}\0${session}`;
@@ -23,7 +23,7 @@ function storeOf(): SessionStore & { kept: Map<string, Record<string, unknown>> 
     };
 }
 
-// A server whose one area shows each tab a note, kept as the tab's state.
+// Server with one area whose `note` view shows a per-tab session state.
 function serve(store: SessionStore) {
     const note = sessionState('note', v.object({ text: v.string() }));
     const area = defineArea({
@@ -56,7 +56,7 @@ function serve(store: SessionStore) {
         });
         return (await response.json()) as ActionAnswer;
     };
-    // The note the tab shows once its window is synced.
+    // The `note` view value after syncing a window for `session`.
     const shown = async (session: string) => {
         const pushes: ViewPush[] = [];
         const connection = ui.connect(alice, session, null, (push) => pushes.push(push));

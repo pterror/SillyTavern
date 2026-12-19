@@ -1,31 +1,31 @@
 import * as v from 'valibot';
 import type { User } from './index.ts';
 
-// Where the server keeps the areas' state for each session: in the user's store, with the session, so it outlives the
-// server's memory of the tab (a reload, a restart). The session's states are deleted with it, where it is deleted.
+// Persists per-session area state in the user's store alongside the session, so it survives reloads and restarts.
+// Deleting a session deletes its states.
 export type SessionStore = {
-    // The session's states, by their names (`sessionState`).
+    // The session's states keyed by `sessionState` name.
     read(user: User, session: string): Promise<Record<string, unknown>>;
-    // null: the session has none of that state.
+    // `value` null clears the state.
     write(user: User, session: string, name: string, value: unknown): Promise<void>;
 };
 
-// An area's state for each session, the tab's own (what it shows: a topic, a list's pages, an open thing). The server
-// loads a session's states before an area reads or acts in it, holds them while its tab is shown and writes each change
-// through to the store. A view that reads it is marked by the action that changes it, as for any state the area holds.
+// Per-tab area state (a topic, a list's pages, an open thing). The server loads a session's states before an area reads
+// or acts in it, keeps them in memory while the tab is shown, and writes each change through to the store. Changes don't
+// mark views automatically: the action that sets it must list the views in `changed`.
 export type SessionState<T> = {
     readonly name: string;
-    // The session's state, null when it has none.
+    // null if the session has no state.
     get(session: string): T | null;
     set(session: string, value: T | null): void;
-    // The sessions held now that have a state, with it.
+    // In-memory sessions that have a state.
     held(): [string, T][];
-    // The state as stored, read through the store, so a view reading it is read again when it changes (`storeChanged`):
-    // for a read in another session than the state's.
+    // Reads the stored state through the store so the reading view is reread on change (`storeChanged`). Use when
+    // reading another session's state.
     stored(user: User, session: string): Promise<T | null>;
 };
 
-// The server's side of a state: `write` stores a change, `read` the session's states as stored.
+// Server-side persistence hooks for session states.
 export type Keeper = {
     write(user: User, session: string, name: string, value: unknown): void;
     read(user: User, session: string): Promise<Record<string, unknown>>;
@@ -41,10 +41,10 @@ const kept = new WeakMap<SessionState<unknown>, Kept>();
 
 export const keptOf = (state: SessionState<unknown>): Kept => kept.get(state)!;
 
-// `name`: the area's own, as its actions' prefix is. `schema`: what a stored state must be, else it is none (as one
-// stored by an older version of the area).
+// `name`: the area's name, as used for its action prefix. `schema`: stored values that fail it (e.g. from an older
+// version of the area) read as null.
 export function sessionState<T>(name: string, schema: v.GenericSchema<unknown, T>): SessionState<T> {
-    // `user`: whose session it is, once the server loaded it; null where states aren't kept (an area's own tests).
+    // `user`: set once the server loads the session; null where states aren't persisted (an area's own tests).
     const values = new Map<string, { user: User | null; value: T | null }>();
     let keeper: Keeper | null = null;
     const parsed = (stored: unknown): T | null => {
