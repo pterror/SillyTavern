@@ -1,5 +1,5 @@
-/* The Characters page tab (packages/areas/characters): its character list laid out in a tab. The rows' rules are in
-   style.css (.characters-page-rows), and in a grid in toggle-dependent.css (.characters-page.grid). */
+/* Characters page tab (packages/areas/characters). Row rules: .characters-page-rows in style.css; grid mode:
+   .characters-page.grid in toggle-dependent.css. */
 
 .characters-page {
     display: flex;
@@ -77,7 +77,7 @@
     gap: 4px;
 }
 
-/* As narrow as the area makes it: its own width would widen the page past the area. */
+/* Small fixed basis: the input's intrinsic width would otherwise widen the page past its area. */
 .characters-page-search-box > input[type="search"] {
     flex: 1 1 60px;
     width: 60px;

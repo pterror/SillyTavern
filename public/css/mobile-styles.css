@@ -344,7 +344,7 @@
 }
 
 @media screen and (max-width: 1000px) {
-    /* The rail is a bar along the bottom edge (tabs.css); a drawer bar there lies over it */
+    /* Narrow screens: the rail is a bar along the bottom edge (tabs.css), under the bottom drawer bar. */
     html:root {
         --railWidth: 0px;
         --railHeight: var(--topBarBlockSize);

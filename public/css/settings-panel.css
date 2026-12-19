@@ -2,9 +2,9 @@
     display: contents;
 }
 
-/* The settings levels' colors (docs/design/settings.md, The level slider): Okabe–Ito. The design names preset, user,
-   character and chat's; group shares the character's position and color; device, world, bookmarks and tab are
-   provisional. The default has none. */
+/* Settings level colors, Okabe–Ito palette (docs/design/settings.md, "The level slider"). The design specifies
+   preset, user, character and chat; group reuses character's position and color; device, world, bookmarks and tab
+   are provisional. The default level has no color. */
 :root {
     --settings-level-preset: #009e73;
     --settings-level-user: #0072b2;
@@ -105,7 +105,7 @@
     flex-direction: column;
     gap: 2px;
     margin-bottom: 5px;
-    /* Within its panel's width, however many levels' labels there are: a flex item grows to its content otherwise. */
+    /* A flex item grows to its content by default; min-width: 0 keeps many level labels within the panel. */
     min-width: 0;
     max-width: 100%;
 }

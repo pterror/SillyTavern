@@ -1,4 +1,4 @@
-/* The list scrolls within the tab, so that reading further can watch its end. */
+/* The list, not the tab, scrolls: List.tsx uses it as the IntersectionObserver root to load more at its end. */
 .page-tab[data-page="recentHistory"] {
     overflow: hidden;
 }

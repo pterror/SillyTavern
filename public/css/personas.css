@@ -1,4 +1,4 @@
-/* The list and the open persona scroll each on its own; the header and the slider stay. */
+/* The list and the open persona scroll independently; the header and the slider stay fixed. */
 .personas-page {
     display: flex;
     flex-direction: column;
@@ -56,7 +56,7 @@
     overflow-y: auto;
 }
 
-/* Tiles at least `--persona-tile-size` wide, as many as fit; with no size, one column. */
+/* Tiles at least `--persona-tile-size` wide; unset means one column. */
 .personas-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(var(--persona-tile-size, 100%), 100%), 1fr));
@@ -67,7 +67,7 @@
     overflow-y: auto;
 }
 
-/* Narrow, the open persona goes under the list and the page scrolls as one. */
+/* Narrow screens: the open persona stacks under the list and the whole page scrolls. */
 @media screen and (max-width: 768px) {
     .personas-page {
         overflow-y: auto;
@@ -127,7 +127,7 @@
     text-align: center;
 }
 
-/* In tiles the image fills the tile's width, so the tile size is the thumbnail's. */
+/* In grid mode the image fills the tile width, so `--persona-tile-size` sets the thumbnail size. */
 .personas-grid .persona-row .persona-image {
     width: 100%;
     height: auto;

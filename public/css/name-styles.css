@@ -1,4 +1,4 @@
-/* The Look page: a page tab's body, in the theme's colors and type. */
+/* Look page tab. */
 
 :root {
     --name-style-accent-14: color-mix(in srgb, var(--SmartThemeUnderlineColor) 14%, var(--SmartThemeBlurTintColor));
@@ -150,7 +150,7 @@
     align-items: center;
 }
 
-/* The preview draws the note as a field above the name and the pictures as slots beside it. */
+/* The big preview shows the note as a field above the name and pictures as slots beside it, so hide the inline ones. */
 .name-style-big .name-box::after,
 .name-style-big .name-picture {
     display: none !important;

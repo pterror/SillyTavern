@@ -1,4 +1,4 @@
-/* The character editor's page tab (packages/areas/character-editor/page). Its field tabs are radio-tabs.css's. */
+/* Character editor page tab (packages/areas/character-editor/page). Field tabs are styled in radio-tabs.css. */
 .character-editor-page {
     display: flex;
     flex-direction: column;
@@ -90,7 +90,7 @@
     outline: 1px solid var(--interactable-outline-color);
 }
 
-/* An empty field's tab, as the character panel dims it */
+/* .dimmed marks the tab of an empty field, as in the character panel. */
 .character-editor-tab.dimmed:not([aria-selected='true']) {
     opacity: 0.5;
 }
