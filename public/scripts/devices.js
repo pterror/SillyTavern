@@ -18,7 +18,7 @@ import { refreshViewState } from './view-state.js';
 async function post(route, body = {}) {
     const response = await fetch(`/api/settings/${route}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
     const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(typeof answer?.error === 'string' ? answer.error : `devices: POST /api/settings/${route} failed (${response.status})`);
+    if (!response.ok) throw new Error(typeof answer?.error === 'string' ? answer.error : `The device request failed (${response.status}).`);
     return answer;
 }
 
