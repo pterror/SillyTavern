@@ -382,7 +382,7 @@ await testCase('/current/*: explicitTokenizer names the tokenizer on every api, 
 
 await testCase('/current/*: an explicitTokenizer that is not an explicit pick answers 400', async () => {
     const state = { api: 'openai', source: 'openai', model: 'gpt-4o' };
-    for (const explicitTokenizer of [tokenizers.API_CURRENT, tokenizers.BEST_MATCH, 12345, 'qwen3', 1000.5]) {
+    for (const explicitTokenizer of [tokenizers.API_CURRENT, tokenizers.BEST_MATCH, 1000, 'QWEN3', 'gpt-4o']) {
         const response = await fetch(`${baseUrl}/current/encode`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' },
             body: JSON.stringify({ state, texts: [text], explicitTokenizer }),

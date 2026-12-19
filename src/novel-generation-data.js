@@ -53,14 +53,14 @@ export function getBadWordPermutations(text) {
 
 /**
  * @callback EncodeTokensFn
- * @param {number} tokenizerType
+ * @param {string} tokenizerType
  * @param {string} text
  * @returns {Promise<number[]|null>|number[]|null}
  */
 
 /**
  * @param {string} bannedTokens
- * @param {number} tokenizerType
+ * @param {string} tokenizerType
  * @param {EncodeTokensFn} encodeTokens
  * @param {string[]} [dropped]
  * @returns {Promise<number[][]>}
@@ -131,7 +131,7 @@ export async function getBadWordIds(bannedTokens, tokenizerType, encodeTokens, d
 
 /**
  * @param {NovelLogitBiasEntry[]} logitBiasEntries
- * @param {number} tokenizerType
+ * @param {string} tokenizerType
  * @param {EncodeTokensFn} encodeTokens
  * @param {string[]} [dropped]
  * @returns {Promise<NovelLogitBiasObject[]>}
@@ -251,7 +251,7 @@ export function getNovelMaxResponseTokens(novelDataTier) {
  * @property {number[]} [presetOrder]
  * @property {boolean} [requestTokenProbabilities]
  * @property {import('./stopping-strings.js').GetStoppingStringsParams} [stoppingStringsParams]
- * @property {number} tokenizerType
+ * @property {string} tokenizerType
  * @property {EncodeTokensFn} encodeTokens
  * @property {string[]} [dropped]
  * @property {import('./name-substitution.js').NameContext} [macroContext]
@@ -279,7 +279,7 @@ export async function createNovelGenerationData({
     macroContext = {},
 }) {
     console.debug('NovelAI generation data for', type);
-    if (typeof tokenizerType !== 'number') {
+    if (typeof tokenizerType !== 'string') {
         throw new Error('createNovelGenerationData: tokenizerType is required');
     }
     const isKayra = model.includes('kayra');

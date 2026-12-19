@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 import { TEXTGEN_TYPES } from './constants.js';
-import { tokenizers, TOKENIZER_TYPE_KEYS } from './tokenizer-ids.js';
+import { tokenizerOf, tokenizers, TOKENIZER_TYPE_KEYS } from './tokenizer-ids.js';
 import { encodeTextByLocalTokenizerType, encodeViaTextgenAPI, getBytePieceChunks, getLocalTokenizerFileIdentity, getTiktokenIdentity, getTiktokenTokenizer, guesstimate } from './endpoints/tokenizers.js';
 import { lookupModelTokenizer, mapResultKey } from './tokenizer-model-map.js';
 import { hasRemoteTokenizer, lookupBackendModel } from './backend-status.js';
@@ -156,7 +156,7 @@ export class TokenizerFailure extends Error {
 }
 
 /**
- * @param {number} tokenizerType
+ * @param {string} tokenizerType
  * @param {string} text
  * @param {EncodeWithTokenizerTypeOptions} [options]
  * @returns {Promise<number[]>}
@@ -286,7 +286,7 @@ async function encodeWithRegistryEntry(source, text, options) {
 
 /**
  * @typedef {object} LocalTokenizer
- * @property {number} id
+ * @property {string} id
  * @property {string} [source]
  * @property {string} name
  * @property {string} [model]
@@ -295,7 +295,7 @@ async function encodeWithRegistryEntry(source, text, options) {
 /**
  * @typedef {object} ResolvedTokenizer
  * @property {'remote'|'local'|'estimate'} kind
- * @property {number} id
+ * @property {string} id
  * @property {string} [source]
  * @property {string} name
  * @property {string} [model]
@@ -308,14 +308,14 @@ async function encodeWithRegistryEntry(source, text, options) {
 
 /**
  * @param {unknown} value
- * @returns {value is number}
+ * @returns {value is string}
  */
 export function isExplicitTokenizer(value) {
-    return EXPLICIT_LOCAL_TOKENIZERS.includes(/** @type {number} */ (value)) || value === tokenizers.NONE;
+    return EXPLICIT_LOCAL_TOKENIZERS.includes(/** @type {string} */ (value)) || value === tokenizers.NONE;
 }
 
 /**
- * @param {number} id
+ * @param {string} id
  * @param {import('./tokenizer-map-resolution.js').MapDeps['registry']} registry
  * @returns {ResolvedTokenizer}
  */
@@ -550,7 +550,7 @@ export async function encodeWithTokenizerAndChunks(resolved, text, options = {})
 }
 
 /**
- * @param {{id: number, source?: string, model?: string, llamaCpp?: ResolvedTokenizer['llamaCpp']}} tokenizer
+ * @param {{id: string, source?: string, model?: string, llamaCpp?: ResolvedTokenizer['llamaCpp']}} tokenizer
  * @param {string} text
  * @param {EncodeWithTokenizerTypeOptions} options
  * @returns {Promise<number[]>}
@@ -695,7 +695,7 @@ function failedTokenizerName(resolved) {
  * @param {TokenizerState} state
  * @param {ResolvedTokenizer} resolved
  * @param {TokenizerOutcome} outcome
- * @returns {{ id: number, name: string, model?: string, basis: ResolvedTokenizer['basis'], key: string, messages: { dropped: { one: string, many: string }, trimEstimate: string, unknownModel: string } }}
+ * @returns {{ id: string, name: string, model?: string, basis: ResolvedTokenizer['basis'], key: string, messages: { dropped: { one: string, many: string }, trimEstimate: string, unknownModel: string } }}
  */
 export function describeTokenizer(state, resolved, outcome) {
     const used = outcome.usedCopy ?? resolved;
@@ -745,10 +745,9 @@ export function tokenizerResponseWarnings(state, resolved, outcome) {
 
 /**
  * @param {string|undefined} profileTokenizer
- * @param {number} mainSetting
- * @returns {number}
+ * @param {string} mainSetting
+ * @returns {string}
  */
 export function resolveProfileTokenizerSetting(profileTokenizer, mainSetting) {
-    const match = Object.entries(tokenizers).find(([key]) => key.toLowerCase() === profileTokenizer);
-    return match ? match[1] : mainSetting;
+    return tokenizerOf(profileTokenizer) ?? mainSetting;
 }

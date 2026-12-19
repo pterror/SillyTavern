@@ -1,3 +1,5 @@
+import { tokenizerOf } from './tokenizer-ids.js';
+
 /**
  * @typedef {object} TokenizerState
  * @property {string} api
@@ -5,9 +7,9 @@
  * @property {string} [url]
  * @property {string} [model]
  * @property {string} [source]
- * @property {number} [tokenizerSetting]
+ * @property {string} [tokenizerSetting]
  * @property {string[]} [hordeModels]
- * @property {number} [explicitTokenizer]
+ * @property {string} [explicitTokenizer]
  * @property {string} [secretId] the stored secret the connection's settings choose (`connection/secret`)
  */
 
@@ -26,7 +28,7 @@ export function readTokenizerState(state) {
         url: optionalString(state.url),
         model: optionalString(state.model),
         source: optionalString(state.source),
-        tokenizerSetting: Number.isInteger(state.tokenizerSetting) ? state.tokenizerSetting : undefined,
+        tokenizerSetting: tokenizerOf(state.tokenizerSetting),
         hordeModels: Array.isArray(state.hordeModels) ? state.hordeModels.map(String) : undefined,
         secretId: optionalString(state.secretId),
     };

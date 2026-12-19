@@ -156,7 +156,7 @@ Each switch is as the first statement covering the setting has it, so switches s
   gives any of it, else by the kind, which the export dialog lets the user change. A theme file is imported
   and exported the same way, from the User Settings.
 - Values are held in the app's own forms, and upstream's codes and shapes are read and written only at the import
-  and export of upstream's files (`public/scripts/upstream-values.js`): the tokenizer is named by its id's key,
+  and export of upstream's files (`public/scripts/upstream-values.js`): a tokenizer's id, in settings and requests, is its key,
   lowercased (`best_match`, `llama3`); names behavior, the world info character strategy, the story string's position
   and role, the avatar style, send on Enter and tag import are named choices; the toast position
   is named without toastr's class (`top_center`); a prompt order is the one order (upstream keeps one per character id

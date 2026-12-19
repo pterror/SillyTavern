@@ -15,10 +15,10 @@ const GENERAL_API = 'textgenerationwebui';
 /**
  * @param {string} api
  * @param {any} name
- * @param {number|string|null} expected
+ * @param {import('./tokenizer-model-map.js').MapResult|null} expected
  */
 function check(api, name, expected) {
-    assert.equal(lookupModelTokenizer(api, name), expected, `${api} / ${JSON.stringify(name)}`);
+    assert.deepEqual(lookupModelTokenizer(api, name), expected, `${api} / ${JSON.stringify(name)}`);
 }
 
 /**
@@ -290,7 +290,7 @@ for (const name of [
     check(GENERAL_API, name, null);
 }
 
-check(GENERAL_API, 'GPT-4o', 'gpt-4o');
+check(GENERAL_API, 'GPT-4o', { tiktoken: 'gpt-4o' });
 check(GENERAL_API, 'gpt_4o', null);
 check(GENERAL_API, 'gpt 4o', null);
 check(GENERAL_API, 'gpt.4o', null);
@@ -408,7 +408,7 @@ assert.deepEqual(pickMapResult([distillQwen, { result: { source: 'qwen2.5' } }])
 assert.deepEqual(pickMapResult([distillQwen]), { source: 'r1-distill-qwen' });
 assert.deepEqual(pickMapResult([{ result: { source: 'qwen2.5' } }]), { source: 'qwen2.5' }, 'a superseded entry matching alone stands');
 assert.deepEqual(pickMapResult([{ result: tokenizers.LLAMA3 }, { result: { source: 'r1-distill-llama' }, supersedes: ['llama3', 'llama3.1'] }]), { source: 'r1-distill-llama' });
-assert.deepEqual(pickMapResult([{ result: 'gpt-4o' }, { result: { source: 'gpt-oss' }, supersedes: ['tiktoken'] }]), { source: 'gpt-oss' });
+assert.deepEqual(pickMapResult([{ result: { tiktoken: 'gpt-4o' } }, { result: { source: 'gpt-oss' }, supersedes: ['tiktoken'] }]), { source: 'gpt-oss' });
 assert.equal(pickMapResult([{ result: tokenizers.QWEN2 }, distillQwen]), null, 'a match with no supersedes relation still makes the name unmapped');
 assert.equal(pickMapResult([
     { result: { source: 'a' }, supersedes: ['b'] },

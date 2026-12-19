@@ -1092,7 +1092,7 @@ export async function getLocalTokenizerFileIdentity(key) {
 }
 
 /**
- * @param {{id: number, source?: string}} tokenizer
+ * @param {{id: string, source?: string}} tokenizer
  * @param {LocalTokenizerOptions} [options]
  * @returns {SentencePieceTokenizer|HfJsonTokenizer|RegistryTokenizer|undefined}
  */
@@ -1236,7 +1236,7 @@ export async function countChatCompletionMessages(resolved, messages, outcome = 
 }
 
 /**
- * @param {{id: number, source?: string, name: string, model?: string, kind?: string, llamaCpp?: import('../tokenizer-resolve.js').ResolvedTokenizer['llamaCpp']}} tokenizer
+ * @param {{id: string, source?: string, name: string, model?: string, kind?: string, llamaCpp?: import('../tokenizer-resolve.js').ResolvedTokenizer['llamaCpp']}} tokenizer
  * @param {object[]} messages
  * @param {import('../tokenizer-resolve.js').TokenizerOutcome} [outcome]
  * @param {import('../users.js').UserDirectoryList} [directories]
@@ -1459,7 +1459,7 @@ export async function encodeViaTextgenAPI(request, text, baseUrl, model, apiType
 }
 
 /**
- * @param {{id: number, model?: string}} tokenizer
+ * @param {{id: string, model?: string}} tokenizer
  * @returns {import('tiktoken').Tiktoken}
  */
 function getTiktokenFor(tokenizer) {
@@ -1467,7 +1467,7 @@ function getTiktokenFor(tokenizer) {
 }
 
 /**
- * @param {{id: number, source?: string, name: string}} tokenizer
+ * @param {{id: string, source?: string, name: string}} tokenizer
  * @param {LocalTokenizerOptions} options
  * @returns {Promise<{isSentencepiece: boolean, instance: any}>}
  */
@@ -1480,7 +1480,7 @@ async function getLocalInstance(tokenizer, options) {
 }
 
 /**
- * @param {{id: number, source?: string, name: string, model?: string}} tokenizer
+ * @param {{id: string, source?: string, name: string, model?: string}} tokenizer
  * @param {string} text
  * @param {number[]} ids
  * @param {LocalTokenizerOptions} [options]
@@ -1495,7 +1495,7 @@ export async function getLocalEncodeChunks(tokenizer, text, ids, options = {}) {
 }
 
 /**
- * @param {{id: number, source?: string, name: string, model?: string}} tokenizer
+ * @param {{id: string, source?: string, name: string, model?: string}} tokenizer
  * @param {number[]} ids
  * @param {LocalTokenizerOptions} [options]
  * @returns {Promise<{text: string, chunks?: string[]}>}

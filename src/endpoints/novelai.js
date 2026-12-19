@@ -274,7 +274,7 @@ export async function novelTokenizer(directories, { request, settingsContext, to
     const encodeTokens = storedCounter.encodeText;
     return {
         encodeTokens, countTokens: storedCounter.countText, pending: storedCounter.pending,
-        encodeTokensByType: (/** @type {number} */ _tokenizerType, /** @type {string} */ text) => encodeTokens(text),
+        encodeTokensByType: (/** @type {string} */ _tokenizerType, /** @type {string} */ text) => encodeTokens(text),
         novelTokenizerType: resolvedTokenizer.kind === 'estimate' ? tokenizers.NONE : resolvedTokenizer.id,
         warnings: (/** @type {string[]} */ dropped) => sendTokenizerWarnings(tokenizerState, resolvedTokenizer, tokenizerOutcome, dropped),
         describe: () => describeTokenizer(tokenizerState, resolvedTokenizer, tokenizerOutcome),

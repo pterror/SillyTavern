@@ -45,7 +45,7 @@ function describeRegistryEntry(source, registry) {
     if (!entry || id === undefined) {
         return null;
     }
-    return { id: Number(id), source, name: getTokenizerDisplayName(entry) };
+    return { id, source, name: getTokenizerDisplayName(entry) };
 }
 
 const SELF_HOSTED_TEXTGEN_TYPES = [
@@ -143,10 +143,8 @@ export function describeMapEntry(entry, api, registry = undefined) {
     if (entry === null || entry === undefined) {
         return null;
     }
-    if (typeof entry === 'string') {
-        return { id: tokenizers.OPENAI, name: entry, model: entry };
-    }
     if (typeof entry === 'object') {
+        if ('tiktoken' in entry) return { id: tokenizers.OPENAI, name: entry.tiktoken, model: entry.tiktoken };
         return 'source' in entry ? describeRegistryEntry(entry.source, registry) : null;
     }
     const described = { id: entry, name: TOKENIZER_NAMES[entry] };
@@ -154,7 +152,7 @@ export function describeMapEntry(entry, api, registry = undefined) {
 }
 
 /**
- * @param {number} id
+ * @param {string} id
  * @param {MapDeps['registry']} [registry]
  * @returns {import('./tokenizer-resolve.js').LocalTokenizer}
  */

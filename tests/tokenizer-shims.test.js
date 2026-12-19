@@ -1,11 +1,8 @@
 import { beforeEach, describe, expect, jest, test, mock } from 'bun:test';
 import { resetModules } from './util/reset-modules.js';
 
-const tokenizerIds = {
-    NONE: 0, GPT2: 1, OPENAI: 2, LLAMA: 3, NERD: 4, NERD2: 5, API_CURRENT: 6, MISTRAL: 7, YI: 8,
-    API_TEXTGENERATIONWEBUI: 9, API_KOBOLD: 10, CLAUDE: 11, LLAMA3: 12, GEMMA: 13, JAMBA: 14, QWEN2: 15,
-    COMMAND_R: 16, NEMO: 17, DEEPSEEK: 18, COMMAND_A: 19, BEST_MATCH: 99, QWEN3: 1000,
-};
+/** The page's tokenizer ids: each key lowercased. */
+const tokenizerIds = Object.fromEntries(['NONE', 'GPT2', 'OPENAI', 'LLAMA', 'NERD', 'NERD2', 'API_CURRENT', 'MISTRAL', 'YI', 'API_TEXTGENERATIONWEBUI', 'API_KOBOLD', 'CLAUDE', 'LLAMA3', 'GEMMA', 'JAMBA', 'QWEN2', 'COMMAND_R', 'NEMO', 'DEEPSEEK', 'COMMAND_A', 'BEST_MATCH', 'QWEN3'].map(key => [key, key.toLowerCase()]));
 
 const settings = {
     mainApi: 'textgenerationwebui',

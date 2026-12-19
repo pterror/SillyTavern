@@ -14,7 +14,7 @@ import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defau
 import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, typeOfPickers } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
-import { tokenizerIdOf } from '../tokenizer-ids.js';
+import { tokenizerOf } from '../tokenizer-ids.js';
 import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
@@ -336,7 +336,7 @@ function profileSettings(profile, proxies, warn) {
     if (given('secret-id') && !Object.hasOwn(overrides, CONNECTION_SECRET.name)) overrides[CONNECTION_SECRET.name] = profile['secret-id'];
     if (given('sysprompt-state')) overrides['power_user.sysprompt.enabled'] = profile['sysprompt-state'] === 'true';
     if (given('tokenizer')) {
-        if (tokenizerIdOf(profile.tokenizer) !== undefined) overrides['power_user.tokenizer'] = profile.tokenizer;
+        if (tokenizerOf(profile.tokenizer) !== undefined) overrides['power_user.tokenizer'] = profile.tokenizer;
         else warn(`its tokenizer ${JSON.stringify(profile.tokenizer)} is none this app knows; left out`);
     }
     if (given('stop-strings')) overrides['power_user.custom_stopping_strings'] = profile['stop-strings'];

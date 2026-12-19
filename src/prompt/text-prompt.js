@@ -76,8 +76,8 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {(text: string) => Promise<number>} countTokens
  * @property {(text: string) => Promise<number>} [countPromptTokens]
  * @property {(text: string) => number[] | null | Promise<number[] | null>} encodeTokens
- * @property {(tokenizerType: number, text: string) => number[] | Promise<number[]>} [encodeTokensByType]
- * @property {number} [novelTokenizerType]
+ * @property {(tokenizerType: string, text: string) => number[] | Promise<number[]>} [encodeTokensByType]
+ * @property {string} [novelTokenizerType]
  * @property {number} [amountGen]
  * @property {boolean} [requestTokenProbabilities]
  * @property {number} [chatGuidanceScale]
@@ -237,7 +237,7 @@ export async function buildTextCompletionPrompt(input) {
     if (typeof countTokens !== 'function') throw new Error('buildTextCompletionPrompt: countTokens is required');
     if (typeof encodeTokens !== 'function') throw new Error('buildTextCompletionPrompt: encodeTokens is required');
     if (mainApi === 'novel' && typeof encodeTokensByType !== 'function') throw new Error('buildTextCompletionPrompt: encodeTokensByType is required for novel');
-    if (mainApi === 'novel' && typeof novelTokenizerType !== 'number') throw new Error('buildTextCompletionPrompt: novelTokenizerType is required for novel');
+    if (mainApi === 'novel' && typeof novelTokenizerType !== 'string') throw new Error('buildTextCompletionPrompt: novelTokenizerType is required for novel');
 
     /** @type {import('../name-substitution.js').NameContext} */
     const macroContext = { name1, name2, isGroup, groupMembers: groupMemberNames };

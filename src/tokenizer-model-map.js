@@ -3,7 +3,7 @@ import tiktoken from 'tiktoken';
 import { CHAT_COMPLETION_SOURCES } from './constants.js';
 import { tokenizers, TOKENIZER_TYPE_KEYS } from './tokenizer-ids.js';
 
-/** @typedef {number | string | { source: string } | { byBackend: { vendorApis?: Record<string, MapResult>, hf?: MapResult, other?: MapResult, rest?: MapResult } }} MapResult */
+/** @typedef {string | { tiktoken: string } | { source: string } | { byBackend: { vendorApis?: Record<string, MapResult>, hf?: MapResult, other?: MapResult, rest?: MapResult } }} MapResult */
 
 /** @typedef {{ result: MapResult, supersedes?: string[] }} MapMatch */
 
@@ -846,7 +846,7 @@ function generalMatches(tokens, lowerName) {
 
     try {
         tiktoken.get_encoding_name_for_model(/** @type {any} */ (lowerName));
-        add(lowerName);
+        add({ tiktoken: lowerName });
     } catch {
         // not an OpenAI model tiktoken knows
     }
@@ -871,10 +871,10 @@ function novelMatches(tokens) {
  * @returns {string}
  */
 export function mapResultKey(result) {
-    if (typeof result === 'number') {
-        return TOKENIZER_TYPE_KEYS[result] ?? String(result);
-    }
     if (typeof result === 'string') {
+        return TOKENIZER_TYPE_KEYS[result] ?? result;
+    }
+    if ('tiktoken' in result) {
         return 'tiktoken';
     }
     if ('source' in result) {

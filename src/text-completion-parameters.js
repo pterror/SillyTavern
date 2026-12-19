@@ -24,8 +24,8 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  * @property {number} [thisMaxContext] The prompt's budget, when it differs from the connection's.
  * @property {import('./name-substitution.js').NameContext} macroContext
  * @property {(text: string) => number[] | null | Promise<number[] | null>} encodeTokens
- * @property {(tokenizerType: number, text: string) => number[] | Promise<number[]>} [encodeTokensByType]
- * @property {number} [novelTokenizerType]
+ * @property {(tokenizerType: string, text: string) => number[] | Promise<number[]>} [encodeTokensByType]
+ * @property {string} [novelTokenizerType]
  * @property {import('./kobold-generation-data.js').KoboldGenerationFlags} [koboldFlags]
  * @property {boolean} [isHorde]
  * @property {number} [novelDataTier]

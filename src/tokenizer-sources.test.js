@@ -313,25 +313,40 @@ await testCase('every registry entry is pinned', () => {
     assert.ok(Object.isFrozen(TOKENIZER_SOURCES));
 });
 
-await testCase('every registry entry has its fixed `tokenizers` value, on the server, in the browser and in Advanced Formatting', async () => {
+await testCase('every registry entry has its `tokenizers` value, its key lowercased, on the server, in the browser and in Advanced Formatting', async () => {
     const { tokenizers, TOKENIZER_TYPE_KEYS } = await import('./tokenizer-ids.js');
-    const expected = { QWEN3: 1000, LLAMA3_1: 1001, NEMO_TEKKEN: 1002, KIMI: 1003, QWEN2_VL: 1004, QWEN2_5: 1005, QWEN3_5: 1006, QWEN3_5_BASE: 1007, QWEN3_8: 1008, CODEQWEN1_5: 1009, DEEPSEEK_V2: 1010, DEEPSEEK_V2_5: 1011, DEEPSEEK_R1: 1012, DEEPSEEK_V3_1: 1013, DEEPSEEK_V3_2: 1014, DEEPSEEK_V4: 1015, DEEPSEEK_V4_1: 1016, DEEPSEEK_R1_DISTILL_QWEN: 1017, DEEPSEEK_R1_DISTILL_LLAMA: 1018, DEEPSEEK_R1_0528_QWEN3: 1019, GEMMA_4: 1020, GEMMA_4_ASSISTANT: 1021, GEMMA_3_IT: 1022, GEMMA_3_PT: 1023, GEMMA_3N: 1024, CODEGEMMA: 1025, GEMMA_2_JPN: 1026, LLAMA3_1_BASE: 1027, LLAMA3_3: 1028, LLAMA4: 1029, LLAMA_GUARD_3_8B: 1030, LLAMA_GUARD_3_11B_VISION: 1031, LLAMA_GUARD_2: 1032, LLAMA_GUARD_4: 1033, MISTRAL_7B_V0_3: 1034, MATHSTRAL: 1035, MISTRAL_LARGE_2411: 1036, MISTRAL_7B_V0_3_HF: 1037, CODESTRAL_22B_HF: 1038, CODESTRAL_MAMBA_HF: 1039, MATHSTRAL_HF: 1040, MISTRAL_LARGE_2411_HF: 1041, MINISTRAL_8B_2410_HF: 1042, MINISTRAL_3_INSTRUCT_HF: 1043, MINISTRAL_3_BASE_HF: 1044, MISTRAL_SMALL_4_HF: 1045, SHIELDSTRAL_HF: 1046, MISTRAL_SMALL_3_HF: 1047, COMMAND_A_VISION: 1048, COMMAND_A_PLUS: 1049, AYA_VISION_32B: 1050, TINY_AYA: 1051, TINY_AYA_BASE: 1052, COMMAND_R_08_2024_HF: 1053, AYA_VISION_32B_HF: 1054, GLM_4_0414: 1055, GLM_4_5: 1056, GLM_5: 1057, GLM_EDGE: 1058, AUTOGLM_PHONE: 1059, KIMI_K2_BASE: 1060, KIMI_K2_THINKING: 1061, KIMI_K2_5: 1062, KIMI_K3: 1063, KIMI_VL: 1064, MOONLIGHT: 1065, MINIMAX_TEXT_01: 1066, MINIMAX_M1: 1067, MINIMAX_M2: 1068, MINIMAX_M3: 1069, GPT_OSS: 1070, PHI_1: 1071, PHI_3_HF: 1072, PHI_3_SMALL: 1073, PHI_3_VISION: 1074, PHI_4: 1075, PHI_4_MINI: 1076, PHI_4_MULTIMODAL: 1077, PHI_4_REASONING: 1078, PHI_4_REASONING_VISION: 1079, NEMOTRON_4: 1080, LLAMA_3_1_NEMOTRON_51B: 1081, NEMOTRON_H: 1082, LLAMA_3_1_NEMOTRON_NANO_VL: 1083, ACEREASON_NEMOTRON_1_1: 1084, NEMOTRON_NANO_12B_V2_VL: 1085, NEMOTRON_3: 1086 };
+    const expected = [
+        'QWEN3', 'LLAMA3_1', 'NEMO_TEKKEN', 'KIMI', 'QWEN2_VL', 'QWEN2_5', 'QWEN3_5', 'QWEN3_5_BASE', 'QWEN3_8',
+        'CODEQWEN1_5', 'DEEPSEEK_V2', 'DEEPSEEK_V2_5', 'DEEPSEEK_R1', 'DEEPSEEK_V3_1', 'DEEPSEEK_V3_2', 'DEEPSEEK_V4',
+        'DEEPSEEK_V4_1', 'DEEPSEEK_R1_DISTILL_QWEN', 'DEEPSEEK_R1_DISTILL_LLAMA', 'DEEPSEEK_R1_0528_QWEN3', 'GEMMA_4',
+        'GEMMA_4_ASSISTANT', 'GEMMA_3_IT', 'GEMMA_3_PT', 'GEMMA_3N', 'CODEGEMMA', 'GEMMA_2_JPN', 'LLAMA3_1_BASE',
+        'LLAMA3_3', 'LLAMA4', 'LLAMA_GUARD_3_8B', 'LLAMA_GUARD_3_11B_VISION', 'LLAMA_GUARD_2', 'LLAMA_GUARD_4',
+        'MISTRAL_7B_V0_3', 'MATHSTRAL', 'MISTRAL_LARGE_2411', 'MISTRAL_7B_V0_3_HF', 'CODESTRAL_22B_HF',
+        'CODESTRAL_MAMBA_HF', 'MATHSTRAL_HF', 'MISTRAL_LARGE_2411_HF', 'MINISTRAL_8B_2410_HF',
+        'MINISTRAL_3_INSTRUCT_HF', 'MINISTRAL_3_BASE_HF', 'MISTRAL_SMALL_4_HF', 'SHIELDSTRAL_HF', 'MISTRAL_SMALL_3_HF',
+        'COMMAND_A_VISION', 'COMMAND_A_PLUS', 'AYA_VISION_32B', 'TINY_AYA', 'TINY_AYA_BASE', 'COMMAND_R_08_2024_HF',
+        'AYA_VISION_32B_HF', 'GLM_4_0414', 'GLM_4_5', 'GLM_5', 'GLM_EDGE', 'AUTOGLM_PHONE', 'KIMI_K2_BASE',
+        'KIMI_K2_THINKING', 'KIMI_K2_5', 'KIMI_K3', 'KIMI_VL', 'MOONLIGHT', 'MINIMAX_TEXT_01', 'MINIMAX_M1',
+        'MINIMAX_M2', 'MINIMAX_M3', 'GPT_OSS', 'PHI_1', 'PHI_3_HF', 'PHI_3_SMALL', 'PHI_3_VISION', 'PHI_4',
+        'PHI_4_MINI', 'PHI_4_MULTIMODAL', 'PHI_4_REASONING', 'PHI_4_REASONING_VISION', 'NEMOTRON_4',
+        'LLAMA_3_1_NEMOTRON_51B', 'NEMOTRON_H', 'LLAMA_3_1_NEMOTRON_NANO_VL', 'ACEREASON_NEMOTRON_1_1',
+        'NEMOTRON_NANO_12B_V2_VL', 'NEMOTRON_3',
+    ];
     const clientEnum = fs.readFileSync(path.join(__dirname, '..', 'public', 'scripts', 'tokenizers.js'), 'utf8');
+    const official = clientEnum.slice(clientEnum.indexOf('const OFFICIAL_FILE_TOKENIZERS = {'), clientEnum.indexOf('};', clientEnum.indexOf('const OFFICIAL_FILE_TOKENIZERS = {')));
     const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const registryKeys = new Set();
     for (const entry of TOKENIZER_SOURCES) {
         const key = entry.id.toUpperCase().replace(/[^A-Z0-9]/g, '_');
         registryKeys.add(key);
         const value = tokenizers[key];
-        assert.equal(value, expected[key], `${entry.id}: tokenizers.${key}`);
+        assert.equal(value, key.toLowerCase(), `${entry.id}: tokenizers.${key}`);
         assert.equal(TOKENIZER_TYPE_KEYS[value], entry.id, `${entry.id}: TOKENIZER_TYPE_KEYS`);
-        assert.ok(clientEnum.includes(`\n    ${key}: ${value},\n`), `${entry.id}: the browser's tokenizers.${key}`);
-        assert.ok(indexHtml.includes(`<option value="${key.toLowerCase()}">${getTokenizerDisplayName(entry)}</option>`), `${entry.id}: its #tokenizer option`);
+        assert.ok(official.includes(`\n    ${key}: '${value}',\n`), `${entry.id}: the browser's tokenizers.${key}, an official file's`);
+        assert.ok(indexHtml.includes(`<option value="${value}">${getTokenizerDisplayName(entry)}</option>`), `${entry.id}: its #tokenizer option`);
     }
-    assert.deepEqual([...registryKeys].sort(), Object.keys(expected).sort());
-    for (const [key, value] of Object.entries(tokenizers)) {
-        assert.equal(value >= 1000, registryKeys.has(key), `tokenizers.${key}: only registry entries are 1000 and up`);
-    }
+    assert.deepEqual([...registryKeys].sort(), [...expected].sort());
+    assert.deepEqual([...official.matchAll(/^ {4}([A-Z0-9_]+):/gm)].map(m => m[1]).sort(), [...expected].sort(), 'the browser\'s official files are the registry entries');
 });
 
 await testCase('a repo id names the entries whose file the repo ships, ignoring letter case', () => {

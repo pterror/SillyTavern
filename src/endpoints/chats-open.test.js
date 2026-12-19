@@ -190,7 +190,7 @@ test('includes the whole card only when the page asks', async () => {
 test('returns only the requested parts as their own routes would', async () => {
     await writeCharacter('Parts.png', 'Parts', 'Hello, {{user}}.', { description: 'I am {{char}}.', alternateGreetings: ['Second\r\ngreeting.'] });
     writeAllSettings(directories, { username: 'Tester', main_api: 'textgenerationwebui', power_user: { tokenizer: 'gpt2' }, textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } });
-    const tokenizer = { api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting: 1 };
+    const tokenizer = { api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting: 'gpt2' };
 
     const opened = await open({ avatar_url: 'Parts.png', parts: { card_token_counts: {}, unknown: {} } });
     assert.equal(opened.status, 200);
@@ -218,7 +218,7 @@ test('opens with the counts of the texts it shows, and a metadata save answers w
         textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } },
         extension_settings: { note: { default: 'Keep it short.', chara: [{ name: 'Noted', prompt: 'Noted limps.' }] } },
     });
-    const tokenizer = { api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting: 1 };
+    const tokenizer = { api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting: 'gpt2' };
     const countOf = async (/** @type {string[]} */ texts) => (await postJson('/api/tokenizers/current/count', 'POST', { state: tokenizer, texts, padding: 0 })).counts;
 
     const tab = newSessionKey();
@@ -241,26 +241,26 @@ test('opens with the counts of the texts it shows, and a metadata save answers w
 test('a change of tokenizer answers with the counts of every text shown and of the shown card, by the new tokenizer', async () => {
     const { textCountKey } = await import('../../public/scripts/text-count-key.js');
     await writeCharacter('Shown card.png', 'Shown card', 'Hello.', { description: 'Tall and quiet.' });
-    const state = (/** @type {number} */ tokenizerSetting) => ({ api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting });
+    const state = (/** @type {string} */ tokenizerSetting) => ({ api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting });
     const shown = ['A draft no request saved.', 'A worldbuilding entry\'s text.'];
-    const refresh = (/** @type {number} */ tokenizerSetting, /** @type {string | null} */ countsKey) => postJson('/api/tokenizers/current/tokenizer', 'POST', {
+    const refresh = (/** @type {string} */ tokenizerSetting, /** @type {string | null} */ countsKey) => postJson('/api/tokenizers/current/tokenizer', 'POST', {
         state: state(tokenizerSetting), shown_texts: shown, displayed_card: 'Shown card.png', counts_key: countsKey,
     });
 
-    const first = await refresh(1, null);
-    const counted = await postJson('/api/tokenizers/current/count', 'POST', { state: state(1), texts: shown, padding: 0 });
+    const first = await refresh('gpt2', null);
+    const counted = await postJson('/api/tokenizers/current/count', 'POST', { state: state('gpt2'), texts: shown, padding: 0 });
     assert.deepEqual(first.text_counts.counts, Object.fromEntries(shown.map((text, i) => [textCountKey(text), counted.counts[i]])));
     assert.equal(first.text_counts.key, first.counts_key, 'the counts name the tokenizer that counted them');
     assert.equal(first.card_token_counts.key, first.counts_key);
     assert.equal(first.card_token_counts.avatar, 'Shown card.png');
     assert.ok(first.card_token_counts.counts[1] > 0, 'the description is counted');
 
-    const same = await refresh(1, first.counts_key);
+    const same = await refresh('gpt2', first.counts_key);
     assert.deepEqual(Object.keys(same), ['counts_key', 'tokenizer'], 'the same tokenizer counts nothing again');
 
-    const changed = await refresh(0, first.counts_key);
+    const changed = await refresh('none', first.counts_key);
     assert.notEqual(changed.counts_key, first.counts_key);
-    const recounted = await postJson('/api/tokenizers/current/count', 'POST', { state: state(0), texts: shown, padding: 0 });
+    const recounted = await postJson('/api/tokenizers/current/count', 'POST', { state: state('none'), texts: shown, padding: 0 });
     assert.deepEqual(changed.text_counts.counts, Object.fromEntries(shown.map((text, i) => [textCountKey(text), recounted.counts[i]])));
     assert.equal(changed.card_token_counts.counts.length, first.card_token_counts.counts.length);
 });
