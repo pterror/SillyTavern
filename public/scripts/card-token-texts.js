@@ -37,9 +37,9 @@ export function tokenCountedCardFieldValue(character, formId) {
 }
 
 /**
- * The editor counts tokens of each counted field and of the greeting it shows, which can be any of the card's.
- * @param {Record<string, any>} character A whole card
- * @param {string[]} greetings The card's greetings, in the greetings model's order
+ * Texts the editor token-counts: every TOKEN_COUNTED_FIELDS value, then every greeting, since the editor can show any of them.
+ * @param {Record<string, any>} character Full card, not shallow
+ * @param {string[]} greetings In the greetings model's order
  * @returns {string[]}
  */
 export function cardTokenTexts(character, greetings) {

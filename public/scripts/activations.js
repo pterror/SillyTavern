@@ -5,7 +5,7 @@ import { chat } from '/scripts/chat-state.js';
 import { loreMarkRanges, loreMarksOf } from './chat-text/lore-marks.js';
 import { linkedEntry } from './chat-links.js';
 
-/** @type {Map<() => void, Element>} each listener of a message's marks, and the element its text is shown in */
+/** @type {Map<() => void, Element>} loreMarks() listener -> element showing the message text; dropped once that element is disconnected */
 const listeners = new Map();
 
 /** @type {import('/ui/entry.js').StartOptions['activations']} */
@@ -25,7 +25,7 @@ export const activationsOldPage = {
  */
 const isReply = message => !!message && !message.is_user && !message.is_system;
 
-/** @returns {string | null} the chat's latest reply, when it is stored */
+/** @returns {string | null} node_id of the last reply in `chat`, or null if it isn't stored yet */
 function latestReply() {
     const nodeId = chat.findLast(isReply)?.node_id;
     return typeof nodeId === 'string' && isStoredNodeId(nodeId) ? nodeId : null;
@@ -35,8 +35,8 @@ function latestReply() {
 let marking = null;
 
 /**
- * The marks of every reply in the chat, from the activation record each reply came with. Made once for the messages
- * drawn in one run of the page's code, as the chat can change between runs.
+ * Lore marks for every stored reply with `extra.activations`. Cached until the next microtask, since `chat` can
+ * change between tasks.
  * @returns {import('./chat-text/lore-marks.js').LoreMarks}
  */
 function chatMarks() {
@@ -48,10 +48,9 @@ function chatMarks() {
 }
 
 /**
- * The lore keys matched in a message's text, marked over it. It stops hearing changes once the element the text is
- * shown in is taken off the page.
- * @param {Element} displayedIn where the message's text is shown
- * @param {() => Record<string, any> | undefined} message the message the text is
+ * Overlay marking matched lore keys in a message's text. Its listener is dropped once `displayedIn` is disconnected.
+ * @param {Element} displayedIn element showing the message text
+ * @param {() => Record<string, any> | undefined} message
  * @returns {import('@pterror/interact-editor/reader').Overlay}
  */
 export function loreMarks(displayedIn, message) {
@@ -107,12 +106,12 @@ const markOf = mark => ({
     entries: (mark.getAttribute('data-lore') ?? '').split(' ').filter(Boolean).map(Number),
 });
 
-/** Whether the page has mobile-styles.css's layout, where a word is tapped for its card rather than pointed at. */
+/** Matches the mobile-styles.css breakpoint, where peeks open on tap instead of hover. */
 const isPhone = () => window.matchMedia('screen and (max-width: 1000px)').matches;
 
 /**
- * What a word in a message names, or what it brought into the marked reply.
- * @param {HTMLElement} word a name's box or a marked word
+ * Peek data for a `.chat-name` (its linked entry) or a `.lore-mark` (the reply it was activated in).
+ * @param {HTMLElement} word `.chat-name` or `.lore-mark` element
  * @returns {{ entries: { book: string, entry: string }[], reply: string | null, latest: boolean } | null}
  */
 function peekOf(word) {
@@ -128,7 +127,7 @@ function peekOf(word) {
 }
 
 /**
- * Shows the card of a word: by the word while it's pointed at, or on a phone from the bottom.
+ * Shows the peek card for `word`: anchored on hover, or as a bottom sheet when `tapped`.
  * @param {HTMLElement} word
  * @param {boolean} tapped
  */
@@ -148,8 +147,8 @@ async function peekAt(word, tapped) {
 let peekRequest = 0;
 
 /**
- * Opens the entry a name in a message names.
- * @param {Element} name its box
+ * Opens the world info entry linked to a `.chat-name`.
+ * @param {Element} name `.chat-name` element
  */
 function openNamed(name) {
     const thing = name.querySelector('[data-thing]')?.getAttribute('data-thing');

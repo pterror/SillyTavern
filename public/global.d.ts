@@ -19,7 +19,7 @@ declare global {
 
     interface Group {
         id: string;
-        /** Its entity id, which its look is drawn by; the server's, never saved. */
+        /** Entity id assigned by the server; not saved to the group file. */
         thing?: string;
         name: string;
         members: string[];
@@ -71,7 +71,7 @@ declare global {
         original_avatar?: string;
         extra?: ChatMessageExtra;
         node_id?: string | null;
-        /** The persona a person wrote it with: a user message's the one it was sent as; none for the chat's now. */
+        /** Persona a user message was sent as; unset means the chat's current persona. */
         persona?: string;
     };
 

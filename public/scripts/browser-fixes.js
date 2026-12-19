@@ -2,7 +2,7 @@ import { getParsedUA, isMobile } from './RossAscends-mods.js';
 
 const isFirefox = () => /firefox/i.test(navigator.userAgent);
 
-/** @returns {boolean} whether text is being typed: a text box or an editor has focus */
+/** @returns {boolean} true if an input, textarea or contenteditable element has focus */
 function isTyping() {
     const active = document.activeElement;
     return active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active instanceof HTMLElement && active.isContentEditable);

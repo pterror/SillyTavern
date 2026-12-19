@@ -223,7 +223,7 @@ function loadSettings() {
 }
 
 /**
- * Shows how many messages until the note is sent again.
+ * Updates #extension_floating_counter with the messages left until the next note insertion.
  */
 function showNoteCountdown() {
     if (!selected_group && getCurrentCharacter() === undefined) return;

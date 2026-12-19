@@ -12,7 +12,7 @@ export function initCharInfoTab() {
     });
 }
 
-/** Opens the character info tab the view state names, as the page's settings were answered with it. */
+/** Checks the charInfoTabs radio saved in view state. Call once settings have loaded. */
 export function showCharInfoTab() {
     const value = viewState(OPEN_TAB, null);
     if (typeof value !== 'string') return;

@@ -60,7 +60,7 @@ const tabItemSelectors = [
 ].join(', ');
 
 /**
- * Gives an element a role unless its markup states one.
+ * Sets `role` unless the element already has one.
  * @param {Element} element
  * @param {string} role
  */
@@ -138,7 +138,7 @@ function setAccessibilityObserver() {
     applyA11yRules(document.body);
 
     // Setup observer for dynamic content
-    // eslint-disable-next-line no-restricted-syntax -- watches the page from before the ban: whatever changes it is to say so
+    // eslint-disable-next-line no-restricted-syntax -- legacy observer; TODO: have the code that changes the DOM notify instead
     const observer = new MutationObserver((mutationsList) => {
         for (const mutation of mutationsList) {
             if (mutation.type === 'childList') {
