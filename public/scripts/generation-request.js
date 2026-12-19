@@ -20,45 +20,40 @@ const GENERATE_URL = '/api/generation/generate';
  */
 
 /**
- * @typedef {object} ReplyAnswer what the server answers about a generation's reply, the same on each path: a whole
- *   answer's `reply`, a stream's `reply` control frame, a stop's and a store again's `reply`
- * @property {string} [node_id] the stored reply's; none for a reply the server doesn't store (an impersonation, a quiet
- *   or a raw generation), which is as the server finished it, its reasoning split off its text
+ * @typedef {object} ReplyAnswer The server's `reply` object. Same shape in a whole response, the stream's `reply`
+ *   control frame, and the stop and re-store responses.
+ * @property {string} [node_id] Absent when the server doesn't store the reply (impersonate, quiet, raw generation);
+ *   `mes` then already has reasoning split out.
  * @property {string} mes
  * @property {Record<string, any>} extra
- * @property {import('./llamacpp-compact-stream.js').StoredAlternative[]} [alternatives] its other generated choices,
- *   stored as its alternatives
- * @property {import('./macro-values.js').ScopeValues[]} [macro_values] those of the messages it carries and the message
- *   sent
- * @property {import('./chat-links.js').ChatLinks} [links] those of the messages it carries and the message sent
- * @property {{ below: string | null, messages: Record<string, any>[] }} [shown] the line the tab shows below the
- *   reply's parent, as `takeShownLine` takes it
+ * @property {import('./llamacpp-compact-stream.js').StoredAlternative[]} [alternatives] Other generated choices.
+ * @property {import('./macro-values.js').ScopeValues[]} [macro_values] For the carried messages and the sent message.
+ * @property {import('./chat-links.js').ChatLinks} [links] For the carried messages and the sent message.
+ * @property {{ below: string | null, messages: Record<string, any>[] }} [shown] Input to `takeShownLine`.
  */
 
 /**
- * @typedef {object} Generated what the connection generated, as the server read it out of the connection's answer
+ * @typedef {object} Generated Raw output parsed from the backend response.
  * @property {string} text
- * @property {string} reasoning the connection's own, apart from a reasoning block in the text
- * @property {string | null} signature the connection's signature of its reasoning
- * @property {(import('./logprobs.js').TokenLogprobs | null)[] | null} logprobs each token's candidates
- * @property {string} [title] for a Horde generation, the worker's
+ * @property {string} reasoning Backend-native reasoning, separate from any reasoning block inside `text`.
+ * @property {string | null} signature Backend signature of `reasoning`.
+ * @property {(import('./logprobs.js').TokenLogprobs | null)[] | null} logprobs Per token.
+ * @property {string} [title] Horde only: worker name.
  */
 
 /**
- * @typedef {object} WholeReply what a generation's whole answer says about its reply, the same for an answer sent whole
- *   and a stream read to its end
+ * @typedef {object} WholeReply A non-streamed response body, or a stream collected by `wholeReplyOf`.
  * @property {Generated} [generated]
  * @property {ReplyAnswer} [reply]
  */
 
 /**
  * @typedef {object} SentGeneration
- * @property {string} connection The kind of connection the server generated with (its `main_api`).
- * @property {(() => AsyncGenerator<StreamedReply, void, void>) | null} stream The reply as it comes, when the server streams it.
- * @property {any} data The whole answer, when it doesn't: a `WholeReply`, or a tool call's `pending_tool_calls`, or
- *   `aborted`.
+ * @property {string} connection The server's `main_api` for this generation.
+ * @property {(() => AsyncGenerator<StreamedReply, void, void>) | null} stream Set when the server streams.
+ * @property {any} data Non-streamed body: a `WholeReply`, `pending_tool_calls`, or `aborted`.
  * @property {string} generationId
- * @property {any} settingsSaved The answer to the settings changes the action carried, when it carried any.
+ * @property {any} settingsSaved Parsed `X-ST-Settings-Saved` header, or null.
  */
 
 /**
@@ -72,7 +67,7 @@ function errorMessageOf(body) {
 }
 
 /**
- * The answer to the settings changes an action carried, which the server names in a header.
+ * Parses the `X-ST-Settings-Saved` header.
  * @param {Response} response
  * @returns {any}
  */
@@ -87,7 +82,7 @@ export function settingsSavedOf(response) {
 }
 
 /**
- * The answer is an error: shown where it needs more than its text, and thrown with the text.
+ * Shows quota and moderation details from an error body, then throws `{ error: { message } }`.
  * @param {any} body
  * @param {any} [settingsSaved]
  * @returns {never}
@@ -169,11 +164,11 @@ function streamOf(response) {
 }
 
 /**
- * Sends one generation action. The server knows the connection and everything the prompt is made from; it answers with
- * the reply as a stream when it streams it, or whole.
- * @param {object} body The action: whose chat, where in it, what kind of turn, and what the page holds that the server doesn't.
+ * POSTs a generation request. The server builds the prompt and picks the backend; the reply comes back streamed
+ * (compact-v1) or whole.
+ * @param {object} body Chat, position, turn type, and client-only state.
  * @param {AbortSignal} signal
- * @param {string} [url] The raw generation's route, for a reply to given text instead of to the chat.
+ * @param {string} [url] Raw generation route, which replies to given text instead of the chat.
  * @returns {Promise<SentGeneration>}
  */
 export async function sendGeneration(body, signal, url = GENERATE_URL) {
@@ -232,10 +227,9 @@ function takeInStoppedReply(generationId) {
 }
 
 /**
- * A structured generation's JSON, as the server finished its reply
- * @param {WholeReply} whole
+ * @param {WholeReply} whole Reply of a structured-output generation.
  * @param {{ returnInvalidJson?: boolean }} [options]
- * @returns {string} the JSON; with `returnInvalidJson`, the reply's text when it isn't JSON, else `{}`
+ * @returns {string} Normalized JSON. Invalid JSON yields the raw text if `returnInvalidJson`, else `{}`.
  */
 export function replyJson(whole, { returnInvalidJson = false } = {}) {
     const text = whole?.reply?.mes ?? whole?.generated?.text ?? '';
@@ -247,7 +241,7 @@ export function replyJson(whole, { returnInvalidJson = false } = {}) {
 }
 
 /**
- * The whole of a streamed reply, for a turn that isn't shown as it comes.
+ * Drains a stream into a `WholeReply`, for turns not rendered while streaming.
  * @param {() => AsyncGenerator<StreamedReply, void, void>} stream
  * @returns {Promise<WholeReply>}
  */

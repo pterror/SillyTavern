@@ -10,7 +10,7 @@ let streamId = null;
 /**
  * @typedef {object} StopResult
  * @property {'stopped'|'finished'|'stopping'|'discarded'|'unknown'} state
- * @property {import('./generation-request.js').ReplyAnswer|null} [reply] the reply stored, once it is
+ * @property {import('./generation-request.js').ReplyAnswer|null} [reply] Set once the reply is stored.
  */
 
 function newId() {
@@ -31,7 +31,7 @@ export function beginServerGeneration() {
 }
 
 /**
- * The generation's reply comes as a stream: its stop result is taken when the stream ends.
+ * Marks `id` as streaming; `takeStreamStopResult` collects its stop result when the stream ends.
  * @param {string} id
  */
 export function streamServerGeneration(id) {
@@ -58,10 +58,9 @@ export function stopServerGenerations() {
 }
 
 /**
- * Cancels the generation on the server and has nothing of its reply stored, whether a stop was asked for it already or
- * not.
+ * Cancels the generation server-side without storing any partial reply, even if a stop was already requested.
  * @param {string} id
- * @returns {Promise<{ state: string } | null>} the server's answer; null when there was none
+ * @returns {Promise<{ state: string } | null>} Null if the request failed.
  */
 export function discardServerGeneration(id) {
     active.delete(id);

@@ -338,10 +338,8 @@ onAnyEntityStoreChange(store => {
 
 /**
  * Validates a group by checking if all members exist and removing duplicates.
- * "Not resident" and "does not exist" are different claims, so member pruning relies on
- * `characterRepository.exists()` rather than treating a resident-array/legacy-name miss as conclusive; a failed
- * or partial existence check aborts the pruning entirely rather than risking deleting members that merely
- * failed to answer.
+ * A `findGroupMemberCharacter` miss only means "not cached", so missing members are decided by
+ * `checkCharactersExistOrNull`. A failed or partial answer marks no member missing.
  * @param {Group} group Group to validate
  * @returns {Promise<void>}
  */
@@ -355,7 +353,7 @@ export async function validateGroup(group) {
     let existsResult = await checkCharactersExistOrNull(needsExistenceCheck);
 
     if (existsResult !== null && needsExistenceCheck.some(member => !(member in existsResult))) {
-        console.warn('Group member existence check returned a partial answer; leaving group members unchanged', group.id);
+        console.warn('validateGroup: partial existence check, skipping missing-member detection', group.id);
         existsResult = null;
     }
 
@@ -370,8 +368,8 @@ export async function validateGroup(group) {
 }
 
 /**
- * Opens the group's chat where the tab is in its tree; with `goTo`, after the tab goes to that message (null: the
- * tree's opening).
+ * Opens the group's chat at this tab's position in the tree. `goTo` moves to that message first; null means the
+ * tree root.
  * @param {string} groupId
  * @param {{ goTo?: string|null, reload?: boolean, opened?: import('../script.js').OpenedChat|null }} [options]
  * @returns {Promise<void>}
@@ -1021,7 +1019,7 @@ async function reorderGroupMember(groupId, id, direction) {
     await printGroupLists();
 }
 
-/** @returns {string[]} the members of the group the editor shows, the new group's while one is made */
+/** @returns {string[]} Members of the edited group, or `newGroupMembers` while creating one. */
 function editorMembers() {
     const group = openGroupId ? groupsStore.get(openGroupId) : null;
     return group?.members ?? newGroupMembers;
@@ -1040,30 +1038,32 @@ function memberFields(entity) {
     return { member: { disabled: isGroupMemberDisabled(avatar), queue, existingGroup: Boolean(openGroupId) } };
 }
 
-/** @param {Entity} entity its place in the group's reply order */
+/**
+ * @param {Entity} entity
+ * @returns {number} Position in the group's reply order; Infinity if not a member.
+ */
 function memberIndex(entity) {
     const index = editorMembers().indexOf(String(entity.id));
     return index === -1 ? Infinity : index;
 }
 
 const GROUP_PAGE_SIZES = [5, 10, 25, 50, 100, 200, 500, 1000];
-/** The members' order in the group, the order they reply in: the members list's own sort, ordered in the browser. */
+/** Client-side sort of the members list by reply order. */
 const MEMBER_ORDER = Object.freeze({
     field: 'member', label: 'Member order',
     compare: (/** @type {Entity} */ a, /** @type {Entity} */ b) => memberIndex(a) - memberIndex(b),
 });
-/** The candidates' own bulk action. */
 const ADD_SELECTED = Object.freeze({
     id: 'add', label: 'Add selected to the group', icon: 'fa-user-plus',
     run: (/** @type {string[]} */ avatars) => changeGroupMembers(avatars, false),
 });
-/** The view setting naming the group the editor's lists were drawn for (GROUP_EDITOR_GROUP). */
+/** View-state key holding the group id the editor lists were built for (GROUP_EDITOR_GROUP). */
 const GROUP_LISTS_GROUP = 'group_editor/group';
 
 
 /**
- * The group editor's lists of the characters to add (`candidates`) and of the members, in the old page's session:
- * made at their first use, drawn when the editor first shows a group, and made again for another group.
+ * Group editor lists: `candidates` (characters to add) and `members`. Created lazily, mounted when the editor first
+ * shows a group, and recreated when it shows a different group.
  * @type {{ candidates: CharacterList | null, members: CharacterList | null, drawn: boolean }}
  */
 const groupLists = { candidates: null, members: null, drawn: false };
@@ -1075,7 +1075,7 @@ function makeGroupList(kind) {
         view: viewHandle(members ? 'group_members' : 'group_candidates'),
         idPrefix: members ? 'group-members' : 'group-candidates',
         label: members ? t`a group's members` : t`the characters to add to a group`,
-        // Sorted, so that a change of the members' order alone asks the same query.
+        // Sorted so reordering members doesn't change the query.
         scope: () => (members ? { ids: [...editorMembers()].sort() } : { excludeIds: [...editorMembers()] }),
         groups: false,
         sorts: members ? [MEMBER_ORDER] : [],
@@ -1090,8 +1090,7 @@ function makeGroupList(kind) {
 }
 
 /**
- * The elements of the editor's markup a list is drawn into: its controls over its rows, its bulk controls and pages
- * above them.
+ * Builds the list's host elements inside the editor markup: header controls, bulk actions and pagination.
  * @param {'candidates' | 'members'} kind
  * @returns {import('./character-list.js').CharacterListHosts}
  */
@@ -1121,12 +1120,12 @@ function groupListHosts(kind) {
     };
 }
 
-/** @returns {import('./character-list.js').CharacterList[]} the editor's lists that are drawn */
+/** @returns {import('./character-list.js').CharacterList[]} Mounted editor lists. */
 function drawnGroupLists() {
     return groupLists.drawn ? [groupLists.candidates, groupLists.members].filter(list => list !== null) : [];
 }
 
-/** Prints the editor's lists again, each on its page: which characters are members may have changed. */
+/** Reprints the editor lists on their current pages, after membership changes. */
 function printGroupLists() {
     return Promise.all(drawnGroupLists().map(list => list.print(false)));
 }
@@ -1139,9 +1138,8 @@ function disposeGroupLists() {
 }
 
 /**
- * Shows the editor's lists for the group it opened. For another group than they were drawn for, they start over: the
- * tab's statements of their view settings are taken back and they are made again. The character list's are not
- * touched.
+ * Mounts the editor lists for `openGroupId`. If they were built for another group, disposes them and takes back their
+ * view settings first; the main character list's view settings are untouched.
  */
 async function showGroupLists() {
     const group = openGroupId ?? '';
@@ -1168,7 +1166,7 @@ async function showGroupLists() {
 }
 
 /**
- * Adds or removes members of the group the editor shows: on the server for a saved group, else in the new one.
+ * Adds or removes members: via the server for a saved group, else in `newGroupMembers`.
  * @param {string[]} avatars
  * @param {boolean} remove
  */
@@ -1193,7 +1191,7 @@ async function changeGroupMembers(avatars, remove) {
 }
 
 /**
- * The group editor's hosts and ports, for the page's start; its lists are drawn when it first shows a group.
+ * Group editor hosts and ports for page startup. Lists mount when the editor first shows a group.
  * @param {() => void} back
  */
 export function groupListsUi(back) {
@@ -1294,7 +1292,7 @@ function select_group_chats(groupId, skipAnimation) {
     }
 
     selectGroupTags(groupId);
-    void showGroupLists().catch(error => console.error('[groups] The group editor\'s lists were not drawn:', error));
+    void showGroupLists().catch(error => console.error('[groups] showGroupLists failed:', error));
 
     if (!openGroupId && $('#groupAddMemberListToggle .inline-drawer-content').css('display') !== 'block') {
         $('#groupAddMemberListToggle').trigger('click');
@@ -1311,7 +1309,7 @@ function select_group_chats(groupId, skipAnimation) {
 }
 
 /**
- * Stores the selected image as the group's avatar, as uploaded and uncropped.
+ * Saves `file` uncropped as the group avatar.
  * @param {File} file
  * @returns {Promise<void>}
  */
@@ -1330,7 +1328,7 @@ async function uploadGroupAvatar(file) {
  * @param {number} version
  * @param {string} path
  * @param {{ thumbnail?: string | null, thumbnail_still?: string | null }} thumbnails
- * @returns {boolean} whether a saved group shows it
+ * @returns {boolean} True if applied to a saved group (caller should persist); false for a draft or stale `version`.
  */
 function showGroupAvatar(id, version, path, thumbnails) {
     const avatarFields = { avatar_url: path, avatar_thumbnail: thumbnails.thumbnail ?? null, avatar_thumbnail_still: thumbnails.thumbnail_still ?? null };
@@ -1368,7 +1366,7 @@ async function restoreGroupAvatar() {
 }
 
 /**
- * Runs a row's action. The lists follow a saved group's change as the group store takes it.
+ * Handles a member row action. Lists of a saved group refresh via `groupsStore` updates.
  * @param {string} id
  * @param {string} action
  */
@@ -1386,8 +1384,8 @@ async function groupMemberAction(id, action) {
 /**
  * Opens a group chat by its ID and updates the UI accordingly.
  * @param {string} groupId ID of the group to open
- * @param {{ inTab?: boolean, preview?: boolean }} [options] `inTab`: the chat tab is where it should be already, as
- *   when it is drawn again or the tab was just opened; `preview` as `openInChatTab`'s
+ * @param {{ inTab?: boolean, preview?: boolean }} [options] `inTab`: skip `openInChatTab` because the tab is already
+ *   in place (redraw, or tab just opened). `preview`: passed to `openInChatTab`.
  * @returns {Promise<boolean>} Whether the group was opened
  */
 export async function openGroupById(groupId, { inTab = false, preview = undefined } = {}) {
@@ -1497,8 +1495,8 @@ async function createGroup() {
 }
 
 /**
- * Starts the group's chat over from its opening (`/api/chats/new`). With `deleteLine`, what only the line ending at
- * that message holds is deleted first.
+ * Starts a new chat from the tree root via `/api/chats/new`. `deleteLine` is a leaf message id: the server first
+ * deletes the messages only that branch holds.
  * @param {string} groupId Group ID
  * @param {{ deleteLine?: string|null }} [options]
  * @returns {Promise<void>}
@@ -1532,9 +1530,9 @@ export async function createNewGroupChat(groupId, { deleteLine = null } = {}) {
 }
 
 /**
- * Draws the group's chat as an action that opened it answered
+ * Renders a group chat from an already-received open response.
  * @param {string} groupId
- * @param {import('../script.js').OpenedChat} opened the answer, taken on with takeOpenedChat()
+ * @param {import('../script.js').OpenedChat} opened Result of `takeOpenedChat()`.
  * @returns {Promise<void>}
  */
 export async function showOpenedGroupChat(groupId, opened) {
@@ -1549,7 +1547,7 @@ export async function showOpenedGroupChat(groupId, opened) {
  * @param {FormData} formData Form data to send to the server
  * @param {object} [options={}] Options for the import
  * @param {boolean} [options.refresh] Whether to refresh the group chat list after import
- * @returns {Promise<string[]>} the messages the imported chats end at
+ * @returns {Promise<string[]>} Leaf node ids of the imported chats.
  */
 export async function importGroupChat(formData, { refresh = true } = {}) {
     formData.append('group_id', selected_group);
@@ -1588,12 +1586,12 @@ function stopAutoModeGeneration() {
 }
 
 let closeMemberPopout;
-/** @type {HTMLElement | null} where the popout draws the members list again, while it is open */
+/** @type {HTMLElement | null} Popout container; null while closed. */
 let memberPopoutHost = null;
 /** @type {(() => void) | null} */
 let disposeMemberPopout = null;
 
-/** Draws the members list again in the popout, as the editor now draws it. */
+/** Re-renders the members list into the open popout. */
 function drawMemberPopout() {
     if (!memberPopoutHost) return;
     disposeMemberPopout?.();
@@ -1629,8 +1627,8 @@ function doCurMemberListPopout() {
 }
 
 jQuery(() => {
-    // Made before the editor draws them, so that the tags their kept filters name are read with the character list's
-    // (tags.js restoreSavedTagFilters) and a filter on a tag gone is found.
+    // Create the lists at settings load, before the editor mounts them, so tags.js restoreSavedTagFilters sees their
+    // saved tag filters along with the character list's and can drop filters on deleted tags.
     eventSource.on(event_types.SETTINGS_LOADED, () => {
         for (const kind of /** @type {const} */ (['candidates', 'members'])) groupLists[kind] ??= makeGroupList(kind);
     });

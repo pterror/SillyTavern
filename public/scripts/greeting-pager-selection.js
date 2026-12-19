@@ -1,16 +1,16 @@
 /**
  * @typedef {object} GreetingSelection
- * @property {string|null} owner a character's avatar, or null for the create form
- * @property {number} index where the pager was
- * @property {number|undefined} id the greeting shown, undefined for one not saved yet
+ * @property {string|null} owner Character avatar; null for the create form.
+ * @property {number} index Pager position.
+ * @property {number|undefined} id Shown greeting's id; undefined if not saved yet.
  */
 
 /**
  * @param {GreetingSelection} selected
  * @param {string|null} owner
- * @param {(number|undefined)[]} ids the pager's greetings' ids
+ * @param {(number|undefined)[]} ids Greeting ids in pager order.
  * @param {number} length
- * @returns {number} the selected greeting's place, while the card has it; else the place the pager was, in range
+ * @returns {number} Index of `selected.id` if still present, else `selected.index` clamped to range.
  */
 export function selectedGreetingIndex(selected, owner, ids, length) {
     if (selected.owner !== owner) return 0;
@@ -23,9 +23,9 @@ export function selectedGreetingIndex(selected, owner, ids, length) {
 }
 
 /**
- * @param {GreetingSelection} current what the pager shows now
- * @param {string|null} owner the card the pager is filled with
- * @param {{ id: number } | undefined} kept the greeting the tab keeps shown for that card
+ * @param {GreetingSelection} current
+ * @param {string|null} owner Card the pager is being filled with.
+ * @param {{ id: number } | undefined} kept Greeting this tab last showed for `owner`.
  * @returns {GreetingSelection}
  */
 export function pagerSelection(current, owner, kept) {
