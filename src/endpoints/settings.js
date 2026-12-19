@@ -291,7 +291,7 @@ router.post('/save', async function (request, response) {
         if (!conflictCheck.ok) {
             return response.status(409).send({
                 result: 'conflict',
-                error: 'Settings were changed by another session since this client last loaded or saved them.',
+                error: 'Settings changed in another tab or device since this tab last loaded them.',
             });
         }
 
@@ -343,7 +343,7 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
                 status: 409,
                 body: {
                     result: 'conflict',
-                    error: 'Some of the settings keys in this update were changed by another session since this client last saw them.',
+                    error: 'Some of these settings changed in another tab or device since this tab last loaded them.',
                     conflictingKeys,
                 },
             };
@@ -383,7 +383,7 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
 /**
  * Middleware that applies settings changes carried with an action before the action reads settings, and reports the
  * result in a header. Refused changes fail the action.
- * @param {string} rejected the clause shown to the user when the changes are refused, e.g. "the message was not sent"
+ * @param {string} rejected the clause shown to the user when the changes are refused, e.g. "nothing was generated"
  * @returns {import('express').RequestHandler}
  */
 export function carriedSettings(rejected) {
@@ -394,13 +394,13 @@ export function carriedSettings(rejected) {
         try {
             const applied = await applySettingsChanges(request, carried?.keys, carried?.expectedHashes, carried?.displayedMacros);
             if (applied.status !== 200) {
-                return response.status(applied.status).send({ ...applied.body, settings_not_saved: true, error: { message: `The settings changed in another tab or device, so ${rejected}.` } });
+                return response.status(applied.status).send({ ...applied.body, settings_not_saved: true, error: { message: `Settings changed in another tab or device, so ${rejected}. Try again.` } });
             }
             response.setHeader('X-ST-Settings-Saved', encodeURIComponent(JSON.stringify(applied.body)));
             return next();
         } catch (error) {
             console.error('Could not apply carried settings changes:', error);
-            return response.status(500).send({ settings_not_saved: true, error: { message: `The settings changes could not be saved, so ${rejected}.` } });
+            return response.status(500).send({ settings_not_saved: true, error: { message: `Settings couldn't be saved, so ${rejected}.` } });
         }
     };
 }

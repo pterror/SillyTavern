@@ -308,7 +308,7 @@ async function abortKoboldCppRequest(request, url) {
 }
 
 //************** Ooba/OpenAI text completions API
-router.post('/status', carriedSettings('the connection was not checked'), async function (request, response) {
+router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
     let server = '';
     try {
         const backend = textServerOf(await connectionOfRequest(request));
@@ -348,7 +348,7 @@ router.post('/status', carriedSettings('the connection was not checked'), async 
     }
 });
 
-router.post('/props', carriedSettings('the server\'s properties were not read'), async function (request, response) {
+router.post('/props', carriedSettings('server properties weren\'t loaded'), async function (request, response) {
     let server = '';
     try {
         const connection = await connectionOfRequest(request);
@@ -843,7 +843,7 @@ async function serverOfType(request, type) {
     return backend?.type === type && backend.serverUrl ? backend : undefined;
 }
 
-ollama.post('/download', carriedSettings('the model was not downloaded'), async function (request, response) {
+ollama.post('/download', carriedSettings('the model wasn\'t downloaded'), async function (request, response) {
     try {
         const backend = await serverOfType(request, TEXTGEN_TYPES.OLLAMA);
         if (!request.body.name || !backend) return response.sendStatus(400);
@@ -878,7 +878,7 @@ const tabby = express.Router();
 // Fields of TabbyAPI's `DownloadRequest`.
 const TABBY_DOWNLOAD_FIELDS = ['repo_id', 'repo_type', 'folder_name', 'revision', 'token', 'include', 'exclude', 'chunk_limit', 'timeout'];
 
-tabby.post('/download', carriedSettings('the model was not downloaded'), async function (request, response) {
+tabby.post('/download', carriedSettings('the model wasn\'t downloaded'), async function (request, response) {
     try {
         const backend = await serverOfType(request, TEXTGEN_TYPES.TABBY);
         if (!backend) return response.sendStatus(400);

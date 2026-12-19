@@ -35,7 +35,7 @@ function normalizeUsage(usage) {
     };
 }
 
-router.post('/credits', carriedSettings('the credits were not read'), async (req, res) => {
+router.post('/credits', carriedSettings('credits weren\'t checked'), async (req, res) => {
     try {
         const key = connectionSecret(req.user.directories, (await connectionOfRequest(req)).secret);
 

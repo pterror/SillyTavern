@@ -1949,7 +1949,7 @@ async function sendAzureOpenAIRequest(request, response, persist, warnings = nul
 
 export const router = express.Router();
 
-router.post('/status', carriedSettings('the connection was not checked'), async function (request, statusResponse) {
+router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, statusResponse) {
     try {
         const connection = await connectionOfRequest(request);
         const source = chatSourceOf(connection);
@@ -2912,7 +2912,7 @@ async function handOffToolCalls({ chat, clientToolNames, stealthToolNames, leafN
         return {
             ok: false,
             status: 422,
-            message: `The backend called a tool named "${unknownCall?.function?.name}" that this request's "client_tools" didn't advertise.`,
+            message: `Backend called tool "${unknownCall?.function?.name}", which is not in client_tools.`,
         };
     }
 

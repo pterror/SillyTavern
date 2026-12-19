@@ -385,7 +385,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
 });
 
 
-router.post('/status', carriedSettings('the connection was not checked'), async function (request, response) {
+router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
     const connection = await connectionOfRequest(request);
     if (connection.type !== 'kobold' || connection.url === '') return response.sendStatus(400);
     const api_server = koboldApiOf(connection).replace('localhost', '127.0.0.1');

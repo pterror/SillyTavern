@@ -130,7 +130,7 @@ function getRepPenaltyWhitelist(model) {
 
 export const router = express.Router();
 
-router.post('/status', carriedSettings('the connection was not checked'), async function (req, res) {
+router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (req, res) {
     const api_key_novel = connectionSecret(req.user.directories, (await connectionOfRequest(req)).secret);
 
     if (!api_key_novel) {

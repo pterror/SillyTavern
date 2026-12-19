@@ -125,7 +125,7 @@ router.post('/batch', async (request, response) => {
  */
 function sendGroupSaveFailed(response, id, error) {
     console.error(`Could not save group ${id}:`, error);
-    return response.status(500).send({ error: 'The group could not be saved, so the change was not applied. See the server console for details.' });
+    return response.status(500).send({ error: 'Couldn\'t save the group, so the change wasn\'t applied. See the server console for details.' });
 }
 
 router.post('/create', async (request, response) => {

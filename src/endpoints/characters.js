@@ -563,7 +563,7 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
                 const saved = await store.chats.importChat({
                     tree: /** @type {bigint} */ (tree), treeSpeaker, name: chatName, messages, metadata: header?.chat_metadata, actor,
                 });
-                if (!saved.ok) throw new Error(`The chat "${chatName}" in the BYAF file could not be stored.`);
+                if (!saved.ok) throw new Error(`Couldn't import chat "${chatName}" from the BYAF file.`);
                 if (firstChatEnd === undefined) firstChatEnd = saved.node_ids.length ? saved.node_ids[saved.node_ids.length - 1] : null;
             }
             if (firstChatEnd !== undefined) {
@@ -1999,7 +1999,7 @@ async function runQuery(request, body, { compat = true } = {}) {
         ? { rows: [], entities: { offset: (page - 1) * pageSize, limit: pageSize, cursor: cursorIn }, total: undefined }
         : await listLead(lib, { folderCase, search: searchTerm, order: folderOrder, offset: (page - 1) * pageSize, limit: pageSize, cursor: cursorIn, includeTotal });
     if (lead === 'invalid-cursor') {
-        return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'The cursor was made for another sort: ask again without it.' });
+        return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'Cursor is for a different sort; retry without it.' });
     }
     const leadEndsPage = lead.entities.limit === 0;
 
@@ -2027,7 +2027,7 @@ async function runQuery(request, body, { compat = true } = {}) {
         ...(searchTerm ? { search: searchTerm } : {}),
     });
     if (result === 'invalid-cursor') {
-        return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'The cursor was made for another sort: ask again without it.' });
+        return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'Cursor is for a different sort; retry without it.' });
     }
 
     const listed = /** @type {{ id: string, isGroup?: boolean, type?: string }[]} */ ((includeHashes ? result.hashRows : result.rows) ?? []);
@@ -2835,7 +2835,7 @@ async function duplicateOneCharacter(request, avatarUrl) {
         });
     } catch (err) {
         console.error(`failed to save duplicate of "${avatar}":`, err);
-        return { ok: false, status: 500, error: `The duplicate of "${avatar}" could not be saved` };
+        return { ok: false, status: 500, error: `Couldn't save the duplicate of "${avatar}".` };
     }
     return { ok: true, newAvatar };
 }

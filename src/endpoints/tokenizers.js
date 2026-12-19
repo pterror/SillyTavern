@@ -152,7 +152,7 @@ async function getPathToDownloadedTokenizer(model) {
         }
 
         if (isDownloadBackedOff(model)) {
-            throw new Error(`The last download failed less than ${DOWNLOAD_RETRY_MS / 1000} s ago`);
+            throw new Error(`Last download failed less than ${DOWNLOAD_RETRY_MS / 1000} s ago; try again later.`);
         }
 
         try {

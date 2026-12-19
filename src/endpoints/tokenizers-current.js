@@ -181,7 +181,7 @@ router.post('/count', async function (request, response) {
     if (!texts) return response.sendStatus(400);
     try {
         const counted = await countWithConnection(request.user.directories, {}, texts);
-        return counted ? response.send(counted) : response.status(400).send({ error: 'No connection is chosen to count with.' });
+        return counted ? response.send(counted) : response.status(400).send({ error: 'No connection selected for token counting.' });
     } catch (error) {
         console.error(error);
         return response.sendStatus(500);

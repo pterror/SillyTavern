@@ -1579,7 +1579,7 @@ router.post('/import', validateAvatarUrlMiddleware, async function (request, res
             return response.send({ error: true });
         }
         return notSaved
-            ? response.send({ error: true, message: `${notSaved} of the chats could not be saved.`, node_ids: ends })
+            ? response.send({ error: true, message: `${notSaved} chats couldn't be saved.`, node_ids: ends })
             : response.send({ res: true, node_ids: ends });
     } catch (error) {
         console.error(error);

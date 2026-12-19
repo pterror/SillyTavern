@@ -88,7 +88,7 @@ async function generationTarget(request, response, { needsOwner = true } = {}) {
     const context = await settingsContextOf(request.user.directories, { avatar, groupId, request });
     const api = apiOf(await reachedConnectionFor(request.user.directories, context));
     if (api === undefined || !Object.hasOwn(GENERATORS, api)) {
-        response.status(400).send({ error: { message: 'No API is chosen to generate with: choose one in API Connections.' } });
+        response.status(400).send({ error: { message: 'No API selected. Choose one in API Connections.' } });
         return null;
     }
     response.setHeader('X-ST-Connection', api);

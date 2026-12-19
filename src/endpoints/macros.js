@@ -126,7 +126,7 @@ export async function withNamesFilled(request, scope, texts) {
     return texts.map(text => substituteNames(text, names));
 }
 
-router.post('/values', carriedSettings('no macros were filled in'), storeRoute('filling in macros', async (request, response) => {
+router.post('/values', carriedSettings('macros weren\'t filled in'), storeRoute('filling in macros', async (request, response) => {
     const macros = request.body?.macros;
     if (!Array.isArray(macros) || macros.length > MAX_MACROS || !macros.every(m => typeof m === 'string' && m.length <= MAX_MACRO_LENGTH)) {
         return response.status(400).send({ error: `macros must be a list of at most ${MAX_MACROS} texts` });
