@@ -74,7 +74,7 @@
 
 ## Worldbuilding and lore
 
-- Worldbuilding preview screen (`docs/design/worldbuilding.md`, Screens): it should have shipped with the page.
+- Worldbuilding preview screen: type text or pick messages and see which entries come up, what brought each up and what the budget cut, drawn in their looks; sample text kept per world; mockup linked from `docs/design/worldbuilding.md`. It should have shipped with the page.
 - Redesign "Lorebook entries used for this reply" with worldbuilding; activation records and per-message trigger highlighting. The Look screen has no control for a mark of a non-latest reply.
 - A card's own book name isn't editable on its page (`WorldPage.tsx`).
 - Give global lorebooks a real order instead of the leading-space hack.
