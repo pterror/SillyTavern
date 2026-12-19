@@ -77,7 +77,7 @@ export let model_list = [];
 
 const oai_settings = strictContainer('oai_settings', structuredClone(default_settings));
 
-// A saved proxy's password is a stored secret (`SECRET_KEYS.PROXY`), named by `secret_id`.
+// `secret_id` is the id of the proxy password in the secrets store (`SECRET_KEYS.PROXY`).
 export let proxies = [
     {
         name: 'None',
@@ -988,8 +988,8 @@ function groupModelsByVendor(array, source) {
 }
 
 /**
- * Shows a setting's value in its control, if it has one, firing no handler.
- * @param {string} key of `oai_settings`
+ * Updates the setting's control, if any, without firing its handlers.
+ * @param {string} key `oai_settings` key
  */
 function showControlOf(key) {
     const settingToUpdate = Object.values(settingsToUpdate).find(([_, k]) => k === key);
@@ -1014,14 +1014,14 @@ function showControlOf(key) {
     }
 }
 
-/** The logit bias presets: those stating the logit bias alone. */
+/** Presets whose only setting is `CHAT_LOGIT_BIAS`. */
 function biasPresets() {
     return newUi().presets.all().filter(preset => Object.keys(preset.settings).length === 1 && Object.hasOwn(preset.settings, CHAT_LOGIT_BIAS.name));
 }
 
 /**
- * The name of the logit bias preset giving the tab its logit bias, or null when none is on: of those switched on, the
- * closest (the levels are listed broadest first).
+ * Name of the effective logit bias preset, or null if none is on. Levels are ordered broadest first, so the last one
+ * switched on wins.
  */
 function biasPresetOn() {
     const names = new Set(biasPresets().map(preset => preset.name));
@@ -1030,11 +1030,11 @@ function biasPresetOn() {
 }
 
 /**
- * The logit bias preset the editor shows and its entries, which the editor changes and stores a moment later.
+ * Preset shown in the logit bias editor. Edits mutate `entries` and are saved by `storeBiasSoon`.
  * @type {{ name: string | null, entries: { id?: string, text: string, value: number }[] }}
  */
 let shownBias = { name: null, entries: [] };
-/** @type {typeof shownBias | null} the entries changed and not stored yet */
+/** @type {typeof shownBias | null} pending save */
 let unstoredBias = null;
 let storeBiasTimer;
 
@@ -1057,12 +1057,11 @@ async function storeBias() {
 }
 
 /**
- * Shows the preset's entries in the editor.
  * @param {string | null} name
  * @param {unknown} entries
  */
 function showBiasEntries(name, entries) {
-    // The presets' list is reactive state, which structuredClone refuses.
+    // Preset settings are reactive proxies, which structuredClone rejects.
     shownBias = { name, entries: Array.isArray(entries) ? JSON.parse(JSON.stringify(entries)) : [] };
     const list = $('.openai_logit_bias_list');
     list.empty();
@@ -1087,7 +1086,7 @@ function showBiasEntries(name, entries) {
     });
 }
 
-/** Lists the logit bias presets, the one switched on selected, and shows its entries. */
+/** Fills the preset dropdown, selects the effective preset and shows its entries. */
 function showBiasPresets() {
     if (!newUiStarted()) return;
     const presets = biasPresets();
@@ -1108,7 +1107,7 @@ function showBiasPresets() {
         option.selected = preset.name === on;
         select.append(option);
     }
-    // The editor's changes not stored yet are what it shows.
+    // Keep showing unsaved edits rather than the stored entries.
     if (unstoredBias !== null && unstoredBias.name === on) return;
     const entries = presets.find(preset => preset.name === on)?.settings[CHAT_LOGIT_BIAS.name] ?? [];
     if (shownBias.name === on && JSON.stringify(shownBias.entries) === JSON.stringify(entries)) return;
@@ -1116,13 +1115,13 @@ function showBiasPresets() {
 }
 
 /**
- * Shows chat completion settings as the server resolves them for the window's range, as a preset switched on or off
- * changes them, firing no save handlers; the prompt manager and extensions are told which (`OAI_PRESET_CHANGED_AFTER`).
- * @param {Record<string, any>} values the settings changed, by key in `oai_settings`, but for the connection's
+ * Applies server-resolved chat completion settings (e.g. after a preset is switched on or off) without firing save
+ * handlers, then emits `OAI_PRESET_CHANGED_AFTER` with the changed keys.
+ * @param {Record<string, any>} values changed settings by `oai_settings` key, excluding connection settings
  */
 export async function chatCompletionFromServer(values) {
     for (const [key, value] of Object.entries(values)) {
-        // The settings panel shows a server-owned setting from the view; assigning one would write it back.
+        // Server-owned settings are shown from the view; assigning them here would write them back.
         if (SERVER_OWNED.has(`oai_settings.${key}`) && newUiStarted()) continue;
         oai_settings[key] = value;
         showControlOf(key);
@@ -1218,8 +1217,7 @@ async function getStatusOpen() {
     }
 
     try {
-        // The server checks the connection as the settings have it, with the changes not yet saved; the open chat's
-        // character or group names the custom headers' macros.
+        // Sends unsaved settings along so the check uses them. The chat macro scope resolves macros in custom headers.
         const response = await postCarryingSettings('/api/backends/chat-completions/status', chatMacroScope() ?? {}, {
             signal: abortStatusCheck.signal,
             cache: 'no-cache',
@@ -1253,7 +1251,7 @@ async function getStatusOpen() {
 }
 
 /**
- * Switches the logit bias preset on, taking back the level's own statement of the logit bias, and shows it.
+ * Saves pending edits, switches preset `name` on and shows `entries`.
  * @param {string} name
  * @param {unknown} entries
  */
@@ -1331,7 +1329,7 @@ function createLogitBiasListItem(entry) {
 }
 
 /**
- * Makes a logit bias preset of the entries and switches it on.
+ * Creates logit bias preset `name` from `entries` and switches it on.
  * @param {string} name
  * @param {unknown[]} entries
  */
@@ -1429,8 +1427,8 @@ async function onLogitBiasPresetDeleteClick() {
 }
 
 /**
- * Shows connection values the page was given, and reads the source's models again.
- * @param {string[]} keys the `oai_settings` keys given
+ * Updates controls for the given connection settings and reloads the model list.
+ * @param {string[]} keys `oai_settings` keys
  */
 export function showChatCompletionConnection(keys) {
     for (const [selector, setting, isCheckbox, isConnection] of Object.values(settingsToUpdate)) {
@@ -2098,10 +2096,10 @@ export function loadProxyPresets(settings) {
 }
 
 /**
- * Uses a saved proxy, its password the connection's chosen secret.
+ * Selects proxy preset `name` (creating it if needed) and makes its password the connection's chosen secret.
  * @param {string} name
  * @param {string} url
- * @param {string} [secretId] the stored proxy password's id
+ * @param {string} [secretId] secrets store id of the proxy password
  */
 function setProxyPreset(name, url, secretId) {
     const preset = proxies.find(p => p.name === name);
@@ -2118,20 +2116,19 @@ function setProxyPreset(name, url, secretId) {
     $('#openai_reverse_proxy_name').val(name);
     oai_settings.reverse_proxy = url;
     $('#openai_reverse_proxy').val(oai_settings.reverse_proxy);
-    // A saved proxy's password is the secret the connection through it sends.
     if (url && secretId) chooseSecret(secretId);
     showProxyPassword();
     reconnectOpenAi();
 }
 
-/** Shows whether the proxy in use has a stored password; the field takes a new one. */
+/** Clears the password field; its placeholder shows whether the selected proxy has a stored password. */
 function showProxyPassword() {
     const stored = Boolean(oai_settings.reverse_proxy && selected_proxy?.secret_id && selected_proxy.secret_id === oai_settings.secret_id);
     $('#openai_proxy_access_key').val('').attr('placeholder', stored ? t`Password stored. Type to replace it.` : '');
 }
 
 /**
- * Stores a typed proxy password in the secrets store, as the proxy's and the connection's chosen secret.
+ * Stores `password` in the secrets store and makes it the selected proxy's and the connection's chosen secret.
  * @param {string} password
  */
 async function storeProxyPassword(password) {
@@ -2339,7 +2336,7 @@ export function bindChatCompletionSettings(settings) {
 }
 
 export function initOpenAI() {
-    // The setting `connection/secret`, held at both objects' `secret_id`.
+    // `connection/secret` is stored in both `oai_settings.secret_id` and `textgenerationwebui_settings.secret_id`.
     bindChosenSecret({
         get: () => oai_settings.secret_id ?? '',
         set: (id) => {

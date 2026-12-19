@@ -125,7 +125,6 @@ export const POLLINATIONS_ENDPOINT = {
     AUTHENTICATED: 'authenticated',
     ANONYMOUS: 'anonymous',
 };
-// The settings' defaults are their schema entries'; the bias presets are given here.
 export const default_settings = pageDefaults('oai_settings');
 /**
  * @param {ChatCompletionSettings} settings
@@ -175,8 +174,7 @@ const keyOf = (/** @type {import('../../packages/areas/settings/setting.js').Set
     pageKeyOf(declaration, 'oai_settings', key);
 
 /**
- * Each chat completion preset file's key: the page's control, the setting's key in `oai_settings`, whether the control
- * is a checkbox, and whether the setting is the connection's.
+ * Chat completion preset file key -> [control selector, `oai_settings` key, is checkbox, is a connection setting].
  * @type {Record<string, [string, string, boolean, boolean]>}
  */
 export const settingsToUpdate = {

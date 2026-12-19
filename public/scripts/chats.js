@@ -121,7 +121,7 @@ export async function hideChatMessageRange(start, end, unhide, nameFitler = null
     refreshSwipeButtons();
 
     await chatOpEditMany(changed).catch(error =>
-        console.error('Could not save the hidden state for those messages:', error));
+        console.error('hideChatMessageRange: chatOpEditMany failed', error));
 }
 
 export async function populateFileAttachment(message, inputId = 'file_form_input') {
@@ -327,7 +327,7 @@ async function deleteMessageFile(messageBlock, messageId, fileIndex) {
     const updated = updateIn(messageId, ['extra', 'files'], (list) => list.filter((_, i) => i !== fileIndex));
 
     await chatOpEdit(messageId).catch(error =>
-        console.error('Could not save the file removal for that message:', error));
+        console.error('deleteMessageFile: chatOpEdit failed', error));
     await deleteFileFromServer(url);
 
     appendMediaToMessage(updated, messageBlock);
@@ -366,7 +366,7 @@ async function viewMessageFile(messageId, fileIndex) {
 }
 
 /**
- * Asks for a file and attaches it to the message
+ * Prompts for a file and attaches it to message `messageId`.
  * @param {number} messageId
  */
 export function embedMessageFile(messageId) {
@@ -399,7 +399,7 @@ export function embedMessageFile(messageId) {
         await populateFileAttachment(message, 'embed_file_input');
         appendMediaToMessage(chat[messageId], chatElement.children('.mes').filter(`[mesid="${messageId}"]`));
         await chatOpEdit(messageId).catch(error =>
-            console.error('Could not save the embedded file for that message:', error));
+            console.error('embedMessageFile: chatOpEdit failed', error));
     }
 }
 
@@ -476,19 +476,17 @@ async function migrateAllowGlobalStylesToDb() {
 }
 
 /**
- * The scope a card's creator's notes limit their style rules to: the element they are shown in, unless the card's
- * styles are allowed everywhere
  * @param {string} avatarId
- * @param {string} displayedIn the selector of the element the notes are shown in
- * @returns {string} the selector rules are prefixed with, '' for none
+ * @param {string} displayedIn selector of the element showing the creator's notes
+ * @returns {string} selector prefix for the notes' style rules; '' if the card's global styles are allowed
  */
 export function creatorNotesStyleScope(avatarId, displayedIn) {
     return new StylesPreference(avatarId).get() ? '' : `${displayedIn} `;
 }
 
 /**
- * Asks whether the character's card styles apply to the whole app or only to its creator's notes.
- * @param {string | null} [avatar] the character; the chat's by default
+ * Dialog to choose whether a card's styles apply globally or only to its creator's notes.
+ * @param {string | null} [avatar] defaults to the open chat's character
  */
 export async function openGlobalStylesPreferenceDialog(avatar = null) {
     if (avatar === null && selected_group) {
@@ -614,7 +612,7 @@ const MEDIA_FORBIDDEN_FOR = 'external_media_forbidden_overrides';
 
 /**
  * @param {string} name
- * @returns {string[]} the characters (by avatar) and groups (by id) the list names
+ * @returns {string[]} character avatars and group ids
  */
 function entityList(name) {
     const list = viewState(name, []);
@@ -622,7 +620,7 @@ function entityList(name) {
 }
 
 /**
- * @param {string} id a character's avatar or a group's id
+ * @param {string} id character avatar or group id
  * @returns {'allow' | 'forbid' | 'global'}
  */
 function mediaPreferenceOf(id) {
@@ -632,7 +630,7 @@ function mediaPreferenceOf(id) {
 }
 
 /**
- * @param {string} id a character's avatar or a group's id
+ * @param {string} id character avatar or group id
  * @param {'allow' | 'forbid' | 'global'} preference
  */
 function stateMediaPreference(id, preference) {
@@ -644,7 +642,7 @@ function stateMediaPreference(id, preference) {
     setViewState(MEDIA_FORBIDDEN_FOR, forbidden);
 }
 
-/** Explicit entity data for the Solid group editor; preference writes never re-resolve a different chat. */
+/** For the Solid group editor, which passes the group id explicitly instead of using the open chat. */
 export function groupMediaPreference(id) {
     return mediaPreferenceOf(id);
 }
@@ -655,8 +653,8 @@ export async function setGroupMediaPreference(id, preference) {
 }
 
 /**
- * The open chat's external media preference, kept by its character or group: what is picked is that one's, and its
- * chat is shown again only while it is still the open one.
+ * Dialog for the open chat's character or group external media preference. The chat is reloaded only if it is
+ * still open when the choice is made.
  */
 export async function openExternalMediaOverridesDialog() {
     const entityId = getCurrentEntityId();
@@ -931,7 +929,7 @@ async function deleteMessageMedia(messageId, mediaIndex, messageBlock) {
     }
 
     await chatOpEdit(messageId).catch(error =>
-        console.error('Could not save the media removal for that message:', error));
+        console.error('deleteMessageMedia: chatOpEdit failed', error));
     appendMediaToMessage(updatedMessage, messageBlock);
 }
 
@@ -959,7 +957,7 @@ async function switchMessageMediaDisplay(messageId, messageBlock, targetDisplay)
     message = chat[messageId];
 
     await chatOpEdit(messageId).catch(error =>
-        console.error('Could not save the media display mode for that message:', error));
+        console.error('switchMessageMediaDisplay: chatOpEdit failed', error));
     appendMediaToMessage(message, messageBlock);
 }
 
@@ -1060,7 +1058,7 @@ export function addDOMPurifyHooks() {
 }
 
 /**
- * Says once for the open character or group that media from other sites was hidden, and how to allow it
+ * Shows a one-time toast per character or group that external media was blocked, and how to allow it.
  */
 export function warnExternalMediaBlocked() {
     const warningShownKey = `mediaWarningShown:${getCurrentEntityId()}`;
@@ -1124,7 +1122,7 @@ async function onImageSwiped(messageId, element, direction) {
     }
 
     await chatOpEdit(messageId).catch(error =>
-        console.error('Could not save the swiped media index for that message:', error));
+        console.error('onImageSwiped: chatOpEdit failed', error));
     appendMediaToMessage(chat[messageId], element);
 }
 
