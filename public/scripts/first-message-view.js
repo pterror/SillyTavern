@@ -1,25 +1,25 @@
 /**
- * @typedef {object} ShownFirstMessage the opening a session shows, as the server sends it
+ * @typedef {object} ShownFirstMessage root message of the chat tree, as returned by the server
  * @property {string} mes
  * @property {string} [name]
  * @property {boolean} [is_user]
  * @property {boolean} [is_system]
- * @property {string} [original_avatar] the character who says it, when it is not the chat's own (a group member)
- * @property {string} [force_avatar] the avatar it is drawn with, with `original_avatar`
+ * @property {string} [original_avatar] speaking group member's avatar, when not the chat's own character
+ * @property {string} [force_avatar] avatar to render; set together with `original_avatar`
  * @property {string|number} [send_date]
  * @property {Record<string, unknown>} [extra]
- * @property {string|null} node_id null for a card greeting no stored opening holds
- * @property {number} sibling_index its place among the tree's openings
+ * @property {string|null} node_id null for an unstored card greeting
+ * @property {number} sibling_index index among the tree's root siblings
  * @property {number} sibling_count
- * @property {{ id: number, hash: number, avatar: string } | null} [greeting] the card greeting it is, while it is that
- *   greeting with its current text
+ * @property {{ id: number, hash: number, avatar: string } | null} [greeting] source card greeting; absent or null once
+ *   `mes` no longer matches that greeting's current text
  */
 
 /**
  * @typedef {object} PageFirstMessage
- * @property {Record<string, any>|undefined} first the page's first message
- * @property {number} count how many messages the page shows
- * @property {(alt: ShownFirstMessage) => string | null} greetingNodeId the node id of an unstored card greeting
+ * @property {Record<string, any>|undefined} first `chat[0]`
+ * @property {number} count `chat.length`
+ * @property {(alt: ShownFirstMessage) => string | null} greetingNodeId provisional node id for an unstored card greeting
  * @property {(nodeId: unknown) => boolean} isStored
  * @property {(nodeId: unknown) => boolean} isProvisional
  */
@@ -35,9 +35,9 @@
  */
 
 /**
- * What the page does with the opening its session shows: a page showing only an opening from the card shows the one
- * the server names; a page showing a line under an opening keeps its text and takes only its place.
- * @param {ShownFirstMessage | null} shown null when the tree has no opening
+ * Reconciles `chat[0]` with the server's root message. A chat holding only a provisional greeting takes the server's
+ * message; a stored root, or one with replies under it, keeps its text and updates only its swipe `place`.
+ * @param {ShownFirstMessage | null} shown null when the tree has no root message
  * @param {PageFirstMessage} page
  * @returns {FirstMessageView}
  */

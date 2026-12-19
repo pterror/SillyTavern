@@ -80,7 +80,7 @@ export function migrateInstructModeSettings(settings) {
 }
 
 
-/** A context template's prompt list, which no control edits. */
+/** Context template keys holding the prompt list; no entry in `contextControls` edits them. */
 export const CONTEXT_PROMPT_KEYS = Object.freeze(['prompts', 'prompt_order']);
 
 export const contextControls = [

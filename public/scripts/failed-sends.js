@@ -39,7 +39,7 @@ let deps;
  * @property {boolean} [pending]
  */
 
-/** @typedef {{ type: 'character'|'group', id: string, chatId: string }} ChatOwner the chat a send was made in */
+/** @typedef {{ type: 'character'|'group', id: string, chatId: string }} ChatOwner */
 /** @typedef {{ type: string, id: string }} Owner */
 
 /** @typedef {'spot'|'moved'|'elsewhere'} FailedSendMode */
@@ -328,7 +328,7 @@ async function saveHere(entry, mode) {
             }
         }
     } catch (error) {
-        console.error('Saving the message again failed:', error);
+        console.error('failedSends: saveHere failed:', error);
     }
     if (!saved) {
         setNoticeText(entry.key, deps.t`Saving it again didn't work. Your message is still kept here, also after a reload.`);
@@ -349,7 +349,7 @@ async function replyTo(entry) {
     try {
         nodeId = (await deps.chatOpAppendAfter(entry.after, index, index + 1, { silent: true })).node_ids[0];
     } catch (error) {
-        console.error('Saving the message as a reply failed:', error);
+        console.error('failedSends: replyTo failed:', error);
     }
     if (!deps.isStoredNodeId(nodeId)) {
         setNoticeText(entry.key, deps.t`Saving it didn't work. Your message is still kept here, also after a reload.`);
@@ -416,20 +416,20 @@ function placeFailedSends(options = {}) {
     return placing;
 }
 
-/** An unstored opening's id as the page made it before card greetings were named by their id: `card:` and a hash */
+/** Provisional node id of an unstored greeting before ids were derived from the card greeting: `card:<hash>`. */
 const LEGACY_GREETING_ID = /^card:\d+$/;
 
 /**
  * @param {{ name?: unknown, mes?: unknown }} message
- * @returns {string} the id an opening with this speaker and text had before card greetings were named by their id
+ * @returns {string} legacy `card:<hash>` id for this greeting's name and text
  */
 function legacyGreetingId(message) {
     return `card:${getStringHash(`c${message.name ?? ''} ${message.mes ?? ''}`)}`;
 }
 
 /**
- * The send, after the opening it was written after once that is stored. One written after an opening's id from before
- * card greetings were named by their id is moved to the id of the opening with that speaker and text.
+ * If `entry.after` is a provisional greeting id (current or legacy `card:<hash>`) and that greeting is now stored,
+ * rewrites `entry.after` to the stored node id and persists the entry.
  * @param {Owner} context
  * @param {FailedSend} entry
  * @returns {FailedSend}
