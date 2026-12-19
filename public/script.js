@@ -73,7 +73,6 @@ import {
     power_user,
     switchMaxContextSize,
     registerDebugFunction,
-    flushEphemeralStoppingStrings,
     resetMovableStyles,
     markCharacterEditorCountsStale,
     applyPowerUserSettings,
@@ -3734,7 +3733,6 @@ export function unblockGeneration(type) {
     is_send_press = false;
     activateSendButtons();
     setGenerationProgress(0);
-    flushEphemeralStoppingStrings();
 }
 
 /**

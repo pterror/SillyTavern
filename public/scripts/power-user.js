@@ -3,7 +3,6 @@ import { Fuse } from '../lib.js';
 import {
     saveSettingsDebounced,
     reloadCurrentChat,
-    substituteNames,
     getSelectionState,
     getFirstDisplayedMessageId,
     setAnimationDuration,
@@ -31,7 +30,6 @@ import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
 import { t } from './i18n.js';
 import { initKeySettings } from './key-settings.js';
 import { applyMacroColors, macroColorsOf } from './macro-colors.js';
-import { THEME_FIELDS } from './theme-fields.js';
 import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
@@ -124,8 +122,7 @@ export const toastPositionClasses = [
     'toast-bottom-right',
 ];
 
-export const MAX_CONTEXT_DEFAULT = 8192;
-export const MAX_RESPONSE_DEFAULT = 2048;
+const MAX_CONTEXT_DEFAULT = 8192;
 const MAX_CONTEXT_UNLOCKED = 512 * 1024;
 
 const defaultToastPosition = THEME_TOASTR_POSITION.schema.default;
@@ -137,7 +134,7 @@ const avatar_styles = {
     ROUNDED: 3,
 };
 
-export const chat_styles = {
+const chat_styles = {
     DEFAULT: 0,
     BUBBLES: 1,
     DOCUMENT: 2,
@@ -808,25 +805,6 @@ export function switchMaxContextSize() {
     }
 }
 
-// Fetch a compiled object of all preset settings
-export function getContextSettings() {
-    let compiledSettings = {};
-
-    contextControls.forEach((control) => {
-        let value = power_user.context[control.property];
-
-        // Force to a boolean if the setting is a checkbox
-        if (control.isCheckbox) {
-            value = !!value;
-        }
-
-        compiledSettings[control.property] = value;
-    });
-    for (const key of CONTEXT_PROMPT_KEYS) compiledSettings[key] = structuredClone(power_user.context[key]);
-
-    return compiledSettings;
-}
-
 /**
  * Shows the context template's values as the server resolves them for the window's range.
  * @param {Record<string, any>} values with its settings kept on `power_user`
@@ -882,42 +860,6 @@ async function loadContextSettings() {
     });
 }
 
-
-/**
- * Common function to perform fuzzy search with optional caching
- * @template T
- * @param {string} type - Type of search from fuzzySearchCategories
- * @param {T[]} data - Data array to search in
- * @param {Array<{name: string, weight: number, getFn?: (obj: T) => string}>} keys - Fuse.js keys configuration
- * @param {string} searchValue - The search term
- * @param {Object.<string, { resultMap: Map<string, any> }>} [fuzzySearchCaches=null] - Optional fuzzy search caches
- * @returns {import('fuse.js').FuseResult<T>[]} Results as items with their score
- */
-export function performFuzzySearch(type, data, keys, searchValue, fuzzySearchCaches = null) {
-    // Check cache if provided
-    if (fuzzySearchCaches) {
-        const cache = fuzzySearchCaches[type];
-        if (cache?.resultMap.has(searchValue)) {
-            return cache.resultMap.get(searchValue);
-        }
-    }
-
-    const fuse = new Fuse(data, {
-        keys: keys,
-        includeScore: true,
-        ignoreLocation: true,
-        useExtendedSearch: true,
-        threshold: 0.2,
-    });
-
-    const results = fuse.search(searchValue);
-
-    // Store in cache if provided
-    if (fuzzySearchCaches) {
-        fuzzySearchCaches[type].resultMap.set(searchValue, results);
-    }
-    return results;
-}
 
 /** @type {{ characters: import('fuse.js').default?, groups: import('fuse.js').default?, tags: import('fuse.js').default? }} */
 const persistentFuseIndexes = { characters: null, groups: null, tags: null };
@@ -1054,14 +996,6 @@ function updateRandomSortRerollVisibility() {
 }
 
 /**
- * Gets a snapshot of the current theme settings.
- * @param {string} name Name of the theme
- */
-export function getThemeObject(name) {
-    return { name, ...Object.fromEntries(THEME_FIELDS.map(field => [field, power_user[field]])) };
-}
-
-/**
  * Imports a theme file as the preset with its name, which is then switched on at the top of the window's range, with
  * that level's own theme settings taken back.
  * @param {File} file
@@ -1106,28 +1040,6 @@ export function resetMovableStyles(id) {
             panel.style[style] = '';
         });
     }
-}
-
-const EPHEMERAL_STOPPING_STRINGS = [];
-
-/**
- * Adds a stopping string to the list of stopping strings that are only used for the next generation.
- * @param {string} value The stopping string to add
- */
-export function addEphemeralStoppingString(value) {
-    if (!EPHEMERAL_STOPPING_STRINGS.includes(value)) {
-        console.debug('Adding ephemeral stopping string:', value);
-        EPHEMERAL_STOPPING_STRINGS.push(value);
-    }
-}
-
-export function flushEphemeralStoppingStrings() {
-    if (EPHEMERAL_STOPPING_STRINGS.length === 0) {
-        return;
-    }
-
-    console.debug('Flushing ephemeral stopping strings:', EPHEMERAL_STOPPING_STRINGS);
-    EPHEMERAL_STOPPING_STRINGS.splice(0, EPHEMERAL_STOPPING_STRINGS.length);
 }
 
 /** @returns {boolean} whether an edit of a message or a field saves itself as it is typed */
@@ -1287,59 +1199,6 @@ function generatedTextFiltered(text) {
     }
 
     return false;
-}
-
-/**
- * Gets the custom stopping strings from the power user settings.
- * @param {number | undefined} limit Number of strings to return. If 0 or undefined, returns all strings.
- * @returns {string[]} An array of custom stopping strings
- */
-export function getCustomStoppingStrings(limit = undefined) {
-    function getPermanent() {
-        try {
-            // If there's no custom stopping strings, return an empty array
-            if (!power_user.custom_stopping_strings) {
-                return [];
-            }
-
-            // Parse the JSON string
-            let strings = JSON.parse(power_user.custom_stopping_strings);
-
-            // Make sure it's an array
-            if (!Array.isArray(strings)) {
-                return [];
-            }
-
-            // Make sure all the elements are strings and non-empty.
-            strings = strings.filter(s => typeof s === 'string' && s.length > 0);
-
-            // Substitute params if necessary
-            if (power_user.custom_stopping_strings_macro) {
-                strings = strings.map(x => substituteNames(x));
-            }
-
-            return strings;
-        } catch (error) {
-            // If there's an error, return an empty array
-            console.warn('Error parsing custom stopping strings:', error);
-            return [];
-        }
-    }
-
-    const permanent = getPermanent();
-    const ephemeral = EPHEMERAL_STOPPING_STRINGS;
-    const strings = [...permanent, ...ephemeral];
-
-    // Apply the limit. If limit is 0, return all strings.
-    if (limit > 0) {
-        return strings.slice(0, limit);
-    }
-
-    return strings;
-}
-
-export function forceCharacterEditorTokenize() {
-    $('#rm_ch_create_block').trigger('input');
 }
 
 export function markCharacterEditorCountsStale() {

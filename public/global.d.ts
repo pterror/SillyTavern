@@ -1,4 +1,4 @@
-import { power_user, getThemeObject } from './scripts/power-user';
+import { power_user } from './scripts/power-user';
 import { oai_settings } from './scripts/chat-completion-settings';
 import { textgenerationwebui_settings } from './scripts/textgen-settings';
 import { FileAttachment } from './scripts/chats';
@@ -16,7 +16,6 @@ declare global {
     type MessageTimestamp = string | number | Date;
     type Character = import('./scripts/char-data').v1CharData;
     type ChatMessageExtra = BaseMessageExtra & Partial<ReasoningMessageExtra> & Record<string, any>;
-    type Theme = ReturnType<typeof getThemeObject>;
 
     interface Group {
         id: string;

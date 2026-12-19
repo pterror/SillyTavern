@@ -18,16 +18,6 @@ import { showReasoningText } from './message-text.js';
 import { cancelDebounce, copyText, debounce, setDatasetProperty, trimSpaces } from './utils.js';
 import { ReasoningType, reasoningOf, splitReasoningBlock, withReasoning } from './reasoning-block.js';
 
-export { ReasoningType };
-
-/**
- * @typedef {object} ReasoningTemplate
- * @property {string} name - The name of the template
- * @property {string} prefix - Reasoning prefix
- * @property {string} suffix - Reasoning suffix
- * @property {string} separator - Reasoning separator
- */
-
 /**
  * @param {string} [api]
  * @returns {boolean}
@@ -95,7 +85,7 @@ function toggleReasoningAutoExpand() {
  * Check if the model supports reasoning, but does not send back the reasoning
  * @returns {boolean} True if the model supports reasoning
  */
-export function isHiddenReasoningModel() {
+function isHiddenReasoningModel() {
     if (!isOpenAiApi()) {
         return false;
     }
@@ -139,7 +129,7 @@ export function updateReasoningUI(messageIdOrElement, { reset = false } = {}) {
  * @readonly
  * @enum {string}
  */
-export const ReasoningState = {
+const ReasoningState = {
     None: 'none',
     Thinking: 'thinking',
     Done: 'done',
@@ -944,49 +934,6 @@ function setReasoningEventHandlers() {
 
 /** @type {WeakMap<Element, { editor: import('./chat-text/editor.js').ChatEditor, autosave: () => void }>} each open reasoning editor, by its element, and its autosave, which waits for a pause in typing */
 const reasoningEditors = new WeakMap();
-
-/**
- * Parses reasoning from a string using the power user reasoning settings or optional template.
- * @typedef {Object} ParsedReasoning
- * @property {string} reasoning Reasoning block
- * @property {string} content Message content
- * @param {string} str Content of the message
- * @param {Object} options Optional arguments
- * @param {boolean} [options.strict=true] Whether the reasoning block **has** to be at the beginning of the provided string (excluding whitespaces), or can be anywhere in it
- * @param {ReasoningTemplate} template Optional reasoning template to use instead of power_user.reasoning
- * @returns {ParsedReasoning|null} Parsed reasoning block and message content
- */
-export function parseReasoningFromString(str, { strict = true } = {}, template = null) {
-    template = template ?? power_user.reasoning;
-    return splitReasoningBlock(String(str), { prefix: template.prefix, suffix: template.suffix, trimSpaces: true }, { strict });
-}
-
-/**
- * Formats reasoning and content into a string using the reasoning template.
- * This is the inverse of parseReasoningFromString.
- * @typedef {Object} FormattedReasoning
- * @property {string} formatted The formatted string with reasoning wrapped in prefix/suffix
- * @property {string} contentOnly The content without reasoning
- * @param {string} reasoning The reasoning/thinking text
- * @param {string} content The main content/response text
- * @param {ReasoningTemplate} [template=null] Optional template to use. Defaults to power_user.reasoning
- * @returns {FormattedReasoning} Object containing both formatted (reasoning + content) and contentOnly
- */
-export function formatReasoning(reasoning, content, template = null) {
-    template = template ?? power_user.reasoning;
-
-    if (!reasoning || !template.prefix || !template.suffix) {
-        return { formatted: content, contentOnly: content };
-    }
-
-    const prefix = substituteNames(template.prefix || '');
-    const suffix = substituteNames(template.suffix || '');
-    const separator = substituteNames(template.separator || '');
-
-    const formatted = `${prefix}${reasoning}${suffix}${separator}${content}`;
-
-    return { formatted, contentOnly: content };
-}
 
 /**
  * @typedef {object} ReasoningMessageExtra Extra reasoning data
