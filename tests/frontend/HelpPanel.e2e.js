@@ -18,7 +18,7 @@ async function openHelp(page, topic = '') {
 }
 
 /**
- * Opens a chat, whose tab has the chat box.
+ * Opens the Seraphina chat and waits for `chatBox`.
  * @param {import('@playwright/test').Page} page
  */
 async function openChat(page) {
@@ -43,7 +43,7 @@ test.describe('Help', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('opens in a tab of its own, which closes with its close button', async ({ page }) => {
+    test('help.open opens a Help tab; .tab-strip-close closes it', async ({ page }) => {
         await openHelp(page, 'hotkeys');
         await expect(helpTab(page)).toHaveAttribute('aria-selected', 'true');
         await expect(panel(page).locator('.hotkeyList')).toBeVisible();
@@ -65,7 +65,7 @@ test.describe('Help', () => {
         await expect(panel(page)).toBeHidden();
     });
 
-    test('keeps one tab, showing the topic last asked for', async ({ page }) => {
+    test('reuses one Help tab, showing the last requested topic', async ({ page }) => {
         await openChat(page);
         await openHelp(page, 'hotkeys');
         await tabs(page).filter({ hasText: 'Seraphina' }).click();
@@ -75,7 +75,7 @@ test.describe('Help', () => {
         await expect(panel(page).locator('.helpTopic.active')).toHaveAttribute('data-topic', 'format');
     });
 
-    test('hides the topic list behind a menu button on narrow screens', async ({ page }) => {
+    test('hides .helpNav behind .helpMenuButton at 800px width', async ({ page }) => {
         await page.setViewportSize({ width: 800, height: 900 });
         await openHelp(page);
         const nav = panel(page).locator('.helpNav');
@@ -114,7 +114,7 @@ test.describe('Hotkeys', () => {
         await expect(chatBox(page)).toBeFocused();
     });
 
-    test('runs a shortcut finished while the cheatsheet is visible', async ({ page }) => {
+    test('runs Ctrl+Shift+P pressed while the cheatsheet is visible', async ({ page }) => {
         await chatBox(page).focus();
         await page.keyboard.down('Control');
         await expect(overlay(page)).toBeVisible();
@@ -165,7 +165,7 @@ test.describe('Hotkeys', () => {
         expect(nextCtrl.left - k.right).toBeGreaterThan(inBinding * 2);
     });
 
-    test('stays hidden when a shortcut is pressed with Ctrl', async ({ page }) => {
+    test('stays hidden after Ctrl+A', async ({ page }) => {
         await chatBox(page).focus();
         await page.keyboard.down('Control');
         await page.keyboard.press('a');

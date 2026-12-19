@@ -20,7 +20,7 @@ async function appReady(page) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string[]} names
- * @returns {Promise<string[]>} their avatars
+ * @returns {Promise<string[]>} avatars
  */
 function createCharacters(page, names) {
     return page.evaluate(async (names) => {
@@ -39,7 +39,7 @@ function createCharacters(page, names) {
 }
 
 /**
- * Shows only characters named with `prefix`, A-Z, PER_PAGE to a page, in rows rather than the grid
+ * Sets the Characters page list to search `prefix`, sort by name A-Z, PER_PAGE per page, list (not grid) mode.
  * @param {import('@playwright/test').Page} page
  * @param {string} prefix
  */
@@ -66,7 +66,7 @@ async function openList(page) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<{ row: string, offset: number } | null>} the row at the top of the list's view
+ * @returns {Promise<{ row: string, offset: number } | null>} topmost visible row's `.ch_name` and its px offset from the list top
  */
 function topRow(page) {
     return page.locator('.characters-page-rows').evaluate((list) => {
@@ -77,7 +77,7 @@ function topRow(page) {
 }
 
 /**
- * Scrolls the list as a person does, to put the row `name` near the top with part of it scrolled past
+ * Scrolls with the mouse wheel until row `name` is the topmost visible row, 17 px of it above the list top.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
@@ -93,7 +93,10 @@ async function scrollToRow(page, name) {
     await expect.poll(() => topRow(page).then(place => place?.row)).toBe(name);
 }
 
-/** @param {import('@playwright/test').Page} page */
+/**
+ * Polls until the `character_list/place` setting matches the current top row's offset.
+ * @param {import('@playwright/test').Page} page
+ */
 async function awaitPlaceStored(page) {
     const shown = await topRow(page);
     await expect.poll(() => page.evaluate(async () => {
@@ -124,7 +127,7 @@ async function setUp(page, prefix, count) {
 }
 
 for (const browserName of /** @type {const} */ (['chromium', 'firefox'])) {
-    test(`${browserName}: a click in the main area leaves the list where it was`, async ({ page: chromiumPage, playwright, baseURL }) => {
+    test(`${browserName}: .characters-page-rows: a click on #sheld keeps the scroll position`, async ({ page: chromiumPage, playwright, baseURL }) => {
         const firefox = browserName === 'firefox' ? await playwright.firefox.launch() : null;
         try {
             const page = firefox ? await (await firefox.newContext({ baseURL })).newPage() : chromiumPage;
@@ -143,7 +146,7 @@ for (const browserName of /** @type {const} */ (['chromium', 'firefox'])) {
     });
 }
 
-test('rows above the view changing height do not move what is in view', async ({ page }) => {
+test('.characters-page-rows: rows above the view growing keep the top row in place', async ({ page }) => {
     const { names } = await setUp(page, 'Grow', PER_PAGE);
     await scrollToRow(page, names[5]);
     const before = await topRow(page);
@@ -154,7 +157,7 @@ test('rows above the view changing height do not move what is in view', async ({
     expect(await topRow(page)).toEqual(before);
 });
 
-test('a refresh lands on the same character at the same offset', async ({ page }) => {
+test('character_list/place: restores the top row and offset after reload', async ({ page }) => {
     const { names } = await setUp(page, 'Refresh', 2 * PER_PAGE + 5);
     await page.locator('.characters-page-pagination button[aria-label="Next page"]').click();
     await expect(page.locator('.characters-page-rows .character_select .ch_name').first()).toHaveText(names[PER_PAGE]);
@@ -168,7 +171,7 @@ test('a refresh lands on the same character at the same offset', async ({ page }
     await expect.poll(() => topRow(page)).toEqual(before);
 });
 
-test('a refresh after the list changed lands on the same character', async ({ page }) => {
+test('character_list/place: restores the top row after reload when rows were added or it was deleted', async ({ page }) => {
     const { names, avatars } = await setUp(page, 'Moved', PER_PAGE);
     await scrollToRow(page, names[6]);
     const before = await topRow(page);

@@ -6,7 +6,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-test('a rename changes what shows the name and leaves the rest of the page as it is', async ({ page }) => {
+test('renameCharacter: updates name and {{char}} displays without redrawing other messages or list rows', async ({ page }) => {
     await testSetup.awaitST({ page });
     const [avatar] = await page.evaluate(async () => {
         // @ts-ignore

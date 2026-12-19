@@ -2,10 +2,10 @@ import { test, expect } from './fixtures.js';
 import { cardFieldEditor, chatBox, openInfoTab, personasPage, testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
 /**
- * Opens a chat with Seraphina whose last message is the user's
+ * Opens the Seraphina chat and sends `text` as a user message.
  * @param {import('@playwright/test').Page} page
  * @param {string} text
- * @returns {Promise<import('@playwright/test').Locator>} that message
+ * @returns {Promise<import('@playwright/test').Locator>} the sent `.mes`
  */
 async function chatWithUserMessage(page, text) {
     await page.evaluate(async () => {
@@ -22,19 +22,16 @@ async function chatWithUserMessage(page, text) {
     return page.locator(`#chat .mes[mesid="${id}"]`);
 }
 
-/**
- * Makes a character and leaves its character info open
- * @param {import('@playwright/test').Page} page
- */
+/** @param {import('@playwright/test').Page} page */
 async function createCharacter(page) {
     await createCharacterWithInfoOpen(page, 'Counted');
 }
 
-/** What a count draws within the room it keeps, and what CodeMirror draws over the text */
+/** Excluded from layout checks: `.token-count` contents change within its reserved space, and CodeMirror's cursor/selection layers are overlays. */
 const DRAWN_INSIDE = '.token-count *, .cm-cursorLayer, .cm-selectionLayer, .cm-cursorLayer *, .cm-selectionLayer *';
 
 /**
- * Keeps the box of each element under `root`
+ * Stores the bounding box of each element under `root` in `window.keptBoxes`.
  * @param {import('@playwright/test').Locator} root
  */
 async function keepBoxes(root) {
@@ -47,7 +44,7 @@ async function keepBoxes(root) {
 }
 
 /**
- * Keeps the boxes under `root` once nothing has moved there for a while
+ * Runs `keepBoxes` until no box under `root` changes for 250 ms.
  * @param {import('@playwright/test').Locator} root
  */
 async function keepSettledBoxes(root) {
@@ -61,7 +58,7 @@ async function keepSettledBoxes(root) {
 
 /**
  * @param {import('@playwright/test').Locator} root
- * @returns {Promise<string[]>} the elements under `root` whose box differs from the one kept, or that came or went
+ * @returns {Promise<string[]>} elements under `root` that moved, appeared or disappeared since `keepBoxes`
  */
 async function movedBoxes(root) {
     return root.evaluate((element, inside) => {
@@ -86,7 +83,7 @@ async function movedBoxes(root) {
         }
         const present = new Set(now);
         for (const [each, was] of kept) if (!present.has(each) && (was[2] || was[3])) went.push(`${name(each)} at ${was.map(Math.round)}`);
-        // An element drawn again in its place, as a framework redraws it, takes the box the one before had.
+        // A replaced element (e.g. a framework re-render) at the same box counts as unchanged.
         for (const box of came) {
             const same = went.indexOf(box);
             if (same === -1) moved.push(`${box} came`);
@@ -98,7 +95,7 @@ async function movedBoxes(root) {
 }
 
 /**
- * Holds the answers of requests to these paths until released
+ * Holds responses to /api/** requests whose pathname is in `paths` until `release()`.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} paths
  */
@@ -122,7 +119,7 @@ async function holdAnswers(page, paths) {
 }
 
 /**
- * Holds the modifier that shows the formatting bar's keys while `root`'s boxes are compared
+ * Asserts that holding Ctrl/Meta, which shows `button[data-keys]` in `toolbar`, moves no box under `root`.
  * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').Locator} root
  * @param {import('@playwright/test').Locator} toolbar
@@ -146,11 +143,12 @@ async function expectHoldingKeysMovesNothing(page, root, toolbar) {
 }
 
 /**
- * Types into the focused editor with the answer to its save held, then lets the answer bring the count of what was typed
+ * Asserts that a `.token-count` update in `slot` moves no box under `root`: types into the focused editor with the
+ * `save` response held, then releases it.
  * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').Locator} root
- * @param {string} save the path of the request that saves the text
- * @param {import('@playwright/test').Locator} slot where the text's count is drawn
+ * @param {string} save request pathname to hold
+ * @param {import('@playwright/test').Locator} slot contains the `.token-count`
  */
 async function expectCountChangeMovesNothing(page, root, save, slot) {
     await page.keyboard.press('ControlOrMeta+a');
@@ -168,7 +166,7 @@ async function expectCountChangeMovesNothing(page, root, save, slot) {
     expect(await movedBoxes(root)).toEqual([]);
 }
 
-test.describe('an editor keeps its layout', () => {
+test.describe('editors: no layout shift', () => {
     test.beforeEach(async ({ page }) => {
         await testSetup.awaitST({ page });
         await page.evaluate(async () => {
@@ -178,7 +176,7 @@ test.describe('an editor keeps its layout', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('while the keys of its tools are shown', async ({ page }) => {
+    test('when Ctrl/Meta shows .format-bar button[data-keys]', async ({ page }) => {
         const bar = page.locator('.format-bar');
         await chatBox(page).focus();
         await page.keyboard.insertText('Held.');
@@ -201,7 +199,7 @@ test.describe('an editor keeps its layout', () => {
         await expectHoldingKeysMovesNothing(page, page.locator('#rm_ch_create_block'), bar);
     });
 
-    test('while the count of a prompt text box changes', async ({ page }) => {
+    test('when .persona-description-box .token-count updates', async ({ page }) => {
         await page.locator('#rail [data-command="page.open.personas"]').click();
         const personas = personasPage(page);
         await personas.locator('.persona-row').first().click();

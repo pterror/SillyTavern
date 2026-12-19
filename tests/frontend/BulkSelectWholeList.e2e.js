@@ -38,10 +38,10 @@ async function createCharacters(page, prefix, n) {
 }
 
 /**
- * Makes personas of the characters, described as 'old', and waits for the page to know them.
+ * Creates a persona with description 'old' from each character, then polls until `isPersona` reports them.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} avatars
- * @param {string[]} names the characters'
+ * @param {string[]} names character names, matching `avatars`
  */
 async function personasOf(page, avatars, names) {
     await page.evaluate(async (avatars) => {

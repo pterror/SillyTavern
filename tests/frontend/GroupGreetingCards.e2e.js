@@ -8,7 +8,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
- * @param {string[]} greetings the first is the default
+ * @param {string[]} greetings `first_mes`, then `alternate_greetings`
  * @returns {Promise<string>}
  */
 async function createCharacter(page, name, greetings) {
@@ -70,7 +70,8 @@ async function firstMessage(page) {
 }
 
 /**
- * Swipes the first message to `swipeId`, and answers what the page asked the server to go to
+ * Swipes message 0 to `swipeId` via the swipe picker.
+ * @returns the /api/chats/message/select request body
  * @param {import('@playwright/test').Page} page
  * @param {number} swipeId
  */
@@ -90,7 +91,7 @@ async function swipeTo(page, swipeId) {
 }
 
 /**
- * Clicks "Show in character info" in the first message's menu, as a user does
+ * Clicks `.mes_show_greeting` in message 0's menu.
  * @param {import('@playwright/test').Page} page
  */
 async function showInCharacterInfo(page) {
@@ -103,10 +104,10 @@ async function showInCharacterInfo(page) {
 }
 
 /**
- * The character editor page is shown on the character's greeting
+ * Asserts the character editor page shows character `name` on greeting `number`.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
- * @param {number} number the greeting's, from 1
+ * @param {number} number 1-based
  * @param {string} text
  */
 async function expectEditorOn(page, name, number, text) {
@@ -121,7 +122,7 @@ async function expectEditorOn(page, name, number, text) {
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  * @param {string} text
- * @returns {Promise<number>} the id of the character's greeting with the text
+ * @returns {Promise<number>} `card_greetings` id of the greeting with `text`
  */
 async function greetingId(page, avatar, text) {
     return page.evaluate(async ({ avatar, text }) => {
@@ -132,10 +133,10 @@ async function greetingId(page, avatar, text) {
     }, { avatar, text });
 }
 
-test.describe('group chat greeting cards', () => {
+test.describe('group chat greetings', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('shows and reuses a member\'s greeting by its id', async ({ page }) => {
+    test('.mes_show_greeting opens the member\'s greeting; .greeting-pager-use sends its greeting_id', async ({ page }) => {
         const ann = ['Ann zero', 'Ann one'];
         const bo = ['Bo zero', 'Bo one'];
         const annAvatar = await createCharacter(page, 'InfoAnn', ann);
@@ -146,7 +147,7 @@ test.describe('group chat greeting cards', () => {
         await showInCharacterInfo(page);
         await expectEditorOn(page, 'InfoBo', 2, bo[1]);
 
-        // The character panel's pager, on the member's greeting, until "Use in chat" moves to the chat's menu
+        // TODO: drop this once "Use in chat" moves from .greeting-pager-use to the chat message menu.
         await page.evaluate(async (avatar) => {
             const { select_selected_character } = await import('/script.js');
             const { setCharacterId } = await import('/scripts/character-store.js');

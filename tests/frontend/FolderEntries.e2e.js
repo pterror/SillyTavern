@@ -75,7 +75,7 @@ const entries = page => page.locator('.characters-page-rows > *');
 const row = (page, avatar) => page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} id a closed folder's tag id, or "none" for the way back
+ * @param {string} id a closed folder's tag id, or "none" for the Back entry
  */
 const folderEntry = (page, id) => page.locator(`.characters-page-rows .bogus_folder_select[data-folder-case="${id}"]`);
 

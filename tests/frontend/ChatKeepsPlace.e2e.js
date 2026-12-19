@@ -2,11 +2,11 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
 /**
- * Starts recording, as each frame is painted, which message is the topmost in view and where its top edge is below the
- * chat's: measured by a size observer made in the frame, which runs after the page's own size observers, the last that
- * may move it before the frame is painted
+ * Records into `window.__tops`, once per frame, the topmost visible `.mes` as `<mesid>@<px below #chat top>`.
+ * Samples from a ResizeObserver created each frame: it runs after the page's own ResizeObservers, the last code that
+ * can scroll #chat before paint.
  * @param {import('@playwright/test').Page} page
- * @param {number} [mesId] the message to record instead of the topmost in view
+ * @param {number} [mesId] record this message instead of the topmost visible one
  */
 async function recordTopMessage(page, mesId) {
     await page.evaluate((mesId) => {
@@ -35,15 +35,15 @@ async function recordTopMessage(page, mesId) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<string[]>} each change of the topmost message in view, or of where it is, since recording started
+ * @returns {Promise<string[]>} `window.__tops` with consecutive duplicates removed
  */
 const topMessageChanges = page => page.evaluate(() => window['__tops'].filter((top, i, all) => i === 0 || top !== all[i - 1]));
 
 /**
- * Scrolls the chat so the top edge of a message is above the chat's: the message is the topmost in view, cut by the edge
+ * Scrolls #chat so the message's top edge sits `above` px above #chat's top edge, making it the topmost visible message.
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
- * @param {number} [above] how far its top edge is above the chat's, in pixels
+ * @param {number} [above] in px
  */
 async function readFrom(page, mesId, above = 40) {
     await page.evaluate(({ mesId, above }) => {
@@ -57,7 +57,7 @@ async function readFrom(page, mesId, above = 40) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
- * @param {string} css the height of a block put at the start or the end of its text
+ * @param {string} css CSS height of the `.keeps-place-block` inserted into `.mes_text`
  * @param {'start' | 'end'} where
  */
 function growMessage(page, mesId, css, where = 'end') {
@@ -73,7 +73,7 @@ function growMessage(page, mesId, css, where = 'end') {
     }, { mesId, css, where });
 }
 
-test.describe('a chat not pinned to its end', () => {
+test.describe('#chat scroll anchoring, scrolled up', () => {
     test.beforeEach(async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 700 });
         await testSetup.awaitST({ page });
@@ -89,7 +89,7 @@ test.describe('a chat not pinned to its end', () => {
         await expect(page.locator('#chat .mes')).toHaveCount(9);
     });
 
-    test('keeps the topmost message in view in place when a message above it grows and shrinks', async ({ page }) => {
+    test('keeps the top visible .mes in place when an earlier .mes grows and shrinks', async ({ page }) => {
         await readFrom(page, 5);
         await recordTopMessage(page);
         await growMessage(page, 2, '300px');
@@ -99,7 +99,7 @@ test.describe('a chat not pinned to its end', () => {
         expect(await topMessageChanges(page)).toEqual(['5@-40']);
     });
 
-    test('keeps the topmost message in view in place as an image above it loads', async ({ page }) => {
+    test('keeps the top visible .mes in place as an img in an earlier .mes loads', async ({ page }) => {
         /** @type {() => void} */
         let release = () => {};
         const held = new Promise(resolve => { release = () => resolve(undefined); });
@@ -120,7 +120,7 @@ test.describe('a chat not pinned to its end', () => {
         expect(await topMessageChanges(page)).toEqual(['5@-40']);
     });
 
-    test('keeps the topmost message in view in place when a message above it is drawn again', async ({ page }) => {
+    test('keeps the top visible .mes in place when updateMessageBlock redraws an earlier .mes', async ({ page }) => {
         await readFrom(page, 5);
         await recordTopMessage(page);
         await page.evaluate(async () => {
@@ -134,7 +134,7 @@ test.describe('a chat not pinned to its end', () => {
         expect(await topMessageChanges(page)).toEqual(['5@-40']);
     });
 
-    test('keeps the top edge of the topmost message in view in place when its own text grows', async ({ page }) => {
+    test('keeps the top visible .mes top edge in place when its own .mes_text grows', async ({ page }) => {
         await readFrom(page, 5, 150);
         await recordTopMessage(page);
         await growMessage(page, 5, '300px', 'start');
@@ -142,7 +142,7 @@ test.describe('a chat not pinned to its end', () => {
         expect(await topMessageChanges(page)).toEqual(['5@-150']);
     });
 
-    test('keeps what is in view in place when a message below it grows', async ({ page }) => {
+    test('keeps the top visible .mes in place when a later .mes grows', async ({ page }) => {
         await readFrom(page, 5);
         await recordTopMessage(page);
         await growMessage(page, 6, '300px');
@@ -151,7 +151,7 @@ test.describe('a chat not pinned to its end', () => {
     });
 
     for (const [where, mesId] of /** @type {const} */ ([['above', 2], ['below', 7]])) {
-        test(`keeps the topmost message in view in place as media is added to a message ${where} it`, async ({ page }) => {
+        test(`keeps the top visible .mes in place when extra.media is added to a .mes ${where} it`, async ({ page }) => {
             /** @type {() => void} */
             let release = () => {};
             const held = new Promise(resolve => { release = () => resolve(undefined); });
@@ -175,7 +175,7 @@ test.describe('a chat not pinned to its end', () => {
         });
     }
 
-    test('keeps the topmost message in view in place when earlier messages are shown above it', async ({ page }) => {
+    test('keeps the top visible .mes in place when #show_more_messages adds earlier messages', async ({ page }) => {
         await page.evaluate(async () => {
             const { power_user } = await import('/scripts/power-user.js');
             const { clearChat, printMessages } = await import('/script.js');
@@ -195,7 +195,7 @@ test.describe('a chat not pinned to its end', () => {
         expect(await topMessageChanges(page)).toEqual([before]);
     });
 
-    test('keeps its place after the person scrolls, from where they scrolled to', async ({ page }) => {
+    test('anchors to the scroll position a mouse wheel left', async ({ page }) => {
         await readFrom(page, 5);
         const chat = await page.locator('#chat').boundingBox();
         await page.mouse.move(chat.x + chat.width / 2, chat.y + chat.height / 2);
@@ -210,7 +210,7 @@ test.describe('a chat not pinned to its end', () => {
     });
 });
 
-test('keeps the topmost message in view in place with auto-scroll on when not at the end', async ({ page }) => {
+test('#chat: keeps the top visible .mes in place when an earlier .mes grows, without the describe hooks', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 700 });
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
