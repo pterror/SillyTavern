@@ -569,7 +569,7 @@ fn generator(kind: &str, cards: usize) -> Box<dyn Generator> {
     match kind {
         "seedpng" => Box::new(SeedPng::new()),
         "synth" => Box::new(Synth::new(cards)),
-        _ => panic!("generator is seedpng or synth"),
+        _ => panic!("generator must be seedpng or synth"),
     }
 }
 

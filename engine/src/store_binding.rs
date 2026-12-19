@@ -130,7 +130,7 @@ fn sel_from_js(slot: &Slot, spaces: &[(Space, &str)], obj: &Object) -> Result<Va
         if let Some(v) = obj.get::<Unknown>(n)? {
             if found.is_some() {
                 return Err(invalid(format!(
-                    "{} takes one of {}",
+                    "{} takes only one of {}",
                     slot.name,
                     slot_names(slot).join(", ")
                 )));
@@ -142,7 +142,7 @@ fn sel_from_js(slot: &Slot, spaces: &[(Space, &str)], obj: &Object) -> Result<Va
         Some(v) => Ok(v),
         None if slot.optional => Ok(Value::Absent),
         None => Err(invalid(format!(
-            "{} is missing: give one of {}",
+            "{} is missing; expected one of {}",
             slot.name,
             slot_names(slot).join(", ")
         ))),
@@ -153,8 +153,8 @@ fn record_from_js(obj: &Object) -> Result<Record> {
     record_of_js(obj, false)
 }
 
-/// A record to commit, with its `basis`: the version of what it changes as its writer read it, null for absent
-/// (`crate::store::basis`). A record without one is a change from whatever is there.
+/// Parses a record plus its optional `basis`: the version of what it changes as the writer read it, null for absent
+/// (`crate::store::basis`). Without `basis` the record applies unconditionally.
 fn based_record_from_js(obj: &Object) -> Result<(Record, Option<Basis>)> {
     let rec = record_of_js(obj, true)?;
     let version = match obj.get::<Unknown>("basis")? {
@@ -165,17 +165,17 @@ fn based_record_from_js(obj: &Object) -> Result<(Record, Option<Basis>)> {
     };
     let of = Based::of(&rec)
         .map_err(store_error)?
-        .ok_or_else(|| invalid(format!("a {} record changes no value a basis names", rec.kind.name)))?;
+        .ok_or_else(|| invalid(format!("{} records take no basis", rec.kind.name)))?;
     Ok((rec, Some(Basis { of, version })))
 }
 
 fn record_of_js(obj: &Object, based: bool) -> Result<Record> {
     let kind_name: String = obj
         .get("kind")?
-        .ok_or_else(|| invalid("a record needs a kind".into()))?;
+        .ok_or_else(|| invalid("record kind is missing".into()))?;
     let kind = kind_by_name(&kind_name)
         .filter(|k| !k.internal)
-        .ok_or_else(|| invalid(format!("no record kind {kind_name}")))?;
+        .ok_or_else(|| invalid(format!("unknown record kind {kind_name}")))?;
     for key in Object::keys(obj)? {
         if key != "kind"
             && !(based && key == "basis")
@@ -184,7 +184,7 @@ fn record_of_js(obj: &Object, based: bool) -> Result<Record> {
                 .iter()
                 .any(|s| slot_names(s).contains(&key.as_str()))
         {
-            return Err(invalid(format!("{kind_name} has no value {key}")));
+            return Err(invalid(format!("{kind_name}: unknown property {key}")));
         }
     }
     let values = kind
@@ -457,7 +457,7 @@ fn opt_buffer(o: &Object, name: &str) -> Result<Option<Vec<u8>>> {
     match o.get::<Unknown>(name)? {
         Some(v) if !matches!(v.get_type()?, ValueType::Null | ValueType::Undefined) => Ok(Some(
             Uint8Array::from_unknown(v)
-                .map_err(|_| invalid(format!("{name} is a Uint8Array")))?
+                .map_err(|_| invalid(format!("{name} must be a Uint8Array")))?
                 .to_vec(),
         )),
         _ => Ok(None),
@@ -472,7 +472,7 @@ fn byte_list(o: &Object, name: &str) -> Result<Vec<Vec<u8>>> {
         .map(|v| match v.get_type()? {
             ValueType::String => string(name, v),
             _ => Ok(Uint8Array::from_unknown(v)
-                .map_err(|_| invalid(format!("{name} holds strings or Uint8Arrays")))?
+                .map_err(|_| invalid(format!("{name} must hold strings or Uint8Arrays")))?
                 .to_vec()),
         })
         .collect()
@@ -485,7 +485,7 @@ fn bytes_of(o: &Object, name: &str) -> Result<Vec<u8>> {
     match v.get_type()? {
         ValueType::String => string(name, v),
         _ => Ok(Uint8Array::from_unknown(v)
-            .map_err(|_| invalid(format!("{name} is a string or a Uint8Array")))?
+            .map_err(|_| invalid(format!("{name} must be a string or Uint8Array")))?
             .to_vec()),
     }
 }
@@ -888,7 +888,7 @@ impl ToNapiValue for TagFeed {
 fn tag_query_from_js(q: &Object) -> Result<tags::Query> {
     let sort = match q.get::<Unknown>("sort")? {
         Some(v) => integer("sort", v)?,
-        None => return Err(invalid("a tag page needs a sort".into())),
+        None => return Err(invalid("tag page sort is missing".into())),
     };
     if sort >= tags::SORTS {
         return Err(invalid(format!("no tag sort {sort}")));
@@ -1147,7 +1147,7 @@ fn library_query_from_js(q: &Object, sorted: bool) -> Result<library_query::Quer
                 }
             }
             Some(v) => RangeField::Tag(integer("field", v)?),
-            None => return Err(invalid("a range needs a field".into())),
+            None => return Err(invalid("range field is missing".into())),
         };
         ranges.push((field, r.get::<f64>("min")?, r.get::<f64>("max")?));
     }
@@ -1170,7 +1170,7 @@ fn library_query_from_js(q: &Object, sorted: bool) -> Result<library_query::Quer
     let s: Option<Object> = q.get("sort")?;
     let Some(s) = s.filter(|_| sorted) else {
         if sorted {
-            return Err(invalid("a library page needs a sort".into()));
+            return Err(invalid("library page sort is missing".into()));
         }
         return library_query_rest(
             q,
@@ -1198,7 +1198,7 @@ fn library_query_from_js(q: &Object, sorted: bool) -> Result<library_query::Quer
         Sort::Random { seed, desc }
     } else {
         return Err(invalid(
-            "a sort is { key }, { fav: true } or { seed }".into(),
+            "sort must be { key }, { fav: true } or { seed }".into(),
         ));
     };
     library_query_rest(q, filter, sort)
@@ -1243,7 +1243,7 @@ fn resume_from_js(a: &Object) -> Result<library_search::Resume> {
     if let Some(t) = a.get::<f64>("tied")? {
         let c: Buffer = a
             .get("cursor")?
-            .ok_or_else(|| invalid("after.tied needs a cursor".into()))?;
+            .ok_or_else(|| invalid("after.tied requires cursor".into()))?;
         return Ok(library_search::Resume::Tied(t, c.to_vec()));
     }
     if let Some(b) = a.get::<f64>("below")? {
@@ -1251,11 +1251,11 @@ fn resume_from_js(a: &Object) -> Result<library_search::Resume> {
     }
     let score: f64 = a
         .get("score")?
-        .ok_or_else(|| invalid("after needs a score".into()))?;
+        .ok_or_else(|| invalid("after.score is missing".into()))?;
     let doc = integer(
         "doc",
         a.get::<Unknown>("doc")?
-            .ok_or_else(|| invalid("after needs a doc".into()))?,
+            .ok_or_else(|| invalid("after.doc is missing".into()))?,
     )?;
     Ok(library_search::Resume::Score(score, doc))
 }
@@ -1306,7 +1306,7 @@ fn chips_from_js(a: &Object) -> Result<Vec<crate::store::world_search::Chip>> {
         let depth = match chip.get::<String>("depth")?.as_deref() {
             Some("directly") => Depth::Directly,
             Some("anyDepth") => Depth::AnyDepth,
-            _ => return Err(invalid("a chip's depth is directly or anyDepth".into())),
+            _ => return Err(invalid("chip depth must be directly or anyDepth".into())),
         };
         chips.push(Chip {
             kind: req_integer(&chip, "kind")?,
@@ -1326,7 +1326,7 @@ fn selected_from_js(a: &Object, book: u64) -> Result<crate::store::world_search:
             clauses: clauses_from_js(a, Scope::book(book))?,
             chips: chips_from_js(a)?,
         },
-        _ => return Err(invalid("selected is entries, world or filter".into())),
+        _ => return Err(invalid("selected must be entries, world or filter".into())),
     })
 }
 
@@ -1337,7 +1337,7 @@ fn clauses_from_js(q: &Object, scope: Scope) -> Result<Vec<Clause>> {
         let text = string(
             "text",
             c.get::<Unknown>("text")?
-                .ok_or_else(|| invalid("a clause needs text".into()))?,
+                .ok_or_else(|| invalid("clause text is missing".into()))?,
         )?;
         let fields = match c.get::<Vec<Unknown>>("fields")? {
             None => None,
@@ -1346,7 +1346,7 @@ fn clauses_from_js(q: &Object, scope: Scope) -> Result<Vec<Clause>> {
                     .map(|f| {
                         let f = integer("field", f)?;
                         if f >= nfields {
-                            return Err(invalid(format!("the scope has no field {f}")));
+                            return Err(invalid(format!("scope has no field {f}")));
                         }
                         Ok(f as u32)
                     })
@@ -1365,7 +1365,7 @@ fn clauses_from_js(q: &Object, scope: Scope) -> Result<Vec<Clause>> {
 
 fn query_from_js(q: &Object) -> Result<Query> {
     let scope = match q.get::<Unknown>("scope")? {
-        None => return Err(invalid("a search needs a scope".into())),
+        None => return Err(invalid("search scope is missing".into())),
         Some(v) if v.get_type()? == ValueType::String => match String::from_unknown(v)?.as_str() {
             "library" => Scope::LIBRARY,
             "tags" => Scope::TAGS,
@@ -1380,7 +1380,7 @@ fn query_from_js(q: &Object) -> Result<Query> {
                 Scope::book(integer("book", book)?)
             } else {
                 return Err(invalid(
-                    "a search scope is 'library', 'tags', 'sessions', { chat: owner } or { book }"
+                    "search scope must be 'library', 'tags', 'sessions', { chat: owner } or { book }"
                         .into(),
                 ));
             }
@@ -1407,18 +1407,18 @@ fn query_from_js(q: &Object) -> Result<Query> {
     }
     let limit = match q.get::<Unknown>("limit")? {
         Some(v) => integer("limit", v)? as usize,
-        None => return Err(invalid("a search needs a limit".into())),
+        None => return Err(invalid("search limit is missing".into())),
     };
     let (after, weights) = match q.get::<Object>("after")? {
         None => (None, None),
         Some(a) => {
             let score: f64 = a
                 .get("score")?
-                .ok_or_else(|| invalid("after needs a score".into()))?;
+                .ok_or_else(|| invalid("after.score is missing".into()))?;
             let doc = integer(
                 "doc",
                 a.get::<Unknown>("doc")?
-                    .ok_or_else(|| invalid("after needs a doc".into()))?,
+                    .ok_or_else(|| invalid("after.doc is missing".into()))?,
             )?;
             (Some(After::Score(score, doc)), weights_from_js(&a)?)
         }
@@ -1456,7 +1456,7 @@ fn position_arg(p: BigInt) -> Result<u64> {
     match p.get_u64() {
         (false, n, true) => Ok(n),
         _ => Err(invalid(
-            "a position is a non-negative BigInt below 2^64".into(),
+            "position must be a non-negative BigInt below 2^64".into(),
         )),
     }
 }
@@ -1468,7 +1468,7 @@ impl Store {
         AsyncTask::new(OpenTask(PathBuf::from(dir)))
     }
 
-    /// The store in `dir` for reads only (`crate::store::Store::open_read_only`)
+    /// Opens the store in `dir` read-only (`crate::store::Store::open_read_only`).
     #[napi(ts_return_type = "Promise<Store>")]
     pub fn open_read_only(dir: String) -> AsyncTask<OpenReadOnlyTask> {
         AsyncTask::new(OpenReadOnlyTask(PathBuf::from(dir)))
@@ -1490,7 +1490,7 @@ impl Store {
         ts_args_type = "records: object[]",
         ts_return_type = "Promise<bigint[] | { conflict: string, of: string, basis: bigint | null, now: bigint | null }>"
     )]
-    /// Resolves to the records' positions, or to `{ conflict }` when a basis is stale (`crate::store::basis`)
+    /// Resolves to the records' positions, or to `{ conflict }` if a basis is stale (`crate::store::basis`).
     pub fn commit<'env>(&self, env: &'env Env, records: Vec<Object>) -> Result<Object<'env>> {
         let (records, bases): (Vec<Record>, Vec<Option<Basis>>) = records
             .iter()
@@ -1631,7 +1631,7 @@ impl Store {
         )))
     }
 
-    /// A character and its own book of `slot` as they will be once `records` are committed, their bases aside.
+    /// The character and its owned book for `slot` as they would be after committing `records`; bases are ignored.
     #[napi(
         ts_args_type = "records: object[], character: bigint | number, slot: string",
         ts_return_type = "Promise<{ character: object | null, book: object | null, entries: { entity: object, position: number }[] }>"
@@ -1713,7 +1713,7 @@ fn library_keys(keys: Vec<Vec<Unknown>>) -> Result<Vec<(u64, Vec<u8>)>> {
         .map(|pair| {
             let mut it = pair.into_iter();
             let (Some(t), Some(k), None) = (it.next(), it.next(), it.next()) else {
-                return Err(invalid("a key is [type, key]".into()));
+                return Err(invalid("key must be [type, key]".into()));
             };
             Ok((integer("type", t)?, string("key", k)?))
         })
@@ -1754,7 +1754,7 @@ impl Store {
             Some(b) if b.is_finite() && b >= 1.0 => Some(b as usize),
             Some(_) => {
                 return Err(invalid(
-                    "a load's budget is a number of bytes, at least 1".into(),
+                    "load budget must be at least 1 byte".into(),
                 ));
             }
             None => None,
@@ -1778,14 +1778,14 @@ impl Store {
         }
     }
 
-    /// How many changes the watchers have been told of; a write that has resolved is among them.
+    /// Number of changes delivered to watchers so far; includes every resolved write.
     #[napi]
     pub fn told(&self) -> f64 {
         self.store.told() as f64
     }
 
-    /// Calls `watcher` after each publish of derived entries (a commit, a job's step, a cleaning), with what it
-    /// changed. It doesn't keep the process alive.
+    /// Calls `watcher` with the `Changes` of each publish of derived entries (commit, job step, cleaning). Does not
+    /// keep the process alive.
     #[napi(ts_args_type = "watcher: (changes: Changes) => void")]
     pub fn watch(&self, watcher: Function<Changes, ()>) -> Result<()> {
         let told = watcher
@@ -1805,41 +1805,40 @@ impl Store {
     }
 }
 
-/// The key ranges a snapshot's reads depended on (`crate::store::visits`).
+/// Key ranges a snapshot's reads depended on (`crate::store::visits`).
 #[napi]
 pub struct Visits(Arc<Visited>);
 
 #[napi]
 impl Visits {
-    /// Whether `changes` changed anything these reads depended on.
+    /// Whether `changes` touches any of these key ranges.
     #[napi]
     pub fn meets(&self, changes: &Changes) -> bool {
         self.0.meets(&changes.0)
     }
 }
 
-/// What one publish of derived entries changed.
+/// Keys changed by one publish of derived entries.
 #[napi]
 pub struct Changes(Arc<Changed>);
 
 #[napi]
 impl Changes {
-    /// Its number among the changes the store's watchers were told of.
+    /// Position in the sequence of changes delivered to watchers (see `Store.told`).
     #[napi(getter)]
     pub fn seq(&self) -> f64 {
         self.0.seq() as f64
     }
 
-    /// How many derived keys it wrote.
+    /// Number of derived keys written.
     #[napi(getter)]
     pub fn keys(&self) -> u32 {
         self.0.len() as u32
     }
 }
 
-/// The store at one state, for reads: every read through one snapshot sees the state it was taken at, which is the
-/// state when its first read runs. `release` lets the store drop what only it still holds; reads already started
-/// finish at its state.
+/// Read-only view of the store at one state, pinned lazily at its first read. `release` lets the store free what only
+/// this snapshot holds; reads already in flight finish against the pinned state.
 #[napi]
 pub struct Snapshot {
     pin: Option<Arc<Pin>>,
@@ -1868,7 +1867,7 @@ impl Snapshot {
     fn pin(&self) -> Result<Arc<Pin>> {
         self.pin
             .clone()
-            .ok_or_else(|| invalid("this snapshot was released".into()))
+            .ok_or_else(|| invalid("snapshot released".into()))
     }
 
     fn reading<'env, T, F>(&self, env: &'env Env, query: F) -> Result<Object<'env>>
@@ -1893,7 +1892,7 @@ impl Snapshot {
         self.pin = None;
     }
 
-    /// What this snapshot's reads have depended on so far, and will as it is read on.
+    /// Key ranges this snapshot's reads depend on; updated by later reads.
     #[napi]
     pub fn visited(&self) -> Visits {
         Visits(self.visited.clone())
@@ -1988,7 +1987,7 @@ impl Snapshot {
                 Some(a) => {
                     let score: f64 = a
                         .get("score")?
-                        .ok_or_else(|| invalid("after needs a score".into()))?;
+                        .ok_or_else(|| invalid("after.score is missing".into()))?;
                     Start::Index {
                         after: Some((score, req_integer(&a, "doc")?)),
                         weights: weights_from_js(&a)?,
@@ -2032,8 +2031,8 @@ impl Snapshot {
         })
     }
 
-    /// A tree's list (`recent_history::listed`), searched: `hits` the rows that match, `scanned` those whose messages'
-    /// text matches past the index; a row's `key` is its place in the list, `next` the row to go on after.
+    /// Searches a tree's list (`recent_history::listed`). `hits`: matching rows; `scanned`: rows whose message text
+    /// was matched beyond the index. A row's `key` is its list position; `next` is the row to resume after.
     #[napi(
         ts_args_type = "query: object",
         ts_return_type = "Promise<{ hits: { kind: 'at' | 'group' | 'bookmark', message: bigint | null, split: bigint | null, leaves: number, bookmark: bigint | null, key: [bigint, bigint, bigint] }[], scanned: { kind: 'at' | 'group' | 'bookmark', message: bigint | null, split: bigint | null, leaves: number, bookmark: bigint | null, key: [bigint, bigint, bigint] }[], more: boolean, next?: [bigint, bigint, bigint], exact: boolean, scan?: bigint }>"
@@ -2049,7 +2048,7 @@ impl Snapshot {
             Some(key) => {
                 let mut it = key.into_iter();
                 let (Some(a), Some(k), Some(x), None) = (it.next(), it.next(), it.next(), it.next()) else {
-                    return Err(invalid("after is a row's key".into()));
+                    return Err(invalid("after must be a row key".into()));
                 };
                 Some((integer("after", a)?, integer("after", k)?, integer("after", x)?))
             }
@@ -2306,7 +2305,7 @@ impl Snapshot {
             .map(|o| {
                 let id = match o.get::<Unknown>("id")? {
                     Some(v) => integer("id", v)?,
-                    None => return Err(invalid("an item needs an id".into())),
+                    None => return Err(invalid("item id is missing".into())),
                 };
                 let order = match o.get::<Unknown>("order")? {
                     None => None,
@@ -2572,7 +2571,7 @@ impl Task for LoadAddTask {
         let mut held = self.0.lock().unwrap();
         let loader = held
             .as_mut()
-            .ok_or_else(|| invalid("the load is finished".into()))?;
+            .ok_or_else(|| invalid("load already finished".into()))?;
         loader.add(records).map_err(store_error)
     }
 
@@ -2593,7 +2592,7 @@ impl Task for LoadFinishTask {
             .lock()
             .unwrap()
             .take()
-            .ok_or_else(|| invalid("the load is finished".into()))?;
+            .ok_or_else(|| invalid("load already finished".into()))?;
         loader.finish().map_err(store_error)
     }
 
@@ -2627,9 +2626,9 @@ impl Load {
     }
 }
 
-/// `{ message }` names a stored message; otherwise the parts of an encoded one (`encodeMessage` in src/chat-codec.js):
-/// `flags`, `text`, `speaker`, `values` (`{ field, json }`), the changes it makes, `produced` (`{ key, value }`, a
-/// null value one unset), after those stored message `changesOf` makes, when given
+/// `{ message }` probes a stored message. Otherwise the probe is an encoded message's parts (`encodeMessage` in
+/// src/chat-codec.js): `flags`, `text`, `speaker`, `values` (`{ field, json }`), and the changes it makes as `produced`
+/// (`{ key, value }`, null value = unset), applied after those of stored message `changesOf` if given.
 fn identity_probe(p: &Object) -> Result<crate::store::identity::Probe> {
     use crate::store::identity::{Parts, Probe};
     if let Some(m) = opt_integer(p, "message")? {
@@ -2637,14 +2636,14 @@ fn identity_probe(p: &Object) -> Result<crate::store::identity::Probe> {
     }
     let mut values = Vec::new();
     for v in p.get::<Vec<Object>>("values")?.unwrap_or_default() {
-        let f = field_arg(v.get::<Unknown>("field")?.ok_or_else(|| invalid("a value's field is missing".into()))?)?;
+        let f = field_arg(v.get::<Unknown>("field")?.ok_or_else(|| invalid("value field is missing".into()))?)?;
         if let FieldRef::Code(c) = f {
             values.push((c, bytes_of(&v, "json")?));
         }
     }
     let mut produced = Vec::new();
     for c in p.get::<Vec<Object>>("produced")?.unwrap_or_default() {
-        let key = field_arg(c.get::<Unknown>("key")?.ok_or_else(|| invalid("a change's key is missing".into()))?)?;
+        let key = field_arg(c.get::<Unknown>("key")?.ok_or_else(|| invalid("produced key is missing".into()))?)?;
         let value = match c.get::<Unknown>("value")? {
             Some(v) if !matches!(v.get_type()?, ValueType::Null | ValueType::Undefined) => Some(string("value", v)?),
             _ => None,
@@ -2769,7 +2768,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
         }
         "greetingsMatchingText" | "firstMessagesMatchingText" => {
             let card = req_integer(a, "card")?;
-            let text = string("text", a.get::<Unknown>("text")?.ok_or_else(|| invalid("text is required".into()))?)?;
+            let text = string("text", a.get::<Unknown>("text")?.ok_or_else(|| invalid("text is missing".into()))?)?;
             let first_messages = op == "firstMessagesMatchingText";
             Box::new(move |s| s.chat_query(|v| {
                 use crate::store::greeting_index as gi;
@@ -2795,7 +2794,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let name = string(
                 "name",
                 a.get::<Unknown>("name")?
-                    .ok_or_else(|| invalid("sessionsNamed needs a name".into()))?,
+                    .ok_or_else(|| invalid("sessionsNamed: name is missing".into()))?,
             )?;
             Box::new(move |s| {
                 s.chat_query(|v| {
@@ -2835,7 +2834,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 (Some(m), None, None) => Owner::Message(m),
                 (None, Some(t), None) => Owner::Root(t),
                 (None, Some(t), Some(g)) => Owner::Greeting(t, g),
-                _ => return Err(invalid("a draft is read by message, or by tree with or without greeting".into())),
+                _ => return Err(invalid("draft read needs message, or tree and optional greeting".into())),
             };
             Box::new(move |s| s.chat_query(|v| cr::draft(v, owner)).map(JsTree))
         }
@@ -2867,7 +2866,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let name = string(
                 "name",
                 a.get::<Unknown>("name")?
-                    .ok_or_else(|| invalid("libraryNamed needs a name".into()))?,
+                    .ok_or_else(|| invalid("libraryNamed: name is missing".into()))?,
             )?;
             Box::new(move |s| {
                 s.chat_query(|v| cr::library_named(v, kind, &name, limit))
@@ -2877,7 +2876,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
         "localImportMtimes" => {
             let paths = a
                 .get::<Vec<Unknown>>("paths")?
-                .ok_or_else(|| invalid("localImportMtimes needs paths".into()))?
+                .ok_or_else(|| invalid("localImportMtimes: paths is missing".into()))?
                 .into_iter()
                 .map(|v| string("path", v))
                 .collect::<Result<Vec<_>>>()?;
@@ -2890,7 +2889,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let path = string(
                 "path",
                 a.get::<Unknown>("path")?
-                    .ok_or_else(|| invalid("localImportSkip needs a path".into()))?,
+                    .ok_or_else(|| invalid("localImportSkip: path is missing".into()))?,
             )?;
             Box::new(move |s| s.chat_query(|v| cr::local_import_skip(v, &path)).map(JsTree))
         }
@@ -2973,7 +2972,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 Some(pair) => {
                     let mut it = pair.into_iter();
                     let (Some(tk), Some(b), None) = (it.next(), it.next(), it.next()) else {
-                        return Err(invalid("before is [timeKey, bookmark]".into()));
+                        return Err(invalid("before must be [timeKey, bookmark]".into()));
                     };
                     Some((integer("before", tk)?, integer("before", b)?))
                 }
@@ -3047,7 +3046,7 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let name = string(
                 "name",
                 a.get::<Unknown>("name")?
-                    .ok_or_else(|| invalid("bookmarksNamed needs a name".into()))?,
+                    .ok_or_else(|| invalid("bookmarksNamed: name is missing".into()))?,
             )?;
             Box::new(move |s| {
                 s.chat_query(|v| cr::bookmarks_named(v, tree, &name))
@@ -3239,7 +3238,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     {
                         String::from_utf8(string(name, js_value)?)
                             .map(Some)
-                            .map_err(|_| invalid(format!("{name} isn't text")))
+                            .map_err(|_| invalid(format!("{name} must be UTF-8 text")))
                     }
                     _ => Ok(None),
                 }
@@ -3247,7 +3246,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let (columns, rows) = (integers(a, "regionColumns")?, integers(a, "regionRows")?);
             if columns.len() != rows.len() {
                 return Err(invalid(
-                    "regionColumns and regionRows give one number per nesting level each".into(),
+                    "regionColumns and regionRows must have the same length".into(),
                 ));
             }
             let regions: Vec<overview::RegionLayout> = columns
@@ -3257,7 +3256,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 .collect();
             if op == "worldbuildingBacklinks" {
                 let Some(entry) = backlinked_entry else {
-                    return Err(invalid("worldbuildingBacklinks takes the entry".into()));
+                    return Err(invalid("worldbuildingBacklinks: entry is missing".into()));
                 };
                 let characters = req_integer(a, "cardTextCharacters")? as usize;
                 let (default_end_rank, max_cards) = (req_integer(a, "defaultEndRank")?, req_integer(a, "maxCards")?);
@@ -3273,7 +3272,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                             {
                                 Some(
                                     String::from_utf8(string("stepLandedOn", js_value)?)
-                                        .map_err(|_| invalid("stepLandedOn isn't text".into()))?,
+                                        .map_err(|_| invalid("stepLandedOn must be UTF-8 text".into()))?,
                                 )
                             }
                             _ => None,
@@ -3296,7 +3295,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     (None, kind) => overview::Grouping::World { book, kind },
                     (Some(entry), Some(kind)) => overview::Grouping::Backlinks { book, kind, entry },
                     (Some(_), None) => {
-                        return Err(invalid("what points at an entry is read by a kind (groupBy)".into()));
+                        return Err(invalid("entry requires groupBy".into()));
                     }
                 };
                 if op == "worldbuildingOverview" {
@@ -3310,9 +3309,9 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                         None => None,
                         Some(name) => {
                             let sort = crate::store::sorts::Sort::named(&name)
-                                .ok_or_else(|| invalid(format!("no sort is called {name}")))?;
+                                .ok_or_else(|| invalid(format!("unknown sort {name}")))?;
                             if !matches!(grouping, overview::Grouping::World { kind: None, .. }) {
-                                return Err(invalid("a sort reads the world ungrouped".into()));
+                                return Err(invalid("sort requires an ungrouped read (no entry or groupBy)".into()));
                             }
                             Some((sort, a.get::<bool>("descending")?.unwrap_or(false)))
                         }
@@ -3356,7 +3355,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                         (None, Some("firstChild")) => overview::OverviewStep::ToFirstChild,
                         _ => {
                             return Err(invalid(
-                                "worldbuildingStep takes `by` (a whole number) or `to` (parent or firstChild)"
+                                "worldbuildingStep needs `by` (integer) or `to` (parent or firstChild)"
                                     .into(),
                             ));
                         }
@@ -3385,9 +3384,9 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 },
                 Some("remove") => relations::RelationChange::Remove,
                 Some("setWeak") => relations::RelationChange::SetWeak(
-                    weak.ok_or_else(|| invalid("setWeak takes `weak`".into()))?,
+                    weak.ok_or_else(|| invalid("setWeak: weak is missing".into()))?,
                 ),
-                _ => return Err(invalid("change is add, move, remove or setWeak".into())),
+                _ => return Err(invalid("change must be add, move, remove or setWeak".into())),
             };
             let edit = relations::RelationEdit {
                 entry: req_integer(a, "entry")?,
@@ -3533,7 +3532,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     let (kind, target) = kind_and_target()?;
                     BulkAction::AlsoPutIn { kind, target }
                 }
-                _ => return Err(invalid("a bulk action is delete, set, moveTo or alsoPutIn".into())),
+                _ => return Err(invalid("bulk action must be delete, set, moveTo or alsoPutIn".into())),
             };
             let query = BulkQuery {
                 book,
@@ -3541,7 +3540,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 except: integers(a, "except")?.into_iter().collect(),
                 cursor: match a.get::<Unknown>("cursor")? {
                     Some(v) if !matches!(v.get_type()?, ValueType::Null | ValueType::Undefined) => Some(
-                        String::from_utf8(string("cursor", v)?).map_err(|_| invalid("a cursor is text".into()))?,
+                        String::from_utf8(string("cursor", v)?).map_err(|_| invalid("cursor must be UTF-8 text".into()))?,
                     ),
                     _ => None,
                 },
@@ -3566,7 +3565,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let from = match a.get::<Unknown>("from")? {
                 Some(cursor) if cursor.get_type()? != ValueType::Null => Some(
                     String::from_utf8(string("cursor", cursor)?)
-                        .map_err(|_| invalid("a cursor is text".into()))?,
+                        .map_err(|_| invalid("cursor must be UTF-8 text".into()))?,
                 ),
                 _ => None,
             };
@@ -3596,7 +3595,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                         Some("none") => Is::No,
                         Some("directly") => Is::Target(req_integer(&filter, "target")?, Depth::Directly),
                         Some("anyDepth") => Is::Target(req_integer(&filter, "target")?, Depth::AnyDepth),
-                        _ => return Err(invalid("a cell's filter is any, none, directly or anyDepth".into())),
+                        _ => return Err(invalid("cell filter must be any, none, directly or anyDepth".into())),
                     };
                     filters.push(AxisFilter {
                         kind: req_integer(&filter, "kind")?,
@@ -3676,8 +3675,8 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 req_integer(a, "firstRank")?,
                 req_integer(a, "limit")? as usize,
             );
-            let name = a.get::<String>("sort")?.ok_or_else(|| invalid(format!("{op} needs a sort")))?;
-            let sort = crate::store::sorts::Sort::named(&name).ok_or_else(|| invalid(format!("no sort is called {name}")))?;
+            let name = a.get::<String>("sort")?.ok_or_else(|| invalid(format!("{op}: sort is missing")))?;
+            let sort = crate::store::sorts::Sort::named(&name).ok_or_else(|| invalid(format!("unknown sort {name}")))?;
             let descending = a.get::<bool>("descending")?.unwrap_or(false);
             Box::new(move |store| {
                 store
@@ -3717,7 +3716,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             );
             let text = a
                 .get::<String>("text")?
-                .ok_or_else(|| invalid(format!("{op} needs a text")))?;
+                .ok_or_else(|| invalid(format!("{op}: text is missing")))?;
             Box::new(move |s| {
                 s.chat_query(|v| {
                     crate::store::references::link_candidates(v, book, entry, &text, max_reads)
@@ -3730,7 +3729,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let typed = string(
                 "typed",
                 a.get::<Unknown>("typed")?
-                    .ok_or_else(|| invalid(format!("{op} needs a typed")))?,
+                    .ok_or_else(|| invalid(format!("{op}: typed is missing")))?,
             )?;
             Box::new(move |s| {
                 s.chat_query(|v| crate::store::references::key_suggestions(v, book, &typed, limit))
@@ -3746,7 +3745,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let key_text = string(
                 "key",
                 a.get::<Unknown>("key")?
-                    .ok_or_else(|| invalid(format!("{op} needs a key")))?,
+                    .ok_or_else(|| invalid(format!("{op}: key is missing")))?,
             )?;
             Box::new(move |s| {
                 s.chat_query(|v| crate::store::references::entries_with_key(v, book, entry, &key_text, limit))
@@ -3763,12 +3762,12 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let mut names = Vec::new();
             for name in a
                 .get::<Vec<Object>>("names")?
-                .ok_or_else(|| invalid(format!("{op} needs names")))?
+                .ok_or_else(|| invalid(format!("{op}: names is missing")))?
             {
                 let text = string(
                     "text",
                     name.get::<Unknown>("text")?
-                        .ok_or_else(|| invalid("a name needs a text".into()))?,
+                        .ok_or_else(|| invalid("name text is missing".into()))?,
                 )?;
                 let regex_flags = name.get::<String>("regexFlags")?;
                 names.push(r::MentionName { text, regex_flags });
@@ -3813,7 +3812,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let (entity, id) = (req_integer(a, "entity")?, req_integer(a, "id")?);
             let f = field_arg(
                 a.get::<Unknown>("field")?
-                    .ok_or_else(|| invalid("historyValue needs a field".into()))?,
+                    .ok_or_else(|| invalid("historyValue: field is missing".into()))?,
             )?;
             Box::new(move |s| {
                 s.chat_query(|v| h::history_value(v, entity, &f, id))

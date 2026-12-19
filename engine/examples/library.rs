@@ -753,7 +753,7 @@ fn main() {
             pages(&s);
             s.close();
         }
-        _ => panic!("mode is actions, pages or bulk"),
+        _ => panic!("mode must be actions, pages or bulk"),
     }
     std::thread::sleep(Duration::from_millis(10));
     if std::env::var_os("ST_KEEP").is_none() {
