@@ -3,13 +3,13 @@ import { basedOn, historyWrites } from './entity-values.js';
 import { GROUP_LIST, groupObject } from './library-engine.js';
 import { changed } from './settings-cascade.js';
 
-/** On a tab's view, a device and a world's book: the statements made there, `Statement[]`. */
+/** `Statement[]` field on a tab view, device, or world book. */
 export const PLACE_FIELD = `${STATEMENT_PREFIX}settings`;
 
-/** On a tree's bookmark settings (keyed by the tree's id), followed by a bookmark's id: the bookmark's `Statement[]`. */
+/** Prefix of per-bookmark `Statement[]` fields (`${BOOKMARK_FIELD}<bookmark id>`) on the tree's bookmark settings. */
 export const BOOKMARK_FIELD = `${STATEMENT_PREFIX}settings:`;
 
-/** A device's record. `deleted`: when the user deleted it; a deleted device states nothing until it is restored. */
+/** Device record fields. `deleted`: deletion time; a deleted device's statements are ignored until restored. */
 export const DEVICE_FIELDS = Object.freeze({ name: 'device:name', mobile: 'device:mobile', seen: 'device:seen', deleted: 'device:deleted' });
 
 const DEVICES_PAGE = 500;
@@ -19,16 +19,14 @@ const GROUP_PLACE = 'group:';
 const LINK = '\u0001';
 
 /**
- * Where a request reads its settings: its tab, its device, its tab's line (the tree and the message it is at), the
- * speaking character and, in a group, the group of the chat.
+ * Inputs for `readPlaces`. `line`: tree and current message; `avatar`: speaking character; `groupId`: the chat's group.
  * @typedef {object} PlaceContext
  * @property {string | null} [session]
  * @property {string | null} [device]
  * @property {{ tree: bigint, at: bigint | null } | null} [line]
  * @property {string | null} [avatar]
  * @property {string | null} [groupId]
- * @property {bigint | null} [world] the world the settings' subject belongs to (an entry's or a world's), when it is
- *   not the chat's or the character's
+ * @property {bigint | null} [world] world of the subject (an entry or world) when not the chat's or character's
  */
 
 /**
@@ -55,11 +53,11 @@ function jsonOf(entity, field) {
 }
 
 /**
- * A chat's statements at its line: each message's own on the line's path, nearest first, then the root's. Reads the
- * path only when a message on it states something.
+ * Statements along the line's path, nearest message first, then the root's. Reads the path only if some message on it
+ * has statements.
  * @param {import('./chat-engine.js').ChatEngine} chats
  * @param {{ tree: bigint, at: bigint | null }} line
- * @param {{ field: string, json: string }[]} state the chat's state at the line
+ * @param {{ field: string, json: string }[]} state chat state at the line
  * @returns {Promise<{ statements?: Statement[] }>}
  */
 async function chatStatements(chats, line, state) {
@@ -91,11 +89,10 @@ function chatWorld(state) {
 }
 
 /**
- * Every place but the user's, closest first within each level. A constant number of store reads: the tab's view, the
- * device, the line's chat state, the pinned bookmarks on the line's path and their statements, the character's card,
- * the groups that state settings, and the world's book.
+ * All non-user places, closest first within each level. Uses a constant number of store reads: tab view, device, chat
+ * state, pinned bookmarks on the path and their statements, the card, groups with statements, and the world book.
  * @param {Stores} stores
- * @param {{ statements: Record<string, any> }} model the user's settings model, holding the characters' and groups' statements
+ * @param {{ statements: Record<string, any> }} model user settings model; holds character and group statements
  * @param {PlaceContext} context
  * @returns {Promise<Place[]>}
  */
@@ -130,14 +127,14 @@ export async function readPlaces({ lib, chats }, model, context) {
 }
 
 /**
- * In a group, the groups after the speaker on the character level, of those that state settings: the chat's group,
- * then every other group the speaker is a member of (by avatar, or by the exact name upstream's older groups stored),
- * in key order. One read of the stating groups' member lists.
+ * Groups placed after the speaker on the character level, among groups with statements: the chat's group, then other
+ * groups containing the speaker (by avatar, or by exact name for older upstream groups), in key order. One read of
+ * the member lists.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {Record<string, any>} levels
- * @param {string} groupId the chat's group
- * @param {string | null} avatar the speaker
- * @param {import('./entity-values.js').StoredEntity | null} card the speaker's card
+ * @param {string} groupId
+ * @param {string | null} avatar speaker
+ * @param {import('./entity-values.js').StoredEntity | null} card speaker's card
  * @returns {Promise<string[]>}
  */
 async function groupsOf(lib, levels, groupId, avatar, card) {
@@ -156,8 +153,7 @@ async function groupsOf(lib, levels, groupId, avatar, card) {
 }
 
 /**
- * Every place but the user's for a tab, device, chat position and subject: the line is the tree and message given,
- * else the tab's own.
+ * `readPlaces` for a request; the line is `tree`/`nodeId` if given, else the tab's own.
  * @param {Stores} stores
  * @param {{ statements: Record<string, any> }} model
  * @param {{ session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null, world?: bigint | null }} context
@@ -178,19 +174,17 @@ export async function placesFor(stores, model, context) {
 }
 
 /**
- * A place a tab states settings at. `level` names it as the settings levels do, a group's place being at `group`;
- * `name`: a device's, when it has a record.
+ * Write target place. `level` uses settings level names (groups are `group`); `name`: device record name.
  * @typedef {{ level: string, id: string, name?: string }} StatingPlace
  */
 
 /**
- * The places a tab's statements are made at besides the user's, closest first: its tab; its line's chat and the
- * nearest pinned bookmark at or above the line's message; its chat owner's (a character's or a group's); the world of
- * `places`; its device, unless deleted. `line`: the tree and the message (its key) a chat statement is made at.
- * Reads the tab's pointer, the pinned bookmarks on the line's path, and the device.
+ * Non-user write targets, closest first: tab; chat and nearest pinned bookmark at or above the line's message; chat
+ * owner (character or group); the world in `places`; device unless deleted. `line`: tree and message key for chat
+ * statements. Reads the tab pointer, pinned bookmarks on the path, and the device.
  * @param {Stores} stores
  * @param {{ session?: string | null, device?: string | null, avatar?: string | null, groupId?: string | null, places: Place[] }} context
- *   `places`: those read for the tab
+ *   `places`: as read for the tab
  * @returns {Promise<{ places: StatingPlace[], line: { tree: bigint, at: string | null } | null }>}
  */
 export async function statingPlaces({ lib, chats }, { session = null, device = null, avatar = null, groupId = null, places }) {
@@ -220,7 +214,7 @@ export async function statingPlaces({ lib, chats }, { session = null, device = n
 }
 
 /**
- * The pinned bookmarks on the line's path (its message included) and at its tree's root, nearest first.
+ * Pinned bookmarks on the line's path (message included) and at the root, nearest first.
  * @param {import('./chat-engine.js').ChatEngine} chats
  * @param {{ tree: bigint, at: bigint | null }} line
  * @returns {Promise<bigint[]>}
@@ -230,8 +224,7 @@ function pinnedAbove(chats, line) {
 }
 
 /**
- * The pinned bookmarks above the line that state settings, nearest first: of the tree's bookmark settings, only those
- * of the bookmarks above are read.
+ * Places for `pinnedAbove` bookmarks that have statements, nearest first.
  * @param {Stores} stores
  * @param {{ tree: bigint, at: bigint | null }} line
  * @returns {Promise<Place[]>}
@@ -248,8 +241,7 @@ async function bookmarkPlaces({ lib, chats }, line) {
 }
 
 /**
- * A change to a place's statements (`changed` in the cascade). `unless`: the change isn't made when this holds of
- * the place's statements as they are when it would be.
+ * Cascade `PlaceChange` plus `unless`: skip the change if it returns true for the place's statements at write time.
  * @typedef {import('./settings-cascade.js').PlaceChange & { unless?: (statements: Statement[]) => boolean }} PlaceChange
  */
 
@@ -271,10 +263,10 @@ export function deviceRecordOf(userAgent) {
  * @param {PlaceChange} change
  * @param {import('./world-info-engine.js').Actor | null} actor
  * @param {object} [options]
- * @param {(records: object[], id: bigint) => void} [options.created] adds what a new entity holds besides the statements
+ * @param {(records: object[], id: bigint) => void} [options.created] adds a new entity's other records
  * @param {(entity: import('./entity-values.js').StoredEntity | null) => { statements?: Statement[] }} [options.read]
- *   the place's statements as its level reads them, for `change.unless`; throws when the place takes no statements
- * @returns {Promise<boolean>} whether the change was made (false when `change.unless` held)
+ *   reads the place's statements for `change.unless`; throws if the place can't hold statements
+ * @returns {Promise<boolean>} false when `change.unless` held
  */
 async function writeEntityPlace(lib, type, key, field, change, actor, { created, read = entity => statementsOf(jsonOf(entity, field)) } = {}) {
     return lib.serialized(type, key, async () => {
@@ -302,13 +294,13 @@ async function writeEntityPlace(lib, type, key, field, change, actor, { created,
 }
 
 /**
- * Writes a statement change at a place other than the user's, a character's or a group's; `change.unless` is honoured
- * at a tab, a device, a world and a bookmark.
+ * Writes to any place except user, character, or group. `change.unless` is honored for tab, device, world, and
+ * bookmark places.
  * @param {Stores} stores
  * @param {{ level: string, id?: string }} place
  * @param {PlaceChange} change
  * @param {{ actor: import('./world-info-engine.js').Actor | null, line?: { tree: bigint, at: string | null } | null, userAgent?: string }} options
- *   line: the tree and the message (its key) a chat statement is made at
+ *   line: tree and message key for chat statements
  */
 export async function writePlace({ lib, chats }, place, change, { actor, line = null, userAgent = '' }) {
     const id = place.id ?? '';
@@ -317,7 +309,7 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
         const record = deviceRecordOf(userAgent);
         return writeEntityPlace(lib, TYPE.device, id, PLACE_FIELD, change, actor, {
             read: (entity) => {
-                if (jsonOf(entity, DEVICE_FIELDS.deleted) !== undefined) throw new Error(`the device ${id} is deleted`);
+                if (jsonOf(entity, DEVICE_FIELDS.deleted) !== undefined) throw new Error(`device ${id} is deleted`);
                 return statementsOf(jsonOf(entity, PLACE_FIELD));
             },
             created: (records, entity) => {
@@ -335,31 +327,30 @@ export async function writePlace({ lib, chats }, place, change, { actor, line = 
         return writeEntityPlace(lib, TYPE.book, book.key, PLACE_FIELD, change, actor);
     }
     if (place.level === 'bookmarks') {
-        if (!line) throw new Error('a bookmark statement needs the tree it is in');
+        if (!line) throw new Error('bookmark statement requires line');
         return writeEntityPlace(lib, TYPE.bookmarkSettings, String(line.tree), `${BOOKMARK_FIELD}${id.slice('bookmark:'.length)}`, change, actor);
     }
     if (place.level === 'chat') {
-        if (!line) throw new Error('a chat statement needs the message it is made at');
-        if (change.unless) throw new Error('a chat statement is made unconditionally');
-        // The message's own list, or the root's, changed as it is when it is written.
+        if (!line) throw new Error('chat statement requires line');
+        if (change.unless) throw new Error('chat statements do not support unless');
         const [message] = line.at === null ? [null] : await chats.messageIds([line.at]);
-        if (message === null && line.at !== null) throw new Error(`no message ${line.at} to state at`);
+        if (message === null && line.at !== null) throw new Error(`no message ${line.at}`);
         const key = message === null ? CHAT_STATEMENTS : chatStatementsAt(message);
         const edit = (/** @type {Record<string, unknown>} */ state) => {
             const next = changed(Array.isArray(state[key]) ? /** @type {Statement[]} */ (state[key]) : [], change);
             return next.length ? { set: { [key]: next } } : { unset: [key] };
         };
         const done = await chats.mergeMetadata({ tree: line.tree, at: line.at, set: {}, unset: [], actor: actor ?? { user: '', session: null }, edit });
-        if (!done.ok) throw new Error(`the chat statement wasn't made: ${done.reason}`);
+        if (!done.ok) throw new Error(`chat statement failed: ${done.reason}`);
         return;
     }
-    throw new Error(`no place ${place.level} written here`);
+    throw new Error(`writePlace: unsupported level ${place.level}`);
 }
 
 /**
- * The list of statements a chat statement at the line changes (`writePlace`): its message's own, or the root's.
+ * Statement list a chat-level `writePlace` edits: the message's own, or the root's.
  * @param {import('./chat-engine.js').ChatEngine} chats
- * @param {{ tree: bigint, at: string | null }} line the tree and the message (its key)
+ * @param {{ tree: bigint, at: string | null }} line tree and message key
  * @returns {Promise<Statement[]>}
  */
 export async function chatListAt(chats, line) {
@@ -373,14 +364,14 @@ export async function chatListAt(chats, line) {
 }
 
 /**
- * Gives a tab that states nothing the statements another tab makes, as one change by the tab given.
+ * Copies `from`'s tab statements to `to` in one change, if `to` has none.
  * @param {Stores} stores
- * @param {string} from the tab (session) whose statements are copied
- * @param {string} to the tab that takes them
+ * @param {string} from source session
+ * @param {string} to target session
  * @param {import('./world-info-engine.js').Actor | null} actor
- * @param {{ keep?: (statement: import('./settings-cascade.js').Statement) => boolean }} [options] `keep`: which of
- *   `from`'s statements are copied; all when absent
- * @returns {Promise<boolean>} whether `to` took them: false when it states something already, or `from` states nothing
+ * @param {{ keep?: (statement: import('./settings-cascade.js').Statement) => boolean }} [options] `keep`: filter;
+ *   default copies all
+ * @returns {Promise<boolean>} false if `to` already has statements or `from` has none
  */
 export async function copyTabStatements(stores, from, to, actor, { keep = () => true } = {}) {
     const { statements: stated = [] } = statementsOf(jsonOf(await stores.lib.entity(TYPE.tabView, from), PLACE_FIELD));
@@ -398,7 +389,7 @@ export async function copyTabStatements(stores, from, to, actor, { keep = () => 
 }
 
 /**
- * Marks a device seen now, when it has a record.
+ * No-op if the device has no record.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {string} device
  * @param {string} userAgent
@@ -433,7 +424,7 @@ export function deviceRecord(entity) {
 }
 
 /**
- * Every device the user has a record of, deleted ones too.
+ * Includes deleted devices.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @returns {Promise<DeviceRecord[]>}
  */
@@ -451,7 +442,7 @@ export async function listDevices(lib) {
 }
 
 /**
- * Makes a device's record, when it has none, as its first statement would.
+ * Creates the device record if missing, as its first statement would.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {string} device
  * @param {string} userAgent
@@ -471,7 +462,6 @@ export async function registerDevice(lib, device, userAgent) {
 }
 
 /**
- * Renames, deletes or restores a device's record.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {string} device
  * @param {{ name?: string, deleted?: boolean }} change

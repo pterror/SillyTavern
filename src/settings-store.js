@@ -15,7 +15,7 @@ export const FILES_ASIDE = 'settings.before-model';
 function documentOf(directories) {
     const document = settingsDocumentOf(directories);
     if (!document && typeof directories?.root === 'string' && fs.existsSync(path.join(directories.root, FILES_ASIDE))) {
-        throw new Error(`the settings of ${directories.root} are the settings model's: open its settings document first`);
+        throw new Error(`settings of ${directories.root} are converted to the model; open the settings document first`);
     }
     return document;
 }
@@ -104,7 +104,7 @@ function ensureMigrated(directories) {
 /**
  * @param {Record<string, any>} settings
  * @param {string[]} dottedPaths
- * @returns {Record<string, unknown>} each path's value keyed by the path as given: `'a.b'` is read as `result['a.b']`, not `result.a.b`
+ * @returns {Record<string, unknown>} keyed by the literal path: `result['a.b']`, not `result.a.b`
  */
 export function valuesAtPaths(settings, dottedPaths) {
     /** @type {Record<string, unknown>} */
@@ -153,7 +153,7 @@ export function readAllSettingsAsJson(directories) {
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string[]} dottedPaths
- * @returns {Record<string, unknown>} each path's value keyed by the path as given: `'a.b'` is read as `result['a.b']`, not `result.a.b`
+ * @returns {Record<string, unknown>} keyed by the literal path: `result['a.b']`, not `result.a.b`
  */
 export function readSettingsAtPaths(directories, dottedPaths) {
     const document = documentOf(directories);

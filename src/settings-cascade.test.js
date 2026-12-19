@@ -25,7 +25,7 @@ const SCHEMAS = {
 const catalog = { schemaOf: field => SCHEMAS[field] };
 
 /**
- * Statements as a test writes them: each setting's value alone, then `order` and `on` for every setting.
+ * One single-setting statement per value, then `order` and `on` statements for all settings.
  * @param {Record<string, unknown>} values
  * @param {{ order?: string[], on?: Record<string, boolean> }} [every]
  * @returns {Statement[]}

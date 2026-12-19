@@ -6,13 +6,13 @@ import { PERSONA_MAP_PATHS, SERVER_HISTORY_PATH } from './settings-model/setting
 
 export const SERVER_OWNED_PATHS = ['background', ...FIELDS.filter(field => SERVER_FAMILIES.includes(field.family)).map(field => field.path)];
 
-// Settings only the server's own actions change, never a save from the page: the worlds used in every chat, the
-// personas with the one in use and the personas page's options, which the personas area keeps, and the server history.
+// Written only by server actions, never by a page save: global worlds, personas (owned by the personas area) and the
+// server history.
 const SERVER_WRITTEN_PATHS = [
     'world_info_settings.world_info', ...PERSONA_MAP_PATHS, SERVER_HISTORY_PATH, 'persona', 'username', 'personas',
 ];
-// What of the server's only upstream's settings format holds (backups, snapshots): the page isn't sent it, reading the
-// personas from their area and the server history from /api/settings/servers.
+// Only in the upstream format (backups, snapshots); not sent to the page, which reads personas from their area and
+// the server history from /api/settings/servers.
 const UPSTREAM_FORMAT_PATHS = [...PERSONA_MAP_PATHS, SERVER_HISTORY_PATH];
 const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS.flatMap(name => pagePathsOf(name))];
 
@@ -73,7 +73,7 @@ export function pageSettingsHash(settings) {
 }
 
 /**
- * The settings as the page is sent them: without what only upstream's format holds.
+ * Strips `UPSTREAM_FORMAT_PATHS`.
  * @param {Record<string, any>} settings
  */
 export function sentToPage(settings) {

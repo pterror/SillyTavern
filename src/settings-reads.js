@@ -16,19 +16,19 @@ import { cleanStatusUrl, fetchKoboldStatus, koboldCppAt } from './backend-status
  * @property {string | null} [groupId]
  * @property {string | null} [tree]
  * @property {string | null} [nodeId]
- * @property {import('./settings-cascade.js').Place[]} [places] every place read besides the user's
+ * @property {import('./settings-cascade.js').Place[]} [places] all non-user places
  */
 
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {SettingsContext} context
  * @param {string[]} paths
- * @returns {Record<string, any>} each path's value keyed by the path as given: `'a.b'` is read as `result['a.b']`, not `result.a.b`
+ * @returns {Record<string, any>} keyed by the literal path: `result['a.b']`, not `result.a.b`
  */
 export function readSettingsFor(directories, context, paths) {
     const document = settingsDocumentOf(directories);
     if (!document) {
-        // Stored values only: the defaults come from the settings' schema, as a document's view has them.
+        // Stored values only; defaults come from the schema, as in a document view.
         const stored = readSettingsAtPaths(directories, paths);
         return Object.fromEntries(paths.map(path => [path, withPageDefaults(path, stored[path])]));
     }
@@ -36,7 +36,6 @@ export function readSettingsFor(directories, context, paths) {
 }
 
 /**
- * The settings named, as they resolve at the context's places and the user's, with where each came from.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {SettingsContext} context
  * @param {string[]} names
@@ -45,7 +44,7 @@ export function readSettingsFor(directories, context, paths) {
 export function resolveSettingsFor(directories, context, names) {
     const document = settingsDocumentOf(directories);
     if (document) return document.resolve(context.places ?? [], names);
-    // Settings not yet held as a model are upstream's, at the page's paths.
+    // Before conversion to the model, settings are upstream-shaped at their page paths.
     const pathOf = (/** @type {string} */ name) => pagePathsOf(name)[0] ?? name;
     const stored = readSettingsAtPaths(directories, names.map(pathOf));
     const user = { level: 'user', statements: singles(Object.fromEntries(names.map(name => [name, stored[pathOf(name)]]))) };
@@ -58,7 +57,7 @@ export function resolveSettingsFor(directories, context, names) {
 }
 
 /**
- * The stored secret a connection's settings choose (`connection/secret`) as they resolve in the context, or null.
+ * Resolved `connection/secret` for the context, or null.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {SettingsContext} context
  * @returns {string | null}
@@ -68,8 +67,7 @@ export function chosenSecretFor(directories, context) {
 }
 
 /**
- * The connection a page's request is about: as the settings resolve for its tab and the character or group it names
- * (`avatar_url`, `group_id`).
+ * Connection resolved for the request's tab and the character or group in `avatar_url`/`group_id`.
  * @param {import('express').Request} request
  * @returns {Promise<import('./connection.js').Connection>}
  */
@@ -81,8 +79,8 @@ export async function connectionOfRequest(request) {
 }
 
 /**
- * The connection for a context, its KoboldAI server asked which it is when it wasn't reached since this server
- * started: KoboldCpp is a text completion server, which the connection depends on.
+ * Connection for `context`, probing the KoboldAI server's flavor first if it wasn't reached since startup (KoboldCpp
+ * counts as text completion, which changes the connection).
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {SettingsContext} context
  * @returns {Promise<import('./connection.js').Connection>}
@@ -95,8 +93,7 @@ export async function reachedConnectionFor(directories, context) {
 }
 
 /**
- * The names of the presets read for the context, closest first, that give a value at or under any of the page's paths,
- * but for those at or under `except`; none before the settings are a model.
+ * `presetsGiving` for the context; [] before conversion to the model.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {SettingsContext} context
  * @param {string[]} paths
@@ -109,16 +106,16 @@ export function presetsGivingFor(directories, context, paths, except = []) {
 }
 
 /**
- * The context settings are read in, with the places of its tab, device and line read.
+ * Builds a `SettingsContext`, reading the tab, device and line places.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {object} names
  * @param {string | null} [names.avatar]
  * @param {string | null} [names.groupId]
  * @param {{ tree: bigint, session?: { reader(): { session: string | null } }, device?: string | null } | null} [names.chat]
  * @param {string | null} [names.nodeId]
- * @param {bigint | null} [names.world] the world of the settings' subject (an entry's or a world's), when not the line's
- * @param {{ actsFor: string, device: string | null } | null} [names.tab] the tab read (`ViewContext`), when no chat says
- * @param {{ get(name: string): string | undefined } | null} [names.request] the request whose tab and device read, when no chat or tab says
+ * @param {bigint | null} [names.world] subject's world (an entry or world) when not the line's
+ * @param {{ actsFor: string, device: string | null } | null} [names.tab] `ViewContext` tab, used when `chat` is absent
+ * @param {{ get(name: string): string | undefined } | null} [names.request] supplies tab and device when `chat` and `tab` are absent
  * @returns {Promise<SettingsContext>}
  */
 export async function settingsContextOf(directories, { avatar = null, groupId = null, chat = null, nodeId = null, world = null, tab = null, request = null }) {
@@ -128,14 +125,13 @@ export async function settingsContextOf(directories, { avatar = null, groupId = 
     const session = chat?.session?.reader().session ?? tab?.actsFor ?? (request ? sessionHeaderOf(request) ?? null : null);
     const device = chat?.device ?? tab?.device ?? (request ? deviceHeaderOf(request) : null);
     const where = { ...context, session, device, world };
-    // Settings not yet held as a model have no character levels; the other places are the library's.
+    // Before conversion there are no character levels; other places come from the library.
     const places = document ? await document.placesOf(where) : await placesFor(await userStore(directories), { statements: {} }, where);
     return { ...context, places };
 }
 
 /**
- * What a tab's settings writes are made for: the tab it acts for (whose line and places they are stated at), its
- * device, its chat's owner, and who makes them.
+ * `WriteContext` for writes from `tab`: its `actsFor` session (line and places), device, chat owner and actor.
  * @param {{ user: { handle: string }, session: string, actsFor: string, device: string | null }} tab
  * @param {import('@st/protocol').ChatOwner | null} owner
  * @returns {import('./settings-document.js').WriteContext}
@@ -151,9 +147,8 @@ export function settingsWriteContextOf(tab, owner) {
 }
 
 /**
- * States a setting for a request's tab, device and line: at the level (and place) given, else at the place supplying
- * its value, else where its schema says; undefined takes the statement back. Answers the setting as it now resolves.
- * Settings not yet held as a model have only the user's level, where the value is written.
+ * `OpenSettingsDocument.state` for the request's tab, device and line; undefined deletes the statement. Returns the
+ * new resolution. Before conversion only the user level exists.
  * @param {import('express').Request} request
  * @param {string} name
  * @param {unknown} value
@@ -164,7 +159,7 @@ export async function stateSettingFor(request, name, value, { level, place, avat
     const { directories } = request.user;
     const document = settingsDocumentOf(directories);
     if (!document) {
-        if (level !== undefined && level !== 'user') throw new Error(`no ${level} place to state ${name} at`);
+        if (level !== undefined && level !== 'user') throw new Error(`no ${level} place for ${name}`);
         await writeSettingsKeys(directories, { [name]: value });
         return { value, level: 'user', from: 'override' };
     }

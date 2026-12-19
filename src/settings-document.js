@@ -37,7 +37,6 @@ import { strictByName } from '../public/scripts/strict-settings.js';
 const opening = new Map();
 
 /**
- * A resolved setting as a reader is told it: its value and where it came from.
  * @param {import('./settings-cascade.js').Resolution} r
  * @returns {import('./settings-documents.js').Answer}
  */
@@ -52,14 +51,13 @@ function answerOf(r) {
 }
 
 /**
- * What a view is read for: the places read for it (`placesOf`), or only its character and group.
+ * `places` from `placesOf`; without it only the character and group places are read.
  * @typedef {{ avatar?: string | null, groupId?: string | null, places?: import('./settings-cascade.js').Place[] }} SettingsView
  */
 
 const BOOK_CHOICE_PATHS = Object.freeze(['world_info_settings']);
 
 /**
- * The user's server history, in its order.
  * @param {import('./settings-model/settings-compat.js').UserModel} model
  */
 function serverHistoryIn(model) {
@@ -70,18 +68,17 @@ function serverHistoryIn(model) {
 }
 
 /**
- * The settings level of a place the cascade reads: a group's place is at the group level, a preset's is its own.
+ * Group places (`character` level, id `group:…`) map to `group`; presets to their `preset:<key>` id.
  * @param {import('./settings-cascade.js').Place} place
  */
 const levelOfPlace = place => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : orderIdOf(place));
 
 /**
- * The levels of the places given and the user's, broadest first, as the slider shows them: the defaults, then every
- * preset no place switches on, so it can be edited and switched on, then the order the cascade reads settings in,
- * reversed, each preset switched on in its place, a group's level below its character's.
- * @param {import('./settings-cascade.js').Place[]} stating closest first, the user's last
+ * Slider levels, broadest first: defaults; then presets no place enables (so they can be edited and enabled); then
+ * the cascade order reversed, enabled presets in position and a group level below its character's.
+ * @param {import('./settings-cascade.js').Place[]} stating closest first, user place last
  * @param {import('./settings-cascade.js').Catalog} catalog
- * @param {string[]} keys every preset's key
+ * @param {string[]} keys all preset keys
  * @returns {string[]}
  */
 function levelsRead(stating, catalog, keys) {
@@ -91,7 +88,6 @@ function levelsRead(stating, catalog, keys) {
 }
 
 /**
- * Whether a place is within a range of the levels given.
  * @param {string[]} levels broadest first
  * @param {{ from: string, to: string }} range
  * @returns {(place: import('./settings-cascade.js').Place) => boolean}
@@ -104,8 +100,7 @@ function withinRange(levels, { from, to }) {
 }
 
 /**
- * Where a write goes. `place`: stated at a place other than the user's. `preset`: stated in a preset. `none`: nowhere,
- * for the reason given.
+ * Write target: a non-user `place`, a `preset`, `user`, or `none` with the refusal in `why`.
  * @typedef {{ to: 'place', place: import('./settings-places.js').StatingPlace, unit: any }
  *   | { to: 'preset', key: string, unit: any }
  *   | { to: 'user' }
@@ -113,35 +108,32 @@ function withinRange(levels, { from, to }) {
  */
 
 /**
- * What a write is made for: the tab whose places it states at (`session`, whose line is its pointer's, and `device`),
- * the chat's owner, and who makes it. Without a session or a device only the owner's, the user's, the presets' and the
- * default levels are there.
+ * `session` (whose line is its pointer's) and `device` pick the tab's places; `avatar`/`groupId` the chat owner;
+ * `actor` the writer. Without session or device only owner, user, preset and default levels exist.
  * @typedef {{ avatar?: string | null, groupId?: string | null, session?: string | null, device?: string | null, actor?: import('./world-info-engine.js').Actor | null }} WriteContext
  */
 
 /**
- * Whether a setting is the connection's, which the page holds at the paths of the type in use (connection-settings.js):
- * a change of the page's connection is written as the settings it changes, by name.
+ * Connection settings live at per-type page paths (connection-settings.js); writes to them are stored by setting
+ * name instead.
  * @param {string} name
  */
 const isConnection = name => schemaOf(name)?.connection !== undefined;
 
 /**
- * What a write is of: a page's path, or a connection setting by name.
+ * `path` is a page path or a connection setting name.
  * @param {string} path
  * @returns {ReturnType<typeof unitOfPath>}
  */
 const unitOf = path => (isConnection(path) ? { kind: 'field', field: path, path } : unitOfPath(path.split('.')));
 
-/** Whether the KoboldAI server at a URL was last detected as KoboldCpp. */
 const koboldCpp = (/** @type {string} */ url) => koboldCppAt(url) === true;
 
 /**
- * Notes the KoboldAI server a save picks as the one its picker shows (KoboldCpp's is the text completion type's), so
- * the settings show the pick from the save on; a detection replaces it when the server says otherwise. A save that
- * leaves the pick and its URL as they were changes nothing a detection found.
- * @param {Record<string, any>} before the page's settings before the save
- * @param {Record<string, any>} after the page's settings the save leaves
+ * Records the KoboldAI flavor implied by the picker used in a save (KoboldCpp is under text completion) so settings
+ * reflect it until a detection says otherwise. A save that keeps the pick and URL doesn't override a detection.
+ * @param {Record<string, any>} before page settings before the save
+ * @param {Record<string, any>} after page settings after the save
  */
 function notePickedKoboldFlavor(before, after) {
     const picked = connectionOfPage(after);
@@ -153,10 +145,9 @@ function notePickedKoboldFlavor(before, after) {
 }
 
 /**
- * Where a write of `path` goes: to the first level of `levels`, the range's levels the context has from its top down,
- * that holds it. A place or a preset holds a field. The user's level holds every setting,
- * among them what only the user's model holds (catalogs, extension settings and the like). The defaults hold none.
- * Nothing holding it, the answer is why the top level doesn't.
+ * Routes a write of `path` to the first level in `levels` (the range, top down) that can hold it. Places and presets
+ * hold fields only; the user level holds everything, including user-model-only data (catalogs, extension settings);
+ * defaults hold nothing. If none can, `why` is the top level's refusal.
  * @param {string} path
  * @param {({ level: 'default' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} levels
  * @returns {Route}
@@ -208,7 +199,6 @@ export function openSettingsDocument(directories, handle) {
 }
 
 /**
- * The files of each section's folder.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string[]} warnings
  * @returns {(section: string) => { name: string, file: Record<string, any> }[]}
@@ -253,10 +243,10 @@ async function open(directories, handle) {
         const written = await writeUserModel(lib, handle, made);
         for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
         model = await readUserModel(lib, handle);
-        if (!model) throw new Error(`the settings of ${handle} weren't there after their conversion`);
+        if (!model) throw new Error(`no settings model for ${handle} after conversion`);
     }
-    // Files put in a section's folder since are presets too, unless a preset of the section has the name, as it is or
-    // told apart by the section's label.
+    // Files added to a section folder since conversion become presets, unless the section already has a preset named
+    // `name` or `name (SECTION_LABELS[section])`.
     /** @type {string[]} */
     const arrivedWarnings = [];
     const had = presetsIn(model.entities);
@@ -298,8 +288,7 @@ async function open(directories, handle) {
     };
     const presetKeys = () => presetsIn(current.entities).keys();
     /**
-     * The presets no place switches on that a range has an end on: read though off, so the handle put on one shows it
-     * and edits it.
+     * Presets at an end of `range` that no place enables; read anyway so a slider handle on one shows and edits it.
      * @param {import('./settings-cascade.js').Place[]} closer
      * @param {{ from: string, to: string }} range
      */
@@ -342,7 +331,7 @@ async function open(directories, handle) {
             }
         };
         walk(viewedSettings, saved, []);
-        // A path no longer read (one the page holds still, as a selection it made before) is written nowhere.
+        // Drop `ignored` paths: no longer read, though the page may still send them (e.g. an old selection).
         const written = [...units].filter(([, unit]) => unit.kind !== 'ignored').map(([path]) => path);
         const refused = await writeAll(context, range, written.map(path => [path, getAtPath(saved, path)]), viewedSettings);
         if (refused !== null) throw new Error(refused);
@@ -356,7 +345,7 @@ async function open(directories, handle) {
     };
 
     /**
-     * The levels of a context's places, broadest first, each with the place a write there states at.
+     * Levels of the context, broadest first, each with its write target place.
      * @param {WriteContext} context
      */
     const levelsAt = async (context) => {
@@ -372,7 +361,7 @@ async function open(directories, handle) {
     };
 
     /**
-     * Where each write of `paths` goes (`routeOf`), and the line a chat statement is made at.
+     * `routeOf` for each path, plus the chat line chat-level statements are written at.
      * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
      * @param {string[]} paths
@@ -398,10 +387,10 @@ async function open(directories, handle) {
     };
 
     /**
-     * Entries with each of the page's paths of the connection made the connection settings it changes, by name: the
-     * page holds them at the paths of the type in use, which a picker changes.
+     * Rewrites page connection paths in `entries` as the named connection settings they change; the page holds them at
+     * per-type paths that the picker switches.
      * @param {[string, unknown][]} entries
-     * @param {Record<string, any>} viewed the settings the paths change
+     * @param {Record<string, any>} viewed settings the paths apply to
      * @returns {[string, unknown][]}
      */
     const connectionByName = (entries, viewed) => {
@@ -411,14 +400,14 @@ async function open(directories, handle) {
         for (const [path, value] of entries.filter(ofPage)) setAtPath(saved, path, structuredClone(value));
         const before = connectionOfPage(viewed);
         const after = connectionOfPage(saved);
-        // A setting the page holds at two paths (the secret, OpenRouter's routing) is the one written, whichever mode.
+        // Settings held at two page paths (the secret, OpenRouter routing) are written as given, regardless of mode.
         for (const [path, value] of entries.filter(ofPage)) {
             const name = /** @type {string} */ (/** @type {any} */ (unitOf(path)).field);
             if (!['type', 'mode', 'model', 'url'].includes(/** @type {string} */ (schemaOf(name)?.connection))) after[name] = value;
         }
         notePickedKoboldFlavor(viewed, saved);
-        // What the type in use has no path for (a service's fixed address, KoboldAI's model) is kept; a mode, only a
-        // type with two has.
+        // Settings the current type has no path for (fixed service URL, KoboldAI model) are kept; the mode only
+        // exists for types that have two.
         const named = [...new Set([...Object.keys(after), ...(Object.hasOwn(before, CONNECTION_MODE.name) ? [CONNECTION_MODE.name] : [])])]
             .filter(name => JSON.stringify(before[name]) !== JSON.stringify(after[name]))
             .map(name => /** @type {[string, unknown]} */ ([name, after[name]]));
@@ -426,13 +415,13 @@ async function open(directories, handle) {
     };
 
     /**
-     * Writes every entry where `routeOf` sends it, or none of them when one has no place to go.
+     * Writes each entry where `routeOf` sends it; all-or-nothing if any entry routes to `none`.
      * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
-     * @param {[string, unknown][]} entries an entry going elsewhere than the user's place names its setting whole; a
-     *   connection setting is named by its name, or by a page's path of it, which writes the settings it changes
-     * @param {Record<string, any>} [viewed] the settings as the range shows them, which the page's paths change
-     * @returns {Promise<string | null>} why nothing was written, or null
+     * @param {[string, unknown][]} entries non-user entries must name a whole setting; connection settings may be given
+     *   by name or by page path
+     * @param {Record<string, any>} [viewed] settings as the range shows them
+     * @returns {Promise<string | null>} refusal reason, or null on success
      */
     const writeAll = async (context, range, entries, viewed) => {
         entries = connectionByName(entries, viewed ?? document.view(context, range).settings);
@@ -454,7 +443,7 @@ async function open(directories, handle) {
             }
             if (route.to === 'none') continue;
             const whole = unitOf(path);
-            if (!('path' in whole) || whole.path !== path) throw new Error(`${path} isn't a setting written whole`);
+            if (!('path' in whole) || whole.path !== path) throw new Error(`${path} is not a whole-setting path`);
             const id = route.to === 'place' ? `${route.place.level}\u0000${route.place.id}` : route.key;
             const change = route.to === 'place'
                 ? changes.get(id) ?? { place: route.place, set: {}, delete: [], put: [] }
@@ -478,7 +467,7 @@ async function open(directories, handle) {
         const named = user.filter(([path]) => isConnection(path));
         const paths = user.filter(([path]) => !isConnection(path));
         if (paths.length) {
-            // Copied with no wait before replace() takes it, so a write made while the levels were written isn't lost.
+            // Clone synchronously before replace() so writes made during the awaits above aren't lost.
             const next = structuredClone(document.settings);
             for (const [path, value] of paths) setAtPath(next, path, structuredClone(value));
             await document.replace(next);
@@ -493,7 +482,7 @@ async function open(directories, handle) {
     };
 
     /**
-     * The places a view reads besides the user's: those the context was read with, else its character's and group's.
+     * Non-user places: `context.places`, else the character and group places.
      * @param {SettingsView} context
      * @returns {import('./settings-cascade.js').Place[]}
      */
@@ -528,14 +517,14 @@ async function open(directories, handle) {
     };
     /** @type {WeakMap<object, { version: number, settings: Record<string, any> }>} */
     const bounded = new WeakMap();
-    /** The last `interfaceOf` answer, for the model and the places read it was made for. */
+    /** Memo of the last `interfaceOf` result, keyed by model and places. */
     /** @type {{ model: object, key: string, members: Record<string, string[]>, touching: Record<string, string[]>, metaOf: (name: string) => Record<string, unknown>, cycles: import('./settings-documents.js').Cycle[] } | null} */
     let interfaceMemo = null;
 
     let writing = Promise.resolve();
     /**
-     * Queues a write of the user's model after those queued before it. Each runs as a reading of its own begun at its
-     * turn, so what it reads of the store includes every write before it, whatever the caller's reading has seen.
+     * Serializes writes. Each runs in a fresh reading started at its turn, so it sees all earlier writes regardless of
+     * the caller's reading.
      * @template T
      * @param {() => Promise<T>} write
      * @returns {Promise<T>}
@@ -545,7 +534,6 @@ async function open(directories, handle) {
     let settled = 0;
     let koboldFlavorsSeen = koboldFlavorsVersion();
     /**
-     * Stores the model given as the user's, from what the current one is.
      * @param {import('./settings-model/settings-compat.js').UserModel} nextModel
      * @param {import('./world-info-engine.js').Actor | null} [actor]
      */
@@ -563,7 +551,7 @@ async function open(directories, handle) {
             return document.view(context).settings;
         },
         view(context, range = FULL_RANGE) {
-            // A KoboldAI server detected since shows as the text completion type it is.
+            // Re-assemble when a KoboldAI flavor detection changed since the last view.
             if (koboldFlavorsSeen !== koboldFlavorsVersion()) {
                 koboldFlavorsSeen = koboldFlavorsVersion();
                 userSourcesMemo = null;
@@ -658,7 +646,7 @@ async function open(directories, handle) {
             if (!levels.includes(range.to)) throw new Error(`no level ${range.to}`);
             const level = at.find(place => (place.level === PRESET_LEVEL ? presetId(/** @type {string} */ (place.id)) : place.level) === range.to);
             if (!level || level.level === 'default') return 'Defaults can’t be changed.';
-            // Switched on, it goes first, so it is read before the presets the level switched on before.
+            // The new switch is put first, so this preset reads before presets the level enabled earlier.
             const itself = level.level === PRESET_LEVEL && level.id === key;
             const change = { put: [switchStatement(key, on)], delete: show && !itself ? Object.keys(singlesOf({ statements: catalog().preset?.(key) ?? [] })) : [] };
             if (level.level === 'user') {
@@ -773,7 +761,7 @@ async function open(directories, handle) {
             stating.push(userPlace());
             const { read } = readAlong(stating, name, catalog()).order;
             const at = level === undefined ? undefined : read.findIndex(p => p.level === level && (place === undefined || p.id === place));
-            if (at === -1) throw new Error(`no ${level} place ${place ?? ''} to state ${name} at`);
+            if (at === -1) throw new Error(`no ${level} place ${place ?? ''} for ${name}`);
             /** @type {import('./settings-cascade.js').OverrideChange | null} */
             let change;
             if (value !== undefined) change = editField(stating, name, value, catalog(), at);
@@ -813,10 +801,11 @@ async function open(directories, handle) {
             const mine = ++latest;
             const run = queued(async () => {
                 const presets = presetsIn(current.entities);
-                // The page holds no statement but values of one setting each; the user's others stay, unless upstream's
-                // settings replace them.
+                // The page only sends single-setting values; keep the user's other statements unless importing upstream
+                // settings.
                 const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
-                // A store converted before keeps its logit bias lists until its one-off conversion makes them presets.
+                // Keep preset and logit bias entities; older stores hold bias lists until their one-off conversion to
+                // presets.
                 nextModel.entities.push(...current.entities.filter(e => (e.type === TYPE.preset || e.type === TYPE.biasList) && !nextModel.entities.some(d => d.type === e.type && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
                 await commit({ ...nextModel, elsewhere: {} });

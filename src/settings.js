@@ -1,5 +1,5 @@
 import { setting } from '../packages/areas/settings/setting.js';
 
-// The settings tab views read (tab-views.js): the greeting a character's info shows, stated at its level.
+// Settings read by tab-views.js. GREETING: the greeting shown in character info, stated at the character level.
 
 export const GREETING = setting('greeting', {});

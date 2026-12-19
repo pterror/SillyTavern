@@ -1,45 +1,43 @@
-/** The shipped order of the places a setting is read at, closest first (docs/design/settings.md, The cascade). */
+/** Default level order, closest first. See docs/design/settings.md, "The cascade". */
 export const LEVELS = Object.freeze(['tab', 'chat', 'bookmarks', 'character', 'world', 'device', 'user']);
 
-/** The level of a preset's place; its id is the preset's key. */
+/** Level of a preset place; the place id is the preset key. */
 export const PRESET_LEVEL = 'preset';
-/** The name of the setting to read the order of levels by when no one setting's is meant: only `true` covers it. */
+/** Field name for reading the level order when no specific setting is meant; only the predicate `true` covers it. */
 export const ANY_SETTING = '';
 
-/** The aspect of a statement giving the settings of its set their value. */
+/** Aspect: the settings' value. */
 export const VALUE = 'value';
-/** The aspect of a statement giving the settings of its set their order of levels, closest first. */
+/** Aspect: the settings' level order, closest first. */
 export const ORDER = 'order';
 
 /**
- * The aspect of a statement switching a level on or off for the settings of its set; a preset is on only switched on.
- * @param {string} id a level, or a preset's `preset:<key>`
+ * Aspect: switches level `id` on or off. Presets are off unless switched on.
+ * @param {string} id level, or `preset:<key>`
  */
 export const onAspect = id => `on:${id}`;
 
 /**
- * The aspect of a statement giving the settings of its set a metadata value.
+ * Aspect: metadata `key`.
  * @param {string} key
  */
 export const metaAspect = key => `meta:${key}`;
 
 /**
- * A preset's id in an order: `preset:<key>`.
  * @param {string} key
  */
 export const presetId = key => `${PRESET_LEVEL}:${key}`;
 
 /**
- * Which settings a statement is about, by their metadata, stored as data: `true` every setting, `false` none;
- * `{ has: key }` those whose metadata has the key; `{ key, equals: value }` those whose value under it is the value
- * (compared as JSON); `{ key, contains: value }` those whose value under it is a list holding the value or a string
- * holding it; `{ and: [...] }`, `{ or: [...] }`, `{ not: predicate }`. One setting is `{ key: 'name', equals: name }`.
+ * Serializable filter over setting metadata. `true` matches all, `false` none; `{ has: key }` metadata has `key`;
+ * `{ key, equals }` JSON-equal value; `{ key, contains }` list or string containing the value; plus `and`/`or`/`not`.
+ * A single setting is `{ key: 'name', equals: name }`.
  * @typedef {boolean | { has: string } | { key: string, equals: unknown } | { key: string, contains: unknown }
  *   | { and: Predicate[] } | { or: Predicate[] } | { not: Predicate }} Predicate
  */
 
 /**
- * A value for every setting of a set. `aspect`: what of each setting it gives: `value`, `order`, `on:<level id>` or
+ * Assigns `value` to `aspect` of every setting matched by `set`. `aspect` is `value`, `order`, `on:<level id>` or
  * `meta:<key>`.
  * @typedef {object} Statement
  * @property {Predicate} set
@@ -48,51 +46,50 @@ export const presetId = key => `${PRESET_LEVEL}:${key}`;
  */
 
 /**
- * One place's statements, in the order they are read. A level can have several places, given closest first: the
- * bookmarks above a position, nearest first; in a group, the speaking character, then its groups. A preset is a place
- * at the level `preset` whose id is its key, read when switched on.
+ * Statements of one place, in read order. A level may have several places, closest first: e.g. bookmarks above a
+ * position (nearest first), or in a group the speaking character then its groups. A preset is a place at level
+ * `preset` with its key as id, read only when switched on.
  * @typedef {object} Place
  * @property {string} level
- * @property {string} [id] which place of its level, as the answer names it
+ * @property {string} [id] distinguishes places within a level; echoed in `Resolution.place`
  * @property {Statement[]} [statements]
  */
 
 /**
- * How statements of one setting combine, closest first: `first` wins (the default), `merge` field by field, `union`
- * of lists (each `{ items, minus }` or a plain list), a pure function of the values, or `all`, every statement's value
- * with where it came from, for the reading module to apply.
+ * How a setting's statements combine, closest first: `first` wins (default); `merge` objects field by field; `union`
+ * lists (`{ items, minus }` or plain arrays); a pure function of the values; or `all`, returning every value with its
+ * source for the caller to combine.
  * @typedef {'first' | 'merge' | 'union' | 'all' | ((values: unknown[]) => unknown)} Combine
  */
 
 /**
- * A setting's shipped metadata. Any key may be in it and a predicate may test any; these the cascade reads.
+ * Shipped setting metadata. Predicates may test any key; the properties below are the ones the cascade reads.
  * @typedef {object} Schema
- * @property {readonly string[]} [order] the setting's default order; LEVELS when absent
+ * @property {readonly string[]} [order] default order; `LEVELS` if absent
  * @property {Combine} [combine]
- * @property {unknown} [default] the value when no statement gives one
- * @property {string} [defaultFrom] the setting whose value, as it resolves at the same places, is this one's when no
- *   statement gives one (in place of `default`); a chain of these coming back to a setting ends at that setting's
- *   `default`
- * @property {(stored: unknown) => unknown} [reads] turns a stored value of an older shape into the current one
- * @property {'user' | 'first'} [editsAt] where an edit of a value no place states goes: the user level, or the first
- *   level of the setting's order that is on
+ * @property {unknown} [default] value when no statement sets one
+ * @property {string} [defaultFrom] instead of `default`, use this setting's value resolved at the same places; a
+ *   `defaultFrom` that would revisit a setting in the chain falls back to `default`
+ * @property {(stored: unknown) => unknown} [reads] migrates an older stored shape to the current one
+ * @property {'user' | 'first'} [editsAt] where an edit of an unstated value goes: the user level, or the first
+ *   enabled level in the setting's order
  */
 
 /**
  * @typedef {object} Catalog
  * @property {(field: string) => Schema | undefined} [schemaOf]
- * @property {(key: string) => Statement[] | undefined} [preset] a preset's statements; undefined when there is no such
- *   preset, whose switch then does nothing
- * @property {readonly string[]} [viewing] the keys of presets read as switched on whatever is stated: those a range
- *   being viewed or edited includes
+ * @property {(key: string) => Statement[] | undefined} [preset] undefined for an unknown preset, whose switch is then
+ *   a no-op
+ * @property {readonly string[]} [viewing] preset keys treated as on regardless of switches (those in a range being
+ *   viewed or edited)
  */
 
 /**
  * @typedef {object} OrderStep
- * @property {string[]} order the levels and presets, closest first
- * @property {Record<string, boolean>} on a level mapped to false is off; a preset is on only mapped to true
- * @property {string[]} presets the keys of the presets switched on, in the order they were found
- * @property {Record<string, unknown>} meta the metadata statements give the setting, by key
+ * @property {string[]} order levels and preset ids, closest first
+ * @property {Record<string, boolean>} on a level is off only if false; a preset is on only if true
+ * @property {string[]} presets keys of enabled presets, in discovery order
+ * @property {Record<string, unknown>} meta metadata set by statements, by key
  */
 
 /**
@@ -100,33 +97,31 @@ export const presetId = key => `${PRESET_LEVEL}:${key}`;
  * @property {string[]} order
  * @property {Record<string, boolean>} on
  * @property {string[]} presets
- * @property {Record<string, unknown>} meta the setting's metadata: the shipped, its name, and what statements give it
- * @property {Place[]} read the places read: the places given, then the presets switched on that are there
- * @property {OrderStep[]} steps each order read, from the shipped one
- * @property {OrderStep[] | null} cycle the orders that repeat, when the last step is a repeat and not a fixed point
- * @property {CycleStatement[]} cycling the statements that make the cycle: for each aspect (the order, a switch, a
- *   metadata key) whose statement read differs between the cycle's orders, each statement read for it; none without
- *   a cycle
+ * @property {Record<string, unknown>} meta shipped schema, `name`, and statement-set metadata
+ * @property {Place[]} read the given places, then the enabled presets that exist
+ * @property {OrderStep[]} steps each order tried, starting from the shipped one
+ * @property {OrderStep[] | null} cycle the repeating steps, if iteration ended on a repeat that isn't a fixed point
+ * @property {CycleStatement[]} cycling for each aspect (order, a switch, a metadata key) whose winning statement
+ *   differs across `cycle`, every such statement; empty without a cycle
  */
 
 /**
  * @typedef {object} CycleStatement
- * @property {string} level the level of the place stating it
- * @property {string} [id] the place's id
- * @property {number} at its index in the place's statements
+ * @property {string} level
+ * @property {string} [id] place id
+ * @property {number} at index in the place's statements
  * @property {Statement} statement
  */
 
 /**
  * @typedef {object} Resolution
  * @property {unknown} value
- * @property {number} index the supplying place's index in the places read (`order.read`): the places given, then the
- *   presets; -1 for the default or none
- * @property {number} [statement] the supplying statement's index in its place's
- * @property {string} level the supplying level, `default`, or `none`
- * @property {string} [place] the supplying place's id
+ * @property {number} index supplying place's index in `order.read`; -1 for default or none
+ * @property {number} [statement] supplying statement's index in its place
+ * @property {string} level supplying level, `default`, or `none`
+ * @property {string} [place] supplying place's id
  * @property {'override' | 'default' | 'none'} from
- * @property {string} [derivedFrom] the setting the default was derived from (the schema's `defaultFrom`)
+ * @property {string} [derivedFrom] `Schema.defaultFrom` used for the default
  * @property {{ value: unknown, index: number, statement: number, level: string, place?: string, from: 'override' }[]} [all]
  * @property {Order} order
  */
@@ -142,14 +137,13 @@ function sameValue(a, b) {
 }
 
 /**
- * The predicate of one setting.
  * @param {string} name
  * @returns {Predicate}
  */
 export const nameIs = name => ({ key: 'name', equals: name });
 
 /**
- * Whether a predicate holds for a setting's metadata; anything not a predicate holds for none.
+ * Non-predicate values match nothing.
  * @param {unknown} predicate
  * @param {Record<string, unknown>} meta
  * @returns {boolean}
@@ -173,7 +167,7 @@ export function covers(predicate, meta) {
 }
 
 /**
- * The setting a statement gives the value of alone, or undefined.
+ * Field name if `statement` sets the value of exactly one setting, else undefined.
  * @param {Statement} statement
  */
 export function singleOf(statement) {
@@ -183,7 +177,7 @@ export function singleOf(statement) {
 }
 
 /**
- * The statement a place makes of one setting's value alone, as an edit of it there writes it.
+ * The single-setting value statement for `field` at `place`, as an edit there writes it.
  * @param {Place} place
  * @param {string} field
  * @returns {Statement | undefined}
@@ -191,7 +185,7 @@ export function singleOf(statement) {
 export const singleAt = (place, field) => place.statements?.find(statement => singleOf(statement) === field);
 
 /**
- * Each setting a place gives the value of alone, mapped to the value.
+ * Values of the place's single-setting value statements, by field.
  * @param {Place | { statements?: Statement[] }} place
  * @returns {Record<string, unknown>}
  */
@@ -206,16 +200,16 @@ export function singlesOf(place) {
 }
 
 /**
- * Statements of the values given, one setting each, in the order given.
+ * One single-setting value statement per defined entry, in order.
  * @param {Record<string, unknown>} values
  * @returns {Statement[]}
  */
 export const singles = values => Object.entries(values).filter(([, value]) => value !== undefined).map(([field, value]) => ({ set: nameIs(field), aspect: VALUE, value }));
 
 /**
- * A change to a place's statements: `list`, an edit of the whole list, made first; `put`, each first, replacing the
- * one about the same set and aspect; `set`, a value for each setting alone, first, replacing its statement of it alone;
- * `remove`, the statements about the set and aspect given; `delete`, the statements of each setting alone.
+ * Change to a place's statements. Applied in order: `list` edit; `put` prepends each, replacing any with the same set
+ * and aspect; `set` prepends single-setting values, replacing existing ones; `remove` drops statements by set and
+ * aspect; `delete` drops single-setting statements by field.
  * @typedef {object} PlaceChange
  * @property {ListEdit} [list]
  * @property {Statement[]} [put]
@@ -225,12 +219,12 @@ export const singles = values => Object.entries(values).filter(([, value]) => va
  */
 
 /**
- * An edit of a place's list of statements, made only on the list its maker saw: `move` the statement at `from` to
- * `to`, or `remove` the one `at`; `saw` is that statement as its maker saw it there.
+ * Optimistic edit of a statement list: `move` from `from` to `to`, or `remove` at `at`. `saw` is the statement the
+ * editor saw at that index; a mismatch throws `StaleStatements`.
  * @typedef {{ move: { from: number, to: number, saw: Statement } } | { remove: { at: number, saw: Statement } }} ListEdit
  */
 
-/** The list a `ListEdit` was made on isn't the place's now. */
+/** The `ListEdit`'s `saw` no longer matches the place's list. */
 export class StaleStatements extends Error {
     constructor() {
         super('The statements changed since they were shown; look again.');
@@ -238,11 +232,10 @@ export class StaleStatements extends Error {
 }
 
 /**
- * A list with an edit made.
  * @param {Statement[]} statements
  * @param {ListEdit} edit
  * @returns {Statement[]}
- * @throws {StaleStatements} when the statement edited isn't the one its maker saw there
+ * @throws {StaleStatements}
  */
 export function editedList(statements, edit) {
     const at = 'move' in edit ? edit.move.from : edit.remove.at;
@@ -264,7 +257,6 @@ export function editedList(statements, edit) {
 const sameSubject = (a, b) => a.aspect === b.aspect && sameValue(a.set, b.set);
 
 /**
- * A place's statements with a change made.
  * @param {Statement[] | undefined} statements
  * @param {PlaceChange} change
  * @returns {Statement[]}
@@ -283,7 +275,7 @@ export function changed(statements, change) {
 }
 
 /**
- * The switches a place states for every setting, by level id: what its statements switching with the set `true` say.
+ * Level switches the place states for all settings (set `true`), by level id.
  * @param {Place | { statements?: Statement[] }} place
  * @returns {Record<string, boolean>}
  */
@@ -299,7 +291,7 @@ export function switchesOf(place) {
 }
 
 /**
- * A setting's metadata before statements: its shipped schema and its name.
+ * Shipped schema plus `name`, before statements apply.
  * @param {string} field
  * @param {Catalog} catalog
  * @returns {Record<string, unknown>}
@@ -311,7 +303,7 @@ function shippedMeta(field, catalog) {
 /**
  * @param {Place[]} places
  * @param {Pick<OrderStep, 'order' | 'on'>} step
- * @returns {number[]} the places' indexes in the step's order, skipping places at levels that are off
+ * @returns {number[]} place indexes in the step's order, skipping disabled levels
  */
 function placesIn(places, step) {
     const rank = (/** @type {Place} */ place) => step.order.indexOf(orderIdOf(place));
@@ -323,19 +315,18 @@ function placesIn(places, step) {
 }
 
 /**
- * Every statement along the places that covers the setting, in the order read.
+ * Statements along `along` whose set covers `meta`, in read order.
  * @param {Place[]} places
  * @param {number[]} along
  * @param {Record<string, unknown>} meta
- * @returns {{ statement: Statement, index: number, at: number }[]} `index`: the place's; `at`: the statement's in it
+ * @returns {{ statement: Statement, index: number, at: number }[]} `index`: place index; `at`: statement index
  */
 function covering(places, along, meta) {
     return along.flatMap(index => (places[index].statements ?? []).flatMap((statement, at) => (covers(statement.set, meta) ? [{ statement, index, at }] : [])));
 }
 
 /**
- * A stated order, every id it lists kept in place whether or not it is a level now, then the shipped levels it leaves
- * out.
+ * The stated ids in place (even ones no longer levels), followed by shipped levels it omits.
  * @param {unknown} stated
  * @param {readonly string[]} shipped
  * @returns {string[]}
@@ -346,8 +337,7 @@ function orderFrom(stated, shipped) {
 }
 
 /**
- * `order` with each preset switched on that it doesn't list after it, in the order met: a preset nobody places is
- * read after every level, so any level's statement wins over it.
+ * Appends enabled presets missing from `order`, so an unplaced preset loses to every level.
  * @param {string[]} order
  * @param {readonly string[]} keys
  */
@@ -356,11 +346,10 @@ function withPresets(order, keys) {
 }
 
 /**
- * The order a setting is read in, with its metadata and the presets switched on. Its metadata, order and switches are
- * what the first statement covering it gives each (each switch and metadata key on its own), read along the shipped
- * order with the shipped metadata, then along the order and with the metadata that gives, the presets switched on read
- * too, until nothing changes. A preset the order doesn't list is read after every level. An order that comes back
- * without being a fixed point ends the reading at its first repeat.
+ * Resolves a setting's order, switches, metadata and enabled presets by fixed-point iteration: start from the shipped
+ * order and metadata, take the first covering statement for the order and for each switch and metadata key, then
+ * re-read with the result (including enabled presets) until stable. Unlisted presets go after every level. If an
+ * order repeats without being a fixed point, iteration stops at the first repeat and `cycle` is set.
  * @param {Place[]} places
  * @param {string} field
  * @param {Catalog} catalog
@@ -448,7 +437,6 @@ export function orderOf(places, field, catalog) {
 }
 
 /**
- * The places a setting is read at, closest first.
  * @param {Place[]} places
  * @param {string} field
  * @param {Catalog} catalog
@@ -481,9 +469,9 @@ export const orderIdOf = place => (place.level === PRESET_LEVEL && place.id !== 
  * @param {Place[]} places
  * @param {string} field
  * @param {Catalog} catalog
- * @param {{ within?: (place: Place) => boolean, deriving?: readonly string[] }} [options] `within`: the places whose
- *   statements of the value are read; the order, the switches and the metadata are read at every place. `deriving`:
- *   the settings whose default is being derived from this one's value, closest first
+ * @param {{ within?: (place: Place) => boolean, deriving?: readonly string[] }} [options] `within`: restricts where
+ *   value statements are read; order, switches and metadata still use every place. `deriving`: `defaultFrom` chain
+ *   being resolved, closest first (cycle guard)
  * @returns {Resolution}
  */
 export function resolveField(places, field, catalog, { within, deriving = [] } = {}) {
@@ -522,7 +510,7 @@ export function resolveField(places, field, catalog, { within, deriving = [] } =
 const withoutSingle = (statements, field) => statements?.filter(statement => singleOf(statement) !== field);
 
 /**
- * The setting resolved as it would be if the place read at `index` (`Order.read`) made no statement of it alone.
+ * Resolves `field` as if `order.read[index]` had no single-setting statement for it.
  * @param {Place[]} places
  * @param {number} index
  * @param {string} field
@@ -543,10 +531,9 @@ export function resolveWithout(places, index, field, catalog) {
 /** @typedef {{ op: 'set', index: number, field: string, value: unknown } | { op: 'delete', index: number, field: string }} OverrideChange */
 
 /**
- * The change an edit makes, to the statement of the setting alone: at the place given, else at the place supplying the
- * value, else where the setting's schema says an edit of an unstated value goes. A value equal to what the place would
- * otherwise give deletes its statement. Indexes are in the places read (`Order.read`): the places given, then the
- * presets switched on.
+ * Change for editing `field`'s single-setting statement: at `at`, else at the supplying place, else at
+ * `Schema.editsAt`. A value equal to what the place would resolve without it deletes the statement. Indexes are into
+ * `Order.read`.
  * @param {Place[]} places
  * @param {string} field
  * @param {unknown} value
@@ -558,7 +545,7 @@ export function editField(places, field, value, catalog, at) {
     const resolved = resolveField(places, field, catalog);
     const { read } = resolved.order;
     const index = at ?? (resolved.index !== -1 ? resolved.index : unstatedEditPlace(read, resolved.order));
-    if (index < 0 || index >= read.length) throw new Error(`no place to state ${field} at`);
+    if (index < 0 || index >= read.length) throw new Error(`editField: no place for ${field}`);
     const has = singleAt(read[index], field) !== undefined;
     const otherwise = resolveWithout(places, index, field, catalog);
     if (sameValue(otherwise.value, value)) return has ? { op: 'delete', index, field } : null;

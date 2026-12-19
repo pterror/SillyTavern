@@ -5,23 +5,22 @@ import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
 import { pageSettings } from './settings-hash.js';
 import { CONNECTION_URL } from '../public/scripts/settings.js';
 
-// What of the settings the page holds and shows outside the settings panel's fields, which it takes as its range
-// resolves them (`HeldSettings` of the settings view): what a preset switched on or off changes besides the fields.
+// `HeldSettings`: settings the page holds outside the settings panel fields, as resolved for its range; what a preset
+// switch changes besides the fields.
 
 const TEMPLATE_KINDS = /** @type {const} */ (['instruct', 'context', 'sysprompt', 'reasoning']);
 const APIS = /** @type {const} */ (['nai_settings', 'kai_settings']);
-/** The objects of the chat and text completion settings, whose connection settings are `connection`'s. */
+/** Chat and text completion objects; their connection settings are reported under `connection` instead. */
 const COMPLETIONS = /** @type {const} */ (['oai_settings', 'textgenerationwebui_settings']);
 
 /**
- * The setting a path of the connection holds: a text completion server's is `connection/url`, the type in use's.
+ * Connection setting name for a page path; `SERVER_URLS.*` map to `connection/url`.
  * @param {string} path
  * @returns {string | undefined}
  */
 export const connectionAt = path => connectionIdOf(path) ?? (path.startsWith(`${SERVER_URLS}.`) ? CONNECTION_URL.name : undefined);
 
 /**
- * The connection settings among settings, by their paths.
  * @param {Record<string, any>} settings
  * @returns {Record<string, unknown>}
  */
@@ -39,8 +38,7 @@ function connectionIn(settings) {
 }
 
 /**
- * A template's values: `power_user.<kind>`, a reasoning template's over its defaults, a context template's with its
- * settings kept on `power_user`.
+ * Clone of `power_user.<kind>`; reasoning is merged over `DEFAULT_REASONING_SETTINGS`.
  * @param {Record<string, any>} settings
  * @param {'instruct' | 'context' | 'sysprompt' | 'reasoning'} kind
  * @returns {Record<string, any>}
@@ -52,7 +50,7 @@ export function templateOf(settings, kind) {
 }
 
 /**
- * @param {Record<string, any>} settings as a range resolves them
+ * @param {Record<string, any>} settings resolved for a range
  * @returns {import('@st/settings/protocol').HeldSettings}
  */
 export function heldOf(settings) {
@@ -65,8 +63,8 @@ export function heldOf(settings) {
         .map(([key, value]) => [key, structuredClone(value)]));
     const completions = /** @type {import('@st/settings/protocol').HeldSettings['completions']} */ (Object.fromEntries(COMPLETIONS.map(object => [object, notConnection(object)])));
     const theme = Object.fromEntries(THEME_FIELDS.map(field => [field, structuredClone(settings.power_user?.[field])]));
-    // Hashed as a save from the page is checked against them: without what the page doesn't save (the fields' own
-    // settings, such as KoboldAI's streaming), so a save of the whole object isn't refused as changed elsewhere.
+    // Hash what a page save is checked against: exclude what the page doesn't save (field-owned settings such as
+    // KoboldAI streaming) so a whole-object save isn't refused as a concurrent change.
     const page = pageSettings(settings);
     /** @type {Record<string, number>} */
     const hashes = {};

@@ -11,13 +11,13 @@ import { valueToUpstream } from '../public/scripts/upstream-values.js';
 
 /** @typedef {import('@st/presets/protocol').UpstreamKind} UpstreamKind */
 
-/** The section of upstream's files of each kind. */
+/** Upstream settings section per preset kind. */
 const SECTION_OF = Object.freeze({
     instruct: 'template.instruct', context: 'template.context', sysprompt: 'template.sysprompt', reasoning: 'template.reasoning',
     preset: 'preset.textgenerationwebui', theme: 'theme',
 });
 
-/** A file's name when no preset gives its values: what upstream's master files call the kind. */
+/** File name when no preset supplies the values; matches upstream's master export labels. */
 const KIND_LABELS = Object.freeze({
     instruct: 'Instruct Template', context: 'Context Template', sysprompt: 'System Prompt', reasoning: 'Reasoning Formatting',
     preset: 'Text Completion Preset', theme: 'Theme',
@@ -35,12 +35,11 @@ const writeContextOf = scope => settingsWriteContextOf(scope, scope.owner);
 /** @param {import('@st/server-ui').User} user */
 function documentOf(user) {
     const document = settingsDocumentOf(user.directories);
-    if (!document) throw new Error('The settings are not open.');
+    if (!document) throw new Error('settings not open');
     return document;
 }
 
 /**
- * The value at a path of the page's settings, in upstream's form.
  * @param {string} path
  * @param {unknown} value
  */
@@ -50,8 +49,7 @@ const upstreamAt = (path, value) => {
 };
 
 /**
- * An upstream file of the kind holding the settings as they are resolved, keyed as upstream's file is and its values
- * in upstream's forms, with the page's path of each.
+ * Builds an upstream-format file of `kind` from resolved `settings`, plus the settings path of each field.
  * @param {Record<string, any>} settings
  * @param {UpstreamKind} kind
  * @returns {{ file: Record<string, unknown>, paths: string[] }}
@@ -115,7 +113,7 @@ export const presetPorts = {
     async putPreset(user, name, settings) {
         const document = documentOf(user);
         const preset = document.presets().find(p => p.name === name);
-        // The settings are the values the preset states each alone; its other statements stay.
+        // `settings` replaces the preset's single-value statements; other statements are kept.
         const others = (preset?.statements ?? []).filter(statement => singleOf(statement) === undefined);
         await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name, statements: changed(others, { set: structuredClone(settings) }) }] });
         return null;

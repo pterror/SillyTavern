@@ -6,9 +6,8 @@ import { PERSONA_MAP_PATHS } from './settings-model/settings-compat.js';
 /** @typedef {Partial<import('./settings-model/personas.js').PersonaRecord>} PersonaRecord */
 
 /**
- * The user's personas, by avatar: each persona entity's record, its lorebook the one it chooses. Where the user's
- * settings aren't open, the stored upstream maps stand in, as readSettingsFor's stored values do: a persona's name is
- * the names map's, its other fields its record's.
+ * Persona records by avatar. When the settings document isn't open, falls back to the stored upstream maps
+ * (`PERSONA_MAP_PATHS`), like `readSettingsFor`: name from the names map, other fields from descriptions/data.
  * @param {import('./users.js').UserDirectoryList} directories
  * @returns {Readonly<Record<string, PersonaRecord>>}
  */

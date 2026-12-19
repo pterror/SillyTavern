@@ -34,12 +34,11 @@ const storeOf = user => userStore(directoriesOf(user), user.handle);
 async function documentOf(user) {
     await openSettingsDocument(directoriesOf(user), user.handle);
     const document = settingsDocumentOf(directoriesOf(user));
-    if (!document) throw new Error(`The settings of ${user.handle} aren't open`);
+    if (!document) throw new Error(`settings not open for ${user.handle}`);
     return document;
 }
 
 /**
- * Writes a persona's image and its record of the image, cropped as `crop` says.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {string} avatar
@@ -54,7 +53,7 @@ export async function savePersonaImage(directories, lib, avatar, image, crop) {
 }
 
 /**
- * An avatar no persona image has yet.
+ * Unused persona avatar file name.
  * @param {import('./users.js').UserDirectoryList} directories
  */
 function newAvatar(directories) {

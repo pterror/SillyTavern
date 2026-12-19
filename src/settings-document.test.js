@@ -20,7 +20,7 @@ const { singleOf, singles, singlesOf, switchesOf } = await import('./settings-ca
 const { holdsSection } = await import('./settings-model/presets.js');
 
 /**
- * The statement switching a preset on (or off) for every setting.
+ * Switches preset `key` for all settings.
  * @param {string} key
  * @param {boolean} [value]
  */
@@ -58,7 +58,7 @@ function seedUser(handle) {
 }
 
 /**
- * A tab's scope, as the presets area gives its ports.
+ * Tab scope as the presets area passes it to its ports.
  * @param {{ handle: string, directories: any }} user
  * @param {import('@st/protocol').ChatOwner | null} [owner]
  * @param {'user' | 'group' | 'character'} [to]
@@ -76,7 +76,6 @@ async function reopen(directories, handle) {
 }
 
 /**
- * The key of the preset of a section with the name.
  * @param {import('./settings-documents.js').OpenSettingsDocument} document
  * @param {string} section
  * @param {string} name
@@ -299,7 +298,7 @@ test('lists, saves and deletes bundles in the store', async () => {
     assert.equal(await writeBundle(directories, 'preset.openai', 'Mine/2', { ...preset, temperature: 0.9 }), 'Mine2');
     assert.equal((await readBundle(directories, 'preset.openai', 'Mine2'))?.temperature, 0.9);
     assert.deepEqual((await readBundle(directories, 'preset.openai', 'Mine2'))?.prompts, preset.prompts);
-    // A chat completion file's choice of a logit bias list is the preset's switch of it, written back as the choice.
+    // A chat completion file's logit bias choice becomes a preset switch, exported back as `bias_preset_selected`.
     assert.equal(preset.bias_preset_selected, 'Default (none)');
     assert.equal(await writeBundle(directories, 'preset.openai', 'Mine2', { ...preset, bias_preset_selected: 'Anti-bond' }), 'Mine2');
     assert.equal((await readBundle(directories, 'preset.openai', 'Mine2'))?.bias_preset_selected, 'Anti-bond');
