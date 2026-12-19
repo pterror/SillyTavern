@@ -4,7 +4,7 @@ import type { Topic } from '../protocol.ts';
 
 export type T = (text: string, key?: string) => string;
 
-/** The text as written here and its key in the locale files. */
+/** Source text and its optional locale key. */
 export type Text = readonly [text: string, key?: string];
 
 export const said = (t: T, [text, key]: Text) => (key === undefined ? t(text) : t(text, key));

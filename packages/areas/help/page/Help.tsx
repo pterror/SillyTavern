@@ -10,7 +10,6 @@ import type { PanelView, Topic } from '../protocol.ts';
 import { Formatting, Overview, TITLES, said, overviewLines, formattingLines, matchingLines } from './content.tsx';
 import type { T } from './content.tsx';
 
-// The help, drawn in its page tab: the topic shown is its tab's session's.
 export function Help() {
     const { client } = useTab();
     const panel = client.view<PanelView>(PANEL_VIEW);
@@ -19,7 +18,7 @@ export function Help() {
 
 type HotkeyGroup = { category: string; hotkeys: { label: string; bindings: readonly (readonly string[])[] }[] };
 
-/** The registry's commands not hidden, as of its last change; heard until the calling owner is cleaned up */
+/** Non-hidden registry commands; unsubscribes when the calling owner is cleaned up. */
 function registeredCommands(): Accessor<readonly Command[]> {
     const { commands } = useUi();
     const listed = () => commands.all().filter((command) => command.hidden !== true);
@@ -29,8 +28,8 @@ function registeredCommands(): Accessor<readonly Command[]> {
 }
 
 /**
- * The commands with a binding whose label, category or keys as shown hold `query` (ignoring case), grouped by
- * category in the order each first appears; every one with a binding for an empty query.
+ * Bound commands whose label, category or displayed keys contain `query` (case-insensitive), grouped by category
+ * in first-seen order. An empty query returns all bound commands.
  */
 function hotkeysMatching(commands: readonly Command[], query: string): HotkeyGroup[] {
     const needle = query.trim().toLowerCase();
@@ -86,7 +85,7 @@ function HotkeyList(props: { query: string }) {
 
 type Found = { topic: Topic; element: JSX.Element; count: Accessor<number> };
 
-/** A topic in the side menu; `count` while searching: how many of its lines match. */
+/** Side-menu entry; `count` is the number of matching lines while searching. */
 type Listed = { topic: Topic; count?: number };
 
 const EVERY_TOPIC: Listed[] = TOPICS.map((topic) => ({ topic }));
@@ -95,7 +94,7 @@ function Panel(props: { view: Accessor<PanelView> }) {
     const { commands, focusActions, t } = useUi();
     const { client, active } = useTab();
     const [navOpen, setNavOpen] = createSignal(false);
-    // The page's own: a search filters what the panel holds, asking the server nothing.
+    // Client-only: search filters the loaded panel without a server round trip.
     const [typed, setTyped] = createSignal('');
 
     const topic = () => props.view().topic;
@@ -242,7 +241,7 @@ function TopicSection(props: { topic: Topic; onTopic: (topic: Topic) => void }) 
     );
 }
 
-/** Every topic's part matching the query, each with how many of its lines match. */
+/** Per-topic sections filtered by `query`, each with its matching line count. */
 function search(t: T, query: Accessor<string>, onTopic: (topic: Topic) => void): Found[] {
     const section = (topic: Topic, count: Accessor<number>, body: () => JSX.Element) => (
         <div class="helpSection" data-topic={topic} hidden={count() === 0}>

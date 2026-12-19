@@ -23,7 +23,7 @@ const REGISTERED: Command[] = [
     { id: 'tabs.keep', label: 'Stay on the tab', category: 'Editing', keys: ['ArrowLeft'], hidden: true, run },
 ];
 
-// The help drawn in its tab, whose session's view is `panel`.
+// Renders Help in a tab whose session view is `panel`.
 function stand() {
     const [panel, setPanel] = createSignal<PanelView>({ topic: 'overview' });
     const [active, setActive] = createSignal(true);

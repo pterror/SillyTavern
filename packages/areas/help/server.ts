@@ -18,7 +18,7 @@ export function topicNamed(name: string): Topic {
 }
 
 export function helpArea() {
-    // A tab with none shows the overview.
+    // Unset: the view falls back to 'overview'.
     const topics = sessionState('help', v.picklist(TOPICS));
 
     return defineArea({
