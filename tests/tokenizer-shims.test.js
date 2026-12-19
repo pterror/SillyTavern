@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, jest, test, mock } from 'bun:test';
 import { resetModules } from './util/reset-modules.js';
 
-/** The page's tokenizer ids: each key lowercased. */
+/** Stand-in for the tokenizers.js `tokenizers` ids: each key lowercased. */
 const tokenizerIds = Object.fromEntries(['NONE', 'GPT2', 'OPENAI', 'LLAMA', 'NERD', 'NERD2', 'API_CURRENT', 'MISTRAL', 'YI', 'API_TEXTGENERATIONWEBUI', 'API_KOBOLD', 'CLAUDE', 'LLAMA3', 'GEMMA', 'JAMBA', 'QWEN2', 'COMMAND_R', 'NEMO', 'DEEPSEEK', 'COMMAND_A', 'BEST_MATCH', 'QWEN3'].map(key => [key, key.toLowerCase()]));
 
 const settings = {
@@ -166,7 +166,7 @@ const textgenState = {
 
 
 
-describe('tokenizer shims', () => {
+describe('tokenizers.js shims', () => {
     test('posts getTextTokens with a local id to its tokenizer route', () => {
         expect(tokenizersModule.getTextTokens(tokenizerIds.LLAMA, 'x')).toEqual([3]);
         expect(requests.map(r => r.url)).toEqual(['/api/tokenizers/llama/encode']);
@@ -177,13 +177,13 @@ describe('tokenizer shims', () => {
         expect(requests).toEqual([{ url: '/api/tokenizers/current/encode', async: false, body: { state: textgenState, texts: ['x'] } }]);
     });
 
-    test('gives NONE for an estimate response', () => {
+    test('getTokenizerBestMatch returns NONE for an unknown basis', () => {
         respond = () => ({ tokenizer: tokenizerDescription({ id: tokenizerIds.NONE, name: 'None / Estimated', basis: 'unknown' }) });
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.NONE);
         expect(tokenizersModule.getFriendlyTokenizerName()).toEqual({ tokenizerName: 'None / Estimated', tokenizerKey: 'none', tokenizerId: tokenizerIds.NONE });
     });
 
-    test('fetches the response in the background at boot', async () => {
+    test('initTokenizers fetches /current/tokenizer in the background', async () => {
         await tokenizersModule.initTokenizers();
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(requests).toEqual([{ url: '/api/tokenizers/current/tokenizer', async: true, headers: {}, body: { state: textgenState, shown_texts: [], counts_key: null } }]);
@@ -192,7 +192,7 @@ describe('tokenizer shims', () => {
         expect(requests.length).toBe(1);
     });
 
-    test('fetches again on a state change', () => {
+    test('getTokenizerBestMatch refetches when the tokenizer setting changes', () => {
         tokenizersModule.getTokenizerBestMatch();
         settings.power_user.tokenizer = 'llama3';
         respond = () => ({ tokenizer: tokenizerDescription({ id: tokenizerIds.LLAMA3, name: 'Llama 3', key: 'k3' }) });
@@ -201,13 +201,13 @@ describe('tokenizer shims', () => {
         expect(requests[1].body.state.tokenizerSetting).toBe(tokenizerIds.LLAMA3);
     });
 
-    test('fetches another API synchronously with its own state', () => {
+    test('getTokenizerBestMatch(api) fetches synchronously with that API state', () => {
         respond = () => ({ tokenizer: tokenizerDescription({ id: tokenizerIds.NERD2, name: 'NerdStash v2 (NovelAI Kayra)' }) });
         expect(tokenizersModule.getTokenizerBestMatch('novel')).toBe(tokenizerIds.NERD2);
         expect(requests[0].body).toEqual({ state: { api: 'novel', model: 'kayra-v1', tokenizerSetting: tokenizerIds.BEST_MATCH } });
     });
 
-    test('keeps upstream shapes for chat completion', async () => {
+    test('keeps upstream return shapes under openai', async () => {
         await useApi('openai');
         respond = () => ({ tokenizer: tokenizerDescription({ id: tokenizerIds.OPENAI, name: 'gpt-4o', model: 'gpt-4o', key: 'openai|nanogpt||gpt-4o|openai' }) });
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.NONE);
@@ -241,7 +241,7 @@ describe('tokenizer shims', () => {
     });
 });
 
-describe('explicit registry ids', () => {
+describe('explicitTokenizer', () => {
     const qwen3Tokenizer = (key) => tokenizerDescription({ id: tokenizerIds.QWEN3, name: 'Qwen3 (official)', key });
     const respondQwen3 = (key) => (url, body) => {
         if (url === '/api/tokenizers/current/encode') {
@@ -287,7 +287,7 @@ describe('explicit registry ids', () => {
         expect(tokenizersModule.decodeTextTokens(tokenizerIds.QWEN3, [5, 6])).toEqual({ text: '', chunks: [] });
     });
 
-    test('does not cache an explicit response', () => {
+    test('does not cache an explicitTokenizer response', () => {
         respond = respondQwen3('textgenerationwebui|llamacpp|http://127.0.0.1:8080||qwen3');
         tokenizersModule.getTextTokens(tokenizerIds.QWEN3, 'ab');
         respond = defaultRespond;
@@ -296,7 +296,7 @@ describe('explicit registry ids', () => {
     });
 });
 
-describe('decode and trim', () => {
+describe('decodeCurrentTokens, trimCurrentTokens', () => {
     test('posts decodeCurrentTokens ids to /current/decode', () => {
         expect(tokenizersModule.decodeCurrentTokens([1, 2], 'novel')).toEqual({ text: 'ab', chunks: ['a', 'b'] });
         expect(requests).toEqual([{

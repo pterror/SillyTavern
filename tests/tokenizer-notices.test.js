@@ -352,9 +352,9 @@ describe('renderCountBasis', () => {
     });
 });
 
-describe('count notices', () => {
+describe('decodeCurrentTokens', () => {
 
-    test('shows no warning for decode responses', async () => {
+    test('shows no warning for a failed basis', async () => {
         await useApi('textgenerationwebui');
         respond = respondWith('failed');
         tokenizersModule.decodeCurrentTokens([1, 2]);
@@ -364,9 +364,9 @@ describe('count notices', () => {
 });
 
 
-describe('trim on browser-built requests', () => {
+describe('showTrimEstimateWarning', () => {
 
-    test('shows no warning without a cached response', async () => {
+    test('shows no warning and sends no request without a cached response', async () => {
         await useApi('textgenerationwebui');
         tokenizersModule.showTrimEstimateWarning();
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();
