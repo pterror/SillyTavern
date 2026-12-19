@@ -53,7 +53,7 @@ async function textModels() {
     return { status: response.status, body: await response.json() };
 }
 
-test('reports a Horde error object as a failed fetch', async () => {
+test('Horde error object: failed fetch', async () => {
     modelsMock = { status: 429, body: { message: 'Too many requests from this client agent' } };
     metadataMock = { status: 200, body: {} };
     const warnings = [];
@@ -73,7 +73,7 @@ test('reports a Horde error object as a failed fetch', async () => {
     }
 });
 
-test('fails without caching a 200 response that is not a list', async () => {
+test('non-list 200: fails, not cached', async () => {
     modelsMock = { status: 200, body: { message: 'maintenance' } };
     const warn = spyOn(console, 'warn').mockImplementation(() => {});
     try {
@@ -92,7 +92,7 @@ test('fails without caching a 200 response that is not a list', async () => {
     assert.equal(ok.body[0].name, 'koboldcpp/Model-A');
 });
 
-test('returns models when their metadata is not an object', async () => {
+test('non-object model metadata: models returned', async () => {
     modelsMock = { status: 200, body: [{ name: 'Model-B', performance: 2 }] };
     metadataMock = { status: 200, body: ['not', 'an', 'object'] };
     const warn = spyOn(console, 'warn').mockImplementation(() => {});

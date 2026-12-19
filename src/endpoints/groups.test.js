@@ -83,7 +83,7 @@ async function readGroupFromDisk(id) {
 }
 
 const app = buildTestApp();
-test('reads a member stored by name as the character of that name', async () => {
+test('member stored by name resolves to character', async () => {
     const png = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'public', 'img', 'ai4.png'));
     const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'Bob Named', data: { name: 'Bob Named', first_mes: 'Hi.', alternate_greetings: [], extensions: {} } };
     const json = JSON.stringify(card);
@@ -97,22 +97,22 @@ test('reads a member stored by name as the character of that name', async () => 
     assert.deepEqual(data[0].members, ['bob-named.png', 'nobody.png']);
 });
 
-test('saves only activation_strategy', async () => {
+test('save activation_strategy alone', async () => {
     const id = 'group-activation';
     const fixture = await writeGroupFixture(id);
     const { status, data } = await postJson(app, '/api/groups/save-partial', { id, props: { activation_strategy: 2 } });
     assert.equal(status, 200);
     assert.deepEqual(data, { ok: true });
     const onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.activation_strategy, 2, 'activation_strategy was updated');
-    assert.deepEqual({ ...onDisk, activation_strategy: fixture.activation_strategy }, fixture, 'every other field is untouched');
+    assert.equal(onDisk.activation_strategy, 2, 'activation_strategy updated');
+    assert.deepEqual({ ...onDisk, activation_strategy: fixture.activation_strategy }, fixture, 'other fields unchanged');
 });
-test('saves both generation mode template fields in one call', async () => {
+test('save both generation mode template fields', async () => {
     const id = 'group-templates';
     const fixture = await writeGroupFixture(id);
     const { status: s1, data: d1 } = await postJson(app, '/api/groups/save-partial', { id, props: { generation_mode_join_prefix: '<PREFIX>' } });
     assert.equal(s1, 200);
-    assert.deepEqual(Object.keys(d1.text_counts.counts), [textCountKey('<PREFIX>')], 'the save answers with the count of the text it saved');
+    assert.deepEqual(Object.keys(d1.text_counts.counts), [textCountKey('<PREFIX>')], 'save returns saved text count');
     const { status: s2 } = await postJson(app, '/api/groups/save-partial', { id, props: { generation_mode_join_suffix: '<SUFFIX>' } });
     assert.equal(s2, 200);
     const onDisk = await readGroupFromDisk(id);
@@ -121,20 +121,20 @@ test('saves both generation mode template fields in one call', async () => {
     assert.deepEqual(
         { ...onDisk, generation_mode_join_prefix: fixture.generation_mode_join_prefix, generation_mode_join_suffix: fixture.generation_mode_join_suffix },
         fixture,
-        'every other field is untouched',
+        'other fields unchanged',
     );
 });
-test('saves an empty avatar_url', async () => {
+test('save empty avatar_url', async () => {
     const id = 'group-avatar';
     const fixture = { ...await writeGroupFixture(id), avatar_url: 'user/images/custom.png' };
     await user.store.lib.writeGroup(fixture);
     const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { avatar_url: '' } });
     assert.equal(status, 200);
     const onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.avatar_url, '', 'avatar clear (empty string) is actually written, not treated as absent');
-    assert.deepEqual({ ...onDisk, avatar_url: fixture.avatar_url }, fixture, 'every other field is untouched');
+    assert.equal(onDisk.avatar_url, '', 'empty avatar_url written');
+    assert.deepEqual({ ...onDisk, avatar_url: fixture.avatar_url }, fixture, 'other fields unchanged');
 });
-test('saves added and removed members alone', async () => {
+test('save members change alone', async () => {
     const id = 'group-members';
     const fixture = await writeGroupFixture(id);
     const newMembers = ['alice.png', 'bob.png', 'carol.png'];
@@ -142,8 +142,8 @@ test('saves added and removed members alone', async () => {
     assert.equal(status, 200);
     assert.deepEqual(data, { ok: true });
     const onDisk = await readGroupFromDisk(id);
-    assert.deepEqual(onDisk.members, newMembers, 'member was added');
-    assert.deepEqual({ ...onDisk, members: fixture.members }, fixture, 'disabled_members/chats/chat_id/name/etc. are all untouched by a members-only save');
+    assert.deepEqual(onDisk.members, newMembers, 'member added');
+    assert.deepEqual({ ...onDisk, members: fixture.members }, fixture, 'members save: other fields unchanged');
 
     const prunedMembers = ['alice.png', 'carol.png'];
     const prunedDisabled = [];
@@ -152,32 +152,32 @@ test('saves added and removed members alone', async () => {
     const onDisk2 = await readGroupFromDisk(id);
     assert.deepEqual(onDisk2.members, prunedMembers);
     assert.deepEqual(onDisk2.disabled_members, prunedDisabled);
-    assert.deepEqual({ ...onDisk2, members: fixture.members, disabled_members: fixture.disabled_members }, fixture, 'chats/chat_id/name/etc. are still untouched');
+    assert.deepEqual({ ...onDisk2, members: fixture.members, disabled_members: fixture.disabled_members }, fixture, 'other fields still unchanged');
 });
-test('ignores an id inside props', async () => {
+test('id in props ignored', async () => {
     const id = 'group-id-guard';
     const fixture = await writeGroupFixture(id);
     const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { id: 'some-other-id', name: 'Still This Group' } });
     assert.equal(status, 200);
-    assert.equal(await readGroupFromDisk('some-other-id'), null, 'no group was written under the spoofed id');
+    assert.equal(await readGroupFromDisk('some-other-id'), null, 'no group at spoofed id');
     const onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.id, id, 'the stored id field was not overwritten by the stray id in props');
-    assert.equal(onDisk.name, 'Still This Group', 'the allowed sibling field in the same call was still applied');
-    assert.deepEqual({ ...onDisk, name: fixture.name }, fixture, 'every other field is untouched');
+    assert.equal(onDisk.id, id, 'stored id unchanged');
+    assert.equal(onDisk.name, 'Still This Group', 'allowed field applied');
+    assert.deepEqual({ ...onDisk, name: fixture.name }, fixture, 'other fields unchanged');
 });
-test('drops unknown keys including __proto__', async () => {
+test('unknown keys and __proto__ dropped', async () => {
     const id = 'group-allowlist-guard';
     const fixture = await writeGroupFixture(id);
     const maliciousProps = JSON.parse('{"__proto__": {"polluted": true}, "someStrayField": "nope", "auto_mode_delay": 30}');
     const { status } = await postJson(app, '/api/groups/save-partial', { id, props: maliciousProps });
     assert.equal(status, 200);
     const onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.auto_mode_delay, 30, 'the one allowed field in the same call was still applied');
-    assert.equal(onDisk.someStrayField, undefined, 'an unrecognized top-level key was dropped, not written');
-    assert.equal(Object.prototype.polluted, undefined, 'global Object.prototype was never touched');
-    assert.deepEqual({ ...onDisk, auto_mode_delay: fixture.auto_mode_delay }, fixture, 'every other field is untouched');
+    assert.equal(onDisk.auto_mode_delay, 30, 'allowed field applied');
+    assert.equal(onDisk.someStrayField, undefined, 'unknown key not written');
+    assert.equal(Object.prototype.polluted, undefined, 'Object.prototype unchanged');
+    assert.deepEqual({ ...onDisk, auto_mode_delay: fixture.auto_mode_delay }, fixture, 'other fields unchanged');
 });
-test('keeps both of two concurrent saves of different fields', async () => {
+test('concurrent saves of different fields both kept', async () => {
     const id = 'group-concurrent-fields';
     await writeGroupFixture(id);
     const [first, second] = await Promise.all([
@@ -187,18 +187,18 @@ test('keeps both of two concurrent saves of different fields', async () => {
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     const onDisk = await readGroupFromDisk(id);
-    assert.equal(onDisk.name, 'Renamed Concurrently', 'the first field-edit was not dropped by the second');
-    assert.equal(onDisk.fav, true, 'the second field-edit was not dropped by the first');
+    assert.equal(onDisk.name, 'Renamed Concurrently', 'first edit kept');
+    assert.equal(onDisk.fav, true, 'second edit kept');
 });
-test('returns 404 for an unknown id', async () => {
+test('unknown id: 404', async () => {
     const { status } = await postJson(app, '/api/groups/save-partial', { id: 'does-not-exist', props: { name: 'x' } });
     assert.equal(status, 404);
 });
-test('returns 400 for props that are not an object', async () => {
+test('non-object props: 400', async () => {
     const { status } = await postJson(app, '/api/groups/save-partial', { id: 'group-name', props: 'not-an-object' });
     assert.equal(status, 400);
 });
-test('applies a /members change to the stored group', async () => {
+test('/members change applied to stored group', async () => {
     const id = 'group-members';
     await writeGroupFixture(id);
     const step = async (op, avatar, extra = {}) => (await postJson(app, '/api/groups/members', { id, op, avatar, ...extra })).data;
@@ -211,11 +211,11 @@ test('applies a /members change to the stored group', async () => {
     assert.deepEqual((await step('unmute', 'bob.png')).disabled_members, []);
     assert.deepEqual((await step('mute', 'dave.png')).disabled_members, ['dave.png']);
     assert.deepEqual(await step('replace', 'dave.png', { new_avatar: 'erin.png' }), { members: ['carol.png', 'bob.png', 'erin.png'], disabled_members: ['erin.png'] });
-    assert.deepEqual((await step('remove', 'erin.png')).disabled_members, [], 'a removed member is unmuted too');
+    assert.deepEqual((await step('remove', 'erin.png')).disabled_members, [], 'removed member unmuted');
 
     const stored = await readGroupFromDisk(id);
     assert.deepEqual(stored.members, ['carol.png', 'bob.png']);
-    assert.equal(stored.name, 'Original Name', 'nothing else in the group changes');
+    assert.equal(stored.name, 'Original Name', 'rest of group unchanged');
 
     const commits = user.store.lib.store.commit;
     let written = 0;

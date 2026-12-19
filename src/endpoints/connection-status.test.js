@@ -78,7 +78,7 @@ function settle(connection) {
     return writeAllSettings(directories, { username: 'Tester', power_user: {}, oai_settings: {}, textgenerationwebui_settings: {}, kai_settings: {}, ...connection });
 }
 
-test('a status check reads the connection from the settings, with the changes it carries', async () => {
+test('status check uses settings connection plus carried changes', async () => {
     const models = { object: 'list', data: [{ id: 'model-a' }] };
     const first = await startBackend(() => models);
     const second = await startBackend(() => models);
@@ -86,46 +86,46 @@ test('a status check reads the connection from the settings, with the changes it
         await settle({ main_api: 'openai', oai_settings: { chat_completion_source: 'custom', custom_url: first.url } });
         const checked = await post('/chat/status', { chat_completion_source: 'openai', custom_url: second.url });
         assert.equal(checked.status, 200);
-        assert.deepEqual(checked.body.data, models.data, 'the models the server in the settings lists');
-        assert.ok(first.paths.includes('/models'), 'the body names no connection: the settings do');
+        assert.deepEqual(checked.body.data, models.data, 'models from settings server');
+        assert.ok(first.paths.includes('/models'), 'connection from settings, not body');
         assert.deepEqual(second.paths, []);
         await new Promise(resolve => setTimeout(resolve, 50));
-        assert.deepEqual(modelListOf(directories, 'custom').map(model => model.id), ['model-a'], 'the list is kept for the source the settings name');
+        assert.deepEqual(modelListOf(directories, 'custom').map(model => model.id), ['model-a'], 'model list kept for settings source');
 
         const carried = await post('/chat/status', { settings_changes: { keys: { 'oai_settings.custom_url': second.url }, expectedHashes: {} } });
         assert.equal(carried.status, 200);
-        assert.ok(carried.saved, 'the answer names the changes it saved');
-        assert.ok(second.paths.includes('/models'), 'the URL the page changed and hasn\'t saved yet is checked');
-        assert.equal(readAllSettings(directories).oai_settings.custom_url, second.url, 'and saved');
+        assert.ok(carried.saved, 'response names saved changes');
+        assert.ok(second.paths.includes('/models'), 'unsaved URL checked');
+        assert.equal(readAllSettings(directories).oai_settings.custom_url, second.url, 'unsaved URL saved');
 
         await settle({ main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'generic', server_urls: { generic: first.url } } });
-        assert.equal((await post('/chat/status')).status, 400, 'a text completion connection has no chat completion status');
+        assert.equal((await post('/chat/status')).status, 400, 'text connection: no chat completion status');
     } finally {
         await first.close();
         await second.close();
     }
 });
 
-test('a text completion status check and props read the connection from the settings', async () => {
+test('text status and props use settings connection', async () => {
     const backend = await startBackend(path => (path === '/props' ? { chat_template: 'x', default_generation_settings: { n_ctx: 4096 } } : { object: 'list', data: [{ id: 'served' }] }));
     try {
         await settle({ main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'llamacpp', server_urls: { llamacpp: backend.url } } });
         const checked = await post('/text/status', { api_server: 'http://127.0.0.1:9', api_type: 'ooba' });
         assert.equal(checked.status, 200);
-        assert.ok(backend.paths.includes('/v1/models'), 'the server in the settings is asked');
+        assert.ok(backend.paths.includes('/v1/models'), 'settings server queried');
         const props = await post('/text/props', { api_server: 'http://127.0.0.1:9' });
         assert.equal(props.status, 200);
         assert.equal(props.body.default_generation_settings.n_ctx, 4096);
         assert.ok(backend.paths.includes('/props'));
 
         await settle({ main_api: 'openai', oai_settings: { chat_completion_source: 'claude' } });
-        assert.equal((await post('/text/status')).status, 400, 'a chat completion connection has no text completion status');
+        assert.equal((await post('/text/status')).status, 400, 'chat connection: no text completion status');
     } finally {
         await backend.close();
     }
 });
 
-test('a KoboldAI status check asks the API at the URL in the settings', async () => {
+test('KoboldAI status queries settings URL', async () => {
     const backend = await startBackend(path => (path === '/api/v1/model' ? { result: 'kobold/model' } : path === '/api/v1/info/version' ? { result: '1.2.3' } : {}));
     try {
         await settle({ main_api: 'kobold', kai_settings: { api_server: `${backend.url}/api` } });
@@ -138,14 +138,14 @@ test('a KoboldAI status check asks the API at the URL in the settings', async ()
     }
 });
 
-test('a model download goes to the TabbyAPI or Ollama server in the settings, with only what the download takes', async () => {
+test('model download to settings TabbyAPI/Ollama server, minimal body', async () => {
     const backend = await startBackend(path => (path === '/v1/auth/permission' ? { permission: 'admin' } : {}));
     try {
         await settle({ main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ollama', server_urls: { ollama: backend.url } } });
         const pulled = await post('/text/ollama/download', { name: 'llama2:latest', api_server: 'http://127.0.0.1:9' });
         assert.equal(pulled.status, 200);
         assert.deepEqual(JSON.parse(backend.bodies['/api/pull']), { name: 'llama2:latest', stream: false });
-        assert.equal((await post('/text/tabby/download', { repo_id: 'a/b' })).status, 400, 'the connection is Ollama, not TabbyAPI');
+        assert.equal((await post('/text/tabby/download', { repo_id: 'a/b' })).status, 400, 'Ollama, not TabbyAPI');
 
         await settle({ main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'tabby', server_urls: { tabby: backend.url } } });
         const downloaded = await post('/text/tabby/download', { repo_id: 'a/b', revision: 'main', api_server: 'http://127.0.0.1:9', avatar_url: 'x.png' });
@@ -156,30 +156,30 @@ test('a model download goes to the TabbyAPI or Ollama server in the settings, wi
     }
 });
 
-test('the OpenAI tokenizer routes count with the chat completion connection in the settings', async () => {
+test('OpenAI tokenizer routes use settings chat connection', async () => {
     const backend = await startBackend(path => (path === '/props' ? { default_generation_settings: { n_ctx: 4096 }, total_slots: 1, build_info: 'b1' } : path === '/tokenize' ? { tokens: [{ id: 7, piece: 'a' }, { id: 8, piece: 'b' }] } : {}));
     try {
         await settle({ main_api: 'openai', oai_settings: { chat_completion_source: 'custom', custom_url: backend.url, custom_model: 'served.gguf' } });
         const encoded = await post('/tokenizers/openai/encode?model=gpt-4o', { text: 'ab' });
-        assert.deepEqual(encoded.body.ids, [7, 8], 'the llama.cpp server the settings name counts, not the model the query names');
+        assert.deepEqual(encoded.body.ids, [7, 8], 'llama.cpp counts via settings server, not query model');
         assert.ok(backend.paths.includes('/tokenize'));
     } finally {
         await backend.close();
     }
 });
 
-test('a save picking a KoboldAI server notes it as the picker shows it, until detection says otherwise', async () => {
+test('KoboldAI pick saved as shown until detection overrides', async () => {
     await (await import('../settings-document.js')).openSettingsDocument(directories, 'u');
     const url = 'http://127.0.0.1:9';
     try {
         const textgen = { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'koboldcpp', server_urls: { koboldcpp: url } } };
         await settle(textgen);
-        assert.equal(koboldCppAt(url), true, 'the text completion picker picks KoboldCpp');
+        assert.equal(koboldCppAt(url), true, 'text picker: KoboldCpp');
         await settle({ main_api: 'kobold', kai_settings: { api_server: `${url}/api` } });
-        assert.equal(koboldCppAt(url), false, 'KoboldAI\'s picker picks KoboldAI Classic');
+        assert.equal(koboldCppAt(url), false, 'KoboldAI picker: KoboldAI Classic');
         rememberKoboldFlavor(url, true);
         await settle({ main_api: 'kobold', kai_settings: { api_server: `${url}/api` }, power_user: { a: 1 } });
-        assert.equal(koboldCppAt(url), true, 'a save leaving the pick as it was keeps what a detection found');
+        assert.equal(koboldCppAt(url), true, 'unchanged pick keeps detected type');
     } finally {
         await user.close();
     }

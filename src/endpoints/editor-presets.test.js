@@ -40,7 +40,7 @@ async function post(app, urlPath, body) {
     }
 }
 
-test('lists no presets for a new user without writing a file', async () => {
+test('new user: empty list, no file written', async () => {
     const { app, file } = buildApp();
     const { status, data } = await post(app, '/get', {});
     assert.equal(status, 200);
@@ -48,7 +48,7 @@ test('lists no presets for a new user without writing a file', async () => {
     assert.equal(fs.existsSync(file), false);
 });
 
-test('mints an id on save and keeps the hash until a change', async () => {
+test('save mints id; hash stable until change', async () => {
     const { app } = buildApp();
     const saved = await post(app, '/save-preset', { name: ' Dashes ', find: '—', flags: 'g', replace: '-' });
     assert.equal(saved.status, 200);
@@ -62,14 +62,14 @@ test('mints an id on save and keeps the hash until a change', async () => {
     assert.equal(getResponse.data.presets[0].find, '[—–]');
 });
 
-test('rejects a bad pattern, bad flags or a missing name', async () => {
+test('bad pattern, flags or missing name rejected', async () => {
     const { app } = buildApp();
     assert.equal((await post(app, '/save-preset', { name: 'x', find: '(', flags: 'g', replace: '' })).status, 400);
     assert.equal((await post(app, '/save-preset', { name: 'x', find: 'a', flags: 'gg', replace: '' })).status, 400);
     assert.equal((await post(app, '/save-preset', { name: ' ', find: 'a', flags: 'g', replace: '' })).status, 400);
 });
 
-test('removes a deleted preset from every list', async () => {
+test('deleted preset removed from all lists', async () => {
     const { app } = buildApp();
     const a = (await post(app, '/save-preset', { name: 'a', find: 'a', flags: 'g', replace: '' })).data.preset;
     const b = (await post(app, '/save-preset', { name: 'b', find: 'b', flags: 'g', replace: '' })).data.preset;

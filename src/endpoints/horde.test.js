@@ -245,8 +245,8 @@ async function run() {
         }
 
         const llama3Keys = await buildHordeSend(['koboldcpp/Meta-Llama-3-8B-Instruct', 'aphrodite/NousResearch/Hermes-2-Pro-Llama-3-8B']);
-        assert.ok(llama3Keys.length > 0, 'two LLAMA3 models: the send counts with a local tokenizer');
-        assert.deepEqual([...new Set(llama3Keys)], ['llama3'], 'two LLAMA3 models: the send counts with llama3, nothing else');
+        assert.ok(llama3Keys.length > 0, 'two LLAMA3 models: local tokenizer');
+        assert.deepEqual([...new Set(llama3Keys)], ['llama3'], 'two LLAMA3 models: llama3 only');
 
         for (const [label, hordeModels] of [
             ['mixed models', ['koboldcpp/Meta-Llama-3-8B-Instruct', 'koboldcpp/gemma-2-9b-it']],
@@ -254,7 +254,7 @@ async function run() {
             ['no saved Horde settings', undefined],
         ]) {
             const keys = await buildHordeSend(hordeModels);
-            assert.deepEqual(keys, [], `${label}: the send counts by the estimate and loads no local tokenizer`);
+            assert.deepEqual(keys, [], `${label}: estimate count, no local tokenizer`);
         }
     }
 
@@ -286,9 +286,9 @@ async function run() {
             });
 
             assert.equal(res.status, 200);
-            assert.equal(res.headers.get('X-ST-Stream-Format'), 'compact-v1', 'Horde is now shimmed onto the same wire format as every other backend');
+            assert.equal(res.headers.get('X-ST-Stream-Format'), 'compact-v1', 'Horde stream uses compact wire format');
             const generationId = res.headers.get('X-Generation-Id');
-            assert.match(generationId ?? '', /^[0-9a-f-]{36}$/, 'the stream is named by its generation, which a stop and a resume name too');
+            assert.match(generationId ?? '', /^[0-9a-f-]{36}$/, 'stream has X-Generation-Id for stop and resume');
 
             const decoder = new CompactStreamDecoder();
             let text = '';
@@ -309,20 +309,20 @@ async function run() {
                 if ('content' in event) text += event.content;
             }
 
-            assert.ok(sawKeepalive, 'at least one real 0x09 keepalive frame was received while waiting on the still-processing polls');
-            assert.equal(text, 'Rex says hello back.', 'the real completed generation text was received as content frame(s)');
-            assert.ok(assistantNodeId, 'a reply frame was received - real server-side persistence happened');
-            assert.ok(fakeCoordinator.calls.status >= 4, 'the server polled Horde\'s own status endpoint internally, not the client');
+            assert.ok(sawKeepalive, '0x09 keepalive during polling');
+            assert.equal(text, 'Rex says hello back.', 'generation text in content frames');
+            assert.ok(assistantNodeId, 'reply frame received');
+            assert.ok(fakeCoordinator.calls.status >= 4, 'server polls Horde status');
 
             const branchAfter = await loadBranch(user.store, { avatar }, branchName);
-            assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'both the user message and the assistant reply are now persisted');
+            assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'user message and reply stored');
             const [userMsg, assistantMsg] = branchAfter.messages.slice(-2);
             assert.equal(userMsg.mes, 'One more time, Rex?');
             assert.equal(assistantMsg.mes, 'Rex says hello back.');
-            assert.equal(assistantMsg.node_id, assistantNodeId, 'the node id received via the stream is exactly where the reply landed');
+            assert.equal(assistantMsg.node_id, assistantNodeId, 'stream nodeId is the stored node');
 
             const userSwipes = await user.store.chats.swipes({ node_id: userMsg.node_id });
-            assert.equal(userSwipes.total, 1, 'the persisted user message is a genuine new child, not a swipe alternative');
+            assert.equal(userSwipes.total, 1, 'user message is a new child, not a swipe');
         } finally {
             fakeCoordinator.server.close();
             hordeFakeBackendUrl = null;
@@ -348,7 +348,7 @@ async function run() {
                 }),
             });
             assert.equal(res.status, 400);
-            assert.equal(res.headers.get('X-ST-Stream-Format'), null, 'a validation failure never enters stream mode');
+            assert.equal(res.headers.get('X-ST-Stream-Format'), null, 'validation failure: no stream');
             const data = await res.json();
             assert.match(data.message, /Character not found/);
         } finally {
@@ -398,10 +398,10 @@ async function run() {
             }
 
             assert.equal(text, 'Legacy generated text.');
-            assert.equal(assistantNodeId, null, 'no persistence happens for a non-raw-action request');
+            assert.equal(assistantNodeId, null, 'non-raw-action: nothing stored');
 
             const branchAfter = await loadBranch(user.store, { avatar }, branchName);
-            assert.equal(branchAfter.messages.length, messageCountBefore, 'no persistence was attempted for a non-raw-action request');
+            assert.equal(branchAfter.messages.length, messageCountBefore, 'non-raw-action: no store attempt');
         } finally {
             fakeCoordinator.server.close();
             hordeFakeBackendUrl = null;
@@ -435,7 +435,7 @@ async function run() {
             const stopRes = await fetch(`http://127.0.0.1:${port}/api/generation/generate/stop/${encodeURIComponent(generationId)}`, { method: 'POST' });
             assert.equal(stopRes.status, 200);
             await waitFor(() => fakeCoordinator.calls.delete === 1);
-            assert.equal(fakeCoordinator.calls.delete, 1, 'stopping the generation withdrew the job from the Horde');
+            assert.equal(fakeCoordinator.calls.delete, 1, 'stop cancels Horde job');
 
             const decoder = new CompactStreamDecoder();
             let text = '';
@@ -449,12 +449,12 @@ async function run() {
                 }
             }
 
-            assert.equal(text, '', 'no content was emitted for a cancelled generation');
-            assert.equal(assistantNodeId, null, 'no reply frame was emitted for a cancelled generation');
+            assert.equal(text, '', 'canceled: no content');
+            assert.equal(assistantNodeId, null, 'canceled: no reply frame');
 
             const statusCallsAtCancel = fakeCoordinator.calls.status;
             await new Promise(resolve => setTimeout(resolve, 150));
-            assert.equal(fakeCoordinator.calls.status, statusCallsAtCancel, 'no further Horde status polls happened after cancellation');
+            assert.equal(fakeCoordinator.calls.status, statusCallsAtCancel, 'canceled: polling stops');
         } finally {
             fakeCoordinator.server.close();
             hordeFakeBackendUrl = null;
@@ -500,7 +500,7 @@ async function run() {
                 return branch.messages.length === messageCountBefore + 2 ? branch : null;
             });
             const [, assistantMsg] = branchAfter.messages.slice(-2);
-            assert.equal(assistantMsg.mes, 'Still here after you left.', 'the poll loop kept running server-side after the client disconnected, and persisted the real final reply');
+            assert.equal(assistantMsg.mes, 'Still here after you left.', 'disconnect: polling continues, final reply stored');
 
             const resumeRes = await fetch(`http://127.0.0.1:${port}/api/generation/generate/resume/${encodeURIComponent(generationId)}?from=0`);
             assert.equal(resumeRes.status, 200);
@@ -516,7 +516,7 @@ async function run() {
                     else if (typeof event.control?.reply?.node_id === 'string') assistantNodeId = event.control.reply.node_id;
                 }
             }
-            assert.equal(text, 'Still here after you left.', 'a resume call after disconnect gets the eventual result');
+            assert.equal(text, 'Still here after you left.', 'resume after disconnect returns result');
             assert.equal(assistantNodeId, assistantMsg.node_id);
         } finally {
             fakeCoordinator.server.close();
@@ -551,11 +551,11 @@ async function run() {
             });
             const decoder = new CompactStreamDecoder();
             const events = [...decoder.push(new Uint8Array(await res.arrayBuffer())), ...decoder.flush()];
-            assert.ok('control' in events[0] && events[0].control.stored, `the first frame is the stored control frame: ${JSON.stringify(events[0])}`);
+            assert.ok('control' in events[0] && events[0].control.stored, `first frame is stored control frame: ${JSON.stringify(events[0])}`);
             const branchAfter = await loadBranch(user.store, { avatar }, chatName);
             const userNode = branchAfter.messages[branchBefore.messages.length];
             assert.equal(userNode?.mes, `Question for ${chatName}?`);
-            assert.deepEqual(events[0].control.stored, [{ ref, node_id: userNode.node_id }], 'the user message\'s ref is echoed with the node it was stored at');
+            assert.deepEqual(events[0].control.stored, [{ ref, node_id: userNode.node_id }], 'user message ref echoed with its node');
         } finally {
             fakeCoordinator.server.close();
             hordeFakeBackendUrl = null;
@@ -597,9 +597,9 @@ async function run() {
             const text = await res.text();
             const branchAfter = await loadBranch(user.store, { avatar }, chatName);
             const added = branchAfter.messages.slice(branchBefore.messages.length);
-            assert.deepEqual(added.map(m => m.mes), [`Question for ${chatName}?`], 'only the user message was stored');
+            assert.deepEqual(added.map(m => m.mes), [`Question for ${chatName}?`], 'only user message stored');
             const stored = [{ ref, node_id: added[0].node_id }];
-            assert.deepEqual(JSON.parse(res.headers.get('X-ST-Stored') ?? 'null'), stored, `the X-ST-Stored header names the stored user message (status ${res.status}, body ${text})`);
+            assert.deepEqual(JSON.parse(res.headers.get('X-ST-Stored') ?? 'null'), stored, `X-ST-Stored names user message (status ${res.status}, body ${text})`);
             assert.deepEqual(JSON.parse(text), { error: { message: 'horde exploded' }, stored });
         } finally {
             failingCoordinator.close();
