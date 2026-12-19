@@ -56,13 +56,13 @@ export const tabPorts = {
                 const sid = await store.chats.sessionId(session);
                 const chosen = sid === null ? null : await store.chats.cardChoice(sid, tree);
                 const went = await store.chats.chooseCardGreeting({ tree, greeting: chosen && { card: chosen.card, id: chosen.id }, epoch: chosen?.epoch ?? 0, actor });
-                return went.ok ? null : 'The tab could not go there.';
+                return went.ok ? null : 'Couldn’t open that greeting.';
             }
         } else if ('message' in go) {
             nodeId = go.message;
         }
         const went = await store.chats.goTo({ tree, node_id: nodeId, actor });
-        return went.ok ? null : went.reason ?? 'The tab could not go there.';
+        return went.ok ? null : went.reason ?? 'Couldn’t open that message.';
     },
     async deleteSession(user, session) {
         const store = await storeOf(user);

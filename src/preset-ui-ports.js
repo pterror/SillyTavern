@@ -125,7 +125,7 @@ export const presetPorts = {
         return document.switchAt(writeContextOf(scope), scope.range, preset.key, true, { show });
     },
     async importUpstream(user, kind, name, file) {
-        if (sanitize(name) !== name) return { refused: 'The name can’t be a file name.' };
+        if (sanitize(name) !== name) return { refused: 'The name has characters that aren’t allowed in file names.' };
         /** @type {string[]} */
         const warnings = [];
         const saved = await writeBundle(/** @type {any} */ (user.directories), SECTION_OF[kind], name, file, warnings);

@@ -583,7 +583,7 @@ const swipesPorts = {
         const { result, firstMessage } = await changeGreetings({ directories, store, actor, avatar, change: op, group });
         if (result.ok) return { ok: true, firstMessage: firstMessage && group ? { ...firstMessage, group_id: group.groupId } : firstMessage };
         const same = Number.isInteger(result.sameId) ? { id: result.sameId, position: result.same ?? (await store.lib.greetingModel(avatar)).greetings.findIndex(greeting => greeting.id === result.sameId) } : undefined;
-        return { ok: false, reason: result.reason ?? 'The greetings changed.', ...(same ? { same } : {}) };
+        return { ok: false, reason: result.reason ?? 'The greetings changed elsewhere; reload and try again.', ...(same ? { same } : {}) };
     },
     async move(context, nodeId, insertAt) {
         const chat = await chatOfTab(context);
@@ -719,7 +719,7 @@ export const characterEditor = characterEditorArea(characterEditorPorts({ libOf,
         const { result } = await changeGreetings({ directories, store, actor: null, avatar, change });
         if (result.ok) return { ok: true, ...(Number.isInteger(result.id) ? { id: result.id } : {}) };
         const same = Number.isInteger(result.sameId) ? { same: result.sameId } : {};
-        return { ok: false, reason: result.reason ?? 'The greetings changed.', ...same };
+        return { ok: false, reason: result.reason ?? 'The greetings changed elsewhere; reload and try again.', ...same };
     },
     async shown(context, avatar) {
         const document = settingsDocumentOf(context.user.directories);

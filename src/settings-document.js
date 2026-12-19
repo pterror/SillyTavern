@@ -163,10 +163,10 @@ function routeOf(path, levels) {
         } else if (unit.kind === 'field') {
             return at.level === PRESET_LEVEL ? { to: 'preset', key: /** @type {string} */ (at.id), unit } : { to: 'place', place: /** @type {import('./settings-places.js').StatingPlace} */ (at), unit };
         } else {
-            refused ??= 'Only the User level holds this setting.';
+            refused ??= 'This setting can only be changed at the User level.';
         }
     }
-    return { to: 'none', why: refused ?? 'No level of the range holds this setting.' };
+    return { to: 'none', why: refused ?? 'This setting can’t be changed at any of these levels.' };
 }
 /**
  * @param {import('./users.js').UserDirectoryList} directories
