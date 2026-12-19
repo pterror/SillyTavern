@@ -18,17 +18,16 @@ import {
 } from './fields.tsx';
 import type { FieldState } from './fields.tsx';
 
-// How a panel draws its fields: the settings panels' chat completion, text generation and shared styles, and the
-// World Info activation rows.
+// Field style: chat completion, text generation or shared settings panel, or World Info activation rows.
 export type Variant = 'cc' | 'tg' | 'common' | 'wi';
 
-// What a panel adds to a field of its place, by the setting's name: chrome after it, or a reason it can't be edited.
+// Per-setting additions by a panel: `after` renders extra controls after the field; `disabled` makes it read-only.
 export type Extras = Record<string, { after?: () => JSX.Element; disabled?: () => boolean }>;
 
 const nameIs = (name: string): Predicate => ({ key: 'name', equals: name });
 
-// The selection a panel's select mode makes: the place's predicate itself when all it shows are selected, so it covers
-// the settings a later version adds, else the settings picked by name.
+// Select-mode selection. When everything shown is selected, statements use the place's predicate, so they also cover
+// settings added later; otherwise they name the picked settings.
 type Selection = {
     active: () => boolean;
     picked: (name: string) => boolean;
@@ -294,7 +293,7 @@ function FieldView(props: { field: Field; variant: Variant; extras?: Extras | un
     );
 }
 
-// The group chain of a field, broadest first.
+// Group ancestry of a field, broadest first; stops at a cycle.
 function groupsOf(field: Field): string[] {
     const chain: string[] = [];
     let group = field.group;
@@ -307,7 +306,7 @@ function groupsOf(field: Field): string[] {
 
 type Node = { field: Field } | { group: string; children: Node[] };
 
-// The fields as drawn: consecutive fields of a group in one node, its subgroups inside it.
+// Consecutive fields sharing a group become one node, with subgroups nested inside it.
 function nodesOf(fields: readonly Field[], depth = 0): Node[] {
     const nodes: Node[] = [];
     let i = 0;
@@ -422,7 +421,7 @@ function Nodes(props: { nodes: Node[]; variant: Variant; extras?: Extras | undef
     );
 }
 
-// A value typed for a statement: JSON, else the text itself.
+// Parses as JSON, falling back to the raw text.
 export function typedValue(text: string): unknown {
     try {
         return JSON.parse(text);
@@ -544,8 +543,8 @@ function SelectBar(props: {
     );
 }
 
-// The fields of a place: the settings its predicate covers, as the view gives them, that have a field, in
-// settings-index.js's order, drawn in their groups; with a select mode making statements about the settings selected.
+// Fields of the view's `places[place]` settings that have a field, in settings-index.js order, nested in their groups.
+// Select mode makes statements about the selected settings.
 export function PlaceFields(props: {
     place: string;
     variant: Variant;

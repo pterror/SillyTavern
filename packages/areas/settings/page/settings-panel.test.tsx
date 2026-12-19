@@ -17,7 +17,7 @@ import type { Support } from './cc.tsx';
 import { isVisible } from './fields.tsx';
 import { WorldInfoSettings } from './world-info.tsx';
 
-// The cascade's `covers` (src/settings-cascade.js), for the settings' shipped metadata.
+// Mirrors `covers` in src/settings-cascade.js, evaluated against shipped metadata.
 function covers(predicate: Predicate, meta: Record<string, unknown>): boolean {
     if (typeof predicate === 'boolean') return predicate;
     if ('and' in predicate) return predicate.and.every((p) => covers(p, meta));

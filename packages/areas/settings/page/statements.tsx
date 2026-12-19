@@ -5,7 +5,7 @@ import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
 import { typedValue } from './place.tsx';
 
-// A set as read: a setting's name, a list of names, else the predicate as JSON.
+// Display text: a setting name, a comma-separated list of names, or the predicate as JSON.
 export function setText(set: Predicate): string {
     if (typeof set === 'boolean') return set ? 'every setting' : 'no setting';
     if ('key' in set && set.key === 'name' && 'equals' in set) return String(set.equals);
@@ -14,7 +14,7 @@ export function setText(set: Predicate): string {
     return JSON.stringify(set);
 }
 
-// Each set of settings whose order doesn't settle, named with the statements that make it so, each at its level.
+// Lists each non-converging set of settings with the responsible statements and their levels.
 export function Cycles() {
     const { client } = useTab();
     const { t } = useUi();
@@ -47,8 +47,8 @@ export function Cycles() {
     );
 }
 
-// The statements of the range's top level, closest-wins first: each moved up or down or taken away, and a new one
-// put first. An edit names the statement as shown, and is refused when the list changed meanwhile.
+// Editor for statements of the range's top level, closest-wins first: move up/down, remove, or add one at the top.
+// Edits send the statement as displayed (`saw`); the server rejects them if the list changed meanwhile.
 export function Statements() {
     const { client } = useTab();
     const { t } = useUi();

@@ -1,5 +1,5 @@
-// The types of settings-index.js, which scripts/settings-index.mjs writes as plain JavaScript so the page can load it
-// as served.
+// Types for settings-index.js, which scripts/settings-index.mjs generates as plain JavaScript so the page can load it
+// unbundled.
 
 export type FieldKind = 'range' | 'number' | 'checkbox' | 'select' | 'text' | 'choice' | 'json';
 
@@ -11,7 +11,7 @@ export type FieldOption = {
     readonly descriptionI18n?: string;
 };
 
-// A text shown under a field for the chat completion `sources` listed (all when none are), or for all but those.
+// Text shown under a field for the listed chat completion `sources` (all if omitted), or all others with `except`.
 export type FieldHint = {
     readonly text: string;
     readonly i18n?: string;
@@ -92,5 +92,5 @@ export type Predicate =
 export declare const SETTINGS: Readonly<Record<string, SettingData>>;
 export declare const GROUPS: Readonly<Record<string, GroupData>>;
 export declare const PLACES: Readonly<Record<string, Predicate>>;
-// The declaration modules' paths in the repository.
+// Repository paths of the declaration modules.
 export declare const MODULES: readonly string[];

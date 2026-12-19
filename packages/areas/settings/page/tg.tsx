@@ -43,7 +43,7 @@ export function TgTop() {
                 </small>
             </div>
             <Show when={selecting()}>
-                {/* On the body: the panel may be in a closed drawer, and a dialog under a hidden element isn't drawn. */}
+                {/* Portaled to body: inside a closed drawer the dialog would not render. */}
                 <Portal>
                     <SamplerSelectDialog onClose={() => setSelecting(false)} />
                 </Portal>

@@ -1,6 +1,6 @@
 import { group, place, setting } from './setting.js';
 
-// The settings area's: the level range of its slider, how its places' settings are grouped, and the places.
+// Declarations owned by the settings area: its slider's level range, field groups, and places.
 
 export const SETTINGS_PANEL_RANGE = setting('settings_panel/range', { view: true, editsAt: 'first' });
 export const RESPONSE_LENGTH = group('response_length', {});
@@ -82,8 +82,8 @@ export const WI_RECURSION = group('wi_recursion', {});
 const category = (/** @type {string} */ name) => ({ key: 'category', equals: name });
 const family = (/** @type {string} */ name) => ({ key: 'family', equals: name });
 
-// The places of the interface: the settings panels, the AI response drawer they are in, and the Backgrounds and
-// Personas pages. Its slider lists the levels whose statements touch a place's settings.
+// Settings panels, the AI response drawer containing them, and the Backgrounds and Personas pages. Each place's slider
+// lists the levels with statements about its settings.
 export const PANELS = [
     place('commonLengths', { and: [{ or: [category('length'), category('streaming')] }, { not: family('cc') }] }),
     place('ccContext', { and: [family('cc'), { or: [category('length'), category('replies')] }] }),

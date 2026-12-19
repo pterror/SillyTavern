@@ -42,7 +42,7 @@ function world() {
         >),
     };
     const models: Record<string, ModelRecord[]> = {};
-    // The connection as the settings resolve it, which the ports answer with the view.
+    // Returned by the `view` port alongside the settings.
     const connection: LimitedConnection = { ...NO_CONNECTION };
     const writes: { owner: ChatOwner | null; range: LevelRange; path: string; value: unknown }[] = [];
     const batches: number[] = [];
@@ -88,7 +88,7 @@ function world() {
             return null;
         },
         held,
-        // Settings named in a set, by `{ key: 'name' }` or `or`s of them; a place's predicate covers its members.
+        // Supports only `{ key: 'name' }` predicates and `or`s of them; a place's predicate covers its members.
         places: async () => ({
             members: { ccSamplers: ['chat/temperature', 'chat/top_p'] },
             touching: { user: ['ccSamplers'] },
@@ -140,7 +140,7 @@ function world() {
     return { levels, writes, batches, switches, models, lists, connection, view, act };
 }
 
-// A tab's levels: its own, and its chat's and the chat owner's with a chat open.
+// Tab levels, plus the chat and owner levels when a chat is open.
 function presentLevels(chat: boolean, owner: ChatOwner | null): PresentLevel[] {
     const owners: Level[] = owner === null ? [] : 'avatar' in owner ? ['character'] : ['group'];
     const levels: Level[] = ['default', 'preset:p1', 'user', ...owners, ...(chat ? (['chat'] as const) : []), 'tab'];

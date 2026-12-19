@@ -38,23 +38,23 @@ import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
 
 export type Ports = {
-    // `context`: the tab the settings are read for, whose places (tab, device, line) the cascade reads besides the owner's.
+    // The cascade reads the tab's own levels (tab, device, line) from `context` in addition to `owner`'s.
     view(
         context: ViewContext,
         owner: ChatOwner | null,
         range: LevelRange,
     ): Promise<{ settings: Record<string, unknown>; sources: Record<string, string>; connection?: LimitedConnection }>;
-    // The levels the tab has, broadest first.
+    // Broadest first.
     levels(context: ViewContext, owner: ChatOwner | null): Promise<PresentLevel[]>;
-    // Writes each entry at the range's top level, else at the next level down in the range that holds it, or none
-    // when one has no such level; answers why, or null.
+    // Writes each entry at the range's top level, else at the nearest narrower level in the range that holds it.
+    // Writes nothing if some entry has no such level. Resolves to a rejection reason, or null on success.
     write(
         context: ViewContext,
         owner: ChatOwner | null,
         range: LevelRange,
         entries: [path: string, value: unknown][],
     ): Promise<string | null>;
-    // Switches the preset with the key on or off at the range's top level; answers why not, or null.
+    // Switches preset `key` at the range's top level. Resolves to a rejection reason, or null on success.
     switchPreset(
         context: ViewContext,
         owner: ChatOwner | null,
@@ -62,23 +62,23 @@ export type Ports = {
         key: string,
         on: boolean,
     ): Promise<string | null>;
-    // What of `settings` (as `view` answers them) the page holds outside the fields.
+    // Extracts from `view`'s `settings` the parts the page holds outside the panel fields.
     held(settings: Record<string, unknown>): HeldSettings;
     ownerOf(user: User, chat: ChatRef): Promise<ChatOwner | null>;
     models(user: User, source: string): readonly ModelRecord[];
     defaults(): Record<string, unknown>;
-    // For the interface's places (PLACES): the settings each covers as their metadata resolves for the tab, in
-    // settings-index.js's order, the places each level the tab has touches, and the settings whose order doesn't settle.
+    // Per place in PLACES: `members`, settings matched under the tab's resolved metadata (settings-index.js order).
+    // `touching`: per level, the places it has statements about. `cycles`: settings whose resolution doesn't converge.
     places(
         context: ViewContext,
         owner: ChatOwner | null,
     ): Promise<{ members: Record<string, string[]>; touching: Record<string, string[]>; cycles: Cycle[] }>;
-    // The settings a set covers, as their metadata resolves for the tab.
+    // Settings matching `set` under the tab's resolved metadata.
     covered(context: ViewContext, owner: ChatOwner | null, set: Predicate): Promise<string[]>;
-    // The statements a level the tab has makes, as an edit there changes them; null when the tab hasn't it.
+    // Statements at `level`, in the order edits address them; null if the tab lacks the level.
     statements(context: ViewContext, owner: ChatOwner | null, level: Level): Promise<Statement[] | null>;
-    // Edits a level's statements: `list`, one moved or taken away, on the list as `saw` was at its index; `put`,
-    // statements first. Answers why not, or null.
+    // `list`: move or remove one statement; rejected unless the statement at the index still equals `saw`. `put`:
+    // prepend statements. Resolves to a rejection reason, or null on success.
     editStatements(
         context: ViewContext,
         owner: ChatOwner | null,
@@ -91,7 +91,7 @@ export type Ports = {
               }
             | { put: Statement[] },
     ): Promise<string | null>;
-    // A tab's view state: the view settings, stated at the tab's place unless their order says otherwise.
+    // View settings (`view: true`), stated at the tab level unless their order says otherwise.
     viewState(context: ViewContext, name: string): Promise<unknown>;
     setViewState(context: ViewContext, name: string, value: unknown): Promise<void>;
 };
@@ -203,8 +203,8 @@ function samplerSelectsOf(settings: Record<string, unknown>): Record<string, Sam
     return selects;
 }
 
-// Why a value can't be every covered setting's, or null: a setting with a field takes what its field takes; another,
-// a value of its default's type.
+// Rejection reason if `value` is invalid for any of `names`, else null. Settings with a field use the field's
+// validation; others require the type of their default.
 function valueError(names: readonly string[], value: unknown): string | null {
     if (names.length === 0) return 'The set covers no setting.';
     const byName = new Map(FIELDS.map((field) => [field.setting, field]));
@@ -223,7 +223,7 @@ function valueError(names: readonly string[], value: unknown): string | null {
     return null;
 }
 
-// Why a statement can't be made, or null.
+// Rejection reason, or null if valid.
 async function statementError(statement: Statement, covered: () => Promise<string[]>): Promise<string | null> {
     const { aspect, value } = statement;
     if (aspect === 'value') return valueError(await covered(), value);
@@ -238,8 +238,8 @@ async function statementError(statement: Statement, covered: () => Promise<strin
 
 const isSource = (value: string): value is Exclude<Level, 'default'> => isLevel(value) && value !== 'default';
 
-// `followRange`: other areas' views that read the tab's range (through `tabRange`), sent again when it changes. The
-// range is the tab's view state.
+// `followRange`: views of other areas that read the range via `tabRange`; they are marked changed when it changes.
+// The range is stored as tab view state.
 export function settingsArea(ports: Ports, { followRange = [] }: { followRange?: string[] } = {}) {
     const ownerOf = async (context: ViewContext) => (context.chat ? ports.ownerOf(context.user, context.chat) : null);
     const presentRange = async (context: ViewContext) => {
@@ -253,7 +253,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
         );
         return { range, levels };
     };
-    // The tab's stated range, its ends on levels the tab has.
+    // Stored range, clamped to levels the tab has.
     const tabRange = async (context: ViewContext): Promise<LevelRange> => (await presentRange(context)).range;
 
     const read = async (context: ViewContext): Promise<SettingsView> => {
@@ -268,7 +268,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
         const values: SettingsView['values'] = {};
         const sources: SettingsView['sources'] = {};
         const defaults = ports.defaults();
-        // The fields drawn: each presented one, and the generic one of a setting a place has without presentation.
+        // Generic fields for place members without a field of their own; drawn alongside FIELDS.
         const generics = [...new Set(Object.values(places.members).flat())].flatMap((name) => {
             const field = fieldOfSetting(name);
             return field?.generic === true ? [field] : [];
@@ -310,7 +310,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
 
     const changed: ActionResult = { changed: [VIEW] };
     const written = (refused: string | null): ActionResult => (refused === null ? changed : { rejected: refused });
-    // A change of statements can switch presets and move settings between places: the views following the range too.
+    // Statement edits can switch presets and move settings between places, so `followRange` views change too.
     const restated = (refused: string | null): ActionResult =>
         refused === null ? { changed: [VIEW, ...followRange] } : { rejected: refused };
 
@@ -409,7 +409,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 delete selects[of];
                 return written(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
             },
-            // The selections the page kept in its own storage, which were the user's.
+            // Migrates selections from the page's local storage into the user level; existing backends are kept.
             'settings.samplers.import': async (context, byBackend) => {
                 const own = await ports.view(context, null, USER_RANGE);
                 const selects = samplerSelectsOf(own.settings);
@@ -476,6 +476,5 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             },
         },
     });
-    // The range of levels the tab reads and writes settings in, as its level picker states it.
     return Object.assign(area, { tabRange });
 }

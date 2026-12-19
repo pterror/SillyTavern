@@ -6,9 +6,8 @@ import type { FieldHint, FieldKind, FieldOption, Predicate, SettingData } from '
 
 export type { FieldKind, Predicate };
 
-// A setting with a field: its name, the page's path of it (its first `page`), and how its field shows it, all from
-// its metadata (settings-index.js). `id` is its element's; `family` the API family whose rules show it, `common`
-// for none of these.
+// Built from a setting's metadata (settings-index.js). `path`: its first `page` path. `id`: element id. `family`:
+// API family whose visibility rules apply; `common` if none.
 export type Field = {
     id: string;
     setting: string;
@@ -16,11 +15,11 @@ export type Field = {
     kind: FieldKind;
     label: string;
     family: 'cc' | 'textgen' | 'common' | 'worldInfo';
-    // The path of a number field this one turns off: set to anything but 0, this sets that one to 0 in the same write.
+    // Path of a number field set to 0 in the same write whenever this field is set nonzero.
     excludes?: string;
     options?: readonly FieldOption[];
     hints?: readonly FieldHint[];
-    // Drawn from the setting's type alone: the setting has no presentation of its own (`genericField`).
+    // Derived from the default's type because the setting has no presentation metadata (`genericField`).
     generic?: true;
 } & Omit<SettingData, 'kind' | 'label' | 'family' | 'excludes' | 'options' | 'hints'>;
 
@@ -62,7 +61,7 @@ function fieldOf(setting: string, data: SettingData): Field | undefined {
     };
 }
 
-// Every setting with a field, in settings-index.js's order.
+// Settings with presentation metadata, in settings-index.js order.
 export const FIELDS: readonly Field[] = Object.entries(SETTINGS).flatMap(([name, data]) => fieldOf(name, data) ?? []);
 
 const kindOfValue = (value: unknown): FieldKind =>
@@ -74,8 +73,8 @@ const kindOfValue = (value: unknown): FieldKind =>
             ? 'text'
             : 'json';
 
-// The field of a setting without presentation of its own, which a `meta:` statement moved into a place: named by the
-// setting's name, edited as its default's type. None for a view setting or one the page holds no value of.
+// Field for a setting without presentation metadata (e.g. moved into a place by a `meta:` statement): labeled by
+// name, kind from its default's type. Undefined for view settings and settings without a `page` path.
 function genericField(setting: string, data: SettingData): Field | undefined {
     const path = data.page?.[0];
     if (path === undefined || data.view === true) return undefined;
@@ -93,7 +92,7 @@ function genericField(setting: string, data: SettingData): Field | undefined {
 const presented = new Map(FIELDS.map((field) => [field.setting, field]));
 const generic = new Map<string, Field>();
 
-// A setting's field: its own, else one drawn from its type; none for a setting no field can show.
+// Presented field, else a cached generic field, else undefined.
 export function fieldOfSetting(setting: string): Field | undefined {
     const own = presented.get(setting);
     if (own !== undefined) return own;
@@ -105,7 +104,7 @@ export function fieldOfSetting(setting: string): Field | undefined {
     return generic.get(setting);
 }
 
-// The field of an element's id: a presented field's, else a generic field's made before.
+// Looks up presented fields, then generic fields already created by `fieldOfSetting`.
 export const fieldOfId = (id: string): Field | undefined =>
     FIELDS.find((field) => field.id === id) ?? [...generic.values()].find((field) => field.id === id);
 
@@ -122,10 +121,9 @@ export const SAMPLER_NAMES: readonly string[] = [
 
 export const VIEW = 'settings';
 
-// The levels settings are read and written at, broadest first: the defaults, then the cascade's levels from the user's
-// to the tab's (docs/design/settings.md). A chat's owner is a character or a group, which share one position: a tab
-// has at most one of them. Each preset is a level of its own, `preset:<key>`: one switched on where the cascade reads
-// it, by default broader than the user's; one no level switches on broader than those, so it can be edited.
+// Cascade levels, broadest first (docs/design/settings.md). `group` and `character` share a position since a tab has
+// at most one chat owner. Each preset is its own level `preset:<key>`, placed where the cascade reads it: by default
+// broader than `user`. A preset no level switches on is placed broader still, so it remains editable.
 export const LEVELS = ['default', 'user', 'device', 'world', 'group', 'character', 'bookmarks', 'chat', 'tab'] as const;
 export type PresetLevel = `preset:${string}`;
 export type Level = (typeof LEVELS)[number] | PresetLevel;
@@ -139,8 +137,7 @@ export const isPresetLevel = (level: string): level is PresetLevel => level.star
 export const isLevel = (level: unknown): level is Level =>
     typeof level === 'string' && ((LEVELS as readonly string[]).includes(level) || isPresetLevel(level));
 
-// Every level in its place, broadest first: the shipped levels, and each preset of `present` (broadest first) right
-// below the level `present` has above it.
+// LEVELS with each preset in `present` (broadest first) inserted right after the level preceding it in `present`.
 function placed(present: readonly Level[]): Level[] {
     const out: Level[] = [...LEVELS];
     let after: Level = 'default';
@@ -151,18 +148,19 @@ function placed(present: readonly Level[]): Level[] {
     return out;
 }
 
-// A level's position among `present`'s, a character's and a group's the same; -1 for a preset `present` hasn't.
+// `character` maps to `group`'s position. -1 for a preset not in `present`.
 export const positionOf = (level: Level, present: readonly Level[] = []): number =>
     placed(present).indexOf(level === 'character' ? 'group' : level);
 
-// The levels of `present` within `range`, in the order `present` gives them.
+// Levels of `present` within `range`, in `present` order.
 export const levelsIn = (range: LevelRange, present: readonly Level[]): Level[] => {
     const at = (level: Level) => positionOf(level, present);
     return present.filter((level) => at(range.from) <= at(level) && at(level) <= at(range.to));
 };
 
-// `range` with each end moved inward onto a level of `present` (broadest first, holding `default`); with none between
-// its ends, both on the nearest present level below `to`. An end on a preset `present` hasn't is the default's.
+// Moves each end of `range` inward onto a level in `present` (broadest first, includes `default`). If no level lies
+// between the ends, both land on the nearest present level at or broader than `to`. An end on a preset missing from
+// `present` is replaced by DEFAULT_RANGE's end.
 export function rangeWithin(range: LevelRange, present: readonly Level[]): LevelRange {
     const at = (level: Level) => positionOf(level, present);
     const ends = {
@@ -174,30 +172,32 @@ export function rangeWithin(range: LevelRange, present: readonly Level[]): Level
     return at(from) <= at(to) ? { from, to } : { from: to, to };
 }
 
-// A level a tab has; `name`: the device's, for the device level when it has a record, and a preset's; `on`, of a
-// preset: whether the tab reads it.
+// `name`: the device's name (device level, if recorded) or the preset's name; otherwise null. `on` (presets only):
+// whether the tab reads it.
 export type PresentLevel = { level: Level; name: string | null; on?: boolean };
 
-// The settings the page holds and shows outside the panel's fields, as the range resolves them: the connection settings
-// by their paths in the page's settings; each template's values by its kind (`power_user.<kind>`, the context template's
-// with its settings on `power_user`); NovelAI's and KoboldAI's settings; the chat and text completion settings; the
-// theme's; and the key hashes of all these, which the page's saves are checked against.
+// Settings the page holds outside the panel fields, resolved for the range:
+// - `connection`: by page path.
+// - `templates`: per kind (`power_user.<kind>`; the context template also carries its `power_user` settings).
+// - `apis`: NovelAI and KoboldAI settings.
+// - `completions`: chat and text completion settings.
+// - `theme`: by `power_user` key.
+// - `hashes`: per key; the page's saves are checked against them.
 export type HeldSettings = {
     connection: Record<string, unknown>;
     templates: Record<'instruct' | 'context' | 'sysprompt' | 'reasoning', Record<string, unknown>>;
     apis: Record<'nai_settings' | 'kai_settings', Record<string, unknown>>;
-    // The chat and text completion settings, by key, but for the connection's.
+    // Excludes the connection's keys.
     completions: Record<'oai_settings' | 'textgenerationwebui_settings', Record<string, unknown>>;
-    // The theme's settings, by their keys in `power_user`.
     theme: Record<string, unknown>;
     hashes: Record<string, number>;
 };
 
-// A value for every setting of a set (docs/design/settings.md, Statements); `aspect`: `value`, `order`,
+// Sets `aspect` for every setting in `set` (docs/design/settings.md, Statements). `aspect`: `value`, `order`,
 // `on:<level id>` or `meta:<key>`.
 export type Statement = { set: Predicate; aspect: string; value: unknown };
 
-// The places of the interface, each a predicate over settings' metadata, by id (settings-index.js).
+// Place id to predicate over setting metadata (settings-index.js).
 export { PLACES };
 
 export function isPredicate(value: unknown): value is Predicate {
@@ -220,20 +220,20 @@ const statement = v.object({
     value: v.unknown(),
 });
 
-// Settings that don't settle, with the statements that make it so (those covering them in some orders the cycle reads
-// and not in others): each at its level and index in that level's statements.
+// Settings whose resolution doesn't converge, with the responsible statements (those that cover them in some orders
+// visited by the cycle but not others), each with its level and index.
 export type Cycle = { settings: string[]; statements: { level: Level; at: number; statement: Statement }[] };
 
 export type SettingsView = {
-    // The levels the tab has, broadest first.
+    // Broadest first.
     levels: PresentLevel[];
-    // Each place's settings, as their metadata resolves for the tab, in settings-index.js's order.
+    // Per place, settings matched under the tab's resolved metadata, in settings-index.js order.
     places: Record<string, string[]>;
-    // Each level's places: those with a setting one of its statements is about.
+    // Per level, places containing a setting one of its statements is about.
     touches: Partial<Record<Level, string[]>>;
-    // The settings whose order, switches or metadata don't settle, read at the cycle's first repeat.
+    // Settings whose order, switches or metadata don't converge, as read at the cycle's first repeat.
     cycles: Cycle[];
-    // The statements of the range's top level, closest-wins first, as an edit there changes them; null at the defaults.
+    // Statements of `range.to`, closest-wins first; null when `range.to` is `default`.
     statements: Statement[] | null;
     // Within `levels`.
     range: LevelRange;
@@ -258,8 +258,7 @@ export const actions = {
     'settings.unset': v.object({ path: v.string() }),
     'settings.reset': v.object({ path: v.string() }),
     'settings.range': v.object({ from: v.custom<Level>(isLevel), to: v.custom<Level>(isLevel) }),
-    // Switches a preset on or off at the range's top level; switched on, it is read before the presets that level
-    // switched on before.
+    // At the range's top level. A preset switched on is read before presets that level switched on earlier.
     'settings.switch': v.object({
         level: v.custom<PresetLevel>((level) => typeof level === 'string' && isPresetLevel(level)),
         on: v.boolean(),
@@ -272,8 +271,8 @@ export const actions = {
         visible: v.optional(v.array(v.picklist(SAMPLER_NAMES))),
     }),
     'settings.samplers.reset': v.object({ backend: v.optional(v.string()) }),
-    // Edits the statements of the range's top level, on the list as `saw` was found at its index: moves one, takes one
-    // away, or puts one first (replacing one about the same set and aspect).
+    // Edit statements of the range's top level. move/remove are rejected unless the statement at the index equals
+    // `saw`. add prepends, replacing any statement with the same set and aspect.
     'settings.statements.move': v.object({
         from: v.pipe(v.number(), v.integer()),
         to: v.pipe(v.number(), v.integer()),
@@ -291,7 +290,7 @@ const pathSettings = new Map(
     ),
 );
 
-// The field of a page's path: a presented field's, else the generic field of the setting there.
+// Presented field at `path`, else the generic field of the setting there.
 export const fieldAt = (path: string): Field | undefined => {
     const own = byPath.get(path);
     if (own !== undefined) return own;

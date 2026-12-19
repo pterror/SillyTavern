@@ -29,7 +29,7 @@ export function isVisible(field: Field, api: SettingsView['api'], samplers?: Sam
 
 export function useField(id: string) {
     const field = fieldOfId(id);
-    if (!field) throw new Error(`No settings field ${id}`);
+    if (!field) throw new Error(`unknown settings field: ${id}`);
     const { client } = useUi();
     const view = client.view<SettingsView>(VIEW);
     const [error, setError] = createSignal<string | null>(null);
@@ -57,7 +57,7 @@ export function useField(id: string) {
         },
         range,
         disabled: () => (view()?.range.to ?? 'default') === 'default',
-        // A statement at the range's top, when that is a place or a preset.
+        // True when the value comes from `range.to` and that level isn't `user`.
         unsettable: () => {
             const settingsView = view();
             return (

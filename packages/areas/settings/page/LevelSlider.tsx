@@ -6,10 +6,10 @@ import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
 import { Cycles, Statements } from './statements.tsx';
 
-// `chat`: on a page acting on a chat, what names the chat tab its chat's levels are, and picks another. Each preset's
-// position has a switch, which switches it on or off at the range's top level. `place`: the place of the interface
-// (PLACES) the slider is in, which shows the tab's levels and only the presets that state something about its
-// settings, on or off; a preset a range end is on shows too, so the handles stay on positions.
+// `chat`: for pages acting on a chat, an element naming the chat whose levels are shown, with a picker for another.
+// Each preset position has a switch for it at the range's top level. `place`: id in PLACES; when given, only presets
+// with statements about the place's settings are shown (on or off), plus any preset a range end is on so the handles
+// stay on valid positions.
 export function LevelSlider(props: { chat?: JSX.Element; place?: string }) {
     const { client } = useTab();
     const { t } = useUi();

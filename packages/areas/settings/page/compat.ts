@@ -59,7 +59,6 @@ export function settingsCompat(client: Client) {
                 );
             });
         },
-        // The settings as the window holds them.
         shown: () => view(),
         value: (path: string): unknown => view()?.values[path],
         setValue: async (path: string, value: unknown) => (await client.send('settings.set', { path, value })).ok,
@@ -73,7 +72,7 @@ export function settingsCompat(client: Client) {
             });
         },
         reread: () => client.reread(VIEW),
-        // Runs `run` with a copy of the held settings of the first view and of each view changing them.
+        // Calls `run` with a copy of `held` from the first view and again whenever `held` changes.
         followHeld(run: (held: HeldSettings) => void) {
             createRoot(() => {
                 const held = createMemo(() => {
