@@ -39,7 +39,7 @@ export function setNewUi(page) {
 export const newUiStarted = () => started !== null;
 
 export function newUi() {
-    if (!started) throw new Error('newUi: not started');
+    if (!started) throw new Error('The page has not finished loading.');
     return started;
 }
 
