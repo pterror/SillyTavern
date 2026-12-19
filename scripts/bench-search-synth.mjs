@@ -33,7 +33,7 @@ async function median(run) {
 
 async function main() {
     const { values } = parseArgs({ options: { store: { type: 'string' }, edits: { type: 'string', default: '50' }, pairs: { type: 'boolean', default: false } } });
-    if (!values.store) throw new Error('--store <dir>: a store the engine bench wrote with --real');
+    if (!values.store) throw new Error('--store <dir> required (store written by the engine bench with --real)');
     const { setConfigFilePath } = await import('../src/util.js');
     setConfigFilePath(path.join(REPO_ROOT, 'default', 'config.yaml'));
     const { LibraryEngine } = await import('../src/library-engine.js');

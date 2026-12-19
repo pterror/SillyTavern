@@ -1,10 +1,8 @@
 #!/usr/bin/env node
-// Read-only: prints facts about each user's stored theme and connection settings, for finding why a converted store
-// lost them: which levels state them, which presets are switched on there, what the store kept from before presets and
-// in what order the converter's session and other sessions wrote the user's list. One fact a line, naming the user
-// folders, settings by name, levels and kinds, and counting the rest: never a value, a secret or a preset's name. No
-// arguments: it reads every user folder under the repo's data/ (ST_DATA_ROOT names another, for tests). Stop the
-// server first.
+// Read-only diagnostic for converted stores that lost theme or connection settings: which levels state them, which
+// presets they switch on, pre-preset records kept, and the order of converter vs. other writes to the user list.
+// One fact per line: user folders, setting names, levels and kinds, otherwise counts; never values, secrets or preset
+// names. Reads every user folder under data/ (ST_DATA_ROOT overrides, for tests). Stop the server first.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -35,7 +33,7 @@ const PAGE = 500;
 const LIST = 'stmt:settings';
 const SWITCH = 'on:preset:';
 const DEFINED = 'model:defined';
-/** The user's choice of a connection profile, before presets (54a149325^ refs.js). */
+/** Pre-preset profile choice (54a149325^ refs.js). */
 const PROFILE_CHOICE = 's:profile';
 const CONVERTER_SESSION = 'convert-settings-statements';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
@@ -83,7 +81,7 @@ async function changesOf(lib, entity, field) {
 }
 
 /**
- * What a list states of the theme and the connection, as names and counts.
+ * Theme and connection facts as names and counts.
  * @param {unknown} list
  * @param {Map<string, { statements: Statement[] }>} presets
  */
@@ -110,15 +108,15 @@ function factsOf(list, presets) {
 /** @param {string} label @param {ReturnType<typeof factsOf>} f */
 function show(label, f) {
     console.log(`  ${label}: ${f.statements} statements`);
-    if (f.colors) console.log(`  ${label}: ${f.colors} theme colors, ${f.colorsAtDefault} of them at their default`);
+    if (f.colors) console.log(`  ${label}: ${f.colors} theme colors, ${f.colorsAtDefault} at default`);
     if (f.themeSwitched) console.log(`  ${label}: ${f.themeSwitched} theme presets switched on`);
     for (const name of f.connection) console.log(`  ${label}: states ${name}`);
-    if (f.typeKnown === false) console.log(`  ${label}: its connection/type names no type the app knows`);
+    if (f.typeKnown === false) console.log(`  ${label}: unknown connection/type`);
     if (f.connectionSwitched) console.log(`  ${label}: ${f.connectionSwitched} connection presets switched on`);
-    if (f.danglingSwitches) console.log(`  ${label}: ${f.danglingSwitches} switches of presets that don't exist`);
+    if (f.danglingSwitches) console.log(`  ${label}: ${f.danglingSwitches} switches of missing presets`);
 }
 
-/** The kinds of entity the store kept before presets (54a149325), by what they were. */
+/** Pre-preset (54a149325) entity types and their output labels. */
 const FORMER = Object.freeze([
     [TYPE.theme, 'themes'], [TYPE.samplerPreset, 'sampler presets'], [TYPE.template, 'templates'], [TYPE.connectionProfile, 'connection profiles'],
 ]);
@@ -139,11 +137,11 @@ async function report(store, handle) {
         const type = p.statements.find(s => singleOf(s) === 'connection/type');
         return type && !Object.hasOwn(CONNECTION_TYPES, /** @type {any} */ (type.value));
     }).length;
-    if (unknownType) console.log(`  presets whose connection/type names no type the app knows: ${unknownType}`);
+    if (unknownType) console.log(`  presets with unknown connection/type: ${unknownType}`);
     for (const [type, what] of FORMER) {
         let count = 0;
         for await (const entity of entitiesOf(lib, type)) if (entity.values.some((/** @type {any} */ v) => v.field === DEFINED)) count++;
-        if (count) console.log(`  ${what} kept as records from before presets: ${count}`);
+        if (count) console.log(`  pre-preset ${what}: ${count}`);
     }
     const aside = path.join(dataRoot, handle, FILES_ASIDE);
     for (const [section, folder] of Object.entries(BUNDLE_FOLDERS)) {
@@ -158,19 +156,19 @@ async function report(store, handle) {
         return;
     }
     const fieldsFrom = (/** @type {string} */ prefix) => user.values.filter((/** @type {any} */ v) => typeof v.field === 'string' && v.field.startsWith(prefix)).length;
-    if (fieldsFrom('o:')) console.log(`  user: ${fieldsFrom('o:')} settings in the format before statement lists`);
-    if (fieldsFrom('b:')) console.log(`  user: ${fieldsFrom('b:')} choices made before presets, not yet switches`);
-    if (valueAt(user, PROFILE_CHOICE) !== undefined || (await changesOf(lib, user.id, PROFILE_CHOICE)).length) console.log('  user: chose a connection profile before presets');
+    if (fieldsFrom('o:')) console.log(`  user: ${fieldsFrom('o:')} o: fields (pre-statement-list)`);
+    if (fieldsFrom('b:')) console.log(`  user: ${fieldsFrom('b:')} b: fields (pre-preset choices, not converted)`);
+    if (valueAt(user, PROFILE_CHOICE) !== undefined || (await changesOf(lib, user.id, PROFILE_CHOICE)).length) console.log(`  user: has ${PROFILE_CHOICE} (pre-preset profile choice)`);
     show('user', factsOf(valueAt(user, LIST), presets));
     const writes = (await changesOf(lib, user.id, LIST)).reverse();
     /** @type {[string, number][]} */
     const runs = [];
     for (const change of writes) {
-        const by = converter !== undefined && converter !== null && change.session === converter ? 'by the converter\'s session' : change.kind === 'delete' ? 'deleting it' : 'by another session';
+        const by = converter !== undefined && converter !== null && change.session === converter ? 'by converter' : change.kind === 'delete' ? 'deletes' : 'by other sessions';
         if (runs.at(-1)?.[0] === by) runs[runs.length - 1][1]++;
         else runs.push([by, 1]);
     }
-    console.log(`  user: writes of its settings, oldest first:${runs.length ? '' : ' none'}`);
+    console.log(`  user: ${LIST} writes, oldest first:${runs.length ? '' : ' none'}`);
     for (const [by, n] of runs) console.log(`    ${n} ${by}`);
     for (const type of PLACE_TYPES) {
         let count = 0;
@@ -181,15 +179,15 @@ async function report(store, handle) {
             if (!Array.isArray(list)) continue;
             count++;
             const f = factsOf(list, presets);
-            if (f.colors) tally['stating theme colors'] = (tally['stating theme colors'] ?? 0) + 1;
-            if (f.colorsAtDefault) tally['stating theme colors at their default'] = (tally['stating theme colors at their default'] ?? 0) + 1;
-            if (f.themeSwitched) tally['switching a theme preset on'] = (tally['switching a theme preset on'] ?? 0) + 1;
-            if (f.connection.length) tally['stating connection settings'] = (tally['stating connection settings'] ?? 0) + 1;
-            if (f.connectionSwitched) tally['switching a connection preset on'] = (tally['switching a connection preset on'] ?? 0) + 1;
-            if (f.typeKnown === false) tally['stating an unknown connection/type'] = (tally['stating an unknown connection/type'] ?? 0) + 1;
-            if (f.danglingSwitches) tally['switching presets that don\'t exist'] = (tally['switching presets that don\'t exist'] ?? 0) + 1;
+            if (f.colors) tally['with theme colors'] = (tally['with theme colors'] ?? 0) + 1;
+            if (f.colorsAtDefault) tally['with theme colors at default'] = (tally['with theme colors at default'] ?? 0) + 1;
+            if (f.themeSwitched) tally['switching on a theme preset'] = (tally['switching on a theme preset'] ?? 0) + 1;
+            if (f.connection.length) tally['with connection settings'] = (tally['with connection settings'] ?? 0) + 1;
+            if (f.connectionSwitched) tally['switching on a connection preset'] = (tally['switching on a connection preset'] ?? 0) + 1;
+            if (f.typeKnown === false) tally['with unknown connection/type'] = (tally['with unknown connection/type'] ?? 0) + 1;
+            if (f.danglingSwitches) tally['switching missing presets'] = (tally['switching missing presets'] ?? 0) + 1;
             const converted = (await changesOf(lib, entity.id, LIST)).filter(change => change.session === converter).length;
-            if (converted > 1) tally['written by the converter\'s session more than once'] = (tally['written by the converter\'s session more than once'] ?? 0) + 1;
+            if (converted > 1) tally['written by converter more than once'] = (tally['written by converter more than once'] ?? 0) + 1;
         }
         if (!count) continue;
         console.log(`  ${TYPE_NAMES.get(type)}: ${count} with settings`);
@@ -199,12 +197,12 @@ async function report(store, handle) {
 
 const handles = fs.existsSync(dataRoot) ? fs.readdirSync(dataRoot).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR))).sort() : [];
 if (!handles.length) {
-    console.error(`No user folder under ${dataRoot} holds a ${STORE_DIR}/ folder.`);
+    console.error(`no user folder with ${STORE_DIR}/ under ${dataRoot}`);
     process.exit(1);
 }
 const holders = processesHolding(handles.map(handle => fs.realpathSync(path.join(dataRoot, handle, STORE_DIR))));
 if (holders?.length) {
-    console.error(`The stores are open in another process (${holders.join(', ')}); stop the server first.`);
+    console.error(`cannot open stores: held by ${holders.join(', ')}; stop the server first`);
     process.exit(1);
 }
 try {

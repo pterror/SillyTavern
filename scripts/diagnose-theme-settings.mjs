@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Prints, for each user's store, where its theme is stated: which settings, at which levels, in which formats, and
-// whether a value is there. It prints no values, names or keys. It reads a copy of each store, made in the system's
-// temporary folder and deleted after, so the store itself is only read.
+// Read-only diagnostic: prints where each store states its theme (settings, levels, formats, presence), never values,
+// names or keys. Works on a temporary copy of each store, deleted afterwards.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,12 +33,12 @@ setStoreEngine(() => loadEngine().binding);
 
 const PAGE = 500;
 const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
-/** The entity types presets, templates and themes were stored as before presets (54a149325). */
+/** Pre-preset (54a149325) entity types. */
 const OLD_BUNDLE_TYPES = [TYPE.samplerPreset, TYPE.template, TYPE.theme];
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
 const SWITCH = 'on:preset:';
 
-/** A theme setting's name, from any name it was stored by; undefined for another setting. @param {string} name */
+/** `theme/<field>` for a theme setting under its current or `power_user.` name, else undefined. @param {string} name */
 function themeName(name) {
     const field = name.startsWith('theme/') ? name.slice('theme/'.length) : name.startsWith('power_user.') ? name.slice('power_user.'.length) : undefined;
     return field !== undefined && THEME_FIELDS.includes(field) ? `theme/${field}` : undefined;
@@ -104,8 +103,7 @@ async function valueAfter(lib, entity, field, id) {
 }
 
 /**
- * What a statement list says of the theme: the theme settings it states (and whether each is the app default), and its
- * switches, by what the preset switched on is.
+ * Lines for theme statements (flagging app defaults) and preset switches, described by `presetKind`.
  * @param {any[]} list
  * @param {(key: string) => string} presetKind
  */
@@ -115,14 +113,14 @@ function listSays(list, presetKind) {
         const name = nameOf(statement);
         if (typeof name === 'string' && themeName(name) && statement.aspect === 'value') out.push(`${name}${isAppDefault(statement.value) ? ' (app default)' : ''}`);
         if (typeof statement?.aspect === 'string' && statement.aspect.startsWith(SWITCH)) {
-            out.push(`switch ${statement.value === true ? 'on' : 'off'}${statement.set === true ? '' : ' (of some settings)'}: ${presetKind(statement.aspect.slice(SWITCH.length))}`);
+            out.push(`switch ${statement.value === true ? 'on' : 'off'}${statement.set === true ? '' : ' (conditional)'}: ${presetKind(statement.aspect.slice(SWITCH.length))}`);
         }
     }
     return out;
 }
 
 /**
- * What a former `{ bundles, overrides }` map says of the theme.
+ * `listSays` for an old `{ bundles, overrides }` map.
  * @param {any} map
  * @param {(key: string) => string} presetKind
  */
@@ -148,14 +146,14 @@ function print(label, lines) {
     for (const [line, n] of counts) console.log(`    ${line}${n > 1 ? ` (x${n})` : ''}`);
 }
 
-/** @param {string} root the user's folder */
+/** @param {string} root user folder */
 function filesSay(root) {
     for (const [label, file] of [['settings.json', path.join(root, 'settings.json')], ['settings.before-model/settings.json', path.join(root, 'settings.before-model', 'settings.json')]]) {
         if (!fs.existsSync(file)) continue;
         try {
             const power = JSON.parse(fs.readFileSync(file, 'utf8'))?.power_user ?? {};
             const fields = THEME_FIELDS.filter(field => power[field] !== undefined);
-            console.log(`  ${label}: theme chosen: ${typeof power.theme === 'string' && power.theme !== '' ? 'yes' : 'no'}; theme fields with a value: ${fields.length}/${THEME_FIELDS.length}`);
+            console.log(`  ${label}: power_user.theme set: ${typeof power.theme === 'string' && power.theme !== '' ? 'yes' : 'no'}; theme fields set: ${fields.length}/${THEME_FIELDS.length}`);
         } catch {
             console.log(`  ${label}: not JSON`);
         }
@@ -169,7 +167,7 @@ function filesSay(root) {
 async function diagnose(store, handle) {
     const { lib } = store;
     const [converter] = await lib.store.chatQuery('ids', { space: SPACE.session, keys: ['convert-settings-statements'] });
-    console.log(`  converted by the converter: ${converter === null || converter === undefined ? 'no' : 'yes'}`);
+    console.log(`  converted: ${converter === null || converter === undefined ? 'no' : 'yes'}`);
 
     const counts = [];
     for (const type of [TYPE.preset, ...OLD_BUNDLE_TYPES, ...PLACE_TYPES, TYPE.bookmarkSettings]) {
@@ -188,14 +186,14 @@ async function diagnose(store, handle) {
         const old = preset.values.filter((/** @type {any} */ v) => typeof v.field === 'string' && v.field.startsWith('o:') && themeName(v.field.slice(2))).length;
         if (own) themes++;
         if (old) oldThemes++;
-        kinds.set(preset.key, own || old ? `a theme preset (${own ? `${own} statements` : ''}${own && old ? ', ' : ''}${old ? `${old} former o: fields` : ''})` : 'a preset of no theme');
+        kinds.set(preset.key, own || old ? `theme preset (${own ? `${own} statements` : ''}${own && old ? ', ' : ''}${old ? `${old} o: fields` : ''})` : 'non-theme preset');
     }
-    console.log(`  presets holding a theme: ${themes} as statements, ${oldThemes} in the former o: fields`);
-    const presetKind = (/** @type {string} */ key) => kinds.get(key) ?? 'a preset not there';
+    console.log(`  theme presets: ${themes} with statements, ${oldThemes} with o: fields`);
+    const presetKind = (/** @type {string} */ key) => kinds.get(key) ?? 'missing preset';
 
     for await (const theme of entitiesOf(lib, TYPE.theme)) {
         const fields = theme.values.map((/** @type {any} */ v) => v.field).filter((/** @type {unknown} */ f) => typeof f === 'string');
-        console.log(`  a former theme entity: ${fields.filter((/** @type {string} */ f) => THEME_FIELDS.includes(f)).length} theme fields`);
+        console.log(`  old theme entity: ${fields.filter((/** @type {string} */ f) => THEME_FIELDS.includes(f)).length} theme fields`);
     }
 
     const user = await lib.entity(TYPE.user, handle);
@@ -204,28 +202,28 @@ async function diagnose(store, handle) {
         const fields = user.values.map((/** @type {any} */ v) => v.field).filter((/** @type {unknown} */ f) => typeof f === 'string');
         const lines = [];
         for (const field of fields) {
-            if (field.startsWith('b:')) lines.push(`${field} (a former selection) present`);
+            if (field.startsWith('b:')) lines.push(`${field} (old selection) present`);
             else if (field.startsWith('o:') && themeName(field.slice(2))) lines.push(`${field} present${isAppDefault(valueAt(user, field)) ? ' (app default)' : ''}`);
             else if (field === 'o:on/') lines.push(...mapSays({ overrides: { 'on/': valueAt(user, field) } }, presetKind));
         }
         const list = valueAt(user, 'stmt:settings');
         if (Array.isArray(list)) lines.push(...listSays(list, presetKind).map(line => `stmt:settings ${line}`));
-        print('user level now', lines);
+        print('user level', lines);
 
         const history = [];
         for (const field of await historyFieldsOf(lib, user.id)) {
             if (typeof field !== 'string' || !(field.startsWith('b:') || field === 'o:on/' || field === 'stmt:settings' || (field.startsWith('o:') && themeName(field.slice(2))))) continue;
             const changes = await changesOf(lib, user.id, field);
             const last = changes[0];
-            const by = changes.some((/** @type {any} */ c) => converter !== null && converter !== undefined && c.session === converter) ? ', changed by the converter' : '';
-            history.push(`${field}: ${changes.length} change(s), the last a ${last?.kind ?? 'none'}${by}; ${fields.includes(field) ? 'present' : 'absent'} now`);
+            const by = changes.some((/** @type {any} */ c) => converter !== null && converter !== undefined && c.session === converter) ? ', touched by converter' : '';
+            history.push(`${field}: ${changes.length} change(s), last ${last?.kind ?? 'none'}${by}; ${fields.includes(field) ? 'present' : 'absent'}`);
             if (field !== 'stmt:settings') continue;
-            // Each version of the list, newest first: who wrote it and what it said of the theme.
+            // Newest first.
             for (const [n, change] of changes.entries()) {
                 const value = change.kind !== 'delete' ? await valueAfter(lib, user.id, field, change.id) : undefined;
                 const says = Array.isArray(value) ? listSays(value, presetKind) : [];
-                const who = converter !== null && converter !== undefined && change.session === converter ? 'the converter' : change.session === null ? 'the app (no session)' : 'a session';
-                history.push(`  stmt:settings version -${n}: a ${change.kind} by ${who}; ${Array.isArray(value) ? `${value.length} statements` : 'no list'}; theme: ${says.length ? says.join('; ') : 'nothing'}`);
+                const who = converter !== null && converter !== undefined && change.session === converter ? 'converter' : change.session === null ? 'app (no session)' : 'session';
+                history.push(`  stmt:settings version -${n}: ${change.kind} by ${who}; ${Array.isArray(value) ? `${value.length} statements` : 'no list'}; theme: ${says.length ? says.join('; ') : 'none'}`);
             }
         }
         print('user level history', history);
@@ -236,7 +234,7 @@ async function diagnose(store, handle) {
         for await (const entity of entitiesOf(lib, type)) {
             const stored = valueAt(entity, 'stmt:settings');
             if (Array.isArray(stored)) lines.push(...listSays(stored, presetKind));
-            else if (isMap(stored)) lines.push(...mapSays(stored, presetKind).map(line => `former map: ${line}`));
+            else if (isMap(stored)) lines.push(...mapSays(stored, presetKind).map(line => `old map: ${line}`));
         }
         print(`${TYPE_NAMES.get(type)} levels`, lines);
     }
@@ -245,7 +243,7 @@ async function diagnose(store, handle) {
 const handles = (args.user ? [args.user] : fs.readdirSync(dataRoot)).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR)));
 const holders = processesHolding(handles.map(handle => fs.realpathSync(path.join(dataRoot, handle, STORE_DIR))));
 if (holders?.length) {
-    console.error(`The stores are open in another process (${holders.join(', ')}); stop the server first.`);
+    console.error(`cannot open stores: held by ${holders.join(', ')}; stop the server first`);
     process.exit(1);
 }
 const copies = fs.mkdtempSync(path.join(os.tmpdir(), 'diagnose-theme-'));

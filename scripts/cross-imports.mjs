@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-/** The page's code and the server's code: neither imports the other's; code both use is in packages/shared. */
+/** public/ and src/ must not import each other; shared code goes in packages/shared. */
 const SIDES = [
     { name: 'page', directory: 'public', skipped: new Set(['lib']) },
     { name: 'server', directory: 'src', skipped: new Set(['tokenizers']) },
@@ -36,7 +36,7 @@ function sourceFiles(dir, skipped, out = []) {
  * @param {string} file
  * @param {string} specifier
  * @param {string} sideDirectory
- * @returns {string|null} The imported path, relative to `root`, when the specifier names a file in this repository.
+ * @returns {string|null} root-relative path, or null if the specifier isn't a repository file
  */
 function resolved(root, file, specifier, sideDirectory) {
     if (specifier.startsWith('.')) return path.relative(root, path.resolve(path.dirname(file), specifier));
@@ -46,7 +46,7 @@ function resolved(root, file, specifier, sideDirectory) {
 
 /**
  * @param {string} root
- * @returns {string[]} Each import of the other side's code, as `file: specifier`.
+ * @returns {string[]} cross-side imports as `file: specifier`
  */
 export function crossImports(root) {
     const found = [];
@@ -68,7 +68,7 @@ export function crossImports(root) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const found = crossImports(path.resolve(process.argv[2] ?? '.'));
     if (found.length > 0) {
-        console.error('Imports of the other side\'s code (code both the page and the server use belongs in packages/shared):');
+        console.error('imports across public/ and src/ (move shared code to packages/shared):');
         for (const line of found) console.error(`  ${line}`);
         process.exit(1);
     }

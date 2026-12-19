@@ -9,20 +9,21 @@ import { cacheArgument, fileCache, noFileCache } from './file-cache.mjs';
 import { jsFiles } from './public-exports.mjs';
 import { INDEX, declarationModules } from './settings-index.mjs';
 
-// Checks settings' declarations against the code reading them (docs/design/settings.md, Schemas): every access to one
-// of the page's settings containers (`power_user.x`, a string path `'power_user.x'`) is to a path a declaration's
-// `page` holds (or one within or around it) or one upstream had that is gone (REMOVED_SETTING_PATHS), outside the
-// modules reading upstream's files; and every declaration is read outside its module: its export imported, one of
-// its page paths accessed, or its name written. What is so today and isn't allowed is listed in BASELINE, which may
-// only shrink: `--update` rewrites it.
-// JavaScript under public/ and src/ is read; the packages' TypeScript isn't.
+// Checks setting declarations against code (docs/design/settings.md, Schemas):
+// - `undeclared`: an access to a CONTAINERS path (`power_user.x` or the string `'power_user.x'`) outside
+//   UPSTREAM_READERS that no declaration's `page` covers (equal, ancestor or descendant) and that isn't in
+//   REMOVED_SETTING_PATHS.
+// - `unread`: a declaration whose export isn't imported, whose page paths aren't accessed and whose name isn't
+//   written anywhere outside its module.
+// Existing violations are in BASELINE, which may only shrink; `--update` rewrites it.
+// Scans JavaScript under public/ and src/, not the packages' TypeScript.
 
 export const BASELINE = '.settings-access-baseline';
 
-/** The modules reading upstream's files, whose keys are upstream's: gone, or moved to settings of other names. */
+/** These use upstream keys (removed or renamed settings), so their accesses aren't checked. */
 const UPSTREAM_READERS = new Set(['src/settings-model/settings-compat.js', 'src/upstream-import.js']);
 
-/** The page's settings containers, by the names code holds them under. */
+/** Identifier in code -> container name. */
 const CONTAINERS = new Map([
     ['power_user', 'power_user'], ['oai_settings', 'oai_settings'], ['textgenerationwebui_settings', 'textgenerationwebui_settings'],
     ['textgen_settings', 'textgenerationwebui_settings'], ['nai_settings', 'nai_settings'], ['kai_settings', 'kai_settings'],
@@ -44,14 +45,14 @@ function walk(node, visit) {
 
 /**
  * @typedef {object} Uses
- * @property {string[]} paths The container paths it accesses, as members or strings
- * @property {string[]} strings Its other string literals
- * @property {[string, string][]} imports Each specifier it imports from with a name it imports, `*` for all
+ * @property {string[]} paths container paths accessed as members or strings
+ * @property {string[]} strings other string literals
+ * @property {[string, string][]} imports [specifier, imported name], `*` for namespace imports
  */
 
 /**
  * @param {string} source
- * @returns {Uses | null} Null for a file that doesn't parse as a module
+ * @returns {Uses | null} null if it doesn't parse as a module
  */
 function usesOf(source) {
     let ast;
@@ -85,8 +86,7 @@ function usesOf(source) {
 }
 
 /**
- * What the code does with settings that their declarations don't allow, as baseline lines: `undeclared\t<path>` for
- * a container path no declaration holds, `unread\t<name>` for a declaration nothing reads.
+ * Baseline lines: `undeclared\t<path>` and `unread\t<name>`.
  * @param {string} root
  * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options]
  * @returns {Promise<string[]>}
@@ -99,7 +99,7 @@ export async function settingsAccessProblems(root, options = {}) {
     const { SETTINGS } = await import(path.join(root, INDEX));
     const { REMOVED_SETTING_PATHS } = await import(path.join(root, 'src/settings-model/settings-compat.js'));
 
-    /** @type {Map<string, Map<string, string>>} each declaration module's exports, each by the setting it declares */
+    /** @type {Map<string, Map<string, string>>} module -> setting name -> export name */
     const exportsOf = new Map();
     for (const { file } of modules) {
         const exported = await import(path.join(root, file));
@@ -158,8 +158,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         const baseline = fs.existsSync(baselineFile) ? fs.readFileSync(baselineFile, 'utf8').split('\n').filter(Boolean) : [];
         const added = problems.filter(line => !baseline.includes(line));
         const gone = baseline.filter(line => !problems.includes(line));
-        if (added.length) console.error(`Settings read without a declaration, or declared and read nowhere (${BASELINE} allows only what it lists):\n${added.map(line => `  ${line.replace('\t', ': ')}`).join('\n')}`);
-        if (gone.length) console.error(`${BASELINE} lists what is fixed; run 'bun scripts/settings-access.mjs --update':\n${gone.map(line => `  ${line.replace('\t', ': ')}`).join('\n')}`);
+        if (added.length) console.error(`settings undeclared or unread, not in ${BASELINE}:\n${added.map(line => `  ${line.replace('\t', ': ')}`).join('\n')}`);
+        if (gone.length) console.error(`${BASELINE} has fixed entries; run 'bun scripts/settings-access.mjs --update':\n${gone.map(line => `  ${line.replace('\t', ': ')}`).join('\n')}`);
         if (added.length || gone.length) process.exitCode = 1;
     }
 }

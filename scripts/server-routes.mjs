@@ -7,19 +7,19 @@ import ts from 'typescript';
 
 import { cacheArgument, fileCache, noFileCache } from './file-cache.mjs';
 
-/** The modules that mount the server's routers on the app. */
+/** Modules that mount routers on the app. */
 const ENTRY_FILES = ['src/server-main.js', 'src/server-startup.js'];
 
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'all']);
 
-/** Not the app's code: dependencies, vendored libraries, user data, and upstream's extensions (gitignored). */
+/** Dependencies, vendored libraries, user data, upstream extensions (gitignored). */
 const SKIPPED = new Set(['node_modules', 'lib', '.git', '.claude', 'data', 'dist', 'backups', 'fixtures', 'extensions']);
 
-/** A `${...}` of a template, as a path segment. */
+/** Path segment standing for a template's `${...}`. */
 const HOLE = '\0';
 
 /**
- * The work tree's files, without what SKIPPED names.
+ * Work tree minus SKIPPED directories.
  * @type {import('./file-cache.mjs').Files}
  */
 const workTree = {
@@ -81,7 +81,7 @@ function walk(node, visit) {
 }
 
 /**
- * `object.method(first, ...)` with `object` a plain name.
+ * Matches `object.method(first, ...)` where `object` is an identifier.
  * @param {ts.Node} node
  * @returns {{ object: string, method: string, first: string | null, args: ts.NodeArray<ts.Expression> } | null}
  */
@@ -109,7 +109,7 @@ function segmentsOf(p) {
 }
 
 /**
- * The names a module binds to `express.Router()`.
+ * Identifiers bound to `express.Router()`.
  * @param {import('./file-cache.mjs').Files} files
  * @param {string} file
  */
@@ -133,7 +133,7 @@ function routersOf(files, file) {
  */
 
 /**
- * The routes `router` of `file` registers under `prefix`, the routers it mounts included.
+ * Routes `router` in `file` registers under `prefix`, recursing into mounted routers.
  * @param {import('./file-cache.mjs').Files} files
  * @param {string} file
  * @param {string} router
@@ -155,8 +155,7 @@ function routesOfRouter(files, file, router, prefix, out) {
 }
 
 /**
- * Every route the server serves: each one the app registers, and each one of a router a module exports by name and the
- * app mounts. Middleware the app `use`s is not a route.
+ * Routes registered on the app plus those of named-export routers it mounts. `use`d middleware is not a route.
  * @param {string} root Repository root
  * @param {import('./file-cache.mjs').Files} [files]
  * @returns {Route[]}
@@ -192,17 +191,17 @@ export function serverRoutes(root, files = workTree) {
 }
 
 /**
- * A path the app's code names: from a string, or from a template with each `${...}` a HOLE. A suffix is a template
- * that starts with `${...}/`: the path after a base named elsewhere.
+ * A path in app code, from a string or a template (each `${...}` -> HOLE). `suffix`: template starting with
+ * `${...}/`, i.e. a path relative to a base defined elsewhere.
  * @typedef {object} Named
  * @property {string[]} segments
  * @property {boolean} suffix
- * @property {Set<string>} strings The strings of its file
+ * @property {Set<string>} strings string literals in its file
  */
 
 /**
- * A string of a file, and whether it is the path argument of a route's registration (`router.post('/x', ...)`); or a
- * template, as its head and the literal text after each `${...}`.
+ * A string literal (`registration`: it is a route registration's path, `router.post('/x', ...)`), or a template as
+ * its head and the text after each `${...}`.
  * @typedef {{ text: string, registration: boolean } | { head: string, spans: string[] }} Literal
  */
 
@@ -227,11 +226,10 @@ function literalsOf(file, text) {
 }
 
 /**
- * The paths the app's code names: the page (public/, packages/) and the server, which hands the page URLs of its own.
- * Tests don't count, and neither does a route's own registration. Of the server's templates, a suffix is a URL of
- * another server.
+ * Paths named in page code (public/, packages/) and server code (it hands the page its own URLs). Excludes tests and
+ * route registrations. Server templates that are suffixes are other servers' URLs and are skipped.
  * @param {string} root
- * @param {string|null} cache Directory to keep each file's literals in between runs
+ * @param {string|null} cache directory for per-file literals across runs
  * @param {import('./file-cache.mjs').Files} files
  * @returns {{ named: Named[], strings: Set<string> }}
  */
@@ -283,9 +281,9 @@ function namedPaths(root, cache, files) {
 const isParameter = segment => segment.startsWith(':') || segment === '*';
 
 /**
- * Whether the path `name` names route `route`. A HOLE stands for a parameter, or for fixed segments its file names as a
- * string (`post('default/set')` into `/greetings/${op}`). With `open`, the path may end before the route's last
- * parameters, which the caller appends.
+ * True if path `name` matches `route`. A HOLE matches a parameter, or fixed segments that appear as a string in the
+ * same file (`post('default/set')` into `/greetings/${op}`). With `open`, `name` may stop before trailing parameters
+ * (the caller appends them).
  * @param {string[]} route
  * @param {string[]} name
  * @param {Set<string>} strings
@@ -316,11 +314,11 @@ function names(route, name, strings, open) {
 }
 
 /**
- * Every route nothing in the app calls: one served only for code outside this repository.
+ * Routes no app code calls.
  * @param {string} root Repository root
- * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options] `cache`: a directory to keep each
- *   file's literals in between runs
- * @returns {string[]} `METHOD path<TAB>file:line` for each such route
+ * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options] `cache`: directory for per-file
+ *   literals across runs
+ * @returns {string[]} `METHOD path<TAB>file:line`
  */
 export function uncalledServerRoutes(root, { cache = null, files = workTree } = {}) {
     const { named, strings } = namedPaths(root, cache, files);
@@ -339,14 +337,14 @@ export function uncalledServerRoutes(root, { cache = null, files = workTree } = 
 }
 
 /**
- * The routes nothing in the app calls, as lines to print.
+ * Report lines for `uncalledServerRoutes`.
  * @param {string} root Repository root
  * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options]
  * @returns {string[]}
  */
 export function serverRouteProblems(root, options) {
     const uncalled = uncalledServerRoutes(root, options);
-    return uncalled.length ? ['Server routes nothing in the app calls:', ...uncalled.map(line => `  ${line.replace('\t', ' (')})`)] : [];
+    return uncalled.length ? ['uncalled server routes:', ...uncalled.map(line => `  ${line.replace('\t', ' (')})`)] : [];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

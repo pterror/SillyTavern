@@ -8,13 +8,13 @@ import * as espree from 'espree';
 
 import { cacheArgument, fileCache, noFileCache } from './file-cache.mjs';
 
-/** Exports kept although nothing imports them: a module of JSDoc typedefs needs one to be a module. */
+/** Allowed unused exports: a typedef-only module needs one export to be a module. */
 const ALLOWED_UNUSED = new Set(['public/scripts/char-data.js\tdefault']);
 
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'lib', '.git', 'data', 'dist', 'backups', '.claude']);
 
 /**
- * The work tree's files that git tracks, so what isn't the repository's (an installed extension) isn't read.
+ * Tracked files only, so untracked code (installed extensions) is skipped.
  * @type {import('./file-cache.mjs').Files}
  */
 const workTree = {
@@ -28,7 +28,6 @@ const workTree = {
 };
 
 /**
- * The .js and .mjs files under `dir`.
  * @param {string} dir
  * @param {import('./file-cache.mjs').Files} [files]
  * @returns {string[]}
@@ -56,8 +55,7 @@ function walk(node, visit, parent = null) {
 }
 
 /**
- * Whether an identifier bound to an imported module is only named here, not used as a value: the binding itself,
- * the object of a member access, or a property key.
+ * True if the identifier is a binding, member-access object or property key rather than a value use.
  * @param {any} node
  * @param {any} parent
  */
@@ -72,14 +70,14 @@ function isBindingSite(node, parent) {
 
 /**
  * @typedef {object} ModuleInterface
- * @property {string[]} names The names it exports
- * @property {[string, string][]} uses Each specifier it imports from with a name it uses of it, `*` for all of them
- * @property {string[]} reexportsAll The specifiers of its `export * from`
+ * @property {string[]} names exported names
+ * @property {[string, string][]} uses [specifier, used name], `*` for all
+ * @property {string[]} reexportsAll `export * from` specifiers
  */
 
 /**
  * @param {string} source
- * @returns {ModuleInterface | null} Null for a file that doesn't parse as a module
+ * @returns {ModuleInterface | null} null if it doesn't parse as a module
  */
 function moduleInterface(source) {
     let ast;
@@ -179,12 +177,12 @@ function moduleInterface(source) {
 
 /**
  * @param {string} root Repository root
- * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options] `cache`: a directory to keep each
- *   file's exportsCache in between runs
+ * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options] `cache`: directory for per-file
+ *   results across runs
  */
 function analyze(root, { cache = null, files: source = workTree } = {}) {
     const publicDirectory = path.join(root, 'public');
-    // The settings' index imports the declaration modules under public/ (scripts/settings-index.mjs).
+    // settings-index.js imports declaration modules under public/ (scripts/settings-index.mjs).
     const settingsIndex = path.join(root, 'packages', 'areas', 'settings', 'settings-index.js');
     const files = [
         ...jsFiles(publicDirectory, source), ...jsFiles(path.join(root, 'src'), source), ...jsFiles(path.join(root, 'tests'), source),
@@ -264,8 +262,7 @@ function analyze(root, { cache = null, files: source = workTree } = {}) {
 }
 
 /**
- * Every export of a module under public/ (public/lib excluded) that no module of the app or its tests imports:
- * one that exists only for code outside this repository.
+ * Exports of public/ modules (excluding public/lib) not imported by the app or tests.
  * @param {string} root Repository root
  * @param {ReturnType<typeof analyze>} [analysis]
  * @returns {string[]} `path<TAB>name` for each such export
@@ -287,7 +284,7 @@ export function unusedPublicExports(root, analysis = analyze(root)) {
 }
 
 /**
- * Every name imported from a module under public/ (public/lib excluded) that the module does not export.
+ * Names imported from public/ modules (excluding public/lib) that they don't export.
  * @param {string} root Repository root
  * @param {ReturnType<typeof analyze>} [analysis]
  * @returns {string[]} `path<TAB>name<TAB>importing path` for each such import
@@ -319,7 +316,7 @@ export function danglingPublicImports(root, analysis = analyze(root)) {
 }
 
 /**
- * What `public/` exports that nothing imports, and imports of what it doesn't export, as lines to print.
+ * Report lines for `unusedPublicExports` and `danglingPublicImports`.
  * @param {string} root Repository root
  * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options]
  * @returns {string[]}
@@ -329,12 +326,12 @@ export function publicExportProblems(root, options) {
     const lines = [];
     const unused = unusedPublicExports(root, analysis);
     if (unused.length) {
-        lines.push('Exports of public/ that nothing in the app or its tests imports:');
+        lines.push('unused exports in public/:');
         for (const line of unused) lines.push(`  ${line.replace('\t', ': ')}`);
     }
     const dangling = danglingPublicImports(root, analysis);
     if (dangling.length) {
-        lines.push('Names imported from public/ that the module does not export:');
+        lines.push('imports of names public/ modules do not export:');
         for (const line of dangling) {
             const [file, name, from] = line.split('\t');
             lines.push(`  ${file}: ${name} (imported by ${from})`);

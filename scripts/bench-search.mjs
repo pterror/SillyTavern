@@ -77,7 +77,7 @@ function parseArgs(argv) {
     }[opts.mode];
     const extra = [...given].filter(a => !allowed.includes(a));
     if (extra.length > 0) throw new Error(`${extra.join(', ')} can't be used with ${opts.mode === 'run' ? 'the live run' : `--${opts.mode}`}`);
-    if ((opts.mode === 'run' || opts.mode === 'list') && opts.url === null) throw new Error('--url <server> is needed: the running server to send the queries to');
+    if ((opts.mode === 'run' || opts.mode === 'list') && opts.url === null) throw new Error('--url <server> required (running server to query)');
     if (opts.mode === 'concurrency' && opts.scratch === null) throw new Error('--concurrency needs --scratch <empty dir>');
     return opts;
 }
@@ -290,7 +290,7 @@ function buildShapes({ tagIds, searchOrder }) {
 async function readTopTags(session) {
     const page = await postJson(session, '/api/tags/query', { filter: { used: true }, sort: { field: 'by_entries' }, pageSize: 3, counts: true });
     const top = page.rows.map(r => ({ id: r.id, name: r.name ?? null, count: page.counts?.[r.id] ?? 0 }));
-    if (top.length < 3) throw new Error(`the library has ${top.length} used tags; the tag shapes need 3`);
+    if (top.length < 3) throw new Error(`need 3 used tags for tag shapes, found ${top.length}`);
     return top;
 }
 
@@ -587,7 +587,7 @@ function generateLibrary(dir, cards) {
 
 async function startServer(opts) {
     const port = await freePort();
-    if (port === 8000) throw new Error('the free port picked was 8000; the bench never uses it');
+    if (port === 8000) throw new Error('free port is 8000, which the bench refuses to use');
     const logPath = path.join(opts.scratch, 'server.log');
     const logFd = fs.openSync(logPath, 'a');
     const args = [

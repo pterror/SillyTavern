@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Facts derived from one file's text alone, stored under a hash of the text. `version` must name everything else the
- * value depend on (the deriving code, the parser's version).
+ * Caches values computed from a file's text alone, keyed by a hash of extension and text. `version` must cover
+ * everything else the value depends on (the deriving code, the parser version); other versions' entries are deleted.
  * @template T
  * @param {string} directory
  * @param {string} version
@@ -45,11 +45,11 @@ export function noFileCache() {
 }
 
 /**
- * Where a script reads the repository's files: the work tree by default, or the tree a commit records.
+ * File source for scripts: the work tree by default, or a commit's tree.
  * @typedef {object} Files
- * @property {(directory: string) => string[]} list Every file under the directory, as absolute paths
+ * @property {(directory: string) => string[]} list all files under the directory, absolute paths
  * @property {(file: string) => string} read
- * @property {(file: string) => boolean} exists A file or a directory
+ * @property {(file: string) => boolean} exists file or directory
  */
 
 /**

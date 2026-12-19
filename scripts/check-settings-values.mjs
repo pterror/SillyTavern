@@ -18,7 +18,7 @@ const { STATEMENT_PREFIX, TYPE } = await import('../src/library-codes.js');
 
 const PAGE = 500;
 const SETTINGS_TYPES = [...Object.values(TYPE).filter(t => t >= TYPE.user && t <= TYPE.device), TYPE.tabView];
-/** Their own values are no settings, but they hold settings statements */
+/** Not settings entities, but they hold `stmt:` settings fields. */
 const STATING_TYPES = [TYPE.character, TYPE.group];
 
 /**

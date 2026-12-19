@@ -14,15 +14,15 @@ const ROOTS = ['packages', 'public', 'src'];
 
 /**
  * @typedef {object} Declarations
- * @property {boolean} declares Whether the module imports the declaration helper: a settings.js that doesn't (an
- *   endpoint's) is no declaration module
- * @property {string[]} names Its exported constants, in its order
- * @property {string[]} others Its exports of any other form and its imports of anything but the helper, which no
- *   declaration module has: the page loads it as served, and the server before anything else
+ * @property {boolean} declares imports HELPER; a settings.js that doesn't (e.g. an endpoint's) isn't a declaration
+ *   module
+ * @property {string[]} names exported constants, in source order
+ * @property {string[]} others other exports and non-HELPER imports; declaration modules must have none, since the
+ *   page loads them as served and the server loads them before anything else
  */
 
 /**
- * @param {string} file The module's path in the repository
+ * @param {string} file repository-relative path
  * @param {string} source
  * @returns {Declarations}
  */
@@ -47,8 +47,7 @@ function declarationsOf(file, source) {
 }
 
 /**
- * The declaration modules (each `settings.js` importing packages/areas/settings/setting.js), by path, each with its
- * exported declarations in order.
+ * `settings.js` files that import HELPER, sorted by path, with their exports in order.
  * @param {string} root
  * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options]
  * @returns {{ modules: { file: string, names: string[] }[], problems: string[] }}
@@ -63,7 +62,7 @@ export function declarationModules(root, { cache = null, files } = {}) {
     const problems = [];
     const candidates = ROOTS.flatMap(dir => jsFiles(path.join(root, dir), files)).map(relative).filter(file => path.posix.basename(file) === 'settings.js').sort();
     for (const file of candidates) {
-        // Keyed by the path too: whether it imports the helper depends on where it is.
+        // Cache key includes the path: HELPER resolution depends on the importing file's location.
         const found = derived.derive(file, `${file}\0${read(path.join(root, file))}`, keyed => declarationsOf(file, keyed.slice(file.length + 1)));
         if (!found.declares) continue;
         for (const other of found.others) problems.push(`${file}: no declaration: ${other}`);
@@ -74,7 +73,7 @@ export function declarationModules(root, { cache = null, files } = {}) {
 }
 
 /**
- * A list one item a line, as the packages' formatter writes one that doesn't fit a line.
+ * One item per line, matching the packages' formatter for lists that don't fit.
  * @param {string} prefix
  * @param {readonly string[]} items
  * @param {string} suffix
@@ -82,7 +81,7 @@ export function declarationModules(root, { cache = null, files } = {}) {
 const wrapped = (prefix, items, suffix) => [prefix, ...items.map(item => `    ${item},`), suffix].join('\n');
 
 /**
- * settings-index.js as the declaration modules make it.
+ * Generates INDEX.
  * @param {{ file: string, names: string[] }[]} modules
  * @returns {string}
  */
@@ -109,7 +108,7 @@ export function indexText(modules) {
 }
 
 /**
- * settings-index.js as the declaration modules make it, and what is wrong with those modules, as lines to print.
+ * Generated INDEX text plus problem lines.
  * @param {string} root
  * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options]
  * @returns {{ text: string, problems: string[] }}
@@ -127,7 +126,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const target = path.join(root, INDEX);
     const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
     if (problems.length) console.error(problems.join('\n'));
-    if (check && current !== text) console.error(`${INDEX} is not as the settings.js modules make it; run 'bun scripts/settings-index.mjs'.`);
+    if (check && current !== text) console.error(`${INDEX} is out of date; run 'bun scripts/settings-index.mjs'`);
     if (!check && current !== text) fs.writeFileSync(target, text);
     if (problems.length || (check && current !== text)) process.exitCode = 1;
 }
