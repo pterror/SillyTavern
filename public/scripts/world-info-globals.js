@@ -17,7 +17,7 @@ import { pageDefaults } from './setting-schemas.js';
  * @property {number} world_info_max_recursion_steps
  */
 
-/** The settings' defaults, as their schema entries give them. */
+/** Defaults from the `world_info_settings` schema entries. */
 export const WORLD_INFO_GLOBAL_DEFAULTS = /** @type {Readonly<WorldInfoGlobals>} */ (Object.freeze(pageDefaults('world_info_settings')));
 
 /**

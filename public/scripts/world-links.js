@@ -12,8 +12,8 @@ import { renderTemplateAsync } from './templates.js';
 import { addLongPressEvent, normalizeArray } from './utils.js';
 
 /**
- * Which worlds a character, a chat and a persona use, as the old page shows and changes them. The worlds themselves
- * are the worldbuilding page's: their list is its view, and opening one shows it there.
+ * Character, chat and persona world links for the old page. The world list and world editing belong to the
+ * worldbuilding page (`newUi().worldbuilding`); `openWorld` shows a world there.
  */
 
 const METADATA_KEY = 'world_info';
@@ -29,7 +29,7 @@ function page() {
 }
 
 /**
- * Null until the server's first answer is here.
+ * Null until the worldbuilding page has loaded the list.
  * @returns {{ id: string, name: string, entries: number, isGlobal: boolean }[] | null}
  */
 export function worlds() {
@@ -44,7 +44,7 @@ export function worldNames() {
 }
 
 /**
- * Until the list is here, a name is taken as known, so nothing is marked missing before it is.
+ * True for any name until the list loads, so nothing is marked missing prematurely.
  * @param {string} name
  * @returns {boolean}
  */
@@ -75,7 +75,7 @@ export function importWorld(file) {
 }
 
 /**
- * @param {Record<string, any>} settings The settings answer's `world_info_settings`.
+ * @param {Record<string, any>} settings `world_info_settings` from the settings response.
  */
 export function takeCharLore(settings) {
     const storedCharLore = settings?.world_info?.charLore;
@@ -91,7 +91,7 @@ export function extraBooksOf(fileName) {
 }
 
 /**
- * Holds a character's additional books as the server answered them.
+ * Caches a character's additional books from a server response.
  * @param {string} fileName The character's file name, without its extension.
  * @param {string[]} extraBooks
  */
@@ -192,7 +192,7 @@ function showCharacterWorldLink(character) {
 }
 
 /**
- * Shows the character panel's links to the character's worlds: its world, and its own lorebook when its card has one.
+ * Updates `#world_button` for the character's world and shows `#edit_embedded_lore` when the card embeds a lorebook.
  * @param {string|undefined} avatar
  */
 export function setWorldInfoButtonClass(avatar) {
@@ -228,8 +228,8 @@ export async function setChatWorld(name) {
 }
 
 /**
- * The open chat's lore: opens the world linked to it, or with Shift or Alt (or none linked) the popup that links one.
- * The popup links it to the chat it was opened on, and to no other the chat tab opens meanwhile.
+ * Opens the world linked to the open chat, or, with Shift/Alt or when none is linked, a popup to pick one. A pick is
+ * discarded if the chat changed after the popup opened.
  * @param {{ shiftKey?: boolean, altKey?: boolean }} [modifiers]
  */
 export async function openChatLore({ shiftKey = false, altKey = false } = {}) {
@@ -257,10 +257,9 @@ export async function openChatLore({ shiftKey = false, altKey = false } = {}) {
 }
 
 /**
- * Follows a world's rename or deletion in what the page holds of its links; the server has already changed the stored
- * ones.
+ * Applies a world rename or deletion to the links held client-side; the server has already updated the stored ones.
  * @param {string} from
- * @param {string} to '' when the world is gone.
+ * @param {string} to '' when the world was deleted.
  */
 function followWorld(from, to) {
     const renamed = (/** @type {string[]} */ books) => normalizeArray(books.map(book => (book === from ? to : book)).filter(Boolean));

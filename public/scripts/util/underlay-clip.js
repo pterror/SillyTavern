@@ -6,7 +6,7 @@ const ARC_STEPS = 8;
 const holes = new Map();
 
 /**
- * The outline holes are cut from, for an element that paints outside its box; others are cut from their box
+ * Outline to cut holes from, in element coordinates, for elements that paint outside their box. Default: the box.
  * @type {WeakMap<HTMLElement, Rect>}
  */
 const rings = new WeakMap();
@@ -101,7 +101,7 @@ function apply(el) {
  * @param {HTMLElement} el
  * @param {string} source
  * @param {Rect[]} rects
- * @param {Rect} [ring] the outline to cut them from, in the element's coordinates, if not its box
+ * @param {Rect} [ring] outline to cut `rects` from, in element coordinates; default: the element's box
  */
 export function setHoles(el, source, rects, ring) {
     if (ring) rings.set(el, ring); else rings.delete(el);

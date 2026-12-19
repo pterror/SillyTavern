@@ -19,7 +19,7 @@ const DEFAULT_DEPTH = 4;
 const DEFAULT_WEIGHT = 100;
 
 /**
- * Upstream's fields of a World Info entry, each with its default value and type.
+ * World Info entry fields as upstream defines them, with default value and type.
  * @type {Readonly<{[key: string]: WIEntryFieldDefinition}>}
  */
 export const newWorldInfoEntryDefinition = Object.freeze({
@@ -67,9 +67,7 @@ export const newWorldInfoEntryDefinition = Object.freeze({
     triggers: { default: [], type: 'array', arrayFilter: (value) => GENERATION_TYPE_TRIGGERS.includes(value) },
 });
 
-/**
- * A new entry's fields, each at its default.
- */
+/** Default values of the fields not marked `excludeFromTemplate`. */
 export const newWorldInfoEntryTemplate = Object.freeze(Object.fromEntries(
     Object.entries(newWorldInfoEntryDefinition).filter(([_, value]) => !value.excludeFromTemplate).map(([key, value]) => [key, value.default]),
 ));

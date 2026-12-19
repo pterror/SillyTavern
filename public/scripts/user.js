@@ -746,7 +746,7 @@ function showAvatar(block, user) {
 }
 
 /**
- * Upload an avatar image as it is, uncropped.
+ * Uploads an avatar image without cropping.
  * @param {string} handle User handle
  * @param {File} file Avatar file
  * @returns {Promise<void>}

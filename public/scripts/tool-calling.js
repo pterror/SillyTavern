@@ -467,9 +467,8 @@ export class ToolManager {
     }
 
     /**
-     * Invokes the function tools a reply called.
-     * @param {{ tool_call_id: string, name: string, arguments?: object }[]} toolCalls as the server sends them
-     *   (`pending_tool_calls`)
+     * Invokes the tool calls from a generation response.
+     * @param {{ tool_call_id: string, name: string, arguments?: object }[]} toolCalls the server's `pending_tool_calls`
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
     static async invokeFunctionTools(toolCalls, { reasoningText = null } = {}) {

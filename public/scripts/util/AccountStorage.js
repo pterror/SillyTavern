@@ -65,7 +65,7 @@ class AccountStorage {
     }
 
     /**
-     * @returns {Record<string, string>} A copy of every key getItem() can read: the whole of this browser's localStorage.
+     * @returns {Record<string, string>} Copy of all localStorage entries, i.e. every key getItem() can read.
      */
     getState() {
         /** @type {Record<string, string>} */

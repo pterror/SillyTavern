@@ -1,6 +1,6 @@
 /**
- * The floating parts jQuery UI's autocomplete and select2 make, shown as popovers opened from their field while open,
- * so they are in the top layer like every other floating surface.
+ * Shows jQuery UI autocomplete menus and select2 dropdowns as manual popovers anchored to their field while open, so
+ * they render in the top layer like other floating surfaces.
  */
 
 /** @param {Element} element */
@@ -24,8 +24,7 @@ function hide(element) {
 }
 
 /**
- * The dropdown of a select2 select: the container its results are in, which select2's selection names as the one it
- * controls
+ * Finds a select2 dropdown via the `aria-controls` of the select's `.select2-selection`.
  * @param {Element} select
  * @returns {HTMLElement | null}
  */
@@ -40,12 +39,12 @@ export function initWidgetPopovers() {
         const field = $(event.target);
         const menu = field.autocomplete('widget')[0];
         showFrom(menu, event.target);
-        // Placed before it was in the top layer; its place is against the window now
+        // jQuery UI positioned the menu before it entered the top layer; reposition it relative to the viewport.
         $(menu).position({ ...field.autocomplete('option', 'position'), of: event.target });
     });
     $(document).on('autocompleteclose', (event) => hide($(event.target).autocomplete('widget')[0]));
     $(document).on('select2:open', (event) => {
-        // Heard before or after select2 attaches the dropdown
+        // select2:open may fire before select2 attaches the dropdown.
         queueMicrotask(() => {
             const dropdown = select2Dropdown(event.target);
             if (dropdown) showFrom(dropdown, event.target);

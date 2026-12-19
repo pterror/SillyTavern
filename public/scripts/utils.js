@@ -1056,7 +1056,7 @@ export function setDatasetProperty(element, name, value) {
 }
 
 /**
- * findChar()'s match tests.
+ * Name and tag predicates shared by findChar() and findCurrentCharMatch().
  * @param {{ name?: string?, allowAvatar?: boolean, insensitive?: boolean, filteredByTags?: string[]? }} options
  */
 function findCharMatchers({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null }) {
@@ -1093,8 +1093,7 @@ function findCurrentCharMatch({ name = null, allowAvatar = true, insensitive = t
 /**
  * Finds a character by name, with optional filtering and precedence for avatars.
  *
- * Answers only from the characters the page holds, since it must answer at once. `findCharAsync()` asks the server
- * for the rest of the library.
+ * Synchronous, so it searches only characters loaded client-side; `findCharAsync()` also queries the server.
  * @param {object} [options={}] - The options for the search
  * @param {string?} [options.name=null] - The name to search for
  * @param {boolean} [options.allowAvatar=true] - Whether to allow searching by avatar
@@ -1164,7 +1163,7 @@ export async function findCharAsync({ name = null, allowAvatar = true, insensiti
         }
         nameMatches = await response.json();
     } catch (error) {
-        console.warn('findCharAsync: the server could not be asked, so only the characters this page holds were searched.', error);
+        console.warn('findCharAsync: /api/characters/find failed; searching loaded characters only', error);
         return findChar({ name, allowAvatar, insensitive, filteredByTags, preferCurrentChar: false, quiet });
     }
 
