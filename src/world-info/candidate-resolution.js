@@ -71,9 +71,9 @@ export function convertCharacterBook(characterBook) {
 }
 
 export const world_info_insertion_strategy = {
-    evenly: 0,
-    character_first: 1,
-    global_first: 2,
+    evenly: 'evenly',
+    character_first: 'character_first',
+    global_first: 'global_first',
 };
 
 /**
@@ -217,7 +217,7 @@ async function getPersonaLore(directories, chatWorldName, personaWorldLorebook, 
  * @param {string[]} [options.characterExtraBooks]
  * @param {string|null} [options.chatWorldName]
  * @param {string|null} [options.personaWorldLorebook]
- * @param {number} [options.worldInfoCharacterStrategy]
+ * @param {string} [options.worldInfoCharacterStrategy] one of world_info_insertion_strategy
  * @returns {Promise<Array<object>>}
  */
 export async function resolveWorldInfoCandidates(options) {
@@ -238,7 +238,7 @@ export async function resolveWorldInfoCandidates(options) {
         const personaLore = await getPersonaLore(directories, chatWorldName, personaWorldLorebook, selectedWorldInfo);
 
         let entries;
-        switch (Number(worldInfoCharacterStrategy)) {
+        switch (worldInfoCharacterStrategy) {
             case world_info_insertion_strategy.evenly:
                 entries = [...globalLore, ...characterLore].sort(sortFn);
                 break;

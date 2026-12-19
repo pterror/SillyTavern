@@ -326,7 +326,7 @@ await testCase('every registry entry has its fixed `tokenizers` value, on the se
         assert.equal(value, expected[key], `${entry.id}: tokenizers.${key}`);
         assert.equal(TOKENIZER_TYPE_KEYS[value], entry.id, `${entry.id}: TOKENIZER_TYPE_KEYS`);
         assert.ok(clientEnum.includes(`\n    ${key}: ${value},\n`), `${entry.id}: the browser's tokenizers.${key}`);
-        assert.ok(indexHtml.includes(`<option value="${value}">${getTokenizerDisplayName(entry)}</option>`), `${entry.id}: its #tokenizer option`);
+        assert.ok(indexHtml.includes(`<option value="${key.toLowerCase()}">${getTokenizerDisplayName(entry)}</option>`), `${entry.id}: its #tokenizer option`);
     }
     assert.deepEqual([...registryKeys].sort(), Object.keys(expected).sort());
     for (const [key, value] of Object.entries(tokenizers)) {

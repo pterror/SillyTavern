@@ -4,6 +4,7 @@ import { apiOf, chatModelOf, chatSourceOf, connectionFor, koboldApiOf } from './
 import { read } from '../packages/areas/settings/setting.js';
 import { CONNECTION_HORDE_MODELS } from '../public/scripts/settings.js';
 import { describeTokenizer, tokenizerResponseWarnings } from './tokenizer-resolve.js';
+import { tokenizerIdOf } from './tokenizer-ids.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 
 /**
@@ -18,7 +19,7 @@ export function tokenizerStateFor(directories, settingsContext, api = undefined,
     const { power_user: powerUser = {} } = readSettingsFor(directories, settingsContext, ['power_user']);
     const connection = connectionFor(directories, settingsContext);
     const kind = api ?? apiOf(connection);
-    const tokenizerSetting = powerUser.tokenizer;
+    const tokenizerSetting = tokenizerIdOf(powerUser.tokenizer);
     switch (kind) {
         case 'textgenerationwebui': {
             const backend = resolveTextGenBackend(directories, settingsContext);

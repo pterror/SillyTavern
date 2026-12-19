@@ -159,20 +159,19 @@ function withPerHashLock(state, hash, fn) {
 function readTagImportSetting(directories) {
     try {
         const val = readSettingsFor(directories, SCAN_SETTINGS, ['power_user.tag_import_setting'])['power_user.tag_import_setting'];
-        if (val === 2) return 2;
-        if (val === 4) return 4;
+        if (val === 'none' || val === 'existing') return val;
     } catch { /* use default */ }
-    return 3;
+    return 'all';
 }
 
 /**
  * @param {DirectoryScanState} state
  * @param {string} filename
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {number} [tagImportSetting]
+ * @param {string} [tagImportSetting] the setting `tag_import_setting`'s value
  * @returns {Promise<void>}
  */
-async function processFile(state, filename, directories, tagImportSetting = 3, bulkMtimeHints = null) {
+async function processFile(state, filename, directories, tagImportSetting = 'all', bulkMtimeHints = null) {
     if (!state.inFlightFiles) state.inFlightFiles = new Map();
     const existing = state.inFlightFiles.get(filename);
     if (existing) {
@@ -193,11 +192,11 @@ async function processFile(state, filename, directories, tagImportSetting = 3, b
  * @param {DirectoryScanState} state
  * @param {string} filename
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {number} [tagImportSetting]
+ * @param {string} [tagImportSetting] the setting `tag_import_setting`'s value
  * @param {Map<string, number> | null} [bulkMtimeHints]
  * @returns {Promise<void>}
  */
-async function processFileImpl(state, filename, directories, tagImportSetting = 3, bulkMtimeHints = null) {
+async function processFileImpl(state, filename, directories, tagImportSetting = 'all', bulkMtimeHints = null) {
     const format = detectFormat(filename);
     if (!format) return;
 
@@ -339,7 +338,7 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                     importChubRelatedLorebooks(directories, SCAN_SETTINGS, importedCharacterId, JSON.parse(data)).catch(err => {
                         console.error(`[local-import] Importing the lorebooks ${sourcePath} links to failed:`, err);
                     });
-                    if (tagImportSetting !== 2) {
+                    if (tagImportSetting !== 'none') {
                         try {
                             await lib.tags.seedCardTags(avatar);
                         } catch (err) {
@@ -367,7 +366,7 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                     } catch (err) {
                         console.debug(`[local-import] Failed to set date_added for ${result.avatar} from source mtime ${sourcePath}:`, err.message);
                     }
-                    if (tagImportSetting !== 2) {
+                    if (tagImportSetting !== 'none') {
                         try {
                             await lib.tags.seedCardTags(result.avatar);
                         } catch (err) {

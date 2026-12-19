@@ -104,10 +104,10 @@ export const chat_completion_sources = {
     MINIMAX: 'minimax',
 };
 const character_names_behavior = {
-    NONE: -1,
-    DEFAULT: 0,
-    COMPLETION: 1,
-    CONTENT: 2,
+    NONE: 'none',
+    DEFAULT: 'default',
+    COMPLETION: 'completion',
+    CONTENT: 'content',
 };
 export const custom_prompt_post_processing_types = {
     NONE: '',

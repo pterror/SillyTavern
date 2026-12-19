@@ -154,14 +154,9 @@ function buildSettingsFixture() {
                 { identifier: 'chatHistory', name: 'Chat History', role: 'system', content: '', system_prompt: true },
             ],
             prompt_order: [
-                {
-                    character_id: 100000,
-                    order: [
-                        { identifier: 'main', enabled: true },
-                        { identifier: 'charDescription', enabled: true },
-                        { identifier: 'chatHistory', enabled: true },
-                    ],
-                },
+                { identifier: 'main', enabled: true },
+                { identifier: 'charDescription', enabled: true },
+                { identifier: 'chatHistory', enabled: true },
             ],
         },
     };

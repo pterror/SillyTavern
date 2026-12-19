@@ -9,7 +9,7 @@ export type PromptDraft = {
     name: string;
     role: string;
     content: string;
-    injection_position: number;
+    injection_position: 'relative' | 'absolute';
     injection_depth: number;
     injection_order: number;
     injection_trigger: string[];
@@ -158,15 +158,15 @@ export function PromptEditor(props: {
                 <Select
                     id={id('injection_position')}
                     label={t('Position')}
-                    value={String(draft().injection_position)}
+                    value={draft().injection_position}
                     disabled={busy()}
                     options={[
-                        { value: '0', label: t('Relative') },
-                        { value: '1', label: t('In-chat') },
+                        { value: 'relative', label: t('Relative') },
+                        { value: 'absolute', label: t('In-chat') },
                     ]}
-                    onChange={(value) => set('injection_position', Number(value))}
+                    onChange={(value) => set('injection_position', value === 'absolute' ? 'absolute' : 'relative')}
                 />
-                <Show when={draft().injection_position === 1}>
+                <Show when={draft().injection_position === 'absolute'}>
                     <div class="flex-container gap10px">
                         <For each={['injection_depth', 'injection_order'] as const}>
                             {(key) => (

@@ -51,6 +51,8 @@ test('round-trips a chat completion preset with prompts and orders', async () =>
     delete file.bias_preset_selected;
     // Texts both modes read, which a preset states only where they aren't upstream's defaults.
     for (const [key, { shipped }] of Object.entries(FOLDED_CC_KEYS)) if (file[key] === shipped) delete file[key];
+    // The orders of upstream's characters but the global one's, which upstream's prompt manager never reads.
+    file.prompt_order = file.prompt_order.filter((/** @type {{ character_id: number }} */ order) => order.character_id === 100001);
     await writeDrafts(lib, [preset]);
     const read = await readDraft(lib, TYPE.preset, 'p1');
     assert.deepEqual(read, json(preset));

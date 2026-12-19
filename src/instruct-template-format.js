@@ -2,7 +2,6 @@ import { substituteNames } from './name-substitution.js';
 
 export const names_behavior_types = { NONE: 'none', FORCE: 'force', ALWAYS: 'always' };
 export const force_output_sequence = { FIRST: 1, LAST: 2 };
-const extension_prompt_types = { IN_PROMPT: 0, IN_CHAT: 1 };
 
 /**
  * The sequences and suffixes standing in for another one, by the one they are unless stated (the settings' derived
@@ -238,7 +237,7 @@ export function storyStringEndsLine(instruct) {
 /**
  * @param {string} storyString
  * @param {InstructSettings} instructPreset
- * @param {{story_string_position?: number, name1?: string, name2?: string, macroContext?: import('./name-substitution.js').NameContext}} [contextSettings]
+ * @param {{story_string_position?: 'in_prompt' | 'in_chat', name1?: string, name2?: string, macroContext?: import('./name-substitution.js').NameContext}} [contextSettings]
  * @returns {string}
  */
 export function formatInstructModeStoryString(storyString, instructPreset, contextSettings = {}) {
@@ -246,8 +245,7 @@ export function formatInstructModeStoryString(storyString, instructPreset, conte
 
     const instruct = structuredClone(instructPreset);
     const { name1, name2, macroContext = {} } = contextSettings;
-    const storyStringPosition = contextSettings.story_string_position ?? extension_prompt_types.IN_PROMPT;
-    const applySequences = storyStringPosition !== extension_prompt_types.IN_CHAT;
+    const applySequences = contextSettings.story_string_position !== 'in_chat';
     const separator = instruct.wrap ? '\n' : '';
 
     if (applySequences && instruct.story_string_prefix) {

@@ -90,7 +90,7 @@ export const contextControls = [
     { id: 'context_use_stop_strings', property: 'use_stop_strings', isCheckbox: true },
     { id: 'context_names_as_stop_strings', property: 'names_as_stop_strings', isCheckbox: true },
     { id: 'context_single_line', property: 'single_line', isCheckbox: true },
-    { id: 'context_story_string_position', property: 'story_string_position', isCheckbox: false, isNumber: true, trigger: true },
+    { id: 'context_story_string_position', property: 'story_string_position', isCheckbox: false, trigger: true },
     { id: 'context_story_string_depth', property: 'story_string_depth', isCheckbox: false, isNumber: true },
-    { id: 'context_story_string_role', property: 'story_string_role', isCheckbox: false, isNumber: true },
+    { id: 'context_story_string_role', property: 'story_string_role', isCheckbox: false },
 ];

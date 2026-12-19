@@ -9,6 +9,10 @@ import { resolveSpeakers } from './macro-scope.js';
 import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
+import { extension_prompt_roles } from './prompt/injections.js';
+
+/** The injection role of each story string role. */
+const STORY_STRING_ROLES = Object.freeze({ system: extension_prompt_roles.SYSTEM, user: extension_prompt_roles.USER, assistant: extension_prompt_roles.ASSISTANT });
 
 /**
  * @typedef {object} ReasoningSettings
@@ -29,10 +33,10 @@ import { persona_description_defaults, persona_description_positions } from '../
 /**
  * @typedef {object} PowerUserContextSettings
  * @property {import('../public/scripts/story-prompts.js').StoryPrompt[]} [prompts]
- * @property {import('../public/scripts/story-prompts.js').StoryPromptOrder[]} [prompt_order]
- * @property {number} [story_string_position]
+ * @property {import('../public/scripts/story-prompts.js').StoryPromptOrderEntry[]} [prompt_order]
+ * @property {'in_prompt' | 'in_chat'} [story_string_position]
  * @property {number} [story_string_depth]
- * @property {number} [story_string_role]
+ * @property {'system' | 'user' | 'assistant'} [story_string_role]
  * @property {boolean} [names_as_stop_strings]
  */
 
@@ -63,7 +67,7 @@ import { persona_description_defaults, persona_description_positions } from '../
  * @property {number} [world_info_min_activations_depth_max]
  * @property {boolean} [world_info_use_group_scoring]
  * @property {WorldInfoSelectionBundle} [world_info]
- * @property {number} [world_info_character_strategy]
+ * @property {string} [world_info_character_strategy]
  */
 
 /**
@@ -325,7 +329,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         prompts: context.prompts, promptOrder: context.prompt_order,
         storyStringPosition: context.story_string_position,
         storyStringDepth: context.story_string_depth,
-        storyStringRole: context.story_string_role,
+        storyStringRole: STORY_STRING_ROLES[context.story_string_role ?? 'system'],
         sysPromptEnabled: Boolean(sysprompt.enabled),
         sysPromptContent: sysprompt.content,
         personaDescriptionPosition: activePersona.position ?? persona_description_positions.IN_PROMPT,

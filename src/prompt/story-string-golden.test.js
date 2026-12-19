@@ -9,6 +9,8 @@ import { write as writeCardIntoPng } from '../character-card-parser.js';
 import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 import { contextWithStoryPrompts } from '../settings-model/story-string.js';
+import { valueFromUpstream } from '../../public/scripts/upstream-values.js';
+import { CONTEXT_PROMPT_ORDER } from '../../public/scripts/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
@@ -97,14 +99,17 @@ async function inputFor(on, context, instruct, position) {
         hasCharacterOrGroup: true, settings: { type: 'ooba' }, model: 'm', isDryRun: true,
         sysPromptEnabled: on.system, sysPromptContent: 'You are {{char}}, talking to {{user}}.',
         personaDescription: on.persona ? '{{user}} is tall.' : '', personaDescriptionPosition: 0,
-        contextSettings: { ...context, story_string_position: position }, chatStart: context.chat_start ?? '',
-        storyStringPosition: position, storyStringDepth: context.story_string_depth ?? 1, storyStringRole: context.story_string_role ?? 0,
+        contextSettings: { ...context, story_string_position: STORY_STRING_POSITIONS[position] }, chatStart: context.chat_start ?? '',
+        storyStringPosition: STORY_STRING_POSITIONS[position], storyStringDepth: context.story_string_depth ?? 1, storyStringRole: context.story_string_role ?? 0,
         instructPreset: resolvedTemplateOfFile(instruct ?? PLAIN), instructWrap: Boolean((instruct ?? PLAIN).wrap),
     };
 }
 
 // Captured from the Handlebars story string renderer (src/prompt/text-prompt.js at e83579180), with each template's story
 // string as shipped before it was converted, and upstream's DreamGen templates (story-string-upstream.json).
+/** The goldens' positions, upstream's codes, as the settings name them. */
+const STORY_STRING_POSITIONS = /** @type {const} */ (['in_prompt', 'in_chat']);
+
 const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'story-string-golden.json'), 'utf8'));
 
 /**
@@ -117,7 +122,7 @@ async function assertGolden(name, context, instructs) {
         for (const position of [0, 1]) {
             for (const on of PRESENCE) {
                 const input = await inputFor(on, context, instruct, position);
-                const { combinedPrompt } = await buildTextCompletionPrompt({ ...input, prompts: context.prompts, promptOrder: context.prompt_order });
+                const { combinedPrompt } = await buildTextCompletionPrompt({ ...input, prompts: context.prompts, promptOrder: /** @type {any} */ (valueFromUpstream(CONTEXT_PROMPT_ORDER.name, context.prompt_order)) });
                 const where = `${name}, instruct ${instruct?.name ?? 'off'}, position ${position}, on: ${FIELDS.filter(field => on[field]).join(' ') || 'none'}`;
                 assert.equal(combinedPrompt, golden.prompts[golden.cases[where]], where);
             }

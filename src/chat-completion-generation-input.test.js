@@ -111,7 +111,7 @@ function buildSettingsFixture() {
                 globalSelect: ['TestLore'],
                 charLore: [],
             },
-            world_info_character_strategy: 1,
+            world_info_character_strategy: 'character_first',
             world_info_depth: 10,
         },
         oai_settings: {
@@ -139,22 +139,7 @@ function buildSettingsFixture() {
                 { identifier: 'chatHistory', name: 'Chat History', role: 'system', content: '', system_prompt: true },
                 { identifier: 'jailbreak', name: 'Post-History Instructions', role: 'system', content: '', system_prompt: true },
             ],
-            prompt_order: [
-                {
-                    character_id: 100000,
-                    order: [
-                        { identifier: 'main', enabled: true },
-                        { identifier: 'worldInfoBefore', enabled: true },
-                        { identifier: 'charDescription', enabled: true },
-                        { identifier: 'charPersonality', enabled: true },
-                        { identifier: 'scenario', enabled: true },
-                        { identifier: 'worldInfoAfter', enabled: true },
-                        { identifier: 'dialogueExamples', enabled: true },
-                        { identifier: 'chatHistory', enabled: true },
-                        { identifier: 'jailbreak', enabled: true },
-                    ],
-                },
-            ],
+            prompt_order: [],
         },
     };
 }
@@ -328,8 +313,7 @@ async function run() {
     const savedIds = buildSettingsFixture().oai_settings.prompts.map(p => p.identifier);
     assert.deepEqual(input.prompts.map(p => p.identifier).slice(0, savedIds.length), savedIds, 'prompts are the saved ones first');
     assert.ok(input.prompts.some(p => p.identifier === 'personaDescription'), 'and every default prompt they lack, as the prompt manager adds it');
-    assert.equal(input.characterId, 100001, 'characterId defaults to the chat completion prompt manager\'s global order id');
-    assert.ok(input.promptOrder.some(list => list.character_id === 100001 && list.order.some(entry => entry.identifier === 'personaDescription')), 'with the default order under it when none is saved there');
+    assert.ok(input.promptOrder.some(entry => entry.identifier === 'personaDescription'), 'the default order when none is saved');
 
     assert.equal(input.charDescription, 'Rex is a Rex.', 'charDescription resolves via the real getCharacterCardFields(), including macro substitution');
     assert.equal(input.systemPromptOverride, '', 'systemPromptOverride resolves from fields.system (empty card system_prompt here, but the real preferCharacterPrompt-gated path)');

@@ -16,7 +16,7 @@ import { countUnder, shownCard, shownTexts, takeTextCounts } from './text-counts
 const BYTES_PER_TOKEN = 3.35;
 export const TOKENIZER_SUPPORTED_KEY = 'tokenizationSupported';
 
-export const tokenizers = {
+const tokenizers = {
     NONE: 0,
     GPT2: 1,
     OPENAI: 2,
@@ -283,6 +283,14 @@ function getTextgenModelSetting(type) {
 }
 
 /**
+ * The id of the tokenizer the setting `tokenizer` names, its key in `tokenizers` lowercased.
+ * @returns {number | undefined}
+ */
+function tokenizerSetting() {
+    return Object.entries(tokenizers).find(([key]) => key.toLowerCase() === power_user.tokenizer)?.[1];
+}
+
+/**
  * @param {string} type
  */
 function getTextgenTokenizerState(type) {
@@ -291,7 +299,7 @@ function getTextgenTokenizerState(type) {
         type,
         url: getTextGenServer(type),
         model: getTextgenModelSetting(type),
-        tokenizerSetting: power_user.tokenizer,
+        tokenizerSetting: tokenizerSetting(),
     };
 }
 
@@ -304,15 +312,15 @@ export function getTokenizerState(api = main_api) {
         case 'textgenerationwebui':
             return getTextgenTokenizerState(textgen_settings.type);
         case 'kobold':
-            return { api, url: kai_settings.api_server ?? '', tokenizerSetting: power_user.tokenizer };
+            return { api, url: kai_settings.api_server ?? '', tokenizerSetting: tokenizerSetting() };
         case 'novel':
-            return { api, model: nai_settings.model_novel ?? '', tokenizerSetting: power_user.tokenizer };
+            return { api, model: nai_settings.model_novel ?? '', tokenizerSetting: tokenizerSetting() };
         case 'koboldhorde':
-            return { api, hordeModels: Array.isArray(horde_settings.models) ? horde_settings.models : [], tokenizerSetting: power_user.tokenizer };
+            return { api, hordeModels: Array.isArray(horde_settings.models) ? horde_settings.models : [], tokenizerSetting: tokenizerSetting() };
         case 'openai': {
             const source = oai_settings.chat_completion_source;
             const url = source === chat_completion_sources.CUSTOM ? { url: oai_settings.custom_url ?? '' } : {};
-            return { api, source, ...url, model: getChatCompletionModel() ?? '', tokenizerSetting: power_user.tokenizer };
+            return { api, source, ...url, model: getChatCompletionModel() ?? '', tokenizerSetting: tokenizerSetting() };
         }
         default:
             return null;
@@ -504,7 +512,7 @@ function toFriendlyTokenizer(api, tokenizer) {
     }
 
     const tokenizerId = tokenizer?.id ?? tokenizers.NONE;
-    const tokenizerName = tokenizer?.name ?? $(`#tokenizer option[value="${tokenizers.NONE}"]`).text();
+    const tokenizerName = tokenizer?.name ?? $('#tokenizer option[value="none"]').text();
     return { tokenizerName, tokenizerKey: getTokenizerKey(tokenizerId), tokenizerId };
 }
 

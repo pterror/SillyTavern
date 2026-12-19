@@ -59,7 +59,7 @@ test('a context template gets its list in place of its story string, with the an
     const { context } = contextWithStoryPrompts({ name: 'Old', story_string: '{{description}}', chat_start: '***' });
     assert.equal(Object.hasOwn(context, 'story_string'), false);
     assert.deepEqual(context.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['anchorBefore', 'charDescription', 'anchorAfter']);
-    assert.deepEqual(context.prompt_order, [{ character_id: 100001, order: context.prompts.map((/** @type {any} */ prompt) => ({ identifier: prompt.identifier, enabled: true })) }]);
+    assert.deepEqual(context.prompt_order, context.prompts.map((/** @type {any} */ prompt) => ({ identifier: prompt.identifier, enabled: true })));
     assert.equal(context.chat_start, '***');
     const converted = { name: 'New', prompts: [], prompt_order: [] };
     assert.equal(contextWithStoryPrompts(converted).context, converted);

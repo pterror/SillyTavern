@@ -6,6 +6,7 @@ import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scri
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, readAlong, resolveField, singleOf, singles, singlesOf } from '../settings-cascade.js';
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
+import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { BIAS_SUFFIX, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
@@ -13,7 +14,7 @@ import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defau
 import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, typeOfPickers } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
-import { tokenizers } from '../tokenizer-ids.js';
+import { tokenizerIdOf } from '../tokenizer-ids.js';
 import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
@@ -260,7 +261,7 @@ const PROFILE_FAMILY = Object.freeze({ cc: 'preset.openai', tc: 'preset.textgene
 const isConnection = name => schemaOf(name)?.connection !== undefined;
 
 /** The secrets keys of the types whose key isn't `api_key_<type>`. */
-const SECRET_KEY_OF_TYPE = Object.freeze({ openai_compatible: 'api_key_custom', kobold: 'api_key_koboldcpp' });
+const SECRET_KEY_OF_TYPE = Object.freeze({ openai_compatible: 'api_key_custom', kobold: 'api_key_koboldcpp', google_ai_studio: 'api_key_makersuite', text_generation_webui: 'api_key_ooba' });
 
 /**
  * The secrets key upstream kept a type's key under.
@@ -335,8 +336,7 @@ function profileSettings(profile, proxies, warn) {
     if (given('secret-id') && !Object.hasOwn(overrides, CONNECTION_SECRET.name)) overrides[CONNECTION_SECRET.name] = profile['secret-id'];
     if (given('sysprompt-state')) overrides['power_user.sysprompt.enabled'] = profile['sysprompt-state'] === 'true';
     if (given('tokenizer')) {
-        const id = Object.entries(tokenizers).find(([name]) => name.toLowerCase() === profile.tokenizer)?.[1];
-        if (id !== undefined) overrides['power_user.tokenizer'] = id;
+        if (tokenizerIdOf(profile.tokenizer) !== undefined) overrides['power_user.tokenizer'] = profile.tokenizer;
         else warn(`its tokenizer ${JSON.stringify(profile.tokenizer)} is none this app knows; left out`);
     }
     if (given('stop-strings')) overrides['power_user.custom_stopping_strings'] = profile['stop-strings'];
@@ -515,8 +515,7 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     const powerUser = at(settings, 'power_user');
     if (powerUser && typeof powerUser === 'object') {
         if (powerUser.auto_sort_tags !== undefined && powerUser.tag_sort_mode === undefined) powerUser.tag_sort_mode = powerUser.auto_sort_tags ? 'alphabetical' : 'manual';
-        // Ask, or none.
-        if (powerUser.import_card_tags !== undefined && powerUser.tag_import_setting === undefined) powerUser.tag_import_setting = powerUser.import_card_tags ? 1 : 2;
+        if (powerUser.import_card_tags !== undefined && powerUser.tag_import_setting === undefined) powerUser.tag_import_setting = powerUser.import_card_tags ? 'ask' : 'none';
         for (const key of /** @type {const} */ (['guidance_scale', 'negative_prompt'])) {
             if (!powerUser[key]) continue;
             const global = ((settings.extension_settings ??= {}).cfg ??= {}).global ??= {};
@@ -526,6 +525,14 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
         if (powerUser.single_line !== undefined) {
             if (powerUser.context && typeof powerUser.context === 'object') powerUser.context.single_line = powerUser.single_line === true;
             delete powerUser.single_line;
+        }
+    }
+
+    // Upstream's codes and shapes of values, as ours.
+    for (const setting of CONVERTED_SETTINGS) {
+        for (const path of pagePathsOf(setting)) {
+            const value = at(settings, path);
+            if (value !== undefined) put(settings, path, valueFromUpstream(setting, value));
         }
     }
 

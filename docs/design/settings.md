@@ -155,6 +155,13 @@ Each switch is as the first statement covering the setting has it, so switches s
   settings upstream keeps beside it, a text completion preset with the lengths), named by the first preset read that
   gives any of it, else by the kind, which the export dialog lets the user change. A theme file is imported
   and exported the same way, from the User Settings.
+- Values are held in the app's own forms, and upstream's codes and shapes are read and written only at the import
+  and export of upstream's files (`public/scripts/upstream-values.js`): the tokenizer is named by its id's key,
+  lowercased (`best_match`, `llama3`); names behavior, the world info character strategy, the story string's position
+  and role, the avatar style, send on Enter and tag import are named choices; the toast position
+  is named without toastr's class (`top_center`); a prompt order is the one order (upstream keeps one per character id
+  and reads only the global one, 100001); a prompt's injection position is `relative` or `absolute`. The connection
+  types `google_ai_studio` and `text_generation_webui` are upstream's `makersuite` and `ooba`.
 - The connection is settings like any other, under `connection/`, one of each whatever it connects to:
   `connection/type`, the protocol or service (`openai`, `claude`, … the chat completion services; `mancer`, `ollama`,
   `llamacpp`, … the text completion ones; `openrouter` and `openai_compatible`, either, which `connection/mode`,

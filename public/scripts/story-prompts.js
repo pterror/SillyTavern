@@ -1,5 +1,3 @@
-import { GLOBAL_PROMPT_ORDER_ID } from './prompt-manager-defaults.js';
-
 /**
  * One entry of a context template's prompt list: literal text (`content`), or a marker standing for a part of the
  * prompt, sent between `prefix` and `suffix`. It is sent while its condition holds; a condition's `empty` names a
@@ -16,7 +14,6 @@ import { GLOBAL_PROMPT_ORDER_ID } from './prompt-manager-defaults.js';
 
 /**
  * @typedef {{ identifier: string, enabled: boolean }} StoryPromptOrderEntry
- * @typedef {{ character_id: number | string, order: StoryPromptOrderEntry[] }} StoryPromptOrder
  */
 
 const STORY_MARKERS = Object.freeze({
@@ -47,20 +44,20 @@ export function storyMarker(identifier, prefix = '', suffix = '', when = undefin
 
 /**
  * @param {StoryPrompt[]} prompts
- * @returns {StoryPromptOrder[]}
+ * @returns {StoryPromptOrderEntry[]}
  */
 export function storyPromptOrderOf(prompts) {
-    return [{ character_id: GLOBAL_PROMPT_ORDER_ID, order: prompts.map(prompt => ({ identifier: prompt.identifier, enabled: true })) }];
+    return prompts.map(prompt => ({ identifier: prompt.identifier, enabled: true }));
 }
 
 /**
- * The enabled entries of the global order that name a prompt, in order.
+ * The enabled entries of the order that name a prompt, in order.
  * @param {StoryPrompt[] | undefined} prompts
- * @param {StoryPromptOrder[] | undefined} promptOrder
+ * @param {StoryPromptOrderEntry[] | undefined} promptOrder
  * @returns {StoryPrompt[]}
  */
 export function storyPromptsInOrder(prompts, promptOrder) {
-    const order = (Array.isArray(promptOrder) ? promptOrder : []).find(list => String(list.character_id) === String(GLOBAL_PROMPT_ORDER_ID))?.order ?? [];
+    const order = Array.isArray(promptOrder) ? promptOrder : [];
     const byId = new Map((Array.isArray(prompts) ? prompts : []).map(prompt => [prompt.identifier, prompt]));
     return order.filter(entry => entry.enabled).map(entry => byId.get(entry.identifier)).filter(prompt => prompt !== undefined);
 }

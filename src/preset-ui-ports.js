@@ -6,6 +6,8 @@ import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 import { connectionAt, templateOf } from './settings-held.js';
 import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
+import { settingAtPage } from '../public/scripts/setting-schemas.js';
+import { valueToUpstream } from '../public/scripts/upstream-values.js';
 
 /** @typedef {import('@st/presets/protocol').UpstreamKind} UpstreamKind */
 
@@ -38,8 +40,18 @@ function documentOf(user) {
 }
 
 /**
- * An upstream file of the kind holding the settings as they are resolved, keyed as upstream's file is, with the page's
- * path of each.
+ * The value at a path of the page's settings, in upstream's form.
+ * @param {string} path
+ * @param {unknown} value
+ */
+const upstreamAt = (path, value) => {
+    const setting = settingAtPage(path);
+    return setting === undefined ? value : valueToUpstream(setting, value);
+};
+
+/**
+ * An upstream file of the kind holding the settings as they are resolved, keyed as upstream's file is and its values
+ * in upstream's forms, with the page's path of each.
  * @param {Record<string, any>} settings
  * @param {UpstreamKind} kind
  * @returns {{ file: Record<string, unknown>, paths: string[] }}
@@ -53,7 +65,7 @@ function upstreamFileOf(settings, kind) {
         for (const [key, value] of Object.entries(object)) {
             const path = `textgenerationwebui_settings.${key}`;
             if (PRESET_EXCLUDED_KEYS.includes(key) || connectionAt(path) !== undefined) continue;
-            file[key] = structuredClone(value);
+            file[key] = structuredClone(upstreamAt(path, value));
             paths.push(path);
         }
         for (const [key, setting] of Object.entries(TEXT_PRESET_LENGTH_KEYS)) {
@@ -63,10 +75,11 @@ function upstreamFileOf(settings, kind) {
         return { file, paths };
     }
     if (kind === 'theme') {
-        return { file: Object.fromEntries(THEME_FIELDS.map(field => [field, structuredClone(settings.power_user?.[field])])), paths: THEME_FIELDS.map(field => `power_user.${field}`) };
+        return { file: Object.fromEntries(THEME_FIELDS.map(field => [field, structuredClone(upstreamAt(`power_user.${field}`, settings.power_user?.[field]))])), paths: THEME_FIELDS.map(field => `power_user.${field}`) };
     }
     const file = templateOf(settings, kind);
     for (const key of PRESET_EXCLUDED_KEYS) delete file[key];
+    for (const key of Object.keys(file)) file[key] = upstreamAt(`power_user.${kind}.${key}`, file[key]);
     return { file, paths: Object.keys(file).map(key => `power_user.${kind}.${key}`) };
 }
 

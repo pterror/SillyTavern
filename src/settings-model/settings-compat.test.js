@@ -7,6 +7,8 @@ import { TYPE } from '../library-codes.js';
 import { DEAD_PATHS, assemble, catalogOf, importUpstream, lostLeaves, modelOf, unitOfPath, upstreamBiasKeys } from './settings-compat.js';
 import { holdsSection, presetOf, presetsFromFiles, presetsIn, switchStatement } from './presets.js';
 import { nameIs, resolveField, singlesOf, switchesOf } from '../settings-cascade.js';
+import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
+import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
 
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
@@ -217,9 +219,26 @@ function roundTrip(settings, list) {
  * @param {Record<string, any>} back
  */
 function lost(settings, back) {
-    return lostLeaves(settings, back)
+    return lostLeaves(inOurForms(settings), back)
         .map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`)
         .filter(l => !UNKNOWN_SHIPPED.some(path => l.startsWith(`${path}:`)) && !BIAS_PATHS.some(path => l.startsWith(path)));
+}
+
+/**
+ * Upstream's settings with each value the app holds in a form of its own in that form, as an import reads them.
+ * @param {Record<string, any>} settings
+ */
+function inOurForms(settings) {
+    const out = structuredClone(settings);
+    for (const name of CONVERTED_SETTINGS) {
+        for (const page of pagePathsOf(name)) {
+            const keys = page.split('.');
+            const last = /** @type {string} */ (keys.pop());
+            const parent = keys.reduce((object, key) => object?.[key], out);
+            if (parent && Object.hasOwn(parent, last)) parent[last] = valueFromUpstream(name, parent[last]);
+        }
+    }
+    return out;
 }
 
 // Upstream's logit bias lists and its choice of one, which are presets and a switch (`logit bias lists are presets`).
@@ -380,7 +399,7 @@ test('states a connection profile\'s connection and options as the settings they
     });
     assert.deepEqual(overrides('Llama'), {
         'connection/type': 'llamacpp', 'connection/url': 'http://127.0.0.1:8080',
-        'tokenizer': 12, 'sysprompt/enabled': true,
+        'tokenizer': 'llama3', 'sysprompt/enabled': true,
     });
     assert.deepEqual(switchedOn(presetNamed(model, 'Llama')), [presetNamed(model, 'Plain')?.key], 'instruct mode off: the Plain template');
 });
@@ -538,7 +557,7 @@ test('reads upstream\'s older names of the tag and CFG settings as the settings 
     const { model, back } = roundTrip(older);
     const user = singlesOf(model.user);
     assert.equal(user.tag_sort_mode, 'alphabetical');
-    assert.equal(user.tag_import_setting, 2);
+    assert.equal(user.tag_import_setting, 'none');
     assert.equal(user.context_size_derived, true, 'kept, as a setting');
     assert.deepEqual([back.extension_settings.cfg?.global?.guidance_scale, back.extension_settings.cfg?.global?.negative_prompt], [1.5, 'blurry']);
     assert.equal(back.power_user.auto_sort_tags, undefined);

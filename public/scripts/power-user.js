@@ -7,7 +7,6 @@ import {
     getFirstDisplayedMessageId,
     setAnimationDuration,
     ANIMATION_DURATION_DEFAULT,
-    extension_prompt_types,
 } from '../script.js';
 import { printCharactersDebounced, refreshCharacterSearchControls } from './character-list.js';
 import { chat } from './chat-state.js';
@@ -19,7 +18,6 @@ import { groups } from './group-store.js';
 import { loadInstructMode } from './instruct-mode.js';
 
 import { getTagsList, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js';
-import { tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 
 import { debounce, delay, download, getFileText, getSanitizedFilename, resetScrollHeight } from './utils.js';
@@ -113,14 +111,17 @@ const AUTO_SWIPE_MINIMUM_LENGTH = 'auto_swipe_minimum_length';
 const AUTO_SWIPE_BLACKLIST = 'auto_swipe_blacklist';
 const AUTO_SWIPE_BLACKLIST_THRESHOLD = 'auto_swipe_blacklist_threshold';
 
-export const toastPositionClasses = [
-    'toast-top-left',
-    'toast-top-center',
-    'toast-top-right',
-    'toast-bottom-left',
-    'toast-bottom-center',
-    'toast-bottom-right',
-];
+/** Toastr's class of each toast position. */
+const toastPositions = Object.freeze({
+    top_left: 'toast-top-left',
+    top_center: 'toast-top-center',
+    top_right: 'toast-top-right',
+    bottom_left: 'toast-bottom-left',
+    bottom_center: 'toast-bottom-center',
+    bottom_right: 'toast-bottom-right',
+});
+
+export const toastPositionClasses = Object.values(toastPositions);
 
 const MAX_CONTEXT_DEFAULT = 8192;
 const MAX_CONTEXT_UNLOCKED = 512 * 1024;
@@ -128,10 +129,10 @@ const MAX_CONTEXT_UNLOCKED = 512 * 1024;
 const defaultToastPosition = THEME_TOASTR_POSITION.schema.default;
 
 const avatar_styles = {
-    ROUND: 0,
-    RECTANGULAR: 1,
-    SQUARE: 2,
-    ROUNDED: 3,
+    CIRCLE: 'circle',
+    RECTANGLE: 'rectangle',
+    SQUARE: 'square',
+    ROUNDED: 'rounded',
 };
 
 const chat_styles = {
@@ -141,9 +142,9 @@ const chat_styles = {
 };
 
 export const send_on_enter_options = {
-    DISABLED: -1,
-    AUTO: 0,
-    ENABLED: 1,
+    DISABLED: 'disabled',
+    AUTO: 'auto',
+    ENABLED: 'enabled',
 };
 
 // The settings' defaults are their schema entries'; the selections of the templates (`preset`, `name`) are given
@@ -268,7 +269,7 @@ function applyDrawerBarMobilePosition() {
 }
 
 function applyAvatarStyle() {
-    $('body').toggleClass('big-avatars', power_user.avatar_style === avatar_styles.RECTANGULAR);
+    $('body').toggleClass('big-avatars', power_user.avatar_style === avatar_styles.RECTANGLE);
     $('body').toggleClass('square-avatars', power_user.avatar_style === avatar_styles.SQUARE);
     $('body').toggleClass('rounded-avatars', power_user.avatar_style === avatar_styles.ROUNDED);
     $('#avatar_style').val(power_user.avatar_style).prop('selected', true);
@@ -305,12 +306,12 @@ function applyChatDisplay() {
 }
 
 function applyToastrPosition() {
-    if (!toastPositionClasses.includes(power_user.toastr_position)) {
+    if (!Object.hasOwn(toastPositions, power_user.toastr_position)) {
         power_user.toastr_position = defaultToastPosition;
         console.warn(`applyToastrPosition: invalid toastr position, defaulting to ${defaultToastPosition}`);
     }
 
-    toastr.options.positionClass = power_user.toastr_position;
+    toastr.options.positionClass = toastPositions[power_user.toastr_position];
     fixToastrForDialogs();
     $('#toastr_position').val(power_user.toastr_position);
     $(`#toastr_position option[value="${power_user.toastr_position}"]`).prop('selected', true);
@@ -697,10 +698,6 @@ export async function loadPowerUserSettings(settings) {
         power_user.chat_width_max = 120;
     }
 
-    if (power_user.tokenizer === tokenizers.LEGACY) {
-        power_user.tokenizer = tokenizers.GPT2;
-    }
-
     showAutoSwipe();
     $('#custom_stopping_strings').text(power_user.custom_stopping_strings);
     $('#custom_stopping_strings_macro').prop('checked', power_user.custom_stopping_strings_macro);
@@ -723,7 +720,7 @@ export async function loadPowerUserSettings(settings) {
     $('#prefer_character_jailbreak').prop('checked', power_user.prefer_character_jailbreak);
     $(`input[name="avatar_style"][value="${power_user.avatar_style}"]`).prop('checked', true);
     $(`#chat_display option[value=${power_user.chat_display}]`).prop('selected', true).trigger('change');
-    $(`#toastr_position option[value=${power_user.toastr_position}]`).prop('selected', true).trigger('change');
+    $(`#toastr_position option[value="${power_user.toastr_position}"]`).prop('selected', true).trigger('change');
     $('#chat_width_slider').val(power_user.chat_width);
     $('#chat_width_max').val(power_user.chat_width_max);
     $('#token_padding').val(power_user.token_padding);
@@ -821,7 +818,7 @@ export async function contextFromServer(values) {
         else element.val(value);
         if (!CSS.supports('field-sizing', 'content') && element.is('textarea')) await resetScrollHeight(element);
     }
-    $('#context_story_string_inject_settings').toggle(Number(power_user.context.story_string_position) === extension_prompt_types.IN_CHAT);
+    $('#context_story_string_inject_settings').toggle(power_user.context.story_string_position === 'in_chat');
 }
 
 // TODO: Maybe add a refresh button to reset settings to preset
@@ -1078,13 +1075,14 @@ export function confirmsDelete() {
     return pageBoolean(CONFIRM_DELETE, true);
 }
 
-/** @returns {number} one of send_on_enter_options */
+/** @returns {string} one of send_on_enter_options */
 export function sendOnEnter() {
-    return pageNumber(SEND_ON_ENTER, send_on_enter_options.AUTO);
+    const value = String(viewState(SEND_ON_ENTER, send_on_enter_options.AUTO));
+    return Object.values(send_on_enter_options).includes(value) ? value : send_on_enter_options.AUTO;
 }
 
 function showSendOnEnter() {
-    $(`#send_on_enter option[value=${sendOnEnter()}]`).prop('selected', true);
+    $(`#send_on_enter option[value="${sendOnEnter()}"]`).prop('selected', true);
 }
 
 /** @returns {boolean} whether sending with an empty box continues the last reply */
@@ -1247,8 +1245,7 @@ jQuery(() => {
     });
 
     $('#context_story_string_position').on('input', function () {
-        const value = Number($(this).val());
-        $('#context_story_string_inject_settings').toggle(value === extension_prompt_types.IN_CHAT);
+        $('#context_story_string_inject_settings').toggle($(this).val() === 'in_chat');
     });
 
     $('#markdown_escape_strings').on('input', function () {
@@ -1326,7 +1323,7 @@ jQuery(() => {
 
     $('#avatar_style').on('change', function () {
         const value = $(this).find(':selected').val();
-        power_user.avatar_style = Number(value);
+        power_user.avatar_style = String(value);
         applyAvatarStyle();
         saveSettingsDebounced('power_user.avatar_style');
     });
@@ -1470,14 +1467,14 @@ jQuery(() => {
 
     $('#tokenizer').on('change', function () {
         const value = $(this).find(':selected').val();
-        power_user.tokenizer = Number(value);
+        power_user.tokenizer = String(value);
         saveSettingsDebounced('power_user.tokenizer');
 
         markCharacterEditorCountsStale();
     });
 
     $('#send_on_enter').on('change', function () {
-        setViewState(SEND_ON_ENTER, Number($(this).find(':selected').val()));
+        setViewState(SEND_ON_ENTER, String($(this).find(':selected').val()));
     });
     watchViewState(SEND_ON_ENTER, showSendOnEnter);
 
@@ -1558,7 +1555,7 @@ jQuery(() => {
 
     $('#tag_import_setting').on('change', function () {
         const value = $(this).find(':selected').val();
-        power_user.tag_import_setting = Number(value);
+        power_user.tag_import_setting = String(value);
         saveSettingsDebounced('power_user.tag_import_setting');
     });
 

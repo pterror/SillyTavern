@@ -17,7 +17,7 @@ const { textCountKey } = await import('../../public/scripts/text-count-key.js');
 const user = await convertedUser('st-groups-save-partial-test-');
 const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
-writeAllSettings(directories, { main_api: 'textgenerationwebui', power_user: { tokenizer: 1 }, textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } });
+writeAllSettings(directories, { main_api: 'textgenerationwebui', power_user: { tokenizer: 'gpt2' }, textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } });
 
 function buildTestApp() {
     const app = express();

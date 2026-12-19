@@ -166,7 +166,7 @@ test('recounts visible messages in the tokenizer change response', async ({ page
     const requested = countRequests(page);
     await page.evaluate(() => {
         // @ts-ignore
-        $('#tokenizer').val('1').trigger('change');
+        $('#tokenizer').val('gpt2').trigger('change');
     });
     await expect.poll(() => visibleCounts(page)).not.toEqual(estimated);
     const recounted = await expectCountersShowChat(page, 3);

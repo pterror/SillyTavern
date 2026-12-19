@@ -155,12 +155,12 @@ export const tag_filter_type = {
     group_members_list: 2,
 };
 
-/** @enum {number} */
+/** @enum {string} */
 export const tag_import_setting = {
-    ASK: 1,
-    NONE: 2,
-    ALL: 3,
-    ONLY_EXISTING: 4,
+    ASK: 'ask',
+    NONE: 'none',
+    ALL: 'all',
+    ONLY_EXISTING: 'existing',
 };
 
 /** @enum {string} */

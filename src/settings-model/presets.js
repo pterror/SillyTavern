@@ -9,6 +9,7 @@ import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js'
 import { foldedCcFile, unfoldedCcFile } from './merged-prompts.js';
 import { fileOfTemplate, templateOfFile } from '../instruct-template-format.js';
 import { CHAT_LOGIT_BIAS, KOBOLD_GUI_SETTINGS } from '../../public/scripts/settings.js';
+import { valueFromUpstream, valueToUpstream } from '../../public/scripts/upstream-values.js';
 
 /**
  * The sections of settings upstream keeps in files of their own, each a folder of presets of one kind: a setting a
@@ -176,8 +177,8 @@ export function instructFile(file) {
 const REMOVED_FILE_KEYS = Object.freeze(['extensions', 'trim_sentences']);
 
 /**
- * A section's file as the settings it states; its name is the preset's. A key naming no setting (none the schema
- * has) is left out.
+ * A section's file as the settings it states, each value in our form (`valueFromUpstream`); its name is the preset's.
+ * A key naming no setting (none the schema has) is left out.
  * @param {string} section
  * @param {Record<string, unknown>} file
  * @param {(key: string) => void} [leftOut] told each key left out
@@ -193,7 +194,7 @@ export function sectionStatements(section, file, leftOut = () => {}) {
         if (key === 'name' || REMOVED_FILE_KEYS.includes(key) || (section === 'preset.openai' && (CONNECTION_PRESET_KEYS.includes(key) || key === CC_BIAS_KEY))) continue;
         const setting = lengths[key] ?? BY_FILE_KEY.get(section)?.get(key);
         if (setting === undefined || schemaOf(setting) === undefined) leftOut(key);
-        else out[setting] = value;
+        else out[setting] = valueFromUpstream(setting, value);
     }
     // Upstream's KoboldAI choice was its own settings or a preset, never both: a preset of its turns them off.
     if (section === 'preset.kobold') out[KOBOLD_GUI_SETTINGS.name] = false;
@@ -201,7 +202,7 @@ export function sectionStatements(section, file, leftOut = () => {}) {
 }
 
 /**
- * The settings of a section a preset states, as the section's file.
+ * The settings of a section a preset states, as the section's file, each value in upstream's form.
  * @param {string} section
  * @param {Record<string, unknown>} overrides
  * @returns {Record<string, unknown>}
@@ -209,7 +210,7 @@ export function sectionStatements(section, file, leftOut = () => {}) {
 export function sectionFile(section, overrides) {
     /** @type {Record<string, unknown>} */
     const file = {};
-    for (const [field, value] of Object.entries(overrides)) if (ofSection(section, field)) file[/** @type {string} */ (schemaOf(field)?.file)] = value;
+    for (const [field, value] of Object.entries(overrides)) if (ofSection(section, field)) file[/** @type {string} */ (schemaOf(field)?.file)] = valueToUpstream(field, value);
     for (const [key, setting] of Object.entries(lengthsOf(section, file))) if (Object.hasOwn(overrides, setting)) file[key] = overrides[setting];
     if (section === 'template.instruct') return fileOfTemplate(file);
     return section === 'preset.openai' ? unfoldedCcFile(file, overrides) : file;

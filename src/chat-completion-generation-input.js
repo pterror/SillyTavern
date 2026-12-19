@@ -21,7 +21,7 @@ import { chatInjections } from './chat-injections.js';
 import { withoutOutletReferences } from './prompt/model.js';
 import { resolveAuthorsNote } from './authors-note.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
-import { GLOBAL_PROMPT_ORDER_ID, promptOrdersWithDefault, promptsWithDefaults, withSystemPrompt } from '../public/scripts/prompt-manager-defaults.js';
+import { promptOrderWithDefault, promptsWithDefaults, withSystemPrompt } from '../public/scripts/prompt-manager-defaults.js';
 import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { countChatCompletionMessages } from './endpoints/tokenizers.js';
 import { resolveTokenizer, createTokenizerOutcome, describeTokenizer, tokenizerIdentity } from './tokenizer-resolve.js';
@@ -74,7 +74,7 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
  * @property {string} [azure_openai_model]
  * @property {string} [zai_model]
  * @property {string} [workers_ai_model]
- * @property {number} [names_behavior]
+ * @property {string} [names_behavior]
  * @property {string} [inline_image_quality]
  * @property {string} [wi_format]
  * @property {number} [openai_max_context]
@@ -83,7 +83,7 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
  * @property {string} [group_nudge_prompt]
  * @property {string} [impersonation_prompt]
  * @property {Record<string, any>[]} [prompts]
- * @property {{ character_id: string|number, order: { identifier: string, enabled: boolean }[] }[]} [prompt_order]
+ * @property {{ identifier: string, enabled: boolean }[]} [prompt_order]
  * @property {boolean} [continue_prefill]
  * @property {string} [new_group_chat_prompt]
  * @property {string} [continue_nudge_prompt]
@@ -118,10 +118,8 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
  * @property {number} [world_info_min_activations_depth_max]
  * @property {boolean} [world_info_use_group_scoring]
  * @property {WorldInfoSelectionShape} [world_info]
- * @property {number} [world_info_character_strategy]
+ * @property {string} [world_info_character_strategy]
  */
-
-const PROMPT_ORDER_DUMMY_ID = GLOBAL_PROMPT_ORDER_ID;
 
 const GENERATION_TYPE_TRIGGERS = ['normal', 'continue', 'impersonate', 'swipe', 'regenerate'];
 
@@ -186,7 +184,6 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {WIEntry[]} [params.worldInfoCandidates]
  * @param {string} [params.model]
  * @param {import('./chat-completion-tool-capabilities.js').ChatCompletionToolCapabilityModel[]} [params.modelList]
- * @param {string|number} [params.characterId]
  * @param {import('./prompt/chat-message.js').CountTokenAsyncFn} [params.countTokenAsyncFn]
  * @param {import('./prompt/chat-message.js').TokenHandler} [params.tokenHandler]
  * @param {string} [params.quietPrompt]
@@ -203,7 +200,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     type, isImpersonate = false, isContinue = false, isSwipe = false, dryRun,
     cyclePrompt = '', textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra,
     worldInfoCandidates: worldInfoCandidatesOverride,
-    model: modelOverride, modelList, characterId = PROMPT_ORDER_DUMMY_ID,
+    model: modelOverride, modelList,
     countTokenAsyncFn: countTokenAsyncFnOverride, tokenHandler: tokenHandlerOverride,
     quietPrompt, quietImage, responseLength,
     macroExtras = {}, llamaCppProps, tokenCountRows: tokenCountRowsParam, skipWorldInfoAndNote = false,
@@ -431,8 +428,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         impersonationPrompt: oaiSettings.impersonation_prompt,
 
         prompts: withSystemPrompt(promptsWithDefaults(oaiSettings.prompts), powerUser.sysprompt),
-        promptOrder: promptOrdersWithDefault(oaiSettings.prompt_order, characterId),
-        characterId,
+        promptOrder: promptOrderWithDefault(oaiSettings.prompt_order),
         macroContext,
 
         mainApi: 'openai',

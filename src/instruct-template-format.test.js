@@ -85,12 +85,12 @@ assert.equal(
 );
 
 assert.equal(
-    formatInstructModeStoryString('Once upon a time.', preset, { story_string_position: 0, name2: 'Bob' }),
+    formatInstructModeStoryString('Once upon a time.', preset, { story_string_position: 'in_prompt', name2: 'Bob' }),
     'Story about Bob:Once upon a time.\nEND',
 );
 assert.equal(formatInstructModeStoryString('', preset), '');
 assert.equal(
-    formatInstructModeStoryString('Once upon a time.', preset, { story_string_position: 1, name2: 'Bob' }),
+    formatInstructModeStoryString('Once upon a time.', preset, { story_string_position: 'in_chat', name2: 'Bob' }),
     'Once upon a time.',
 );
 

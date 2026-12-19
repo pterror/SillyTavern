@@ -90,7 +90,7 @@ test.describe('settings actions', () => {
         const shown = () => page.evaluate(() => {
             // @ts-ignore
             const { chatCompletionSettings, textCompletionSettings } = stTest.context();
-            const order = chatCompletionSettings.prompt_order.find(entry => String(entry.character_id) === '100001')?.order ?? [];
+            const order = chatCompletionSettings.prompt_order;
             return {
                 main: chatCompletionSettings.prompts.find(prompt => prompt.identifier === 'main')?.content,
                 quickEdit: /** @type {HTMLTextAreaElement | null} */ (document.getElementById('main_prompt_quick_edit_textarea'))?.value,
@@ -118,9 +118,7 @@ test.describe('settings actions', () => {
             const { chatCompletionSettings } = stTest.context();
             const prompts = structuredClone(chatCompletionSettings.prompts);
             prompts.find(prompt => prompt.identifier === 'main').content = 'From the preset.';
-            const promptOrder = structuredClone(chatCompletionSettings.prompt_order);
-            const global = promptOrder.find(entry => String(entry.character_id) === '100001');
-            global.order = [...global.order].reverse();
+            const promptOrder = structuredClone(chatCompletionSettings.prompt_order).reverse();
             const logitBias = [{ id: 'b1', text: 'lantern', value: -5 }];
             return {
                 settings: {

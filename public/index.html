@@ -2794,8 +2794,8 @@
                                             <small data-i18n="Position:">Position:</small>
                                         </label>
                                         <select id="context_story_string_position" class="text_pole">
-                                            <option value="0" data-i18n="Default (top of context)">Default (top of context)</option>
-                                            <option value="1" data-i18n="In-chat @ Depth">In-chat @ Depth</option>
+                                            <option value="in_prompt" data-i18n="Default (top of context)">Default (top of context)</option>
+                                            <option value="in_chat" data-i18n="In-chat @ Depth">In-chat @ Depth</option>
                                         </select>
                                     </div>
                                     <div id="context_story_string_inject_settings" class="flex-container">
@@ -2810,9 +2810,9 @@
                                                 <small data-i18n="Role:">Role:</small>
                                             </label>
                                             <select id="context_story_string_role" class="text_pole">
-                                                <option data-i18n="System" value="0">System</option>
-                                                <option data-i18n="User" value="1">User</option>
-                                                <option data-i18n="Assistant" value="2">Assistant</option>
+                                                <option data-i18n="System" value="system">System</option>
+                                                <option data-i18n="User" value="user">User</option>
+                                                <option data-i18n="Assistant" value="assistant">Assistant</option>
                                             </select>
                                         </div>
                                     </div>
@@ -3078,112 +3078,112 @@
                                     </a>
                                 </h4>
                                 <select id="tokenizer">
-                                    <option value="99">Best match (recommended)</option>
-                                    <option value="0">None / Estimated</option>
-                                    <option value="1">GPT-2</option>
+                                    <option value="best_match">Best match (recommended)</option>
+                                    <option value="none">None / Estimated</option>
+                                    <option value="gpt2">GPT-2</option>
                                     <!-- Option #2 was a legacy GPT-2/3 tokenizer -->
-                                    <option value="3">Llama 1/2</option>
-                                    <option value="12">Llama 3</option>
-                                    <option value="13">Gemma / Gemini</option>
-                                    <option value="14">Jamba</option>
-                                    <option value="15">Qwen2</option>
-                                    <option value="16">Command-R</option>
-                                    <option value="19">Command-A</option>
-                                    <option value="4">NerdStash (NovelAI Clio)</option>
-                                    <option value="5">NerdStash v2 (NovelAI Kayra)</option>
-                                    <option value="7">Mistral V1</option>
-                                    <option value="17">Mistral Nemo</option>
-                                    <option value="8">Yi</option>
-                                    <option value="11">Claude 1/2</option>
-                                    <option value="18">DeepSeek V3</option>
-                                    <option value="1000">Qwen3 (official)</option>
-                                    <option value="1001">Llama 3.1 (official)</option>
-                                    <option value="1002">Mistral Nemo (official)</option>
-                                    <option value="1003">Kimi K2 (official)</option>
-                                    <option value="1004">Qwen2-VL (official)</option>
-                                    <option value="1005">Qwen2.5 (official)</option>
-                                    <option value="1006">Qwen3.5/3.6 (official)</option>
-                                    <option value="1007">Qwen3.5 base (official)</option>
-                                    <option value="1008">Qwen3.8 (official)</option>
-                                    <option value="1009">CodeQwen1.5 (official)</option>
-                                    <option value="1010">DeepSeek-V2 (official)</option>
-                                    <option value="1011">DeepSeek-V2.5 (official)</option>
-                                    <option value="1012">DeepSeek-R1 (official)</option>
-                                    <option value="1013">DeepSeek-V3.1 (official)</option>
-                                    <option value="1014">DeepSeek-V3.2 (official)</option>
-                                    <option value="1015">DeepSeek-V4 (official)</option>
-                                    <option value="1016">DeepSeek-V4.1 (official)</option>
-                                    <option value="1017">DeepSeek-R1-Distill-Qwen (official)</option>
-                                    <option value="1018">DeepSeek-R1-Distill-Llama (official)</option>
-                                    <option value="1019">DeepSeek-R1-0528-Qwen3 (official)</option>
-                                    <option value="1020">Gemma 4 (official)</option>
-                                    <option value="1021">Gemma 4 assistant (official)</option>
-                                    <option value="1022">Gemma 3 it (official)</option>
-                                    <option value="1023">Gemma 3 pt (official)</option>
-                                    <option value="1024">Gemma 3n (official)</option>
-                                    <option value="1025">CodeGemma (official)</option>
-                                    <option value="1026">Gemma 2 JPN (official)</option>
-                                    <option value="1027">Llama 3.1 base (official)</option>
-                                    <option value="1028">Llama 3.3 (official)</option>
-                                    <option value="1029">Llama 4 (official)</option>
-                                    <option value="1030">Llama Guard 3 8B (official)</option>
-                                    <option value="1031">Llama Guard 3 11B Vision (official)</option>
-                                    <option value="1032">Llama Guard 2 (official)</option>
-                                    <option value="1033">Llama Guard 4 (official)</option>
-                                    <option value="1034">Mistral 7B v0.3 (official)</option>
-                                    <option value="1035">Mathstral (official)</option>
-                                    <option value="1036">Mistral Large 2411 (official)</option>
-                                    <option value="1037">Mistral 7B v0.3 (official, HF tokenizer.json)</option>
-                                    <option value="1038">Codestral 22B (official, HF tokenizer.json)</option>
-                                    <option value="1039">Codestral Mamba (official, HF tokenizer.json)</option>
-                                    <option value="1040">Mathstral (official, HF tokenizer.json)</option>
-                                    <option value="1041">Mistral Large 2411 (official, HF tokenizer.json)</option>
-                                    <option value="1042">Ministral 8B 2410 (official, HF tokenizer.json)</option>
-                                    <option value="1043">Ministral 3 Instruct (official, HF tokenizer.json)</option>
-                                    <option value="1044">Ministral 3 Base (official, HF tokenizer.json)</option>
-                                    <option value="1045">Mistral Small 4 (official, HF tokenizer.json)</option>
-                                    <option value="1046">Shieldstral (official, HF tokenizer.json)</option>
-                                    <option value="1047">Mistral Small 3 (official, HF tokenizer.json)</option>
-                                    <option value="1048">Command A Vision (official)</option>
-                                    <option value="1049">Command A+ (official)</option>
-                                    <option value="1050">Aya Vision 32B (official)</option>
-                                    <option value="1051">Tiny Aya (official)</option>
-                                    <option value="1052">Tiny Aya Base (official)</option>
-                                    <option value="1053">Command R 08-2024 (official, HF tokenizer.json)</option>
-                                    <option value="1054">Aya Vision 32B (official, HF tokenizer.json)</option>
-                                    <option value="1055">GLM-4-0414 (official)</option>
-                                    <option value="1056">GLM-4.5 (official)</option>
-                                    <option value="1057">GLM-5 (official)</option>
-                                    <option value="1058">GLM-Edge (official)</option>
-                                    <option value="1059">AutoGLM-Phone (official)</option>
-                                    <option value="1060">Kimi K2 Base (official)</option>
-                                    <option value="1061">Kimi K2 Thinking (official)</option>
-                                    <option value="1062">Kimi K2.5 (official)</option>
-                                    <option value="1063">Kimi K3 (official)</option>
-                                    <option value="1064">Kimi-VL (official)</option>
-                                    <option value="1065">Moonlight (official)</option>
-                                    <option value="1066">MiniMax-Text-01 (official)</option>
-                                    <option value="1067">MiniMax-M1 (official)</option>
-                                    <option value="1068">MiniMax-M2 (official)</option>
-                                    <option value="1069">MiniMax-M3 (official)</option>
-                                    <option value="1070">gpt-oss (official)</option>
-                                    <option value="1071">Phi-1/1.5/2 (official)</option>
-                                    <option value="1072">Phi-3 (official, HF tokenizer.json)</option>
-                                    <option value="1073">Phi-3-small (official)</option>
-                                    <option value="1074">Phi-3-vision (official)</option>
-                                    <option value="1075">Phi-4 (official)</option>
-                                    <option value="1076">Phi-4-mini (official)</option>
-                                    <option value="1077">Phi-4-multimodal (official)</option>
-                                    <option value="1078">Phi-4-reasoning (official)</option>
-                                    <option value="1079">Phi-4-reasoning-vision (official)</option>
-                                    <option value="1080">Nemotron-4 (official)</option>
-                                    <option value="1081">Llama-3.1-Nemotron-51B (official)</option>
-                                    <option value="1082">Nemotron-H (official)</option>
-                                    <option value="1083">Llama-3.1-Nemotron-Nano-VL (official)</option>
-                                    <option value="1084">AceReason-Nemotron-1.1 (official)</option>
-                                    <option value="1085">Nemotron-Nano-12B-v2-VL (official)</option>
-                                    <option value="1086">Nemotron 3 (official)</option>
-                                    <option value="6">API (WebUI / koboldcpp)</option>
+                                    <option value="llama">Llama 1/2</option>
+                                    <option value="llama3">Llama 3</option>
+                                    <option value="gemma">Gemma / Gemini</option>
+                                    <option value="jamba">Jamba</option>
+                                    <option value="qwen2">Qwen2</option>
+                                    <option value="command_r">Command-R</option>
+                                    <option value="command_a">Command-A</option>
+                                    <option value="nerd">NerdStash (NovelAI Clio)</option>
+                                    <option value="nerd2">NerdStash v2 (NovelAI Kayra)</option>
+                                    <option value="mistral">Mistral V1</option>
+                                    <option value="nemo">Mistral Nemo</option>
+                                    <option value="yi">Yi</option>
+                                    <option value="claude">Claude 1/2</option>
+                                    <option value="deepseek">DeepSeek V3</option>
+                                    <option value="qwen3">Qwen3 (official)</option>
+                                    <option value="llama3_1">Llama 3.1 (official)</option>
+                                    <option value="nemo_tekken">Mistral Nemo (official)</option>
+                                    <option value="kimi">Kimi K2 (official)</option>
+                                    <option value="qwen2_vl">Qwen2-VL (official)</option>
+                                    <option value="qwen2_5">Qwen2.5 (official)</option>
+                                    <option value="qwen3_5">Qwen3.5/3.6 (official)</option>
+                                    <option value="qwen3_5_base">Qwen3.5 base (official)</option>
+                                    <option value="qwen3_8">Qwen3.8 (official)</option>
+                                    <option value="codeqwen1_5">CodeQwen1.5 (official)</option>
+                                    <option value="deepseek_v2">DeepSeek-V2 (official)</option>
+                                    <option value="deepseek_v2_5">DeepSeek-V2.5 (official)</option>
+                                    <option value="deepseek_r1">DeepSeek-R1 (official)</option>
+                                    <option value="deepseek_v3_1">DeepSeek-V3.1 (official)</option>
+                                    <option value="deepseek_v3_2">DeepSeek-V3.2 (official)</option>
+                                    <option value="deepseek_v4">DeepSeek-V4 (official)</option>
+                                    <option value="deepseek_v4_1">DeepSeek-V4.1 (official)</option>
+                                    <option value="deepseek_r1_distill_qwen">DeepSeek-R1-Distill-Qwen (official)</option>
+                                    <option value="deepseek_r1_distill_llama">DeepSeek-R1-Distill-Llama (official)</option>
+                                    <option value="deepseek_r1_0528_qwen3">DeepSeek-R1-0528-Qwen3 (official)</option>
+                                    <option value="gemma_4">Gemma 4 (official)</option>
+                                    <option value="gemma_4_assistant">Gemma 4 assistant (official)</option>
+                                    <option value="gemma_3_it">Gemma 3 it (official)</option>
+                                    <option value="gemma_3_pt">Gemma 3 pt (official)</option>
+                                    <option value="gemma_3n">Gemma 3n (official)</option>
+                                    <option value="codegemma">CodeGemma (official)</option>
+                                    <option value="gemma_2_jpn">Gemma 2 JPN (official)</option>
+                                    <option value="llama3_1_base">Llama 3.1 base (official)</option>
+                                    <option value="llama3_3">Llama 3.3 (official)</option>
+                                    <option value="llama4">Llama 4 (official)</option>
+                                    <option value="llama_guard_3_8b">Llama Guard 3 8B (official)</option>
+                                    <option value="llama_guard_3_11b_vision">Llama Guard 3 11B Vision (official)</option>
+                                    <option value="llama_guard_2">Llama Guard 2 (official)</option>
+                                    <option value="llama_guard_4">Llama Guard 4 (official)</option>
+                                    <option value="mistral_7b_v0_3">Mistral 7B v0.3 (official)</option>
+                                    <option value="mathstral">Mathstral (official)</option>
+                                    <option value="mistral_large_2411">Mistral Large 2411 (official)</option>
+                                    <option value="mistral_7b_v0_3_hf">Mistral 7B v0.3 (official, HF tokenizer.json)</option>
+                                    <option value="codestral_22b_hf">Codestral 22B (official, HF tokenizer.json)</option>
+                                    <option value="codestral_mamba_hf">Codestral Mamba (official, HF tokenizer.json)</option>
+                                    <option value="mathstral_hf">Mathstral (official, HF tokenizer.json)</option>
+                                    <option value="mistral_large_2411_hf">Mistral Large 2411 (official, HF tokenizer.json)</option>
+                                    <option value="ministral_8b_2410_hf">Ministral 8B 2410 (official, HF tokenizer.json)</option>
+                                    <option value="ministral_3_instruct_hf">Ministral 3 Instruct (official, HF tokenizer.json)</option>
+                                    <option value="ministral_3_base_hf">Ministral 3 Base (official, HF tokenizer.json)</option>
+                                    <option value="mistral_small_4_hf">Mistral Small 4 (official, HF tokenizer.json)</option>
+                                    <option value="shieldstral_hf">Shieldstral (official, HF tokenizer.json)</option>
+                                    <option value="mistral_small_3_hf">Mistral Small 3 (official, HF tokenizer.json)</option>
+                                    <option value="command_a_vision">Command A Vision (official)</option>
+                                    <option value="command_a_plus">Command A+ (official)</option>
+                                    <option value="aya_vision_32b">Aya Vision 32B (official)</option>
+                                    <option value="tiny_aya">Tiny Aya (official)</option>
+                                    <option value="tiny_aya_base">Tiny Aya Base (official)</option>
+                                    <option value="command_r_08_2024_hf">Command R 08-2024 (official, HF tokenizer.json)</option>
+                                    <option value="aya_vision_32b_hf">Aya Vision 32B (official, HF tokenizer.json)</option>
+                                    <option value="glm_4_0414">GLM-4-0414 (official)</option>
+                                    <option value="glm_4_5">GLM-4.5 (official)</option>
+                                    <option value="glm_5">GLM-5 (official)</option>
+                                    <option value="glm_edge">GLM-Edge (official)</option>
+                                    <option value="autoglm_phone">AutoGLM-Phone (official)</option>
+                                    <option value="kimi_k2_base">Kimi K2 Base (official)</option>
+                                    <option value="kimi_k2_thinking">Kimi K2 Thinking (official)</option>
+                                    <option value="kimi_k2_5">Kimi K2.5 (official)</option>
+                                    <option value="kimi_k3">Kimi K3 (official)</option>
+                                    <option value="kimi_vl">Kimi-VL (official)</option>
+                                    <option value="moonlight">Moonlight (official)</option>
+                                    <option value="minimax_text_01">MiniMax-Text-01 (official)</option>
+                                    <option value="minimax_m1">MiniMax-M1 (official)</option>
+                                    <option value="minimax_m2">MiniMax-M2 (official)</option>
+                                    <option value="minimax_m3">MiniMax-M3 (official)</option>
+                                    <option value="gpt_oss">gpt-oss (official)</option>
+                                    <option value="phi_1">Phi-1/1.5/2 (official)</option>
+                                    <option value="phi_3_hf">Phi-3 (official, HF tokenizer.json)</option>
+                                    <option value="phi_3_small">Phi-3-small (official)</option>
+                                    <option value="phi_3_vision">Phi-3-vision (official)</option>
+                                    <option value="phi_4">Phi-4 (official)</option>
+                                    <option value="phi_4_mini">Phi-4-mini (official)</option>
+                                    <option value="phi_4_multimodal">Phi-4-multimodal (official)</option>
+                                    <option value="phi_4_reasoning">Phi-4-reasoning (official)</option>
+                                    <option value="phi_4_reasoning_vision">Phi-4-reasoning-vision (official)</option>
+                                    <option value="nemotron_4">Nemotron-4 (official)</option>
+                                    <option value="llama_3_1_nemotron_51b">Llama-3.1-Nemotron-51B (official)</option>
+                                    <option value="nemotron_h">Nemotron-H (official)</option>
+                                    <option value="llama_3_1_nemotron_nano_vl">Llama-3.1-Nemotron-Nano-VL (official)</option>
+                                    <option value="acereason_nemotron_1_1">AceReason-Nemotron-1.1 (official)</option>
+                                    <option value="nemotron_nano_12b_v2_vl">Nemotron-Nano-12B-v2-VL (official)</option>
+                                    <option value="nemotron_3">Nemotron 3 (official)</option>
+                                    <option value="api_current">API (WebUI / koboldcpp)</option>
                                 </select>
                             </div>
                             <div class="range-block flex-container flexnowrap" name="tokenPaddingBlock">
@@ -3353,10 +3353,10 @@
                                 <div class="flex-container alignItemsBaseline" title="This style applies to all avatars globaly, including your Persona, Character Management, Account selection, etc." data-i18n="[title]This style applies to all avatars globaly, including your Persona, Character Management, Account selection, etc.">
                                     <span data-i18n="Avatar Style:">Avatars:</span>
                                     <select id="avatar_style" class="widthNatural flex1 margin0 text_pole">
-                                        <option value="0" data-i18n="Circle">Circle</option>
-                                        <option value="2" data-i18n="Square">Square</option>
-                                        <option value="3" data-i18n="Rounded">Rounded</option>
-                                        <option value="1" data-i18n="Rectangle">Rectangle</option>
+                                        <option value="circle" data-i18n="Circle">Circle</option>
+                                        <option value="square" data-i18n="Square">Square</option>
+                                        <option value="rounded" data-i18n="Rounded">Rounded</option>
+                                        <option value="rectangle" data-i18n="Rectangle">Rectangle</option>
                                     </select>
                                 </div>
                                 <div class="flex-container alignItemsBaseline">
@@ -3377,12 +3377,12 @@
                                 <div class="flex-container alignItemsBaseline">
                                     <span data-i18n="Notifications:">Notifications:</span>
                                     <select id="toastr_position" class="widthNatural flex1 margin0 text_pole">
-                                        <option value="toast-top-left" data-i18n="Top Left">Top Left</option>
-                                        <option value="toast-top-center" data-i18n="Top Center">Top Center</option>
-                                        <option value="toast-top-right" data-i18n="Top Right">Top Right</option>
-                                        <option value="toast-bottom-left" data-i18n="Bottom Left">Bottom Left</option>
-                                        <option value="toast-bottom-center" data-i18n="Bottom Center">Bottom Center</option>
-                                        <option value="toast-bottom-right" data-i18n="Bottom Right">Bottom Right</option>
+                                        <option value="top_left" data-i18n="Top Left">Top Left</option>
+                                        <option value="top_center" data-i18n="Top Center">Top Center</option>
+                                        <option value="top_right" data-i18n="Top Right">Top Right</option>
+                                        <option value="bottom_left" data-i18n="Bottom Left">Bottom Left</option>
+                                        <option value="bottom_center" data-i18n="Bottom Center">Bottom Center</option>
+                                        <option value="bottom_right" data-i18n="Bottom Right">Bottom Right</option>
                                     </select>
                                 </div>
                                 <div class="flex-container alignItemsBaseline">
@@ -3544,10 +3544,10 @@
                             <div class="flex-container alignitemscenter" title="Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog." data-i18n="[title]Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog.">
                                 <label for="tag_import_setting"><small data-i18n="Import Card Tags">Import Card Tags</small></label>
                                 <select id="tag_import_setting" class="widthNatural flex1 margin0">
-                                    <option data-i18n="Ask" value="1">Ask</option>
-                                    <option data-i18n="tag_import_none" value="2">None</option>
-                                    <option data-i18n="tag_import_all" value="3">All</option>
-                                    <option data-i18n="tag_import_existing" value="4">Existing</option>
+                                    <option data-i18n="Ask" value="ask">Ask</option>
+                                    <option data-i18n="tag_import_none" value="none">None</option>
+                                    <option data-i18n="tag_import_all" value="all">All</option>
+                                    <option data-i18n="tag_import_existing" value="existing">Existing</option>
                                 </select>
                             </div>
                             <label class="checkbox_label" for="fuzzy_search_checkbox" title="Use fuzzy matching, and search characters in the list by all data fields, not just by a name substring." data-i18n="[title]Use fuzzy matching, and search characters in the list by all data fields, not just by a name substring">
@@ -3667,9 +3667,9 @@
                                         Enter to Send:
                                     </small>
                                     <select id="send_on_enter" class="widthNatural flex1 margin0">
-                                        <option value="-1" data-i18n="Disabled">Disabled</option>
-                                        <option value="0" data-i18n="Automatic (PC)">Automatic (PC)</option>
-                                        <option value="1" data-i18n="Enabled">Enabled</option>
+                                        <option value="disabled" data-i18n="Disabled">Disabled</option>
+                                        <option value="auto" data-i18n="Automatic (PC)">Automatic (PC)</option>
+                                        <option value="enabled" data-i18n="Enabled">Enabled</option>
                                     </select>
                                 </div>
                                 <label class="checkbox_label" for="continue_on_send">

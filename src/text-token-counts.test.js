@@ -12,7 +12,7 @@ afterAll(() => user.close());
 const settings = (/** @type {Record<string, any>} */ extra = {}) => ({
     main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } }, persona: 'me.png',
     power_user: {
-        tokenizer: 1, theme: 'Dark',
+        tokenizer: 'gpt2', theme: 'Dark',
         persona_data: { 'me.png': { description: 'A tall traveller.' }, 'you.png': { description: 'Not chosen.' } },
         instruct: { input_sequence: '### Input:' },
     },

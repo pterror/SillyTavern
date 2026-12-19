@@ -9,7 +9,7 @@ const tokenizerIds = {
 
 const settings = {
     mainApi: 'textgenerationwebui',
-    power_user: { tokenizer: tokenizerIds.BEST_MATCH, token_padding: 64 },
+    power_user: { tokenizer: 'best_match', token_padding: 64 },
     textgen: { type: 'llamacpp', llamacpp_model: '', ollama_model: '', server_urls: { llamacpp: 'http://127.0.0.1:8080' } },
     oai: { chat_completion_source: 'nanogpt', nanogpt_model: 'claude-sonnet-4' },
 };
@@ -149,7 +149,7 @@ let tokenizersModule;
 beforeEach(async () => {
     requests = [];
     respond = defaultRespond;
-    settings.power_user.tokenizer = tokenizerIds.BEST_MATCH;
+    settings.power_user.tokenizer = 'best_match';
     eventHandlers.clear();
     await useApi('textgenerationwebui');
 });
@@ -197,7 +197,7 @@ describe('tokenizer shims', () => {
 
     test('fetches again on a state change', () => {
         tokenizersModule.getTokenizerBestMatch();
-        settings.power_user.tokenizer = tokenizerIds.LLAMA3;
+        settings.power_user.tokenizer = 'llama3';
         respond = () => ({ tokenizer: tokenizerDescription({ id: tokenizerIds.LLAMA3, name: 'Llama 3', key: 'k3' }) });
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.LLAMA3);
         expect(requests.length).toBe(2);

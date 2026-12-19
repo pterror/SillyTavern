@@ -55,7 +55,7 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
         range: { from: 'default', to: 'user' },
         values: {
             'oai_settings.temp_openai': 1.2,
-            'oai_settings.names_behavior': 0,
+            'oai_settings.names_behavior': 'default',
             'oai_settings.show_thoughts': false,
             'oai_settings.function_calling': true,
             'oai_settings.assistant_impersonation': '',
@@ -330,7 +330,7 @@ const worldInfo = (values: Record<string, unknown> = {}) =>
             'world_info_settings.world_info_budget': 25,
             'world_info_settings.world_info_min_activations': 0,
             'world_info_settings.world_info_max_recursion_steps': 3,
-            'world_info_settings.world_info_character_strategy': 1,
+            'world_info_settings.world_info_character_strategy': 'character_first',
             'world_info_settings.world_info_recursive': true,
             ...values,
         },
@@ -349,7 +349,7 @@ test('renders every World Info field once with an edit each', async () => {
     const depth = host.querySelector<HTMLInputElement>('#wi_scan_depth');
     expect(depth?.value).toBe('2');
     expect(depth?.closest('label')?.textContent).toContain('Scan depth');
-    expect(host.querySelector<HTMLButtonElement>('#wi_character_strategy')?.value).toBe('1');
+    expect(host.querySelector<HTMLButtonElement>('#wi_character_strategy')?.value).toBe('character_first');
     expect(host.querySelector<HTMLInputElement>('#wi_recursive')?.checked).toBe(true);
 
     const least = host.querySelector<HTMLInputElement>('#wi_min_activations');
@@ -373,7 +373,10 @@ test('renders every World Info field once with an edit each', async () => {
     await settle();
     expect(sent).toEqual([
         { type: 'settings.set', payload: { path: 'world_info_settings.world_info_min_activations', value: 4 } },
-        { type: 'settings.set', payload: { path: 'world_info_settings.world_info_character_strategy', value: 2 } },
+        {
+            type: 'settings.set',
+            payload: { path: 'world_info_settings.world_info_character_strategy', value: 'global_first' },
+        },
         { type: 'settings.set', payload: { path: 'world_info_settings.world_info_overflow_alert', value: true } },
     ]);
 

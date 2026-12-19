@@ -816,34 +816,34 @@ export const CHAT_NAMES_BEHAVIOR = setting('chat/names_behavior', {
     sections: ['preset.openai'],
     file: 'names_behavior',
     family: 'cc',
-    default: 0,
+    default: 'default',
     category: 'request',
     label: 'Character Names Behavior',
     kind: 'choice',
     element: 'names_behavior',
     options: [
         {
-            value: -1,
+            value: 'none',
             label: 'None',
             description: 'Never add character name prefixes. May behave poorly in groups, choose with caution.',
             descriptionI18n: 'character_names_none',
         },
         {
-            value: 0,
+            value: 'default',
             label: 'Default',
             description:
                 'Add prefixes for groups and past personas. Otherwise, make sure you provide names in the prompt.',
             descriptionI18n: 'character_names_default',
         },
         {
-            value: 1,
+            value: 'completion',
             label: 'Completion Object',
             description:
                 'Add character names to completion objects. Restrictions apply: only Latin alphanumerics and underscores.',
             descriptionI18n: 'character_names_completion',
         },
         {
-            value: 2,
+            value: 'content',
             label: 'Message Content',
             description: 'Prepend character names to message contents.',
             descriptionI18n: 'Prepend character names to message contents.',
@@ -2552,15 +2552,15 @@ export const WORLD_INFO_BUDGET_CAP = setting('world_info/budget_cap', {
 export const WORLD_INFO_CHARACTER_STRATEGY = setting('world_info/character_strategy', {
     page: ['world_info_settings.world_info_character_strategy'],
     family: 'worldInfo',
-    default: 1,
+    default: 'character_first',
     category: 'activation',
     label: 'Insertion strategy',
     kind: 'select',
     element: 'wi_character_strategy',
     options: [
-        { value: 0, label: 'Sorted evenly' },
-        { value: 1, label: 'Character lore first' },
-        { value: 2, label: 'Global lore first' },
+        { value: 'evenly', label: 'Sorted evenly' },
+        { value: 'character_first', label: 'Character lore first' },
+        { value: 'global_first', label: 'Global lore first' },
     ],
     tip: 'Chat and persona lorebooks always come first.',
     group: 'wi_budget',
@@ -3221,7 +3221,7 @@ export const CONTEXT_STORY_STRING_POSITION = setting('context/story_string_posit
     page: ['power_user.context.story_string_position'],
     sections: ['template.context'],
     file: 'story_string_position',
-    default: 0,
+    default: 'in_prompt',
 });
 export const CONTEXT_STORY_STRING_DEPTH = setting('context/story_string_depth', {
     page: ['power_user.context.story_string_depth'],
@@ -3233,7 +3233,7 @@ export const CONTEXT_STORY_STRING_ROLE = setting('context/story_string_role', {
     page: ['power_user.context.story_string_role'],
     sections: ['template.context'],
     file: 'story_string_role',
-    default: 0,
+    default: 'system',
 });
 export const CONTEXT_PROMPTS = setting('context/prompts', {
     page: ['power_user.context.prompts'],
@@ -3287,16 +3287,11 @@ export const CONTEXT_PROMPT_ORDER = setting('context/prompt_order', {
     sections: ['template.context'],
     file: 'prompt_order',
     default: [
-        {
-            character_id: 100001,
-            order: [
-                { identifier: 'main', enabled: true },
-                { identifier: 'charDescription', enabled: true },
-                { identifier: 'charPersonality', enabled: true },
-                { identifier: 'scenario', enabled: true },
-                { identifier: 'personaDescription', enabled: true },
-            ],
-        },
+        { identifier: 'main', enabled: true },
+        { identifier: 'charDescription', enabled: true },
+        { identifier: 'charPersonality', enabled: true },
+        { identifier: 'scenario', enabled: true },
+        { identifier: 'personaDescription', enabled: true },
     ],
 });
 export const SYSPROMPT_CONTENT = setting('sysprompt/content', {
@@ -3425,13 +3420,13 @@ export const THEME_CLIP_BEHIND_OVERLAYS = setting('theme/clip_behind_overlays', 
     file: 'clip_behind_overlays',
     default: false,
 });
-export const THEME_AVATAR_STYLE = setting('theme/avatar_style', { page: ['power_user.avatar_style'], sections: ['theme'], file: 'avatar_style', default: 0 });
+export const THEME_AVATAR_STYLE = setting('theme/avatar_style', { page: ['power_user.avatar_style'], sections: ['theme'], file: 'avatar_style', default: 'circle' });
 export const THEME_CHAT_DISPLAY = setting('theme/chat_display', { page: ['power_user.chat_display'], sections: ['theme'], file: 'chat_display', default: 0 });
 export const THEME_TOASTR_POSITION = setting('theme/toastr_position', {
     page: ['power_user.toastr_position'],
     sections: ['theme'],
     file: 'toastr_position',
-    default: 'toast-top-center',
+    default: 'top_center',
 });
 export const THEME_DRAWER_BAR_POSITION = setting('theme/drawer_bar_position', {
     page: ['power_user.drawer_bar_position'],
@@ -3510,17 +3505,17 @@ export const PREFER_CHARACTER_JAILBREAK = setting('prefer_character_jailbreak', 
 export const PREFER_CHARACTER_PROMPT = setting('prefer_character_prompt', { page: ['power_user.prefer_character_prompt'], default: true });
 export const REQUEST_TOKEN_PROBABILITIES = setting('request_token_probabilities', { page: ['power_user.request_token_probabilities'], default: false });
 export const SAMPLER_SELECT = setting('sampler_select', { page: ['power_user.sampler_select'] });
-export const SEND_ON_ENTER = setting('send_on_enter', { page: ['power_user.send_on_enter'], default: 0 });
+export const SEND_ON_ENTER = setting('send_on_enter', { page: ['power_user.send_on_enter'], default: 'auto' });
 // Whether the context size is the one the text completion backend reports, whenever it reports one.
 export const CONTEXT_SIZE_DERIVED = setting('context_size_derived', { page: ['power_user.context_size_derived'], default: false });
 export const STREAM_FADE_IN = setting('stream_fade_in', { page: ['power_user.stream_fade_in'], default: false });
 export const STREAMING_FPS = setting('streaming_fps', { page: ['power_user.streaming_fps'], default: 30 });
 export const STRIP_EXAMPLES = setting('strip_examples', { page: ['power_user.strip_examples'], default: false });
 export const TAB_ICONS_ONLY = setting('tab_icons_only', { page: ['power_user.tab_icons_only'], default: false });
-export const TAG_IMPORT_SETTING = setting('tag_import_setting', { page: ['power_user.tag_import_setting'], default: 1 });
+export const TAG_IMPORT_SETTING = setting('tag_import_setting', { page: ['power_user.tag_import_setting'], default: 'ask' });
 export const TAG_SORT_MODE = setting('tag_sort_mode', { page: ['power_user.tag_sort_mode'], default: 'manual' });
 export const TOKEN_PADDING = setting('token_padding', { page: ['power_user.token_padding'], default: 64 });
-export const TOKENIZER = setting('tokenizer', { page: ['power_user.tokenizer'], default: 99 });
+export const TOKENIZER = setting('tokenizer', { page: ['power_user.tokenizer'], default: 'best_match' });
 export const USER_PROMPT_BIAS = setting('user_prompt_bias', { page: ['power_user.user_prompt_bias'], default: '' });
 export const ACTIVE_CHARACTER = setting('active_character', { page: ['active_character'] });
 export const ACTIVE_GROUP = setting('active_group', { page: ['active_group'] });

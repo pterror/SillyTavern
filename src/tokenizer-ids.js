@@ -213,3 +213,12 @@ export const TOKENIZER_TYPE_KEYS = {
     [tokenizers.NEMOTRON_NANO_12B_V2_VL]: 'nemotron-nano-12b-v2-vl',
     [tokenizers.NEMOTRON_3]: 'nemotron-3',
 };
+
+/**
+ * The tokenizer the setting `tokenizer` names: its key here, lowercased, as upstream's connection profiles name it too.
+ * @param {unknown} name
+ * @returns {number | undefined}
+ */
+export function tokenizerIdOf(name) {
+    return Object.entries(tokenizers).find(([key]) => key.toLowerCase() === name)?.[1];
+}

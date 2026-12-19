@@ -16,6 +16,8 @@ import { t } from './i18n.js';
 import { isMobile } from './RossAscends-mods.js';
 import { getRememberedTokenizerDescription } from './tokenizers.js';
 import { renderCountBasis } from './tokenizer-notices.js';
+import { valueFromUpstream, valueToUpstream } from './upstream-values.js';
+import { CHAT_PROMPTS } from './settings.js';
 
 function debouncePromise(func, delay) {
     let timeoutId;
@@ -36,11 +38,11 @@ const DEFAULT_DEPTH = 4;
 const DEFAULT_ORDER = 100;
 
 /**
- * @enum {number}
+ * @enum {string}
  */
 const INJECTION_POSITION = {
-    RELATIVE: 0,
-    ABSOLUTE: 1,
+    RELATIVE: 'relative',
+    ABSOLUTE: 'absolute',
 };
 
 /**
@@ -110,8 +112,8 @@ class Prompt {
     position;
 
     /**
-     * Inject position of the prompt (relative = 0 or in-chat = 1)
-     * @type {number}
+     * Inject position of the prompt: among the prompts in order, or in the chat at its depth
+     * @type {'relative' | 'absolute'}
      */
     injection_position;
 
@@ -161,7 +163,7 @@ class Prompt {
      * @param {string} [param0.name] - The name of the prompt.
      * @param {boolean} [param0.system_prompt] - Indicates if the prompt is a system prompt.
      * @param {string|number} [param0.position] - The position of the prompt in the prompt list.
-     * @param {number} [param0.injection_position] - The insert position of the prompt.
+     * @param {'relative' | 'absolute'} [param0.injection_position] - The insert position of the prompt.
      * @param {number} [param0.injection_depth] - The depth of the prompt in the chat.
      * @param {number} [param0.injection_order] - The order of the prompt in the chat.
      * @param {string[]} [param0.injection_trigger] - The generation type trigger for the prompt injection.
@@ -1055,15 +1057,14 @@ class PromptManager {
     }
 
     /**
-     * Get the order of prompts for a specific character. If no character is specified or the character doesn't have a prompt list, an empty array is returned.
-     * @param {object|null} character - The character to get the prompt list for.
-     * @returns {Partial<Prompt>[]} The prompt list for the character, or an empty array.
+     * Get the order of prompts, the one order whatever the character (a character's own is stated at its level). No
+     * character gives an empty array.
+     * @param {object|null} character
+     * @returns {Partial<Prompt>[]} The prompt order, or an empty array.
      */
     getPromptOrderForCharacter(character) {
         if (!character) return [];
-
-        const entry = this.serviceSettings.prompt_order.find(list => String(list.character_id) === String(character.id));
-        return entry ? (entry.order ?? []) : [];
+        return Array.isArray(this.serviceSettings.prompt_order) ? this.serviceSettings.prompt_order : [];
     }
 
     /**
@@ -1076,25 +1077,21 @@ class PromptManager {
     }
 
     /**
-     * Remove the prompt list for a specific character.
-     * @param {object} character - The character whose prompt list will be removed.
+     * Empties the prompt order.
+     * @param {object} character
      * @returns {void}
      */
     removePromptOrderForCharacter(character) {
-        const index = this.serviceSettings.prompt_order.findIndex(list => String(list.character_id) === String(character.id));
-        if (-1 !== index) this.serviceSettings.prompt_order.splice(index, 1);
+        this.serviceSettings.prompt_order = [];
     }
 
     /**
-     * Adds a new prompt list for a specific character.
-     * @param {Object} character - Object with at least an `id` property
+     * Sets the prompt order.
+     * @param {Object} character
      * @param {Array<Object>} promptOrder - Array of prompt objects
      */
     addPromptOrderForCharacter(character, promptOrder) {
-        this.serviceSettings.prompt_order.push({
-            character_id: character.id,
-            order: JSON.parse(JSON.stringify(promptOrder)),
-        });
+        this.serviceSettings.prompt_order = structuredClone(promptOrder);
     }
 
     /**
@@ -1488,7 +1485,7 @@ class PromptManager {
         const promptExport = {
             version: this.configuration.version,
             type: type,
-            data: data,
+            data: { ...data, prompts: valueToUpstream(CHAT_PROMPTS.name, data.prompts) },
         };
 
         const serializedObject = JSON.stringify(promptExport, null, 4);
@@ -1538,7 +1535,7 @@ class PromptManager {
             return;
         }
 
-        const prompts = mergeKeepNewer(this.serviceSettings.prompts, importData.data.prompts);
+        const prompts = mergeKeepNewer(this.serviceSettings.prompts, valueFromUpstream(CHAT_PROMPTS.name, importData.data.prompts));
 
         this.setPrompts(prompts);
 

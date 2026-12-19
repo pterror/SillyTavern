@@ -7,13 +7,13 @@ const system_message_types = {
 
 /**
  * @readonly
- * @enum {number}
+ * @enum {string}
  */
 export const character_names_behavior = {
-    NONE: -1,
-    DEFAULT: 0,
-    COMPLETION: 1,
-    CONTENT: 2,
+    NONE: 'none',
+    DEFAULT: 'default',
+    COMPLETION: 'completion',
+    CONTENT: 'content',
 };
 
 /**
@@ -79,7 +79,7 @@ export function getMediaIndex(mes) {
  * @property {boolean} [isGroup]
  * @property {string} name1
  * @property {string} name2
- * @property {number} namesBehavior
+ * @property {string} namesBehavior one of character_names_behavior
  * @property {string} [currentApi]
  * @property {string} [currentModel]
  * @property {string} [mediaDisplaySetting]

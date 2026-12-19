@@ -20,7 +20,7 @@ import './providers.js';
 /** @typedef {import('./injections.js').PositionedEntry} PositionedEntry */
 
 const DEFAULT_ORDER = 100;
-const ABSOLUTE = 1;
+const ABSOLUTE = 'absolute';
 const PRIMING_TOKENS = 3;
 
 const ROLE_RANK = { assistant: 0, user: 1, system: 2 };
@@ -48,7 +48,7 @@ const MARKER_PARTS = Object.freeze({
  * @property {string} [role]
  * @property {string} [content]
  * @property {boolean} [system_prompt]
- * @property {number} [injection_position]
+ * @property {'relative' | 'absolute'} [injection_position]
  * @property {number} [injection_depth]
  * @property {number} injection_order
  * @property {boolean} [forbid_overrides]
@@ -106,15 +106,10 @@ function record(prompt) {
 }
 
 /**
- * @param {any[]} promptOrder
- * @param {string|number} characterId
+ * @param {unknown} promptOrder
  * @returns {{ identifier: string, enabled: boolean }[]}
  */
-function orderFor(promptOrder, characterId) {
-    if (!characterId) return [];
-    const entry = (promptOrder ?? []).find(list => String(list.character_id) === String(characterId));
-    return entry ? (entry.order ?? []) : [];
-}
+const orderFor = promptOrder => (Array.isArray(promptOrder) ? promptOrder : []);
 
 /**
  * @param {Record<string, any>} prompt
@@ -155,8 +150,7 @@ function shouldTrigger(prompt, generationType) {
  * @property {number} [personaDescriptionPosition]
  * @property {string} [wiFormat]
  * @property {any[]} [prompts]
- * @property {any[]} [promptOrder]
- * @property {string|number} [characterId]
+ * @property {{ identifier: string, enabled: boolean }[]} [promptOrder]
  * @property {string[]} [groupMemberNames]
  * @property {import('../name-substitution.js').NameContext} [macroContext]
  * @property {string} [mainApi]
@@ -178,7 +172,7 @@ function shouldTrigger(prompt, generationType) {
  * @property {boolean} [continuePrefill]
  * @property {boolean} [namesInCompletion]
  * @property {boolean} [pinExamples]
- * @property {{ isGroup?: boolean, newChatPrompt?: string, newGroupChatPrompt?: string, continueNudgePrompt?: string, sendIfEmpty?: string, namesBehavior?: number }} [historyOptions]
+ * @property {{ isGroup?: boolean, newChatPrompt?: string, newGroupChatPrompt?: string, continueNudgePrompt?: string, sendIfEmpty?: string, namesBehavior?: string }} [historyOptions]
  * @property {string} [newExampleChatPrompt]
  */
 
@@ -200,7 +194,7 @@ export async function buildChatCompletionPrompt({
     messages, messageExamples = [], tokenHandler, maxContext, maxTokens,
     squashSystemMessages = false, groupNudgePrompt, impersonationPrompt,
     personaDescription, personaDescriptionPosition, wiFormat = null,
-    prompts = [], promptOrder = [], characterId, groupMemberNames = [], macroContext = {},
+    prompts = [], promptOrder = [], groupMemberNames = [], macroContext = {},
     mainApi, settings = {}, source, postProcessing, model, modelList,
     canUseToolsOverride, includeSignatureOverride, toolReasoningModeOverride, includeToolReasoningOverride,
     imageInlining = false, videoInlining = false, audioInlining = false, imageQuality = 'auto', directories,
@@ -223,13 +217,13 @@ export async function buildChatCompletionPrompt({
 
     /** @type {PromptRecord[]} */
     const collection = [];
-    for (const entry of orderFor(promptOrder, characterId)) {
+    for (const entry of orderFor(promptOrder)) {
         const prompt = prompts.find(item => item && item.identifier === entry.identifier);
         if (!prompt) continue;
         if (entry.enabled && shouldTrigger(prompt, generationType)) collection.push({ ...record(prompt), content: prepare(prompt.content) });
         else if (entry.identifier === 'main') collection.push({ ...record(prompt), content: prepare('') });
     }
-    const disabled = new Set(orderFor(promptOrder, characterId).filter(entry => !entry.enabled).map(entry => entry.identifier));
+    const disabled = new Set(orderFor(promptOrder).filter(entry => !entry.enabled).map(entry => entry.identifier));
 
     const systemPrompts = [
         { identifier: 'worldInfoBefore', role: 'system', content: '', wrap: (/** @type {string} */ inner) => prepare(formatWorldInfo(inner, wiFormat)) },

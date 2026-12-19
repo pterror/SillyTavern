@@ -33,7 +33,6 @@ const { writeSecret, SECRET_KEYS } = await import('./secrets.js');
 const { forwardAndPersistCompactStream } = await import('./backends/text-completions.js');
 const { novelAiTokenLogprobs } = await import('../reply-logprobs.js');
 const { CompactStreamDecoder } = await import('../../public/scripts/llamacpp-compact-stream.js');
-const { tokenizers } = await import('../tokenizer-ids.js');
 const { writeBack } = await import('../token-count-store.js');
 const { resolveTokenizer, tokenizerIdentity } = await import('../tokenizer-resolve.js');
 
@@ -349,7 +348,7 @@ async function run() {
     }
 
     for (const [label, modelNovel, tokenizerSetting] of [
-        ['explicit None setting', 'clio-v1', tokenizers.NONE],
+        ['explicit None setting', 'clio-v1', 'none'],
         ['model the NovelAI list does not know', 'some-future-model', undefined],
     ]) {
         writeAllSettings(directories, tokenizerSettings(modelNovel, tokenizerSetting));
@@ -571,7 +570,7 @@ async function run() {
             res.end(JSON.stringify({ output: 'Rex replies without stop strings.' }));
         });
         pointNovelBackendAt(fakeBackend.url);
-        writeAllSettings(directories, tokenizerSettings('clio-v1', tokenizers.NONE));
+        writeAllSettings(directories, tokenizerSettings('clio-v1', 'none'));
 
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const app = buildTestApp();

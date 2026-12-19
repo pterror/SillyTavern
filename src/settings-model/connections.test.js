@@ -117,7 +117,7 @@ test('leaves a chat completion preset file\'s connection out: a connection is a 
     assert.deepEqual(leftOut, [], 'without a word');
     assert.deepEqual(sectionFile('preset.openai', { ...statements, 'connection/type': 'openai_compatible' }), { temperature: 0.5 });
     assert.equal(modelPathOf('claude', 'chat'), 'oai_settings.claude_model');
-    assert.equal(modelPathOf('ooba', 'text'), 'textgenerationwebui_settings.custom_model');
+    assert.equal(modelPathOf('text_generation_webui', 'text'), 'textgenerationwebui_settings.custom_model');
     assert.equal(modelPathOf('openrouter', 'text'), 'textgenerationwebui_settings.openrouter_model');
 });
 

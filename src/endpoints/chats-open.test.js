@@ -189,7 +189,7 @@ test('includes the whole card only when the page asks', async () => {
 
 test('returns only the requested parts as their own routes would', async () => {
     await writeCharacter('Parts.png', 'Parts', 'Hello, {{user}}.', { description: 'I am {{char}}.', alternateGreetings: ['Second\r\ngreeting.'] });
-    writeAllSettings(directories, { username: 'Tester', main_api: 'textgenerationwebui', power_user: { tokenizer: 1 }, textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } });
+    writeAllSettings(directories, { username: 'Tester', main_api: 'textgenerationwebui', power_user: { tokenizer: 'gpt2' }, textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } });
     const tokenizer = { api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting: 1 };
 
     const opened = await open({ avatar_url: 'Parts.png', parts: { card_token_counts: {}, unknown: {} } });
@@ -214,7 +214,7 @@ test('opens with the counts of the texts it shows, and a metadata save answers w
     const { textCountKey } = await import('../../public/scripts/text-count-key.js');
     await writeCharacter('Noted.png', 'Noted', 'Hello.');
     writeAllSettings(directories, {
-        username: 'Tester', main_api: 'textgenerationwebui', persona: 'me.png', power_user: { tokenizer: 1, persona_data: { 'me.png': { description: 'A tall traveller.' } } },
+        username: 'Tester', main_api: 'textgenerationwebui', persona: 'me.png', power_user: { tokenizer: 'gpt2', persona_data: { 'me.png': { description: 'A tall traveller.' } } },
         textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } },
         extension_settings: { note: { default: 'Keep it short.', chara: [{ name: 'Noted', prompt: 'Noted limps.' }] } },
     });

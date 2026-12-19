@@ -11,9 +11,8 @@ const { exampleBlocks } = await import('../example-blocks.js');
 const { resolveAuthorsNote } = await import('../authors-note.js');
 const { substituteNames } = await import('../name-substitution.js');
 const { filledChat } = await import('../message-scope.js');
-const { promptsWithDefaults, promptOrdersWithDefault, withSystemPrompt } = await import('../../public/scripts/prompt-manager-defaults.js');
+const { promptsWithDefaults, promptOrderWithDefault, withSystemPrompt } = await import('../../public/scripts/prompt-manager-defaults.js');
 
-const characterId = 100001;
 const chat = [
     { name: 'Aria', mes: 'Hello there!', is_user: false },
     { name: 'User', mes: 'Tell me about {{char}}.', is_user: true },
@@ -35,7 +34,7 @@ const lore = { before: ['Before lore one.', 'Before lore two.'], after: ['After 
 // Upstream's chat completion main prompt, which these cases were written with.
 const SYSTEM_PROMPT = { enabled: true, content: 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.', post_history: '' };
 const defaultPrompts = () => withSystemPrompt(structuredClone(promptsWithDefaults(undefined)), SYSTEM_PROMPT);
-const defaultOrder = () => structuredClone(promptOrdersWithDefault(undefined, characterId));
+const defaultOrder = () => structuredClone(promptOrderWithDefault(undefined));
 
 /**
  * @param {Record<string, any>} c
@@ -47,7 +46,7 @@ function input(c) {
     const macroContext = { name1: 'User', name2: 'Aria', isGroup, groupMembers: c.groupMemberNames };
     const promptChat = c.chat ?? chat;
     const chatForMessages = filledChat(promptChat, macroContext, {}, 'Aria');
-    const namesBehavior = c.namesBehavior ?? 0;
+    const namesBehavior = c.namesBehavior ?? 'default';
     const chatMetadata = c.note !== undefined ? { note_prompt: 'Note: {{char}} hears a sound.', note_interval: 1, note_position: c.note, note_depth: 1, note_role: 0 } : {};
     const entries = positionedEntries({
         injections: c.page ?? {},
@@ -69,10 +68,10 @@ function input(c) {
         tokenHandler: new TokenHandler(async (m) => JSON.stringify(m).length), maxContext: c.maxContext ?? 100000, maxTokens: 300,
         squashSystemMessages: Boolean(c.squash),
         groupNudgePrompt: '[Write the next reply only as {{char}}.]', impersonationPrompt: '',
-        prompts: c.prompts ?? defaultPrompts(), promptOrder: defaultOrder(), characterId, macroContext,
+        prompts: c.prompts ?? defaultPrompts(), promptOrder: defaultOrder(), macroContext,
         mainApi: 'openai', settings: c.settings ?? { chat_completion_source: 'openai' }, model: 'gpt',
         canUseToolsOverride: c.tools, includeSignatureOverride: c.tools ? false : undefined,
-        continuePrefill: Boolean(c.continuePrefill), namesInCompletion: namesBehavior === 1,
+        continuePrefill: Boolean(c.continuePrefill), namesInCompletion: namesBehavior === 'completion',
         pinExamples: Boolean(c.pinExamples),
         historyOptions: { isGroup, newChatPrompt: '[Start a new Chat]', newGroupChatPrompt: '[Start a new group chat.]', continueNudgePrompt: c.continueNudgePrompt ?? '', sendIfEmpty: c.sendIfEmpty ?? '', namesBehavior },
         newExampleChatPrompt: '[Example Chat]',
@@ -87,14 +86,14 @@ const CASES = {
     'note in chat with lore': { note: 1, lore: true },
     'absolute prompts': {
         prompts: [...defaultPrompts(),
-            { identifier: 'abs1', name: 'A1', role: 'system', content: 'Absolute one.', injection_position: 1, injection_depth: 1, injection_order: 100, system_prompt: false },
-            { identifier: 'abs2', name: 'A2', role: 'user', content: 'Absolute two.', injection_position: 1, injection_depth: 1, injection_order: 50, system_prompt: false },
-            { identifier: 'abs3', name: 'A3', role: 'system', content: 'Absolute three.', injection_position: 1, injection_depth: 0, injection_order: 200, system_prompt: false },
+            { identifier: 'abs1', name: 'A1', role: 'system', content: 'Absolute one.', injection_position: 'absolute', injection_depth: 1, injection_order: 100, system_prompt: false },
+            { identifier: 'abs2', name: 'A2', role: 'user', content: 'Absolute two.', injection_position: 'absolute', injection_depth: 1, injection_order: 50, system_prompt: false },
+            { identifier: 'abs3', name: 'A3', role: 'system', content: 'Absolute three.', injection_position: 'absolute', injection_depth: 0, injection_order: 200, system_prompt: false },
             { identifier: 'rel1', name: 'R1', role: 'user', content: 'Relative for {{char}}.', system_prompt: false, injection_trigger: ['normal'] }],
         order: (o) => { o.push({ identifier: 'abs1', enabled: true }, { identifier: 'abs2', enabled: true }, { identifier: 'abs3', enabled: true }); o.splice(2, 0, { identifier: 'rel1', enabled: true }); },
         page,
     },
-    'absolute main': { prompts: defaultPrompts().map(p => p.identifier === 'main' ? { ...p, injection_position: 1, injection_depth: 2, injection_order: 100 } : p), page },
+    'absolute main': { prompts: defaultPrompts().map(p => p.identifier === 'main' ? { ...p, injection_position: 'absolute', injection_depth: 2, injection_order: 100 } : p), page },
     'tool calls': {
         chat: [...chat.slice(0, 3), { name: 'Aria', mes: 'calling', is_user: false, is_system: true, extra: { tool_invocations: [{ id: 't1', name: 'look', parameters: '{}', result: 'Seen.' }, { id: 't2', name: 'listen', parameters: '{}', result: '' }] } }, chat[3]],
         settings: { chat_completion_source: 'openai', function_calling: true }, tools: true,
@@ -354,7 +353,7 @@ function compact(messages) {
  */
 function withOrder(c) {
     const built = input(c);
-    if (c.order) c.order(built.promptOrder[0].order);
+    if (c.order) c.order(built.promptOrder);
     return built;
 }
 

@@ -11,7 +11,7 @@ import { pageDefaults } from './setting-schemas.js';
  * @property {boolean} world_info_overflow_alert
  * @property {boolean} world_info_case_sensitive
  * @property {boolean} world_info_match_whole_words
- * @property {number} world_info_character_strategy
+ * @property {string} world_info_character_strategy
  * @property {number} world_info_budget_cap
  * @property {boolean} world_info_use_group_scoring
  * @property {number} world_info_max_recursion_steps

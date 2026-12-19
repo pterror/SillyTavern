@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { UiProvider } from '@st/page/context';
 import type { Ui } from '@st/page/context';
 import { PromptEditor, createPromptEditor } from './PromptEditor.tsx';
-import type { PromptEditView } from './PromptEditor.tsx';
+import type { PromptDraft, PromptEditView } from './PromptEditor.tsx';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -13,11 +13,11 @@ afterEach(() => {
 function mount() {
     const host = document.createElement('div');
     document.body.append(host);
-    const draft = {
+    const draft: PromptDraft = {
         name: 'Main',
         role: 'system',
         content: 'Loaded',
-        injection_position: 0,
+        injection_position: 'relative',
         injection_depth: 4,
         injection_order: 100,
         injection_trigger: ['normal'],

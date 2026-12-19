@@ -94,8 +94,8 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {import('../authors-note.js').AuthorsNoteSettings} [noteSettings]
  * @property {boolean} [hasCharacterOrGroup]
  * @property {import('../../public/scripts/story-prompts.js').StoryPrompt[]} [prompts] The context template's list.
- * @property {import('../../public/scripts/story-prompts.js').StoryPromptOrder[]} [promptOrder]
- * @property {number} [storyStringPosition]
+ * @property {import('../../public/scripts/story-prompts.js').StoryPromptOrderEntry[]} [promptOrder]
+ * @property {'in_prompt' | 'in_chat'} [storyStringPosition]
  * @property {number} [storyStringDepth]
  * @property {number} [storyStringRole]
  * @property {boolean} [sysPromptEnabled]
@@ -152,7 +152,7 @@ function storyStringText({ position, instructPreset, contextSettings, name1, nam
     return ({ inner }) => {
         let output = substituteNames(inner, { ...macroContext, name1, name2 });
         output = output.replace(/^\n+/, '');
-        if (output.length > 0 && !output.endsWith('\n') && position !== extension_prompt_types.IN_CHAT && storyStringEndsLine(instructPreset)) output += '\n';
+        if (output.length > 0 && !output.endsWith('\n') && position !== 'in_chat' && storyStringEndsLine(instructPreset)) output += '\n';
         return formatInstructModeStoryString(output, instructPreset, { ...contextSettings, name1, name2, macroContext });
     };
 }
@@ -219,7 +219,7 @@ export async function buildTextCompletionPrompt(input) {
         worldInfoCandidates = [], worldInfoGlobals,
         worldInfoRandom = Math.random,
         noteSettings = {}, hasCharacterOrGroup = false,
-        prompts = [], promptOrder = [], storyStringPosition = 0, storyStringDepth = 1, storyStringRole = 0,
+        prompts = [], promptOrder = [], storyStringPosition = 'in_prompt', storyStringDepth = 1, storyStringRole = 0,
         sysPromptEnabled = false, sysPromptContent = '', personaDescriptionPosition = 0, stripExamples = false,
         personaDescriptionDepth = persona_description_defaults.depth, personaDescriptionRole = persona_description_defaults.role,
         instructPreset = {}, contextSettings = {}, instructUserAlignmentMessage,
@@ -332,7 +332,7 @@ export async function buildTextCompletionPrompt(input) {
         system = substituteNames(system, macroContext);
     }
 
-    const storyStringAtDepth = storyStringPosition === extension_prompt_types.IN_CHAT;
+    const storyStringAtDepth = storyStringPosition === 'in_chat';
     const storyStringId = storyStringAtDepth ? `inject:${inject_ids.STORY_STRING}` : 'story-string';
 
     const storyString = {

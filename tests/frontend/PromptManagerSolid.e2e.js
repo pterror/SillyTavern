@@ -34,7 +34,7 @@ test('persists new prompt fields and trigger choices', async ({ page }) => {
         const headers = window['stTest'].context().getRequestHeaders();
         const settingsReply = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
         return JSON.parse(settingsReply.settings).oai_settings.prompts.find(prompt => prompt.name === 'Solid prompt');
-    })).toMatchObject({ content: 'Solid prompt {{user}}', role: 'user', injection_position: 1, injection_depth: 7, injection_order: 40, injection_trigger: ['quiet'] });
+    })).toMatchObject({ content: 'Solid prompt {{user}}', role: 'user', injection_position: 'absolute', injection_depth: 7, injection_order: 40, injection_trigger: ['quiet'] });
 });
 
 test('ignores a late inspection response for an older editor', async ({ page }) => {

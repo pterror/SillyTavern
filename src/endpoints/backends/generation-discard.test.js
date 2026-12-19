@@ -71,7 +71,7 @@ function chatSettings(url) {
                 { identifier: 'main', name: 'Main Prompt', role: 'system', content: 'You are {{char}}.', system_prompt: true },
                 { identifier: 'chatHistory', name: 'Chat History', role: 'system', content: '', system_prompt: true },
             ],
-            prompt_order: [{ character_id: 100000, order: [{ identifier: 'main', enabled: true }, { identifier: 'chatHistory', enabled: true }] }],
+            prompt_order: [{ identifier: 'main', enabled: true }, { identifier: 'chatHistory', enabled: true }],
         },
     };
 }

@@ -67,14 +67,11 @@ export function promptsWithDefaults(prompts) {
 }
 
 /**
- * @param {{ character_id: number | string, order: { identifier: string, enabled: boolean }[] }[] | undefined} promptOrders
- * @param {number | string} characterId
+ * @param {{ identifier: string, enabled: boolean }[] | undefined} promptOrder
+ * @returns {{ identifier: string, enabled: boolean }[]} the order, the default where it lists nothing
  */
-export function promptOrdersWithDefault(promptOrders, characterId) {
-    const orders = Array.isArray(promptOrders) ? promptOrders : [];
-    const own = orders.find(list => String(list.character_id) === String(characterId));
-    if (own && Array.isArray(own.order) && own.order.length > 0) return orders;
-    return [...orders.filter(list => list !== own), { character_id: characterId, order: structuredClone(promptManagerDefaultPromptOrder) }];
+export function promptOrderWithDefault(promptOrder) {
+    return Array.isArray(promptOrder) && promptOrder.length > 0 ? promptOrder : structuredClone(promptManagerDefaultPromptOrder);
 }
 
 /**
