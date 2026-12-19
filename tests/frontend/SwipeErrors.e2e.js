@@ -69,7 +69,7 @@ async function openNewGroup(page, members) {
 }
 
 /**
- * Another tab of the same user, where changes are made behind the first tab's back
+ * Opens a second page in the same browser context, for changes the first page isn't told about
  * @param {import('@playwright/test').Page} page
  */
 async function otherTab(page) {
@@ -106,11 +106,12 @@ async function messageAndSwipe(page, mesId) {
 }
 
 /**
- * Swipes message `mesId` to its alternative `swipeId` and answers the server's answer to the switch
+ * Calls `swipe()` from the swipe picker to move `chat[mesId]` to sibling `swipeId`; resolves to the
+ * `/api/chats/message/select` status and body, or null when `responds` is false
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
  * @param {number} swipeId
- * @param {{ responds?: boolean }} [options] responds: false when the switch gets no answer
+ * @param {{ responds?: boolean }} [options] responds: false when no select response is expected
  */
 async function swipeTo(page, mesId, swipeId, { responds = true } = {}) {
     const switchReply = responds ? page.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/message/select', { timeout: 10000 }) : Promise.resolve(null);
@@ -126,7 +127,8 @@ async function swipeTo(page, mesId, swipeId, { responds = true } = {}) {
 }
 
 /**
- * Swipes message `mesId` left or right, and answers the request the move sent and the server's answer to it
+ * Calls `swipe()` left or right on `chat[mesId]`; resolves to the `/api/chats/message/select` request body,
+ * status and response body once `movesUnconfirmed()` is false
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
  * @param {'before' | 'after'} side
@@ -185,7 +187,7 @@ test.describe('swipe switch errors', () => {
         await expect(notSaved(page)).toHaveCount(0);
     });
 
-    test('goes to the greeting now beside the one shown after another tab deleted one', async ({ page }) => {
+    test('moves beside greeting 0 after another tab deletes greeting 2', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'Gone', g);
         await openCharacter(page, avatar);
@@ -200,7 +202,7 @@ test.describe('swipe switch errors', () => {
         await expect(notSaved(page)).toHaveCount(0);
     });
 
-    test('shows a greeting as another tab edited it', async ({ page }) => {
+    test('shows greeting 1 as edited in another tab', async ({ page }) => {
         const g = ['Zero', 'One'];
         const avatar = await createCharacter(page, 'Changed', g);
         await openCharacter(page, avatar);
@@ -214,8 +216,8 @@ test.describe('swipe switch errors', () => {
         await expect(notSaved(page)).toHaveCount(0);
     });
 
-    test('says the greeting of a member removed in another tab is no longer beside the one shown', async ({ page }) => {
-        // The page isn't told of the removal: the switch is what finds it.
+    test('reports 409 no sibling after another tab removes a group member', async ({ page }) => {
+        // EventSource streams are closed so the page misses the removal and only the select request finds it.
         await page.addInitScript(() => {
             const Source = window.EventSource;
             window['openStreams'] = [];
@@ -243,7 +245,7 @@ test.describe('swipe switch errors', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .swipes-counter')).toHaveText('1\u200b/\u200b1');
     });
 
-    test('says the swipe a move was made from was deleted in another tab, and shows the chat as it is now', async ({ page }) => {
+    test('reports 409 unknown node for a swipe deleted in another tab and shows the returned chat', async ({ page }) => {
         const avatar = await createCharacter(page, 'ReplyGone', ['Hello']);
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
@@ -271,7 +273,7 @@ test.describe('swipe switch errors', () => {
         expect(await page.evaluate(() => stTest.context().chat.map(m => m.mes))).toEqual(['Hello', 'hi']);
     });
 
-    test('explains an unreachable server', async ({ page }) => {
+    test('warns when /api/chats/message/select is unreachable', async ({ page }) => {
         const g = ['Zero', 'One'];
         const avatar = await createCharacter(page, 'Unreached', g);
         await openCharacter(page, avatar);
@@ -286,7 +288,7 @@ test.describe('swipe switch errors', () => {
 test.describe('greeting macros', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('stores a {{user}} greeting chosen after a persona change with its macros', async ({ page }) => {
+    test('stores the unexpanded {{user}} greeting chosen after a persona change', async ({ page }) => {
         const g = ['Hi {{user}}', '{{char}} waves at {{user}}'];
         const avatar = await createCharacter(page, 'RawMacros', g);
         await openCharacter(page, avatar);

@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-test('stays at the chat end during quick swipes', async ({ page }) => {
+test('swipe: keeps #chat scrolled to the end during fast ArrowLeft/ArrowRight swipes', async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {

@@ -6,8 +6,8 @@ import { hashGreetingText } from '../../src/greeting-ops.js';
 import { windowCopy } from '../util/ui-window.js';
 
 /**
- * The values `key` takes in the page's window, one each time a push reads it, from a reload on: the pushes come on
- * the window's stream, which only a stream read from the page's start can follow.
+ * Reloads the page and collects the value of view `key` from each `views` push that reads it. Pushes arrive on the
+ * window's event stream, so CDP has to watch it from page start.
  * @param {import('@playwright/test').Page} page
  * @param {string} key
  * @returns {Promise<any[]>}
@@ -137,7 +137,7 @@ const longGreeting = i => [
     '**What do you do?**',
 ].join('\n\n');
 
-/** @param {import('@playwright/test').Page} page the cursor of the editor open on an alternative */
+/** @param {import('@playwright/test').Page} page @returns selection head of the open .swipe-editor, or -1 */
 async function headOf(page) {
     return page.evaluate(async () => {
         const lib = await import('/live-editor-lib.js');
@@ -232,7 +232,7 @@ test.describe('swipe list', () => {
         await expect(list(page).locator('.match')).toHaveCount(0);
     });
 
-    test('keeps the current swipe centred while the list renders', async ({ page }) => {
+    test('keeps the current swipe centered while the list renders', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltPlace', Array.from({ length: 60 }, (_, n) => n % 3 === 0 ? longGreeting(n) : `Short ${n}.`));
         await openCharacter(page, avatar);
         await swipeGo(page, 56);
@@ -497,7 +497,7 @@ test.describe('swipe list', () => {
         await expect.poll(async () => (await pageModel(page, avatar)).greetings).toEqual(['One edited', g[2], g[0]]);
     });
 
-    test('stores a swipe on an unstored greeting as its own greeting', async ({ page }) => {
+    test('addSwipe on an unstored greeting stores the first message and keeps the greetings card-linked', async ({ page }) => {
         const g = ['Zero', 'One'];
         const avatar = await createCharacter(page, 'AltAddSwipe', g);
         await openCharacter(page, avatar);
@@ -535,7 +535,7 @@ test.describe('swipe list', () => {
         expect(await firstMessageSwipes()).toEqual({ stored: 1, texts: ['Zero edited', added, g[1]] });
     });
 
-    test('shows a greeting in the chat of its character', async ({ page }) => {
+    test('.swipe-go shows a greeting in its character\'s chat and is disabled in another character\'s chat', async ({ page }) => {
         const g = ['Morning.', 'Evening.', 'Night.'];
         const avatar = await createCharacter(page, 'AltShow', g);
         await openCharactersPage(page);
@@ -561,7 +561,7 @@ test.describe('swipe list', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Other.');
     });
 
-    test('shows the cached list at once after a reload', async ({ page }) => {
+    test('shows the st-swipes IndexedDB list after a reload before swipes.open answers', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltKept', ['A.', 'B.']);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
@@ -591,7 +591,7 @@ test.describe('swipe list', () => {
         release();
     });
 
-    test('works when IndexedDB fails', async ({ page }) => {
+    test('opens when indexedDB.open throws', async ({ page }) => {
         await page.addInitScript(() => {
             // @ts-ignore
             indexedDB.open = () => { throw new Error('blocked'); };
@@ -607,7 +607,7 @@ test.describe('swipe list', () => {
         await expect(rows(page)).toHaveCount(2);
     });
 
-    test('shows the last loaded list at once when reopened', async ({ page }) => {
+    test('shows the last loaded list on reopen before swipes.open answers', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltCache', ['A.', 'B.']);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();

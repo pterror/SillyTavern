@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, chatBox } from './frontent-test-utils.js';
 
-test('marks only a message on its last swipe', async ({ page }) => {
+test('.last_swipe: not set on a greeting given a new swipe; Control+ArrowUp throws nothing', async ({ page }) => {
     /** @type {string[]} */
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));

@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup, chatBox } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
-test('sends text typed while a swipe is generating', async ({ page }) => {
+test('swipe: sends chat box text typed while the swipe is pending', async ({ page }) => {
     test.setTimeout(90000);
     const mock = await startLlamaCpp({ reply: n => `Mock reply ${n}.` });
     try {
@@ -22,7 +22,7 @@ test('sends text typed while a swipe is generating', async ({ page }) => {
         }, name);
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
 
-        // The swipe's answer is held so the typing lands while it is in flight, as it does over a slow connection
+        // Holds /api/chats/message/select so the typing lands while the swipe is in flight, as over a slow connection
         let release = () => {};
         const released = new Promise(resolve => { release = () => resolve(undefined); });
         let held = false;

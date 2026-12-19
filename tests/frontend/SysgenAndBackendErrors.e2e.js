@@ -110,7 +110,7 @@ test.describe('quiet generation and backend errors', () => {
     test.afterAll(async () => { await mock.close(); });
     test.beforeEach(() => { mock.state.reject = false; });
 
-    test('wraps a quiet instruction in template turns', async ({ page }) => {
+    test('generateQuietPrompt wraps the quiet prompt in instruct sequences', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'SysgenInstruct');
         await openCharacter(page, avatar);
@@ -139,7 +139,7 @@ test.describe('quiet generation and backend errors', () => {
         expect(prompt.trimEnd()).toMatch(/<start_of_turn>model(\n.*)?$/);
     });
 
-    test('the Plain template names the reply until Name the Reply is off', async ({ page }) => {
+    test('ends the prompt with the character name until #instruct_name_reply is unchecked', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'Unnamed');
         await openCharacter(page, avatar);

@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 
-test('keeps the message and swiping intact after a rejected swipe generation', async ({ page }) => {
+test('swipe: keeps the message and swipeState after /api/generation/generate fails', async ({ page }) => {
     const model = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });
