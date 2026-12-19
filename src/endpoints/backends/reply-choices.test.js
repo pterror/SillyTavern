@@ -222,7 +222,7 @@ const split = (message) => ({ mes: message.mes, reasoning: reasoningOf(message.e
 for (const backend of BACKENDS) {
     for (const stream of [false, true]) {
         const how = stream ? 'streamed' : 'whole';
-        test(`${backend.name}: each of ${CHOICES} choices is stored as its own swipe, its reasoning split off, the first shown (${how})`, async () => {
+        test(`${backend.name}: ${CHOICES} choices stored as swipes with reasoning split, first shown (${how})`, async () => {
             const fake = await startBackend();
             backend.point(fake.url);
             try {
@@ -237,16 +237,16 @@ for (const backend of BACKENDS) {
                 const afterSend = await loadBranch(user.store, OWNER, name);
                 const reply = afterSend.messages[afterSend.messages.length - 1];
                 assert.equal(afterSend.messages.length, before.messages.length + 2);
-                assert.deepEqual(split(reply), choiceSplit(0), 'the first choice is the reply shown');
+                assert.deepEqual(split(reply), choiceSplit(0), 'choice 0 shown');
                 const swipes = await user.store.chats.swipes({ node_id: reply.node_id });
                 assert.deepEqual(
                     swipes.swipes.map(split),
                     Array.from({ length: CHOICES }, (_, i) => choiceSplit(i)),
-                    'each choice is its own swipe, in order, with no text of another',
+                    'one swipe per choice, in order',
                 );
                 assert.equal(swipes.swipes[swipes.selected].node_id, reply.node_id);
                 if (!stream) {
-                    assert.deepEqual(json.reply.alternatives.map(split), Array.from({ length: CHOICES - 1 }, (_, i) => choiceSplit(i + 1)), 'the answer names the stored alternatives');
+                    assert.deepEqual(json.reply.alternatives.map(split), Array.from({ length: CHOICES - 1 }, (_, i) => choiceSplit(i + 1)), 'response names stored swipes');
                 }
             } finally {
                 redirected.clear();

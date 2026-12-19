@@ -263,11 +263,11 @@ async function run() {
         assert.equal(built.name1, 'Tester');
         assert.equal(built.name2, 'Rex');
         assert.ok(built.anchorNodeId);
-        assert.equal(built.params.api_server, 'http://127.0.0.1:9/unused-in-this-assertion/api', 'api_server is KoboldAI\'s API at the connection\'s URL');
+        assert.equal(built.params.api_server, 'http://127.0.0.1:9/unused-in-this-assertion/api', 'api_server is the connection URL + /api');
         assert.equal(typeof built.params.prompt, 'string');
         assert.ok(built.params.prompt.includes('Hello there, traveler.'));
         assert.ok(built.params.prompt.includes('What happens next, Rex?'));
-        assert.equal(built.params.streaming, false, 'a Kobold whose versions can\'t be read is not streamed from');
+        assert.equal(built.params.streaming, false, 'unreadable Kobold version: no streaming');
     }
 
     await assert.rejects(
@@ -314,9 +314,9 @@ async function run() {
             type: 'normal', userMessageText: 'Hi Fresh, this is our first message ever.',
             tokenizerOptions: fakeTokenizerOptions,
         });
-        assert.equal(builtFresh.anchorNodeId, null, 'a new, empty conversation is at its tree\'s root: the reply opens it');
-        assert.ok(builtFresh.params.prompt.includes('Hi Fresh, this is our first message ever.'), 'the raw user_message for this turn still made it into the prepared prompt even though the resolved prior history was empty');
-        assert.ok(!builtFresh.params.prompt.includes('Hello there, traveler.'), 'no unrelated prior history (Rex\'s) leaked into a brand-new character\'s resolved, empty chat');
+        assert.equal(builtFresh.anchorNodeId, null, 'empty conversation: anchor is tree root');
+        assert.ok(builtFresh.params.prompt.includes('Hi Fresh, this is our first message ever.'), 'empty history: user_message in prompt');
+        assert.ok(!builtFresh.params.prompt.includes('Hello there, traveler.'), 'empty history: no other character history in prompt');
     }
 
     {
@@ -325,7 +325,7 @@ async function run() {
                 res.writeHead(404);
                 return res.end();
             }
-            assert.equal(req.url, '/v1/generate', 'the non-streaming raw-action request really hits Kobold\'s real /v1/generate endpoint');
+            assert.equal(req.url, '/v1/generate', 'non-streaming raw action: POST /v1/generate');
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ results: [{ text: 'Rex says hello back.' }] }));
         });
@@ -342,20 +342,20 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200);
-        assert.equal(data.results?.[0]?.text, 'Rex says hello back.', 'the real Kobold response body reaches the client byte-for-byte unmodified');
-        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(data.results?.[0]?.text, 'Rex says hello back.', 'Kobold response body forwarded unchanged');
+        assert.equal(typeof data.reply?.node_id, 'string', 'response names the node persistAssistantReply() wrote');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'both the user message and the assistant reply were appended');
+        assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'user message and reply appended');
         const [userMsg, assistantMsg] = branchAfter.messages.slice(-2);
         assert.equal(userMsg.mes, 'One more time, Rex?');
         assert.equal(userMsg.is_user, true);
-        assert.equal(assistantMsg.mes, 'Rex says hello back.', 'the assistant reply text was extracted from data.results[0].text and appended');
+        assert.equal(assistantMsg.mes, 'Rex says hello back.', 'reply text from data.results[0].text');
         assert.equal(assistantMsg.is_user, false);
-        assert.equal(assistantMsg.name, 'Rex', 'the assistant message uses name2 (the character\'s display name)');
+        assert.equal(assistantMsg.name, 'Rex', 'reply name is name2');
 
         const userSwipes = await user.store.chats.swipes({ node_id: userMsg.node_id ?? branchAfter.messages[branchAfter.messages.length - 2].node_id });
-        assert.equal(userSwipes.total, 1, 'the persisted user message has no siblings - it is a genuine new child, not a swipe alternative');
+        assert.equal(userSwipes.total, 1, 'user message is a new child, not a swipe');
     }
 
     {
@@ -397,20 +397,20 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200);
-        assert.equal(sawNonStreamRequest, false, '/v1/generate was never requested - the streaming request correctly reached /extra/generate/stream instead');
-        assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1', 'Kobold\'s raw-action stream now declares the same compact binary wire format every other raw-action streaming path uses');
+        assert.equal(sawNonStreamRequest, false, 'streaming: /extra/generate/stream, not /v1/generate');
+        assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1', 'raw-action stream uses compact wire format');
         const decoded = decodeCompactStream(bytes);
-        assert.equal(decoded.text, sseTokens.join(''), 'the decoded compact stream reconstructs the exact text, accumulated across every real {"token": "..."} SSE chunk');
-        assert.ok(decoded.assistantNodeId, 'the reply frame was sent as the final frame');
+        assert.equal(decoded.text, sseTokens.join(''), 'decoded stream text joins every {"token"} chunk');
+        assert.ok(decoded.assistantNodeId, 'reply frame is last');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, streamBranch);
             return branch.messages.length === messageCountBefore + 2 ? branch : null;
         });
         const [, assistantMsg] = branchAfter.messages.slice(-2);
-        assert.equal(assistantMsg.mes, sseTokens.join(''), 'the assistant reply was accumulated from the real SSE stream (via forwardAndPersistCompactStream()) and persisted correctly');
+        assert.equal(assistantMsg.mes, sseTokens.join(''), 'streamed reply persisted by forwardAndPersistCompactStream()');
         assert.equal(assistantMsg.is_user, false);
-        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s reply frame is the exact node the reply actually landed on');
+        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'reply frame nodeId is the stored node');
         assert.equal(assistantMsg.name, 'Rex');
 
         const sseChunks = ['Rex ', 'streams ', 'a ', 'reply.'];
@@ -447,7 +447,7 @@ async function run() {
             const branch = await loadBranch(user.store, { avatar: ownerId }, directStreamBranch);
             return branch.messages.length === 2 ? branch : null;
         });
-        assert.equal(branchAfterDirect.messages[1].mes, 'Rex streams a reply.', 'the real forwardAndPersistCompactStream() + the route\'s own {"token":...} extractor correctly accumulated and persisted every chunk');
+        assert.equal(branchAfterDirect.messages[1].mes, 'Rex streams a reply.', 'every {"token"} chunk persisted');
         assert.equal(branchAfterDirect.messages[1].name, 'Rex');
         assert.equal(branchAfterDirect.messages[1].is_user, false);
     }
@@ -469,10 +469,10 @@ async function run() {
         });
         fakeBackend.server.close();
 
-        assert.equal(status, 400, 'Kobold\'s own error-response branch replies with 400, not a thrown exception');
+        assert.equal(status, 400, 'Kobold error: 400, no throw');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore + 1, 'only the user message was appended - no assistant reply for a failed generation');
+        assert.equal(branchAfter.messages.length, messageCountBefore + 1, 'failed generation: only user message appended');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Are you there, Rex?');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].is_user, true);
     }
@@ -499,10 +499,10 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200);
-        assert.deepEqual(data, { results: [{ text: 'Legacy, unmanaged reply.' }] }, 'the legacy response is forwarded to the client completely unmodified');
+        assert.deepEqual(data, { results: [{ text: 'Legacy, unmanaged reply.' }] }, 'legacy response forwarded unchanged');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore, 'no persistence was attempted for a non-raw-action request');
+        assert.equal(branchAfter.messages.length, messageCountBefore, 'non-raw-action: nothing persisted');
     }
 
     {
@@ -557,7 +557,7 @@ async function run() {
 
             const reader = res.body.getReader();
             const { value: firstChunk } = await reader.read();
-            assert.ok(firstChunk && firstChunk.length > 0, 'a real SSE chunk was received before the client disconnects');
+            assert.ok(firstChunk && firstChunk.length > 0, 'SSE chunk before disconnect');
 
             controller.abort();
             await waitFor(() => sawAbortCall || null);
@@ -568,7 +568,7 @@ async function run() {
             await new Promise(resolve => server.close(resolve));
         }
 
-        assert.equal(sawAbortCall, true, 'the client disconnecting mid-stream triggered a real POST to the Kobold backend\'s /extra/abort endpoint - proving can_abort correctly reached `true` end-to-end for a raw-action request, not silently `false` as it was before this fix');
+        assert.equal(sawAbortCall, true, 'raw-action disconnect: POST /extra/abort (can_abort true)');
     }
 
     {
@@ -608,11 +608,11 @@ async function run() {
             writeAllSettings(directories, buildSettingsFixture());
         }
 
-        assert.ok(paths.includes('/extra/version'), 'the KoboldCpp version was probed');
-        assert.ok(tokenCountPrompts.length > 0, 'counted with the backend\'s own tokenizer');
-        assert.deepEqual(localEncodes, [], 'no local tokenizer used');
-        assert.ok(!tokenCountPrompts.includes(' zebra'), 'the textgen logit_bias is not encoded for kobold');
-        assert.ok(!tokenCountPrompts.includes('giraffe'), 'the textgen banned tokens are not encoded for kobold');
+        assert.ok(paths.includes('/extra/version'), 'KoboldCpp version probed');
+        assert.ok(tokenCountPrompts.length > 0, 'counted by backend tokenizer');
+        assert.deepEqual(localEncodes, [], 'no local tokenizer');
+        assert.ok(!tokenCountPrompts.includes(' zebra'), 'kobold: logit_bias not encoded');
+        assert.ok(!tokenCountPrompts.includes('giraffe'), 'kobold: banned tokens not encoded');
     }
 
     for (const [model, expectedKinds, expectedLocalKeys] of [
@@ -648,7 +648,7 @@ async function run() {
             writeAllSettings(directories, buildSettingsFixture());
         }
 
-        assert.ok(tokenCountCalls > 1, `${model}: every count tried the backend again`);
+        assert.ok(tokenCountCalls > 1, `${model}: each count retries backend`);
         assert.deepEqual([...localKeys], expectedLocalKeys, `${model}: local encodes`);
         assert.deepEqual(built.warnings.map(w => w.kind), expectedKinds, `${model}: warnings`);
     }
@@ -680,11 +680,11 @@ async function run() {
         };
         try {
             const first = await build();
-            assert.ok(first.encoded.length > 0, 'the first build encodes with the local tokenizer');
+            assert.ok(first.encoded.length > 0, 'first build: local encode');
             await writeBack(directories, first.built.tokenCountRows);
             const second = await build();
             const firstTexts = new Set(first.encoded);
-            assert.deepEqual(second.encoded.filter(text => firstTexts.has(text)), [], 'no text encoded in the first build is encoded again');
+            assert.deepEqual(second.encoded.filter(text => firstTexts.has(text)), [], 'second build: no re-encode');
             assert.deepEqual(second.built.params, first.built.params);
         } finally {
             writeAllSettings(directories, buildSettingsFixture());
@@ -720,7 +720,7 @@ async function run() {
         settings.kai_settings.api_server = backend.url;
         writeAllSettings(directories, settings);
         const identity = await tokenizerIdentity(await resolveTokenizer({ api: 'kobold', url: backend.url, model: '', tokenizerSetting: tokenizers.LLAMA }, { directories }));
-        assert.ok(identity, 'the bundled LLaMA tokenizer has an identity');
+        assert.ok(identity, 'bundled LLaMA tokenizer identity');
         return {
             backend, urls, identity,
             body: { owner_id: writeBackAvatar, character_avatar: writeBackAvatar, node_id: leafId, type: 'normal', user_message: { is_user: true, name: 'User', mes: `Any ships tonight, ${name}?` } },
@@ -745,8 +745,8 @@ async function run() {
                 ? await postGenerateStreamBytes(buildTestApp(), { ...body, streaming: true })
                 : await postGenerate(buildTestApp(), body);
             assert.equal(status, 200);
-            assert.ok(urls.includes(streaming ? '/extra/generate/stream' : '/v1/generate'), `${streaming ? 'stream' : 'non-stream'}: the backend received the generation`);
-            assert.equal(rowsWhenReceived, rowsBefore, `${streaming ? 'stream' : 'non-stream'}: nothing stored when the backend received its request`);
+            assert.ok(urls.includes(streaming ? '/extra/generate/stream' : '/v1/generate'), `${streaming ? 'stream' : 'non-stream'}: backend received request`);
+            assert.equal(rowsWhenReceived, rowsBefore, `${streaming ? 'stream' : 'non-stream'}: nothing stored before backend request`);
             await waitFor(async () => (await storedRows()) > rowsBefore);
         } finally {
             backend.server.close();
@@ -770,9 +770,9 @@ async function run() {
         try {
             const rowsBefore = await storedRows();
             const { data } = await postGenerate(buildTestApp(), body);
-            assert.equal(data.error, true, 'the generation failed');
-            assert.equal(rejected, 1, 'the backend request threw');
-            assert.ok(!urls.includes('/v1/generate'), 'the backend never received the generation');
+            assert.equal(data.error, true, 'generation failed');
+            assert.equal(rejected, 1, 'backend request threw');
+            assert.ok(!urls.includes('/v1/generate'), 'backend got no request');
             await new Promise(resolve => setTimeout(resolve, 200));
             assert.equal(await storedRows(), rowsBefore, 'nothing stored');
         } finally {
@@ -799,10 +799,10 @@ async function run() {
             };
             const failing = await postGenerate(buildTestApp(), body);
             tokens.read = realRead;
-            assert.equal(failing.status, 200, 'token table reads failing: the generation succeeds');
-            assert.notEqual(failing.data?.error, true, 'token table reads failing: no error');
-            assert.equal(generates.length, 2, 'token table reads failing: the backend received both generations');
-            assert.deepEqual(generates[1], generates[0], 'token table reads failing: the same request as counted fresh');
+            assert.equal(failing.status, 200, 'token table read failure: generation ok');
+            assert.notEqual(failing.data?.error, true, 'token table read failure: no error');
+            assert.equal(generates.length, 2, 'token table read failure: backend got both requests');
+            assert.deepEqual(generates[1], generates[0], 'token table read failure: request matches fresh count');
         } finally {
             tokens.read = realRead;
             backend.server.close();
@@ -844,7 +844,7 @@ async function run() {
                 const { bytes } = await postGenerateStreamBytes(buildTestApp(), body);
                 const decoder = new CompactStreamDecoder();
                 const events = [...decoder.push(new Uint8Array(bytes)), ...decoder.flush()];
-                assert.ok('control' in events[0] && events[0].control.stored, `the first frame is the stored control frame: ${JSON.stringify(events[0])}`);
+                assert.ok('control' in events[0] && events[0].control.stored, `first frame is stored control frame: ${JSON.stringify(events[0])}`);
                 stored = events[0].control.stored;
             } else {
                 stored = (await postGenerate(buildTestApp(), body)).data.stored;
@@ -855,7 +855,7 @@ async function run() {
             });
             const userNode = branchAfter.messages[branchBefore.messages.length];
             assert.equal(userNode.mes, `Question for ${chatName}?`);
-            assert.deepEqual(stored, [{ ref, node_id: userNode.node_id }], `${streaming ? 'streaming' : 'non-streaming'}: the user message's ref is echoed with the node it was stored at`);
+            assert.deepEqual(stored, [{ ref, node_id: userNode.node_id }], `${streaming ? 'streaming' : 'non-streaming'}: user message ref echoed with its node`);
         } finally {
             backend.server.close();
             writeAllSettings(directories, buildSettingsFixture());
@@ -897,12 +897,12 @@ async function run() {
             const text = await res.text();
             const branchAfter = await loadBranch(user.store, { avatar: ownerId }, chatName);
             const added = branchAfter.messages.slice(branchBefore.messages.length);
-            assert.deepEqual(added.map(m => m.mes), [`Question for ${chatName}?`], 'only the user message was stored');
+            assert.deepEqual(added.map(m => m.mes), [`Question for ${chatName}?`], 'only user message stored');
             const stored = [{ ref, node_id: added[0].node_id }];
-            assert.deepEqual(JSON.parse(res.headers.get('X-ST-Stored') ?? 'null'), stored, `${streaming ? 'streaming' : 'non-streaming'}: the X-ST-Stored header names the stored user message (status ${res.status}, body ${text})`);
+            assert.deepEqual(JSON.parse(res.headers.get('X-ST-Stored') ?? 'null'), stored, `${streaming ? 'streaming' : 'non-streaming'}: X-ST-Stored names user message (status ${res.status}, body ${text})`);
             if (streaming) {
-                assert.equal(res.status, 500, 'the backend\'s status is kept');
-                assert.equal(text, 'backend exploded', 'the backend\'s body is kept exactly');
+                assert.equal(res.status, 500, 'backend status kept');
+                assert.equal(text, 'backend exploded', 'backend body kept');
             } else {
                 assert.equal(res.status, 400);
                 assert.deepEqual(JSON.parse(text), { error: { message: 'backend exploded' }, stored });

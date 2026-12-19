@@ -225,24 +225,24 @@ async function runResumeCase({ avatar, ownerId, userMessage, expectedText, start
         assert.equal(res.status, 200);
         assert.equal(res.headers.get('X-ST-Stream-Format'), 'compact-v1');
         generationId = res.headers.get('X-Generation-Id');
-        assert.ok(generationId, 'a real X-Generation-Id header was sent for this raw-action stream, required for resume');
+        assert.ok(generationId, 'X-Generation-Id header sent');
 
         const reader = res.body.getReader();
         // Control frames (the prompt summary) can come before the first text.
         while (text.length === 0) {
             const { value: chunk, done } = await reader.read();
-            assert.ok(!done && chunk && chunk.length > 0, 'a real chunk was received before disconnecting - proves the stream was genuinely underway');
+            assert.ok(!done && chunk && chunk.length > 0, 'chunk before disconnect');
             bytesReceived += chunk.length;
             applyEvents(decoder.push(chunk));
         }
-        assert.ok(expectedText.startsWith(text), 'the first text decoded to a real prefix of the expected text');
-        assert.ok(text.length < expectedText.length, 'the backend has more content still to send - the drop below is genuinely mid-generation, not after the fact');
+        assert.ok(expectedText.startsWith(text), 'first text is a prefix of expected');
+        assert.ok(text.length < expectedText.length, 'backend still generating at disconnect');
 
         controller.abort();
-        await assert.rejects(() => reader.read(), 'the original connection is genuinely dead after abort()');
+        await assert.rejects(() => reader.read(), 'original connection closed after abort()');
 
         const resumeRes = await fetch(`http://127.0.0.1:${port}/generate/resume/${encodeURIComponent(generationId)}?from=${bytesReceived}`);
-        assert.equal(resumeRes.status, 200, 'the resume endpoint accepted the real generation id and byte offset');
+        assert.equal(resumeRes.status, 200, 'resume accepts generation id and offset');
         assert.equal(resumeRes.headers.get('X-ST-Stream-Format'), 'compact-v1');
 
         const resumeReader = resumeRes.body.getReader();
@@ -262,16 +262,16 @@ async function runResumeCase({ avatar, ownerId, userMessage, expectedText, start
         await new Promise(resolve => server.close(resolve));
     }
 
-    assert.equal(text, expectedText, 'the resumed stream, spliced into the same decoder, reconstructs the exact complete text with nothing lost or duplicated across the disconnect/resume boundary');
-    assert.ok(assistantNodeId, 'the reply frame was received via the resume response - the generation completed and persisted for real');
+    assert.equal(text, expectedText, 'resumed stream completes text, no loss or duplication');
+    assert.ok(assistantNodeId, 'reply frame via resume');
 
     const branchAfter = await waitFor(async () => {
         const messages = await sessionPath(user.store, { avatar }, branchBefore.session);
         return messages.length === branchBefore.messages.length + 2 ? messages : null;
     });
     const assistantMsg = branchAfter[branchAfter.length - 1];
-    assert.equal(assistantMsg.mes, expectedText, 'the real persisted tree message matches the resumed text exactly');
-    assert.equal(assistantMsg.node_id, assistantNodeId, 'the node id learned via resume is the exact node the reply actually landed on');
+    assert.equal(assistantMsg.mes, expectedText, 'stored message equals resumed text');
+    assert.equal(assistantMsg.node_id, assistantNodeId, 'resume nodeId is the stored node');
 }
 
 async function run() {

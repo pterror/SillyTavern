@@ -167,36 +167,36 @@ async function run() {
         tokenizerOptions: fakeTokenizerOptions,
     });
 
-    assert.equal(built.backend.type, 'generic', 'backend resolves for real via resolveTextGenBackend()');
+    assert.equal(built.backend.type, 'generic', 'backend from resolveTextGenBackend()');
     assert.equal(built.backend.model, 'test-model-7b');
-    assert.equal(built.name1, 'Tester', 'name1 resolves from settings.json username, same as the orchestrator input');
-    assert.ok(built.anchorNodeId, 'anchorNodeId resolves to the real leaf of the loaded branch');
+    assert.equal(built.name1, 'Tester', 'name1 is the settings username');
+    assert.ok(built.anchorNodeId, 'anchorNodeId is the branch leaf');
 
     const branchBeforeAppend = await loadBranch(user.store, { avatar: ownerId }, branchName);
-    assert.equal(built.anchorNodeId, branchBeforeAppend.branch.leaf_id, 'anchorNodeId is exactly the given node_id\'s real leaf_id');
-    assert.equal(built.anchorNodeId, mainLeafId, 'anchorNodeId is exactly the given node_id, unchanged from before');
+    assert.equal(built.anchorNodeId, branchBeforeAppend.branch.leaf_id, 'anchorNodeId is node_id leaf_id');
+    assert.equal(built.anchorNodeId, mainLeafId, 'anchorNodeId is node_id');
 
-    assert.ok(built.params && typeof built.params === 'object', 'params (generate_data) is a real object');
-    assert.equal(built.params.model, 'test-model-7b', 'params.model is the resolved backend model, matching buildTextCompletionPrompt()\'s own generate_data.model');
+    assert.ok(built.params && typeof built.params === 'object', 'params is an object');
+    assert.equal(built.params.model, 'test-model-7b', 'params.model is the resolved backend model');
     assert.equal(typeof built.params.prompt, 'string');
-    assert.ok(built.params.prompt.includes('Hello there, traveler.'), 'the real loaded chat history made it into the assembled prompt');
-    assert.ok(built.params.prompt.includes('What happens next, Rex?'), 'the raw user_message made it into the assembled prompt');
+    assert.ok(built.params.prompt.includes('Hello there, traveler.'), 'chat history in prompt');
+    assert.ok(built.params.prompt.includes('What happens next, Rex?'), 'user_message in prompt');
 
     const appendResult = await appendThrough(ownerId, built.anchorNodeId, [
         { name: built.name1, is_user: true, mes: 'What happens next, Rex?', extra: {}, send_date: Date.now() },
     ]);
-    assert.equal(appendResult.ok, true, 'appendMessages() accepts the resolved anchorNodeId as a real anchor');
+    assert.equal(appendResult.ok, true, 'appendMessages() accepts anchorNodeId');
     const branchAfterAppend = await loadBranch(user.store, { avatar: ownerId }, branchName);
-    assert.equal(branchAfterAppend.messages.length, 4, 'the persisted user message is now part of the real loaded branch');
+    assert.equal(branchAfterAppend.messages.length, 4, 'user message on branch');
     assert.equal(branchAfterAppend.messages[3].mes, 'What happens next, Rex?');
 
     const continued = await buildRawActionTextCompletionRequest(directories, {
         characterAvatar: avatar, chat: await chatOf(avatar, branchAfterAppend.branch.leaf_id), nodeId: branchAfterAppend.branch.leaf_id, type: 'continue', isContinue: true,
         tokenizerOptions: fakeTokenizerOptions,
     });
-    assert.ok(continued.params.prompt.includes('Likewise!'), 'continue resolves from the real existing history with no new message appended');
-    assert.equal(continued.anchorNodeId, branchAfterAppend.branch.leaf_id, 'the continue anchor is the real current leaf');
-    assert.equal(continued.anchorContent?.mes, 'What happens next, Rex?', 'anchorContent is the anchor\'s real, current, unmodified content (the real leaf at this point in the test, appended above) - exactly what the route\'s is_continue edit needs as "oldText"');
+    assert.ok(continued.params.prompt.includes('Likewise!'), 'continue: no message appended');
+    assert.equal(continued.anchorNodeId, branchAfterAppend.branch.leaf_id, 'continue: anchor is leaf');
+    assert.equal(continued.anchorContent?.mes, 'What happens next, Rex?', 'continue: anchorContent is the leaf text (is_continue oldText)');
 
     const quietLeafId = branchAfterAppend.branch.leaf_id;
     const quiet = await buildRawActionTextCompletionRequest(directories, {
@@ -204,13 +204,13 @@ async function run() {
         quiet: { quietPrompt: 'Summarize the scene in one line.' },
         tokenizerOptions: fakeTokenizerOptions,
     });
-    assert.ok(quiet.params.prompt.endsWith('What happens next, Rex?\nSummarize the scene in one line.'), 'the quiet prompt ends the assembled prompt');
+    assert.ok(quiet.params.prompt.endsWith('What happens next, Rex?\nSummarize the scene in one line.'), 'quiet prompt at end');
     const impersonated = await buildRawActionTextCompletionRequest(directories, {
         characterAvatar: avatar, chat: await chatOf(avatar, quietLeafId), nodeId: quietLeafId, type: 'impersonate', isImpersonate: true,
         quiet: { quietPrompt: 'Tester waves.', quietToLoud: true },
         tokenizerOptions: fakeTokenizerOptions,
     });
-    assert.match(impersonated.params.prompt, /\nTester waves\.\nTester:$/, 'an /impersonate prompt goes in before the user\'s name line');
+    assert.match(impersonated.params.prompt, /\nTester waves\.\nTester:$/, 'impersonate prompt before name1 line');
 
     await assert.rejects(
         async () => buildRawActionTextCompletionRequest(directories, {
@@ -254,13 +254,13 @@ async function run() {
         type: 'normal', userMessageText: 'Hi Fresh, this is our first message ever.',
         tokenizerOptions: fakeTokenizerOptions,
     });
-    assert.equal(builtFresh.anchorNodeId, null, 'a new, empty conversation is at its tree\'s root: the reply opens it');
-    assert.ok(!builtFresh.params.prompt.includes('Hello there, traveler.'), 'no unrelated prior history (Rex\'s) leaked into a brand-new character\'s resolved, empty chat');
-    assert.ok(builtFresh.params.prompt.includes('Hi Fresh, this is our first message ever.'), 'the raw user_message for this turn still made it into the assembled prompt even though the resolved prior history was empty');
+    assert.equal(builtFresh.anchorNodeId, null, 'empty conversation: anchor is tree root');
+    assert.ok(!builtFresh.params.prompt.includes('Hello there, traveler.'), 'empty history: no other character history in prompt');
+    assert.ok(builtFresh.params.prompt.includes('Hi Fresh, this is our first message ever.'), 'empty history: user_message in prompt');
     const freshAppendResult = await appendThrough(freshAvatar, builtFresh.anchorNodeId, [
         { name: builtFresh.name1, is_user: true, mes: 'Hi Fresh, this is our first message ever.', extra: {}, send_date: Date.now() },
     ]);
-    assert.equal(freshAppendResult.ok, true, 'the anchor-resolved node id for a brand-new conversation is a real, appendable node - not a fake/synthetic id');
+    assert.equal(freshAppendResult.ok, true, 'empty conversation: anchor is appendable');
 
     await assert.rejects(
         () => buildRawActionTextCompletionRequest(directories, {
@@ -438,18 +438,18 @@ async function run() {
         });
         fakeBackend.server.close();
 
-        assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.equal(data.choices?.[0]?.text, 'Rex says hello back.', 'response body reaches the client unmodified');
-        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(status, 200, 'response forwarded');
+        assert.equal(data.choices?.[0]?.text, 'Rex says hello back.', 'response body unchanged');
+        assert.equal(typeof data.reply?.node_id, 'string', 'response names the node persistAssistantReply() wrote');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'both the user message and the assistant reply were appended');
+        assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'user message and reply appended');
         const [userMsg, assistantMsg] = branchAfter.messages.slice(-2);
         assert.equal(userMsg.mes, 'One more time, Rex?');
         assert.equal(userMsg.is_user, true);
-        assert.equal(assistantMsg.mes, 'Rex says hello back.', 'the assistant reply text was extracted from data.choices[0].text and appended');
+        assert.equal(assistantMsg.mes, 'Rex says hello back.', 'reply text from data.choices[0].text');
         assert.equal(assistantMsg.is_user, false);
-        assert.equal(assistantMsg.name, 'Rex', 'the assistant message uses name2 (the character\'s display name), not name1');
+        assert.equal(assistantMsg.name, 'Rex', 'reply name is name2');
     }
 
     {
@@ -469,10 +469,10 @@ async function run() {
         });
         fakeBackend.server.close();
 
-        assert.equal(status, 200, 'the error branch still responds (with an error body), not a thrown exception');
+        assert.equal(status, 200, 'backend error: error body, no throw');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore + 1, 'only the user message was appended - no assistant reply for a failed generation');
+        assert.equal(branchAfter.messages.length, messageCountBefore + 1, 'failed generation: only user message appended');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Are you there, Rex?');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].is_user, true);
     }
@@ -505,18 +505,18 @@ async function run() {
         });
 
         assert.equal(status, 200);
-        assert.ok(JSON.stringify(data).includes(replyText), `the backend's reply reaches the page: ${JSON.stringify(data)}`);
+        assert.ok(JSON.stringify(data).includes(replyText), `backend reply in response: ${JSON.stringify(data)}`);
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, chatName);
         assert.deepEqual(
             branchAfter.messages.slice(branchBefore.messages.length).map(m => ({ is_user: m.is_user, mes: m.mes })),
             [{ is_user: true, mes: `Question for ${chatName}?` }, { is_user: false, mes: replyText }],
-            'the user message and the reply are both stored when the answer returns',
+            'user message and reply stored before response',
         );
-        assert.equal(data.reply?.node_id, branchAfter.branch.leaf_id, 'the answer names the node the reply is stored at');
+        assert.equal(data.reply?.node_id, branchAfter.branch.leaf_id, 'response names reply node');
         return data;
     }
 
-    await nonStreamReplyCase('llama.cpp, non-streaming: `content` reply stored, its node named in the answer', async () => {
+    await nonStreamReplyCase('llama.cpp non-streaming: `content` stored, node in response', async () => {
         const backend = await startFakeBackend((req, res, body) => {
             const json = (value) => {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -532,7 +532,7 @@ async function run() {
         pointLlamaCppBackendAt(backend.url);
         try {
             const data = await assertNonStreamSendStored('nonstream-llamacpp-chat', 'Rex answers through llama.cpp.');
-            assert.deepEqual(data.generated?.logprobs, [{ token: 'Rex', topLogprobs: [['Rex', 1]] }], 'each token\'s candidates are read out of llama.cpp\'s answer, as the page reads them');
+            assert.deepEqual(data.generated?.logprobs, [{ token: 'Rex', topLogprobs: [['Rex', 1]] }], 'llama.cpp token candidates parsed');
         } finally {
             backend.server.close();
             writeAllSettings(directories, buildSettingsFixture());
@@ -540,7 +540,7 @@ async function run() {
     });
 
     {
-        await nonStreamReplyCase('text-completion OpenRouter, non-streaming: `choices[0].message.content` reply stored, its node named in the answer', async () => {
+        await nonStreamReplyCase('OpenRouter text non-streaming: `choices[0].message.content` stored, node in response', async () => {
             const backend = await startFakeBackend((req, res) => {
                 const json = (value) => {
                     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -567,7 +567,7 @@ async function run() {
         });
     }
 
-    await nonStreamReplyCase('llama.cpp, non-streaming, an answer with no readable reply: a warning in the answer, its keys logged without its content', async () => {
+    await nonStreamReplyCase('llama.cpp non-streaming, unreadable reply: warning, keys logged, content not', async () => {
         const backend = await startFakeBackend((req, res, body) => {
             const json = (value) => {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -604,16 +604,16 @@ async function run() {
 
         const { status, data } = reply;
         assert.equal(status, 200);
-        assert.equal(data.unexpected_field, 'Secret unreadable reply.', 'the answer still reaches the page unchanged');
-        assert.equal(data.reply?.node_id, undefined, 'nothing was stored, so no node is named');
+        assert.equal(data.unexpected_field, 'Secret unreadable reply.', 'response forwarded unchanged');
+        assert.equal(data.reply?.node_id, undefined, 'nothing stored: no node');
         assert.deepEqual(
             data.warnings?.filter(w => w.kind === 'unreadable-reply').map(w => w.message),
             ['The reply came back in a format SillyTavern can\'t read, so it wasn\'t saved.'],
-            'the answer carries the unreadable-reply warning',
+            'unreadable-reply warning in response',
         );
         const keyLines = logged.filter(line => line.includes('unexpected_field'));
-        assert.equal(keyLines.length, 1, `the answer's keys are logged once: ${JSON.stringify(logged)}`);
-        assert.equal(logged.some(line => line.includes('Secret unreadable reply.')), false, 'the answer\'s content is never logged');
+        assert.equal(keyLines.length, 1, `response keys logged once: ${JSON.stringify(logged)}`);
+        assert.equal(logged.some(line => line.includes('Secret unreadable reply.')), false, 'response content not logged');
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, chatName);
         assert.deepEqual(
             branchAfter.messages.slice(branchBefore.messages.length).map(m => ({ is_user: m.is_user, mes: m.mes })),
@@ -648,7 +648,7 @@ async function run() {
                 const { bytes } = await postGenerateStreamBytes(buildTestApp(), body);
                 const decoder = new CompactStreamDecoder();
                 const events = [...decoder.push(new Uint8Array(bytes)), ...decoder.flush()];
-                assert.ok('control' in events[0] && events[0].control.stored, `the first frame is the stored control frame: ${JSON.stringify(events[0])}`);
+                assert.ok('control' in events[0] && events[0].control.stored, `first frame is stored control frame: ${JSON.stringify(events[0])}`);
                 stored = events[0].control.stored;
             } else {
                 const { data } = await postGenerate(buildTestApp(), body);
@@ -660,7 +660,7 @@ async function run() {
             });
             const userNode = branchAfter.messages[branchBefore.messages.length];
             assert.equal(userNode.mes, `Question for ${chatName}?`);
-            assert.deepEqual(stored, [{ ref, node_id: userNode.node_id }], 'the user message\'s ref is echoed with the node it was stored at');
+            assert.deepEqual(stored, [{ ref, node_id: userNode.node_id }], 'user message ref echoed with its node');
             console.log(`  pass: ${name}`);
         } catch (error) {
             storedRefFailures.push(name);
@@ -740,9 +740,9 @@ async function run() {
             const reply = { status: res.status, headers: res.headers, text: await res.text() };
             const branchAfter = await loadBranch(user.store, { avatar: ownerId }, chatName);
             const added = branchAfter.messages.slice(branchBefore.messages.length);
-            assert.deepEqual(added.map(m => m.mes), [`Question for ${chatName}?`], 'only the user message was stored');
+            assert.deepEqual(added.map(m => m.mes), [`Question for ${chatName}?`], 'only user message stored');
             const stored = [{ ref, node_id: added[0].node_id }];
-            assert.deepEqual(JSON.parse(reply.headers.get('X-ST-Stored') ?? 'null'), stored, `the X-ST-Stored header names the stored user message (status ${reply.status}, body ${reply.text})`);
+            assert.deepEqual(JSON.parse(reply.headers.get('X-ST-Stored') ?? 'null'), stored, `X-ST-Stored names user message (status ${reply.status}, body ${reply.text})`);
             expect(reply, stored);
             console.log(`  pass: ${name}`);
         } catch (error) {
@@ -783,15 +783,15 @@ async function run() {
     await storedErrorCase('generic, streaming, backend error passed on', {
         stream: true, point: pointBackendAt, handler: backendError,
         expect: (reply) => {
-            assert.equal(reply.status, 500, 'the backend\'s status is kept');
-            assert.equal(reply.text, 'backend exploded', 'the backend\'s body is kept exactly');
+            assert.equal(reply.status, 500, 'backend status kept');
+            assert.equal(reply.text, 'backend exploded', 'backend body kept');
         },
     });
     await storedErrorCase('llama.cpp, streaming, backend error passed on', {
         stream: true, point: pointLlamaCppBackendAt, handler: llamaCppError,
         expect: (reply) => {
-            assert.equal(reply.status, 500, 'the backend\'s status is kept');
-            assert.equal(reply.text, 'backend exploded', 'the backend\'s body is kept exactly');
+            assert.equal(reply.status, 500, 'backend status kept');
+            assert.equal(reply.text, 'backend exploded', 'backend body kept');
         },
     });
 
@@ -817,12 +817,12 @@ async function run() {
         });
         fakeBackend.server.close();
 
-        assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ text: 'I think you should go north.' }], reply: { mes: 'I think you should go north.', extra: {} }, generated: { text: 'I think you should go north.', reasoning: '', signature: null, logprobs: null } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored, and the text read out of it');
+        assert.equal(status, 200, 'response forwarded');
+        assert.deepEqual(data, { choices: [{ text: 'I think you should go north.' }], reply: { mes: 'I think you should go north.', extra: {} }, generated: { text: 'I think you should go north.', reasoning: '', signature: null, logprobs: null } }, 'response has generated text, finished reply (unstored) and parsed text');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for is_impersonate: true');
-        assert.equal(branchAfter.branch.leaf_id, leafBefore, 'the branch leaf/ancestor path is completely unchanged');
+        assert.equal(branchAfter.messages.length, messageCountBefore, 'is_impersonate: nothing appended');
+        assert.equal(branchAfter.branch.leaf_id, leafBefore, 'branch path unchanged');
     }
 
     {
@@ -845,12 +845,12 @@ async function run() {
         });
         fakeBackend.server.close();
 
-        assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ text: 'Meta/background result.' }], reply: { mes: 'Meta/background result.', extra: {} }, generated: { text: 'Meta/background result.', reasoning: '', signature: null, logprobs: null } }, 'the generated text reaches the client unmodified, with the reply as the server finished it, unstored, and the text read out of it');
+        assert.equal(status, 200, 'response forwarded');
+        assert.deepEqual(data, { choices: [{ text: 'Meta/background result.' }], reply: { mes: 'Meta/background result.', extra: {} }, generated: { text: 'Meta/background result.', reasoning: '', signature: null, logprobs: null } }, 'response has generated text, finished reply (unstored) and parsed text');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for type: \'quiet\'');
-        assert.equal(branchAfter.branch.leaf_id, leafBefore, 'the branch leaf/ancestor path is completely unchanged');
+        assert.equal(branchAfter.messages.length, messageCountBefore, 'type quiet: nothing appended');
+        assert.equal(branchAfter.branch.leaf_id, leafBefore, 'branch path unchanged');
     }
 
     {
@@ -880,27 +880,27 @@ async function run() {
         });
         fakeBackend.server.close();
 
-        assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.equal(data.choices?.[0]?.text, 'Greetings, traveler!', 'the generated text still reaches the client unmodified');
-        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(status, 200, 'response forwarded');
+        assert.equal(data.choices?.[0]?.text, 'Greetings, traveler!', 'generated text unchanged');
+        assert.equal(typeof data.reply?.node_id, 'string', 'response names the node persistAssistantReply() wrote');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, swipeBranch);
-        assert.equal(branchAfter.messages.length, messageCountBefore, 'a swipe replaces the leaf position - it does not add DEPTH to the default path');
-        assert.notEqual(branchAfter.branch.leaf_id, swipedNodeId, 'the branch is now positioned on a DIFFERENT node - the new alternative');
-        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Greetings, traveler!', '(a) the new alternative is now the active/default path, showing the newly generated text');
+        assert.equal(branchAfter.messages.length, messageCountBefore, 'swipe: path depth unchanged');
+        assert.notEqual(branchAfter.branch.leaf_id, swipedNodeId, 'swipe: leaf is the new swipe');
+        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Greetings, traveler!', 'swipe: new text on default path');
 
         const newNodeId = branchAfter.branch.leaf_id;
         const newAncestry = (await user.store.chats.load({ tree: await treeOf(user.store, { avatar: ownerId }), at: newNodeId })).messages;
-        assert.equal(newAncestry.length, swipedAncestry.length, 'the new alternative sits at the SAME depth as the swiped message (a sibling), not one deeper (a child)');
-        assert.equal(newAncestry[newAncestry.length - 2].node_id, parentNodeId, 'the new alternative shares the swiped message\'s real parent');
+        assert.equal(newAncestry.length, swipedAncestry.length, 'swipe: sibling, not child');
+        assert.equal(newAncestry[newAncestry.length - 2].node_id, parentNodeId, 'swipe: same parent');
 
         const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
-        assert.equal(swipes.total, 2, 'the swiped message and the new alternative are now real siblings under the same parent');
-        assert.ok(swipes.swipes.some(a => a.node_id === swipedNodeId && a.mes === 'Hello there!'), '(b) the swiped message\'s own original content is completely unchanged');
+        assert.equal(swipes.total, 2, 'swipe: two siblings under parent');
+        assert.ok(swipes.swipes.some(a => a.node_id === swipedNodeId && a.mes === 'Hello there!'), 'swipe: original text unchanged');
         assert.ok(swipes.swipes.some(a => a.node_id === newNodeId && a.mes === 'Greetings, traveler!'));
 
         const parentSwipes = await user.store.chats.swipes({ node_id: newNodeId });
-        assert.equal(parentSwipes.selected, parentSwipes.swipes.findIndex(a => a.node_id === newNodeId), 'the new alternative is the one getAlternatives() reports as currently selected');
+        assert.equal(parentSwipes.selected, parentSwipes.swipes.findIndex(a => a.node_id === newNodeId), 'swipe: getAlternatives() selects new swipe');
     }
 
     {
@@ -929,9 +929,9 @@ async function run() {
 
         assert.equal(status, 200);
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, regenBranch);
-        assert.notEqual(branchAfter.branch.leaf_id, swipedNodeId, 'regenerate also produced a sibling alternative, now selected as current');
+        assert.notEqual(branchAfter.branch.leaf_id, swipedNodeId, 'regenerate: new sibling selected');
         const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
-        assert.equal(swipes.total, 2, 'regenerate did not chain a child - the original message still has exactly one real sibling');
+        assert.equal(swipes.total, 2, 'regenerate: sibling, not child');
     }
 
     {
@@ -960,15 +960,15 @@ async function run() {
         });
         fakeBackend.server.close();
 
-        assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.equal(data.choices?.[0]?.text, ' there was a brave adventurer.', 'the generated text still reaches the client unmodified');
-        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(status, 200, 'response forwarded');
+        assert.equal(data.choices?.[0]?.text, ' there was a brave adventurer.', 'generated text unchanged');
+        assert.equal(typeof data.reply?.node_id, 'string', 'response names the node persistAssistantReply() wrote');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, continueBranch);
-        assert.equal(branchAfter.messages.length, messageCountBefore, 'no new node (user or assistant) was created - continue only edits the existing leaf');
-        assert.equal(branchAfter.branch.leaf_id, leafBefore, 'the SAME node is still the leaf - editMessage() edits in place, it does not reparent/replace the node');
-        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Once upon a time, there was a brave adventurer.', 'the stored text is now oldText + newText, on the same node, at the same position');
-        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].name, 'Rex', 'the edited node keeps its own original speaker, unchanged');
+        assert.equal(branchAfter.messages.length, messageCountBefore, 'continue: no new node');
+        assert.equal(branchAfter.branch.leaf_id, leafBefore, 'continue: leaf unchanged (editMessage() in place)');
+        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Once upon a time, there was a brave adventurer.', 'continue: text is oldText + newText');
+        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].name, 'Rex', 'continue: speaker unchanged');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].is_user, false);
     }
 
@@ -1002,14 +1002,14 @@ async function run() {
         assert.equal(status, 200);
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, continueWithUserTextBranch);
-        assert.equal(branchAfter.messages.length, messageCountBefore + 1, 'one message added: the user message, continued in place');
+        assert.equal(branchAfter.messages.length, messageCountBefore + 1, 'one message added: the continued user message');
         const newLeaf = branchAfter.messages[branchAfter.messages.length - 1];
         assert.equal(newLeaf.is_user, true);
-        assert.equal(newLeaf.mes, 'Wait, actually - tell me about dragons instead. And elves too.', 'the reply is stored as the continuation of the user message');
-        assert.equal(body.reply?.node_id, branchAfter.branch.leaf_id, 'the page is told where the reply was stored');
+        assert.equal(newLeaf.mes, 'Wait, actually - tell me about dragons instead. And elves too.', 'reply appended to user message');
+        assert.equal(body.reply?.node_id, branchAfter.branch.leaf_id, 'response names reply node');
 
         const originalNode = (await user.store.chats.swipes({ node_id: originalLeafId })).swipes.find(a => a.node_id === originalLeafId);
-        assert.equal(originalNode.mes, 'Once upon a time,', 'the assistant message before it is unchanged');
+        assert.equal(originalNode.mes, 'Once upon a time,', 'previous assistant message unchanged');
     }
 
     {
@@ -1062,16 +1062,16 @@ async function run() {
             tokenizerOptions: fakeTokenizerOptions,
         });
 
-        assert.equal(builtGroup.name2, 'Nova', 'name2 resolves to the SPECIFIC RESPONDING MEMBER (characterAvatar), not the group\'s own name, even though groupId is also set');
-        assert.ok(builtGroup.params.prompt.includes('Nova is a stoic starship engineer.'), 'the assembled prompt reflects the responding member\'s (Nova\'s) own character card');
-        assert.ok(builtGroup.params.prompt.includes('Party: Nova, Zephyr.'), '{{group}} gives every member\'s name, the muted one included');
-        assert.ok(!builtGroup.params.prompt.includes('Zephyr is a chaotic weather spirit.'), 'the assembled prompt does NOT pull in a DIFFERENT member\'s (Zephyr\'s) own character-card description - only Nova\'s, the one actually responding this turn');
-        assert.ok(builtGroup.params.prompt.includes('Winds are shifting!'), 'the real group chat HISTORY (including the other member\'s prior turn) is still loaded from the group\'s own owner id');
+        assert.equal(builtGroup.name2, 'Nova', 'group: name2 is the responding member (characterAvatar)');
+        assert.ok(builtGroup.params.prompt.includes('Nova is a stoic starship engineer.'), 'group: prompt has responding member card');
+        assert.ok(builtGroup.params.prompt.includes('Party: Nova, Zephyr.'), '{{group}} lists all members, muted included');
+        assert.ok(!builtGroup.params.prompt.includes('Zephyr is a chaotic weather spirit.'), 'group: no other member card in prompt');
+        assert.ok(builtGroup.params.prompt.includes('Winds are shifting!'), 'group: history loaded from group owner');
 
         const stopStrings = builtGroup.params.stop ?? builtGroup.params.stopping_strings ?? [];
-        assert.ok(Array.isArray(stopStrings) && stopStrings.length > 0, 'stop strings were assembled at all');
-        assert.ok(stopStrings.some(s => s.includes('Zephyr')), 'namesAsStopStrings-derived stop strings include the NON-responding member (Zephyr) - groupMemberNames covers the whole roster, not just the responding member');
-        assert.ok(!stopStrings.some(s => s.includes('Nova')), 'the responding member (Nova/name2) is correctly excluded from the groupMemberNames-derived entries (already covered by the separate name2-specific stop string)');
+        assert.ok(Array.isArray(stopStrings) && stopStrings.length > 0, 'stop strings present');
+        assert.ok(stopStrings.some(s => s.includes('Zephyr')), 'namesAsStopStrings includes non-responding member');
+        assert.ok(!stopStrings.some(s => s.includes('Nova')), 'groupMemberNames stop strings exclude name2');
 
         const branchBeforeGroup = await loadBranch(user.store, { group: groupId }, groupChatId);
         const messageCountBeforeGroup = branchBeforeGroup.messages.length;
@@ -1089,21 +1089,21 @@ async function run() {
         });
         fakeBackend.server.close();
 
-        assert.equal(status, 200, 'the group raw-action generation succeeds');
-        assert.equal(data.choices?.[0]?.text, 'All systems nominal, Captain.', 'response body reaches the client unmodified');
-        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(status, 200, 'group raw action: 200');
+        assert.equal(data.choices?.[0]?.text, 'All systems nominal, Captain.', 'response body unchanged');
+        assert.equal(typeof data.reply?.node_id, 'string', 'response names the node persistAssistantReply() wrote');
 
         const branchAfterGroup = await loadBranch(user.store, { group: groupId }, groupChatId);
-        assert.equal(branchAfterGroup.messages.length, messageCountBeforeGroup + 2, 'both the user message and the assistant reply were persisted under the GROUP\'s own owner_id');
+        assert.equal(branchAfterGroup.messages.length, messageCountBeforeGroup + 2, 'group: both messages stored under group owner_id');
         const [userMsg, assistantMsg] = branchAfterGroup.messages.slice(-2);
         assert.equal(userMsg.mes, 'Nova, status report?');
         assert.equal(userMsg.is_user, true);
         assert.equal(assistantMsg.mes, 'All systems nominal, Captain.');
         assert.equal(assistantMsg.is_user, false);
-        assert.equal(assistantMsg.name, 'Nova', 'the persisted assistant message is attributed to the SPECIFIC RESPONDING MEMBER (name2/Nova), not the group\'s own name or the other member (Zephyr)');
+        assert.equal(assistantMsg.name, 'Nova', 'group: reply name is the responding member');
 
         const rexBranchUnaffected = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.ok(rexBranchUnaffected.messages.every(m => m.mes !== 'All systems nominal, Captain.'), 'the group turn did not leak into an unrelated single-character owner namespace');
+        assert.ok(rexBranchUnaffected.messages.every(m => m.mes !== 'All systems nominal, Captain.'), 'group: nothing stored under character owner');
     }
 
     {
@@ -1127,10 +1127,10 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200);
-        assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1', 'the general raw-action streaming path now declares the compact binary wire format');
+        assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1', 'raw-action stream uses compact wire format');
         const decoded = decodeCompactStream(bytes);
-        assert.equal(decoded.text, 'Rex says hello back, streamed.', 'the decoded compact stream reconstructs the exact text, accumulated across every SSE chunk - not just the last chunk');
-        assert.ok(decoded.assistantNodeId, 'the reply frame was sent as the final frame');
+        assert.equal(decoded.text, 'Rex says hello back, streamed.', 'decoded stream text joins every SSE chunk');
+        assert.ok(decoded.assistantNodeId, 'reply frame is last');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, streamBranch);
@@ -1139,10 +1139,10 @@ async function run() {
         const [userMsg, assistantMsg] = branchAfter.messages.slice(-2);
         assert.equal(userMsg.mes, 'Say hi, streamed.');
         assert.equal(userMsg.is_user, true);
-        assert.equal(assistantMsg.mes, 'Rex says hello back, streamed.', 'the persisted tree message matches the decoded compact-stream text exactly');
+        assert.equal(assistantMsg.mes, 'Rex says hello back, streamed.', 'stored message equals decoded text');
         assert.equal(assistantMsg.is_user, false);
         assert.equal(assistantMsg.name, 'Rex');
-        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s reply frame is the exact node the reply actually landed on');
+        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'reply frame nodeId is the stored node');
     }
 
     {
@@ -1169,7 +1169,7 @@ async function run() {
         assert.equal(status, 200);
         assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1');
         const decoded = decodeCompactStream(bytes);
-        assert.equal(decoded.text, 'Greetings, traveler, streamed!', 'the decoded compact stream reconstructs the exact swiped text');
+        assert.equal(decoded.text, 'Greetings, traveler, streamed!', 'decoded swipe text');
         assert.ok(decoded.assistantNodeId);
 
         const branchAfter = await waitFor(async () => {
@@ -1177,10 +1177,10 @@ async function run() {
             return branch.branch.leaf_id !== swipedNodeId ? branch : null;
         });
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Greetings, traveler, streamed!');
-        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s reply frame is the exact node the swipe actually landed on');
+        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].node_id, decoded.assistantNodeId, 'reply frame nodeId is the swipe node');
         const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
-        assert.equal(swipes.total, 2, 'the streamed swipe produced a real sibling alternative, not a chained child');
-        assert.ok(swipes.swipes.some(a => a.mes === 'Hello there, streaming swipe test!'), 'the original swiped message is unchanged');
+        assert.equal(swipes.total, 2, 'streamed swipe: sibling, not child');
+        assert.ok(swipes.swipes.some(a => a.mes === 'Hello there, streaming swipe test!'), 'swiped message unchanged');
     }
 
     {
@@ -1208,16 +1208,16 @@ async function run() {
         assert.equal(status, 200);
         assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1');
         const decoded = decodeCompactStream(bytes);
-        assert.equal(decoded.text, ' there was a brave, streamed adventurer.', 'the decoded compact stream reconstructs the exact continued text');
-        assert.equal(decoded.assistantNodeId, leafBefore, 'a continue edits in place - the node id sent in the compact stream\'s reply frame is the SAME node it started at, not a new one');
+        assert.equal(decoded.text, ' there was a brave, streamed adventurer.', 'decoded continue text');
+        assert.equal(decoded.assistantNodeId, leafBefore, 'continue: reply frame nodeId is the original node');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, streamContinueBranch);
             const leaf = branch.messages[branch.messages.length - 1];
             return leaf.mes === 'Once upon a streaming time, there was a brave, streamed adventurer.' ? branch : null;
         });
-        assert.equal(branchAfter.messages.length, messageCountBefore, 'no new node was created - the streamed continue only edited the existing leaf');
-        assert.equal(branchAfter.branch.leaf_id, leafBefore, 'the SAME node is still the leaf');
+        assert.equal(branchAfter.messages.length, messageCountBefore, 'streamed continue: no new node');
+        assert.equal(branchAfter.branch.leaf_id, leafBefore, 'leaf unchanged');
     }
 
     {
@@ -1251,10 +1251,10 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200);
-        assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1', 'Ollama\'s raw-action stream now declares the same compact binary wire format as every other backend');
+        assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1', 'Ollama raw-action stream uses compact wire format');
         const decoded = decodeCompactStream(bytes);
-        assert.equal(decoded.text, ollamaChunks.join(''), 'the compact-format content frames reaching the client are exactly the concatenated Ollama chunks, with no empty trailing frame for the final done:true sentinel');
-        assert.ok(decoded.assistantNodeId, 'the reply frame was sent as the final frame');
+        assert.equal(decoded.text, ollamaChunks.join(''), 'content frames equal Ollama chunks, no frame for done:true');
+        assert.ok(decoded.assistantNodeId, 'reply frame is last');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, ollamaBranch);
@@ -1262,10 +1262,10 @@ async function run() {
         });
         const [userMsg, assistantMsg] = branchAfter.messages.slice(-2);
         assert.equal(userMsg.mes, 'Say hi via Ollama.');
-        assert.equal(assistantMsg.mes, 'Hello from Ollama, streamed.', 'the full text, accumulated across every Ollama JSON-lines chunk, was persisted');
+        assert.equal(assistantMsg.mes, 'Hello from Ollama, streamed.', 'stored text joins every Ollama chunk');
         assert.equal(assistantMsg.is_user, false);
         assert.equal(assistantMsg.name, 'Rex');
-        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s reply frame is the exact node the reply actually landed on');
+        assert.equal(assistantMsg.node_id, decoded.assistantNodeId, 'reply frame nodeId is the stored node');
     }
 
     {
@@ -1297,8 +1297,8 @@ async function run() {
 
         assert.equal(status, 200);
         const decoded = decodeCompactStream(bytes);
-        assert.equal(decoded.text, llamaCppChunks.join(''), 'the decoded compact stream reconstructs the exact concatenated content, unaffected by the persistence addition');
-        assert.equal(decoded.itemization, null, 'the itemization isn\'t sent down the stream');
+        assert.equal(decoded.text, llamaCppChunks.join(''), 'decoded stream text joins every chunk');
+        assert.equal(decoded.itemization, null, 'itemization not streamed');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, llamaCppBranch);
@@ -1306,15 +1306,15 @@ async function run() {
         });
         const [userMsg, assistantMsg] = branchAfter.messages.slice(-2);
         assert.equal(userMsg.mes, 'Say hi via llama.cpp.');
-        assert.equal(assistantMsg.mes, 'Hello from llama.cpp, streamed.', 'the full text, accumulated across every compact-stream event, was persisted');
+        assert.equal(assistantMsg.mes, 'Hello from llama.cpp, streamed.', 'stored text joins every stream event');
         assert.equal(assistantMsg.name, 'Rex');
         const stored = /** @type {any} */ (await user.store.chats.readItemization({ node_id: assistantMsg.node_id }));
-        assert.equal(stored?.entry.api, 'textgenerationwebui', 'the server stores the itemization of the prompt it built');
-        assert.equal(stored.entry.presetName, undefined, 'none of what the page sends is stored');
-        assert.ok(String(stored.entry.rawPrompt).includes('Say hi via llama.cpp.'), 'its prompt as sent');
-        assert.equal(stored.entry.sampler_config.prompt, undefined, 'its parameters without the prompt');
-        assert.ok(stored.entry.total > 0 && stored.entry.parts.some((/** @type {any} */ p) => p.part === 'chat_history' && p.tokens > 0), 'its parts counted');
-        assert.equal(stored.entry.parts.some((/** @type {any} */ p) => p.part === 'post_history'), false, 'no post-history instructions were set, so none is listed');
+        assert.equal(stored?.entry.api, 'textgenerationwebui', 'server stores its prompt itemization');
+        assert.equal(stored.entry.presetName, undefined, 'page itemization not stored');
+        assert.ok(String(stored.entry.rawPrompt).includes('Say hi via llama.cpp.'), 'itemization: prompt as sent');
+        assert.equal(stored.entry.sampler_config.prompt, undefined, 'itemization: params without prompt');
+        assert.ok(stored.entry.total > 0 && stored.entry.parts.some((/** @type {any} */ p) => p.part === 'chat_history' && p.tokens > 0), 'itemization: part counts');
+        assert.equal(stored.entry.parts.some((/** @type {any} */ p) => p.part === 'post_history'), false, 'itemization: no post-history instructions');
     }
 
     {
@@ -1328,10 +1328,10 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200);
-        assert.equal(headers.get('x-st-stream-format'), 'compact-v1', 'a non-raw-action stream is now also re-encoded into the compact binary wire format');
+        assert.equal(headers.get('x-st-stream-format'), 'compact-v1', 'non-raw-action stream uses compact wire format');
         const decoded = decodeCompactStream(bytes);
         assert.equal(decoded.text, 'This is a plain legacy stream.');
-        assert.equal(decoded.assistantNodeId, null, 'nothing is persisted for a non-raw-action stream, so no reply frame is emitted');
+        assert.equal(decoded.assistantNodeId, null, 'non-raw-action stream: no reply frame');
     }
 
     {
@@ -1385,10 +1385,10 @@ async function run() {
         assert.equal(status, 200);
         assert.equal(headers.get('X-ST-Stream-Format'), 'compact-v1');
         const decoded = decodeCompactStream(bytes);
-        assert.equal(decoded.text, textChunks.join(''), 'the coalesced compact stream reconstructs the exact text across many small, separately-received upstream chunks');
-        assert.equal(decoded.reasoning, 'think0 think1 think2 ', 'reasoning deltas reconstruct exactly too, correctly ordered relative to the content they were interleaved with');
+        assert.equal(decoded.text, textChunks.join(''), 'coalesced stream text joins small chunks');
+        assert.equal(decoded.reasoning, 'think0 think1 think2 ', 'reasoning deltas joined in order');
         assert.ok(decoded.assistantNodeId);
-        assert.ok(readChunkCount < textChunks.length, `expected fewer network reads (${readChunkCount}) than upstream chunks (${textChunks.length}) - proves content was coalesced into fewer, larger writes instead of one frame per upstream chunk`);
+        assert.ok(readChunkCount < textChunks.length, `fewer reads (${readChunkCount}) than upstream chunks (${textChunks.length})`);
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, coalesceBranch);
@@ -1416,7 +1416,7 @@ async function run() {
                     res.write(`data: ${JSON.stringify({ choices: [{ text: ' Still generated after disconnect.' }] })}\n\n`);
                     res.end('data: [DONE]\n\n');
                 } catch {
-                    // The fake backend's own socket may already be gone too by this point - not what's under test.
+                    // The fake backend socket may already be closed; not under test.
                 }
             });
         });
@@ -1442,7 +1442,7 @@ async function run() {
 
             const reader = res.body.getReader();
             const { value: firstChunk } = await reader.read();
-            assert.ok(firstChunk && firstChunk.length > 0, 'a real chunk was received before the client disconnects, proving generation was genuinely underway');
+            assert.ok(firstChunk && firstChunk.length > 0, 'chunk before disconnect');
 
             controller.abort();
             releaseStream();
@@ -1458,7 +1458,7 @@ async function run() {
             return leaf?.mes === 'Partial before disconnect. Still generated after disconnect.' ? branch : null;
         });
         const assistantMsg = branchAfter.messages[branchAfter.messages.length - 1];
-        assert.equal(assistantMsg.mes, 'Partial before disconnect. Still generated after disconnect.', 'the full text - including what the backend generated AFTER the client disconnected - was persisted, since the upstream generation is no longer aborted on disconnect');
+        assert.equal(assistantMsg.mes, 'Partial before disconnect. Still generated after disconnect.', 'disconnect: full text stored, including after disconnect');
     }
 
     {
@@ -1467,8 +1467,8 @@ async function run() {
             owner_id: ownerId, character_avatar: avatar,
             type: 'normal', user_message: { is_user: true, name: 'User', mes: 'This should be rejected.' }, stream: false,
         });
-        assert.equal(status, 400, 'a request body with no node_id key at all is a real 400, not a silent guess');
-        assert.match(data.message, /node_id is required/, 'the error names the real, specific problem');
+        assert.equal(status, 400, 'missing node_id: 400');
+        assert.match(data.message, /node_id is required/, 'error names node_id');
     }
 
     {
@@ -1477,8 +1477,8 @@ async function run() {
             owner_id: ownerId, character_avatar: avatar, node_id: null,
             type: 'normal', user_message: { is_user: true, name: 'User', mes: 'This should also be rejected.' }, stream: false,
         });
-        assert.equal(status, 400, 'node_id: null on an owner with real existing history is a real 400');
-        assert.match(data.message, /is not at its start/, 'the error explains why null was rejected here');
+        assert.equal(status, 400, 'node_id null with history: 400');
+        assert.match(data.message, /is not at its start/, 'error explains null rejection');
     }
 
     {
@@ -1502,11 +1502,11 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200);
-        assert.ok(capturedRequestBody, 'the fake backend actually received a request');
+        assert.ok(capturedRequestBody, 'backend received request');
         const promptField = JSON.stringify(capturedRequestBody);
         assert.ok(
             promptField.includes('The password is hunter2.'),
-            'the real file-attachment content, resolved via the forwarded user_message_extra reference, was inlined into the prompt actually sent to the backend',
+            'user_message_extra attachment inlined in prompt',
         );
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
@@ -1515,7 +1515,7 @@ async function run() {
         assert.deepEqual(
             persistedUserMsg.extra,
             { files: [{ url: '/user/files/raw-action-attach.txt', size: 25, name: 'raw-action-attach.txt', created: 1700000000000 }] },
-            'the persisted user message node carries the (sanitized) forwarded extra',
+            'stored user message has sanitized extra',
         );
     }
 
@@ -1540,12 +1540,12 @@ async function run() {
             } },
         });
         fakeBackend.server.close();
-        assert.equal(status, 200, 'a garbage-shaped extra does not crash the request');
+        assert.equal(status, 200, 'malformed extra: no crash');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const persistedUserMsg = branchAfter.messages[branchAfter.messages.length - 2];
         assert.equal(persistedUserMsg.mes, 'This has a garbage attachment payload.');
-        assert.equal(persistedUserMsg.extra.evil_script, '<script>alert(1)</script>', 'the message is stored as the page sent it; only the prompt reads its attachments, through the allowlist');
+        assert.equal(persistedUserMsg.extra.evil_script, '<script>alert(1)</script>', 'extra stored as sent; prompt reads attachments via allowlist');
     }
 
     const tokenizerCaseFailures = [];
@@ -1559,7 +1559,7 @@ async function run() {
         }
     }
 
-    await tokenizerCase('raw-action generation, unmapped model: bans and bias needing ids dropped and listed', async () => {
+    await tokenizerCase('raw action, unmapped model: id-based bans and bias dropped and listed', async () => {
         const entryAvatar = await writeCharacter('EntryDrop.png', { name: 'EntryDrop', data: { name: 'EntryDrop', first_mes: 'Hi.' } });
         await saveBranch(user.store, { avatar: entryAvatar }, 'entry-drop-chat', [
             { chat_metadata: {} },
@@ -1607,7 +1607,7 @@ async function run() {
         assert.deepEqual(built.warnings.map(w => w.entries), [['forbidden', 'hello']]);
     });
 
-    await tokenizerCase('over budget on an unmapped model: trimmed by the estimate, silently', async () => {
+    await tokenizerCase('unmapped model over budget: estimate trim, no warning', async () => {
         const trimAvatar = await writeCharacter('TrimEst.png', { name: 'TrimEst', data: { name: 'TrimEst', first_mes: 'Hi.' } });
         const line = 'abcdefghij'.repeat(20);
         const history = Array.from({ length: 40 }, (_, i) => ({ name: i % 2 ? 'Tester' : 'TrimEst', is_user: i % 2 === 1, mes: `m${String(i).padStart(2, '0')} ${line}`, send_date: i + 1, extra: {} }));
@@ -1629,10 +1629,10 @@ async function run() {
 
         const kept = history.filter(m => built.params.prompt.includes(m.mes.slice(0, 4)));
         assert.equal(localEncodes, 0, 'counted without a tokenizer');
-        assert.ok(!built.params.prompt.includes('m00 '), 'the oldest message is trimmed');
-        assert.ok(built.params.prompt.includes('m39 '), 'the newest message is kept');
-        assert.ok(kept.length >= 15, `trimmed by the estimate, not per character (kept ${kept.length})`);
-        assert.deepEqual((built.warnings ?? null), [], 'no warnings: estimate trims are silent');
+        assert.ok(!built.params.prompt.includes('m00 '), 'oldest message trimmed');
+        assert.ok(built.params.prompt.includes('m39 '), 'newest message kept');
+        assert.ok(kept.length >= 15, `estimate trim, not per character (kept ${kept.length})`);
+        assert.deepEqual((built.warnings ?? null), [], 'estimate trim: no warnings');
     });
 
     async function startFailingTokenizeLlamaCpp(reply) {
@@ -1651,7 +1651,7 @@ async function run() {
         return { ...backend, paths };
     }
 
-    await tokenizerCase('raw-action stream, /tokenize failing, gemma-2 model: gemma copy for single fields, the estimate for counts that begin the prompt, no llama', async () => {
+    await tokenizerCase('raw-action stream, /tokenize down, gemma-2: gemma for fields, estimate for prompt start, no llama', async () => {
         const failAvatar = await writeCharacter('TokenizeFail.png', { name: 'TokenizeFail', data: { name: 'TokenizeFail', first_mes: 'Hi.' } });
         await saveBranch(user.store, { avatar: failAvatar }, 'tokenize-fail-chat', [
             { chat_metadata: {} },
@@ -1680,16 +1680,16 @@ async function run() {
         writeAllSettings(directories, buildSettingsFixture());
 
         assert.equal(status, 200);
-        assert.ok(backend.paths.includes('/tokenize'), 'the remote tokenizer was tried');
+        assert.ok(backend.paths.includes('/tokenize'), 'remote tokenizer tried');
         assert.equal(llamaEncodes().length, llamaBefore, 'no llama encode');
-        assert.ok(sentencepieceEncodes.filter(file => /[\\/]gemma\.model$/.test(file ?? '')).length > gemmaBefore, 'encoded with the gemma copy');
+        assert.ok(sentencepieceEncodes.filter(file => /[\\/]gemma\.model$/.test(file ?? '')).length > gemmaBefore, 'gemma encode');
         const decoded = decodeCompactStream(bytes);
         assert.equal(decoded.text, 'ok');
         assert.deepEqual(decoded.warnings.map(w => w.kind), ['fallback-copy', 'trim-estimate']);
         assert.ok(decoded.warnings[0].message.includes('Gemma'), decoded.warnings[0].message);
     });
 
-    await tokenizerCase('raw-action stream, /tokenize failing, unmapped model over budget: trim-estimate and dropped in the control frame', async () => {
+    await tokenizerCase('raw-action stream, /tokenize down, unmapped model over budget: trim-estimate and dropped in control frame', async () => {
         const trimAvatar = await writeCharacter('TokenizeFailTrim.png', { name: 'TokenizeFailTrim', data: { name: 'TokenizeFailTrim', first_mes: 'Hi.' } });
         const line = 'abcdefghij'.repeat(20);
         const history = Array.from({ length: 40 }, (_, i) => ({ name: i % 2 ? 'Tester' : 'TokenizeFailTrim', is_user: i % 2 === 1, mes: `m${String(i).padStart(2, '0')} ${line}`, send_date: i + 1, extra: {} }));
@@ -1723,7 +1723,7 @@ async function run() {
         assert.deepEqual(decoded.warnings[1].entries, ['hello']);
     });
 
-    await tokenizerCase('raw-action on llama.cpp: the count of what\'s always sent begins the prompt and sends add_special: true, a message counts upstream\'s request', async () => {
+    await tokenizerCase('llama.cpp raw action: fixed prefix counted with add_special true, messages as upstream', async () => {
         const bosAvatar = await writeCharacter('BosCount.png', { name: 'BosCount', data: { name: 'BosCount', description: 'BosCount tells stories.', first_mes: 'Hi.' } });
         await saveBranch(user.store, { avatar: bosAvatar }, 'bos-chat', [
             { chat_metadata: {} },
@@ -1761,11 +1761,11 @@ async function run() {
 
         const promptStart = tokenizeBodies.filter(body => body.add_special === true);
         const fields = tokenizeBodies.filter(body => !('add_special' in body));
-        assert.equal(promptStart.length + fields.length, tokenizeBodies.length, 'add_special is only ever true');
+        assert.equal(promptStart.length + fields.length, tokenizeBodies.length, 'add_special always true');
         assert.deepEqual(promptStart.map(body => body.content), [
             'Write BosCount\'s next reply in a fictional chat between BosCount and Tester.\nBosCount tells stories.\n***\nTester: Tell me one.',
-        ], 'what\'s always sent (the story string, the chat start and the message being continued) is counted once, as the prompt\'s start');
-        assert.deepEqual(fields, [{ model: 'gemma-2-9b-it', content: 'BosCount: Hi.\n' }], 'a message is counted with upstream\'s { model, content }');
+        ], 'story string, chat start and continued message counted once as prefix');
+        assert.deepEqual(fields, [{ model: 'gemma-2-9b-it', content: 'BosCount: Hi.\n' }], 'message counted with { model, content }');
         assert.ok(built.params.prompt.endsWith('Tell me one.'));
         assert.deepEqual(built.warnings ?? [], []);
     });
@@ -1824,7 +1824,7 @@ async function run() {
         }
     }
 
-    await tokenizerCase('raw-action on llama.cpp, /props with model_alias: one /props, no /v1/models, identity from model_path and build_info', async () => {
+    await tokenizerCase('llama.cpp /props with model_alias: one /props, no /v1/models, identity from model_path + build_info', async () => {
         const props = { model_alias: 'gemma-2-9b-it', model_path: '/models/gemma-2-9b-it-Q4_K_M.gguf', build_info: 'b4000-abc' };
         const backend = await startPropsLlamaCpp({ props });
         const built = await buildOnPropsLlamaCpp(backend, '');
@@ -1832,7 +1832,7 @@ async function run() {
         assert.equal(built.tokenizerIdentity, `llamacpp:${JSON.stringify([props.model_path, props.build_info])}`);
     });
 
-    await tokenizerCase('raw-action on llama.cpp, a model setting (router mode): one /props?model=, with the llama.cpp key, no /v1/models', async () => {
+    await tokenizerCase('llama.cpp router mode: one /props?model= with key, no /v1/models', async () => {
         const secretId = writeSecret(directories, SECRET_KEYS.LLAMACPP, 'props-llamacpp-key');
         const backend = await startPropsLlamaCpp({ props: { model_path: '/m/a.gguf', build_info: 'b1' } });
         try {
@@ -1845,32 +1845,32 @@ async function run() {
         assert.equal(propsRequests[0].headers.authorization, 'Bearer props-llamacpp-key');
     });
 
-    await tokenizerCase('raw-action on llama.cpp, /props without model_alias: /v1/models too, and the map gets its name', async () => {
+    await tokenizerCase('llama.cpp /props without model_alias: /v1/models name mapped', async () => {
         const backend = await startPropsLlamaCpp({ props: { model_path: '/models/x.gguf', build_info: 'b1' }, modelsId: 'gemma-2-9b-it', failTokenize: true });
         const built = await buildOnPropsLlamaCpp(backend, '');
         assert.deepEqual(backend.urls().filter(url => url.startsWith('/props') || url === '/v1/models'), ['/props', '/v1/models']);
         const copy = built.warnings.find(w => w.kind === 'fallback-copy');
-        assert.ok(copy?.message.includes('Gemma'), 'the gemma copy, from the /v1/models name');
+        assert.ok(copy?.message.includes('Gemma'), 'gemma from /v1/models name');
     });
 
-    await tokenizerCase('raw-action on llama.cpp, model_alias equal to model_path: the map gets the file name after the last /', async () => {
+    await tokenizerCase('llama.cpp model_alias == model_path: map file basename', async () => {
         const modelPath = '/models/Meta-Llama-3-8B-Instruct/gemma-2-9b-it.gguf';
         const backend = await startPropsLlamaCpp({ props: { model_alias: modelPath, model_path: modelPath, build_info: 'b1' }, failTokenize: true });
         const built = await buildOnPropsLlamaCpp(backend, '');
         assert.deepEqual(backend.urls().filter(url => url.startsWith('/props') || url === '/v1/models'), ['/props']);
         const copy = built.warnings.find(w => w.kind === 'fallback-copy');
-        assert.ok(copy?.message.includes('Gemma'), 'the gemma copy, from gemma-2-9b-it.gguf');
+        assert.ok(copy?.message.includes('Gemma'), 'gemma from gemma-2-9b-it.gguf');
     });
 
-    await tokenizerCase('raw-action on llama.cpp, /props failing: no identity, so nothing stored is read or written', async () => {
+    await tokenizerCase('llama.cpp /props down: no identity, no stored counts', async () => {
         const backend = await startPropsLlamaCpp({ props: null });
         const built = await buildOnPropsLlamaCpp(backend, 'gemma-2-9b-it');
         assert.deepEqual(backend.urls().filter(url => url.startsWith('/props')), ['/props?model=gemma-2-9b-it']);
         assert.equal(built.tokenizerIdentity, null);
-        assert.ok(backend.urls().includes('/tokenize'), 'counts still go to /tokenize');
+        assert.ok(backend.urls().includes('/tokenize'), 'counts via /tokenize');
     });
 
-    await tokenizerCase('raw-action on llama.cpp: stored counts and ids answer an unchanged chat, an edit recounts only its text, a new build_info recounts everything', async () => {
+    await tokenizerCase('llama.cpp stored counts: reused unchanged, edit recounts its text, new build_info recounts all', async () => {
         const name = 'StoreCheck';
         const avatar = await writeCharacter(`${name}.png`, {
             name,
@@ -1937,21 +1937,21 @@ async function run() {
 
         try {
             const first = await generate();
-            assert.ok(first.sent.length > 0, 'the first generation tokenizes');
-            assert.ok(first.built.params.prompt.includes('The lighthouse stands on a black rock.'), 'the world info entry activated');
-            assert.ok(first.built.params.prompt.includes('The light, always.'), 'the example messages are in the prompt');
-            assert.ok(first.sent.some(body => body.content.includes('forbidden')), 'a banned string was encoded');
-            assert.ok(first.sent.some(body => body.content.includes('hello')), 'the bias entry was encoded');
+            assert.ok(first.sent.length > 0, 'first generation tokenizes');
+            assert.ok(first.built.params.prompt.includes('The lighthouse stands on a black rock.'), 'world info entry active');
+            assert.ok(first.built.params.prompt.includes('The light, always.'), 'example messages in prompt');
+            assert.ok(first.sent.some(body => body.content.includes('forbidden')), 'banned string encoded');
+            assert.ok(first.sent.some(body => body.content.includes('hello')), 'bias entry encoded');
             await writeBack(directories, first.built.tokenCountRows);
 
             const firstKeys = new Set(first.sent.map(keyOf));
             const second = await generate();
-            assert.deepEqual(second.sent.filter(body => firstKeys.has(keyOf(body))), [], 'no text tokenized in the first generation is tokenized again');
-            assert.deepEqual(second.built.params, first.built.params, 'the same prompt, banned token ids and logit bias');
+            assert.deepEqual(second.sent.filter(body => firstKeys.has(keyOf(body))), [], 'second generation: no re-tokenize');
+            assert.deepEqual(second.built.params, first.built.params, 'same prompt, banned ids and logit_bias');
 
             props.build_info = 'b2-store';
             const rebuilt = await generate();
-            assert.deepEqual(new Set(rebuilt.sent.map(keyOf)), firstKeys, 'the same (content, add_special) as the first generation');
+            assert.deepEqual(new Set(rebuilt.sent.map(keyOf)), firstKeys, 'same (content, add_special) as first generation');
             assert.deepEqual(rebuilt.built.params, first.built.params);
             props.build_info = 'b1-store';
 
@@ -1961,9 +1961,9 @@ async function run() {
             const editResult = await editMessage(user.store, { avatar: avatar }, edited.node_id, { ...edited, mes: newText });
             assert.equal(editResult.ok, true, editResult.reason);
             const afterEdit = await generate();
-            assert.ok(afterEdit.sent.length > 0, 'the edited text is tokenized');
+            assert.ok(afterEdit.sent.length > 0, 'edited text tokenized');
             assert.deepEqual(afterEdit.sent.filter(body => !body.content.includes(newText)).map(body => body.content), [],
-                'every /tokenize holds the edited message\'s new text');
+                'every /tokenize has the edited text');
         } finally {
             backend.server.close();
             writeAllSettings(directories, buildSettingsFixture());
@@ -2030,7 +2030,7 @@ async function run() {
     }
 
     for (const stream of [false, true]) {
-        await tokenizerCase(`raw-action /generate on llama.cpp (${stream ? 'stream' : 'non-stream'}): the counts and ids are stored only after the backend has received its request`, async () => {
+        await tokenizerCase(`llama.cpp /generate (${stream ? 'stream' : 'non-stream'}): counts stored after backend request`, async () => {
             const props = { model_alias: 'write-back-model', model_path: '/models/write-back-model.gguf', build_info: `b-write-back-${stream}` };
             let rowsWhenReceived = null;
             const identity = `llamacpp:${JSON.stringify([props.model_path, props.build_info])}`;
@@ -2049,9 +2049,9 @@ async function run() {
                     ? await postGenerateStreamBytes(buildTestApp(), { ...body, stream: true })
                     : await postGenerate(buildTestApp(), body);
                 assert.equal(status, 200);
-                assert.ok(urls.includes('/tokenize'), 'the generation tokenized');
-                assert.ok(urls.includes('/completion'), 'the backend received the generation');
-                assert.equal(rowsWhenReceived, 0, 'nothing stored when the backend received its request');
+                assert.ok(urls.includes('/tokenize'), 'generation tokenized');
+                assert.ok(urls.includes('/completion'), 'backend received request');
+                assert.equal(rowsWhenReceived, 0, 'nothing stored before backend request');
                 await waitFor(async () => (await storedRowsUnder(identity)) > 0);
             } finally {
                 backend.server.close();
@@ -2060,7 +2060,7 @@ async function run() {
         });
     }
 
-    await tokenizerCase('raw-action /generate on llama.cpp: a backend request that throws before sending stores nothing', async () => {
+    await tokenizerCase('llama.cpp /generate: request throws before send: nothing stored', async () => {
         const props = { model_alias: 'write-back-model', model_path: '/models/write-back-model.gguf', build_info: 'b-write-back-throws' };
         const identity = `llamacpp:${JSON.stringify([props.model_path, props.build_info])}`;
         const { backend, urls, body } = await setUpWriteBackGeneration(props, (_req, res) => {
@@ -2077,10 +2077,10 @@ async function run() {
         });
         try {
             const { data } = await postGenerate(buildTestApp(), body);
-            assert.equal(data.error, true, 'the generation failed');
-            assert.equal(rejected, 1, 'the backend request threw');
-            assert.ok(urls.includes('/tokenize'), 'the generation tokenized');
-            assert.ok(!urls.includes('/completion'), 'the backend never received the generation');
+            assert.equal(data.error, true, 'generation failed');
+            assert.equal(rejected, 1, 'backend request threw');
+            assert.ok(urls.includes('/tokenize'), 'generation tokenized');
+            assert.ok(!urls.includes('/completion'), 'backend got no request');
             await new Promise(resolve => setTimeout(resolve, 200));
             assert.equal(await storedRowsUnder(identity), 0, 'nothing stored');
         } finally {
@@ -2090,7 +2090,7 @@ async function run() {
         }
     });
 
-    await tokenizerCase('raw-action /generate on llama.cpp with the token tables failing to read: the same prompt and bias as counted fresh, and the generation succeeds', async () => {
+    await tokenizerCase('llama.cpp /generate, token table read failure: fresh-count prompt and bias, generation ok', async () => {
         const props = { model_alias: 'write-back-model', model_path: '/models/write-back-model.gguf', build_info: 'b-read-fails' };
         const identity = `llamacpp:${JSON.stringify([props.model_path, props.build_info])}`;
         const completions = [];
@@ -2114,11 +2114,11 @@ async function run() {
             const failing = await postGenerate(buildTestApp(), body);
             tokens.read = realRead;
             assert.equal(failing.status, 200);
-            assert.notEqual(failing.data?.error, true, 'the generation succeeded');
-            assert.equal(completions.length, 2, 'the backend received both generations');
-            assert.equal(completions[1].prompt, completions[0].prompt, 'the same prompt');
-            assert.deepEqual(completions[1].logit_bias, completions[0].logit_bias, 'the same bias');
-            assert.equal(urls.filter(url => url === '/tokenize').length, freshTokenizes, 'everything counted and encoded fresh again');
+            assert.notEqual(failing.data?.error, true, 'generation ok');
+            assert.equal(completions.length, 2, 'backend got both requests');
+            assert.equal(completions[1].prompt, completions[0].prompt, 'same prompt');
+            assert.deepEqual(completions[1].logit_bias, completions[0].logit_bias, 'same bias');
+            assert.equal(urls.filter(url => url === '/tokenize').length, freshTokenizes, 'all counted and encoded fresh');
         } finally {
             tokens.read = realRead;
             backend.server.close();

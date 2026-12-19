@@ -187,7 +187,7 @@ async function stopMidStreamCase({ label, router, settings, format, avatar }) {
             body: JSON.stringify({ owner_id: avatar, character_avatar: avatar, node_id: branch.leaf, type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Go on.' }, stream: true }),
         });
         assert.equal(res.status, 200, `${label}: stream started`);
-        assert.equal(res.headers.get('X-Generation-Id'), id, `${label}: the server used the page's generation id`);
+        assert.equal(res.headers.get('X-Generation-Id'), id, `${label}: X-Generation-Id is the page's id`);
 
         const reader = res.body.getReader();
         const decoder = new CompactStreamDecoder();
@@ -201,22 +201,22 @@ async function stopMidStreamCase({ label, router, settings, format, avatar }) {
         };
         while (!text) {
             const { value, done } = await reader.read();
-            assert.ok(!done, `${label}: content arrived before the stream ended`);
+            assert.ok(!done, `${label}: content before end`);
             take(decoder.push(value));
         }
 
         const wrongUser = await fetch(`${base}/generate/stop/${id}`, { method: 'POST', headers: { 'X-Test-User': 'mallory' } });
-        assert.equal(wrongUser.status, 404, `${label}: another user can't stop it`);
-        assert.equal(backend.state.closedEarly, false, `${label}: another user's stop did nothing`);
+        assert.equal(wrongUser.status, 404, `${label}: other user stop 404`);
+        assert.equal(backend.state.closedEarly, false, `${label}: other user stop: upstream open`);
 
         const stoppedAt = Date.now();
         const stopRes = await fetch(`${base}/generate/stop/${id}`, { method: 'POST' });
         assert.equal(stopRes.status, 200);
         const stop = await stopRes.json();
-        assert.equal(stop.state, 'stopped', `${label}: the stop answers stopped`);
-        await waitFor(() => backend.state.closedEarly, 1000).catch(() => assert.fail(`${label}: the upstream connection was closed`));
-        assert.ok(backend.state.closedAt - stoppedAt < 1000, `${label}: closed within a second of the stop (${backend.state.closedAt - stoppedAt}ms)`);
-        assert.ok(backend.state.written < 30, `${label}: the backend did not generate to the end (${backend.state.written}/30)`);
+        assert.equal(stop.state, 'stopped', `${label}: stop state`);
+        await waitFor(() => backend.state.closedEarly, 1000).catch(() => assert.fail(`${label}: upstream closed`));
+        assert.ok(backend.state.closedAt - stoppedAt < 1000, `${label}: upstream closed within 1s of stop (${backend.state.closedAt - stoppedAt}ms)`);
+        assert.ok(backend.state.written < 30, `${label}: backend stopped early (${backend.state.written}/30)`);
 
         for (; ;) {
             const { value, done } = await reader.read();
@@ -225,15 +225,15 @@ async function stopMidStreamCase({ label, router, settings, format, avatar }) {
         }
         take(decoder.flush());
 
-        assert.ok(stop.reply?.mes && stop.reply?.node_id, `${label}: the stop answers with the stored text and node`);
-        assert.equal(text, stop.reply.mes, `${label}: the page's stream ends with exactly the stored text`);
-        assert.equal(nodeId, stop.reply.node_id, `${label}: the stream's last frame names the same node`);
+        assert.ok(stop.reply?.mes && stop.reply?.node_id, `${label}: stop returns stored text and node`);
+        assert.equal(text, stop.reply.mes, `${label}: streamed text equals stored text`);
+        assert.equal(nodeId, stop.reply.node_id, `${label}: last frame nodeId matches`);
         const after = await sessionMessages(avatar, branch);
         const last = after[after.length - 1];
         assert.equal(last.is_user, false);
-        assert.equal(last.mes, stop.reply.mes, `${label}: the stored reply is what was streamed, not the full generation`);
+        assert.equal(last.mes, stop.reply.mes, `${label}: stored reply is the streamed prefix`);
         assert.equal(last.node_id, stop.reply.node_id);
-        assert.equal(after.length, branch.messages.length + 2, `${label}: one user message and one reply, no extra`);
+        assert.equal(after.length, branch.messages.length + 2, `${label}: one user message, one reply`);
     } finally {
         backend.server.close();
         await closeApp(server);
@@ -268,11 +268,11 @@ async function run() {
             controller.abort();
             await pending;
             assert.equal(stop.state, 'stopped');
-            assert.equal(stop.reply, null, 'non-streaming: nothing was shown, nothing is stored as a reply');
-            await waitFor(() => backend.state.closedEarly, 1000).catch(() => assert.fail('non-streaming: the upstream request was aborted'));
-            assert.ok(backend.state.closedAt - stoppedAt < 1000, 'non-streaming: aborted within a second of the stop');
+            assert.equal(stop.reply, null, 'non-streaming: no reply shown or stored');
+            await waitFor(() => backend.state.closedEarly, 1000).catch(() => assert.fail('non-streaming: upstream aborted'));
+            assert.ok(backend.state.closedAt - stoppedAt < 1000, 'non-streaming: aborted within 1s of stop');
             const after = await sessionMessages(avatar, branch);
-            assert.deepEqual(after.slice(branch.messages.length).map(m => m.is_user), [true], 'non-streaming: only the user message is stored');
+            assert.deepEqual(after.slice(branch.messages.length).map(m => m.is_user), [true], 'non-streaming: only user message stored');
         } finally {
             backend.server.close();
             await closeApp(server);
@@ -296,13 +296,13 @@ async function run() {
             await reader.read();
             controller.abort();
             await waitFor(() => backend.state.finished);
-            assert.equal(backend.state.closedEarly, false, 'a disconnect does not close the upstream request');
+            assert.equal(backend.state.closedEarly, false, 'disconnect keeps upstream open');
             const full = Array.from({ length: 8 }, (_, i) => `w${i} `).join('');
             const after = await waitFor(async () => {
                 const b = await sessionMessages(avatar, branch);
                 return b.length === branch.messages.length + 2 ? b : null;
             });
-            assert.equal(after[after.length - 1].mes, full, 'the whole reply is stored as generated after a disconnect');
+            assert.equal(after[after.length - 1].mes, full, 'disconnect: full reply stored');
         } finally {
             backend.server.close();
             await closeApp(server);

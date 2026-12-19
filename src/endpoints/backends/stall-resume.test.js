@@ -35,11 +35,11 @@ function testKeepaliveExcludedFromBuffer() {
             stopKeepalive();
 
             const keepaliveCount = rawWrites.filter(buf => buf.equals(encodeKeepaliveFrame())).length;
-            assert.ok(keepaliveCount >= 1, 'at least one keepalive frame was actually written to the live response while idle');
+            assert.ok(keepaliveCount >= 1, 'keepalive written while idle');
 
             const bufferedBytes = Buffer.concat(record.chunks);
-            assert.equal(bufferedBytes.toString('utf-8'), 'abcdef', 'the resumable buffer contains only the real content, with every keepalive frame excluded');
-            assert.equal(record.storedBytes, Buffer.byteLength('abcdef'), 'storedBytes (the resume offset accounting) counts only real content bytes, never keepalive bytes');
+            assert.equal(bufferedBytes.toString('utf-8'), 'abcdef', 'resume buffer excludes keepalives');
+            assert.equal(record.storedBytes, Buffer.byteLength('abcdef'), 'storedBytes excludes keepalive bytes');
 
             console.log('stall-resume.test.js: keepalive-excluded-from-buffer assertions passed');
             resolve();
@@ -83,19 +83,19 @@ async function testStalledConnectionTriggersProactiveResume() {
         const response = await fetch(`http://127.0.0.1:${port}/stream`);
         assert.equal(response.status, 200);
         const generationId = response.headers.get('X-Generation-Id');
-        assert.ok(generationId, 'a real X-Generation-Id header was sent');
+        assert.ok(generationId, 'X-Generation-Id header sent');
 
         const reader = new ResumableCompactStreamReader(response, `http://127.0.0.1:${port}/resume`, null, 5, STALL_TIMEOUT_MS);
         const decoder = new CompactStreamDecoder();
         let text = '';
 
         const first = await reader.read();
-        assert.ok(!first.done && first.value?.length, 'the first real chunk was received before the stall');
+        assert.ok(!first.done && first.value?.length, 'chunk before stall');
         for (const event of decoder.push(first.value)) {
             if ('content' in event) text += event.content;
         }
-        assert.equal(text, 'Hello, ', 'the pre-stall content decoded correctly');
-        assert.equal(reader.resumeAttempts, 0, 'no resume has happened yet - the stall has not been detected at this point');
+        assert.equal(text, 'Hello, ', 'pre-stall content decoded');
+        assert.equal(reader.resumeAttempts, 0, 'no resume before stall detected');
 
         setTimeout(() => {
             const gen = generations.get(generationId);
@@ -117,8 +117,8 @@ async function testStalledConnectionTriggersProactiveResume() {
             if ('content' in event) text += event.content;
         }
 
-        assert.ok(reader.resumeAttempts >= 1, 'the client actually detected the stall and performed at least one proactive resume - not just a lucky slow read');
-        assert.equal(text, 'Hello, world!', 'the reconstructed text is complete and correct across the stall/resume boundary');
+        assert.ok(reader.resumeAttempts >= 1, 'stall detected: at least one resume');
+        assert.equal(text, 'Hello, world!', 'text complete across stall/resume');
 
         console.log('stall-resume.test.js: stalled-connection-triggers-proactive-resume assertions passed');
     } finally {

@@ -192,7 +192,7 @@ async function startReply({ base, avatar, until = (/** @type {{ text: string }} 
         } else take(decoder.push(value));
     };
     while (!until(streamed)) {
-        assert.ok(!streamed.ended, 'the stream went on long enough');
+        assert.ok(!streamed.ended, 'stream still open');
         await readOne();
     }
     const drain = async () => { while (!streamed.ended) await readOne(); };
@@ -225,19 +225,19 @@ async function discardMidStream({ label, router, settings, format, avatar }) {
     try {
         const { id, branch, streamed, drain } = await startReply({ base, avatar });
 
-        assert.equal((await post(base, `/generate/discard/${id}`, { 'X-Test-User': 'mallory' })).status, 404, `${label}: another user can't discard it`);
-        assert.equal(backend.state.closedEarly, false, `${label}: another user's discard did nothing`);
+        assert.equal((await post(base, `/generate/discard/${id}`, { 'X-Test-User': 'mallory' })).status, 404, `${label}: other user discard 404`);
+        assert.equal(backend.state.closedEarly, false, `${label}: other user discard: upstream open`);
 
         const discard = await (await post(base, `/generate/discard/${id}`)).json();
-        assert.deepEqual(discard, { state: 'discarded' }, `${label}: the discard answers discarded`);
-        await waitFor(() => backend.state.closedEarly, 1000).catch(() => assert.fail(`${label}: the upstream request was closed`));
+        assert.deepEqual(discard, { state: 'discarded' }, `${label}: discard state`);
+        await waitFor(() => backend.state.closedEarly, 1000).catch(() => assert.fail(`${label}: upstream closed`));
         await drain();
-        assert.equal(streamed.nodeId, null, `${label}: the stream names no stored reply`);
-        assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${label}: the message sent is stored, nothing of the reply`);
+        assert.equal(streamed.nodeId, null, `${label}: stream nodeId null`);
+        assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${label}: user message stored, no reply`);
 
         const stop = await (await post(base, `/generate/stop/${id}`)).json();
-        assert.deepEqual(stop, { state: 'discarded', reply: null }, `${label}: a stop after the discard stores nothing`);
-        assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${label}: still nothing of the reply`);
+        assert.deepEqual(stop, { state: 'discarded', reply: null }, `${label}: stop after discard: reply null`);
+        assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${label}: still no reply stored`);
     } finally {
         backend.server.close();
         await closeApp(server);
@@ -261,9 +261,9 @@ async function run() {
             const stop = await (await (stopping ?? post(base, `/generate/stop/${id}`))).json();
             const discard = await (await discarding).json();
             await drain();
-            assert.deepEqual(discard, { state: 'discarded' }, `${order}: the discard answers discarded`);
-            assert.equal(stop.reply, null, `${order}: the stop answers with no stored reply`);
-            assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${order}: nothing of the reply is stored`);
+            assert.deepEqual(discard, { state: 'discarded' }, `${order}: discard state`);
+            assert.equal(stop.reply, null, `${order}: stop reply null`);
+            assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${order}: no reply stored`);
         } finally {
             backend.server.close();
             await closeApp(server);
@@ -276,11 +276,11 @@ async function run() {
         const { server, base } = await startApp(textRouter);
         try {
             const { id, branch, streamed } = await startReply({ base, avatar, until: s => s.ended });
-            assert.ok(streamed.nodeId && await nodeExists(avatar, streamed.nodeId), 'ended: the reply was stored');
+            assert.ok(streamed.nodeId && await nodeExists(avatar, streamed.nodeId), 'ended: reply stored');
             assert.deepEqual(await (await post(base, `/generate/discard/${id}`)).json(), { state: 'discarded' });
-            assert.equal(await nodeExists(avatar, streamed.nodeId), false, 'ended: the stored reply is removed');
-            assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, 'ended: the session is back at the message sent');
-            assert.deepEqual(await (await post(base, `/generate/discard/${id}`)).json(), { state: 'discarded' }, 'ended: a second discard finds nothing more to remove');
+            assert.equal(await nodeExists(avatar, streamed.nodeId), false, 'ended: discard removes stored reply');
+            assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, 'ended: session back at user message');
+            assert.deepEqual(await (await post(base, `/generate/discard/${id}`)).json(), { state: 'discarded' }, 'ended: second discard is a no-op');
         } finally {
             backend.server.close();
             await closeApp(server);
@@ -295,13 +295,13 @@ async function run() {
             const { id, branch, streamed, drain } = await startReply({ base, avatar, until: s => s.text.includes('w3') });
             await waitFor(() => backend.state.tokenizeHeld);
             const during = await storedAfter(avatar, branch);
-            assert.deepEqual(during.added, ['user', 'reply'], 'storing: the reply is stored while it is being counted');
+            assert.deepEqual(during.added, ['user', 'reply'], 'storing: reply stored while counting');
             const discard = await (await post(base, `/generate/discard/${id}`)).json();
             backend.state.release();
             await drain();
-            assert.deepEqual(discard, { state: 'discarded' }, 'storing: the discard answers once the storing is undone');
-            assert.equal(streamed.nodeId, null, 'storing: the stream names no stored reply');
-            assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, 'storing: nothing of the reply is stored');
+            assert.deepEqual(discard, { state: 'discarded' }, 'storing: discard answers after undo');
+            assert.equal(streamed.nodeId, null, 'storing: stream nodeId null');
+            assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, 'storing: no reply stored');
         } finally {
             backend.state.release();
             backend.server.close();
@@ -316,7 +316,7 @@ async function run() {
         } finally {
             await closeApp(server);
         }
-    })()), 404, 'an unknown generation is not found');
+    })()), 404, 'unknown generation id: 404');
 
     console.log('generation-discard.test.js: all assertions passed');
 }

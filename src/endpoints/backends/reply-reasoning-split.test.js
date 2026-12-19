@@ -167,7 +167,7 @@ const SPLIT = { mes: 'Two days on foot.', reasoning: 'Weighing the road.', type:
 for (const stream of [false, true]) {
     const how = stream ? 'streamed' : 'whole';
 
-    test(`a sent message's reply is stored with its reasoning split off (${how})`, async () => {
+    test(`send: reply stored with reasoning split (${how})`, async () => {
         const backend = await startBackend(REPLY);
         writeAllSettings(directories, settingsFor(backend.url));
         try {
@@ -186,7 +186,7 @@ for (const stream of [false, true]) {
     });
 
     for (const type of ['swipe', 'regenerate']) {
-        test(`a ${type}'s new alternative is stored with its reasoning split off (${how})`, async () => {
+        test(`${type}: new swipe stored with reasoning split (${how})`, async () => {
             const backend = await startBackend(REPLY);
             writeAllSettings(directories, settingsFor(backend.url));
             try {
@@ -201,7 +201,7 @@ for (const stream of [false, true]) {
                 assert.equal(status, 200);
                 const swipes = await user.store.chats.swipes({ node_id: before.branch.leaf_id });
                 const made = swipes.swipes.find(s => s.node_id !== before.branch.leaf_id);
-                assert.ok(made, 'the new alternative is stored');
+                assert.ok(made, 'new swipe stored');
                 assert.deepEqual(split(made), SPLIT);
             } finally {
                 await backend.close();
@@ -209,7 +209,7 @@ for (const stream of [false, true]) {
         });
     }
 
-    test(`a continued message is stored with the reasoning it now closes split off (${how})`, async () => {
+    test(`continue: closed reasoning split (${how})`, async () => {
         const backend = await startBackend(' road.\n</think>\n\nTwo days on foot.');
         writeAllSettings(directories, settingsFor(backend.url));
         try {
@@ -229,7 +229,7 @@ for (const stream of [false, true]) {
         }
     });
 
-    test(`an impersonation is answered split by the server and nothing is stored (${how})`, async () => {
+    test(`impersonate: split in response, nothing stored (${how})`, async () => {
         const backend = await startBackend('<think>What would I say?</think>I wave back.');
         writeAllSettings(directories, settingsFor(backend.url));
         try {
@@ -249,7 +249,7 @@ for (const stream of [false, true]) {
     });
 }
 
-test('a quiet prompt is answered split by the server and nothing is stored', async () => {
+test('quiet: split in response, nothing stored', async () => {
     const backend = await startBackend('<think>Summing up.</think>They talked.');
     writeAllSettings(directories, settingsFor(backend.url));
     try {
@@ -267,7 +267,7 @@ test('a quiet prompt is answered split by the server and nothing is stored', asy
     }
 });
 
-test('a raw generation is answered split by the server', async () => {
+test('raw: split in response', async () => {
     const backend = await startBackend('<think>Checking.</think>{"ok":true}');
     writeAllSettings(directories, settingsFor(backend.url));
     try {
@@ -279,7 +279,7 @@ test('a raw generation is answered split by the server', async () => {
     }
 });
 
-test('with auto-parse off a reply is stored as generated', async () => {
+test('auto-parse off: reply stored unsplit', async () => {
     const backend = await startBackend(REPLY);
     writeAllSettings(directories, settingsFor(backend.url, { autoParse: false }));
     try {

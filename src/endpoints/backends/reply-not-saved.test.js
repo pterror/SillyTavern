@@ -205,11 +205,11 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
     }
 
     function assertGenerationTimes(message, before, after) {
-        assert.equal(typeof message.gen_started, 'string', `${label}: the reply's gen_started is stored`);
-        assert.equal(typeof message.gen_finished, 'string', `${label}: the reply's gen_finished is stored`);
+        assert.equal(typeof message.gen_started, 'string', `${label}: gen_started stored`);
+        assert.equal(typeof message.gen_finished, 'string', `${label}: gen_finished stored`);
         const started = Date.parse(message.gen_started);
         const finished = Date.parse(message.gen_finished);
-        assert.ok(started >= before && started <= finished && finished <= after, `${label}: ${message.gen_started} .. ${message.gen_finished} lies within the request (${new Date(before).toISOString()} .. ${new Date(after).toISOString()})`);
+        assert.ok(started >= before && started <= finished && finished <= after, `${label}: ${message.gen_started} .. ${message.gen_finished} within request (${new Date(before).toISOString()} .. ${new Date(after).toISOString()})`);
     }
 
     try {
@@ -218,11 +218,11 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             const result = await generate();
             const afterTime = Date.now();
             const after = await sessionMessages(result.branch);
-            assert.equal(after.length, result.branch.messages.length + 2, `${label}: one user message and one reply`);
+            assert.equal(after.length, result.branch.messages.length + 2, `${label}: one user message, one reply`);
             const last = after[after.length - 1];
-            assert.equal(last.mes, reply, `${label}: the stored reply is the generated text`);
-            assert.equal(result.nodeId, last.node_id, `${label}: the page is told the stored reply's node`);
-            assert.ok(!result.warnings.some(w => w.kind === 'reply-not-saved'), `${label}: no not-saved warning when it was stored`);
+            assert.equal(last.mes, reply, `${label}: stored reply text`);
+            assert.equal(result.nodeId, last.node_id, `${label}: response names reply node`);
+            assert.ok(!result.warnings.some(w => w.kind === 'reply-not-saved'), `${label}: stored: no not-saved warning`);
             assertGenerationTimes(last, before, afterTime);
         }
 
@@ -233,25 +233,25 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             failures.reply = 0;
             const after = await sessionMessages(result.branch);
             const notSaved = result.warnings.find(w => w.kind === 'reply-not-saved');
-            assert.ok(notSaved, `${label}: the page is told the reply wasn't saved`);
-            assert.equal(notSaved.generation_id, result.id, `${label}: the warning names the generation`);
-            assert.match(notSaved.message, /disk is full/, `${label}: the warning says why`);
-            assert.equal(result.nodeId, null, `${label}: no node id is given for a reply that wasn't stored`);
-            assert.equal(result.text, reply, `${label}: the page still got the reply's text`);
-            assert.equal(after.length, result.branch.messages.length + 1, `${label}: only the user message is stored`);
+            assert.ok(notSaved, `${label}: not-saved warning sent`);
+            assert.equal(notSaved.generation_id, result.id, `${label}: warning has generation id`);
+            assert.match(notSaved.message, /disk is full/, `${label}: warning has reason`);
+            assert.equal(result.nodeId, null, `${label}: unstored: no node id`);
+            assert.equal(result.text, reply, `${label}: reply text still sent`);
+            assert.equal(after.length, result.branch.messages.length + 1, `${label}: only user message stored`);
 
             const wrongUser = await fetch(`${base}/api/generation/store/${result.id}`, { method: 'POST', headers: { 'X-Test-User': 'mallory' } });
-            assert.equal(wrongUser.status, 404, `${label}: another user can't store it`);
+            assert.equal(wrongUser.status, 404, `${label}: other user retry refused`);
 
             const retry = await fetch(`${base}/api/generation/store/${result.id}`, { method: 'POST' });
             assert.equal(retry.status, 200);
             const stored = await retry.json();
-            assert.equal(stored.state, 'saved', `${label}: the retry stored it`);
+            assert.equal(stored.state, 'saved', `${label}: retry stores reply`);
             const again = await (await fetch(`${base}/api/generation/store/${result.id}`, { method: 'POST' })).json();
-            assert.equal(again.reply.node_id, stored.reply.node_id, `${label}: a second retry answers the same node, nothing new`);
+            assert.equal(again.reply.node_id, stored.reply.node_id, `${label}: second retry: same node`);
 
             const final = await sessionMessages(result.branch);
-            assert.equal(final.length, result.branch.messages.length + 2, `${label}: the reply is stored exactly once`);
+            assert.equal(final.length, result.branch.messages.length + 2, `${label}: reply stored once`);
             const last = final[final.length - 1];
             assert.equal(last.mes, reply);
             assert.equal(last.node_id, stored.reply.node_id);
@@ -264,14 +264,14 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             failures.user = 1;
             const res = await post(branch);
             failures.user = 0;
-            assert.equal(res.status, 500, `${label}: the request fails`);
+            assert.equal(res.status, 500, `${label}: request fails`);
             const body = await res.json();
-            assert.equal(body.user_message_not_saved, true, `${label}: the answer says the message wasn't saved`);
-            assert.match(body.error.message, /couldn't be saved \(disk is full\)/, `${label}: and why`);
-            assert.equal(body.stored, undefined, `${label}: nothing is reported stored`);
-            assert.equal(backend.hits.generations, generationsBefore, `${label}: nothing was generated`);
+            assert.equal(body.user_message_not_saved, true, `${label}: response says not saved`);
+            assert.match(body.error.message, /couldn't be saved \(disk is full\)/, `${label}: response has reason`);
+            assert.equal(body.stored, undefined, `${label}: no stored node reported`);
+            assert.equal(backend.hits.generations, generationsBefore, `${label}: no generation`);
             const after = await sessionMessages(branch);
-            assert.equal(after.length, branch.messages.length, `${label}: nothing was stored`);
+            assert.equal(after.length, branch.messages.length, `${label}: nothing stored`);
         }
 
         {
@@ -284,8 +284,8 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             const replyNode = afterFirst[afterFirst.length - 1].node_id;
             const second = await post(branch, { ref, nodeId: replyNode });
             await second.arrayBuffer();
-            assert.deepEqual((await repliesOf(user.store, { avatar }, branch.leaf)).map(r => r.node_id), [userNode], `${label}: the stored message stays where it was`);
-            assert.equal((await repliesOf(user.store, { avatar }, replyNode)).filter(r => r.mes === 'When do we leave?').length, 0, `${label}: the repeat stored nothing new`);
+            assert.deepEqual((await repliesOf(user.store, { avatar }, branch.leaf)).map(r => r.node_id), [userNode], `${label}: stored message unchanged`);
+            assert.equal((await repliesOf(user.store, { avatar }, replyNode)).filter(r => r.mes === 'When do we leave?').length, 0, `${label}: repeat stores nothing`);
         }
     } finally {
         backend.server.close();
