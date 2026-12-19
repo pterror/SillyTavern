@@ -4,77 +4,6 @@ import yaml from 'yaml';
 import color from 'chalk';
 import { serverDirectory } from './server-directory.js';
 import { isPlainObject, setConfigFilePath } from './util.js';
-import { getAtPath, setAtPath, unsetAtPath } from '../public/scripts/hash-utils.js';
-
-const keyMigrationMap = [
-    {
-        oldKey: 'disableChatBackup',
-        newKey: 'backups.chat.enabled',
-        migrate: (value) => !value,
-    },
-    {
-        oldKey: 'numberOfBackups',
-        newKey: 'backups.common.numberOfBackups',
-        migrate: (value) => value,
-    },
-    {
-        oldKey: 'maxTotalChatBackups',
-        newKey: 'backups.chat.maxTotalBackups',
-        migrate: (value) => value,
-    },
-    {
-        oldKey: 'chatBackupThrottleInterval',
-        newKey: 'backups.chat.throttleInterval',
-        migrate: (value) => value,
-    },
-    {
-        oldKey: 'minLogLevel',
-        newKey: 'logging.minLogLevel',
-        migrate: (value) => value,
-    },
-    {
-        oldKey: 'cookieSecret',
-        newKey: 'cookieSecret',
-        migrate: () => void 0,
-        remove: true,
-    },
-    {
-        oldKey: 'autorun',
-        newKey: 'browserLaunch.enabled',
-        migrate: (value) => value,
-    },
-    {
-        oldKey: 'autorunHostname',
-        newKey: 'browserLaunch.hostname',
-        migrate: (value) => value,
-    },
-    {
-        oldKey: 'autorunPortOverride',
-        newKey: 'browserLaunch.port',
-        migrate: (value) => value,
-    },
-    {
-        oldKey: 'avoidLocalhost',
-        newKey: 'browserLaunch.avoidLocalhost',
-        migrate: (value) => value,
-    },
-    {
-        oldKey: 'extras.promptExpansionModel',
-        newKey: 'extras.promptExpansionModel',
-        migrate: () => void 0,
-        remove: true,
-    },
-    {
-        oldKey: 'autheliaAuth',
-        newKey: 'sso.autheliaAuth',
-        migrate: (value) => value,
-    },
-    {
-        oldKey: 'authentikAuth',
-        newKey: 'sso.authentikAuth',
-        migrate: (value) => value,
-    },
-];
 
 /**
  * Gets all keys from an object recursively.
@@ -138,33 +67,6 @@ export function addMissingConfigValues(configPath) {
 
         let config = yaml.parse(fs.readFileSync(configPath, 'utf8'));
 
-        // Migrate old keys to new keys
-        const migratedKeys = [];
-        for (const { oldKey, newKey, migrate, remove } of keyMigrationMap) {
-            if (getAtPath(config, oldKey) !== undefined) {
-                if (remove) {
-                    unsetAtPath(config, oldKey);
-                    migratedKeys.push({
-                        oldKey,
-                        newValue: void 0,
-                    });
-                    continue;
-                }
-
-                const oldValue = getAtPath(config, oldKey);
-                const newValue = migrate(oldValue);
-                setAtPath(config, newKey, newValue);
-                unsetAtPath(config, oldKey);
-
-                migratedKeys.push({
-                    oldKey,
-                    newKey,
-                    oldValue,
-                    newValue,
-                });
-            }
-        }
-
         // Get all keys from the original config
         const originalKeys = getAllKeys(config);
 
@@ -177,18 +79,11 @@ export function addMissingConfigValues(configPath) {
         const original = new Set(originalKeys);
         const addedKeys = updatedKeys.filter(key => !original.has(key));
 
-        if (addedKeys.length === 0 && migratedKeys.length === 0) {
+        if (addedKeys.length === 0) {
             return;
         }
 
-        if (addedKeys.length > 0) {
-            console.log('Adding missing config values to config.yaml:', addedKeys);
-        }
-
-        if (migratedKeys.length > 0) {
-            console.log('Migrating config values in config.yaml:', migratedKeys);
-        }
-
+        console.log('Adding missing config values to config.yaml:', addedKeys);
         fs.writeFileSync(configPath, yaml.stringify(config));
     } catch (error) {
         console.warn(color.yellow('Could not add missing config values to config.yaml'), error);

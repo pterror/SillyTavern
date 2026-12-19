@@ -56,17 +56,6 @@ export function setAtPath(obj, dottedPath, value) {
     current[parts[parts.length - 1]] = value;
 }
 
-/**
- * @param {object|null|undefined} obj
- * @param {string} dottedPath
- */
-export function unsetAtPath(obj, dottedPath) {
-    const parts = dottedPath.split('.');
-    const last = parts.pop();
-    const parent = parts.length > 0 ? getAtPath(obj, parts.join('.')) : obj;
-    if (parent != null && typeof parent === 'object') delete parent[last];
-}
-
 export const CHAR_LORE_PATH = Object.freeze(['world_info_settings', 'world_info', 'charLore']);
 
 /**
