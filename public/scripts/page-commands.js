@@ -33,13 +33,13 @@ import { accountStorage } from './util/AccountStorage.js';
 
 /** @typedef {import('/ui/entry.js').Command} Command */
 
-/** @returns {boolean} whether focus is in a field text is typed into */
+/** @returns {boolean} whether focus is in an input, textarea or contenteditable */
 function typingInField() {
     const active = document.activeElement;
     return active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active instanceof HTMLElement && active.isContentEditable);
 }
 
-/** @returns {boolean} whether keys go to the chat: focus is in the chat box, or on nothing that takes them itself */
+/** @returns {boolean} whether chat key commands apply: focus is in the chat box, or on no element that handles keys itself */
 function chatHasKeys() {
     if (chatBoxFocused()) return true;
     const active = document.activeElement;
@@ -49,14 +49,14 @@ function chatHasKeys() {
 
 const chatBoxEmptyFocused = () => chatBoxFocused() && chatBoxText() === '' && !chatBoxSuggesting();
 
-/** @returns {boolean} whether the last message can be swiped from the keyboard */
+/** @returns {boolean} whether the arrow keys may swipe the last message */
 function canSwipeByKey() {
     if (!isSwipingAllowed() || document.body.classList.contains('nGY2_body_scrollbar')) return false;
     if ($('#shadow_select_chat_popup').css('display') !== 'none') return false;
     return chatBoxEmptyFocused() || (chatHasKeys() && !chatBoxFocused());
 }
 
-/** @param {number} to where the chat scrolls to, in px from its top */
+/** @param {number} to `scrollTop` of `#chat`, in px */
 function scrollChat(to) {
     $('#chat').animate({ scrollTop: to }, 300);
 }
@@ -79,7 +79,7 @@ async function regenerate() {
 }
 
 /**
- * The first panel Escape closes, top down, as a function that closes it
+ * Finds the topmost open panel for Escape to close.
  * @returns {(() => void) | undefined}
  */
 function topPanelCloser() {
@@ -107,8 +107,7 @@ function topPanelCloser() {
 }
 
 /**
- * The message and chat actions that live in modules importing script.js, which imports this one: passed in, as
- * importing them here would make import cycles
+ * Actions injected by the caller, because their modules import script.js, which imports this module.
  * @typedef {object} MessageActions
  * @property {(modifiers: { shiftKey?: boolean, altKey?: boolean }) => Promise<void>} openChatLore
  * @property {() => Promise<void>} openChatMedia
@@ -122,15 +121,14 @@ function topPanelCloser() {
  */
 
 /**
- * The commands on a message, for the right-click menu (one message) and for keys and the palette (the message focus
- * is in). Each applies when the message's data says it does.
+ * Message commands, used by the context menu and by keys and the palette (for the focused message).
  * @param {() => HTMLElement | null} messageOf
  * @param {MessageActions} actions
  * @returns {Command[]}
  */
 function messageCommands(messageOf, actions) {
     const category = t`Message`;
-    /** @returns {number} the message's id, NaN when there is none */
+    /** @returns {number} message id, NaN if there is no message */
     const idOf = () => {
         const message = messageOf();
         return message ? messageIdOf(message) : NaN;
@@ -167,14 +165,13 @@ function messageCommands(messageOf, actions) {
     ];
 }
 
-/** @returns {HTMLElement | null} the message focus is in */
+/** @returns {HTMLElement | null} `.mes` element containing focus */
 function focusedMessage() {
     const found = document.activeElement?.closest('#chat .mes');
     return found instanceof HTMLElement ? found : null;
 }
 
 /**
- * Opens the right-click menu on a message
  * @param {HTMLElement} message
  * @param {{ getBoundingClientRect: () => DOMRect }} anchor
  * @param {MessageActions} actions
@@ -184,29 +181,28 @@ function openMessageMenu(message, anchor, actions) {
 }
 
 /**
- * Opens the right-click menu on the message under the pointer, at the pointer
  * @param {Event} event
  * @param {MessageActions} actions
- * @returns {boolean} whether it opened, so a click elsewhere keeps the browser's menu
+ * @returns {boolean} whether the menu opened; false leaves the browser's native menu
  */
 function openMessageMenuAtPointer(event, actions) {
     if (!(event instanceof MouseEvent) || !(event.target instanceof Element)) return false;
     const message = event.target.closest('#chat .mes');
     if (!(message instanceof HTMLElement)) return false;
-    // A selection in the message keeps the browser's menu, for copying it
+    // Keep the native menu when text in the message is selected, so it can be copied
     if (String(window.getSelection() ?? '') !== '' && message.contains(window.getSelection()?.anchorNode ?? null)) return false;
     openMessageMenu(message, { getBoundingClientRect: () => new DOMRect(event.clientX, event.clientY, 0, 0) }, actions);
     return true;
 }
 
-/** @returns {HTMLTextAreaElement | null} a plain text box that takes formatting keys (`mdHotkeys`) with focus */
+/** @returns {HTMLTextAreaElement | null} focused textarea with the `mdHotkeys` class */
 function focusedTextarea() {
     const at = document.activeElement;
     return at instanceof HTMLTextAreaElement && at.classList.contains('mdHotkeys') ? at : null;
 }
 
 /**
- * The formatting commands, run on the editor (or plain text box) that has focus
+ * Formatting commands for the focused chat editor or `mdHotkeys` textarea.
  * @returns {Command[]}
  */
 function formatCommands() {
@@ -231,7 +227,7 @@ function formatCommands() {
 }
 
 /**
- * The editor's other actions (find, select, how a paste is kept), run on the editor that has focus
+ * Non-formatting editor commands (find, select, paste mode) for the focused chat editor.
  * @returns {Command[]}
  */
 function editorCommands() {
@@ -254,7 +250,6 @@ function editorCommands() {
 }
 
 /**
- * Registers the page's commands: the chat's, the message's, a character field's and formatting
  * @param {MessageActions} actions
  */
 export function registerPageCommands(actions) {
@@ -263,7 +258,7 @@ export function registerPageCommands(actions) {
     const editing = t`Editing`;
     const panels = t`Panels`;
     commands.register([...formatCommands(), ...editorCommands()], { capture: true });
-    // Before the chat box's own keys, which take Enter and the arrows; Escape is left to them first
+    // Captured before the chat box's handlers for Enter and the arrows; Escape still goes to the chat box first
     commands.register([
         {
             id: 'characterField.save',
@@ -440,8 +435,8 @@ export function registerPageCommands(actions) {
 const characterChatOpen = () => !selected_group && typeof getCurrentCharacter()?.avatar === 'string';
 
 /**
- * The chat's menu, the button left of the chat box (`Command.menus`, menu `main`). Each item runs what the old menu's
- * link (`#options`, hidden) runs, or acts on the open chat, as it is when the item runs.
+ * Items of the `main` menu (the button left of the chat box). Most click the matching link in the hidden legacy
+ * `#options` menu.
  * @param {MessageActions} actions
  */
 function mainMenuCommands(actions) {
@@ -453,7 +448,7 @@ function mainMenuCommands(actions) {
      */
     const main = (group, order) => [{ menu: 'main', group, order }];
     return [
-        // A group chat's group has no editor page yet
+        // Character chats only: there is no group editor yet
         {
             id: 'chat.editCharacter',
             label: t`Edit character`,
@@ -499,7 +494,7 @@ function mainMenuCommands(actions) {
             category: chatCategory,
             icon: 'fa-people-arrows',
             menus: main('1-panels', 4),
-            // As the old menu offered it: out of a group's chat (`showBookmarksButtons`)
+            // Same condition as the legacy menu (`showBookmarksButtons`)
             when: () => !selected_group,
             run: link('option_convert_to_group'),
         },
@@ -520,7 +515,7 @@ function mainMenuCommands(actions) {
             when: () => Boolean(selected_group) || characterChatOpen(),
             run: (event) => void actions.openChatLore(/** @type {Partial<MouseEvent>} */ (event)),
         },
-        // A group's chat has these in the group's connections
+        // Character chats only: group chats set these in the group's connections
         {
             id: 'chat.overrides',
             label: t`Chat overrides`,
@@ -548,7 +543,7 @@ function mainMenuCommands(actions) {
             menus: main('3-reply', 1),
             run: link('option_delete_mes'),
         },
-        // The menu's way to `chat.regenerate`, which runs from its key only with no text typed
+        // Menu entry for `chat.regenerate`, whose key binding only fires when the chat box is empty
         {
             id: 'chat.regenerateFromMenu',
             label: t`Regenerate`,
@@ -566,7 +561,7 @@ function mainMenuCommands(actions) {
             menus: main('3-reply', 3),
             run: link('option_impersonate'),
         },
-        // The menu's way to `chat.continue`, offered whether or not the chat has keys to continue
+        // Menu entry for `chat.continue`, shown regardless of whether its key binding applies
         {
             id: 'chat.continueFromMenu',
             label: t`Continue`,

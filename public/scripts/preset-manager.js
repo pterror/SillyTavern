@@ -6,9 +6,9 @@ import { power_user } from './power-user.js';
 import { renderTemplateAsync } from './templates.js';
 import { download, parseJsonFile } from './utils.js';
 
-// Advanced Formatting's master import and export: upstream's formatting files. Each file imported becomes a preset (or
-// writes into the one with its name), which is applied at the top of the window's range; an export holds each kind's
-// settings as the range resolves them, named by the preset giving them.
+// Advanced Formatting master import/export, in upstream's file formats. Import turns each file into a preset of the
+// same name (overwriting an existing one) and applies it at the top of the tab's settings range. Export writes each
+// kind's resolved settings, named after the preset that supplies them.
 
 /** @typedef {'instruct' | 'context' | 'sysprompt' | 'reasoning' | 'preset' | 'theme'} UpstreamKind */
 
@@ -19,7 +19,7 @@ const isPossiblyTextCompletionData = data => data && ['temp', 'top_k', 'top_p', 
 const isPossiblyReasoningData = data => data && ['name', 'prefix', 'suffix', 'separator'].every(prop => Object.keys(data).includes(prop));
 const isPossiblyStartReplyWithData = data => data && 'value' in data && 'show' in data;
 
-/** The parts of a master file: each upstream kind's file, and Start Reply With, which is one setting. */
+/** Master file sections: one per `UpstreamKind` file, plus `srw`, which is the single `user_prompt_bias` setting. */
 const masterSections = {
     instruct: { name: 'Instruct Template', isValid: isPossiblyInstructData },
     context: { name: 'Context Template', isValid: isPossiblyContextData },
@@ -30,14 +30,14 @@ const masterSections = {
 };
 
 /**
- * @param {string[]} warnings what of an imported file couldn't be imported
+ * @param {string[]} warnings parts of the file that weren't imported
  */
 function showNotImported(warnings) {
     if (warnings.length) toastr.warning(warnings.join('\n'), t`Not imported`, { timeOut: 0, extendedTimeOut: 0, closeButton: true });
 }
 
 /**
- * Imports one upstream file as the preset with its name, and applies it.
+ * Imports an upstream file as preset `name` and applies it.
  * @param {UpstreamKind} kind
  * @param {string} name
  * @param {Record<string, unknown>} file
@@ -47,7 +47,7 @@ async function importFile(kind, name, file) {
 }
 
 /**
- * Imports a master file, or one of upstream's single formatting files.
+ * Imports a master file or a single upstream formatting file.
  * @param {any} data
  * @param {string} fileName
  * @returns {Promise<void>}
@@ -116,8 +116,8 @@ async function performMasterImport(data, fileName) {
 }
 
 /**
- * Exports the parts chosen of a master file. Each file is named by the preset giving its settings, else by its kind,
- * which the user may change.
+ * Exports the selected master file sections. Each section's `name` defaults to the preset that supplies its
+ * settings and can be edited in the dialog.
  * @returns {Promise<string | undefined>} JSON data
  */
 async function performMasterExport() {

@@ -22,7 +22,7 @@ import { personaInUseChanged } from './macro-values.js';
 
 const USER_AVATAR_PATH = 'User Avatars/';
 
-/** The persona the chat tab's settings put in use (`personas.inUse`), which its messages are sent as. */
+/** Avatar of the persona in use for this tab (`personas.inUse`); user messages are sent as it. */
 export let user_avatar = '';
 
 /**
@@ -50,7 +50,7 @@ const personaRefs = new Map();
 const personaThings = new Map();
 
 /**
- * The thing a persona's name is drawn by.
+ * Library entity id (name styles' `thing`) of the persona with this avatar.
  * @param {string | null | undefined} avatar
  * @returns {string | undefined}
  */
@@ -89,14 +89,11 @@ export function personaAvatar(avatar) {
     return { force_avatar: ref, force_avatar_url: thumbnails?.thumbnail ?? default_user_avatar, ...(thumbnails?.thumbnail_still ? { force_avatar_url_still: thumbnails.thumbnail_still } : {}) };
 }
 
-/**
- * Whether `avatar` is a persona's.
- * @param {string} avatar
- */
+/** @param {string} avatar */
 export const isPersona = avatar => newUiStarted() && newUi().personas.isPersona(avatar);
 
 /**
- * Reads the personas' images, which the chat's messages are drawn with.
+ * Loads persona thumbnails, refs, entity ids and name styles from `/api/avatars/get`.
  * @returns {Promise<void>}
  */
 async function loadPersonaImages() {
@@ -104,7 +101,7 @@ async function loadPersonaImages() {
         method: 'POST',
         headers: getRequestHeaders({ omitContentType: true }),
     });
-    if (!response.ok) throw new Error(`Failed to read the personas' images: ${response.statusText}`);
+    if (!response.ok) throw new Error(`loadPersonaImages: /api/avatars/get failed: ${response.statusText}`);
     /** @type {{ thumbnails?: Record<string, string>, thumbnails_still?: Record<string, string>, refs?: Record<string, string>, things?: Record<string, string>, nameStyles?: import('@st/protocol/name-styles').NameStyles }} */
     const data = await response.json();
     for (const [avatar, thumbnail] of Object.entries(data.thumbnails ?? {})) {
@@ -117,7 +114,7 @@ async function loadPersonaImages() {
 }
 
 /**
- * Takes personas another tab or this one changed, as the library's change feed reported them: their images.
+ * Reloads persona images after the library change feed reports persona changes from any tab.
  * @param {Set<string>} upserted
  * @param {Set<string>} deleted
  */
@@ -128,7 +125,7 @@ export async function takePersonaChanges(upserted, deleted) {
 }
 
 /**
- * Takes the persona the chat tab's settings put in use.
+ * Applies a change of `personas.inUse` to `user_avatar` and `name1`.
  * @param {{ avatar: string | null, name: string | null } | undefined} inUse
  */
 function takeInUse(inUse) {
@@ -140,14 +137,14 @@ function takeInUse(inUse) {
     setName1Raw(name);
     reloadUserAvatar();
     if (avatar !== '' && !personaThumbnails.has(avatar)) {
-        loadPersonaImages().then(reloadUserAvatar, error => console.error('Could not read the personas\' images:', error));
+        loadPersonaImages().then(reloadUserAvatar, error => console.error('takeInUse: loadPersonaImages failed:', error));
     }
     $('.zoomed_avatar[forchar]').remove();
     personaInUseChanged();
 }
 
 /**
- * Attributes every user message of the open chat to the persona in use.
+ * Sets the name and avatar of every user message in the open chat to the persona in use.
  * @returns {Promise<void>}
  */
 export async function attributeMessagesToPersona() {
@@ -166,17 +163,16 @@ export async function attributeMessagesToPersona() {
     }
 
     await chatOpEditMany(changed).catch(error =>
-        console.error('Could not attribute those messages to this persona:', error));
+        console.error('attributeMessagesToPersona: chatOpEditMany failed:', error));
     await reloadCurrentChat();
 }
 
 /**
- * Makes a persona of a character's: its image and name, with its description, swapping its `{{char}}` and `{{user}}`
- * macros if `swap` says to.
- * @param {string} avatar the character's
+ * Creates a persona from a character's image, name and `description`.
+ * @param {string} avatar character avatar
  * @param {string} description
- * @param {boolean} swap
- * @returns {Promise<string | null>} why it couldn't, or null
+ * @param {boolean} swap whether to swap `{{char}}` and `{{user}}` in `description`
+ * @returns {Promise<string | null>} error message, or null on success
  */
 async function personaOfCharacter(avatar, description, swap) {
     const swapped = swap
@@ -191,7 +187,7 @@ async function personaOfCharacter(avatar, description, swap) {
 const hasNameMacros = description => description.includes('{{char}}') || description.includes('{{user}}');
 
 /**
- * @param {string | undefined} [avatar] the character's
+ * @param {string | undefined} [avatar] character avatar
  * @returns {Promise<boolean>}
  */
 export async function convertCharacterToPersona(avatar = getCurrentCharacter()?.avatar) {
@@ -255,7 +251,8 @@ async function askForOneOfMany(title, text, yesText, noText, yesAllText, noAllTe
 }
 
 /**
- * Makes personas of the characters, in batches, asking before overwriting one made before or swapping name macros.
+ * Creates personas from batches of characters. Asks before overwriting an existing persona and before swapping
+ * name macros, with "all" answers that apply to the rest of the run.
  * @param {AsyncIterable<string[]> | Iterable<string[]>} avatarBatches
  * @param {(seen: number) => void} [onProgress]
  * @returns {Promise<{ converted: number, skipped: number, failed: string[], cancelled: boolean }>}
@@ -277,7 +274,7 @@ export async function convertCharactersToPersonas(avatarBatches, onProgress) {
         try {
             cards = await characterRepository.fullMany(avatars);
         } catch (error) {
-            console.error('Could not read the characters to convert:', error);
+            console.error('convertCharactersToPersonas: fullMany failed:', error);
             failed.push(...avatars);
             seen += avatars.length;
             onProgress?.(seen);
@@ -336,7 +333,7 @@ export async function convertCharactersToPersonas(avatarBatches, onProgress) {
 }
 
 /**
- * Follows the persona the chat tab's settings put in use, and reads the personas' images.
+ * Subscribes to `personas.inUse` and loads persona images.
  * @returns {Promise<void>}
  */
 export async function initPersonas() {
