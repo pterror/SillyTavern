@@ -103,16 +103,16 @@ test('converts unnamed custom reasoning settings to a template', () => {
     });
 });
 
-test('the world upstream\'s editor last showed is the user\'s last opened world, which a page save keeps', () => {
+test('imports wi_last_editor_book as world_info/last_opened; page save keeps it', () => {
     const model = imported({ power_user: { wi_last_editor_book: 'Ash fall' } });
     assert.equal(singlesOf(model.user)['world_info/last_opened'], 'Ash fall');
     assert.ok(!model.warnings.some(w => w.includes('wi_last_editor_book')));
     const { settings } = assemble(model);
     const saved = modelOf(settings, { presets: presetsIn(model.entities), newKey: keys(), statements: model.user.statements });
-    assert.equal(singlesOf(saved.user)['world_info/last_opened'], 'Ash fall', 'the page holds no view setting without a path');
+    assert.equal(singlesOf(saved.user)['world_info/last_opened'], 'Ash fall', 'kept across page save');
 });
 
-test('logit bias lists are presets stating the logit bias, the chosen one switched on', () => {
+test('imports bias_presets as chat/logit_bias presets; bias_preset_selected switched on', () => {
     const settings = structuredClone(SHIPPED);
     settings.oai_settings.bias_presets = { 'Default (Chat Completion)': [], Mine: [{ id: 'b1', text: 'hi', value: 5 }, { id: 'b2', text: '[11, 12]', value: 1 }] };
     settings.oai_settings.bias_preset_selected = 'Mine';
@@ -120,26 +120,26 @@ test('logit bias lists are presets stating the logit bias, the chosen one switch
     const mine = presetNamed(model, 'Mine');
     assert.deepEqual(singlesOf(mine ?? {})['chat/logit_bias']?.[0], { id: 'b1', text: 'hi', value: 5 });
     assert.equal(singlesOf(mine ?? {})['chat/logit_bias']?.length, 2);
-    assert.deepEqual(Object.keys(singlesOf(mine ?? {})), ['chat/logit_bias'], 'a logit bias preset states the logit bias alone');
-    assert.deepEqual(singlesOf(presetNamed(model, 'Default (Chat Completion) (Logit Bias)') ?? {}), { 'chat/logit_bias': [] }, 'a name a preset has is told apart');
+    assert.deepEqual(Object.keys(singlesOf(mine ?? {})), ['chat/logit_bias'], 'preset states only chat/logit_bias');
+    assert.deepEqual(singlesOf(presetNamed(model, 'Default (Chat Completion) (Logit Bias)') ?? {}), { 'chat/logit_bias': [] }, 'clashing name gets section suffix');
     assert.ok(switchedOn(model.user).includes(/** @type {string} */ (mine?.key)));
     assert.ok(!model.warnings.some(w => w.includes('bias_presets')), model.warnings.join('\n'));
     const back = assemble(JSON.parse(JSON.stringify(model))).settings;
-    assert.equal(back.oai_settings.logit_bias.length, 2, 'the page holds the logit bias the preset switched on gives');
+    assert.equal(back.oai_settings.logit_bias.length, 2, 'page gets logit_bias from switched-on preset');
     assert.equal(back.oai_settings.bias_presets, undefined);
     assert.equal(back.oai_settings.bias_preset_selected, undefined);
     const saved = modelOf(back, { presets: presetsIn(model.entities), newKey: keys(), statements: model.user.statements });
-    assert.equal(singlesOf(saved.user)['chat/logit_bias'], undefined, 'a page save doesn\'t state what the preset gives');
+    assert.equal(singlesOf(saved.user)['chat/logit_bias'], undefined, 'page save does not restate preset value');
 });
 
-test('a chat completion file naming a logit bias list switches its preset on, and the one upstream chose since wins', () => {
+test('preset file bias_preset_selected switches its logit bias preset on; later upstream choice wins', () => {
     const settings = structuredClone(SHIPPED);
     settings.oai_settings.bias_presets = { 'Default (none)': [], Mine: [{ id: 'b1', text: 'hi', value: 5 }] };
     settings.oai_settings.bias_preset_selected = 'Mine';
     const model = imported(settings, filesWith([{ section: 'preset.openai', name: 'Picky', file: { temperature: 0.5, bias_preset_selected: 'Default (none)' } }, { section: 'preset.openai', name: 'Lost', file: { temperature: 0.4, bias_preset_selected: 'Nowhere' } }]));
     const none = presetNamed(model, 'Default (none)');
     const picky = presetNamed(model, 'Picky');
-    assert.deepEqual(switchedOn(picky), [none?.key], 'the file\'s choice is a switch inside its preset');
+    assert.deepEqual(switchedOn(picky), [none?.key], 'file choice is a switch in its preset');
     assert.deepEqual(switchedOn(presetNamed(model, 'Lost')), []);
     assert.ok(model.warnings.some(w => w.includes('"Lost"') && w.includes('"Nowhere"')));
     // Upstream chose Mine after loading a chat completion preset; with Picky also on, Mine still gives the bias.
@@ -148,7 +148,7 @@ test('a chat completion file naming a logit bias list switches its preset on, an
     assert.equal(resolveField(withPicky, 'chat/logit_bias', catalogOf(presets.statements)).value.length, 1);
 });
 
-test('only upstream settings are converted: the app’s own keep what they state', () => {
+test('converts only upstream settings; app settings kept as stated', () => {
     const upstream = { user_avatar: 'a.png', power_user: { reasoning: { prefix: '<custom>', suffix: '</custom>', separator: '' } } };
     const model = imported(upstream);
     assert.equal(singlesOf(model.user).persona, 'a.png');
@@ -161,7 +161,7 @@ test('only upstream settings are converted: the app’s own keep what they state
     assert.deepEqual(switchesOf(own.user), {});
 });
 
-test('keeps upstream\'s proxy passwords in the secrets store, the one in use the chosen secret', () => {
+test('imports proxy passwords as secrets; active one is connection/secret', () => {
     /** @type {[string, string, string][]} */
     const written = [];
     const newKey = keys();
@@ -171,21 +171,21 @@ test('keeps upstream\'s proxy passwords in the secrets store, the one in use the
         proxies: [{ name: 'P', url: 'http://p', password: 'pw' }, { name: 'Q', url: 'http://q', password: 'qw' }],
     };
     const model = importUpstream(settings, { presets: files.presets, newKey, newSecret: (key, value, label) => (written.push([key, value, label]), `id-${value}`) });
-    assert.deepEqual(written, [['api_key_proxy', 'pw', 'P'], ['api_key_proxy', 'qw', 'Q']], 'one secret a password');
+    assert.deepEqual(written, [['api_key_proxy', 'pw', 'P'], ['api_key_proxy', 'qw', 'Q']], 'one secret per password');
     assert.equal(singlesOf(model.user)['connection/secret'], 'id-pw');
     assert.equal(singlesOf(model.user)['connection/proxy/password'], undefined);
     assert.deepEqual(model.entities.filter(e => e.type === TYPE.proxy).map(e => e.values), [{ url: 'http://p', secret_id: 'id-pw' }, { url: 'http://q', secret_id: 'id-qw' }]);
 });
 
-test('reads always-add-name off as the template\'s unnamed reply where instruct mode was off', () => {
+test('always_force_name2 off sets instruct/name_reply false only with instruct off', () => {
     assert.equal(singlesOf(imported({ power_user: { always_force_name2: false } }).user)['instruct/name_reply'], false);
     assert.equal(singlesOf(imported({ power_user: { always_force_name2: true } }).user)['instruct/name_reply'], undefined);
-    assert.equal(singlesOf(imported({ power_user: { always_force_name2: false, instruct: { enabled: true, input_sequence: '<u>' } } }).user)['instruct/name_reply'], undefined, 'no effect with instruct mode on');
+    assert.equal(singlesOf(imported({ power_user: { always_force_name2: false, instruct: { enabled: true, input_sequence: '<u>' } } }).user)['instruct/name_reply'], undefined, 'no effect with instruct on');
 });
 
-test('reads upstream\'s background animation as the animated thumbnails', () => {
+test('imports background.animation as background/animated_thumbnails', () => {
     assert.equal(singlesOf(imported({ background: { animation: false } }).user)['background/animated_thumbnails'], false);
-    assert.equal(singlesOf(imported({ background: { animation: true, animatedThumbnails: false } }).user)['background/animated_thumbnails'], false, 'the app\'s own setting first');
+    assert.equal(singlesOf(imported({ background: { animation: true, animatedThumbnails: false } }).user)['background/animated_thumbnails'], false, 'app setting wins');
 });
 
 test('selects the shipped template for default reasoning settings', () => {
@@ -243,13 +243,13 @@ function inOurForms(settings) {
     return out;
 }
 
-// Imported as presets and a switch; see test 'logit bias lists are presets'.
+// Imported as presets and a switch; see test 'imports bias_presets as chat/logit_bias presets'.
 const BIAS_PATHS = ['oai_settings.bias_presets.', 'oai_settings.bias_preset_selected:'];
 
 // Shipped keys that map to no setting; an import drops them.
 const UNKNOWN_SHIPPED = ['api_server', 'preset_settings', 'textgenerationwebui_settings.rep_pen_size'];
 
-test('tells apart the presets of files of several kinds with a name, and switches on the ones upstream chose', () => {
+test('suffixes same-named presets across sections; switches on upstream choices', () => {
     const model = imported(structuredClone(SHIPPED));
     const names = model.entities.filter(e => e.type === TYPE.preset).map(e => presetOf(e).name);
     assert.equal(new Set(names).size, names.length);
@@ -257,8 +257,8 @@ test('tells apart the presets of files of several kinds with a name, and switche
     const on = switchedOn(model.user).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
     // Names shared across sections get a SECTION_LABELS suffix.
     for (const name of ['Default (Text Completion)', 'Default (Context)', 'Default (Chat Completion)']) assert.ok(on.includes(name), name);
-    assert.ok(on.includes('Plain'), 'the Plain template, where upstream had instruct mode off');
-    assert.ok(!on.includes('Alpaca (Instruct)'), 'not the template upstream held while off');
+    assert.ok(on.includes('Plain'), 'Plain template when instruct was off');
+    assert.ok(!on.includes('Alpaca (Instruct)'), 'not the instruct template held while off');
 });
 
 test('round-trips the shipped settings except dead or derived keys', () => {
@@ -272,11 +272,11 @@ test('round-trips the shipped settings except dead or derived keys', () => {
     assert.equal(back.persona, SHIPPED.user_avatar);
 });
 
-test('a save of the settings as the page was given them states nothing', () => {
+test('unchanged page save adds no statements', () => {
     const model = imported(structuredClone(SHIPPED));
     const files = model.entities.filter(e => e.type === TYPE.preset);
     const { settings } = assemble(model);
-    assert.deepEqual(settings.oai_settings.openrouter_providers, [], 'the page is given the default');
+    assert.deepEqual(settings.oai_settings.openrouter_providers, [], 'page gets the default');
     const saved = modelOf(settings, { presets: presetsIn(files), newKey: keys(), statements: model.user.statements });
     assert.deepEqual(saved.user.statements, model.user.statements);
 });
@@ -294,7 +294,7 @@ test('stores live values the preset lacks as overrides', () => {
     assert.deepEqual(lost(settings, back), []);
 });
 
-test('drops a selection of no preset, keeping every value an override', () => {
+test('drops selection of missing preset; values kept as overrides', () => {
     const settings = structuredClone(SHIPPED);
     settings.power_user.theme = 'Gone';
     const { model, back } = roundTrip(settings);
@@ -345,16 +345,16 @@ test('round-trips a settings file using every catalog', () => {
     settings.extension_settings.caption = { ...settings.extension_settings.caption, source: 'multimodal', multimodal_api: 'anthropic' };
     settings.extension_settings.tts = { ...settings.extension_settings.tts, currentProvider: 'System' };
     const { model, back, warnings } = roundTrip(settings);
-    assert.deepEqual(lost(settings, back).filter(l => !l.startsWith('extension_settings.regex_presets:')), [], 'regex presets are presets');
+    assert.deepEqual(lost(settings, back).filter(l => !l.startsWith('extension_settings.regex_presets:')), [], 'regex_presets imported as presets');
     assert.deepEqual(warnings, []);
     const regex = presetNamed(model, 'Mine');
     assert.deepEqual(singlesOf(regex ?? {}), { 'regex/global': ['r1'], 'regex/scoped': [], 'regex/preset': [] });
-    assert.ok(switchedOn(model.user).includes(/** @type {string} */ (regex?.key)), 'the regex preset upstream had selected');
+    assert.ok(switchedOn(model.user).includes(/** @type {string} */ (regex?.key)), 'selected regex preset switched on');
     const claude = model.entities.find(e => e.values.type === 'openai:claude');
     assert.equal(model.statements.capabilities.captioning, claude.key);
 });
 
-test('a connection profile is a preset selecting what it names and the templates bound to its model', () => {
+test('connection profile: preset switching on its presets and model templates', () => {
     const settings = structuredClone(SHIPPED);
     settings.power_user.model_templates_mappings = { 'm.gguf': { instruct: 'ChatML', context: 'Alpaca' }, 'other.gguf': { instruct: 'Alpaca' } };
     settings.extension_settings.connectionManager = { profiles: [
@@ -368,17 +368,17 @@ test('a connection profile is a preset selecting what it names and the templates
         ['connection/type', 'connection/mode', 'connection/model'].map(id => singlesOf(profile ?? {})[id]),
         ['kobold', undefined, undefined],
     );
-    assert.ok(model.warnings.some(w => w.includes('"Local"') && w.includes('"m.gguf"')), 'KoboldCpp has no model setting');
+    assert.ok(model.warnings.some(w => w.includes('"Local"') && w.includes('"m.gguf"')), 'warns: KoboldCpp has no model setting');
     assert.ok(model.warnings.some(w => w.includes('"other.gguf"')));
     const user = switchedOn(model.user);
-    assert.equal(user.at(-1), profile?.key, 'the profile upstream had selected, after the presets the user switches on directly');
-    assert.ok(!user.includes(/** @type {string} */ (presetNamed(model, 'Universal-Creative (Text Completion)')?.key)), 'what the profile switches on isn\'t switched on again');
+    assert.equal(user.at(-1), profile?.key, 'selected profile last, after directly switched-on presets');
+    assert.ok(!user.includes(/** @type {string} */ (presetNamed(model, 'Universal-Creative (Text Completion)')?.key)), 'profile presets not switched on twice');
     const back = assemble(JSON.parse(JSON.stringify(model))).settings;
     assert.equal(at(back, 'power_user.model_templates_mappings'), undefined);
-    assert.equal(back.connection_profile, undefined, 'the profile in use is the preset switched on; no setting names it');
+    assert.equal(back.connection_profile, undefined, 'no connection_profile setting');
 });
 
-test('states a connection profile\'s connection and options as the settings they set', () => {
+test('connection profile: connection and options as settings', () => {
     const settings = structuredClone(SHIPPED);
     settings.proxies = [{ name: 'None', url: '', password: '' }, { name: 'Mine', url: 'http://proxy', password: 'pw' }];
     settings.extension_settings.connectionManager = { profiles: [
@@ -391,7 +391,7 @@ test('states a connection profile\'s connection and options as the settings they
     ] };
     settings.extension_settings.regex_presets = [{ id: 'rp1', name: 'Tidy', global: [{ id: 'r1' }] }];
     const model = imported(settings);
-    assert.deepEqual(switchedOn(presetNamed(model, 'Router')), [presetNamed(model, 'Tidy')?.key], 'the profile\'s regex preset');
+    assert.deepEqual(switchedOn(presetNamed(model, 'Router')), [presetNamed(model, 'Tidy')?.key], 'profile regex preset');
     assert.ok(model.warnings.some(w => w.includes('"Lost"') && w.includes('"gone"')));
     const overrides = (/** @type {string} */ name) => singlesOf(presetNamed(model, name) ?? {});
     assert.deepEqual(overrides('Router'), {
@@ -403,10 +403,10 @@ test('states a connection profile\'s connection and options as the settings they
         'connection/type': 'llamacpp', 'connection/url': 'http://127.0.0.1:8080',
         'tokenizer': 'llama3', 'sysprompt/enabled': true,
     });
-    assert.deepEqual(switchedOn(presetNamed(model, 'Llama')), [presetNamed(model, 'Plain')?.key], 'instruct mode off: the Plain template');
+    assert.deepEqual(switchedOn(presetNamed(model, 'Llama')), [presetNamed(model, 'Plain')?.key], 'instruct off: Plain template');
 });
 
-test('reads upstream\'s connection as its type, URL and model, each text completion server a preset', () => {
+test('imports connection type, URL and model; one preset per text completion server', () => {
     const settings = structuredClone(SHIPPED);
     settings.main_api = 'openai';
     settings.oai_settings = { ...settings.oai_settings, chat_completion_source: 'claude', claude_model: 'claude-x', reverse_proxy: 'http://proxy', openrouter_providers: ['p'] };
@@ -415,28 +415,28 @@ test('reads upstream\'s connection as its type, URL and model, each text complet
     const files = presetsFromFiles(shippedFiles, newKey);
     const model = importUpstream(settings, { presets: files.presets, newKey, activeSecret: key => (key === 'api_key_claude' ? 'claude-key' : undefined) });
     const user = singlesOf(model.user);
-    assert.deepEqual(['connection/type', 'connection/model', 'connection/url', 'connection/secret', 'connection/openrouter/providers'].map(name => user[name]), ['claude', 'claude-x', 'http://proxy', 'claude-key', ['p']], 'the secret upstream had active for the type');
+    assert.deepEqual(['connection/type', 'connection/model', 'connection/url', 'connection/secret', 'connection/openrouter/providers'].map(name => user[name]), ['claude', 'claude-x', 'http://proxy', 'claude-key', ['p']], 'active secret for the type');
     const servers = model.entities.filter(e => e.type === TYPE.preset).map(e => presetOf(e)).filter(p => p.name.endsWith(' server'));
     assert.deepEqual(servers.map(p => [p.name, singlesOf(p)]), [
         ['llamacpp server', { 'connection/type': 'llamacpp', 'connection/url': 'http://127.0.0.1:8080' }],
         ['generic server', { 'connection/type': 'openai_compatible', 'connection/mode': 'text', 'connection/url': 'http://local' }],
     ]);
     const kobold = importUpstream({ ...structuredClone(SHIPPED), main_api: 'kobold', kai_settings: { ...SHIPPED.kai_settings, api_server: 'http://127.0.0.1:5001/api' } }, { presets: files.presets, newKey });
-    assert.deepEqual(['connection/type', 'connection/url'].map(name => singlesOf(kobold.user)[name]), ['kobold', 'http://127.0.0.1:5001'], 'the server\'s address, without KoboldAI\'s `/api`');
+    assert.deepEqual(['connection/type', 'connection/url'].map(name => singlesOf(kobold.user)[name]), ['kobold', 'http://127.0.0.1:5001'], 'server URL without /api');
 });
 
-test('reads the KoboldAI \'gui\' choice as no preset but KoboldAI\'s own settings, without a warning', () => {
+test('kai_settings.preset_settings gui: gui_settings on, no preset, no warning', () => {
     const gui = structuredClone(SHIPPED);
     gui.kai_settings.preset_settings = 'gui';
     const { model, back } = roundTrip(gui);
     assert.equal(back.kai_settings?.preset_settings, undefined);
     assert.equal(back.kai_settings?.gui_settings, true);
-    assert.equal(Object.hasOwn(singlesOf(model.user), 'kobold/gui_settings'), false, 'the default, as upstream\'s');
+    assert.equal(Object.hasOwn(singlesOf(model.user), 'kobold/gui_settings'), false, 'default, as upstream');
     assert.equal(selected(model)['preset.kobold'], undefined);
     assert.ok(!model.warnings.some(w => w.includes('"gui"')));
 });
 
-test('reads an older top-level \'gui\' KoboldAI choice as KoboldAI\'s own settings', () => {
+test('top-level preset_settings gui: gui_settings on', () => {
     const older = structuredClone(SHIPPED);
     delete older.kai_settings.preset_settings;
     older.preset_settings = 'gui';
@@ -446,7 +446,7 @@ test('reads an older top-level \'gui\' KoboldAI choice as KoboldAI\'s own settin
     assert.equal(roundTrip(SHIPPED).back.kai_settings?.gui_settings, false);
 });
 
-test('states nothing for a missing field the chosen preset gives the default of', () => {
+test('missing field at preset default: no statement', () => {
     assert.equal(Object.hasOwn(SHIPPED.power_user, 'reduced_motion'), false);
     assert.equal(shippedFile('theme', SHIPPED.power_user.theme)?.reduced_motion, false);
     const { model, back } = roundTrip(SHIPPED);
@@ -454,7 +454,7 @@ test('states nothing for a missing field the chosen preset gives the default of'
     assert.equal(Object.hasOwn(singlesOf(model.user), 'theme/reduced_motion'), false);
 });
 
-test('keeps the page default for a missing field the chosen preset gives another value of', () => {
+test('missing field preset sets otherwise: states $default', () => {
     const settings = structuredClone(SHIPPED);
     const theme = { ...shippedFile('theme', SHIPPED.power_user.theme), name: 'Moving', reduced_motion: true };
     settings.power_user.theme = 'Moving';
@@ -484,7 +484,7 @@ test('drops the global variables', () => {
     assert.equal(Object.hasOwn(settings.extension_settings, 'variables'), false);
 });
 
-test('reads every setting at the closer places before the user’s', () => {
+test('reads places before the user level', () => {
     const model = JSON.parse(JSON.stringify(imported(structuredClone(SHIPPED))));
     const userTemp = assemble(model).settings.oai_settings.temp_openai;
     const keyOf = (/** @type {string} */ name) => presetNamed(model, name)?.key;
@@ -495,25 +495,25 @@ test('reads every setting at the closer places before the user’s', () => {
     const { settings, sources } = assemble(model, { places: [character, group] });
     assert.equal(settings.oai_settings.temp_openai, 1.25);
     assert.equal(settings.oai_settings.top_p_openai, 0.5);
-    assert.equal(settings.power_user.main_text_color, shippedFile('theme', 'Azure')?.main_text_color, 'the theme switched on gives its settings');
+    assert.equal(settings.power_user.main_text_color, shippedFile('theme', 'Azure')?.main_text_color, 'switched-on theme gives its settings');
     assert.equal(sources['power_user.main_text_color'], `preset:${keyOf('Azure')}`);
-    assert.equal(settings.power_user.theme, undefined, 'and no setting names it');
+    assert.equal(settings.power_user.theme, undefined, 'no theme setting');
     assert.notEqual(userTemp, 1.25);
     const shown = assemble(model, { places: [{ level: 'device', statements: [value('theme/chat_display', 'bubbles')] }] });
     assert.equal(shown.settings.power_user.chat_display, 'bubbles');
     assert.equal(shown.sources['power_user.chat_display'], 'device');
 });
 
-test('imports a story string as the context template\'s list, against a template file that still has one', () => {
+test('imports story_string as context template prompts over a template file with story_string', () => {
     const settings = structuredClone(SHIPPED);
     settings.power_user.context = { preset: 'Old', story_string: '{{#if scenario}}{{scenario}}\n{{/if}}{{#unless x}}y{{/unless}}', story_string_position: 0 };
     const old = { name: 'Old', story_string: '{{#if scenario}}{{scenario}}\n{{/if}}', story_string_position: 0 };
     const model = imported(settings, filesWith([{ section: 'template.context', name: 'Old', file: old }]));
-    assert.deepEqual(Object.keys(singlesOf(model.user)).filter(key => /^template\.context\/(prompts|prompt_order|story_string)$/.test(key)), [], 'the list is the template\'s own');
+    assert.deepEqual(Object.keys(singlesOf(model.user)).filter(key => /^template\.context\/(prompts|prompt_order|story_string)$/.test(key)), [], 'prompts come from the template');
     assert.deepEqual(model.warnings.filter(warning => warning.startsWith('power_user.context')), ['power_user.context: cannot convert {{#unless x}}y{{/unless}} to prompt list; dropped']);
 });
 
-test('states the default of a setting the page lacks only where the preset upstream chose gives another', () => {
+test('states default of a page-missing setting only where chosen preset differs', () => {
     const model = imported(structuredClone(SHIPPED));
     const user = singlesOf(model.user);
     const chosen = presetNamed(model, SHIPPED.oai_settings.preset_settings_openai === 'Default' ? 'Default (Chat Completion)' : SHIPPED.oai_settings.preset_settings_openai);
@@ -525,7 +525,7 @@ test('states the default of a setting the page lacks only where the preset upstr
     }
 });
 
-test('reads a KoboldAI preset chosen as KoboldAI\'s own settings off, which the preset gives', () => {
+test('chosen KoboldAI preset: gui_settings off', () => {
     const chosen = structuredClone(SHIPPED);
     chosen.kai_settings.preset_settings = 'Deterministic';
     const { model, back } = roundTrip(chosen);
@@ -535,10 +535,10 @@ test('reads a KoboldAI preset chosen as KoboldAI\'s own settings off, which the 
     assert.equal(Object.hasOwn(singlesOf(model.user), 'kobold/gui_settings'), false);
     const gone = structuredClone(SHIPPED);
     gone.kai_settings.preset_settings = 'Gone';
-    assert.equal(singlesOf(roundTrip(gone).model.user)['kobold/gui_settings'], false, 'a preset of no file still wasn\'t KoboldAI\'s own settings');
+    assert.equal(singlesOf(roundTrip(gone).model.user)['kobold/gui_settings'], false, 'missing preset: gui_settings still off');
 });
 
-test('switches on the KoboldAI preset an older top-level choice names', () => {
+test('top-level preset_settings switches on its KoboldAI preset', () => {
     assert.equal(SHIPPED.preset_settings, 'RecoveredRuins');
     assert.equal(SHIPPED.kai_settings.preset_settings, undefined);
     const { model, back, warnings } = roundTrip(SHIPPED);
@@ -548,10 +548,10 @@ test('switches on the KoboldAI preset an older top-level choice names', () => {
     assert.ok(!warnings.some(w => w.includes('preset_settings')));
     const newer = structuredClone(SHIPPED);
     newer.kai_settings.preset_settings = 'Neutral';
-    assert.equal(selected(roundTrip(newer).model)['preset.kobold'], 'Neutral (KoboldAI)', 'the newer choice wins');
+    assert.equal(selected(roundTrip(newer).model)['preset.kobold'], 'Neutral (KoboldAI)', 'newer choice wins');
 });
 
-test('reads upstream\'s older names of the tag and CFG settings as the settings now', () => {
+test('imports legacy tag and CFG setting names', () => {
     const older = structuredClone(SHIPPED);
     delete older.power_user.tag_sort_mode;
     delete older.power_user.tag_import_setting;
@@ -560,12 +560,12 @@ test('reads upstream\'s older names of the tag and CFG settings as the settings 
     const user = singlesOf(model.user);
     assert.equal(user.tag_sort_mode, 'alphabetical');
     assert.equal(user.tag_import_setting, 'none');
-    assert.equal(user.context_size_derived, true, 'kept, as a setting');
+    assert.equal(user.context_size_derived, true, 'kept as a setting');
     assert.deepEqual([back.extension_settings.cfg?.global?.guidance_scale, back.extension_settings.cfg?.global?.negative_prompt], [1.5, 'blurry']);
     assert.equal(back.power_user.auto_sort_tags, undefined);
 });
 
-test('reads upstream\'s one-line generation as the context template\'s, not a stop string', () => {
+test('imports single_line as context/single_line, not a stop string', () => {
     const on = structuredClone(SHIPPED);
     Object.assign(on.power_user, { single_line: true, custom_stopping_strings: '["END"]', trim_spaces: false, collapse_newlines: true });
     const { model, back } = roundTrip(on);

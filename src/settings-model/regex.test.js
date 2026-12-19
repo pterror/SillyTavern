@@ -41,7 +41,7 @@ test('rekeys a script with a missing or repeated id', () => {
     assert.deepEqual(regexScriptsToUpstream(json(card.scripts), 'Alice.png'), json(scripts));
 });
 
-test('makes regex presets presets stating the scripts each turns on', () => {
+test('regex presets switch on their listed scripts', () => {
     const presets = [
         { id: 'p1', name: 'Chat', isSelected: false, global: [{ id: 'r1' }], scoped: [], preset: [{ id: 'r9' }] },
         { id: 'p2', name: 'Prose', isSelected: true, global: [{ id: 'r1' }, { id: 'r2' }], scoped: [{ id: 's1' }], preset: [] },

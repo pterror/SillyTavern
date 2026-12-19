@@ -3,7 +3,7 @@ import { test } from 'bun:test';
 
 import { contextWithStoryPrompts, storyStringToPrompts, unconvertedWarnings } from './story-string.js';
 
-test('each if-block becomes its field\'s marker, wrapped in the text around the field', () => {
+test('if-block becomes a field marker with surrounding text as prefix and suffix', () => {
     const { prompts, unconverted } = storyStringToPrompts('Hi {{user}}.\n{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{scenario}}{{trim}}');
     assert.deepEqual(unconverted, []);
     assert.deepEqual(prompts, [
@@ -13,7 +13,7 @@ test('each if-block becomes its field\'s marker, wrapped in the text around the 
     ]);
 });
 
-test('an else branch becomes an entry sent while its field is empty', () => {
+test('else branch becomes an entry sent when the field is empty', () => {
     const { prompts, unconverted } = storyStringToPrompts('{{#if scenario}}S: {{scenario}}.{{else}}No scenario for {{char}}.{{/if}} End.');
     assert.deepEqual(unconverted, []);
     assert.deepEqual(prompts, [
@@ -23,7 +23,7 @@ test('an else branch becomes an entry sent while its field is empty', () => {
     ]);
 });
 
-test('names exactly what it can\'t convert, and leaves it out', () => {
+test('lists unconvertible parts and drops them', () => {
     const { prompts, unconverted } = storyStringToPrompts(
         '{{#unless scenario}}None.{{/unless}}{{#if description}}{{description}}{{else if persona}}{{persona}}{{/if}}{{group}}'
         + '{{#if persona}}{{#if system}}{{system}}{{/if}}{{persona}}{{/if}}{{#if system}}{{else}}{{system}}{{/if}}{{description}}'
@@ -41,13 +41,13 @@ test('names exactly what it can\'t convert, and leaves it out', () => {
     assert.deepEqual(prompts.map(prompt => prompt.identifier), ['char_description', 'world_info_before']);
 });
 
-test('a field a story string has twice is converted once', () => {
+test('converts a repeated field once', () => {
     const { prompts, unconverted } = storyStringToPrompts('{{description}} and {{description}}');
     assert.deepEqual(unconverted, [{ part: '{{description}}', renderedNothing: false }]);
     assert.deepEqual(prompts.map(prompt => prompt.identifier), ['char_description', 'storyText1']);
 });
 
-test('a story string that doesn\'t parse is left out whole', () => {
+test('drops an unparsable story string', () => {
     const { prompts, unconverted } = storyStringToPrompts('{{#if description}}{{description}}');
     assert.deepEqual(prompts, []);
     assert.equal(unconverted.length, 1);
@@ -55,7 +55,7 @@ test('a story string that doesn\'t parse is left out whole', () => {
     assert.equal(unconverted[0].renderedNothing, false);
 });
 
-test('a context template gets its list in place of its story string, with the anchors a template before them lacked', () => {
+test('replaces story_string with prompts and adds missing anchors', () => {
     const { context } = contextWithStoryPrompts({ name: 'Old', story_string: '{{description}}', chat_start: '***' });
     assert.equal(Object.hasOwn(context, 'story_string'), false);
     assert.deepEqual(context.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['extension_prompts_before', 'char_description', 'extension_prompts_after']);

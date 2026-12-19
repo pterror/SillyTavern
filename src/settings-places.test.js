@@ -48,7 +48,7 @@ const resolveAt = async (/** @type {string} */ node, /** @type {string} */ name,
     return resolveField([...places, { level: 'user', statements: singles({ [name]: 'user' }) }], name, catalog);
 };
 
-test('a statement at a message holds under it, on that branch only', async () => {
+test('message statement holds below it on its branch only', async () => {
     const top = await append(null, 'top');
     const left = await append(top, 'left');
     const leftChild = await append(left, 'left child');
@@ -66,7 +66,7 @@ test('a statement at a message holds under it, on that branch only', async () =>
     assert.equal(Object.keys(shown).some(key => key.startsWith('stmt:')), false);
 });
 
-test('a message’s statements are one list in their order, read before those above it, which still hold below it', async () => {
+test('message statements: one ordered list, read before ancestors, inherited below', async () => {
     const top = await append(null, 'shared top');
     const below = await append(top, 'shared below');
     const under = await append(below, 'shared under');
@@ -74,23 +74,23 @@ test('a message’s statements are one list in their order, read before those ab
     await writePlace(store, { level: 'chat' }, { put: [moods] }, { actor, line: { tree, at: below } });
     await writePlace(store, { level: 'chat' }, { set: { 'mood/b': 'own' } }, { actor, line: { tree, at: below } });
     const [chat] = (await readPlaces(store, model, { line: await lineAt(under) })).filter(p => p.level === 'chat');
-    assert.deepEqual(chat.statements, [...singles({ 'mood/b': 'own' }), moods], 'one list, the last edit first');
+    assert.deepEqual(chat.statements, [...singles({ 'mood/b': 'own' }), moods], 'one list, latest edit first');
     assert.equal((await resolveAt(under, 'mood/a')).value, 'shared');
     assert.equal((await resolveAt(under, 'mood/b')).value, 'own');
-    assert.equal((await resolveAt(top, 'mood/a')).value, 'user', 'above its message it isn’t made');
-    assert.equal(Object.keys(await store.chats.metadata(tree, (await lineAt(below)).at)).some(key => key.startsWith('stmt:')), false, 'no reader takes it as metadata');
+    assert.equal((await resolveAt(top, 'mood/a')).value, 'user', 'not stated above its message');
+    assert.equal(Object.keys(await store.chats.metadata(tree, (await lineAt(below)).at)).some(key => key.startsWith('stmt:')), false, 'not in chat metadata');
 
     await writePlace(store, { level: 'chat' }, { set: { 'mood/a': 'at top', voice: 'at top' } }, { actor, line: { tree, at: top } });
-    assert.equal((await resolveAt(under, 'voice')).value, 'at top', 'a statement made above later holds below');
-    assert.equal((await resolveAt(under, 'mood/a')).value, 'shared', 'the nearer message’s statements are read first');
+    assert.equal((await resolveAt(under, 'voice')).value, 'at top', 'later statement above holds below');
+    assert.equal((await resolveAt(under, 'mood/a')).value, 'shared', 'nearer message read first');
     await writePlace(store, { level: 'chat' }, { remove: [moods] }, { actor, line: { tree, at: below } });
-    assert.equal((await resolveAt(under, 'mood/a')).value, 'at top', 'taken back, the statement above holds again');
+    assert.equal((await resolveAt(under, 'mood/a')).value, 'at top', 'after removal, statement above holds');
     await writePlace(store, { level: 'chat' }, { delete: ['mood/b'] }, { actor, line: { tree, at: below } });
     const [after] = (await readPlaces(store, model, { line: await lineAt(under) })).filter(p => p.level === 'chat');
     assert.deepEqual(after.statements, singles({ 'mood/a': 'at top', voice: 'at top' }));
 });
 
-test('a pinned bookmark’s statements hold below it on its branch; a following one’s do not', async () => {
+test('pinned bookmark statements hold below it on its branch; later bookmarks do not', async () => {
     const start = await append(null, 'start');
     const mid = await append(start, 'mid');
     const below = await append(mid, 'below');
@@ -106,7 +106,7 @@ test('a pinned bookmark’s statements hold below it on its branch; a following 
     assert.equal((await resolveAt(start, 'voice')).value, 'user');
 });
 
-test('a device’s record is made with its first statement, and every level is read', async () => {
+test('device record created on first statement; every level read', async () => {
     const device = '0d0e0f00-1111-4222-8333-444455556666';
     const tab = '018f0000-0000-7000-8000-0000000000aa';
     const phone = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36';
@@ -134,7 +134,7 @@ test('a device’s record is made with its first statement, and every level is r
     assert.deepEqual([later.value, later.level], ['device', 'device']);
 });
 
-test('in a group, the character level is the speaker, the chat’s group, then every other group the speaker is a member of', async () => {
+test('group chat character levels: speaker, chat group, then speaker’s other groups', async () => {
     await store.lib.writeGroup({ id: 'chat-group', name: 'Chat', members: [avatar] });
     await store.lib.writeGroup({ id: 'by-name', name: 'Old', members: ['Aria'] });
     await store.lib.writeGroup({ id: 'without', name: 'Other', members: ['someone.png'] });
@@ -147,7 +147,7 @@ test('in a group, the character level is the speaker, the chat’s group, then e
     assert.deepEqual((await readPlaces(store, levels, { avatar })).map(p => p.id), [`character:${avatar}`]);
 });
 
-test('a deleted device states nothing and takes no statement until it is restored', async () => {
+test('deleted device states nothing and rejects statements until restored', async () => {
     const { changeDevice, listDevices } = await import('./settings-places.js');
     const device = '0d0e0f00-1111-4222-8333-444455557777';
     await writePlace(store, { level: 'device', id: device }, { set: { hue: 'device' } }, { actor, userAgent: 'Firefox/130.0' });
@@ -162,7 +162,7 @@ test('a deleted device states nothing and takes no statement until it is restore
     assert.deepEqual((await listDevices(store.lib)).find(d => d.id === device)?.name, 'Laptop');
 });
 
-test('a tab states at its tab, its line’s chat and nearest pinned bookmark, its character, its world and its device', async () => {
+test('tab places: tab, chat, nearest pinned bookmark, character, world, device', async () => {
     const { statingPlaces } = await import('./settings-places.js');
     const top = await append(null, 'stating top');
     const mid = await append(top, 'stating mid');
@@ -190,7 +190,7 @@ test('a tab states at its tab, its line’s chat and nearest pinned bookmark, it
     assert.deepEqual(group, { places: [{ level: 'group', id: 'group:chat-group' }], line: null });
 });
 
-test('an imported chat’s locked background and persona are its statements at its last message', async () => {
+test('imported chat: locked background and persona stated at last message', async () => {
     const done = await store.chats.importChat({
         tree, treeSpeaker, name: 'imported', actor, bookmark: false,
         messages: [{ name: 'User', is_user: true, mes: 'one' }, { name: 'Aria', is_user: false, mes: 'two' }],
@@ -200,6 +200,6 @@ test('an imported chat’s locked background and persona are its statements at i
     const last = done.node_ids[done.node_ids.length - 1];
     assert.equal((await resolveAt(last, 'background/name')).value, 'inn.png');
     assert.equal((await resolveAt(last, 'persona')).value, 'ann.png');
-    assert.equal((await resolveAt(done.node_ids[0], 'persona')).value, 'user', 'above its last message it isn’t made');
+    assert.equal((await resolveAt(done.node_ids[0], 'persona')).value, 'user', 'not stated above last message');
     assert.equal((await store.chats.metadata(tree, (await lineAt(last)).at)).note_prompt, 'kept');
 });

@@ -133,9 +133,9 @@ test('keeps chosen books by id', async () => {
     assert.deepEqual([...chosen.personas], [['a.png', '']]);
     const [user] = await lib.ids(TYPE.user, ['default-user']);
     const stored = (await lib.entities([user]))[0]?.values.find(v => v.field === 'o:world_info_settings.world_info');
-    assert.equal(stored, undefined, 'the selection is no setting of the user');
+    assert.equal(stored, undefined, 'selection is not a user setting');
     const [persona] = await lib.ids(TYPE.persona, ['a.png']);
-    assert.ok(!(await lib.entities([persona]))[0]?.values.some(v => v.field === 'lorebook'), 'nor is a lorebook a value of its persona');
+    assert.ok(!(await lib.entities([persona]))[0]?.values.some(v => v.field === 'lorebook'), 'lorebook is not a persona value');
 
     assert.equal(await lib.books.rename('Shared lore', 'Renamed lore'), 'ok');
     await lib.books.write('Ann lore', { entries: {} });
