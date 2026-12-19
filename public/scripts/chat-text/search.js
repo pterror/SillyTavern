@@ -18,7 +18,7 @@ const { search, searchKeymap, getSearchQuery } = cmSearch;
  * @typedef {object} SearchOptions
  * @property {BuiltinPreset[]} [builtins]
  * @property {() => PresetContext} [context]
- * @property {(commandId: string) => string | undefined} [keysOf] a command's keys as people see them
+ * @property {(commandId: string) => string | undefined} [keysOf] a command's binding in display form
  */
 
 const searchOptions = Facet.define({
@@ -319,7 +319,7 @@ export function liveSearch(options = {}) {
     return [
         searchOptions.of(options),
         search({ top: false }),
-        // The page binds the other keys (editor.find and the rest); closing the panel stays with it
+        // The page's commands bind the other search keys (editor.find etc.); only Escape-to-close stays here.
         keymap.of(searchKeymap.filter(binding => binding.key === 'Escape')),
         presetsOpen,
     ];

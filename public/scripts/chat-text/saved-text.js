@@ -1,14 +1,14 @@
 /**
- * The text an editor is over, as its save last stored it, and the latest of the editor's edits that save held
  * @typedef {object} SavedText
- * @property {import('@pterror/interact-editor/text-editor').Text} port
- * @property {(text: string, id: string | undefined, sent: number) => void} saved hears a save's answer
+ * @property {import('@pterror/interact-editor/text-editor').Text} port the last saved text, with the id of the newest edit
+ *   it includes
+ * @property {(text: string, id: string | undefined, sent: number) => void} saved call with each save's response
  */
 
 /**
- * The text port of an editor whose text is stored by the page's own save. A save's answer is heard with the number it
- * was sent as; an answer to an older save than one already heard is dropped, so the text never goes back.
- * @param {string} initial the text as stored when the editor opens
+ * Text port for an editor persisted by the page's own save. `sent` orders saves: a response to a save older than one
+ * already applied is ignored, so the text never regresses.
+ * @param {string} initial stored text when the editor opens
  * @returns {SavedText}
  */
 export function savedText(initial) {

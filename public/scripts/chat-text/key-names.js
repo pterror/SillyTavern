@@ -2,9 +2,9 @@ import { isMac } from '../../live-editor-lib.js';
 import { newUi, newUiStarted } from '../new-ui-page.js';
 
 /**
- * A command's first binding as people see it on this platform
- * @param {string} id the command's id
- * @returns {string | undefined} the keys, or none if it has none or the page has not started
+ * @param {string} id command id
+ * @returns {string | undefined} the first binding in this platform's display form; undefined if unbound or before
+ *   newUiStarted()
  */
 export function displayedKeysOf(id) {
     return newUiStarted() ? newUi().commands.displayedKeys(id) : undefined;
@@ -13,9 +13,9 @@ export function displayedKeysOf(id) {
 const ARIA_MODIFIERS = new Map([['alt', 'Alt'], ['shift', 'Shift'], ['ctrl', 'Control'], ['control', 'Control'], ['meta', 'Meta'], ['cmd', 'Meta']]);
 
 /**
- * A command's first binding as `aria-keyshortcuts` writes it
- * @param {string} id the command's id
- * @returns {string | undefined} `Control+Alt+V`, or none if it has none, is several steps, or the page has not started
+ * @param {string} id command id
+ * @returns {string | undefined} the first binding in `aria-keyshortcuts` form, e.g. `Control+Alt+V`; undefined if
+ *   unbound, a multi-step chord, or before newUiStarted()
  */
 export function ariaShortcut(id) {
     if (!newUiStarted()) return undefined;

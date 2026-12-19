@@ -5,27 +5,26 @@ const { EditorView, showTooltip, keymap } = cmView;
 const { invertedEffects } = cmCommands;
 
 /**
- * How a paste went in: as the clipboard's plain text, as markdown made from its HTML (or, for an address pasted over
- * selected text, the link), or as its HTML
+ * `markdown` is converted from the clipboard HTML, or a link when a URL is pasted over a selection.
  * @typedef {'plain' | 'markdown' | 'html'} PasteMode
  */
 
-/** The order the modes are listed and cycled in; the first that inserts anything is how a paste goes in */
+/** Menu and cycle order; the first mode with non-empty text is the default. */
 const MODES = /** @type {readonly PasteMode[]} */ (['plain', 'markdown', 'html']);
 
 const BARE_ADDRESS = /^(?:https?:\/\/|www\.)\S+$/iu;
 
 /**
- * What the picker offers for the paste just made
+ * Paste picker state for the most recent paste.
  * @typedef {object} Choice
- * @property {number} from where the paste starts
- * @property {number} to where it ends
- * @property {PasteMode} mode the way it went in
- * @property {readonly PasteMode[]} modes the ways it could, in cycle order
- * @property {Partial<Record<PasteMode, string>>} texts what each way inserts
- * @property {Partial<Record<PasteMode, string>>} labels what each way is called
- * @property {string} title what the picker's button is for
- * @property {boolean} menu whether the list of ways is open
+ * @property {number} from
+ * @property {number} to
+ * @property {PasteMode} mode currently inserted mode
+ * @property {readonly PasteMode[]} modes available modes, in cycle order
+ * @property {Partial<Record<PasteMode, string>>} texts inserted text per mode
+ * @property {Partial<Record<PasteMode, string>>} labels
+ * @property {string} title toggle button title
+ * @property {boolean} menu whether the mode menu is open
  */
 
 /** @type {import('@codemirror/state').StateEffectType<Choice | null>} */
@@ -34,12 +33,11 @@ export const setChoice = StateEffect.define({
 });
 
 /**
- * The ways a paste could go in, when there is more than one
  * @param {Partial<Record<PasteMode, string>>} texts
- * @param {PasteMode} mode the way it went in
+ * @param {PasteMode} mode the inserted mode
  * @param {Partial<Record<PasteMode, string>>} labels
  * @param {string} title
- * @returns {Choice | null} none when every way inserts the same text
+ * @returns {Choice | null} null unless at least two modes insert different non-empty text; from/to are set later
  */
 export function choiceFor(texts, mode, labels, title) {
     const modes = MODES.filter(candidate => (texts[candidate] ?? '') !== '');
@@ -47,25 +45,24 @@ export function choiceFor(texts, mode, labels, title) {
 }
 
 /**
- * How a paste goes in: the first way, in {@link MODES} order, that inserts anything
- * @param {Partial<Record<PasteMode, string>>} texts what each way inserts
- * @returns {PasteMode}
+ * @param {Partial<Record<PasteMode, string>>} texts
+ * @returns {PasteMode} the first mode in {@link MODES} order with non-empty text, else `plain`
  */
 export function firstMode(texts) {
     return MODES.find(mode => (texts[mode] ?? '') !== '') ?? 'plain';
 }
 
 /**
- * An address as a markdown link's destination
+ * Escapes parentheses so the URL can be a markdown link destination.
  * @param {string} address
  */
 const destination = address => address.replaceAll('(', '%28').replaceAll(')', '%29');
 
 /**
- * Puts a paste in another way, replacing exactly what it inserted
+ * Replaces the pasted range with the text for mode.
  * @param {Pick<EditorView, 'state' | 'dispatch'>} view
  * @param {PasteMode} mode
- * @returns {boolean} whether there was a paste to change
+ * @returns {boolean} false if there is no active choice or mode has no text
  */
 export function switchPaste(view, mode) {
     const choice = view.state.field(choiceField, false);
@@ -84,7 +81,7 @@ export function switchPaste(view, mode) {
 
 /**
  * @param {import('@codemirror/state').EditorState} state
- * @returns {boolean} whether there is a paste to change
+ * @returns {boolean} whether a paste choice is active
  */
 export function hasPasteChoice(state) {
     return Boolean(state.field(choiceField, false));
@@ -92,7 +89,7 @@ export function hasPasteChoice(state) {
 
 /**
  * @param {Pick<EditorView, 'state' | 'dispatch'>} view
- * @returns {boolean} whether there was a paste to change
+ * @returns {boolean} false if no paste choice is active
  */
 export function cyclePaste(view) {
     const choice = view.state.field(choiceField, false);
@@ -101,9 +98,9 @@ export function cyclePaste(view) {
 }
 
 /**
- * Closes the list of ways, or when it is closed the picker
+ * Closes the menu if open, otherwise the picker.
  * @param {Pick<EditorView, 'state' | 'dispatch'>} view
- * @returns {boolean} whether there was a picker
+ * @returns {boolean} false if no picker is shown
  */
 export function dismissPaste(view) {
     const choice = view.state.field(choiceField, false);
@@ -112,7 +109,7 @@ export function dismissPaste(view) {
     return true;
 }
 
-/** The picker's key for changing the way, as `aria-keyshortcuts` writes it, which the page's commands decide */
+/** The cycle shortcut in `aria-keyshortcuts` form; the page's command bindings supply it. */
 const pasteShortcut = Facet.define({
     /** @param {readonly (() => string | undefined)[]} values */
     combine: values => values[0] ?? (() => undefined),
@@ -189,9 +186,9 @@ function pickerDom(view, choice) {
 }
 
 /**
- * An address pasted over selected text goes in as it is, with the picker offering to make the selection a link to it
+ * A bare URL pasted over a single-line selection inserts the URL, and the picker offers `[selection](url)` instead.
  * @param {import('../macro-pill.js').Translate} t
- * @param {(choice: Choice | null) => void} offer sets the paste's picker
+ * @param {(choice: Choice | null) => void} offer receives the pending choice
  */
 function addressOverSelection(t, offer) {
     return EditorView.domEventHandlers({
@@ -217,14 +214,13 @@ function addressOverSelection(t, offer) {
 }
 
 /**
- * A paste goes in as plain text, as a text box takes it (as markdown when the clipboard has no plain text). For a moment
- * after a paste that could go in more than one way, a picker puts it in another: as markdown made from its HTML or as
- * the HTML, or, for an address pasted over selected text, as a link (a key the page binds cycles them, Escape
- * dismisses the picker).
+ * Pastes plain text by default, like a textarea (markdown if the clipboard has no plain text). When modes differ, a
+ * picker lets the user switch to markdown converted from the HTML, the sanitized HTML, or a link for a URL pasted over a
+ * selection. The picker closes on the next doc change; Escape dismisses it, and a page-bound key cycles modes.
  * @param {object} options
- * @param {(markdown: string) => string} options.shows what a markdown text shows, as the editor draws it
- * @param {() => string | undefined} [options.shortcut] the picker's key for changing the way, as `aria-keyshortcuts` writes it
- * @param {(html: string) => string} options.clean pasted HTML, safe to keep in the text
+ * @param {(markdown: string) => string} options.shows the visible text of markdown, as the editor renders it
+ * @param {() => string | undefined} [options.shortcut] cycle key in `aria-keyshortcuts` form
+ * @param {(html: string) => string} options.clean sanitizes pasted HTML
  * @param {import('../macro-pill.js').Translate} options.t
  * @returns {import('@codemirror/state').Extension}
  */

@@ -5,7 +5,6 @@
  */
 
 /**
- * Replaces a range with text and puts the cursor after it
  * @param {EditorView} view
  * @param {number} from
  * @param {number} to
@@ -20,7 +19,7 @@ const MENTION_BEFORE = /(?:^|[\s(["'*_])@[^\s@]*$/u;
 const LINE_BEFORE = 200;
 
 /**
- * People after `@`, written as the macro that names them
+ * Suggests `{{user}}` and `{{char}}` after `@`, labeled with the person's name.
  * @param {(macroName: string) => import('../macro-pill.js').MacroPerson | null} person
  * @returns {Suggest}
  */

@@ -13,23 +13,22 @@ const { EditorView, ViewPlugin, showTooltip } = cmView;
 
 /**
  * @typedef {object} MacroValueSource
- * @property {(source: string) => string | null | undefined} get a macro's value: undefined when the text came without it
- * @property {(macroName: string) => string | undefined} about what a mention says; undefined when the text came without it
- * @property {(macroName: string) => { avatar: string, name: string, about: string }[] | undefined} [people] the members a
- *   macro names where it names a group, with what their cards say; undefined where it names one person, or when the text
- *   came without them
+ * @property {(source: string) => string | null | undefined} get a macro's value; undefined if not yet fetched
+ * @property {(macroName: string) => string | undefined} about a mention's description; undefined if not yet fetched
+ * @property {(macroName: string) => { avatar: string, name: string, about: string }[] | undefined} [people] group
+ *   members for a macro that names a group; undefined for a single person or if not yet fetched
  */
 
 /**
  * @param {MacroValueSource} values
- * @param {string | undefined} name a macro's name
- * @returns {MacroPerson[] | null} the people its pill shows where it names a group; none where it names one person
+ * @param {string | undefined} name macro name
+ * @returns {MacroPerson[] | null} group members for the pill; null if the macro names one person
  */
 const groupPeople = (values, name) => (name ? memberPeople(values.people?.(name)) : null);
 
 /**
  * @param {string} source
- * @returns {Piece} a macro drawn as the text it is
+ * @returns {Piece} the macro rendered as its source text
  */
 function literalMacroPiece(source) {
     const piece = {
@@ -55,8 +54,9 @@ function macroNameOf(source) {
 }
 
 /**
- * Name macros drawn by their value, for reading: a person their name with their card on hover; one in text a model
- * wrote is drawn as written. A text drawn again when its values change draws its pieces again.
+ * Reader-surface pieces: name macros render as their value, mentions with the person's card on hover. Macros in
+ * model-written text (authorship.literal) render as source. `same` ignores the value, so a redraw is needed when values
+ * change.
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
@@ -82,15 +82,14 @@ export function macroValuePieces(values, person, t, authorship) {
 }
 
 /**
- * Name macros drawn as pills, for editing: one token Backspace deletes whole, showing its value; one whose value didn't
- * come with the text shows what it is, unmarked. Every macro while they are shown as written is drawn as written, and
- * so is one in text a model wrote.
+ * Editor pills: each macro is one atomic token showing its value, or its kind if the value is unknown. Returns undefined
+ * (render as source) when rawMacros(), when opened(from), or for model-written text.
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
- * @param {() => boolean} rawMacros whether macros are shown as written now
- * @param {(from: number) => boolean} [opened] whether the macro starting at a position is open for editing as written
- * @param {() => AuthorshipLookup | undefined} [authorship] where the text's macros are a model's now
+ * @param {() => boolean} rawMacros
+ * @param {(from: number) => boolean} [opened] whether the macro at from is open for source editing
+ * @param {() => AuthorshipLookup | undefined} [authorship]
  * @returns {(source: string, from: number) => Piece | undefined}
  */
 export function macroPills(values, person, t, rawMacros, opened = () => false, authorship = () => undefined) {
@@ -114,8 +113,8 @@ export function macroPills(values, person, t, rawMacros, opened = () => false, a
 }
 
 /**
- * Fills the tooltip beside the cursor with what a macro is and its value: a person their card, any other macro its
- * source with what the pill's tooltip notes and, for a value, the value
+ * Fills the cursor tooltip: person or group cards for mentions, otherwise the source, the description and the pill's
+ * note (or label, for value macros).
  * @param {HTMLElement} dom
  * @param {string} source
  * @param {MacroValueSource} values
@@ -152,12 +151,12 @@ function fillMacroDetails(dom, source, values, person, t) {
     }
 }
 
-/** Whether the editor has focus, for the tooltip, which only the focused editor shows */
+/** Only the focused editor shows the cursor tooltip. */
 const focused = StateEffect.define();
 
 /**
  * @param {import('@codemirror/state').EditorState} state
- * @returns {{ from: number, to: number } | null} the macro the cursor is in or beside
+ * @returns {{ from: number, to: number } | null} the macro at an empty selection's head
  */
 function macroAtCursor(state) {
     const { empty, head } = state.selection.main;
@@ -165,12 +164,12 @@ function macroAtCursor(state) {
 }
 
 /**
- * A tooltip beside the cursor while it is in or beside a macro, saying what the macro is and its value. It is drawn
- * above the cursor, where suggestions are not, and floats over the text without moving it.
+ * Tooltip describing the macro at the cursor. Shown above the cursor so it doesn't collide with suggestions; hidden for
+ * model-written text.
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
- * @param {() => AuthorshipLookup | undefined} [authorship] as for `macroPills`; a macro in text a model wrote has no tooltip
+ * @param {() => AuthorshipLookup | undefined} [authorship]
  * @returns {import('@codemirror/state').Extension}
  */
 export function macroCursorTooltip(values, person, t, authorship = () => undefined) {
@@ -210,7 +209,7 @@ export function macroCursorTooltip(values, person, t, authorship = () => undefin
 /**
  * @param {import('@codemirror/state').EditorState} state
  * @param {number} pos
- * @returns {{ from: number, to: number } | null} the macro the position is in or beside
+ * @returns {{ from: number, to: number } | null} the Macro node touching pos on either side
  */
 function macroAt(state, pos) {
     const tree = syntaxTree(state);
@@ -224,7 +223,7 @@ function macroAt(state, pos) {
 
 const openSource = StateEffect.define();
 
-/** The macro open for editing as written: until the cursor leaves it */
+/** Macro opened for source editing; cleared once the cursor leaves it. */
 const openedMacro = StateField.define({
     /** @returns {{ from: number, to: number } | null} */
     create: () => null,
@@ -241,9 +240,9 @@ const openedMacro = StateField.define({
 });
 
 /**
- * A double-click on a macro's pill opens it as written, to edit its source, until the cursor leaves it
- * @param {() => import('@codemirror/view').EditorView} viewOf the editor the extension is in
- * @param {() => void} redraw draws the text's macros again
+ * Double-clicking a `.macro-pill` opens the macro for source editing until the cursor leaves it.
+ * @param {() => import('@codemirror/view').EditorView} viewOf
+ * @param {() => void} redraw re-renders the pills; called when the macro closes
  * @returns {{ extension: import('@codemirror/state').Extension, isOpen: (from: number) => boolean }}
  */
 export function openableMacros(viewOf, redraw) {
@@ -277,23 +276,22 @@ export function openableMacros(viewOf, redraw) {
 
 /**
  * @typedef {object} MacroValueRequester
- * @property {(sources: string[]) => Promise<boolean>} requestMacros asks for the values of macros, answering whether
- *   that changed what is shown
- * @property {(sources: string[]) => Promise<boolean>} [refresh] asks for the values of macros known again, answering
- *   whether any changed
- * @property {(macroName: string) => string | undefined} [about] what a mention says, as it came with the values
- * @property {(macroName: string) => { avatar: string, name: string, about: string }[] | undefined} [people] the members
- *   a macro names where it names a group, as they came with the values
+ * @property {(sources: string[]) => Promise<boolean>} requestMacros fetches values; resolves true if any display changed
+ * @property {(sources: string[]) => Promise<boolean>} [refresh] refetches already-known values; resolves true if any
+ *   changed
+ * @property {(macroName: string) => string | undefined} [about] see MacroValueSource.about
+ * @property {(macroName: string) => { avatar: string, name: string, about: string }[] | undefined} [people] see
+ *   MacroValueSource.people
  */
 
 /**
- * Asks for the value of each macro the text comes to have without one: those it has when the editor starts, and those
- * typed or pasted, once the text has been still for a moment, in one request for all of them. A moment after an edit
- * it asks for the values of its macros again, since they may depend on it.
+ * Batches value requests for macros without a value: those present at startup, and those added by edits, ASK_DELAY ms
+ * after the last edit. REFRESH_DELAY ms after an edit, refreshes all macros, since values may depend on the text.
+ * Each source is requested at most once per editor.
  * @param {object} options
- * @param {MacroValueSource} options.values the values the text has
- * @param {MacroValueRequester} options.requester where the others are asked
- * @param {() => void} options.redraw draws the text's macros again
+ * @param {MacroValueSource} options.values
+ * @param {MacroValueRequester} options.requester
+ * @param {() => void} options.redraw re-renders the pills
  * @returns {import('@codemirror/state').Extension}
  */
 export function macroValueRequests({ values, requester, redraw }) {
@@ -336,7 +334,7 @@ export function macroValueRequests({ values, requester, redraw }) {
             });
         }
 
-        /** @returns {string[]} the macros in the text */
+        /** @returns {string[]} distinct macro sources in the whole document */
         macroSources() {
             const { state } = this.view;
             /** @type {Set<string>} */
@@ -365,5 +363,6 @@ export function macroValueRequests({ values, requester, redraw }) {
     });
 }
 
+/** Milliseconds. */
 const ASK_DELAY = 300;
 const REFRESH_DELAY = 2000;

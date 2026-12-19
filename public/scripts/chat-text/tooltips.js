@@ -4,7 +4,7 @@ import { unclippedSpace } from '../util/unclipped-space.js';
 const { tooltips } = cmView;
 
 /**
- * An editor's tooltips (its suggestions) placed in the space no element around it clips
+ * Keeps tooltips (suggestions) within unclippedSpace(view.dom), so overflow-clipping ancestors don't cut them off.
  * @returns {import('@codemirror/state').Extension}
  */
 export function editorTooltips() {
