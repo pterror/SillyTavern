@@ -4059,7 +4059,7 @@ export async function resolveClientToolHandoffLoop(initialData, owner) {
     }
 
     if (Array.isArray(data?.pending_tool_calls) && data.pending_tool_calls.length) {
-        throw new Error(`resolveClientToolHandoffLoop: no final reply after ${ToolManager.RECURSE_LIMIT} tool-call rounds`);
+        throw new Error(`No reply after ${ToolManager.RECURSE_LIMIT} tool-call rounds.`);
     }
 
     return data;
