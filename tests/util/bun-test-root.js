@@ -1,9 +1,9 @@
-// Preloaded into every `bun test` run (bunfig.toml): the run's root, opened by the first file's global and removed when
-// the process exits, its data root as every test's, and outgoing requests limited to this machine.
+// Preloaded into every `bun test` run (bunfig.toml): opens the run root (removed on exit by the process that opened
+// it), guards DATA_ROOT to it, and limits outgoing requests to loopback.
 import { closeRunRoot, guardDataRoot, openRunRoot } from './temp-run-root.js';
 import './outgoing-loopback-only.js';
 
-// Settings are strict under test (public/scripts/settings-strictness.js), in this process and the servers it starts.
+// Strict settings under test (public/scripts/settings-strictness.js); spawned servers inherit it.
 process.env.ST_STRICT_SETTINGS = '1';
 
 const openedHere = !process.env.ST_TEST_RUN_ROOT;

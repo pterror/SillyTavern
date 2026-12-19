@@ -8,8 +8,8 @@ export const WORKER_DONE_MARKER = 'E2E-WORKER-DONE';
 export const SEED_DONE_MARKER = 'E2E-SEED-DONE';
 
 /**
- * Where a run that did not pass leaves, for each worker root that failed or did not finish, what tells why: the failed
- * tests and the logs the server wrote, not the store. It holds the latest run's only: each run empties it first.
+ * Where a failed run copies, per failed or unfinished worker root (or unfinished seed), the FAILED_MARKER file and the
+ * server's `.log` files, not the store. Holds the latest run only: each run empties it first.
  */
 export const KEPT_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'test-results', 'run-roots');
 
@@ -31,7 +31,7 @@ function rootsToKeep(runRoot) {
 
 /**
  * @param {string} root
- * @returns {string[]} the files of the root that say what happened in it
+ * @returns {string[]} names of FAILED_MARKER and `.log` files directly in `root`
  */
 function filesTelling(root) {
     return fs.readdirSync(root, { withFileTypes: true })
@@ -58,11 +58,11 @@ function closeE2ERunRoot(runRoot) {
             const why = fs.existsSync(failedPath)
                 ? fs.readFileSync(failedPath, 'utf8').trim().split('\n').map(line => `    ${line}`).join('\n')
                 : path.basename(root) === 'seed'
-                    ? '    (the seed did not finish building)'
-                    : '    (no test failed here; the worker did not finish)';
+                    ? '    (seed build did not finish)'
+                    : '    (no failed test; worker did not finish)';
             return `  ${destination}\n${why}`;
         });
-        console.log(`e2e run did not pass; kept for inspection:\n${lines.join('\n')}`);
+        console.log(`e2e run failed; kept for inspection:\n${lines.join('\n')}`);
     }
     closeRunRoot(runRoot);
 }

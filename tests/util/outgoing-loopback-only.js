@@ -1,15 +1,15 @@
-// Preloaded into every `bun test` run (bun-test-root.js): the server's outgoing requests reach this machine only. A
-// request anywhere else is refused unless a test answers it (`mockOutgoing`).
+// Preloaded into every `bun test` run (bun-test-root.js): refuses the server's outgoing requests to non-loopback hosts
+// unless a test mocks them (`mockOutgoing`).
 import { isLoopbackHost } from '../e2e-loopback-only.js';
 import { OUTGOING_FETCH, mockOutgoing } from './outgoing-mock.js';
 
-/** fetchOutgoing itself, for a test of what it does with a host it can't reach (with the resolver faked) */
+/** The unguarded fetchOutgoing, for tests of its handling of unreachable hosts (with a faked resolver) */
 export const { fetchOutgoing: unguardedFetchOutgoing } = await import(OUTGOING_FETCH);
 
 await mockOutgoing(async (input, init, next) => {
     const url = new URL(input);
     if (!isLoopbackHost(url.hostname)) {
-        throw Object.assign(new Error(`Tests reach this machine only, so ${url.origin} was refused`), { code: 'TEST_NOT_LOOPBACK' });
+        throw Object.assign(new Error(`Refused outgoing request to ${url.origin}: tests allow loopback hosts only`), { code: 'TEST_NOT_LOOPBACK' });
     }
     return next(input, init);
 });

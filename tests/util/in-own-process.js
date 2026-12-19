@@ -7,12 +7,12 @@ import { testTmpdir } from './temp-run-root.js';
 const REPO = path.resolve(import.meta.dirname, '../..');
 
 /**
- * Calls the export `name` of the module `file` with `args` in a process of its own, with the store engine set, and
- * returns what it returned, through JSON with bigints as strings. A store a process has closed keeps its files open
- * in that process until it ends, and a script that refuses while another process has a store open would refuse.
+ * Calls export `name` of module `file` with `args` in a child process with the store engine set, and returns the
+ * result through JSON (bigints as strings). Needed because a closed store keeps its files open until its process
+ * exits, and scripts refuse to run while another process has a store open.
  * @param {string} file an absolute path
  * @param {string} name
- * @param {...unknown} args each one through JSON
+ * @param {...unknown} args JSON-serialized
  * @returns {any}
  */
 export function inOwnProcess(file, name, ...args) {

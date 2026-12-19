@@ -30,8 +30,8 @@ function markDepths(requests) {
 }
 
 /**
- * Waits until the page has no request in flight and has started none for QUIET_MS, so what an earlier action still
- * asks for isn't counted as the next one's.
+ * Waits until the page has no request in flight and has started none for QUIET_MS, so an earlier action's requests
+ * aren't counted for the next one.
  * @param {import('@playwright/test').Page} page
  */
 async function settle(page) {
@@ -63,7 +63,7 @@ async function settle(page) {
 }
 
 /**
- * `act` must be a real pointer or key input: the action's start is that input's event time.
+ * `act` must perform a real pointer or key input: `inputAt` is that event's timestamp.
  * @param {import('@playwright/test').Page} page
  * @param {{ action: string, profile: string, act: () => Promise<void>, visible: { selector: string, text?: string } }} options
  * @returns {Promise<ActionTrace>}

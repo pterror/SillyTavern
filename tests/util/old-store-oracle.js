@@ -142,7 +142,7 @@ export async function oldStoreOracle(suite, module, directoriesOf, { files: trac
         const entry = log[at++];
         const got = encode(args, directoriesOf());
         if (!entry || entry.fn !== fn || entry.args !== hashOf(got)) {
-            throw new Error(`old store call ${at - 1} of "${name}" was ${fn}(${got.slice(0, 300)}), recorded ${entry ? `a call to ${entry.fn}` : 'nothing'}${entry?.fn === fn ? ' with other arguments' : ''}`);
+            throw new Error(`oldStoreOracle: call ${at - 1} in "${name}" is ${fn}(${got.slice(0, 300)}), fixture has ${entry ? entry.fn : 'no call'}${entry?.fn === fn ? ' with different arguments' : ''}`);
         }
         if (entry.files) applyFiles(directoriesOf().root, entry.files);
         while (log[at]?.event !== undefined) {
@@ -207,7 +207,7 @@ export async function oldStoreOracle(suite, module, directoriesOf, { files: trac
             if (log.length) fs.writeFileSync(path.join(dir, fixtureName(name)), JSON.stringify({ test: name, calls: log }) + '\n');
             return;
         }
-        if (at !== log.length) throw new Error(`"${name}" made ${at} of the ${log.length} old store calls recorded`);
+        if (at !== log.length) throw new Error(`oldStoreOracle: "${name}" made ${at} of ${log.length} recorded calls`);
     }
 
     return { store, begin, end };

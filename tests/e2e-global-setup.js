@@ -13,7 +13,7 @@ export default async function globalSetup() {
     const testsDir = path.dirname(fileURLToPath(import.meta.url));
     const seeded = spawnSync(process.execPath, [path.join(testsDir, 'e2e-seed-store.js'), seedRoot, ACCOUNT_HANDLE], { cwd: testsDir, stdio: 'inherit' });
     if (seeded.status !== 0) {
-        throw new Error(`seeding the converted store failed (code ${seeded.status}, signal ${seeded.signal})`);
+        throw new Error(`e2e-seed-store.js failed (code ${seeded.status}, signal ${seeded.signal})`);
     }
     const server = await startServer(seedRoot, { accounts: true });
     try {
@@ -34,7 +34,8 @@ export default async function globalSetup() {
             const page = await browser.newPage({ baseURL: server.baseURL, storageState });
             await page.goto('/');
             await page.locator('dialog[open] .onboarding').waitFor({ state: 'visible' });
-            // A reader's macro request can carry the pending onboarding settings before the save debounce fires.
+            // A /api/macros/values request can carry the pending onboarding settings before the save-partial
+            // debounce fires, so either response may be the one that saves `firstRun: false`.
             const saved = page.waitForResponse(response => {
                 if (!response.ok()) return false;
                 const pathname = new URL(response.url()).pathname;

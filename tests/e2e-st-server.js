@@ -5,13 +5,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { testCacheDir } from './util/temp-run-root.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// The page build of the repo's own folder is the one a running server serves; a test server builds its own.
+// Separate page build for test servers, so they don't overwrite the build a running dev server serves.
 const uiDist = testCacheDir('e2e-ui');
 const loopbackOnly = path.join(path.dirname(fileURLToPath(import.meta.url)), 'e2e-loopback-only.js');
 
 /**
  * @param {string} dataRoot
- * @returns {string} the file a test server writes each outgoing request it refused to (`e2e-loopback-only.js`)
+ * @returns {string} `ST_E2E_REJECTED_LOG` for a test server: where `e2e-loopback-only.js` logs refused requests
  */
 export function rejectedLogOf(dataRoot) {
     return path.join(dataRoot, 'rejected-outgoing.log');
@@ -31,9 +31,9 @@ function getFreePort() {
 
 /**
  * @param {string} dataRoot
- * @param {{ accounts?: boolean, port?: number }} [options] `accounts`: with user accounts on, each request is served as
- *   the account its session logged into; `port`: the port to serve on, for a server started again at the same address
- *   (a free one when not given)
+ * @param {{ accounts?: boolean, port?: number }} [options] `accounts`: enable user accounts
+ *   (SILLYTAVERN_ENABLEUSERACCOUNTS); `port`: port to listen on, for restarting a server at the same address (default:
+ *   a free port)
  * @returns {Promise<{ baseURL: string, port: number, stop: () => Promise<void> }>}
  */
 export async function startServer(dataRoot, { accounts = false, port: given } = {}) {
@@ -41,7 +41,7 @@ export async function startServer(dataRoot, { accounts = false, port: given } = 
     const server = spawn(process.execPath, [
         '--import', pathToFileURL(loopbackOnly).href,
         'server.js',
-        // Relative, as the default config's `./data` is.
+        // Relative, like the default config's `./data`.
         '--dataRoot', path.relative(repoRoot, dataRoot),
         '--configPath', path.join(dataRoot, 'config.yaml'),
         '--port', String(port),
@@ -61,7 +61,7 @@ export async function startServer(dataRoot, { accounts = false, port: given } = 
     try {
         while (true) {
             if (!isRunning()) {
-                throw new Error(`server.js exited before answering (code ${server.exitCode}, signal ${server.signalCode})`);
+                throw new Error(`server.js exited before responding (code ${server.exitCode}, signal ${server.signalCode})`);
             }
             try {
                 await fetch(`${baseURL}/`, { redirect: 'manual' });

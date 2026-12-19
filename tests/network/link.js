@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
 /**
- * One-way: a round trip pays `delayMs` twice.
+ * `delayMs` is one-way: a round trip adds it twice.
  * @typedef {{ name: string, delayMs: number, jitterMs: number, rateKbit: number, lossPercent: number }} LinkProfile
  */
 
@@ -36,7 +36,8 @@ function netemArgs(profile) {
 }
 
 /**
- * Needs CAP_NET_ADMIN on the loopback, which `bun run test:network` gets from its own user and network namespace.
+ * Routes traffic to and from `port` on `lo` through a netem qdisc that `setLink` reshapes. Needs CAP_NET_ADMIN on `lo`;
+ * `bun run test:network` gets it from its own user and network namespace.
  * @param {number} port
  */
 export function shapePort(port) {

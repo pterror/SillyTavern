@@ -1,14 +1,14 @@
 import { jest } from 'bun:test';
 
-/** Resolves once the promise jobs pending now, and those they queue in turn, have run. */
+/** Resolves after the pending promise jobs, and the jobs they queue, have run. */
 export function flushPromiseJobs() {
     return new Promise(resolve => setImmediate(resolve));
 }
 
 /**
- * Jest's `advanceTimersByTimeAsync`, which bun:test lacks: moves the fake clock `ms` on, firing the timers due by then
- * one at a time in order, with pending promise jobs run first and after each, so a timer set by a job within the time
- * fires too. A timer set during the advance for exactly its end is left pending. Fake timers must be in use.
+ * Jest's `advanceTimersByTimeAsync`, missing from bun:test: advances the fake clock by `ms`, firing due timers one at
+ * a time in order and flushing promise jobs before and after each, so timers that jobs set within the window fire too.
+ * A timer set during the advance for exactly the end time stays pending. Requires fake timers.
  * @param {number} ms
  */
 export async function advanceTimersByTimeAsync(ms) {

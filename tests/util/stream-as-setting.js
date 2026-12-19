@@ -1,8 +1,9 @@
 import { writeSettingsKeys } from '../../src/settings-store.js';
 
 /**
- * Whether a reply streams is a stored setting the server reads. Tests that ask for a streamed or a whole reply per
- * request store it before the request reaches the route.
+ * Middleware that writes a request's `stream`/`streaming` flag to the backends' streaming settings before the route
+ * runs, since the server reads streaming from stored settings, not the request. Only for requests naming an owner
+ * (`owner_id`, `character_avatar` or `group_id`).
  * @returns {import('express').RequestHandler}
  */
 export function streamAsSetting() {

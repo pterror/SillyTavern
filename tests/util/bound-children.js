@@ -1,10 +1,9 @@
-// Every process a test run starts dies when the process that started it dies, however that one ends (SIGKILL
-// included): on Linux each child is started under `setpriv --pdeathsig KILL`. A test run loads this module into each of
-// its Bun processes (`openRunRoot` adds it to `BUN_OPTIONS`), so the binding holds down the whole tree: runner,
-// workers, the servers and helpers the tests start, and theirs.
+// Binds each child process of a test run to its parent: on Linux every child starts under `setpriv --pdeathsig KILL`,
+// so it dies when its parent dies, SIGKILL included. `openRunRoot` adds this module to `BUN_OPTIONS`, so every Bun
+// process of the run loads it and the binding covers the whole tree (runner, workers, servers, helpers).
 //
-// The kernel sends the signal when the *thread* that forked the child exits, so a child started from a worker thread
-// dies with that thread.
+// The kernel sends the signal when the forking *thread* exits, so a child spawned from a worker thread dies with that
+// thread.
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,11 +61,12 @@ function install() {
     if (process.platform !== 'linux' || prototype[INSTALLED]) return;
     const setpriv = findSetpriv();
     if (!setpriv) {
-        throw new Error('A test run on Linux needs `setpriv` (util-linux) to bind the processes it starts to their parents');
+        throw new Error('Test runs on Linux need `setpriv` (util-linux) to bind child processes to their parents');
     }
     prototype[INSTALLED] = true;
 
-    // `spawn`, `fork`, `exec` and `execFile` all start their child here, with the shell already resolved into `file`.
+    // `spawn`, `fork`, `exec` and `execFile` all go through `ChildProcess.prototype.spawn`, with any shell already
+    // resolved into `options.file`.
     const spawn = prototype.spawn;
     prototype.spawn = function (/** @type {any} */ options) {
         return spawn.call(this, { ...options, file: setpriv, args: [setpriv, ...boundArgs(options.file, options.args.slice(1))] });

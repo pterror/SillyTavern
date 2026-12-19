@@ -4,19 +4,18 @@ import net from 'node:net';
 import tls from 'node:tls';
 
 /**
- * The e2e harness reaches loopback only: no test may reach a real service. Loaded into each e2e server (`--import`,
- * `e2e-st-server.js`), it refuses the server's outgoing requests to anything else, before any name is looked up or
- * connection made (fetchOutgoing, name lookups, and TCP and TLS connections), and writes each one to the file
- * `ST_E2E_REJECTED_LOG` names, which fails the test that made it (`frontend/fixtures.js`). The page's own requests are
- * kept in there too. The default API, AI Horde, which every new account and every page's status check asks, is
- * answered by a stand-in for a working Horde, which isn't counted: one text model (`HORDE_MODEL`), and every generation
- * answered with `HORDE_REPLY`. A request to a Horde route the stand-in doesn't answer is refused like any other. A test
- * that wants replies of its own connects a local mock.
+ * Restricts e2e servers to loopback so no test reaches a real service. Loaded into each e2e server with `--import`
+ * (`e2e-st-server.js`). Refuses non-loopback targets before any lookup or connection (fetchOutgoing, `dns.lookup`,
+ * `net.connect`, `tls.connect`) and appends each refused target to `ST_E2E_REJECTED_LOG`, which fails the test
+ * (`frontend/fixtures.js`); the page's own refused requests are logged there too. AI Horde, the default API that new
+ * accounts and the page's status check query, is answered by a stand-in that isn't logged: one text model
+ * (`HORDE_MODEL`), every generation answered with `HORDE_REPLY`. Horde routes the stand-in doesn't serve are refused
+ * like any other. Tests that need other replies use a local mock.
  */
 
 /**
  * @param {string} host a host name or address, IPv6 ones bracketed or not
- * @returns {boolean} whether it is this machine's loopback
+ * @returns {boolean} whether it is a loopback host
  */
 export function isLoopbackHost(host) {
     const bare = host.replace(/^\[|\]$/g, '').toLowerCase();
@@ -25,7 +24,7 @@ export function isLoopbackHost(host) {
 
 /**
  * @param {URL} url
- * @returns {boolean} whether a request to it leaves the machine: a network URL whose host isn't loopback
+ * @returns {boolean} whether it is an http(s)/ws(s) URL with a non-loopback host
  */
 export function leavesMachine(url) {
     return ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) && !isLoopbackHost(url.hostname);
@@ -35,7 +34,7 @@ const REJECTED_CODE = 'E2E_NOT_LOOPBACK';
 
 const log = process.env.ST_E2E_REJECTED_LOG;
 
-/** The one text model the Horde stand-in serves */
+/** The only text model the Horde stand-in serves */
 export const HORDE_MODEL = 'e2e/Horde-Model';
 
 const HORDE_ANSWERS = Object.freeze({
@@ -45,7 +44,7 @@ const HORDE_ANSWERS = Object.freeze({
     'https://raw.githubusercontent.com/db0/AI-Horde-text-model-reference/main/db.json': {},
 });
 
-/** The text the Horde stand-in's worker writes for every generation */
+/** Text of every Horde stand-in generation */
 export const HORDE_REPLY = 'A reply from the e2e Horde.';
 
 const HORDE_JOB = 'e2e-horde-job';
@@ -54,8 +53,8 @@ const HORDE_JOB_STATUS = `https://aihorde.net/api/v2/generate/text/status/${HORD
 /**
  * @param {URL} url
  * @param {RequestInit | undefined} init
- * @returns {Response | null} what a working Horde answers, for the requests the stand-in serves: its status, models and
- *   workers, and a text generation, which is done at its first status check
+ * @returns {Response | null} the stand-in's response for heartbeat, models, workers and text generation (done at
+ *   the first status check); null for other requests
  */
 function hordeAnswer(url, init) {
     const method = (init?.method ?? 'GET').toUpperCase();
@@ -71,7 +70,7 @@ function hordeAnswer(url, init) {
 /** @param {string} target */
 function rejected(target) {
     if (log) fs.appendFileSync(log, `${target}\n`);
-    return Object.assign(new Error(`The e2e harness reaches loopback only, so ${target} was refused`), { code: REJECTED_CODE });
+    return Object.assign(new Error(`Refused outgoing request to ${target}: e2e servers allow loopback hosts only`), { code: REJECTED_CODE });
 }
 
 if (log) {
@@ -85,8 +84,8 @@ if (log) {
     });
 
     /**
-     * @param {unknown[]} args net.connect's or tls.connect's
-     * @returns {string | null} the host it connects to; null for a local socket path
+     * @param {unknown[]} args arguments of net.connect or tls.connect
+     * @returns {string | null} the target host; null for a local socket path
      */
     const hostOf = args => {
         const [first, second] = args;
@@ -102,7 +101,7 @@ if (log) {
 
     /**
      * @param {string} hostname
-     * @returns {NodeJS.ErrnoException | null} why a lookup of it is refused; null when it may be looked up
+     * @returns {NodeJS.ErrnoException | null} the rejection; null for loopback hosts
      */
     const lookupError = hostname => {
         if (isLoopbackHost(hostname)) return null;

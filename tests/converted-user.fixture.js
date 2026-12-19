@@ -123,7 +123,8 @@ export async function namedChat(store, owner, name, messages, { session, metadat
 }
 
 /**
- * The line to the message a bookmark of that name names.
+ * Messages from the root to the message bookmark `name` points at; `[]` for a bookmark at no message, undefined if
+ * there is no such bookmark.
  * @param {import('../src/user-stores.js').UserStore} store
  * @param {{ avatar?: string, group?: string }} owner
  * @param {string} name

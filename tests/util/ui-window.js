@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 const REF = '\u0000ref';
 
 /**
- * What a window holds, as plain data kept by the push protocol of `packages/protocol` (the page's client keeps the
- * same in a Solid store).
+ * A window's entities as plain data, updated by applying `packages/protocol` pushes (the page's client keeps the same
+ * in a Solid store).
  */
 export function windowCopy() {
     /** @type {Map<string, Record<string, any>>} */
@@ -60,12 +60,12 @@ export function windowCopy() {
 }
 
 /**
- * A window as a test sees it: what the server pushes it, and the actions it sends.
+ * Test client for a UI window: connects to `ui`, records and applies pushes, and sends actions to `/api/ui/action`.
  * @param {{ router: any, connect: Function }} ui
  * @param {import('express').Express} app an app that serves `ui.router` at `/api/ui/action` for `user`
  * @param {{ handle: string, directories: { root: string } }} user
  * @param {string} home
- * @param {Record<string, string>} [pages] the window's page tabs: by session, the session each acts for
+ * @param {Record<string, string>} [pages] page tab session -> session it acts for
  */
 export async function uiWindow(ui, app, user, home, pages = {}) {
     const copy = windowCopy();
@@ -90,8 +90,8 @@ export async function uiWindow(ui, app, user, home, pages = {}) {
     /**
      * @param {string} type
      * @param {unknown} payload
-     * @param {string} [session] the tab acting
-     * @returns {Promise<any>} the answer, once the window shows what the action did
+     * @param {string} [session] session of the acting tab
+     * @returns {Promise<any>} the answer, after the pushes up to `answer.at.seq` are applied
      */
     async function act(type, payload, session = home) {
         const res = await fetch(`http://127.0.0.1:${/** @type {any} */ (server.address()).port}/api/ui/action`, {

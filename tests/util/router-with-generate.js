@@ -1,7 +1,8 @@
 import express from 'express';
 
 /**
- * A backend's routes with its generation handler at `path`, which the app reaches only through /api/generation.
+ * Wraps a backend's `router` and mounts `generate` at `path`; in the app that handler is reachable only through
+ * /api/generation.
  * @param {import('express').Router} router
  * @param {import('express').RequestHandler} generate
  * @param {string} [path]

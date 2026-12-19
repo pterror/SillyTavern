@@ -17,7 +17,7 @@ const test = base.extend({
 });
 
 for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'], PROFILES.lossy]) {
-    test(`makes one request per action on ${profile.name}`, async ({ page }, testInfo) => {
+    test(`UI actions: at most one request each on the ${profile.name} link`, async ({ page }, testInfo) => {
         setLink(PROFILES.local);
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startLlamaCpp({ reply: n => `Mock reply ${n} ${s}.` });
@@ -94,7 +94,7 @@ for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'
 
             setLink(PROFILES.local);
             const charactersTabs = page.locator('#layout_right .tab-strip > [role=tab]:has-text("Characters") .tab-strip-close');
-            // The right area may be hidden, its tabs with it
+            // dispatchEvent: the close buttons may be hidden along with #layout_right
             while (await charactersTabs.count()) await charactersTabs.first().dispatchEvent('click');
             setLink({ ...profile });
             await run({
@@ -145,8 +145,8 @@ for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'
                 expect.soft(trace.requests.length, `${trace.action}: requests\n${describeTrace(trace)}`).toBeLessThanOrEqual(1);
                 expect.soft(trace.roundTrips, `${trace.action}: round trips in sequence\n${describeTrace(trace)}`).toBeLessThanOrEqual(1);
             }
-            expect.soft(send.visibleMs, `send: time to the message shown\n${describeTrace(send)}`).not.toBeNull();
-            expect.soft(/** @type {number} */ (send.visibleMs), `send: time to the message shown\n${describeTrace(send)}`).toBeLessThan(SEND_BUDGET_MS);
+            expect.soft(send.visibleMs, `send: ms until the message shows\n${describeTrace(send)}`).not.toBeNull();
+            expect.soft(/** @type {number} */ (send.visibleMs), `send: ms until the message shows\n${describeTrace(send)}`).toBeLessThan(SEND_BUDGET_MS);
         } finally {
             setLink(PROFILES.local);
             fs.mkdirSync(testInfo.project.outputDir, { recursive: true });

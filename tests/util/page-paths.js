@@ -1,5 +1,5 @@
-// Preloaded into the page's unit tests (tests/bunfig.toml): the page's absolute imports, which the server serves, resolved
-// to the files they name.
+// Preloaded into page unit tests (tests/bunfig.toml): resolves the page's server-absolute imports (`/scripts/...`,
+// `/ui/entry.js`) to files in the repo.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plugin } from 'bun';

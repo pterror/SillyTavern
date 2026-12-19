@@ -1,7 +1,8 @@
 import { closeRunRoot, openRunRoot } from './temp-run-root.js';
 
 /**
- * Opens the run root, and provides it to the tests as `inject('testTmpdir')`.
+ * Vitest global setup: opens the run root and provides it as `inject('testTmpdir')`; teardown closes it if this
+ * process opened it.
  * @param {{ provide: (key: string, value: unknown) => void }} project
  */
 export default function setup({ provide }) {

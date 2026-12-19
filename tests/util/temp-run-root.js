@@ -7,18 +7,18 @@ import yaml from 'yaml';
 
 import './bound-children.js';
 
-// A run root is `<base>/st-test-run-<pid>-<start>-<kind>-<random>`, named for the process that owns it: its pid and,
-// on Linux, its start time in clock ticks since boot (`/proc/<pid>/stat`), so a reused pid is not taken for the owner.
-// The Rust tests (`core/test-run-root`) make and sweep run roots under the same name and base.
+// Run root path: `<base>/st-test-run-<pid>-<start>-<kind>-<random>`, where pid and start (on Linux, clock ticks since
+// boot from `/proc/<pid>/stat`) identify the owning process, so a reused pid doesn't pass for the owner. The Rust
+// tests (`core/test-run-root`) create and sweep run roots with the same name format and base.
 const PREFIX = 'st-test-run-';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const boundChildren = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bound-children.js');
-// A tmpfs keeps the run's files off the disk, and is one place for every shell however its TMPDIR is set.
+// tmpfs keeps run files off the disk, and is the same path for every shell regardless of TMPDIR.
 const SHM = '/dev/shm';
 
 /**
  * @param {number} pid
- * @returns {string | null} the process's start time, or null when it is not running or the system has no `/proc`
+ * @returns {string | null} the process start time, or null if it isn't running or there is no `/proc`
  */
 function startTime(pid) {
     try {
@@ -49,7 +49,7 @@ function isAlive(pid, start) {
 }
 
 /**
- * Kills each process left of the run whose root this is: every one started in a run has the root in its environment.
+ * Kills the leftover processes of the run at `runRoot`, found by `ST_TEST_RUN_ROOT=<runRoot>` in their environment.
  * @param {string} runRoot
  */
 function killProcessesOf(runRoot) {
@@ -75,7 +75,7 @@ function killProcessesOf(runRoot) {
 }
 
 /**
- * Removes every run root whose owner is no longer running, and the processes left of its run.
+ * Removes run roots whose owner process is dead, killing their leftover processes.
  */
 function removeDeadRunRoots() {
     const base = runRootBase();
@@ -112,7 +112,7 @@ export function isWithin(root, target) {
 }
 
 /**
- * The run's config: the default config with its data root in the run.
+ * Writes `<runRoot>/config.yaml`: default/config.yaml with `dataRoot` set to `<runRoot>/data`.
  * @param {string} runRoot
  * @returns {string} the run's data root
  */
@@ -134,10 +134,10 @@ export function runDataRoot(runRoot) {
 }
 
 /**
- * Opens the run's root once per run; `ST_TEST_RUN_ROOT` names it to every process of the run. Its `config.yaml` and
- * `data` are the only config and data root the run may use, and every temp dir of the run is under it (`TMPDIR`).
- * Every Node process of the run loads `bound-children.js`. The process that opens it removes it when the run ends
- * (`closeRunRoot`); one whose owner died is removed, with what is left of its run, by the next run to open one.
+ * Creates the run root once per run and exports it as `ST_TEST_RUN_ROOT`; later calls in the run return it. Its
+ * `config.yaml` and `data` are the only config and data root the run may use, and `TMPDIR` points into it. Adds
+ * `bound-children.js` to `BUN_OPTIONS`. The opening process removes it with `closeRunRoot`; roots of dead owners are
+ * removed, with their leftover processes, by the next `openRunRoot`.
  * @param {string} kind
  * @returns {string}
  */
@@ -156,26 +156,26 @@ export function openRunRoot(kind) {
 }
 
 /**
- * @returns {string} the run's root, the place for every temp dir a test makes
+ * @returns {string} the run root, where tests create all temp dirs
  */
 export function testTmpdir() {
     const runRoot = process.env.ST_TEST_RUN_ROOT;
     if (!runRoot) {
-        throw new Error('A test makes its temp dirs in its run\'s root: run it through its suite (`bun test`, playwright, `vp test`)');
+        throw new Error('ST_TEST_RUN_ROOT is not set: run tests through their suite (`bun test`, playwright, `vp test`)');
     }
     return runRoot;
 }
 
 /**
  * @param {string} name
- * @returns {string} the checkout's one place for what the tests keep between runs, by name
+ * @returns {string} `node_modules/.cache/st-tests/<name>`, for test data kept between runs
  */
 export function testCacheDir(name) {
     return path.join(repoRoot, 'node_modules', '.cache', 'st-tests', name);
 }
 
 /**
- * Makes `globalThis.DATA_ROOT` the run's data root, and refuses one outside the run's root.
+ * Sets `globalThis.DATA_ROOT` to the run's data root; assigning a path outside `runRoot` throws.
  * @param {string} runRoot
  */
 export function guardDataRoot(runRoot) {

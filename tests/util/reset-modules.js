@@ -1,7 +1,7 @@
 /**
- * Jest's `resetModules`, which bun:test lacks: every module loaded so far is evaluated afresh by its next import, so
- * module state starts over. Modules already imported keep the instances they hold; `mock.module` mocks stay in place.
- * As Jest's does, it clears the recorded calls of mock functions that are globals (a mocked `fetch`).
+ * Jest's `resetModules`, missing from bun:test: clears the module cache, so the next import of each module
+ * re-evaluates it. Existing imports keep their instances; `mock.module` mocks stay. Like Jest, also calls `mockClear`
+ * on global mock functions (e.g. a mocked `fetch`).
  */
 export function resetModules() {
     for (const key of Object.keys(require.cache)) delete require.cache[key];
