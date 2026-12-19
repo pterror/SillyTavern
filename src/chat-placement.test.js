@@ -75,7 +75,7 @@ async function fresh(engine) {
 }
 
 for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: a cut everywhere merges what it moves into the same messages there`, async () => {
+    test(`${kind}: full cut merges into identical messages`, async () => {
         const { store, chats, t, id, send, textsUnder, visible, duplicates } = await fresh(engine);
         await send(null, ['g', 'ux', 'c1', 'u2', 'mine']);
         await send('g', ['c1!']);
@@ -92,7 +92,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: a cut from the path merges what it moves and copies into the same messages there`, async () => {
+    test(`${kind}: path cut merges moved and copied messages`, async () => {
         const { store, chats, t, id, send, textsUnder, visible, visibleIds, duplicates } = await fresh(engine);
         await send(null, ['g', 'ux', 'c1', 'u2']);
         await send('c1', ['u3']);
@@ -105,18 +105,18 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(await duplicates(), []);
         assert.deepEqual(await textsUnder(id.g), ['ux', 'c1']);
         assert.deepEqual(await visible(), ['g', 'c1', 'u2']);
-        assert.equal((await visibleIds())[2], theirs, 'the session is on the message the moved one merged into');
-        assert.deepEqual(await textsUnder(id.c1), ['u3'], 'the cut keeps what is still under the range');
+        assert.equal((await visibleIds())[2], theirs, 'session on merge target');
+        assert.deepEqual(await textsUnder(id.c1), ['u3'], 'cut keeps remaining children');
         await store.close();
     });
 
-    test(`${kind}: a graft merges the message it puts under into the same message there`, async () => {
+    test(`${kind}: graft merges into identical message`, async () => {
         const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
         await send(null, ['g', 'u1', 'c1']);
         await send('g', ['mid']);
         const [, keptBelow] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.mid, contents: [said('u1'), said('c2')], actor: a })).node_ids;
         const grafted = /** @type {any} */ (await chats.graftMessage({ tree: t, treeSpeaker: ivy, after: id.g, before: id.u1, content: said('mid'), actor: a }));
-        assert.equal(grafted.node_id, id.mid, 'the grafted message is the one already there');
+        assert.equal(grafted.node_id, id.mid, 'graft returns existing node');
         assert.deepEqual(await duplicates(), []);
         assert.deepEqual(await textsUnder(id.g), ['mid']);
         assert.deepEqual(await textsUnder(id.mid), ['u1']);
@@ -125,7 +125,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: an edit that changes only its author merges into the same message`, async () => {
+    test(`${kind}: author-only edit merges`, async () => {
         const { store, chats, t, id, send, under, duplicates } = await fresh(engine);
         await send(null, ['g']);
         const mine = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [{ ...said('hi'), is_user: true, name: 'You' }], actor: a })).node_ids[0];
@@ -138,7 +138,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: edits in one request that make two messages the same message leave one`, async () => {
+    test(`${kind}: batched edits making duplicates leave one`, async () => {
         const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
         await send(null, ['g', 'c1']);
         await send('g', ['c2']);
@@ -155,7 +155,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: a move keeps messages with other state changes apart and merges those with the same`, async () => {
+    test(`${kind}: move: merge by state changes`, async () => {
         const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
         await send(null, ['g', 'ux']);
         const gold = (/** @type {number} */ value) => [[{ key: 'gold', value }]];
@@ -171,7 +171,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: no sequence of operations leaves two messages under one parent the same message`, async () => {
+    test(`${kind}: no operation sequence leaves duplicate siblings`, async () => {
         let seed = 0x5eed;
         const random = () => {
             seed = (seed + 0x6d2b79f5) | 0;

@@ -45,7 +45,7 @@ test('creates no bookmark and keeps the previous line listed on a new chat', asy
     const { chats, t, actor, reply, list } = await chatWithReply();
     assert.deepEqual((await list()).map(r => r.at), [reply]);
     assert.deepEqual(await chats.goTo({ tree: t, node_id: null, actor }), { ok: true });
-    assert.deepEqual((await list()).map(r => r.at), [reply], 'the line it left is listed');
+    assert.deepEqual((await list()).map(r => r.at), [reply], 'left line listed');
     assert.deepEqual((await chats.bookmarks({ tree: t, limit: 10 })).rows, []);
     assert.equal((await chats.pointer(actor.session)).at, null);
     assert.equal((await chats.load({ tree: t, at: reply })).messages.at(-1).mes, 'How are you?');
@@ -63,7 +63,7 @@ test('keeps a manually saved bookmark on a new chat', async () => {
     assert.equal((await chats.pointer(actor.session)).at, null);
 });
 
-test('going to a message shows the line under it that the tab showed', async () => {
+test('goTo shows the tab\'s line under the message', async () => {
     const { chats, t, actor, greeting, reply } = await chatWithReply();
     assert.ok((await chats.goTo({ tree: t, node_id: null, actor })).ok);
     assert.ok((await chats.goTo({ tree: t, node_id: greeting, actor })).ok);

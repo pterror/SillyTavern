@@ -72,7 +72,7 @@ async function fresh(engine) {
 }
 
 for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: offers every member's card greetings in member then card order`, async () => {
+    test(`${kind}: lists member card greetings in member, card order`, async () => {
         const { store, chats, t, listed, defaultGreetingText } = await fresh(engine);
         const { all, o } = await listed();
         assert.deepEqual(all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', false]]);
@@ -80,34 +80,34 @@ for (const [kind, engine] of Object.entries(testEngines())) {
             ['Ann', 0, '/thumbnail?type=avatar&file=ann.png'], ['Ann', 1, '/thumbnail?type=avatar&file=ann.png'],
             ['Bo', 0, '/thumbnail?type=avatar&file=bo.png'], ['Bo', 4, '/thumbnail?type=avatar&file=bo.png'],
         ]);
-        assert.equal(await defaultGreetingText(), 'Ann 1', 'a new chat shows its first member\'s default');
-        assert.deepEqual(await chats.endOwner({ tree: t, actor: a }), { tree: ann.id, greeting: 1 }, 'text written answers the member\'s greeting');
+        assert.equal(await defaultGreetingText(), 'Ann 1', 'new chat: first member default greeting');
+        assert.deepEqual(await chats.endOwner({ tree: t, actor: a }), { tree: ann.id, greeting: 1 }, 'textWritten for member greeting');
 
         members = [bo.id, ann.id];
-        assert.deepEqual((await listed()).all.map(x => x[1]), ['Bo 0', 'Bo 4', 'Ann 0', 'Ann 1'], 'members in their order');
+        assert.deepEqual((await listed()).all.map(x => x[1]), ['Bo 0', 'Bo 4', 'Ann 0', 'Ann 1'], 'member order');
         assert.equal(await defaultGreetingText(), 'Bo 0');
         await store.close();
     });
 
-    test(`${kind}: stores a member's greeting in that greeting's group`, async () => {
+    test(`${kind}: stores member greeting in its group`, async () => {
         const { store, chats, t, listed, store1, decodedOf } = await fresh(engine);
         const node = await store1(by(bo, 'Bo 4', { greeting_id: 4 }));
         const { stored, message } = await decodedOf(node);
-        assert.equal(stored.speaker, bo.id, 'the opening records its member');
+        assert.equal(stored.speaker, bo.id, 'opening speaker is member');
         assert.equal(message.original_avatar, 'bo.png');
         assert.equal(typeof message.extra.greeting_hash, 'number');
         assert.deepEqual((await store.chatQuery('rootGroups', { tree: t })).map((/** @type {any} */ g) => g.group), [greetingGroup(t, bo.id, 4)]);
         const { all, defaultGreeting } = await listed();
         assert.deepEqual(all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', true]]);
-        assert.equal(defaultGreeting?.node_id, node, 'the session is at what it stored');
+        assert.equal(defaultGreeting?.node_id, node, 'session at stored opening');
         assert.deepEqual(defaultGreeting?.greeting, { id: 4, hash: message.extra.greeting_hash, avatar: 'bo.png' });
 
         const annSaid = await store1(by(ann, 'Bo 4'));
-        assert.equal((await decodedOf(annSaid)).message.extra.greeting_hash, undefined, 'another member\'s opening with a greeting\'s text is not that greeting');
+        assert.equal((await decodedOf(annSaid)).message.extra.greeting_hash, undefined, 'other member\'s opening: no greeting_hash');
         const spaced = await store1(by(bo, 'Bo 0 ', { greeting_id: 0 }));
-        assert.equal((await decodedOf(spaced)).message.extra.greeting_hash, undefined, 'only the exact text is the greeting');
+        assert.equal((await decodedOf(spaced)).message.extra.greeting_hash, undefined, 'whitespace differs: no greeting_hash');
         const user = await store1({ name: 'You', is_user: true, is_system: false, mes: 'Ann 0', extra: {} });
-        assert.equal((await decodedOf(user)).message.extra.greeting_hash, undefined, 'a user\'s opening in a group is no member\'s greeting');
+        assert.equal((await decodedOf(user)).message.extra.greeting_hash, undefined, 'user opening: no greeting_hash');
         assert.deepEqual((await listed()).all, [
             ['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false],
             ['bo.png', 'Bo 0 ', true], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', true],
@@ -119,7 +119,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: shows a chosen greeting until the card's default changes`, async () => {
+    test(`${kind}: chosen greeting holds until card default changes`, async () => {
         const { store, chats, t, defaultGreetingText } = await fresh(engine);
         await chats.chooseCardGreeting({ tree: t, greeting: { card: bo.id, id: 4 }, actor: a });
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
@@ -128,17 +128,17 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(await chats.endOwner({ tree: t, actor: a }), { tree: bo.id, greeting: 4 });
         await chats.chooseCardGreeting({ tree: t, greeting: { card: ann.id, id: 0 }, actor: a });
         assert.equal(await defaultGreetingText(), 'Ann 0');
-        assert.equal(await store.chatQuery('greetingChoice', { session, tree: t, card: bo.id }), null, 'the member\'s earlier choice is gone');
+        assert.equal(await store.chatQuery('greetingChoice', { session, tree: t, card: bo.id }), null, 'greetingChoice cleared');
         await chats.chooseCardGreeting({ tree: t, greeting: { card: bo.id, id: 4 }, actor: a });
         models.set(bo.id, { ...models.get(bo.id), defaultEpoch: 1, defaultId: 4 });
         await storeCardGreetings(store, bo, /** @type {any} */ (models.get(bo.id)));
-        assert.equal(await defaultGreetingText(), 'Ann 1', 'a choice ends when its card\'s default changes');
+        assert.equal(await defaultGreetingText(), 'Ann 1', 'choice ends on default change');
         await chats.goTo({ tree: t, node_id: null, actor: a });
         assert.equal(await chats.cardChoice(session, t), null);
         await store.close();
     });
 
-    test(`${kind}: stores an edited unstored greeting as that member's`, async () => {
+    test(`${kind}: edited unstored greeting stored as member's`, async () => {
         const { store, chats, t, listed, decodedOf, edit } = await fresh(engine);
         const added = await chats.appendMessages({ tree: t, treeSpeaker: null, after: null, contents: [by(bo, 'Bo 0, edited', { greeting_id: 0 })], actor: a });
         const node = added.node_ids[0];
@@ -146,15 +146,15 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual((await listed()).all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0, edited', true], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', false]]);
 
         const typed = await edit(node, 'Bo 4', false);
-        assert.deepEqual(typed.rejected.map((/** @type {any} */ r) => r.same), [{ greeting_id: 4, avatar: 'bo.png' }], 'typing through the member\'s other greeting is refused');
-        assert.deepEqual((await edit(node, 'Ann 1')).sameTextSwipes, [], 'another member\'s greeting is another author\'s');
+        assert.deepEqual(typed.rejected.map((/** @type {any} */ r) => r.same), [{ greeting_id: 4, avatar: 'bo.png' }], 'typing into other greeting: refused');
+        assert.deepEqual((await edit(node, 'Ann 1')).sameTextSwipes, [], 'other member\'s greeting: other author');
         assert.equal((await decodedOf(node)).message.mes, 'Ann 1');
         const offered = [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Ann 1', true], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', false]];
         assert.deepEqual((await listed()).all, offered);
         const done = await edit(node, 'Bo 4');
-        assert.deepEqual([done.applied, done.sameTextSwipes], [0, [{ node_id: node, same: { greeting_id: 4, avatar: 'bo.png' } }]], 'a finished edit to the member\'s other greeting merges into it');
+        assert.deepEqual([done.applied, done.sameTextSwipes], [0, [{ node_id: node, same: { greeting_id: 4, avatar: 'bo.png' } }]], 'finished edit merges into other greeting');
         const unedited = [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', false]];
-        assert.deepEqual((await listed()).all, unedited, 'with nothing after the opening, the opening goes and nothing is stored');
+        assert.deepEqual((await listed()).all, unedited, 'nothing after opening: opening removed, nothing stored');
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
         assert.deepEqual(await chats.cardChoice(session, t), { card: bo.id, id: 4, epoch: 0 });
 
@@ -163,21 +163,21 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const moved = await edit(again, 'Bo 4');
         assert.equal(moved.applied, 0);
         const [held] = moved.sameTextSwipes.map((/** @type {any} */ x) => x.same.node_id);
-        assert.deepEqual(moved.sameTextSwipes, [{ node_id: again, same: { node_id: held } }], 'with a conversation after it, the greeting is stored and the conversation goes under it');
+        assert.deepEqual(moved.sameTextSwipes, [{ node_id: again, same: { node_id: held } }], 'conversation after: greeting stored, conversation moved under');
         const greeting = await decodedOf(held);
         assert.deepEqual([greeting.stored.speaker, greeting.message.mes, greeting.message.extra.greeting_id], [bo.id, 'Bo 4', 4]);
-        assert.deepEqual((await listed()).all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', true]], 'the greeting is offered once, stored, and the edited opening goes');
+        assert.deepEqual((await listed()).all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', true]], 'greeting listed once, stored; edited opening removed');
         const at = (await chats.pointer(a.session))?.at ?? null;
         assert.deepEqual((await chats.load({ tree: t, at })).messages.map((/** @type {any} */ m) => m.node_id), [held, reply]);
         assert.equal(await chats.cardChoice(session, t), null);
 
         assert.deepEqual(await chats.showSameSwipe({ tree: t, treeSpeaker: null, after: null, content: by(bo, 'Bo 0', { greeting_id: 4 }), typing: true, actor: a }), { greeting_id: 0, avatar: 'bo.png' });
         assert.equal(await chats.showSameSwipe({ tree: t, treeSpeaker: null, after: null, content: by(ann, 'Bo 0', { greeting_id: 0 }), typing: true, actor: a }), null);
-        assert.equal(await chats.showSameSwipe({ tree: t, treeSpeaker: null, after: null, content: by(bo, 'Bo 0', { greeting_id: 0 }), typing: true, actor: a }), null, 'a greeting shown unedited is itself');
+        assert.equal(await chats.showSameSwipe({ tree: t, treeSpeaker: null, after: null, content: by(bo, 'Bo 0', { greeting_id: 0 }), typing: true, actor: a }), null, 'unedited greeting: null');
         await store.close();
     });
 
-    test(`${kind}: offers current members' greetings and keeps stored ones as members change`, async () => {
+    test(`${kind}: member change: lists current greetings, keeps stored`, async () => {
         const { store, listed, store1 } = await fresh(engine);
         await store1(by(ann, 'Ann 0', { greeting_id: 0 }));
         await store1(by(ann, 'Ann 1, edited', { greeting_id: 1 }));
@@ -186,15 +186,15 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(all, [
             ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', false], ['cy.png', 'Cy 0', false],
             ['ann.png', 'Ann 0', true], ['ann.png', 'Ann 1, edited', true],
-        ], 'a former member\'s stored openings come after the members\' greetings, by greeting');
+        ], 'former member\'s openings after members\' greetings');
         const { o } = await listed();
-        assert.equal(o.swipes[o.default_index].mes, 'Ann 1, edited', 'the session stays where it was');
+        assert.equal(o.swipes[o.default_index].mes, 'Ann 1, edited', 'session unchanged');
         members = [ann.id, bo.id, cy.id];
-        assert.deepEqual((await listed()).all.map(x => x[1]), ['Ann 0', 'Ann 1, edited', 'Ann 1', 'Bo 0', 'Bo 4', 'Cy 0'], 'back as a member, its openings are with its greetings again');
+        assert.deepEqual((await listed()).all.map(x => x[1]), ['Ann 0', 'Ann 1, edited', 'Ann 1', 'Bo 0', 'Bo 4', 'Cy 0'], 'rejoined member: openings with greetings');
         await store.close();
     });
 
-    test(`${kind}: gives every opening the thumbnail of the avatar it is drawn with`, async () => {
+    test(`${kind}: opening thumbnail matches its avatar`, async () => {
         const { store, chats, listed, store1 } = await fresh(engine);
         const still = 'b'.repeat(64);
         await store.commit([{ kind: 'cardHash', entity: bo.id, which: HASH.avatarIdentity, hash: Buffer.from(still, 'hex') }]);
@@ -203,7 +203,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const boUrl = stillUrl(still, 'avatar');
         assert.deepEqual(shown((await listed()).o.swipes), [['Ann 0', 'img/ai4.png'], ['Ann 1', 'img/ai4.png'], ['Bo, stored', boUrl], ['Bo 0', boUrl], ['Bo 4', boUrl]],
             'a card greeting as a stored opening, and a member without an image as the placeholder');
-        assert.deepEqual(shown((await chats.swipes({ node_id: node, offset: 0 }))?.swipes ?? []), [['Bo, stored', boUrl]], 'a stored line\'s alternatives');
+        assert.deepEqual(shown((await chats.swipes({ node_id: node, offset: 0 }))?.swipes ?? []), [['Bo, stored', boUrl]], 'stored line alternatives');
         await store.close();
     });
 }

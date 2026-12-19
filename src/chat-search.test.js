@@ -42,7 +42,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.ok(morning.ok);
         const names = async (/** @type {any} */ p) => (await chats.searchChatList({ tree: t, limit: 10, search: '', ...p })).rows.map(r => r.name);
         const rows = (await chats.chatList({ tree: t, limit: 10 })).rows;
-        assert.deepEqual(rows.map(r => [r.kind, r.name, r.at]), [['at', 'Evening walk', b1], ['at', 'Morning visit', u2]], 'each place tabs are at, named by the bookmark there; the third tab followed the user\'s latest choice');
+        assert.deepEqual(rows.map(r => [r.kind, r.name, r.at]), [['at', 'Evening walk', b1], ['at', 'Morning visit', u2]], 'tab positions named by bookmark; third tab follows latest choice');
         assert.equal(rows[1].last_mes, 'Just visiting.');
         const paged = [];
         let listAfter;
@@ -58,10 +58,10 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(await found('visiting'), ['Morning visit']);
         assert.deepEqual(await found('how'), ['Evening walk']);
         assert.deepEqual(await found('hello'), ['Evening walk', 'Morning visit']);
-        assert.deepEqual(await found('ORNING'), ['Morning visit'], 'a name holds a part of a word');
+        assert.deepEqual(await found('ORNING'), ['Morning visit'], 'name: substring match');
         assert.deepEqual(await found('"how are"'), ['Evening walk']);
         assert.deepEqual(await found('"are how"'), []);
-        assert.deepEqual(await found('brings how'), [], 'every word on one path');
+        assert.deepEqual(await found('brings how'), [], 'all words on one path');
         const first = await chats.searchChatList({ tree: t, search: 'hello', limit: 1 });
         assert.equal(first.more, true);
         assert.equal(first.exact, true);
@@ -72,18 +72,18 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(await found('wandering'), ['Morning visit']);
         assert.deepEqual(await found('visiting'), []);
 
-        assert.deepEqual(await found('wande'), ['Morning visit'], 'a part of a word, by the scan');
+        assert.deepEqual(await found('wande'), ['Morning visit'], 'scan: substring match');
         assert.deepEqual(await found('WANDE'), ['Morning visit']);
-        assert.deepEqual(await found('ello'), ['Evening walk', 'Morning visit'], 'a message on both paths');
-        assert.deepEqual(await found('wande x'), [], 'the whole query is one substring');
-        assert.deepEqual(await found('just wande'), ['Morning visit'], 'a substring across words');
-        assert.deepEqual(await found('"just wande"'), ['Morning visit'], 'a closed phrase without its quotes');
-        assert.deepEqual(await found('"just wande'), ['Morning visit'], 'an open phrase without its quote');
-        assert.deepEqual(await found('-wande'), ['Morning visit'], 'a leading dash dropped');
+        assert.deepEqual(await found('ello'), ['Evening walk', 'Morning visit'], 'message on both paths');
+        assert.deepEqual(await found('wande x'), [], 'query is one substring');
+        assert.deepEqual(await found('just wande'), ['Morning visit'], 'substring across words');
+        assert.deepEqual(await found('"just wande"'), ['Morning visit'], 'closed phrase: quotes stripped');
+        assert.deepEqual(await found('"just wande'), ['Morning visit'], 'open phrase: quote stripped');
+        assert.deepEqual(await found('-wande'), ['Morning visit'], 'leading dash stripped');
         assert.deepEqual(await found('wandering'), ['Morning visit']);
         assert.deepEqual(await found('walk'), ['Evening walk'], 'a name match');
         const mixed = await names({ search: 'o' });
-        assert.equal(new Set(mixed).size, mixed.length, 'index, name and scan matches of one item are listed once');
+        assert.equal(new Set(mixed).size, mixed.length, 'index, name and scan hits deduplicated');
         const firstPage = await chats.searchChatList({ tree: t, search: 'ello', limit: 1 });
         assert.deepEqual(firstPage.rows.map(r => r.name), ['Evening walk', 'Morning visit']);
         const laterPage = await chats.searchChatList({ tree: t, search: 'ello', limit: 10, after: '1:0:0' });
@@ -105,7 +105,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
 
         await chats.goTo({ tree: t, node_id: null, actor: one });
         const fresh = (await chats.chatList({ tree: t, limit: 10 })).rows;
-        assert.deepEqual(fresh.map(r => [r.kind, r.name, r.at]), [['group', 'Morning visit', u2], ['at', 'Evening walk', b1]], 'the line the tab left is listed');
+        assert.deepEqual(fresh.map(r => [r.kind, r.name, r.at]), [['group', 'Morning visit', u2], ['at', 'Evening walk', b1]], 'left line listed');
         await chats.createBookmark({ tree: t, node_id: null, name: 'Blank', actor: two });
         const withBlank = (await chats.chatList({ tree: t, limit: 10 })).rows.map(r => [r.kind, r.name, r.at]);
         assert.deepEqual(withBlank, [['bookmark', 'Blank', null], ['group', 'Morning visit', u2], ['at', 'Evening walk', b1]]);

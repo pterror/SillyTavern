@@ -26,7 +26,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.equal(none, null);
         assert.notEqual(tree, group);
         assert.deepEqual([...(await people.byAvatar(['cara.png', 'nobody.png'])).keys()], ['cara.png']);
-        assert.equal((await people.speakers([group])).size, 0, 'a group speaks for no one');
+        assert.equal((await people.speakers([group])).size, 0, 'group: no speakers');
 
         const chats = await ChatEngine.open(store, people);
         const actor = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000aa' };

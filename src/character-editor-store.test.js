@@ -86,7 +86,7 @@ function stored(written) {
     return written;
 }
 
-test('a card field write keeps history with the session as its maker, and the card\'s figures follow', async () => {
+test('card field write: history made by session, card counts updated', async () => {
     const id = await makeCard('history.png', 'History');
     const hashOf = async () => (await lib.entity(TYPE.character, 'history.png')).hashes
         .find(h => h.which === HASH.identity)?.hash.toString('hex');
@@ -116,7 +116,7 @@ test('a card field write keeps history with the session as its maker, and the ca
         .toMatchObject({ data: { extensions: { depth_prompt: depthPrompt } } });
 });
 
-test('two tabs edit a card: writes merge or are refused with the text now; undo lays steps over the rest', async () => {
+test('two tabs: writes merge or refuse with current text; undo rebases over other steps', async () => {
     await makeCard('rogue.png', 'Rogue');
     for (const session of ['t1', 't2']) {
         const opened = await act(session, 'characterEditor.open', { character: 'rogue.png' });
@@ -159,7 +159,7 @@ test('two tabs edit a card: writes merge or are refused with the text now; undo 
     expect(await act('t1', write, typed('A sly rogue. Quick.', 'x', 'a3'))).toHaveProperty('rejected');
 });
 
-test('a greeting\'s text is written with history, held by the greeting rules, and undone', async () => {
+test('greeting text: write with history, greeting rules, undo', async () => {
     const data = {
         name: 'Bard', description: '', personality: '', scenario: '', mes_example: '', first_mes: 'Hi',
         alternate_greetings: ['Hello', 'Hey'], tags: [], extensions: {},

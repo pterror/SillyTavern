@@ -53,7 +53,7 @@ async function fresh(engine) {
 }
 
 for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: deletes only what belongs to the path`, async () => {
+    test(`${kind}: delete: path messages only`, async () => {
         const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2', 'b2']);
@@ -80,7 +80,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await send('u1', ['d1', 'd2'], b);
         assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.c1, actor: a }), { ok: true });
         assert.deepEqual(await replies('u1'), ['d1']);
-        assert.deepEqual(await visiblePath(a), ['g', 'u1'], 'the session moves to the nearest message left above');
+        assert.deepEqual(await visiblePath(a), ['g', 'u1'], 'session moves to nearest remaining ancestor');
         assert.deepEqual(await chats.deleteSwipes({ tree: t, node_id: id.d1, actor: a }), { ok: true });
         assert.deepEqual(await replies('u1'), []);
         assert.deepEqual(await chats.deleteSwipes({ tree: t, node_id: id.g, actor: a }), { ok: true });
@@ -90,7 +90,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: lists what a delete drops before confirming it`, async () => {
+    test(`${kind}: delete preview lists dropped messages`, async () => {
         const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2']);
@@ -115,7 +115,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: forks the path on a path cut and closes the gap on a full cut`, async () => {
+    test(`${kind}: path cut forks; full cut closes the gap`, async () => {
         const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2', 'b2', 'u3']);
@@ -135,7 +135,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(await replies('b2'), ['u3x']);
         const at = (await chats.pointer(a.session)).at;
         assert.deepEqual((await chats.stateAt({ tree: t, at }))?.state, stateBefore);
-        assert.equal(at, id.u3, 'u3 moved, it is the same message');
+        assert.equal(at, id.u3, 'u3 keeps its id');
 
         const c = await fresh(engine);
         await c.send(null, ['g']);
@@ -161,7 +161,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await Promise.all([store.close(), c.store.close(), e.store.close()]);
     });
 
-    test(`${kind}: follows fork choices down a swiped branch`, async () => {
+    test(`${kind}: follows fork choices down swiped branch`, async () => {
         const { store, chats, t, id, send, visiblePath } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2', 'b2']);
@@ -189,7 +189,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: patches only the named fields by message id`, async () => {
+    test(`${kind}: patch: named fields by message id`, async () => {
         const { store, chats, t, id, send, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1']);
@@ -220,7 +220,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: keeps a tree's bookmark names apart`, async () => {
+    test(`${kind}: bookmark names unique per tree`, async () => {
         const { store, chats, t, id, send } = await fresh(engine);
         assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, false);
         await send(null, ['g']);
@@ -237,7 +237,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: keeps earlier messages and bookmark when importing a same-named chat`, async () => {
+    test(`${kind}: import same-named chat: keeps messages and bookmark`, async () => {
         const { store, chats, t } = await fresh(engine);
         try {
             const first = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('original greeting'), msg('original reply')], metadata: {}, actor: a }));
@@ -253,7 +253,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         }
     });
 
-    test(`${kind}: remembers the landing in an imported chat without moving a session`, async () => {
+    test(`${kind}: import: stores landing, sessions stay`, async () => {
         const { store, chats, t } = await fresh(engine);
         const imported = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('g'), msg('u1')], metadata: {}, actor: a }));
         const second = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Second', messages: [msg('h')], metadata: {}, actor: a }));
@@ -267,18 +267,18 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: keeps every message's swipes and the current one on import`, async () => {
+    test(`${kind}: import: keeps swipes and selected swipe`, async () => {
         const { store, chats, t } = await fresh(engine);
         const swiped = { ...msg('r1'), swipes: ['r0', 'r1', 'r2'], swipe_id: 1, swipe_info: [{ send_date: 'a', extra: { model: 'm0' } }, { send_date: 'b', extra: {} }, { send_date: 'c', extra: {} }] };
         const imported = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('g'), msg('u1'), swiped, msg('u2')], metadata: {}, actor: a }));
         assert.equal(imported.ok, true);
         const loaded = (await chats.load({ tree: t, at: imported.node_ids[3] })).messages;
-        assert.deepEqual(loaded.map((/** @type {any} */ m) => m.mes), ['g', 'u1', 'r1', 'u2'], 'the chat follows each message\'s shown swipe');
-        assert.deepEqual([loaded[2].sibling_index, loaded[2].sibling_count], [1, 3], 'the other swipes are its siblings');
+        assert.deepEqual(loaded.map((/** @type {any} */ m) => m.mes), ['g', 'u1', 'r1', 'u2'], 'chat follows each shown swipe');
+        assert.deepEqual([loaded[2].sibling_index, loaded[2].sibling_count], [1, 3], 'other swipes are siblings');
         assert.equal('swipes' in loaded[2], false);
         const at = await chats.swipes({ node_id: imported.node_ids[2], offset: 0, limit: 10 });
-        assert.deepEqual([at?.total, at?.selected, at?.swipes.map((/** @type {any} */ x) => x.mes)], [3, 1, ['r0', 'r1', 'r2']], 'each swipe is an alternative of its own in the tree');
-        assert.equal(at?.swipes[0].extra.model, 'm0', 'a swipe keeps its own info');
+        assert.deepEqual([at?.total, at?.selected, at?.swipes.map((/** @type {any} */ x) => x.mes)], [3, 1, ['r0', 'r1', 'r2']], 'each swipe is a tree alternative');
+        assert.equal(at?.swipes[0].extra.model, 'm0', 'swipe keeps its extra');
         await store.close();
     });
 }

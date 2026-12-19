@@ -59,7 +59,7 @@ for (const [name, engine] of Object.entries(testEngines())) {
     });
 }
 
-test('resolves a speaker\'s name at a time and stores only differing names', () => {
+test('speaker name at time; stores differing names only', () => {
     const renamed = { id: 7n, name: 'Third', avatar: 'a.png', renames: [{ until: 100, name: 'First' }, { until: 200, name: 'Second' }] };
     assert.deepEqual([50, 99, 100, 150, 200, 900].map(time => speakerNameAt(renamed, time)), ['First', 'First', 'Second', 'Second', 'Third', 'Third']);
     assert.equal(speakerNameAt(alice, 5), 'Alice');

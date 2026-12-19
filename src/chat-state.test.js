@@ -41,7 +41,7 @@ async function open(engine) {
 }
 
 for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: keeps both tabs' changes to different keys`, async () => {
+    test(`${kind}: two tabs, different keys: both kept`, async () => {
         const { chats, t, at, state } = await open(engine);
         await chats.mergeMetadata({ tree: t, at, set: { hp: 3 }, unset: [], actor: tabA });
         await chats.mergeMetadata({ tree: t, at, set: { mp: 1 }, unset: [], actor: tabB });
@@ -53,7 +53,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(await chats.store.chatQuery('nextIds', {}), head);
     });
 
-    test(`${kind}: reads no stored chat variables`, async () => {
+    test(`${kind}: ignores stored chat variables`, async () => {
         const { chats, t, at, state } = await open(engine);
         const [message] = await chats.messageIds([at]);
         const VARIABLE = 8;
@@ -67,7 +67,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(await chats.store.chatQuery('produced', { messages: [message] }), [[]]);
     });
 
-    test(`${kind}: keeps a reply's state changes on regeneration`, async () => {
+    test(`${kind}: regenerate keeps state changes`, async () => {
         const { chats, t, at } = await open(engine);
         const reply = { name: 'Cara', is_user: false, mes: 'You find a coin.', extra: {} };
         const gain = [{ key: 'gold', value: 1 }, { key: 'scene', value: 'road' }];
@@ -109,34 +109,34 @@ for (const [kind, engine] of Object.entries(testEngines())) {
             [[{ key: 'took', value: 'true' }]]);
     });
 
-    test(`${kind}: matches a message by its text, author, tool calls and state changes`, async () => {
+    test(`${kind}: identity: text, author, tool calls, state`, async () => {
         const { chats, t, at } = await open(engine);
         const reply = { name: 'Cara', is_user: false, mes: 'You find a coin.', extra: {} };
         const append = (/** @type {any[]} */ contents, /** @type {any[]} */ changes) => chats.appendMessages({ tree: t, treeSpeaker: cara, after: at, contents, changes, actor: tabA });
         const gold = (/** @type {number} */ value) => [[{ key: 'gold', value }]];
         const [r1] = (await append([reply], gold(1))).node_ids;
         const head = await chats.store.chatQuery('nextIds', {});
-        assert.deepEqual((await append([reply], gold(1))).node_ids, [r1], 'the same text, author and state changes are the same message');
+        assert.deepEqual((await append([reply], gold(1))).node_ids, [r1], 'same text, author, state: same message');
         assert.deepEqual(await chats.store.chatQuery('nextIds', {}), head);
         const [r2] = (await append([reply], gold(2))).node_ids;
-        assert.notEqual(r2, r1, 'other state changes are another message');
+        assert.notEqual(r2, r1, 'other state: other message');
 
         const call = (/** @type {string} */ id) => ({ name: 'System', is_user: false, is_system: true, mes: 'Tool calls: roll', extra: { tool_invocations: [{ id, name: 'roll', parameters: '{}', result: null }] } });
         const [c1] = (await append([call('c1')], [])).node_ids;
-        assert.deepEqual((await append([call('c1')], [])).node_ids, [c1], 'the same tool calls are the same message');
+        assert.deepEqual((await append([call('c1')], [])).node_ids, [c1], 'same tool calls: same message');
         const [c2] = (await append([call('c2')], [])).node_ids;
-        assert.notEqual(c2, c1, 'other tool calls with the same text are another message');
+        assert.notEqual(c2, c1, 'other tool calls: other message');
         const resolved = { ...call('c2'), extra: { tool_invocations: [{ ...call('c2').extra.tool_invocations[0], result: '4' }] } };
         assert.deepEqual(await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: c2, content: resolved }], actor: tabA }), { ok: true, applied: 1, rejected: [], sameTextSwipes: [] });
 
         const [r3] = (await append([{ ...reply, mes: 'Nothing here.' }], [])).node_ids;
-        assert.equal((await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: r3, content: reply }], actor: tabA })).applied, 1, 'a reply with state changes is not the same as one without');
+        assert.equal((await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: r3, content: reply }], actor: tabA })).applied, 1, 'state changes distinguish replies');
         const [r4] = (await append([{ ...reply, mes: 'Nothing.' }], gold(2))).node_ids;
         const same = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: r4, content: reply }], actor: tabA });
-        assert.deepEqual(same.rejected.map((/** @type {any} */ r) => r.same), [{ node_id: r2 }], 'an edit to the text of one with its state changes is to that message');
+        assert.deepEqual(same.rejected.map((/** @type {any} */ r) => r.same), [{ node_id: r2 }], 'edit to stateful text: same as that message');
     });
 
-    test(`${kind}: attaches a continue's state changes to the continued reply`, async () => {
+    test(`${kind}: continue: state changes on continued reply`, async () => {
         const { chats, t, at } = await open(engine);
         const reply = { name: 'Cara', is_user: false, mes: 'You find', extra: {} };
         const [r] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: at, contents: [reply], changes: [[{ key: 'gold', value: 1 }]], actor: tabA })).node_ids;
@@ -153,7 +153,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.equal((await chats.store.chatQuery('nextIds', {})).change, head.change);
     });
 
-    test(`${kind}: merges two pages' changes to different keys`, async () => {
+    test(`${kind}: two pages, different keys: merged`, async () => {
         const { chats, t, at, state } = await open(engine);
         const page = async () => {
             const metadata = {};

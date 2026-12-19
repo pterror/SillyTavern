@@ -103,12 +103,12 @@ test('links entry names in a message to their entries', async () => {
     const { links } = await post('/api/chats/open', { avatar_url: 'alice.png' });
     const [ilse, lantern, vale] = [await entityOf(harbour, 1), await entityOf(harbour, 2), await entityOf(everywhere, 1)];
     assert.deepEqual(links.messages[first], { of: getStringHash(texts[0]), links: [[0, 10, ilse], [15, 26, lantern]], complete: true });
-    assert.deepEqual(links.messages[second], { of: getStringHash(texts[1]), links: [[18, 22, vale]], complete: true }, 'a trigger and a world the chat doesn\'t read link nothing');
+    assert.deepEqual(links.messages[second], { of: getStringHash(texts[1]), links: [[18, 22, vale]], complete: true }, 'trigger and unread world: no links');
     assert.deepEqual(links.entries[ilse], { world: String(harbour), picture: null });
     assert.deepEqual(new Set(Object.keys(links.nameStyles.things)), new Set([ilse, lantern, vale]));
 });
 
-test('truncates texts at a shared bound', async () => {
+test('shared truncation bound', async () => {
     const references = new References(lib, { defaults: LOOSE });
     const newestFirst = [{ nodeId: 'b', text: texts[1] }, { nodeId: 'a', text: texts[0] }];
     const whole = await linksOfTexts(references, [harbour, everywhere], newestFirst);
@@ -119,11 +119,11 @@ test('truncates texts at a shared bound', async () => {
     let newestTextReads = 0;
     for (const book of [harbour, everywhere]) newestTextReads += /** @type {any} */ (await references.spans(book, 0n, texts[1])).reads;
     const second = await linksOfTexts(references, [harbour, everywhere], newestFirst, newestTextReads + 1);
-    assert.deepEqual(Object.keys(second.messages), ['b'], 'the second text, not reached whole, is left for the page to ask again');
+    assert.deepEqual(Object.keys(second.messages), ['b'], 'truncated text omitted for retry');
     assert.equal(second.messages.b.complete, true);
 });
 
-test('relinks a renamed entry and pushes the links again', async () => {
+test('renamed entry: relink and push', async () => {
     await post('/api/chats/open', { avatar_url: 'alice.png' });
     await chatLinksSettled();
     const pushed = new Promise(resolve => store.events.once(CHAT_LINKS_EVENT, resolve));
@@ -136,7 +136,7 @@ test('relinks a renamed entry and pushes the links again', async () => {
     assert.deepEqual(edited.messages[first].links[0], [0, 4, ilse]);
 });
 
-test('reads a participating character\'s own book unless a world replaces it', async () => {
+test('chatReadsBook: participant book unless world replaces it', async () => {
     const actor = { user: 'u', session: tab };
     assert.equal(await chatReadsBook(directories, store, tree, actor, harbour), true);
     assert.equal(await chatReadsBook(directories, store, tree, actor, elsewhere), false);
@@ -154,5 +154,5 @@ test('reads a participating character\'s own book unless a world replaces it', a
     assert.equal(await chatReadsBook(directories, store, tree, actor, bobBook), false, 'not taking part');
     for (const avatar of ['bob.png', 'cara.png']) await seedMessages(store, { avatar }, null, [{ name: 'User', is_user: true, is_system: false, mes: 'Hi.', send_date: 'x', extra: {} }], { session: tab });
     assert.equal(await chatReadsBook(directories, store, await treeOf(store, { avatar: 'bob.png' }), actor, bobBook), true);
-    assert.equal(await chatReadsBook(directories, store, await treeOf(store, { avatar: 'cara.png' }), actor, caraBook), false, 'its world stands in for it');
+    assert.equal(await chatReadsBook(directories, store, await treeOf(store, { avatar: 'cara.png' }), actor, caraBook), false, 'character world replaces book');
 });

@@ -62,14 +62,14 @@ async function sameAs(node) {
     return chats.externalIds(await chats.sameMessages(tree, parent, await identityOf(node)));
 }
 
-test('a link is its book, whatever name the message gave it', async () => {
+test('link identity is the book, not the name', async () => {
     await writeBook('Harbour');
     const first = await reply('One.', 'Harbour');
-    assert.equal(await reply('One.', 'Harbour?'), first, 'another name of the same book is the same message');
+    assert.equal(await reply('One.', 'Harbour?'), first, 'other name of same book: same message');
     assert.notEqual(await reply('One.', 'Elsewhere'), first);
 });
 
-test('a renamed book keeps the messages linking it the same', async () => {
+test('book rename keeps message identity', async () => {
     await writeBook('Tide');
     const first = await reply('Two.', 'Tide');
     const before = await identityOf(first);
@@ -78,18 +78,18 @@ test('a renamed book keeps the messages linking it the same', async () => {
     assert.equal(await reply('Two.', 'Current'), first);
 });
 
-test('a book renamed over a placeholder makes the placeholder\'s links its own', async () => {
+test('rename over placeholder takes its links', async () => {
     const ghost = await reply('Three.', 'Ghost');
     await writeBook('Real');
     const real = await reply('Three.', 'Real');
     assert.notEqual(real, ghost);
     assert.equal(await lib.books.rename('Real', 'Ghost'), 'ok');
     assert.equal(await identityOf(ghost), await identityOf(real));
-    assert.deepEqual((await sameAs(ghost)).sort(), [ghost, real].sort(), 'the index finds both');
-    assert.ok([ghost, real].includes(await reply('Three.', 'Ghost')), 'a new one is the same message as them');
+    assert.deepEqual((await sameAs(ghost)).sort(), [ghost, real].sort(), 'sameAs finds both');
+    assert.ok([ghost, real].includes(await reply('Three.', 'Ghost')), 'new reply matches both');
 });
 
-test('deleting a book unsets its links in the messages', async () => {
+test('book delete unsets links', async () => {
     await writeBook('Brief');
     const linked = await reply('Four.', 'Brief');
     const before = await identityOf(linked);

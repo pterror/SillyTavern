@@ -95,7 +95,7 @@ async function sameAsBefore(chats, tree) {
 }
 
 for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: a tree's openings answer as their layout read the long way through card and chat changes`, async () => {
+    test(`${kind}: tree openings index matches longWayOpenings across card and chat changes`, async () => {
         const store = await engine.Store.open(path.join(root, `${kind}-own`));
         const cardOf = (/** @type {string[]} */ texts, /** @type {number[]} */ ids, /** @type {number | null} */ defaultId) => ({ greetings: texts.map((text, i) => ({ id: ids[i], text })), defaultId });
         await storeCardGreetings(store, ann, cardOf(['A0', 'A1', 'A2', 'A3'], [0, 1, 2, 3], 2));
@@ -122,7 +122,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: a group's openings answer as their layout read the long way through member changes`, async () => {
+    test(`${kind}: group openings index matches longWayOpenings across member changes`, async () => {
         const store = await engine.Store.open(path.join(root, `${kind}-group`));
         await storeCardGreetings(store, ann, { greetings: [{ id: 0, text: 'Ann 0' }, { id: 1, text: 'Ann 1' }], defaultId: 1 });
         await storeCardGreetings(store, bo, { greetings: [{ id: 0, text: 'Bo 0' }, { id: 4, text: 'Bo 4' }, { id: 5, text: 'Bo 5' }], defaultId: 4 });

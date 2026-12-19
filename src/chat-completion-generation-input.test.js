@@ -161,7 +161,7 @@ async function gemmaModelCountsWithGemma() {
     const gemmaCount = (await encodeTextByLocalTokenizerType('gemma', `${message.role}\n\n${message.content}`)).length;
     const gpt35 = getTiktokenTokenizer('gpt-3.5-turbo');
     const gpt35Count = 3 + gpt35.encode(message.role).length + gpt35.encode(message.content).length + 3;
-    assert.notEqual(gemmaCount, gpt35Count, 'the fixture tells the two tokenizers apart');
+    assert.notEqual(gemmaCount, gpt35Count, 'fixture: tokenizers count differently');
 
     assert.equal(await input.tokenHandler.countTokenAsyncFn([message]), gemmaCount, 'counted with gemma');
 }
@@ -224,18 +224,18 @@ async function storedCountsSkipTextOnlyMessages() {
         const isFreshCount = (content) => isToolCallCount(content) || content === toolResultCount;
 
         const first = await generate();
-        assert.ok(first.bodies.some(isToolCallCount), 'the first resolution counted the tool-call message with /tokenize');
-        assert.ok(first.bodies.includes(toolResultCount), 'and the tool result');
-        assert.ok(first.bodies.some(content => !isFreshCount(content)), 'and text-only messages with /tokenize');
-        assert.ok(first.input.tokenCountRows.counts.length > 0, 'the first resolution has rows to write back');
+        assert.ok(first.bodies.some(isToolCallCount), 'run 1: tool-call message via /tokenize');
+        assert.ok(first.bodies.includes(toolResultCount), 'run 1: tool result counted');
+        assert.ok(first.bodies.some(content => !isFreshCount(content)), 'run 1: text messages via /tokenize');
+        assert.ok(first.input.tokenCountRows.counts.length > 0, 'run 1: tokenCountRows non-empty');
         await writeBack(directories, first.input.tokenCountRows);
 
         const second = await generate();
-        assert.deepEqual(second.bodies.filter(content => !isFreshCount(content)), [], 'no /tokenize for a text-only message counted in the first');
-        assert.deepEqual(second.bodies.filter(isToolCallCount), first.bodies.filter(isToolCallCount), 'the tool-call message is counted both times');
-        assert.deepEqual(second.bodies.filter(content => content === toolResultCount), first.bodies.filter(content => content === toolResultCount), 'the tool result is counted both times');
-        assert.deepEqual(second.prepared.chat, first.prepared.chat, 'the same messages');
-        assert.deepEqual((await second.prepared.itemize()).parts, (await first.prepared.itemize()).parts, 'the same counts');
+        assert.deepEqual(second.bodies.filter(content => !isFreshCount(content)), [], 'run 2: cached text messages skip /tokenize');
+        assert.deepEqual(second.bodies.filter(isToolCallCount), first.bodies.filter(isToolCallCount), 'tool-call message counted on both runs');
+        assert.deepEqual(second.bodies.filter(content => content === toolResultCount), first.bodies.filter(content => content === toolResultCount), 'tool result counted on both runs');
+        assert.deepEqual(second.prepared.chat, first.prepared.chat, 'same prepared.chat');
+        assert.deepEqual((await second.prepared.itemize()).parts, (await first.prepared.itemize()).parts, 'same itemize() parts');
     } finally {
         stub.server.close();
     }
@@ -301,24 +301,24 @@ async function run() {
         type: 'normal',
     });
 
-    assert.equal(input.name2, 'Rex', 'name2 resolves from the real character card, not guessed');
-    assert.equal(input.mainApi, 'openai', 'mainApi is hardcoded for this chat-completion-only resolver');
-    assert.equal(input.model, 'gpt-4o', 'model resolves via the real getChatCompletionModel() port, keyed on oai_settings.chat_completion_source');
-    assert.equal(input.maxContext, 8192, 'maxContext resolves from oai_settings.openai_max_context');
-    assert.equal(input.maxTokens, 512, 'maxTokens resolves from oai_settings.openai_max_tokens');
+    assert.equal(input.name2, 'Rex', 'name2 from character card');
+    assert.equal(input.mainApi, 'openai', 'mainApi is openai');
+    assert.equal(input.model, 'gpt-4o', 'model from getChatCompletionModel()');
+    assert.equal(input.maxContext, 8192, 'maxContext from oai_settings.openai_max_context');
+    assert.equal(input.maxTokens, 512, 'maxTokens from oai_settings.openai_max_tokens');
     assert.equal(input.squashSystemMessages, true);
-    assert.equal(input.personaDescription, 'A curious {{user}}.', 'personaDescription resolves from power_user.persona_data[persona].description');
+    assert.equal(input.personaDescription, 'A curious {{user}}.', 'personaDescription from power_user.persona_data');
     assert.equal(input.personaDescriptionPosition, 1);
     assert.equal(input.wiFormat, '{{worldInfo}}');
     const savedIds = buildSettingsFixture().oai_settings.prompts.map(p => p.identifier);
-    assert.deepEqual(input.prompts.map(p => p.identifier).slice(0, savedIds.length), savedIds, 'prompts are the saved ones first');
-    assert.ok(input.prompts.some(p => p.identifier === 'persona_description'), 'and every default prompt they lack, as the prompt manager adds it');
-    assert.ok(input.promptOrder.some(entry => entry.identifier === 'persona_description'), 'the default order when none is saved');
+    assert.deepEqual(input.prompts.map(p => p.identifier).slice(0, savedIds.length), savedIds, 'saved prompts first');
+    assert.ok(input.prompts.some(p => p.identifier === 'persona_description'), 'missing default prompts appended');
+    assert.ok(input.promptOrder.some(entry => entry.identifier === 'persona_description'), 'default promptOrder when none saved');
 
-    assert.equal(input.charDescription, 'Rex is a Rex.', 'charDescription resolves via the real getCharacterCardFields(), including macro substitution');
-    assert.equal(input.systemPromptOverride, '', 'systemPromptOverride resolves from fields.system (empty card system_prompt here, but the real preferCharacterPrompt-gated path)');
+    assert.equal(input.charDescription, 'Rex is a Rex.', 'charDescription from getCharacterCardFields(), macros substituted');
+    assert.equal(input.systemPromptOverride, '', 'systemPromptOverride from fields.system');
 
-    assert.equal(input.worldInfoCandidates.length, 2, 'worldInfoCandidates is auto-resolved for real from the on-disk lorebook named in settings.world_info_settings.world_info.globalSelect (wi1 + the new @Depth wi2)');
+    assert.equal(input.worldInfoCandidates.length, 2, 'worldInfoCandidates from globalSelect lorebook (wi1, wi2)');
     assert.equal(input.worldInfoCandidates[0].content, 'The ancient tower looms over the village.');
 
     const { lib } = await (await import('./user-stores.js')).userStore(directories);
@@ -330,17 +330,17 @@ async function run() {
     const storedMessages = (await loadBranch(user.store, { avatar }, branchName)).messages;
     const storedNodes = storedMessages.map(m => m.node_id);
     const { getStringHash } = await import('../public/scripts/hash-utils.js');
-    assert.ok(input.activations, 'the generation keeps a record of what came up');
+    assert.ok(input.activations, 'activations recorded');
     assert.deepEqual(input.activations.cut, []);
     const recorded = Object.fromEntries(input.activations.entries.map(e => [JSON.stringify(e.ref), e]));
     const tower = recorded[JSON.stringify(await refOf('wi1'))];
     assert.equal(tower.reason, 'key');
-    assert.deepEqual(tower.keys, [{ key: 'traveler', in: [{ node: storedNodes.at(-3), spans: [[13, 21]], of: getStringHash(storedMessages.at(-3).mes) }] }], 'the matched name, in the stored message it was found in, at its place in that message\'s text, with the text those offsets are into');
+    assert.deepEqual(tower.keys, [{ key: 'traveler', in: [{ node: storedNodes.at(-3), spans: [[13, 21]], of: getStringHash(storedMessages.at(-3).mes) }] }], 'activation key: node, spans and text hash');
     const secret = recorded[JSON.stringify(await refOf('wi2'))];
     assert.deepEqual(secret.keys, [{ key: 'nice to meet', in: [{ node: storedNodes.at(-2), spans: [[8, 20]], of: getStringHash(storedMessages.at(-2).mes) }] }]);
     assert.deepEqual([secret.position, secret.depth, secret.role], [world_info_position.atDepth, WI_DEPTH_TEST_DEPTH, WI_DEPTH_TEST_ROLE]);
 
-    assert.equal(input.worldInfoAfter, '', 'the test entry is position:before, so worldInfoAfter stays empty');
+    assert.equal(input.worldInfoAfter, '', 'worldInfoAfter empty (entry is position:before)');
     assert.ok(
         input.worldInfoBefore.includes('The ancient tower looms over the village.'),
         'worldInfoBefore contains the real entry content, genuinely activated via keyword scan against the real chat history',
@@ -349,17 +349,17 @@ async function run() {
     const wiDepthKey = `customDepthWI_${WI_DEPTH_TEST_DEPTH}_${WI_DEPTH_TEST_ROLE}`;
     const wiDepthEntry = input.entries.find(entry => entry.key === wiDepthKey);
     assert.ok(wiDepthEntry, `the entries hold the @Depth lore at the expected ${wiDepthKey} key`);
-    assert.deepEqual(wiDepthEntry.children.map(child => child.text), [WI_DEPTH_TEST_CONTENT], 'it holds the real, genuinely-activated @Depth entry content');
+    assert.deepEqual(wiDepthEntry.children.map(child => child.text), [WI_DEPTH_TEST_CONTENT], '@Depth entry content injected');
     assert.equal(wiDepthEntry.position, extension_prompt_types.IN_CHAT);
     assert.equal(wiDepthEntry.depth, WI_DEPTH_TEST_DEPTH);
     assert.equal(wiDepthEntry.role, WI_DEPTH_TEST_ROLE);
-    assert.ok(!input.worldInfoBefore.includes(WI_DEPTH_TEST_CONTENT), 'the @Depth entry content is NOT duplicated into worldInfoBefore');
-    assert.ok(!input.worldInfoAfter.includes(WI_DEPTH_TEST_CONTENT), 'the @Depth entry content is NOT duplicated into worldInfoAfter');
+    assert.ok(!input.worldInfoBefore.includes(WI_DEPTH_TEST_CONTENT), '@Depth content not in worldInfoBefore');
+    assert.ok(!input.worldInfoAfter.includes(WI_DEPTH_TEST_CONTENT), '@Depth content not in worldInfoAfter');
 
     const overriddenWI = await resolveChatCompletionGenerationInput(directories, {
         avatar, ...await atBranch({ avatar }, branchName), worldInfoCandidates: [],
     });
-    assert.deepEqual(overriddenWI.worldInfoCandidates, [], 'an explicit worldInfoCandidates override bypasses auto-resolution');
+    assert.deepEqual(overriddenWI.worldInfoCandidates, [], 'worldInfoCandidates override skips resolution');
 
     const injected = await resolveChatCompletionGenerationInput(directories, {
         avatar, ...await atBranch({ avatar }, branchName),
@@ -371,26 +371,26 @@ async function run() {
         },
     });
     const kept = (injected.entries ?? []).find(entry => entry.key === 'script_inject_kept');
-    assert.deepEqual([kept?.position, kept?.depth, kept?.role, kept?.root.text], [extension_prompt_types.IN_CHAT, 1, extension_prompt_roles.USER, 'Stored at one.'], 'the chat\'s stored injections are placed');
-    assert.ok(!(injected.entries ?? []).some(entry => entry.key === 'script_inject_filtered'), 'one with a filter is not');
+    assert.deepEqual([kept?.position, kept?.depth, kept?.role, kept?.root.text], [extension_prompt_types.IN_CHAT, 1, extension_prompt_roles.USER, 'Stored at one.'], 'stored injections placed');
+    assert.ok(!(injected.entries ?? []).some(entry => entry.key === 'script_inject_filtered'), 'filtered injection skipped');
 
-    assert.equal(input.messages.length, 3, 'messages resolves from the stored chat, converted to chat-completion shape');
-    assert.equal(input.messages[0].content, 'Likewise!', 'messages[0] is the NEWEST turn - buildChatCompletionMessages() output is newest-first');
+    assert.equal(input.messages.length, 3, 'messages from stored chat');
+    assert.equal(input.messages[0].content, 'Likewise!', 'messages[0] is newest');
     assert.equal(input.messages[0].role, 'assistant');
     assert.equal(input.messages[1].role, 'user');
     assert.equal(input.messages[1].content, 'Hi Rex, nice to meet you.');
-    assert.equal(input.messages[2].content, 'Hello there, traveler.', 'messages[2] is the OLDEST turn');
-    assert.ok(!('is_user' in input.messages[0]), 'messages are NOT left in the tree-DB native {is_user, mes} shape');
+    assert.equal(input.messages[2].content, 'Hello there, traveler.', 'messages[2] is oldest');
+    assert.ok(!('is_user' in input.messages[0]), 'messages have no is_user');
 
     const withUserMessage = await resolveChatCompletionGenerationInput(directories, {
         avatar, ...await atBranch({ avatar }, branchName),
         userMessageText: 'What happens next, Rex?',
     });
-    assert.equal(withUserMessage.messages.length, 4, 'userMessageText appends one new message onto the real loaded history');
+    assert.equal(withUserMessage.messages.length, 4, 'userMessageText appends one message');
     const appended = withUserMessage.messages[0];
     assert.equal(appended.role, 'user');
     assert.equal(appended.content, 'What happens next, Rex?');
-    assert.equal(input.messages.length, 3, 'omitting userMessageText leaves messages exactly as loaded, unchanged');
+    assert.equal(input.messages.length, 3, 'no userMessageText: messages as loaded');
 
     const jpegBuffer = await (async () => {
         const image = new Jimp({ width: 16, height: 16, color: 0xffffffff });
@@ -409,7 +409,7 @@ async function run() {
     const turnWithMedia = resultWithMedia.chat.find(m => Array.isArray(m.content));
     assert.ok(turnWithMedia, `expected a message with array (multi-part) content once media is inlined, got: ${JSON.stringify(resultWithMedia.chat)}`);
     const imagePart = turnWithMedia.content.find(p => p.type === 'image_url');
-    assert.ok(imagePart, 'a real media-attachment reference forwarded via userMessageExtra is actually inlined into the assembled chat-completion payload as a real image_url content part');
+    assert.ok(imagePart, 'userMessageExtra media inlined as image_url part');
     assert.ok(imagePart.image_url.url.startsWith('data:image/jpeg;base64,'));
 
     fs.writeFileSync(path.join(directories.files, 'notes.txt'), 'The tower key is hidden under the loose stone.');
@@ -438,9 +438,9 @@ async function run() {
         'the inlined file text is prepended onto the turn\'s own message text, not a replacement of it',
     );
 
-    assert.equal(input.settings.chat_completion_source, 'openai', 'settings forwards the real oai_settings object for buildChatCompletionPrompt() to resolve tool-capability values from internally');
+    assert.equal(input.settings.chat_completion_source, 'openai', 'settings is oai_settings');
     assert.equal(input.canUseToolsOverride, undefined);
-    assert.ok(input.tokenHandler && typeof input.tokenHandler.countAsync === 'function', 'a real TokenHandler is constructed');
+    assert.ok(input.tokenHandler && typeof input.tokenHandler.countAsync === 'function', 'tokenHandler is a TokenHandler');
 
     assert.equal(input.imageInlining, false);
     assert.equal(input.videoInlining, false);
@@ -455,20 +455,20 @@ async function run() {
     assert.equal(overridden.bias, '+happy');
 
     const result = await buildChatCompletionPrompt(input);
-    assert.ok(Array.isArray(result.chat), 'buildChatCompletionPrompt() returns a real chat array, not null/undefined');
-    assert.ok(result.chat.length > 0, 'the assembled chat-completion payload is non-empty end to end');
+    assert.ok(Array.isArray(result.chat), 'buildChatCompletionPrompt() returns chat array');
+    assert.ok(result.chat.length > 0, 'chat non-empty');
     const flattened = JSON.stringify(result.chat);
-    assert.ok(flattened.includes('Hello there, traveler.'), 'the real chat history made it into the final chat-completion payload');
+    assert.ok(flattened.includes('Hello there, traveler.'), 'chat includes history');
     assert.ok(
         flattened.includes('The ancient tower looms over the village.'),
         'the genuinely-activated world-info content (worldInfoBefore) made it all the way into the final assembled chat-completion payload, end to end',
     );
-    assert.equal(typeof result.canUseTools, 'boolean', 'canUseTools is resolved internally by buildChatCompletionPrompt(), not by this resolver');
-    assert.equal(result.canUseTools, false, 'function_calling is not set in the fixture, so tool calling resolves to false internally');
+    assert.equal(typeof result.canUseTools, 'boolean', 'canUseTools is boolean');
+    assert.equal(result.canUseTools, false, 'canUseTools false without function_calling');
 
     const depthOccurrences = result.chat.filter(msg => JSON.stringify(msg).includes(WI_DEPTH_TEST_CONTENT)).length;
-    assert.ok(depthOccurrences > 0, 'the @Depth entry content made it into the final assembled chat-completion payload, end to end');
-    assert.equal(depthOccurrences, 1, 'the @Depth entry content appears exactly once - not duplicated into worldInfoBefore/worldInfoAfter as well');
+    assert.ok(depthOccurrences > 0, 'chat includes @Depth content');
+    assert.equal(depthOccurrences, 1, '@Depth content appears once');
 
     const resultWithUserMessage = await buildChatCompletionPrompt(withUserMessage);
     const flattenedWithUserMessage = JSON.stringify(resultWithUserMessage.chat);
@@ -493,7 +493,7 @@ async function run() {
         avatar, ...await atBranch({ avatar }, branchName),
         type: 'continue',
     });
-    assert.equal(withBiasContinue.bias, '', 'type: \'continue\' short-circuits getBiasStrings() to an empty bias, per its own real behavior');
+    assert.equal(withBiasContinue.bias, '', 'continue: empty bias');
 
     writeAllSettings(directories, buildSettingsFixture());
 
@@ -540,22 +540,22 @@ async function run() {
             type: 'normal',
         });
 
-        assert.equal(groupInput.macroContext.isGroup, true, 'isGroup is real (Boolean(groupId)) in macroContext');
-        assert.equal(groupInput.historyOptions.isGroup, true, 'isGroup is real in historyOptions');
+        assert.equal(groupInput.macroContext.isGroup, true, 'macroContext.isGroup');
+        assert.equal(groupInput.historyOptions.isGroup, true, 'historyOptions.isGroup');
 
-        assert.equal(groupInput.name2, 'Nova', 'name2 resolves to the specific responding member, not the group\'s own name, even though groupId is also set');
+        assert.equal(groupInput.name2, 'Nova', 'group: name2 is responding member');
 
-        assert.deepEqual(groupInput.groupMemberNames.slice().sort(), ['Nova', 'Zephyr'], 'groupMemberNames covers the whole roster, as a plain string[]');
+        assert.deepEqual(groupInput.groupMemberNames.slice().sort(), ['Nova', 'Zephyr'], 'groupMemberNames lists all members');
 
-        assert.ok(groupInput.charDescription.includes('Nova is a stoic starship engineer.'), 'combined charDescription includes Nova\'s own description');
-        assert.ok(groupInput.charDescription.includes('Zephyr is a chaotic weather spirit.'), 'combined charDescription ALSO includes Zephyr\'s description - proving real combining, not just the responding member\'s own uncombined card');
+        assert.ok(groupInput.charDescription.includes('Nova is a stoic starship engineer.'), 'charDescription includes Nova');
+        assert.ok(groupInput.charDescription.includes('Zephyr is a chaotic weather spirit.'), 'charDescription includes Zephyr');
 
         const groupResult = await buildChatCompletionPrompt(groupInput);
-        assert.ok(Array.isArray(groupResult.chat), 'buildChatCompletionPrompt() returns a real chat array for a group turn');
+        assert.ok(Array.isArray(groupResult.chat), 'group: chat array');
         const groupFlattened = JSON.stringify(groupResult.chat);
-        assert.ok(groupFlattened.includes('Zephyr: Winds are shifting!'), 'the non-responding member\'s message is name-prefixed ("Zephyr: ...") in the assembled chat-completion payload - real group-appropriate name-prefixing, not the single-character (unprefixed) behavior');
-        assert.ok(groupFlattened.includes('Nova is a stoic starship engineer.'), 'the combined group-card description made it all the way into the final assembled chat-completion payload');
-        assert.ok(groupFlattened.includes('Zephyr is a chaotic weather spirit.'), 'the OTHER member\'s combined-card description also made it into the final assembled chat-completion payload');
+        assert.ok(groupFlattened.includes('Zephyr: Winds are shifting!'), 'group: other member messages name-prefixed');
+        assert.ok(groupFlattened.includes('Nova is a stoic starship engineer.'), 'group: chat includes Nova description');
+        assert.ok(groupFlattened.includes('Zephyr is a chaotic weather spirit.'), 'group: chat includes Zephyr description');
     }
 
     {
@@ -568,24 +568,24 @@ async function run() {
             delete extra.bookmark_link;
             return { ...m, extra };
         });
-        assert.deepEqual(withoutBookmarkLink(viaNodeId.promptChat), withoutBookmarkLink(input.promptChat), 'an explicit node_id resolves the exact same chat history as the equivalent explicit branch_name');
-        assert.equal(viaNodeId.resolvedNodeId, mainLeafId, 'resolvedNodeId echoes back the given node_id');
+        assert.deepEqual(withoutBookmarkLink(viaNodeId.promptChat), withoutBookmarkLink(input.promptChat), 'node_id resolves same history as branch_name');
+        assert.equal(viaNodeId.resolvedNodeId, mainLeafId, 'resolvedNodeId is node_id');
         assert.equal(viaNodeId.chatResolutionAmbiguous, false);
 
         const ambiguous = await resolveChatCompletionGenerationInput(directories, {
             avatar, chatContext: await ctxOf({ avatar }),
         });
-        assert.equal(ambiguous.chatResolutionAmbiguous, true, 'an owner with real existing history and no given identifier is reported as ambiguous, not silently resolved');
+        assert.equal(ambiguous.chatResolutionAmbiguous, true, 'no node_id with history: chatResolutionAmbiguous');
         assert.equal(ambiguous.resolvedNodeId, null);
-        assert.equal(ambiguous.rawChatLength, 0, 'the ambiguous case resolves to an empty chat rather than guessing the current leaf');
+        assert.equal(ambiguous.rawChatLength, 0, 'ambiguous: empty chat');
 
         const freshAvatar = await writeCharacter('FreshOwner.png', { name: 'FreshOwner', data: { name: 'FreshOwner', first_mes: 'Hi.' } });
         const fresh = await resolveChatCompletionGenerationInput(directories, {
             avatar: freshAvatar, chatContext: await ctxOf({ avatar: freshAvatar }),
         });
-        assert.equal(fresh.chatResolutionAmbiguous, false, 'a genuinely empty owner is not ambiguous');
-        assert.equal(fresh.resolvedNodeId, null, 'a genuinely empty owner\'s chat is at the tree\'s root');
-        assert.equal(fresh.rawChatLength, 0, 'a genuinely new owner correctly resolves to an empty chat, not an error');
+        assert.equal(fresh.chatResolutionAmbiguous, false, 'empty owner: not ambiguous');
+        assert.equal(fresh.resolvedNodeId, null, 'empty owner: at tree root');
+        assert.equal(fresh.rawChatLength, 0, 'new owner: empty chat');
     }
 
     {
@@ -604,11 +604,11 @@ async function run() {
             return resolved.worldInfoBefore;
         };
         const loose = await worldInfoWith({ world_info_case_sensitive: false, world_info_match_whole_words: false });
-        assert.ok(loose.includes('Upper case key content.'), 'with the global case setting off, a key without its own flag matches in any case');
-        assert.ok(loose.includes('Part of a word content.'), 'with the global whole-words setting off, a key without its own flag matches inside a word');
+        assert.ok(loose.includes('Upper case key content.'), 'global caseSensitive off: key matches any case');
+        assert.ok(loose.includes('Part of a word content.'), 'global matchWholeWords off: key matches inside a word');
         const strict = await worldInfoWith({ world_info_case_sensitive: true, world_info_match_whole_words: true });
-        assert.ok(!strict.includes('Upper case key content.'), 'with the global case setting on, a key without its own flag matches only in its own case');
-        assert.ok(!strict.includes('Part of a word content.'), 'with the global whole-words setting on, a key without its own flag matches only whole words');
+        assert.ok(!strict.includes('Upper case key content.'), 'global caseSensitive on: key matches own case only');
+        assert.ok(!strict.includes('Part of a word content.'), 'global matchWholeWords on: key matches whole words only');
         writeAllSettings(directories, buildSettingsFixture());
     }
 

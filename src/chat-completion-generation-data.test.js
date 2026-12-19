@@ -87,7 +87,7 @@ const messages = [{ role: 'user', content: 'hi' }];
     );
     assert.equal(generate_data.top_k, 5);
     assert.equal(generate_data.use_sysprompt, true);
-    assert.equal(generate_data.assistant_prefill, 'As Alice,', 'an impersonation starts with its own prefill');
+    assert.equal(generate_data.assistant_prefill, 'As Alice,', 'impersonate: own assistant_prefill');
     assert.equal(capturedLimit, undefined, 'Claude calls getStoppingStrings() with no limit');
 }
 
@@ -96,7 +96,7 @@ const messages = [{ role: 'user', content: 'hi' }];
         baseSettings({ chat_completion_source: 'claude', assistant_impersonation: 'As {{user}},' }),
         'claude-sonnet-4', 'normal', messages,
     );
-    assert.equal(generate_data.assistant_prefill, undefined, 'a reply starts with Start Reply With, the prompt\'s last assistant message');
+    assert.equal(generate_data.assistant_prefill, undefined, 'normal: no assistant_prefill (Start Reply With is the last assistant message)');
 }
 
 {

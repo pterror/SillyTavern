@@ -193,7 +193,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await chats.mergeMetadata({ tree: t, at: ng, set: { scene: 'inn', hp: 10 }, unset: [], actor });
         const head = await store.chatQuery('nextIds', {});
         await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: { scene: 'inn', integrity: 'x' }, unset: [], actor, author: AUTHOR.script });
-        assert.deepEqual(await store.chatQuery('nextIds', {}), head, 'a key left as it is, and a derived key, record nothing');
+        assert.deepEqual(await store.chatQuery('nextIds', {}), head, 'unchanged and derived keys: no nextIds');
         await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: { hp: 9 }, unset: [], actor, author: AUTHOR.script });
         const chatState = await chats.stateAt({ tree: t, at: new1.node_ids[0] });
         assert.deepEqual(chatState.state, { scene: 'inn', hp: 9 });
@@ -248,10 +248,10 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await tree.loadAtNode(directories, owner, og);
         assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
         const landed = (await chats.pointer(actor.session)).at;
-        assert.notEqual(landed, new1.node_ids[0], 'going to a message shows the line under it');
+        assert.notEqual(landed, new1.node_ids[0], 'goTo shows the line under the message');
         const ends = (await store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length;
         assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
-        assert.equal((await store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length, ends, 'nothing written when nothing moves');
+        assert.equal((await store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length, ends, 'no move: no history write');
         await tree.endPathAtAnchor(directories, owner);
         assert.deepEqual(await chats.goTo({ tree: t, node_id: null, actor }), { ok: true });
         assert.equal(await tree.loadDefaultChain(directories, owner), null);
@@ -344,7 +344,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
 }
 
 for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: links greetings to card greetings and picks the current one`, async () => {
+    test(`${kind}: links greetings to card greetings, picks current`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-current-first-message-${kind}`));
         const chats = await ChatEngine.open(store, { ...ivyPeople, greetingModel: storedGreetingModel(store) });
         const t = ivy.id;
@@ -371,7 +371,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.equal(await displayedGreeting(card, { user: actor.user }), 'Greeting 2');
         assert.equal(await displayedGreeting(cardOf(['Greeting 3, edited', 'Greeting 1'], [9, 5], 5)), 'Greeting 3, edited');
         assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2'], [5, 7], 7)), 'Greeting 2');
-        assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 5, 1)), 'Greeting 1', 'a choice holds until the default changes');
+        assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 5, 1)), 'Greeting 1', 'greeting choice holds until default changes');
 
         await chats.goTo({ tree: t, node_id: null, actor });
         assert.equal(await chats.cardChoice(session, t), null);
@@ -391,10 +391,10 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const grouped = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { limit: 20 } });
         assert.deepEqual(grouped.swipes.map(a => a.mes), [
             'Greeting 1', 'Greeting 2, said again', 'Greeting 2', 'Greeting 3, edited in the chat', 'Greeting 3', 'hello', 'From a deleted greeting',
-        ], 'a greeting comes after the openings made from it');
+        ], 'greeting after its openings');
         assert.deepEqual(grouped.swipes.map(a => a.node_id === null), [false, false, true, false, true, false, false]);
         const ones = grouped.swipes.filter(a => a.mes === 'Greeting 1');
-        assert.equal(ones.length, 1, 'a stored opening with the greeting\'s text is that greeting, once');
+        assert.equal(ones.length, 1, 'stored opening with greeting text: listed once');
         assert.equal(typeof ones[0].extra.greeting_hash, 'number');
         assert.equal(grouped.swipes.find(a => a.mes === 'Greeting 3, edited in the chat').extra.greeting_hash, undefined);
 
@@ -405,7 +405,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const kept = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { limit: 20 } });
         assert.deepEqual(kept.swipes.map(a => a.mes).slice(3, 7), [
             'Greeting 3, edited in the chat', 'Greeting 3, a copy of the first edit', 'Greeting 3, edited again', 'Greeting 3',
-        ], 'each edit of a greeting goes right before it, and a version right after what it was made from');
+        ], 'greeting edits before greeting; versions after source');
         for (let offset = 0; offset < kept.total; offset++) {
             const part = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { offset, limit: 3 } });
             assert.deepEqual(part.swipes, kept.swipes.slice(offset, offset + 3), `the page from ${offset}`);
@@ -418,7 +418,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const holder = kept.swipes[0].node_id;
         for (const [n, expected] of [[1, ['Greeting 1, edit 1', 'Greeting 1']], [2, ['Greeting 1, edit 1', 'Greeting 1, edit 2', 'Greeting 1']]]) {
             await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [from(5, `Greeting 1, edit ${n}`)], actor: { user: actor.user } });
-            assert.deepEqual((await texts()).slice(0, n + 1), expected, 'each edit of the greeting goes right before the opening holding it');
+            assert.deepEqual((await texts()).slice(0, n + 1), expected, 'greeting edits before holding opening');
         }
         await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [from(5, 'Greeting 1, edit 3')], insertAt: { from: holder }, actor: { user: actor.user } });
         assert.deepEqual((await texts()).slice(0, 4), ['Greeting 1, edit 1', 'Greeting 1, edit 2', 'Greeting 1, edit 3', 'Greeting 1']);
@@ -427,7 +427,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const edited1 = (await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { offset: 0, limit: 1 } })).swipes[0];
         const edit = async (/** @type {string} */ node_id, /** @type {string} */ mes) => (await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id, content: from(5, mes) }], actor })).rejected;
         assert.deepEqual(await edit(edited1.node_id, 'Greeting 1, edit 1, retold'), []);
-        assert.deepEqual(await texts(), ['Greeting 1, edit 1, retold', ...before.slice(1)], 'an edit of a stored opening\'s text keeps its place');
+        assert.deepEqual(await texts(), ['Greeting 1, edit 1, retold', ...before.slice(1)], 'opening text edit keeps place');
         assert.deepEqual(await edit(holder, 'Greeting 1, retold'), []);
         assert.deepEqual((await texts()).slice(0, 5), ['Greeting 1, edit 1, retold', 'Greeting 1, edit 2', 'Greeting 1, edit 3', 'Greeting 1, retold', 'Greeting 1'],
             'the opening that held the greeting keeps its place, and the greeting is offered after it');
@@ -435,7 +435,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: keeps what a session with no place in the tree shows through an opening it adds`, async () => {
+    test(`${kind}: session without place keeps view on added opening`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-keep-shown-${kind}`));
         await storeCardGreetings(store, ivy, { greetings: [{ id: 0, text: 'Greeting 1' }], defaultId: 0 });
         const chats = await ChatEngine.open(store, { ...ivyPeople, greetingModel: storedGreetingModel(store) });
@@ -449,11 +449,11 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const opening = { name: 'Ivy', is_user: false, is_system: false, mes: 'Another greeting.', extra: { greeting_id: 0 } };
         await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [opening], actor: { user: actor.user }, keep: actor.session });
         assert.equal(await shown(actor), 'Greeting 1');
-        assert.equal(await shown(other), 'Another greeting.', 'a session with no place shows the tree\'s last opening');
+        assert.equal(await shown(other), 'Another greeting.', 'session without place: last opening');
         await store.close();
     });
 
-    test(`${kind}: places new swipes, grafts and moves where requested`, async () => {
+    test(`${kind}: places swipes, grafts and moves as requested`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-places-${kind}`));
         const chats = await ChatEngine.open(store, people);
         const t = cara.id;
@@ -463,19 +463,19 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const [b] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('B')], actor })).node_ids;
         const [c] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('C')], actor })).node_ids;
         const texts = async (/** @type {string} */ of) => (await chats.swipes({ node_id: of })).swipes.map(x => x.mes);
-        assert.deepEqual(await texts(a), ['A', 'B', 'C'], 'new replies go last');
+        assert.deepEqual(await texts(a), ['A', 'B', 'C'], 'new replies last');
 
         const version = async (/** @type {string} */ of, /** @type {string} */ mes) => (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say(mes)], insertAt: { from: of }, actor })).node_ids[0];
         const a2 = await version(a, 'A, edited');
         assert.deepEqual(await texts(a), ['A', 'A, edited', 'B', 'C']);
         const a3 = await version(a, 'A, edited again');
-        assert.deepEqual(await texts(a), ['A', 'A, edited', 'A, edited again', 'B', 'C'], 'versions go oldest first after what they were made from');
+        assert.deepEqual(await texts(a), ['A', 'A, edited', 'A, edited again', 'B', 'C'], 'versions oldest first after source');
         const window = await chats.swipes({ node_id: a2, offset: 2, limit: 2 });
         assert.deepEqual([window.selected, window.total, window.swipes.map(x => x.mes)], [1, 5, ['A, edited again', 'B']]);
         await version(a2, 'A, edited twice');
         await version(a, 'A, edited a third time');
         const versions = ['A, edited', 'A, edited twice', 'A, edited again', 'A, edited a third time'];
-        assert.deepEqual(await texts(a), ['A', ...versions, 'B', 'C'], 'a version goes after the versions made from what it was made from');
+        assert.deepEqual(await texts(a), ['A', ...versions, 'B', 'C'], 'version after sibling versions of its source');
 
         await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('first')], insertAt: { first: true }, actor });
         assert.deepEqual((await texts(a)).slice(0, 2), ['first', 'A']);
@@ -487,7 +487,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const [x] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: b, contents: [user2], actor })).node_ids;
         const grafted = await chats.graftMessage({ tree: t, treeSpeaker: cara, after: g, before: b, content: inserted, actor });
         assert.equal(grafted.ok, true);
-        assert.deepEqual(await texts(a), ['first', 'A', 'C', ...versions, inserted.mes], 'the graft is where B was');
+        assert.deepEqual(await texts(a), ['first', 'A', 'C', ...versions, inserted.mes], 'graft takes B\'s place');
         assert.deepEqual(await texts(b), ['B']);
         assert.deepEqual(await texts(x), [user2.mes]);
 

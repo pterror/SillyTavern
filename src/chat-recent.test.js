@@ -23,7 +23,7 @@ const msg = (/** @type {string} */ mes) => ({ name: 'Someone', is_user: false, i
 
 let n = 0;
 for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: a bookmark a tip shows follows its reply, and starting over keeps the line listed`, async () => {
+    test(`${kind}: tip bookmark follows reply; start over keeps line listed`, async () => {
         const store = await engine.Store.open(path.join(root, `s${n++}`));
         const chats = await ChatEngine.open(store, people);
         let clock = 1_760_090_000_000;
@@ -35,16 +35,16 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const made = /** @type {any} */ (await chats.createBookmark({ tree: 1n, node_id: one, name: 'Mark', actor: a }));
         const reply = await send(one, 'one-reply');
         const list = (await chats.chatList({ tree: 1n, limit: 10 })).rows;
-        assert.deepEqual(list.map(r => [r.kind, r.last_mes, r.name]), [['at', 'one-reply', 'Mark']], 'the bookmark followed the reply; a bookmark a tip shows is that tip');
+        assert.deepEqual(list.map(r => [r.kind, r.last_mes, r.name]), [['at', 'one-reply', 'Mark']], 'bookmark follows reply; tip bookmark listed as tip');
         assert.equal(list[0].at, reply);
 
         await chats.goTo({ tree: 1n, node_id: null, actor: a });
-        assert.deepEqual((await chats.chatList({ tree: 1n, limit: 10 })).rows.map(r => [r.kind, r.last_mes]), [['group', 'one-reply']], 'starting over keeps the line listed');
+        assert.deepEqual((await chats.chatList({ tree: 1n, limit: 10 })).rows.map(r => [r.kind, r.last_mes]), [['group', 'one-reply']], 'start over keeps line listed');
         assert.deepEqual(await chats.changeBookmark({ tree: 1n, bookmark: String(made.bookmark), change: { delete: true } }), { ok: true });
         await store.close();
     });
 
-    test(`${kind}: throws on a keyless message and returns null for a deleted one`, async () => {
+    test(`${kind}: keyless message throws; deleted returns null`, async () => {
         const store = await engine.Store.open(path.join(root, `s${n++}`));
         const chats = await ChatEngine.open(store, people);
         assert.throws(() => chats.externalId({ id: 7n, oldKey: null }), /no key/);
