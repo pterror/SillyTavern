@@ -110,7 +110,7 @@ async function putByHash(dir, bytes, format) {
  * @returns {Promise<{ id: string } | { rejected: string }>}
  */
 export async function storeImage(root, file) {
-    if (file.size > IMAGE_BYTES_AT_MOST) return { rejected: `An image is at most ${IMAGE_BYTES_AT_MOST / 1024 / 1024} MB.` };
+    if (file.size > IMAGE_BYTES_AT_MOST) return { rejected: `Images can be at most ${IMAGE_BYTES_AT_MOST / 1024 / 1024} MB.` };
     const bytes = await fs.promises.readFile(file.path);
     const format = imageFormatOf(bytes);
     if (format === null) return { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' };
@@ -508,7 +508,7 @@ export function nameStylesPorts({ libOf }) {
                 if (!shared) return 'missing';
                 const intoOwner = to === null ? created(lib, userNameStyles, USER_NAME_STYLES, records) : BigInt(to);
                 const [target] = await lib.entities([intoOwner], { fields: [into], lists: [] });
-                if (jsonOf(target, into) !== undefined) return { rejected: 'A shared look of that name is there already.' };
+                if (jsonOf(target, into) !== undefined) return { rejected: 'A shared look with that name already exists.' };
                 const fonts = to === null ? new Set() : new Set(fontsOfBook((await lib.entities([intoOwner]))[0]).map(f => f.id));
                 const nameStyle = storedNameStyle(shared.nameStyle, fonts).nameStyle ?? {};
                 records.push(...basedOn(source, [{ kind: 'valueDelete', entity: fromOwner, field: from }]));
@@ -519,9 +519,9 @@ export function nameStylesPorts({ libOf }) {
         },
         async uploadFont(who, world, file, name) {
             const lib = await libOf(who.user);
-            if (file.size > FONT_BYTES_AT_MOST) return { rejected: `A font is at most ${FONT_BYTES_AT_MOST / 1024 / 1024} MB.` };
+            if (file.size > FONT_BYTES_AT_MOST) return { rejected: `Fonts can be at most ${FONT_BYTES_AT_MOST / 1024 / 1024} MB.` };
             const id = await putFont(who.user.directories.root, await fs.promises.readFile(file.path));
-            if (id === null) return { rejected: 'That file is no font: send a WOFF2, WOFF, TTF or OTF file.' };
+            if (id === null) return { rejected: 'That file isn’t a font. Use a WOFF2, WOFF, TTF or OTF file.' };
             const done = await lib.books.inWorld(BigInt(world), async (form, commit) => {
                 await commit(fontRecords(BigInt(world), [{ id, name }]));
                 return 'ok';
