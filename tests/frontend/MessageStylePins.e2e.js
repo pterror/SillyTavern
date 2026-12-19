@@ -11,7 +11,7 @@ const OTHER = 'rgb(0, 10, 0)';
 const GREETING = 'rgb(10, 0, 0)';
 
 /**
- * Renders only the chat's last messages
+ * Rerenders only the last `count` messages, through power_user.chat_truncation.
  * @param {import('@playwright/test').Page} page
  * @param {number} count
  */
@@ -28,8 +28,8 @@ async function renderLast(page, count) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} [within] where the probes are
- * @returns {Promise<{ first: string, other: string, greeting: string }>} the colors the probes are drawn with
+ * @param {string} [within] selector of the element holding the probe spans
+ * @returns {Promise<{ first: string, other: string, greeting: string }>} computed color of each probe, or 'missing'
  */
 function probeColors(page, within = '#chat .mes.last_mes') {
     return page.evaluate((within) => {
@@ -41,7 +41,7 @@ function probeColors(page, within = '#chat .mes.last_mes') {
     }, within);
 }
 
-test.describe('Message styles', () => {
+test.describe('message <style> pins', () => {
     test.beforeEach(async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'StylePins', `<span class="pin-greeting">Zero</span> <span class="pin-first">z</span> <style>.pin-greeting { color: ${GREETING}; }</style>`);
@@ -65,7 +65,7 @@ test.describe('Message styles', () => {
         await expect(page.locator('#chat .mes[mesid="1"] .mes_text')).toHaveText('First');
     });
 
-    test('of the shown swipe stay applied while their message is not rendered', async ({ page }) => {
+    test('keeps the shown swipe\'s styles while its message is not rendered', async ({ page }) => {
         const shown = await probeColors(page);
         expect(shown.first).toBe(FIRST);
         expect(shown.greeting).toBe(GREETING);
@@ -77,12 +77,12 @@ test.describe('Message styles', () => {
         expect(colors.greeting).toBe(GREETING);
     });
 
-    test('written inside a line apply, and the line is drawn around them', async ({ page }) => {
+    test('applies a <style> inside a paragraph and keeps the paragraph text', async ({ page }) => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Zero z');
         expect((await probeColors(page, '#chat .mes[mesid="0"]')).greeting).toBe(GREETING);
     });
 
-    test('go away when their message is deleted', async ({ page }) => {
+    test('removes the styles on deleteMessage', async ({ page }) => {
         await page.evaluate(async () => {
             const { deleteMessage } = await import('/script.js');
             await deleteMessage(1);
@@ -93,7 +93,7 @@ test.describe('Message styles', () => {
         expect((await probeColors(page)).first).not.toBe(FIRST);
     });
 
-    test('go away when an edit takes them out of their message', async ({ page }) => {
+    test('removes the styles when updateMessageBlock drops them from the text', async ({ page }) => {
         await renderLast(page, 2);
         expect((await probeColors(page)).first).toBe(FIRST);
         await page.evaluate(async () => {
@@ -106,7 +106,7 @@ test.describe('Message styles', () => {
         expect((await probeColors(page)).first).not.toBe(FIRST);
     });
 
-    test('go away when another chat is opened', async ({ page }) => {
+    test('removes the styles when openCharacterChat opens another chat', async ({ page }) => {
         await renderLast(page, 2);
         const styles = () => page.evaluate(() => [...document.querySelectorAll('#chat style')].map(style => style.textContent).join('\n'));
         expect(await styles()).toContain('pin-first');

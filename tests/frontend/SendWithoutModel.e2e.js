@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup, chatBox } from './frontent-test-utils.js';
 import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 
-test('stores a message sent with no model once', async ({ page }) => {
+test('send: stores the user message once when the completion fails', async ({ page }) => {
     const model = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });
@@ -37,7 +37,7 @@ test('stores a message sent with no model once', async ({ page }) => {
     }
 });
 
-test('sends a message starting with a slash as text', async ({ page }) => {
+test('send: sends a message starting with "/" as text, not a slash command', async ({ page }) => {
     const model = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });

@@ -6,7 +6,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-test('queues a Send click during a swipe until the swipe ends', async ({ page }) => {
+test('#send_but: a click during a swipe sends once swipeState is back to none', async ({ page }) => {
     test.setTimeout(90000);
     const mock = await startLlamaCpp({ reply: n => `Mock reply ${n}.`, delayMs: 1500 });
     try {

@@ -134,7 +134,7 @@ async function showSwipe(page, swipeId, text) {
 }
 
 /**
- * The chat writes the page asks for
+ * Records POST paths under /api/chats/ other than the first-message and near-siblings reads.
  * @param {import('@playwright/test').Page} page
  * @returns {string[]}
  */
@@ -152,10 +152,10 @@ function recordChatWrites(page) {
 const openGreetingsPopup = openGreetingsList;
 const popupEdit = listEdit;
 
-test.describe('provisional greeting rerender', () => {
+test.describe('card: greeting edit', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('shows an edit matching a stored first message outside the loaded window', async ({ page }) => {
+    test('switches to the stored first message matching the edit, outside the loaded window, without writes', async ({ page }) => {
         const name = 'ProvCollideOut';
         const [g0, a] = ['Zero', 'Alpha'];
         const avatar = await createCharacter(page, name, [g0, a]);
@@ -190,11 +190,11 @@ test.describe('provisional greeting rerender', () => {
     });
 });
 
-test.describe('persona switch and message 0', () => {
+test.describe('message 0 on persona switch', () => {
     test.beforeEach(testSetup.awaitST);
     test.beforeEach(async ({ page }) => awaitAppReady(page));
 
-    test('rerenders a provisional solo greeting with the new persona', async ({ page }) => {
+    test('rerenders a card: greeting with the new {{user}}', async ({ page }) => {
         const first = await createPersona(page, 'PersonaFirst');
         const second = await createPersona(page, 'PersonaSecond');
         await usePersona(page, first);
@@ -209,7 +209,7 @@ test.describe('persona switch and message 0', () => {
         expect((await firstMessageState(page)).mes).toBe('Hello {{user}}!');
     });
 
-    test('keeps the stored persona for a solo chat with a reply', async ({ page }) => {
+    test('keeps the stored persona in a solo chat with a reply', async ({ page }) => {
         const first = await createPersona(page, 'PersonaFirst');
         const second = await createPersona(page, 'PersonaSecond');
         await usePersona(page, first);
@@ -230,7 +230,7 @@ test.describe('persona switch and message 0', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello PersonaFirst!');
     });
 
-    test('keeps the edit-time persona for an edited group message 0', async ({ page }) => {
+    test('keeps the edit-time persona in an edited group message 0', async ({ page }) => {
         const first = await createPersona(page, 'PersonaFirst');
         const second = await createPersona(page, 'PersonaSecond');
         await usePersona(page, first);

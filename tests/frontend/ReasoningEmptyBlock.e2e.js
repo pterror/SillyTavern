@@ -84,7 +84,7 @@ const NONE = { pageReasoning: null, stored: null, detailsVisible: false };
 test.describe('empty reasoning block', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('persists when added and saved empty in the message editor', async ({ page }) => {
+    test('persists after .mes_edit_add_reasoning and an empty save, until .mes_reasoning_delete', async ({ page }) => {
         const avatar = await createCharacter(page, 'EmptyBlock');
         await openCharacter(page, avatar);
         await seedReply(page, avatar);

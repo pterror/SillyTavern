@@ -138,7 +138,7 @@ async function send(page, text, mesid) {
 const SETTLE_MS = 2500;
 
 /**
- * Streaming is a stored setting the server reads, so it's saved, not only set on the page.
+ * Saves textgenerationwebui_settings, since the server reads `streaming` from the stored settings.
  * @param {import('@playwright/test').Page} page
  * @param {boolean} on
  */
@@ -197,7 +197,7 @@ test.describe('raw-action send request log', () => {
                     : null;
                 return { pageIds, pathIds: path?.map(m => m.node_id) ?? null, copies };
             }, first);
-            await test.info().attach('page ids, stored path, copies of the first user message', { body: JSON.stringify(stored, null, 2), contentType: 'application/json' });
+            await test.info().attach('pageIds, pathIds, copies of the first user message', { body: JSON.stringify(stored, null, 2), contentType: 'application/json' });
 
             expect(stored.copies).toBe(1);
             expect(stored.pageIds).toEqual(stored.pathIds);
@@ -236,7 +236,7 @@ test.describe('raw-action send request log', () => {
                         : null;
                     return { pageIds, pathIds: path?.map(m => m.node_id) ?? null, copies };
                 }, first);
-                await test.info().attach('page ids, stored path, copies of the first user message', { body: JSON.stringify(stored, null, 2), contentType: 'application/json' });
+                await test.info().attach('pageIds, pathIds, copies of the first user message', { body: JSON.stringify(stored, null, 2), contentType: 'application/json' });
 
                 expect(stored.copies).toBe(1);
                 expect(stored.pageIds).toEqual(stored.pathIds);
@@ -251,17 +251,17 @@ test.describe('raw-action send request log', () => {
         { name: '400', respond: stored => ({ status: 400, body: { error: { message: 'failed' }, stored } }) },
         { name: '500', respond: stored => ({ status: 500, body: { error: { message: 'failed' }, stored } }) },
         { name: '400 with a plain-text body', respond: () => ({ status: 400, text: 'Bad Request' }) },
-        { name: '500 from the backend, passed on', respond: () => ({ status: 500, text: 'backend exploded' }) },
+        { name: '500 with a plain-text backend error', respond: () => ({ status: 500, text: 'backend exploded' }) },
     ];
     const senders = replies.map(({ name, respond }) => ({
-        name: `a generation answered ${name}`, url: '**/api/generation/generate', respond,
+        name: `/api/generation/generate ${name}`, url: '**/api/generation/generate', respond,
         call: async () => {
             const { sendGeneration } = await import('/scripts/generation-request.js');
             return sendGeneration({ character_avatar: 'x' }, new AbortController().signal);
         },
     }));
     for (const sender of senders) {
-        test(`adopts the stored user message from an error response (${sender.name})`, async ({ page }) => {
+        test(`sendGeneration: adopts the X-ST-Stored node_id from an error response (${sender.name})`, async ({ page }) => {
             const avatar = await createCharacter(page, 'RawActionAdopt', 'Hello from the greeting.');
             await openCharacter(page, avatar);
 
@@ -288,7 +288,7 @@ test.describe('raw-action send request log', () => {
                 try {
                     await run();
                 } catch {
-                    // The error answer is thrown on, as before.
+                    // sendGeneration rethrows the error response.
                 }
                 // @ts-ignore
                 const chat = stTest.context().chat;
@@ -315,8 +315,8 @@ test.describe('raw-action send request log', () => {
     });
     const isQueued = (page) => page.locator('#send_but').evaluate(button => button.classList.contains('send_queued'));
 
-    for (const [name, action] of [['a second click cancels it', 'click'], ['Enter keeps it queued', 'enter']]) {
-        test(`marks a send in the gap as queued (${name})`, async ({ page }) => {
+    for (const [name, action] of [['second click cancels', 'click'], ['Enter keeps it queued', 'enter']]) {
+        test(`#send_but: marks a send while userInputGenerateMutex is busy as send_queued (${name})`, async ({ page }) => {
             const avatar = await createCharacter(page, 'RawActionQueued', 'Hello from the greeting.');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);

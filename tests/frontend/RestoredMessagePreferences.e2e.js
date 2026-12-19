@@ -39,7 +39,7 @@ test('message information stays visible in every chat layout, independently of a
     }
 });
 
-test('the timestamp tooltip shows the full date and time, apart from the API and model', async ({ page }) => {
+test('.timestamp title: shows send_date as LLLL; API and model stay in .timestamp-icon', async ({ page }) => {
     await page.evaluate(async () => {
         // @ts-ignore
         await stTest.context().openCharacterChat('default_Seraphina.png');

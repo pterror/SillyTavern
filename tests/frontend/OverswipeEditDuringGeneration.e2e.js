@@ -155,7 +155,7 @@ async function chatWithOneReply(page, mock, streaming, beforeSend) {
     return avatar;
 }
 
-test('rejects an overswipe edit while its reply streams', async ({ page }) => {
+test('.mes_edit: does not open on an overswipe reply while it streams', async ({ page }) => {
     test.setTimeout(120000);
     const mock = await startLlamaCpp();
     try {
@@ -172,14 +172,14 @@ test('rejects an overswipe edit while its reply streams', async ({ page }) => {
         }
         await settled(page);
         expect.soft(await storedSwipes(page, 2)).toEqual(['Reply number 1.', 'Reply number 2.']);
-        expect.soft(opened, 'the editor opened on the message being generated').toBe(0);
+        expect.soft(opened, '.mes_editor opened during generation').toBe(0);
     } finally {
         await mock.close();
     }
 });
 
 for (const streaming of [true, false]) {
-    test(`lands an extension's edit on the arrived overswipe reply (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+    test(`MESSAGE_RECEIVED editMessage: stores the edit on the new overswipe reply (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         test.setTimeout(120000);
         const mock = await startLlamaCpp();
         try {

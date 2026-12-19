@@ -2,10 +2,10 @@ import { test, expect } from './fixtures.js';
 import { testSetup, chatBox } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
-test.describe('sending a message', () => {
+test.describe('#send_but', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('makes one request and stores the chat as shown', async ({ page }) => {
+    test('stores the message and swipe across reload and sets chatMetadata.tainted', async ({ page }) => {
         const mock = await startLlamaCpp({ reply: n => `Mock reply ${n}.` });
         try {
             const avatar = await createCharacter(page, 'Send', 'Greeting');
@@ -39,7 +39,7 @@ test.describe('sending a message', () => {
     });
 
     for (const streaming of [true, false]) {
-        test(`shows only the stored text in a new swipe (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+        test(`new swipe drops the previous swipe's media and reasoning (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
             const mock = await startLlamaCpp({ reply: n => `Mock reply ${n}.`, delayMs: 1500 });
             try {
                 const avatar = await createCharacter(page, 'Stale', 'Greeting');

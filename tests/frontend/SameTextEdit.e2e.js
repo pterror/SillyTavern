@@ -45,8 +45,8 @@ async function openCharacter(page, avatar) {
 }
 
 /**
- * A chat of the opening, a question and the reply `replies[0]`, the question's other replies stored beside it, and
- * `under` stored under `replies[1]`
+ * Seeds greeting, user question and reply `replies[0]`, stores `replies.slice(1)` as swipes of that reply and the
+ * user message `under` after `replies[1]`, then selects `replies[0]`.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  * @param {string[]} replies
@@ -167,7 +167,7 @@ async function expectNoWarnings(page) {
 const responseTo = (page, path) => page.waitForResponse(r => new URL(r.url()).pathname === path, { timeout: 10000 });
 
 /**
- * The openings the server has now, as a push of them carries them
+ * /api/chats/first-message/state shaped as a `first-message-state` push.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
@@ -182,7 +182,7 @@ function openingsNow(page, avatar) {
 }
 
 /**
- * Delivers `pushed` as the change stream delivers a push of the openings
+ * Applies `pushed` through takeFirstMessage, as the change stream does.
  * @param {import('@playwright/test').Page} page
  * @param {any} pushed
  */
@@ -194,7 +194,7 @@ async function deliverPush(page, pushed) {
 }
 
 /**
- * Adds a stored opening, as another tab would
+ * Stores a first-message swipe through /api/chats/message/swipe, as another tab would.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  * @param {string} text
@@ -205,7 +205,7 @@ async function addOpening(page, avatar, text) {
         const headers = stTest.context().getRequestHeaders();
         const body = { avatar_url: avatar, first_message: true, contents: [{ name: 'Bot', is_user: false, mes: text, send_date: new Date().toISOString(), extra: {} }] };
         const response = await fetch('/api/chats/message/swipe', { method: 'POST', headers, body: JSON.stringify(body) });
-        if (!response.ok) throw new Error(`opening failed: ${response.status}`);
+        if (!response.ok) throw new Error(`first-message swipe failed: ${response.status}`);
     }, { avatar, text });
 }
 
@@ -237,7 +237,7 @@ test.describe('edit matching another swipe', () => {
         await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual(['Hello', 'How far is it?', replies[1], 'Fine']);
     });
 
-    test('switches a reply only on Done when saving while typing is on', async ({ page }) => {
+    test('switches a reply only on .mes_edit_done with auto_save_msg_edits on', async ({ page }) => {
         const replies = ['Two days', 'Three days'];
         const avatar = await createCharacter(page, 'SameTyping', ['Hello']);
         await openCharacter(page, avatar);
@@ -305,11 +305,11 @@ test.describe('edit matching another swipe', () => {
 
 });
 
-test.describe('the openings an edit answers and a push carries', () => {
+test.describe('first-message edit response vs first-message-state push', () => {
     test.setTimeout(120000);
     test.beforeEach(testSetup.awaitST);
 
-    test('keep the newer when an older push arrives after the edit\'s answer', async ({ page }) => {
+    test('ignores an older push that arrives after the edit response', async ({ page }) => {
         const greeting = 'Hello';
         const avatar = await createCharacter(page, 'PushAfter', [greeting]);
         await openCharacter(page, avatar);
@@ -326,7 +326,7 @@ test.describe('the openings an edit answers and a push carries', () => {
         expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: false, mes: greeting }]);
     });
 
-    test('keep a newer push when the edit\'s answer arrives after it', async ({ page }) => {
+    test('keeps a newer push when the edit response arrives after it', async ({ page }) => {
         const greeting = 'Hello';
         const added = 'Added';
         const avatar = await createCharacter(page, 'AnswerAfter', [greeting]);

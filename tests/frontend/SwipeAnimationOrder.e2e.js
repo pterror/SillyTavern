@@ -99,7 +99,7 @@ function phases(frames, outSign) {
     return { outFrames, inFrames };
 }
 
-test.describe('Swipe animation order', () => {
+test.describe('swipe animation', () => {
     test.beforeEach(testSetup.awaitST);
 
     test('slides old text out and new text in on a greeting swipe', async ({ page }) => {
@@ -119,7 +119,7 @@ test.describe('Swipe animation order', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(GREETINGS[1]);
     });
 
-    test('updates the following messages once at the swap', async ({ page }) => {
+    test('drops or restores the following messages only at the out/in swap', async ({ page }) => {
         const avatar = await createCharacter(page, 'SwipeOrderCont');
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
@@ -148,7 +148,7 @@ test.describe('Swipe animation order', () => {
         await expect(page.locator('#chat .mes.last_mes')).toHaveAttribute('mesid', '1');
     });
 
-    test('ends on the right text after fast swipes and an overswipe', async ({ page }) => {
+    test('ends on the last greeting after fast swipes; an overswipe opens an empty swipe', async ({ page }) => {
         const avatar = await createCharacter(page, 'SwipeOrderFast');
         await openCharacter(page, avatar);
         for (const id of [1, 2, 3]) {

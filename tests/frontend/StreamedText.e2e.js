@@ -12,8 +12,8 @@ const REPLY = Array.from({ length: WORDS }, (_, i) => `word${i}`).join(' ');
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} word
- * @returns {Promise<number | null>} the opacity the word is drawn with in the reply's text: its element's and every
- *   ancestor's up to `.mes_text`, multiplied; null when the text doesn't hold it
+ * @returns {Promise<number | null>} product of the computed opacity of the text node's parent and each ancestor up
+ *   to `.mes_text`; null when no text node contains `word`
  */
 function renderedOpacity(page, word) {
     return page.evaluate((word) => {
@@ -33,7 +33,7 @@ function renderedOpacity(page, word) {
 }
 
 test.describe('streamed reply', () => {
-    test('shows streamed text while the reply streams', async ({ page }) => {
+    test('renders text at opacity 1 during and after streaming', async ({ page }) => {
         const mock = await startLlamaCpp({ reply: () => REPLY, pieceDelayMs: 50 });
         let streaming = true;
         try {
@@ -55,7 +55,7 @@ test.describe('streamed reply', () => {
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('word0', { timeout: 30000 });
             await expect.poll(async () => {
                 const opacity = await renderedOpacity(page, 'word0');
-                return streaming ? opacity : 'the reply finished streaming first';
+                return streaming ? opacity : 'streaming ended before the check';
             }, { timeout: 2000, intervals: [50] }).toBe(1);
             expect(streaming).toBe(true);
 

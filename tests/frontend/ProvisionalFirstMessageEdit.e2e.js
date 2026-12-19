@@ -72,10 +72,10 @@ async function firstMessage(page) {
     });
 }
 
-test.describe('card greeting edit in chat', () => {
+test.describe('card: greeting edit', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('stores the edit as a first message and keeps offering the card greeting', async ({ page }) => {
+    test('stores the edit as a first-message node and keeps the card: greeting as a sibling', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'ChatEditsFirstMessage', g);
         await openCharacter(page, avatar);
@@ -136,10 +136,10 @@ async function saveWhileTyping(page, on) {
 /** @param {import('@playwright/test').Page} page */
 const notices = page => page.evaluate(() => document.querySelector('#toast-container')?.textContent ?? '');
 
-test.describe('unstored card greeting save', () => {
+test.describe('card: greeting autosave', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('keeps autosaving into the first message its first save stored', async ({ page }) => {
+    test('autosaves into the node the first /api/chats/message/select stored', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'TypingSaves', g);
         await openCharacter(page, avatar);
@@ -176,7 +176,7 @@ test.describe('unstored card greeting save', () => {
         expect(reloaded.place).toEqual([2, 4]);
     });
 
-    test('saves text typed while the first message is being stored', async ({ page }) => {
+    test('saves text typed while /api/chats/message/select is pending', async ({ page }) => {
         const g = ['Zero', 'One'];
         const avatar = await createCharacter(page, 'TypedMeanwhile', g);
         await openCharacter(page, avatar);
@@ -207,7 +207,7 @@ test.describe('unstored card greeting save', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Zero edited more');
     });
 
-    test('shows the card greeting with a notice when the store fails', async ({ page }) => {
+    test('keeps the card: greeting and shows "Not saved" when /api/chats/message/select fails', async ({ page }) => {
         const g = ['Zero', 'One'];
         const avatar = await createCharacter(page, 'EditRefused', g);
         await openCharacter(page, avatar);
@@ -230,10 +230,10 @@ test.describe('unstored card greeting save', () => {
     });
 });
 
-test.describe('hiding an unstored greeting', () => {
+test.describe('hideChatMessageRange on a card: greeting', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('stores the first message as hidden across reload', async ({ page }) => {
+    test('stores a hidden first message that survives reload', async ({ page }) => {
         const g = ['Zero', 'One'];
         const avatar = await createCharacter(page, 'HideFirstMessage', g);
         await openCharacter(page, avatar);

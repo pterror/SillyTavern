@@ -50,7 +50,7 @@ async function reopen(page, avatar) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
- * @param {string} typed added at the end of its text
+ * @param {string} typed appended to the message text
  */
 async function editAppending(page, mesId, typed) {
     const mes = page.locator(`#chat .mes[mesid="${mesId}"]`);
@@ -62,7 +62,7 @@ async function editAppending(page, mesId, typed) {
     await expect(mes.locator('.cm-content')).toHaveCount(0);
 }
 
-test('keeps stored \\r\\n until an edit saves \\n', async ({ page }) => {
+test('message edit: keeps stored \\r\\n until an edit saves \\n', async ({ page }) => {
     const avatar = await createCharacter(page, 'Lines', 'Hello.');
     await openCharacter(page, avatar);
     const written = 'One.\r\nTwo {{char}}.\r\nThree.';

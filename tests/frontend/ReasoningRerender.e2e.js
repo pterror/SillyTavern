@@ -76,7 +76,7 @@ const WANT = {
 };
 
 for (const autoParse of [true]) {
-    test(`keeps a reply's reasoning across re-renders (auto-parse ${autoParse ? 'on' : 'off'})`, async ({ page }) => {
+    test(`keeps extra.reasoning across updateMessageBlock, swipe and reload (auto_parse ${autoParse ? 'on' : 'off'})`, async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'Reasoner');
         await openCharacter(page, avatar);

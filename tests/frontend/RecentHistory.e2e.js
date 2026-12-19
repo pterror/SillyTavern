@@ -4,8 +4,8 @@ import { chatBox, testSetup } from './frontent-test-utils.js';
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 /**
- * Seraphina's chat ended at "reply two", then switched to "other one", an alternative of "reply one" above it: the
- * line left ends at "reply two"
+ * Opens Seraphina's chat ending at "reply two", then switchToNode to "other one" (a swipe of "reply one"), so the
+ * branch left behind ends at "reply two".
  * @param {import('@playwright/test').Page} page
  */
 async function chatWithALineLeft(page) {
@@ -43,8 +43,8 @@ const history = page => page.locator('.page-tab[data-page="recentHistory"]:not([
 /** @param {import('@playwright/test').Page} page */
 const rows = page => history(page).locator('.recent-history-entry');
 
-test.describe('recent history', () => {
-    test('opens from the options menu and palette and jumps to an entry', async ({ page }) => {
+test.describe('recentHistory page', () => {
+    test('opens from #options_button and the command palette and jumps to an entry', async ({ page }) => {
         await chatWithALineLeft(page);
 
         await page.locator('#options_button').click();
@@ -79,7 +79,7 @@ test.describe('recent history', () => {
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('reply two');
     });
 
-    test('acts on the chat tab the user was in last, one tab wherever it is opened from', async ({ page }) => {
+    test('targets the last active chat tab and reuses one tab from any opener', async ({ page }) => {
         await chatWithALineLeft(page);
         await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
         await expect(historyTabs(page)).toHaveText('Recent history');
@@ -94,7 +94,7 @@ test.describe('recent history', () => {
         await expect(historyTabs(page)).toHaveAttribute('aria-selected', 'true');
         await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('This chat');
 
-        // With no chat tab left, it acts on no chat; closing the chat tab leaves it open.
+        // Closing the last chat tab keeps the recentHistory tab open, without its This chat/All chats tabs.
         await tabs(page).filter({ hasText: /^Seraphina$/ }).locator('.tab-strip-close').click();
         await expect(historyTabs(page)).toHaveCount(1);
         await expect(history(page).locator('[role=tab]')).toHaveCount(0);

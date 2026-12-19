@@ -72,7 +72,7 @@ async function expectStoredCountVisible(page, mesId, counted) {
 test.describe('streamed reply token count', () => {
     const words = 'Streamed reply has a good many words in it, one after another.';
 
-    test('shows the stored count for a sent message reply', async ({ page }) => {
+    test('shows extra.token_count for a reply without calling /api/tokenizers/count', async ({ page }) => {
         const mock = await startLlamaCpp({ reply: () => words, delayMs: 1500, pieceDelayMs: 20 });
         try {
             await testSetup.awaitST({ page });
@@ -91,7 +91,7 @@ test.describe('streamed reply token count', () => {
         }
     });
 
-    test('shows the stored count after a swipe and a continue', async ({ page }) => {
+    test('shows extra.token_count after a swipe and a continue', async ({ page }) => {
         const mock = await startLlamaCpp({ reply: n => `${words} Take ${n}.`, delayMs: 1500, pieceDelayMs: 20 });
         try {
             await testSetup.awaitST({ page });
@@ -122,7 +122,7 @@ test.describe('streamed reply token count', () => {
         }
     });
 
-    test('shows the stored count for a reply stopped early', async ({ page }) => {
+    test('shows extra.token_count for a reply stopped by #mes_stop', async ({ page }) => {
         const long = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ');
         const mock = await startLlamaCpp({ reply: () => `Stopped ${long}`, delayMs: 1500, pieceDelayMs: 50 });
         try {
@@ -145,7 +145,7 @@ test.describe('streamed reply token count', () => {
         }
     });
 
-    test('shows the stored count for a group member reply', async ({ page }) => {
+    test('shows extra.token_count for a group member reply', async ({ page }) => {
         const mock = await startLlamaCpp({ reply: () => words, delayMs: 1500, pieceDelayMs: 20 });
         try {
             await testSetup.awaitST({ page });

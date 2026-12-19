@@ -166,7 +166,7 @@ test.describe('message edit diffs', () => {
         return (await response.json()).swipes.find((/** @type {any} */ a) => a.node_id === nodeId || a.id === nodeId) ?? (await response.json()).swipes[0];
     }, nodeId);
 
-    test('keeps another writer\'s field change and sends nothing without changes', async ({ page }) => {
+    test('patches only mes, keeping a concurrent extra edit; sends nothing without changes', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'Before.');
         // @ts-ignore

@@ -73,7 +73,7 @@ async function openGroup(page, avatars) {
  */
 const messageText = (page, mesId) => page.locator(`#chat .mes[mesid="${mesId}"] .mes_text`);
 
-test('renders the current persona in a greeting swiped to after a persona switch', async ({ page }) => {
+test('greeting {{user}}: renders the current persona after a persona switch and swipe', async ({ page }) => {
     const avatar = await createCharacter(page, 'Greeter', ['Hi {{user}}.', 'Bye {{user}}.']);
     await openCharacter(page, avatar);
     await useNewPersona(page, 'Ann');
@@ -82,7 +82,7 @@ test('renders the current persona in a greeting swiped to after a persona switch
     await expect(messageText(page, 0)).toHaveText('Bye Ann.');
 });
 
-test('keeps rendering the persona in a greeting stored by a send', async ({ page }) => {
+test('greeting {{user}}: still renders the persona after a send stores the greeting', async ({ page }) => {
     const mock = await startLlamaCpp({ reply: () => 'Hello {{user}}.' });
     try {
         await connectLlamaCpp(page, mock.url);
@@ -103,7 +103,7 @@ test('keeps rendering the persona in a greeting stored by a send', async ({ page
     }
 });
 
-test('renders each group member greeting with its own {{char}}', async ({ page }) => {
+test('group greeting {{char}}: renders each member\'s own name', async ({ page }) => {
     const ama = await createCharacter(page, 'Ama', ['I am {{char}}, hi {{user}}.']);
     const bea = await createCharacter(page, 'Bea', ['Me, {{char}}, greeting {{user}}.']);
     await openGroup(page, [ama, bea]);
@@ -113,7 +113,7 @@ test('renders each group member greeting with its own {{char}}', async ({ page }
     await expect(messageText(page, 0)).toHaveText('Me, Bea, greeting Di.');
 });
 
-test('keeps a typed macro in place in a message with \\r\\n line breaks', async ({ page }) => {
+test('message edit: keeps a typed macro in place with \\r\\n line breaks', async ({ page }) => {
     const avatar = await createCharacter(page, 'Lines', ['Hello.']);
     await openCharacter(page, avatar);
     const written = 'One {{user}}.\r\nTwo {{char}}.\r\nThree.';

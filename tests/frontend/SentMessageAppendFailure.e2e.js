@@ -6,7 +6,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-test('shows a message the server fails to store as not saved', async ({ page }) => {
+test('sendMessageAsUser: marks the message failed_send when /api/chats/message/append fails, and "Save it again" stores it', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'AppendFailure');
     await openCharacter(page, avatar);

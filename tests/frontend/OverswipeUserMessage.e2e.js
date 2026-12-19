@@ -76,7 +76,7 @@ function storedSwipes(page, nodeId) {
 }
 
 /**
- * The first message's swipes, as the page reads them
+ * First-message swipes from /api/chats/first-message/swipes; `stored` is whether each has a node_id.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
@@ -129,7 +129,7 @@ async function expectNoWarnings(page) {
 test.describe('user message overswipe', () => {
     test.setTimeout(120000);
 
-    test('writes a new sibling on the page and sends it on Done, with its reply', async ({ page }) => {
+    test('keeps the new sibling page-only until .mes_edit_done stores it and generates a reply', async ({ page }) => {
         const model = await startLlamaCpp({ reply: () => 'About a day by cart.' });
         try {
             const { avatar, question } = await chatWithQuestion(page);
@@ -153,7 +153,7 @@ test.describe('user message overswipe', () => {
         }
     });
 
-    test('drops the new sibling on the left arrow and goes back to the last one and its line', async ({ page }) => {
+    test('drops the new sibling on .swipe_left and returns to the previous sibling and its branch', async ({ page }) => {
         const { avatar, question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, 'Never mind.');
         expect(await chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', ''], counter: '2/2' });
@@ -166,7 +166,7 @@ test.describe('user message overswipe', () => {
         await expectNoWarnings(page);
     });
 
-    test('drops the new sibling on Cancel', async ({ page }) => {
+    test('drops the new sibling on .mes_edit_cancel', async ({ page }) => {
         const { avatar, question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, 'Never mind.');
         await message.locator('.mes_edit_cancel').click({ force: true });
@@ -176,7 +176,7 @@ test.describe('user message overswipe', () => {
         await expectNoWarnings(page);
     });
 
-    test('stores nothing on Done with an empty new sibling', async ({ page }) => {
+    test('stores nothing on .mes_edit_done with an empty new sibling', async ({ page }) => {
         const { question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, '');
         await message.locator('.mes_edit_done').click({ force: true });
@@ -185,7 +185,7 @@ test.describe('user message overswipe', () => {
         await expectNoWarnings(page);
     });
 
-    test('stores a new first message on Done and keeps the original', async ({ page }) => {
+    test('stores a new first-message swipe on .mes_edit_done and keeps the original', async ({ page }) => {
         const { avatar } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 0, 'Welcome back.');
         expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }]);

@@ -19,7 +19,7 @@ function replyOf(words) {
  * @param {import('@playwright/test').Page} page
  * @param {string} mockUrl
  * @param {string} prefix
- * @returns {Promise<string>} the character's avatar
+ * @returns {Promise<string>} avatar file name
  */
 async function openStreamingChat(page, mockUrl, prefix) {
     const avatar = await createCharacter(page, prefix);
@@ -47,8 +47,8 @@ async function send(page, text) {
  */
 const replyText = page => page.locator('#chat .mes[mesid="2"] .mes_text');
 
-test.describe('the streamed message\'s element', () => {
-    test('keeps drawing into the element that shows the message after it is drawn again mid-stream', async ({ page }) => {
+test.describe('streamed message element', () => {
+    test('streams into the new .mes after redisplayChat mid-stream', async ({ page }) => {
         const WORDS = 80;
         const mock = await startLlamaCpp({ reply: () => replyOf(WORDS), pieceDelayMs: 40 });
         try {
@@ -155,7 +155,7 @@ test.describe('the streamed message\'s element', () => {
 });
 
 test.describe('stream diagnostics', () => {
-    test('report how much stack a draw that ran out of it began with, with its text and the error', async ({ page, context }) => {
+    test('reports stackFramesFree, text and RangeError when onProgressStreaming overflows the stack', async ({ page, context }) => {
         const WORDS = 60;
         const mock = await startLlamaCpp({ reply: () => replyOf(WORDS), pieceDelayMs: 40 });
         try {

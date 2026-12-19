@@ -24,7 +24,7 @@ async function chatWithReply(page, url) {
     await expect(page.locator('#send_but')).toBeVisible();
 }
 
-test.describe('starting a new chat', () => {
+test.describe('#select_chat_popup', () => {
     /** @type {Awaited<ReturnType<typeof startLlamaCpp>>} */
     let mock;
     test.beforeEach(async () => {
@@ -34,7 +34,7 @@ test.describe('starting a new chat', () => {
         await mock.close();
     });
 
-    test('lists a saved bookmark and keeps it when starting from the greeting', async ({ page }) => {
+    test('lists a createNewBookmark bookmark and the previous chat after #newChatFromManageScreenButton', async ({ page }) => {
         await chatWithReply(page, mock.url);
         await openChatList(page);
         await expect(page.locator('#select_chat_div')).toHaveText('No bookmarks yet.');
@@ -59,7 +59,7 @@ test.describe('starting a new chat', () => {
         await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Mock reply 1');
     });
 
-    test('opens a bookmark from the current group chat', async ({ page }) => {
+    test('opens a bookmark created in a group chat', async ({ page }) => {
         await chatWithReply(page, mock.url);
         await page.locator('#options_button').click();
         await page.locator('.commandMenu [role=menuitem]', { hasText: 'Convert to group' }).click();

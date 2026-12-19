@@ -17,7 +17,7 @@ async function sendAudio(page, settings) {
     }, settings);
 }
 
-test('starts message audio at the user\'s volume and paused unless allowed', async ({ page }) => {
+test('message audio: applies media_volume and strips autoplay unless media_autoplay is set', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
         // @ts-ignore

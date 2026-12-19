@@ -165,7 +165,7 @@ const FORMATS = [
 
 for (const streaming of [true, false]) {
     for (const format of FORMATS) {
-        test(`stores reply reasoning apart from the text and shows it after reopening (${format.name}, ${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+        test(`stores parsed extra.reasoning apart from mes and shows it after reopen (${format.name}, ${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
             const reasoning = 'Weighing the road.';
             const reply = 'Two days on foot.';
             const mock = await startLlamaCpp(() => `${format.prefix}\n${reasoning}\n${format.suffix}\n\n${reply}`);
@@ -204,7 +204,7 @@ for (const streaming of [true, false]) {
                     stored: { mes: reply, reasoning, type: 'parsed' },
                 };
                 await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);
-                expect(edits, 'receiving the reply saves no edit of it').toEqual([]);
+                expect(edits, 'no /api/chats/message/edit on reply').toEqual([]);
 
                 const other = await createCharacter(page, 'Other');
                 await openCharacter(page, other);
@@ -219,7 +219,7 @@ for (const streaming of [true, false]) {
 }
 
 for (const streaming of [true, false]) {
-    test(`an impersonation is written to the chat box as the server split it (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+    test(`impersonate: writes the reply without reasoning to the chat box (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         const mock = await startLlamaCpp(() => '<think>\nWhat would I say?\n</think>\n\nI wave back.');
         try {
             await testSetup.awaitST({ page });
@@ -243,7 +243,7 @@ for (const streaming of [true, false]) {
 }
 
 for (const streaming of [true, false]) {
-    test(`shows each generated choice as a stored swipe with its reasoning split off (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+    test(`n=3: stores each choice as a swipe with its reasoning split off (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         const mock = await startLlamaCpp(() => '<think>\nWeighing.\n</think>\n\nTwo days.');
         try {
             await testSetup.awaitST({ page });

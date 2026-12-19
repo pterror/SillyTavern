@@ -88,7 +88,7 @@ function generating(page) {
     return page.evaluate(() => stTest.context().chat.some((_, mesId) => stTest.context().isReplyGenerating?.(mesId)) || document.querySelector('#mes_stop')?.checkVisibility());
 }
 
-test('pushes server counts after the response, newest first', async ({ page }) => {
+test('pushed token counts: arrive after the chat response, newest first, without /api/tokenizers/count', async ({ page }) => {
     const { mock, avatar } = await setUp(page, 'Pushed');
     try {
         const texts = Array.from({ length: 8 }, (_, i) => `Message ${i} has some words in it`);
@@ -114,7 +114,7 @@ test('pushes server counts after the response, newest first', async ({ page }) =
     }
 });
 
-test('ignores a pushed count for another tokenizer or text', async ({ page }) => {
+test('takePushedMessageCounts: ignores a count for another tokenizer key or text hash', async ({ page }) => {
     const { mock, avatar } = await setUp(page, 'Stale');
     try {
         mock.state.tokenizeDelayMs = 3000;
@@ -139,7 +139,7 @@ test('ignores a pushed count for another tokenizer or text', async ({ page }) =>
     }
 });
 
-test('shows a pending count during an edit and none after a failure', async ({ page }) => {
+test('.tokenCounterDisplay: shows … during an edit and nothing after a failed edit', async ({ page }) => {
     const { mock, avatar } = await setUp(page, 'Edit');
     try {
         await appendMessages(page, avatar, ['Edited message']);
@@ -174,7 +174,7 @@ test('shows a pending count during an edit and none after a failure', async ({ p
     }
 });
 
-test('counts a message stored by a failed generation without requesting', async ({ page }) => {
+test('.tokenCounterDisplay: counts a message stored by a failed generation without /api/tokenizers/count', async ({ page }) => {
     const { mock } = await setUp(page, 'Failed');
     try {
         mock.state.failCompletion = true;
@@ -193,7 +193,7 @@ test('counts a message stored by a failed generation without requesting', async 
     }
 });
 
-test('recounts visible messages with a swapped-in model\'s tokenizer', async ({ page }) => {
+test('#tokenizer change: recounts rendered messages with the newly loaded model\'s tokenizer', async ({ page }) => {
     const { mock, avatar } = await setUp(page, 'Swap');
     try {
         await appendMessages(page, avatar, ['Swapped model counts these words']);
@@ -215,7 +215,7 @@ test('recounts visible messages with a swapped-in model\'s tokenizer', async ({ 
 });
 
 for (const inGroup of [false]) {
-    test(`counts a sent message while its reply streams${inGroup ? ' (group)' : ''}`, async ({ page }) => {
+    test(`.tokenCounterDisplay: counts the sent message while its reply streams${inGroup ? ' (group)' : ''}`, async ({ page }) => {
         const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
         const { mock, avatar } = await setUp(page, 'Streaming', { streaming: true, mockOptions: { reply: () => `Reply ${long}`, delayMs: 500, pieceDelayMs: 150 } });
         try {
