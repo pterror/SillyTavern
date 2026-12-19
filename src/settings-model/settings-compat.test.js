@@ -38,7 +38,7 @@ function shippedFile(section, name) {
 }
 
 /**
- * The shipped files, with `changed` put in or replacing a file of the same section and name.
+ * Shipped files, with `changed` added or replacing same section and name.
  * @param {{ section: string, name: string, file: Record<string, any> }[]} changed
  */
 function filesWith(changed) {
@@ -54,7 +54,7 @@ function keys() {
 }
 
 /**
- * Upstream's settings and files imported as the document does: the files' presets, then the settings.
+ * Imports like settings-document.js: file presets first, then the settings.
  * @param {Record<string, any>} settings
  * @param {(section: string) => { name: string, file: Record<string, any> }[]} [list]
  */
@@ -68,7 +68,7 @@ function imported(settings, list = shippedFiles) {
 
 /**
  * @param {import('./settings-compat.js').UserModel} model
- * @returns {Record<string, string>} each section of a preset the user selects, mapped to the preset's name
+ * @returns {Record<string, string>} preset name by section, for presets the user switches on
  */
 function selected(model) {
     const presets = model.entities.filter(e => e.type === TYPE.preset).map(presetOf);
@@ -82,7 +82,7 @@ function selected(model) {
 }
 
 /**
- * The keys of the presets a place switches on for every setting, in its order.
+ * Keys of presets the place switches on for all settings, in order.
  * @param {{ statements?: import('../settings-cascade.js').Statement[] } | undefined} place
  * @returns {string[]}
  */
@@ -142,7 +142,7 @@ test('a chat completion file naming a logit bias list switches its preset on, an
     assert.deepEqual(switchedOn(picky), [none?.key], 'the file\'s choice is a switch inside its preset');
     assert.deepEqual(switchedOn(presetNamed(model, 'Lost')), []);
     assert.ok(model.warnings.some(w => w.includes('"Lost"') && w.includes('"Nowhere"')));
-    // Upstream's settings chose Mine after loading a chat completion preset; with Picky on too, Mine still gives the bias.
+    // Upstream chose Mine after loading a chat completion preset; with Picky also on, Mine still gives the bias.
     const presets = presetsIn(model.entities);
     const withPicky = [{ level: 'user', statements: [switchStatement(/** @type {string} */ (picky?.key)), ...model.user.statements] }];
     assert.equal(resolveField(withPicky, 'chat/logit_bias', catalogOf(presets.statements)).value.length, 1);
@@ -226,8 +226,7 @@ function lost(settings, back) {
 }
 
 /**
- * Upstream's settings with each value the app holds in a form of its own in that form, as an import reads them: the
- * chat completion prompts folded by upstream's identifiers first.
+ * Applies `foldedPrompts`, then `valueFromUpstream` for CONVERTED_SETTINGS, as an import does.
  * @param {Record<string, any>} settings
  */
 function inOurForms(settings) {
@@ -244,10 +243,10 @@ function inOurForms(settings) {
     return out;
 }
 
-// Upstream's logit bias lists and its choice of one, which are presets and a switch (`logit bias lists are presets`).
+// Imported as presets and a switch; see test 'logit bias lists are presets'.
 const BIAS_PATHS = ['oai_settings.bias_presets.', 'oai_settings.bias_preset_selected:'];
 
-// The keys of the shipped settings that are no setting, which an import drops.
+// Shipped keys that map to no setting; an import drops them.
 const UNKNOWN_SHIPPED = ['api_server', 'preset_settings', 'textgenerationwebui_settings.rep_pen_size'];
 
 test('tells apart the presets of files of several kinds with a name, and switches on the ones upstream chose', () => {
@@ -256,7 +255,7 @@ test('tells apart the presets of files of several kinds with a name, and switche
     assert.equal(new Set(names).size, names.length);
     assert.ok(names.includes('Azure'));
     const on = switchedOn(model.user).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))).name);
-    // Shipped files whose names files of other kinds have too.
+    // Names shared across sections get a SECTION_LABELS suffix.
     for (const name of ['Default (Text Completion)', 'Default (Context)', 'Default (Chat Completion)']) assert.ok(on.includes(name), name);
     assert.ok(on.includes('Plain'), 'the Plain template, where upstream had instruct mode off');
     assert.ok(!on.includes('Alpaca (Instruct)'), 'not the template upstream held while off');
@@ -315,7 +314,7 @@ test('drops dead keys and unknown ones with warnings', () => {
     assert.equal(back.power_user.movingUIState, undefined);
     assert.equal(back.someday_key, undefined);
     assert.ok(model.warnings.some(w => w.startsWith('selected_button')));
-    assert.ok(model.warnings.includes('someday_key isn\'t a setting this app knows; dropped'));
+    assert.ok(model.warnings.includes('someday_key: unknown setting; dropped'));
 });
 
 test('round-trips a settings file using every catalog', () => {
@@ -511,7 +510,7 @@ test('imports a story string as the context template\'s list, against a template
     const old = { name: 'Old', story_string: '{{#if scenario}}{{scenario}}\n{{/if}}', story_string_position: 0 };
     const model = imported(settings, filesWith([{ section: 'template.context', name: 'Old', file: old }]));
     assert.deepEqual(Object.keys(singlesOf(model.user)).filter(key => /^template\.context\/(prompts|prompt_order|story_string)$/.test(key)), [], 'the list is the template\'s own');
-    assert.deepEqual(model.warnings.filter(warning => warning.startsWith('power_user.context')), ['power_user.context: the story string\'s {{#unless x}}y{{/unless}} couldn\'t be converted into the prompt list; left out']);
+    assert.deepEqual(model.warnings.filter(warning => warning.startsWith('power_user.context')), ['power_user.context: cannot convert {{#unless x}}y{{/unless}} to prompt list; dropped']);
 });
 
 test('states the default of a setting the page lacks only where the preset upstream chose gives another', () => {
@@ -519,7 +518,7 @@ test('states the default of a setting the page lacks only where the preset upstr
     const user = singlesOf(model.user);
     const chosen = presetNamed(model, SHIPPED.oai_settings.preset_settings_openai === 'Default' ? 'Default (Chat Completion)' : SHIPPED.oai_settings.preset_settings_openai);
     const given = singlesOf(chosen ?? {});
-    // Settings the page lacks: the chosen preset gives each the default, so the user states none of them.
+    // Missing from the page: the chosen preset gives the default, so no user statement.
     for (const id of ['chat/top_a', 'chat/min_p', 'chat/seed', 'chat/n']) {
         assert.ok(Object.hasOwn(given, id), id);
         assert.equal(Object.hasOwn(user, id), false, id);

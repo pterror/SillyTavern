@@ -39,8 +39,8 @@ const FAMILIES = Object.freeze({
 const TEMPLATE_KINDS = Object.freeze(['instruct', 'context', 'sysprompt', 'reasoning']);
 
 /**
- * Where upstream's settings name the preset or template of each section it had chosen: read on import as the preset
- * switched on at the user's level. KoboldAI's `gui` is none: it is the setting `kobold/gui_settings`.
+ * Upstream paths of each section's selected preset or template; imported as a user-level preset switch. KoboldAI's
+ * 'gui' isn't a preset: it maps to `kobold/gui_settings`.
  */
 const UPSTREAM_SELECTIONS = Object.freeze([
     ['preset.openai', 'oai_settings.preset_settings_openai'],
@@ -54,16 +54,16 @@ const UPSTREAM_SELECTIONS = Object.freeze([
     ['theme', 'power_user.theme'],
 ]);
 
-/** Paths the page held a section's choice at, which are no setting: a save holding one writes nothing of it. */
+/** Former selection paths; not settings, so a save ignores them. */
 const FORMER_SELECTIONS = Object.freeze([...UPSTREAM_SELECTIONS.map(([, path]) => path), 'connection_profile', 'oai_settings.bias_preset_selected']);
 
 /**
- * Settings removed whose statements a store converted before keeps until its one-off conversion moves them (the logit
- * bias list chosen, a switch of the list's preset now): a save of the page's settings leaves them as they are.
+ * Removed settings whose statements remain in already-converted stores until the one-off conversion moves them
+ * (`chat/bias_preset_selected` is now a preset switch). A page save leaves them untouched.
  */
 export const UNCONVERTED_SETTINGS = Object.freeze(['chat/bias_preset_selected']);
 
-/** Paths the page held lists of presets of at, presets now: a save holding one writes nothing of it. */
+/** Former preset list paths, now presets; a save ignores them. */
 const FORMER_CATALOGS = Object.freeze(['oai_settings.bias_presets']);
 
 const CC_PRESET_KEYS = Object.freeze(Object.fromEntries(Object.entries(settingsToUpdate)
@@ -80,7 +80,7 @@ export function isAppDefault(value) {
 }
 
 /**
- * The strings a stored custom stop strings value lists: a JSON array of strings, anything else none.
+ * Parses a custom stop strings value (a JSON array of strings); anything else yields [].
  * @param {unknown} raw
  * @returns {string[]}
  */
@@ -93,11 +93,11 @@ export function stopStringsOf(raw) {
     }
 }
 
-/** The Extras API's settings, under `extension_settings`. */
+/** Extras API keys under `extension_settings`. */
 const EXTRAS_KEYS = Object.freeze(['apiUrl', 'apiKey', 'autoConnect']);
 
-/** The page's paths of the settings removed: those no code read, the reply cleanup ones, the Extras API's, and the
- * character lists' account settings that became their view settings. */
+/** Page paths of removed settings: unread ones, reply cleanup, Extras API, and character list account settings that
+ * became view settings. */
 export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.allow_name1_display', 'power_user.allow_name2_display', 'power_user.experimental_macro_engine',
     'power_user.lazy_load', 'power_user.macro_text_color', 'power_user.message_token_count_enabled',
@@ -200,9 +200,8 @@ function same(a, b) {
 }
 
 /**
- * The sections' settings at the page's paths.
  * @param {Record<string, any>} settings
- * @returns {{ fields: [string, string, string][] }}
+ * @returns {{ fields: [string, string, string][] }} [section, file key, page path]
  */
 function bundleLayout(settings) {
     /** @type {[string, string, string][]} */
@@ -232,7 +231,7 @@ function bundleLayout(settings) {
 
 /**
  * @param {Presets} presets
- * @param {EntityDraft[]} drafts presets made since
+ * @param {EntityDraft[]} drafts presets added after `presets`
  * @returns {Presets}
  */
 function withDrafts(presets, drafts) {
@@ -246,9 +245,9 @@ function withDrafts(presets, drafts) {
     };
 }
 
-/** The shipped instruct template writing the chat as `Name: text` lines, as upstream did with instruct mode off. */
+/** Shipped instruct template that writes `Name: text` lines, like upstream with instruct mode off. */
 export const PLAIN_TEMPLATE = 'Plain';
-/** The secrets store's key of proxy passwords (`SECRET_KEYS.PROXY`). */
+/** `SECRET_KEYS.PROXY` */
 const PROXY_SECRET_KEY = 'api_key_proxy';
 
 const PROFILE_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context', sysprompt: 'template.sysprompt', 'reasoning-template': 'template.reasoning' });
@@ -256,18 +255,18 @@ const PROFILE_SECTIONS = Object.freeze({ instruct: 'template.instruct', context:
 const PROFILE_FAMILY = Object.freeze({ cc: 'preset.openai', tc: 'preset.textgenerationwebui' });
 
 /**
- * Whether a setting is the connection's, which `connectionOfPage` and `connectionPage` map to and from the page.
+ * Connection settings are mapped to and from the page by `connectionOfPage` and `connectionPage`.
  * @param {string} name
  */
 const isConnection = name => schemaOf(name)?.connection !== undefined;
 
-/** The secrets keys of the types whose key isn't `api_key_<type>`. */
+/** Secret keys for types whose key isn't `api_key_<type>`. */
 const SECRET_KEY_OF_TYPE = Object.freeze({ openai_compatible: 'api_key_custom', kobold: 'api_key_koboldcpp', google_ai_studio: 'api_key_makersuite', text_generation_webui: 'api_key_ooba' });
 
 /**
- * The secrets key upstream kept a type's key under.
+ * Upstream's secret key for a connection type.
  * @param {string} type
- * @param {Record<string, any>} settings upstream's, for Vertex AI's auth mode
+ * @param {Record<string, any>} settings upstream's; read for Vertex AI's auth mode
  */
 export function secretKeyOf(type, settings) {
     if (type === 'vertexai' && at(settings, 'oai_settings.vertexai_auth_mode') === 'full') return 'vertexai_service_account_json';
@@ -275,14 +274,14 @@ export function secretKeyOf(type, settings) {
     return SECRET_KEY_OF_TYPE[type] ?? `api_key_${type}`;
 }
 
-/** The chat completion sources whose server a profile's `api-url` sets, where it isn't `connection/url`: the option it is. */
+/** Chat completion sources whose `api-url` maps to an option other than `connection/url`. */
 const CC_URL_OPTIONS = Object.freeze({
     zai: CONNECTION_ZAI_ENDPOINT.name, siliconflow: CONNECTION_SILICONFLOW_ENDPOINT.name, minimax: CONNECTION_MINIMAX_ENDPOINT.name,
     pollinations: CONNECTION_POLLINATIONS_ENDPOINT.name, vertexai: CONNECTION_VERTEXAI_REGION.name,
 });
 
 /**
- * The type and mode an upstream `/api` name connects with, and the family of its API.
+ * Resolves an upstream `/api` name to connection type, mode and API family.
  * @param {string} api
  * @returns {{ type: string, mode: 'chat' | 'text', family: string } | undefined}
  */
@@ -298,19 +297,20 @@ function typeOfApi(api) {
 }
 
 /**
- * A connection profile's connection and options as the settings they set. Upstream's profile holds what its slash
- * commands read (`api` a /api name, `tokenizer` a tokenizer's lowercased name, `sysprompt-state` 'true' or 'false', `prompt-post-processing` 'none' for none, `proxy` a proxy's name, `secret-id` a stored secret's
- * id, `regex-preset` a regex preset's id).
+ * Converts a connection profile's connection fields to settings. Upstream profile fields use slash command formats:
+ * `api` a /api name, `tokenizer` a lowercased tokenizer name, `sysprompt-state` 'true' or 'false',
+ * `prompt-post-processing` 'none' for none, `proxy` a proxy name, `secret-id` a secret id, `regex-preset` a regex
+ * preset id.
  * @param {Record<string, any>} profile
  * @param {Record<string, any>[]} proxies upstream's `proxies`
- * @param {(warning: string, field: string) => void} warn `field`: the profile's field left out
- * @returns {{ overrides: Record<string, unknown>, family: string | undefined }} `family`: of the connection's API
+ * @param {(warning: string, field: string) => void} warn called with the dropped profile field
+ * @returns {{ overrides: Record<string, unknown>, family: string | undefined }} `family`: the API family
  */
 function profileSettings(profile, proxies, warn) {
-    /** @type {Record<string, unknown>} settings by name, and the page's paths of the rest */
+    /** @type {Record<string, unknown>} by setting name, else by page path */
     const overrides = {};
     const picked = typeof profile.api === 'string' ? typeOfApi(profile.api) : undefined;
-    if (typeof profile.api === 'string' && picked === undefined) warn(`its API ${JSON.stringify(profile.api)} is none this app knows; left out`, 'api');
+    if (typeof profile.api === 'string' && picked === undefined) warn(`unknown API ${JSON.stringify(profile.api)}; dropped`, 'api');
     const type = picked?.type;
     const mode = modeOf(type, picked?.mode);
     const known = type === undefined ? undefined : CONNECTION_TYPES[type];
@@ -320,25 +320,25 @@ function profileSettings(profile, proxies, warn) {
     const given = (/** @type {string} */ field) => typeof profile[field] === 'string' && (profile[field] !== '' || ['stop-strings', 'start-reply-with'].includes(field));
     if (given('model')) {
         if (modelPathOf(type, mode) !== undefined) overrides[CONNECTION_MODEL.name] = profile.model;
-        else warn(`its model ${JSON.stringify(profile.model)} is for no API's model setting; left out`, 'model');
+        else warn(`model ${JSON.stringify(profile.model)}: API has no model setting; dropped`, 'model');
     }
     if (given('api-url')) {
         const source = mode === 'chat' ? known?.chat : undefined;
         if (source !== undefined && Object.hasOwn(CC_URL_OPTIONS, source)) overrides[CC_URL_OPTIONS[source]] = profile['api-url'];
         else if (known && (known.kobold || source === 'custom' || source === 'azure_openai' || mode === 'text')) overrides[CONNECTION_URL.name] = known.kobold ? String(profile['api-url']).replace(/\/+$/, '').replace(/\/api$/, '') : profile['api-url'];
-        else warn(`its server URL ${JSON.stringify(profile['api-url'])} is for no API's server setting; left out`, 'api-url');
+        else warn(`api-url ${JSON.stringify(profile['api-url'])}: API has no server setting; dropped`, 'api-url');
     }
     if (given('proxy')) {
         const proxy = proxies.find(p => p && p.name === profile.proxy);
         if (proxy) Object.assign(overrides, { [CONNECTION_URL.name]: proxy.url ?? '', ...(proxy.secret_id ? { [CONNECTION_SECRET.name]: proxy.secret_id } : {}) });
-        else warn(`its proxy ${JSON.stringify(profile.proxy)} is no saved proxy; left out`, 'proxy');
+        else warn(`unknown proxy ${JSON.stringify(profile.proxy)}; dropped`, 'proxy');
     }
-    // With a proxy, its password is the secret sent.
+    // A proxy's secret takes precedence over `secret-id`.
     if (given('secret-id') && !Object.hasOwn(overrides, CONNECTION_SECRET.name)) overrides[CONNECTION_SECRET.name] = profile['secret-id'];
     if (given('sysprompt-state')) overrides['power_user.sysprompt.enabled'] = profile['sysprompt-state'] === 'true';
     if (given('tokenizer')) {
         if (tokenizerOf(profile.tokenizer) !== undefined) overrides['power_user.tokenizer'] = profile.tokenizer;
-        else warn(`its tokenizer ${JSON.stringify(profile.tokenizer)} is none this app knows; left out`, 'tokenizer');
+        else warn(`unknown tokenizer ${JSON.stringify(profile.tokenizer)}; dropped`, 'tokenizer');
     }
     if (given('stop-strings')) overrides['power_user.custom_stopping_strings'] = profile['stop-strings'];
     if (given('start-reply-with')) overrides['power_user.user_prompt_bias'] = profile['start-reply-with'];
@@ -347,7 +347,7 @@ function profileSettings(profile, proxies, warn) {
 }
 
 /**
- * Stores a secret and gives its id.
+ * Stores a secret and returns its id.
  * @callback NewSecret
  * @param {string} key the secret key
  * @param {string} value
@@ -356,9 +356,9 @@ function profileSettings(profile, proxies, warn) {
  */
 
 /**
- * Upstream's proxy passwords, its saved proxies' and the one in use, as stored secrets (`api_key_proxy`): a saved
- * proxy keeps the id as `secret_id`, and the proxy in use is the connection's chosen secret.
- * @param {Record<string, any>} settings upstream's, changed in place
+ * Moves proxy passwords (saved proxies, `selected_proxy`, `oai_settings.proxy_password`) into the secrets store under
+ * PROXY_SECRET_KEY, replacing each with a `secret_id`.
+ * @param {Record<string, any>} settings upstream's; mutated
  * @param {NewSecret | undefined} newSecret
  * @param {string[]} warnings
  */
@@ -368,7 +368,7 @@ function proxyPasswordsAsSecrets(settings, newSecret, warnings) {
     const secretOf = (/** @type {unknown} */ password, /** @type {string} */ label) => {
         if (typeof password !== 'string' || password === '') return undefined;
         if (!newSecret) {
-            warnings.push(`the proxy password of ${JSON.stringify(label)} is left out: no secrets store to keep it in`);
+            warnings.push(`proxy ${JSON.stringify(label)}: dropped password: no secrets store`);
             return undefined;
         }
         if (!stored.has(password)) stored.set(password, newSecret(PROXY_SECRET_KEY, password, label));
@@ -393,18 +393,18 @@ function proxyPasswordsAsSecrets(settings, newSecret, warnings) {
 const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: 'template.context' });
 
 /**
- * Upstream's connection profiles as presets: each selects the presets it names, and the templates bound to its model
- * for the sections it names none of, and states the connection and options it sets (`profileSettings`). A name a
- * preset has is followed by "(Connection Profile)", and by a number if that is taken too.
+ * One preset per upstream connection profile. Each switches on the presets it names, plus the templates bound to its
+ * model for sections it doesn't name, and states its connection settings (`profileSettings`). A taken name gets
+ * " (Connection Profile)", then a number.
  * @param {Record<string, any> | undefined} manager upstream's `extension_settings.connectionManager`
  * @param {Record<string, any> | undefined} bindings upstream's `power_user.model_templates_mappings`
  * @param {Presets} presets
  * @param {(hint: string) => string} newKey
  * @param {Record<string, any>[]} proxies upstream's `proxies`
- * @param {Map<string, string>} regexPresets each upstream regex preset's id: its preset
- * @returns {{ drafts: EntityDraft[], selected: string | undefined, warnings: string[], skipped: Skipped[] }} `selected`: the
- *   key of the profile upstream had selected; `skipped`: what the warnings tell, by the profile's name and field (a
- *   bound model's by the model, field `binding`), and the name a field named where it is no value of the user's
+ * @param {Map<string, string>} regexPresets preset key by upstream regex preset id
+ * @returns {{ drafts: EntityDraft[], selected: string | undefined, warnings: string[], skipped: Skipped[] }} `selected`:
+ *   key of upstream's `selectedProfile`; `skipped`: one per warning, by profile name and field (unbound model
+ *   bindings use the model name and field `binding`)
  */
 export function profilePresets(manager, bindings, presets, newKey, proxies, regexPresets) {
     /** @type {EntityDraft[]} */
@@ -430,7 +430,7 @@ export function profilePresets(manager, bindings, presets, newKey, proxies, rege
             const key = presets.named(section, name);
             if (key !== undefined) selected.push(key);
             else {
-                warnings.push(`${label} names ${JSON.stringify(name)}, which is no preset of its kind; left out`);
+                warnings.push(`${label}: unknown ${section} ${JSON.stringify(name)}; dropped`);
                 skipped.push({ of, field, ref: name });
             }
         };
@@ -440,13 +440,13 @@ export function profilePresets(manager, bindings, presets, newKey, proxies, rege
         });
         const family = connection.family !== undefined && connection.family !== 'horde' ? `preset.${connection.family}` : PROFILE_FAMILY[profile.mode];
         if (family) select('preset', family, profile.preset);
-        // `instruct-state` 'false': instruct mode off, which the Plain template is now.
+        // `instruct-state` 'false' (instruct mode off) maps to PLAIN_TEMPLATE.
         for (const [field, section] of Object.entries(PROFILE_SECTIONS)) select(field, section, field === 'instruct' && profile['instruct-state'] === 'false' ? PLAIN_TEMPLATE : profile[field]);
         if (typeof profile['regex-preset'] === 'string' && profile['regex-preset'] !== '') {
             const key = regexPresets.get(profile['regex-preset']);
             if (key !== undefined) selected.push(key);
             else {
-                warnings.push(`${label} names the regex preset ${JSON.stringify(profile['regex-preset'])}, which is none upstream had; left out`);
+                warnings.push(`${label}: unknown regex preset ${JSON.stringify(profile['regex-preset'])}; dropped`);
                 skipped.push({ of, field: 'regex-preset', ref: profile['regex-preset'] });
             }
         }
@@ -469,20 +469,19 @@ export function profilePresets(manager, bindings, presets, newKey, proxies, rege
     }
     for (const model of Object.keys(bindings ?? {})) {
         if (bound.has(model)) continue;
-        warnings.push(`the templates bound to the model ${JSON.stringify(model)} are no connection profile's; left out`);
+        warnings.push(`model_templates_mappings ${JSON.stringify(model)}: no connection profile uses this model; dropped`);
         skipped.push({ of: model, field: 'binding' });
     }
     return { drafts, selected: chosen, warnings, skipped };
 }
 
 /**
- * Upstream's text completion servers, each type's, as presets: each states its type and URL. A name taken is followed by
- * a number.
+ * One preset per `server_urls` entry, stating type and URL. A taken name gets a number.
  * @param {unknown} urls upstream's `server_urls`, by text completion type
- * @param {unknown} backend the text completion type in use
+ * @param {unknown} backend active text completion type
  * @param {Presets} presets
  * @param {(hint: string) => string} newKey
- * @returns {{ drafts: EntityDraft[], selected: string | undefined }} `selected`: the key of the type in use's
+ * @returns {{ drafts: EntityDraft[], selected: string | undefined }} `selected`: the active type's preset key
  */
 function textServerPresets(urls, backend, presets, newKey) {
     /** @type {EntityDraft[]} */
@@ -505,14 +504,13 @@ function textServerPresets(urls, backend, presets, newKey) {
 }
 
 /**
- * Upstream's settings as this app's model: upstream's older shapes converted, its connection profiles made presets,
- * then read as the app's own settings (`modelOf`). Only upstream's data goes through here.
+ * Imports upstream settings: migrates old shapes, turns connection profiles and other choices into presets, then
+ * calls `modelOf`. For upstream data only.
  * @param {Record<string, any>} upstream
  * @param {{ presets: Presets, newKey: (hint: string) => string, newSecret?: NewSecret, activeSecret?: (key: string) => string | undefined, biasKeys?: Map<string, string> }} options
- *   `presets`: those made from upstream's files, named by the files' names; `biasKeys`: the keys of the logit bias
- *   presets made here, by list (`upstreamBiasKeys`), which the files' presets may switch on; `newSecret`: stores a proxy password,
- *   without which they're left out; `activeSecret`: the id of the secret upstream marked active under a secrets key,
- *   which upstream sent for a connection choosing none
+ *   `presets`: made from upstream's files, named after them; `biasKeys`: logit bias preset keys by list
+ *   (`upstreamBiasKeys`), which file presets may switch on; `newSecret`: stores a proxy password (passwords are dropped
+ *   without it); `activeSecret`: the secret id upstream marked active for a key, used when no secret is chosen
  * @returns {UserModel}
  */
 export function importUpstream(upstream, { presets, newKey, newSecret, activeSecret, biasKeys = upstreamBiasKeys(upstream, newKey) }) {
@@ -522,12 +520,12 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     /** @type {EntityDraft[]} */
     const entities = [];
     proxyPasswordsAsSecrets(settings, newSecret, warnings);
-    // Upstream sent a connection choosing no secret its key's active one: the one chosen here.
+    // Upstream used the key's active secret when none was chosen; make it the chosen one.
     const picked = typeOfPickers(settings.main_api, at(settings, 'oai_settings.chat_completion_source'), at(settings, 'textgenerationwebui_settings.type'));
     const activeId = picked && !at(settings, 'oai_settings.secret_id') ? activeSecret?.(secretKeyOf(picked.type, settings)) : undefined;
     if (activeId) put(settings, 'oai_settings.secret_id', activeId);
 
-    // Upstream's older names of settings upstream's page read once and replaced.
+    // Old upstream setting names, migrated as upstream's page did.
     const powerUser = at(settings, 'power_user');
     if (powerUser && typeof powerUser === 'object') {
         if (powerUser.auto_sort_tags !== undefined && powerUser.tag_sort_mode === undefined) powerUser.tag_sort_mode = powerUser.auto_sort_tags ? 'alphabetical' : 'manual';
@@ -537,17 +535,16 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
             const global = ((settings.extension_settings ??= {}).cfg ??= {}).global ??= {};
             global[key] = powerUser[key];
         }
-        // Upstream kept the context template's one-line generation beside the template's other settings.
+        // `single_line` moved into the context template.
         if (powerUser.single_line !== undefined) {
             if (powerUser.context && typeof powerUser.context === 'object') powerUser.context.single_line = powerUser.single_line === true;
             delete powerUser.single_line;
         }
     }
 
-    // It reads the prompts by upstream's identifiers.
+    // Before CONVERTED_SETTINGS: foldUpstreamPrompts reads prompts by upstream's identifiers.
     warnings.push(...foldUpstreamPrompts(settings));
 
-    // Upstream's codes and shapes of values, as ours.
     for (const setting of CONVERTED_SETTINGS) {
         for (const path of pagePathsOf(setting)) {
             const value = at(settings, path);
@@ -555,9 +552,8 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
         }
     }
 
-    // With instruct mode off upstream wrote the chat as `Name: text` lines, which the Plain template writes; the
-    // template's values it held were in no use. Always-add-name, which named the reply there only, is the template's
-    // naming of it; with instruct mode on it had no effect.
+    // Instruct mode off means PLAIN_TEMPLATE; the stored template values were unused. `always_force_name2` only
+    // applied with instruct mode off and becomes PLAIN_TEMPLATE's `name_reply`.
     const instruct = at(settings, 'power_user.instruct');
     const alwaysName = at(settings, 'power_user.always_force_name2');
     drop(settings, 'power_user.always_force_name2');
@@ -575,8 +571,8 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
         warnings.push(...unconvertedWarnings('power_user.context', converted.unconverted));
     }
 
-    // Older settings stored custom delimiters without choosing a template. Convert them with the settings,
-    // before a page opens, rather than manufacturing a file from a browser's startup handler.
+    // Old settings stored custom reasoning delimiters without a template name. Convert here, not in the page's
+    // startup handler.
     const reasoning = at(settings, 'power_user.reasoning');
     if (reasoning && reasoning.name === undefined) {
         const section = 'template.reasoning';
@@ -609,22 +605,20 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     if (settings.extension_settings) delete settings.extension_settings.connectionManager;
     drop(settings, 'power_user.model_templates_mappings');
 
-    // Upstream's background `animation` played the backgrounds' thumbnails: the setting of that here.
+    // Upstream's `background.animation` animated thumbnails.
     const animation = at(settings, 'background.animation');
     drop(settings, 'background.animation');
     if (typeof animation === 'boolean' && at(settings, 'background.animatedThumbnails') === undefined) put(settings, 'background.animatedThumbnails', animation);
 
-    // Upstream's older settings kept the KoboldAI choice at the top level: read as the newer.
+    // Old upstream top-level `preset_settings` is `kai_settings.preset_settings`.
     if (typeof settings.preset_settings === 'string' && at(settings, 'kai_settings.preset_settings') === undefined) put(settings, 'kai_settings.preset_settings', settings.preset_settings);
     delete settings.preset_settings;
-    // Upstream's KoboldAI choice `gui` used KoboldAI's own settings, the setting `kobold/gui_settings` now; any other
-    // choice, a preset (switched on below), didn't: stated off, unless the preset gives that.
+    // KoboldAI choice 'gui' means `kobold/gui_settings` on; a preset name (switched on below) means off.
     const koboldChoice = at(settings, 'kai_settings.preset_settings');
     if (koboldChoice === 'gui') put(settings, 'kai_settings.gui_settings', true);
     else if (typeof koboldChoice === 'string' && koboldChoice !== '') put(settings, 'kai_settings.gui_settings', false);
 
-    // Each preset upstream had chosen is switched on before the profile, so what the user chose since wins, unless what
-    // the profile switches on has it already.
+    // Selected presets go before the profile's switches so later user choices win; skip those the profile switches on.
     const known = withDrafts(presets, entities);
     const byProfile = new Set(readAlong([{ level: 'user', statements: selected.map(key => switchStatement(key)) }], ANY_SETTING, catalogOf(known.statements)).order.presets);
     /** @type {string[]} */
@@ -634,22 +628,22 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
         drop(settings, path);
         if (typeof name !== 'string' || name === '' || (section === 'preset.kobold' && name === 'gui')) continue;
         const key = known.named(section, name);
-        if (key === undefined) warnings.push(`${path} names ${JSON.stringify(name)}, which is no preset of its kind; dropped`);
+        if (key === undefined) warnings.push(`${path}: unknown ${section} ${JSON.stringify(name)}; dropped`);
         else if (!byProfile.has(key) && !chosen.includes(key)) chosen.unshift(key);
     }
 
-    // Upstream's default persona, else its current one, is the user's statement of `persona`.
+    // `default_persona`, else `user_avatar`, becomes the user's `persona`.
     const { inUse } = personasFromUpstream({ default_persona: at(settings, 'power_user.default_persona'), user_avatar: settings.user_avatar });
     drop(settings, 'power_user.default_persona');
     delete settings.user_avatar;
     if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
 
-    // The world upstream's editor last showed, by its key.
+    // `wi_last_editor_book` becomes WORLD_INFO_LAST_OPENED, by book key.
     const lastOpened = at(settings, 'power_user.wi_last_editor_book');
     drop(settings, 'power_user.wi_last_editor_book');
     const lastOpenedKey = typeof lastOpened === 'string' ? bookKey(lastOpened) : '';
 
-    // Each of upstream's logit bias lists is a preset stating the logit bias; the one upstream had chosen is on.
+    // Each `bias_presets` list becomes a preset stating CHAT_LOGIT_BIAS; `bias_preset_selected` is switched on.
     const biasLists = at(settings, 'oai_settings.bias_presets');
     const biasChosen = at(settings, 'oai_settings.bias_preset_selected');
     if (biasLists && typeof biasLists === 'object' && !Array.isArray(biasLists)) {
@@ -675,8 +669,8 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
 }
 
 /**
- * The keys of the logit bias presets upstream's lists become, by list, made before upstream's preset files are read so
- * a chat completion file's choice of a list is a switch of its preset.
+ * Logit bias preset keys by list name. Allocated before reading upstream's preset files so a chat completion file's
+ * CC_BIAS_KEY can switch on the list's preset.
  * @param {Record<string, any>} upstream
  * @param {(hint: string) => string} newKey
  * @returns {Map<string, string>}
@@ -688,35 +682,34 @@ export function upstreamBiasKeys(upstream, newKey) {
 }
 
 /**
- * The app's own settings, as the page holds them, as its model. Upstream's older shapes aren't read here. A value is
- * the user's statement of it alone when it isn't the one the presets switched on give, nor the setting's default when
- * the user doesn't state it: the page is given every default. The user's statements before (`statements`, which the
- * page doesn't hold) stay where they are, but for those of one setting's value alone: one of a value now another goes
- * first, one of a value the page no longer states goes; one of a view setting the page has no path of stays.
+ * Builds the model from page-shaped settings (no upstream migrations). A page value becomes a user statement unless
+ * the switched-on presets give it, or it is the default and the user didn't state it (the page holds every default).
+ * Prior `statements` (not on the page) are kept, except single-value statements: a changed value moves first, a value
+ * the page dropped is deleted; view settings without a page path are kept.
  * @param {Record<string, any>} own
  * @param {{ presets: Presets, newKey: (hint: string) => string, statements?: Statement[], keepsUnknown?: boolean }} options
- *   keepsUnknown: whether a value at a path naming no setting is kept as it came, else dropped (an imported file's)
+ *   keepsUnknown: keep values at unknown paths (else dropped, as for imported files)
  * @returns {UserModel}
  */
 export function modelOf(own, { presets, newKey, statements: before = [], keepsUnknown = true }) {
     const settings = structuredClone(own);
     /** @type {string[]} */
     const warnings = [];
-    /** @type {Record<string, unknown>} the values stated at the user's place, each alone */
+    /** @type {Record<string, unknown>} single-value user statements */
     const values = {};
     /** @type {EntityDraft[]} */
     const entities = [];
     /** @type {Record<string, any>} */
     const statements = {};
-    /** @type {Record<string, unknown>} the values the page holds at paths naming no setting, by path */
+    /** @type {Record<string, unknown>} values at unknown paths, by path */
     const unknown = {};
     const keepUnknown = (/** @type {string} */ path, /** @type {unknown} */ value) => {
         if (!keepsUnknown) {
-            warnings.push(`${path} isn't a setting this app knows; dropped`);
+            warnings.push(`${path}: unknown setting; dropped`);
             return;
         }
         unknown[path] = value;
-        warnings.push(`${path} isn't a setting this app knows; kept as it came`);
+        warnings.push(`${path}: unknown setting; kept as is`);
     };
 
     for (const path of DEAD_PATHS) {
@@ -726,10 +719,9 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
 
     const catalog = catalogOf(presets.statements);
     const kept = structuredClone(before);
-    // The connection is read whole, its settings at the paths of the type in use (connection-settings.js).
+    // Read from the active type's paths (connection-settings.js).
     const connection = connectionOfPage(settings);
-    // A setting held at two paths (the secret, OpenRouter's routing) the page changed at one other than the mode in
-    // use's: the changed one.
+    // For settings at two paths (secret, OpenRouter routing), take a change made at the inactive mode's path.
     const statedBefore = singlesOf({ statements: before });
     for (const name of settingNames().filter(isConnection)) {
         const paths = pagePathsOf(name);
@@ -741,10 +733,10 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         for (const path of paths) drop(settings, path);
     }
     const { fields } = bundleLayout(settings);
-    // What the presets and the user's other statements give, which a value of the page's is stated alone against.
+    // Presets plus the user's multi-setting statements; page values are compared against these.
     const places = [{ level: 'user', statements: kept.filter(statement => singleOf(statement) === undefined) }];
     const stated = singlesOf({ statements: before });
-    /** Whether the user's place gives a value without stating it: a preset switched on gives it, or the default, which the user doesn't state otherwise. */
+    /** True if `value` needs no user statement: a switched-on preset gives it, or it's the default and the user hadn't stated it. */
     const given = (/** @type {string} */ id, /** @type {unknown} */ value) => {
         const resolved = resolveField(places, id, catalog);
         return same(resolved.value, value) && (resolved.level === PRESET_LEVEL || (resolved.from === 'default' && !Object.hasOwn(stated, id)));
@@ -763,7 +755,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         seen.add(id);
         if (!given(id, value)) values[id] = value;
     }
-    /** Whether a preset switched on gives a value other than the default, which a page without the setting had. */
+    /** True if a switched-on preset gives a non-default value (a page without the setting had the default). */
     const presetDiffers = (/** @type {string} */ id) => {
         const resolved = resolveField(places, id, catalog);
         const shipped = schemaOf(id)?.default;
@@ -772,8 +764,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     const { order, along } = readAlong(places, ANY_SETTING, catalog);
     for (const place of along.map(index => order.read[index]).filter(place => place.level === PRESET_LEVEL)) {
         for (const id of Object.keys(singlesOf(place))) {
-            // A setting a section's files hold under a key of its own, which the page gives no value of: the page had
-            // the default, stated only when the presets give another.
+            // A file setting missing from the page was the default; state APP_DEFAULT only if a preset overrides it.
             if (schemaOf(id)?.file === undefined || seen.has(id) || !presetDiffers(id)) continue;
             values[id] = APP_DEFAULT;
         }
@@ -795,12 +786,12 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         if (given(id, value)) return;
         values[id] = value;
     };
-    /** A page's path: the setting it holds, else the path, which then holds no setting. */
+    /** Falls back to the path itself when it maps to no setting. */
     const stateAt = (/** @type {string} */ path, /** @type {unknown} */ value) => state(settingAtPage(path) ?? path, value, path);
 
     const ext = settings.extension_settings ?? {};
     for (const [name, value] of Object.entries(connection)) state(name, value);
-    // What the type in use has no path for (a service's fixed address, KoboldAI's model) the page can't change.
+    // Keep URL/model stated for types with no page path for them (fixed service address, KoboldAI's model).
     for (const name of [CONNECTION_URL.name, CONNECTION_MODEL.name]) {
         if (!Object.hasOwn(connection, name) && stated[name] !== undefined) values[name] = stated[name];
     }
@@ -903,7 +894,6 @@ export function userConnections(model) {
 }
 
 /**
- * What the cascade reads settings with: the presets' statements and the settings' schemas.
  * @param {(key: string) => Statement[] | undefined} presets
  * @returns {import('../settings-cascade.js').Catalog}
  */
@@ -914,11 +904,11 @@ export function catalogOf(presets) {
 /**
  * @param {UserModel} model
  * @param {{ places?: import('../settings-cascade.js').Place[], within?: (place: import('../settings-cascade.js').Place) => boolean, viewing?: string[], koboldCpp?: (url: string) => boolean }} [options]
- *   places: every place but the user's and the presets', at the levels of the cascade; within: the places whose
- *   statements of values are read, all when absent; viewing: the presets read though no place switches them on;
- *   koboldCpp: whether the KoboldAI server at a URL was detected as KoboldCpp, which the page shows as text completion
+ *   places: cascade places other than the user's and the presets'; within: filter for places whose value statements
+ *   are read (default all); viewing: presets read without being switched on; koboldCpp: true if the KoboldAI server
+ *   at the URL is KoboldCpp, which the page shows as text completion
  * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string>, connection: Record<string, unknown> }}
- *   connection: the connection settings the page's are made of, by name, as they resolve
+ *   connection: resolved connection settings by name
  */
 export function assemble(model, { places: closer = [], within = () => true, viewing = [], koboldCpp = () => false } = {}) {
     /** @type {string[]} */
@@ -958,7 +948,7 @@ export function assemble(model, { places: closer = [], within = () => true, view
     }
 
     const lengths = Object.values(TEXT_PRESET_LENGTH_KEYS);
-    // Every setting the page holds, defaults among them: the page keeps none of its own.
+    // Write every setting, defaults included: the page has no defaults of its own.
     for (const id of settingNames()) {
         if (layoutPaths.has(id) || lengths.includes(id) || isConnection(id)) continue;
         for (const at of pagePathsOf(id)) {
@@ -1012,10 +1002,10 @@ export function assemble(model, { places: closer = [], within = () => true, view
     return { settings, warnings, sources, connection: Object.fromEntries(connection) };
 }
 
-/** Upstream's list of the servers connected to, which `assemble` builds from the server history for upstream's format alone. */
+/** Built by `assemble` from server history entities, for upstream's format only. */
 export const SERVER_HISTORY_PATH = 'power_user.servers';
 
-/** Upstream's maps of the personas, which `assemble` builds from the persona entities for upstream's format alone. */
+/** Built by `assemble` from persona entities, for upstream's format only. */
 export const PERSONA_MAP_PATHS = Object.freeze(['power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data']);
 
 const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'horde_settings', 'world_info_settings', 'background', 'personas']);
@@ -1059,25 +1049,25 @@ function canonicalSame(a, b) {
     return a === b || canonicalStringify(a) === canonicalStringify(b);
 }
 
-// Upstream settings read but not written back, with why.
+// Upstream paths read on import but not written back, with the reason. Only the keys are used (`lostLeaves`).
 /** @type {Readonly<Record<string, string>>} */
 export const DOCUMENTED_LOSSES = Object.freeze({
-    'oai_settings.proxy_password': 'kept in the secrets store, the chosen secret',
-    'selected_proxy.password': 'kept in the secrets store, the saved proxy\'s secret_id',
-    'power_user.default_persona': 'read as the user\'s statement of persona',
-    'user_avatar': 'read as the user\'s statement of persona',
-    'power_user.model_templates_mappings': 'read as the selections of the connection profiles\' presets',
-    'extension_settings.connectionManager': 'read as presets',
-    ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'read as the preset switched on at the user\'s level'])),
-    'background.animation': 'read as background/animated_thumbnails',
-    'power_user.always_force_name2': 'read as instruct/name_reply where instruct mode was off',
-    'power_user.instruct.enabled': 'read as the Plain template where instruct mode was off',
-    'power_user.instruct.system_same_as_user': 'read as the system sequence and suffix not stated, which are the user\'s',
-    ...Object.fromEntries(Object.keys(DERIVED_SEQUENCES).map(key => [`power_user.instruct.${key}`, 'read as not stated where it stood in for another sequence (\'\'), as stated empty where null'])),
-    ...Object.fromEntries(Object.keys(FOLDED_CC_KEYS).map(key => [`oai_settings.${key}`, 'read as the setting text completion reads too, when upstream generated with chat completion'])),
-    ...Object.fromEntries([CONNECTION_MODEL, CONNECTION_URL].flatMap(declared => declared.schema.page ?? []).map(path => [path, 'read as the connection\'s, where it is the type in use\'s'])),
-    ...Object.fromEntries(['oai_settings.chat_completion_source', 'textgenerationwebui_settings.type'].map(path => [path, 'read as the connection\'s type, where its main API shows it'])),
-    ...Object.fromEntries([CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_OPENROUTER_ALLOW_FALLBACKS].map(declared => [declared.schema.page?.[1], 'one setting with the chat completion one, read from the mode in use'])),
+    'oai_settings.proxy_password': 'moved to secrets store; connection secret',
+    'selected_proxy.password': 'moved to secrets store; proxy secret_id',
+    'power_user.default_persona': 'becomes user persona statement',
+    'user_avatar': 'becomes user persona statement',
+    'power_user.model_templates_mappings': 'becomes connection profile preset switches',
+    'extension_settings.connectionManager': 'becomes presets',
+    ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'becomes user-level preset switch'])),
+    'background.animation': 'becomes background/animated_thumbnails',
+    'power_user.always_force_name2': 'becomes instruct/name_reply when instruct mode was off',
+    'power_user.instruct.enabled': 'becomes Plain template when instruct mode was off',
+    'power_user.instruct.system_same_as_user': 'system sequence and suffix left unstated (fall back to user\'s)',
+    ...Object.fromEntries(Object.keys(DERIVED_SEQUENCES).map(key => [`power_user.instruct.${key}`, '\'\' fallback becomes unstated; null becomes stated empty'])),
+    ...Object.fromEntries(Object.keys(FOLDED_CC_KEYS).map(key => [`oai_settings.${key}`, 'folded into the shared setting when main_api was openai'])),
+    ...Object.fromEntries([CONNECTION_MODEL, CONNECTION_URL].flatMap(declared => declared.schema.page ?? []).map(path => [path, 'connection setting; read for the active type only'])),
+    ...Object.fromEntries(['oai_settings.chat_completion_source', 'textgenerationwebui_settings.type'].map(path => [path, 'connection type; read for the active main API only'])),
+    ...Object.fromEntries([CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_OPENROUTER_ALLOW_FALLBACKS].map(declared => [declared.schema.page?.[1], 'shared with the chat completion path; read from the active mode'])),
 });
 
 /**
@@ -1086,7 +1076,7 @@ export const DOCUMENTED_LOSSES = Object.freeze({
  * @returns {{ path: string[], before: unknown, after: unknown }[]}
  */
 export function lostLeaves(settings, back) {
-    // With instruct mode off the template's values were in no use: read as the Plain template.
+    // Instruct mode off: the template values were unused (imported as PLAIN_TEMPLATE).
     const instructOff = settings.power_user?.instruct?.enabled !== true;
     const skipped = [...DEAD_PATHS, ...DERIVED_PATHS, ...Object.keys(DOCUMENTED_LOSSES), ...ELSEWHERE, instructOff ? 'power_user.instruct' : 'power_user.instruct.enabled'];
     /** @type {{ path: string[], before: unknown, after: unknown }[]} */
@@ -1103,8 +1093,7 @@ export function lostLeaves(settings, back) {
             return;
         }
         const after = keys.reduce((v, key) => (v && typeof v === 'object' ? v[key] : undefined), /** @type {any} */ (back));
-        // The main and post-history prompts' texts are read as the system prompt's; the list keeps the rest.
-        // A saved proxy's password is kept in the secrets store.
+        // `main`/`jailbreak` prompt texts move to system prompt settings; proxy passwords move to the secrets store.
         const kept = dotted === 'oai_settings.prompts' ? foldedPrompts(value).prompts
             : dotted === 'proxies' && Array.isArray(value) ? value.map(proxy => (proxy && typeof proxy === 'object' ? Object.fromEntries(Object.entries(proxy).filter(([key]) => key !== 'password')) : proxy)) : value;
         if (!canonicalSame(after, kept)) lost.push({ path: keys, before: value, after });
