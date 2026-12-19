@@ -74,7 +74,7 @@ async function openCharacter(page, avatar) {
 }
 
 /**
- * Connects the llama.cpp mock, not streaming
+ * Connects the llama.cpp mock with streaming off.
  * @param {import('@playwright/test').Page} page
  * @param {string} url
  */
@@ -113,13 +113,13 @@ function notice(page, title) {
     return page.locator('.toast-error', { hasText: title });
 }
 
-test.describe('unstored send', () => {
+test.describe('failed send (.failed_send)', () => {
     /** @type {{ url: string, close: () => Promise<void> }} */
     let mock;
     test.beforeAll(async () => { mock = await startLlamaCpp(); });
     test.afterAll(async () => { await mock.close(); });
 
-    test('keeps the message across reload and saves it once on "Save it again"', async ({ page }) => {
+    test('keeps the unsaved message across reload and saves it once on "Save it again"', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'FailedSend');
         await openCharacter(page, avatar);
@@ -158,7 +158,7 @@ test.describe('unstored send', () => {
         await expect(page.locator('#chat .mes.failed_send')).toHaveCount(0);
     });
 
-    test('merges a late store into the stored message without a notice', async ({ page }) => {
+    test('no .failed_send or notice when append succeeds and generate fails', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'FailedSendStored');
         await openCharacter(page, avatar);
@@ -181,7 +181,7 @@ test.describe('unstored send', () => {
         await expect.poll(async () => (await chatState(page)).map(m => m.mes)).toEqual(['Hello.', text, REPLY]);
     });
 
-    test('restores a message reloaded mid-send unless the server stored it', async ({ page }) => {
+    test('reload mid-send restores the message as .failed_send unless the server stored it', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'FailedSendReload');
         await openCharacter(page, avatar);
@@ -221,7 +221,7 @@ test.describe('unstored send', () => {
         expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('FailedSends:')).length)).toBe(0);
     });
 
-    test('shows a moved message at the end and sends it as a reply', async ({ page }) => {
+    test('failed send no longer at the chat end: "Send as reply to that message" stores it after its parent', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'FailedSendMoved');
         await openCharacter(page, avatar);

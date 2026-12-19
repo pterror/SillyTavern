@@ -8,13 +8,13 @@ const backgroundsPage = page => page.locator('.page-tab[data-page="backgrounds"]
 const tabs = page => page.locator('#tab_strip .tab-strip > [role=tab]');
 
 /**
- * Adds an empty tab and shows it, whose background is the window's own.
+ * Clicks .tab-strip-new; the new empty tab resolves background/name at user level.
  * @param {import('@playwright/test').Page} page
  */
 const newTab = page => page.locator('#tab_strip .tab-strip > .tab-strip-new').click();
 
 /**
- * Opens the Backgrounds page from the active tab.
+ * Runs page.open.backgrounds from #rail.
  * @param {import('@playwright/test').Page} page
  */
 async function openPage(page) {
@@ -55,7 +55,7 @@ async function thumbAction(thumb, action) {
 const dialog = page => page.locator('dialog.popup[open]');
 
 /**
- * Opens a new character's chat in the chat tab.
+ * Creates a character and opens its chat.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
@@ -78,7 +78,7 @@ async function openNewChat(page, name) {
 }
 
 /**
- * States the background setting at a level of the chat tab's places, as old code's settings writes do.
+ * Writes background/name at `level` via /api/settings/state, as legacy settings writes do.
  * @param {import('@playwright/test').Page} page
  * @param {string} level
  * @param {string} file
@@ -93,7 +93,7 @@ async function stateBackground(page, level, file) {
 }
 
 /**
- * Moves the page's top level handle to a level its slider offers.
+ * Sets .settings_level_to to the index of `level` among .settings_level_label.
  * @param {import('@playwright/test').Page} page
  * @param {string} level
  */
@@ -109,10 +109,10 @@ async function topHandleAt(page, level) {
     await expect(backgroundsPage(page).locator(`.settings_level_label[data-level="${level}"]`)).toHaveClass(/settings_level_in_range/);
 }
 
-test.describe('backgrounds', () => {
+test.describe('Backgrounds page', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('shows a picked background in other windows and after a reload', async ({ page }) => {
+    test('picked background reaches #bg1 in other windows and after reload', async ({ page }) => {
         await openPage(page);
         const file = await anotherBackground(page);
         await systemThumb(page, file).click();
@@ -134,7 +134,7 @@ test.describe('backgrounds', () => {
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${next}`);
     });
 
-    test('is one tab wherever it is opened from, acting on the chat tab the user was in last', async ({ page }) => {
+    test('page.open.backgrounds reuses one tab and targets the last chat tab', async ({ page }) => {
         await openNewChat(page, 'Backdrop');
         await openPage(page);
         const pageTab = tabs(page).filter({ hasText: /^Backgrounds$/ });
@@ -149,7 +149,7 @@ test.describe('backgrounds', () => {
         await expect(backgroundsPage(page).locator('.settings_chat_target select option:checked')).toContainText('Backdrop');
     });
 
-    test('the window background is the one the active tab resolves', async ({ page }) => {
+    test('#bg1 follows the background/name the active tab resolves', async ({ page }) => {
         await openPage(page);
         const own = await anotherBackground(page);
         await systemThumb(page, own).click();
@@ -168,11 +168,11 @@ test.describe('backgrounds', () => {
         await expect(tabs(page).filter({ hasText: 'Scenery' })).toHaveAttribute('aria-selected', 'true');
         await openPage(page);
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${chats}`);
-        // The page reads within its range, which reaches the chat's statement only at the chat level.
+        // The page's level range stops at user, so it shows the user-level value, not the chat's.
         await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
     });
 
-    test('a chat statement is shown and taken back at the chat level', async ({ page }) => {
+    test('.bg_unset clears a chat-level background/name', async ({ page }) => {
         await openPage(page);
         const own = await anotherBackground(page);
         await systemThumb(page, own).click();
@@ -206,7 +206,7 @@ test.describe('backgrounds', () => {
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
     });
 
-    test('a pick lands at the level the top handle is on', async ({ page }) => {
+    test('pick writes background/name at the .settings_level_to level', async ({ page }) => {
         await openPage(page);
         const own = await anotherBackground(page);
         await systemThumb(page, own).click();
@@ -240,7 +240,7 @@ test.describe('backgrounds', () => {
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${users}`);
     });
 
-    test('keeps its level range as its own, and picks nothing at the defaults', async ({ page }) => {
+    test('keeps its own level range and shows .bg_notice at defaults level', async ({ page }) => {
         await openPage(page);
         const to = backgroundsPage(page).locator('.settings_level_to');
         await expect(backgroundsPage(page).locator('.settings_level_label[data-level="user"]')).toBeVisible();
@@ -260,7 +260,7 @@ test.describe('backgrounds', () => {
         expect(await currentBackground(page)).toBe(before);
     });
 
-    test('lists the backgrounds put in a folder', async ({ page }) => {
+    test('.bg_folder_tile lists backgrounds added to the folder', async ({ page }) => {
         await openPage(page);
         const folder = 'E2E folder';
         await backgroundsPage(page).locator('.bg_add_folder_button').click();
@@ -282,7 +282,7 @@ test.describe('backgrounds', () => {
         await expect(backgroundsPage(page).locator('.bg_menu_content .bg_example').nth(1)).toBeVisible();
     });
 
-    test('steps the thumbnail columns by a tile size that holds at another width', async ({ page }) => {
+    test('.bg_thumb_zoom_in/out step columns by a tile size kept across widths', async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await openPage(page);
         const list = backgroundsPage(page).locator('.bg_menu_content');
@@ -303,7 +303,7 @@ test.describe('backgrounds', () => {
         await expect.poll(columns).toBeGreaterThan(3);
     });
 
-    test('uses the fitting from the server', async ({ page }) => {
+    test('.background_fitting persists over reload', async ({ page }) => {
         await openPage(page);
         const fitting = backgroundsPage(page).locator('.background_fitting');
         const current = await fitting.inputValue();

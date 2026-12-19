@@ -52,7 +52,7 @@ async function createCharacters(page, names) {
  */
 const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => `${prefix} ${String(i + 1).padStart(2, '0')}`);
 
-/** @param {import('@playwright/test').Page} page the Characters tab shown in the right area */
+/** @param {import('@playwright/test').Page} page */
 const shown = page => page.locator('#layout_right .page-tab[data-page="characters"]:not([hidden]) .characters-page');
 /** @param {import('@playwright/test').Page} page */
 const rightTabs = page => page.locator('#layout_right .tab-strip > [role=tab]');
@@ -83,7 +83,7 @@ async function search(tab, text) {
     if (!(await searchBar(tab).isVisible())) await tab.locator('[data-action="search"]').click();
     await searchBar(tab).fill(text);
     const prefix = String(await searchBar(tab).getAttribute('id')).replace(/-character_search_bar$/, '');
-    // Typing is applied after a pause; a page turned before then is reset by it.
+    // Search is debounced; a page turn before it applies gets reset.
     await expect.poll(() => tab.page().evaluate(async ({ prefix, text }) => {
         const { characterLists } = await import('/scripts/character-list.js');
         const list = characterLists().find(each => each.idPrefix === prefix);
@@ -114,7 +114,7 @@ async function sortBy(page, tab, label) {
 }
 
 /**
- * Opens another tab of the page shown in the right area, from its tab's menu.
+ * Runs 'Open another tab of this page' from the last #layout_right tab's menu.
  * @param {import('@playwright/test').Page} page
  */
 async function openAnother(page) {
@@ -122,18 +122,18 @@ async function openAnother(page) {
     await page.getByRole('menuitem', { name: 'Open another tab of this page' }).click();
 }
 
-test.describe('the Characters page', () => {
+test.describe('Characters page', () => {
     test.setTimeout(120000);
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
     });
 
-    test('opens from the rail into the right area', async ({ page }) => {
+    test('opens from #rail into #layout_right with characters.* commands', async ({ page }) => {
         const [avatar] = await createCharacters(page, ['Railway']);
         await openFromRail(page);
         await expect(rightTabs(page)).toHaveCount(1);
         await expect(rightTabs(page).first()).toContainText('Characters');
-        // Its header's palette commands apply while it is shown.
+        // characters.* header commands are available while the page is shown.
         const ids = ['create', 'import', 'externalImport', 'newGroup', 'tags', 'search', 'grid'].map(id => `characters.${id}`);
         expect(await page.evaluate(async (ids) => {
             const { newUi } = await import('/scripts/new-ui-page.js');
@@ -150,7 +150,7 @@ test.describe('the Characters page', () => {
         await expect(row(shown(page), avatar)).toBeVisible();
     });
 
-    test('a tab opened from another starts as its copy, without its bulk selection', async ({ page }) => {
+    test('Open another tab copies search, sort and page size but not bulk selection', async ({ page }) => {
         const avatars = await createCharacters(page, numbered('Copied', 12));
         await openFromRail(page);
         const first = shown(page);
@@ -214,7 +214,7 @@ test.describe('the Characters page', () => {
         await expect(rows(shown(page)).first().locator('.ch_name')).toHaveText('Berry 03');
     });
 
-    test('keeps its state over a reload', async ({ page }) => {
+    test('keeps search and character_list/page over reload', async ({ page }) => {
         await createCharacters(page, numbered('Kept', 12));
         await openFromRail(page);
         await search(shown(page), 'Kept');
@@ -238,7 +238,7 @@ test.describe('the Characters page', () => {
         await expect(rows(shown(page)).first().locator('.ch_name')).toHaveText('Kept 11');
     });
 
-    test('selects in bulk and runs an action', async ({ page }) => {
+    test('bulk Favorite sets fav on selected characters', async ({ page }) => {
         const avatars = await createCharacters(page, ['Bulky One', 'Bulky Two']);
         await openFromRail(page);
         const tab = shown(page);
@@ -262,7 +262,7 @@ test.describe('the Characters page', () => {
         await expect(tab.locator('[id$="-bulkEditButton"]')).toHaveAttribute('aria-pressed', 'false');
     });
 
-    test('its favorites follow its search', async ({ page }) => {
+    test('.characters-page-favs follows search', async ({ page }) => {
         const [alpha, beta] = await createCharacters(page, ['Starred Alpha', 'Starred Beta']);
         for (const avatar of [alpha, beta]) await api(page, '/api/characters/fav', { avatar, fav: true });
         await openFromRail(page);
@@ -277,7 +277,7 @@ test.describe('the Characters page', () => {
         await expect(favs).toContainText('Favorite characters to add them to HotSwaps');
     });
 
-    test('opens a folder and goes back', async ({ page }) => {
+    test('opens a folder entry and goes back via the none entry', async ({ page }) => {
         const folder = 'page-folder';
         await api(page, '/api/tags/create', {
             tag: { id: folder, name: 'Shelved Box', folder_type: 'CLOSED', sort_order: -Date.now(), is_hidden_on_character_card: false, color: '', color2: '', create_date: Date.now() },
@@ -299,7 +299,7 @@ test.describe('the Characters page', () => {
         await expect(entry(folder)).toBeVisible();
     });
 
-    test('applies a saved view', async ({ page }) => {
+    test('character_view_picker saves and applies a view', async ({ page }) => {
         await createCharacters(page, ['Viewed Kept', 'Viewed Other']);
         await openFromRail(page);
         const tab = shown(page);
@@ -322,7 +322,7 @@ test.describe('the Characters page', () => {
         await expect(rows(tab)).toHaveCount(1);
     });
 
-    test('reveals a card imported from its header on its page', async ({ page }) => {
+    test('import from header turns to the imported card page and flashes it', async ({ page }) => {
         await createCharacters(page, numbered('Shown', 12));
         await openFromRail(page);
         const tab = shown(page);

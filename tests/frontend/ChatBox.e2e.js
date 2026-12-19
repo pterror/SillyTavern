@@ -37,7 +37,7 @@ async function openCharacter(page, avatar) {
     }), { timeout: 15000 }).toBe('string');
 }
 
-/** @type {ReturnType<typeof startLlamaCpp> | null} a local model for the chats these tests open, never one online */
+/** @type {ReturnType<typeof startLlamaCpp> | null} llama.cpp mock shared by these tests, so none reaches an online model */
 let model = null;
 test.afterAll(async () => {
     await (await model)?.close();
@@ -71,7 +71,7 @@ test.describe('chat box', () => {
         expect(await boxText(page)).toBe('Hello *there*');
     });
 
-    test('shows the formatting bar above the selected text, and runs its tools on it', async ({ page }) => {
+    test('shows .format-bar above a selection and applies its bold tool', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         const bar = page.locator('.format-bar');
@@ -94,10 +94,10 @@ test.describe('chat box', () => {
         await expect(bar).toBeHidden();
     });
 
-    test.describe('on a touch screen', () => {
+    test.describe('hasTouch', () => {
         test.use({ hasTouch: true });
 
-        test('pins the formatting bar above the keyboard while the box has focus', async ({ page }) => {
+        test('pins .format-bar to the viewport bottom while focused', async ({ page }) => {
             await testSetup.awaitST({ page });
             await openSeraphina(page);
             const bar = page.locator('.format-bar');
@@ -136,7 +136,7 @@ test.describe('chat box', () => {
         expect(await boxText(page)).toBe('`loud`');
     });
 
-    test('pastes as plain text, and keeps the formatting when picked', async ({ page }) => {
+    test('pastes as plain text; Ctrl+Alt+V switches to markdown, then HTML', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -150,7 +150,7 @@ test.describe('chat box', () => {
         expect(await boxText(page)).toContain('<b>bold</b>');
     });
 
-    test('describes the macro at the cursor', async ({ page }) => {
+    test('shows .macro-cursor-tooltip for the macro at the cursor', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -164,7 +164,7 @@ test.describe('chat box', () => {
         expect(await page.locator('#chat_box').boundingBox()).toEqual(area);
     });
 
-    test('shows typed macro values and toggles them with Ctrl+Shift+M', async ({ page }) => {
+    test('shows .macro-pill for macros and toggles them with Ctrl+Shift+M', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -206,7 +206,7 @@ test.describe('chat box', () => {
         expect(await boxText(page)).toBe('a dog and a dog');
     });
 
-    test('rerenders at once when a text setting changes', async ({ page }) => {
+    test('rerenders at once when encode_tags changes', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -248,7 +248,7 @@ test.describe('chat box', () => {
         });
     });
 
-    test('suggests mentions', async ({ page }) => {
+    test('suggests mentions after @', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -260,7 +260,7 @@ test.describe('chat box', () => {
 });
 
 test.describe('chat box drafts', () => {
-    test('keeps a draft per chat across reloads', async ({ page }) => {
+    test('keeps a draft per chat via /api/chats/draft across reloads', async ({ page }) => {
         await testSetup.awaitST({ page });
         const first = await createCharacter(page, 'Draft A');
         const second = await createCharacter(page, 'Draft B');

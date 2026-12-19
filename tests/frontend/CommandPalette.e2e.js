@@ -4,7 +4,7 @@ import { chatBox, testSetup } from './frontent-test-utils.js';
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 /**
- * Seraphina's chat with a message of the person's and a reply with two swipes, the second shown
+ * Opens Seraphina's chat with a user message and a reply with two swipes, showing the second.
  * @param {import('@playwright/test').Page} page
  */
 async function openChat(page) {
@@ -29,7 +29,7 @@ const lastSwipe = page => page.evaluate(() => {
 });
 
 test.describe('commands', () => {
-    test('opens on Ctrl+K and runs a filtered command', async ({ page }) => {
+    test('.commandPalette opens on Ctrl+K and runs a filtered command', async ({ page }) => {
         await openChat(page);
         await chatBox(page).click();
         await page.keyboard.press(`${MOD}+k`);
@@ -48,7 +48,7 @@ test.describe('commands', () => {
         await expect(page.locator('#chat .mes_editor')).toHaveCount(0);
     });
 
-    test('opens on Ctrl+Shift+P and closes on Escape', async ({ page }) => {
+    test('.commandPalette opens on Ctrl+Shift+P and closes on Escape', async ({ page }) => {
         await openChat(page);
         await chatBox(page).click();
         await page.keyboard.press(`${MOD}+Shift+p`);
@@ -58,7 +58,7 @@ test.describe('commands', () => {
         await expect(chatBox(page)).toBeFocused();
     });
 
-    test('closes only the palette on Escape', async ({ page }) => {
+    test('Escape closes .commandPalette but not an open drawer', async ({ page }) => {
         await openChat(page);
         await page.locator('#user-settings-button .drawer-toggle').click();
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
@@ -81,7 +81,7 @@ test.describe('commands', () => {
         await expect(chatBox(page)).toBeFocused();
     });
 
-    test('opens message actions on right-click', async ({ page }) => {
+    test('right-click on .mes_text opens .commandMenu', async ({ page }) => {
         await openChat(page);
         const message = page.locator('#chat .mes').first();
         const prevented = page.evaluate(() => new Promise(resolve => {
@@ -101,7 +101,7 @@ test.describe('commands', () => {
         await expect(message.locator('.mes_editor')).toHaveCount(1);
     });
 
-    test('enables right-click actions from the message data', async ({ page }) => {
+    test('.commandMenu enables Include/Exclude from prompts by is_system', async ({ page }) => {
         await openChat(page);
         const message = page.locator('#chat .mes[is_user="true"]').last();
         const id = Number(await message.getAttribute('mesid'));
@@ -123,7 +123,7 @@ test.describe('commands', () => {
         }, id)).toBe(false);
     });
 
-    test('rebinds, keeps and resets a command in Keys settings', async ({ page }) => {
+    test('#key_settings rebinds, persists and resets keys.show', async ({ page }) => {
         await openChat(page);
         const kept = () => page.evaluate(async () => (await import('/scripts/power-user.js')).power_user.keybindings);
         const cheatsheet = page.locator('.commandCheatsheet:popover-open');
@@ -134,7 +134,7 @@ test.describe('commands', () => {
             await page.locator('#open_key_settings').click();
             await expect(keySettings).toBeVisible();
         };
-        // Keys bound on the page don't run while the key settings dialog is open over it
+        // Page keybindings don't run while #key_settings is open, so close it before pressing them.
         const closeKeySettings = async () => {
             await page.keyboard.press('Escape');
             await expect(keySettings).toHaveCount(0);
@@ -157,7 +157,7 @@ test.describe('commands', () => {
         await expect(cheatsheet).toHaveCount(0);
         await openKeySettings();
 
-        // A key another command has is asked about, and doesn't run that command while it is recorded
+        // Recording a key bound to another command shows a conflict without running that command.
         await row.locator('[data-keybinds=keys]').last().click();
         await page.keyboard.press(`${MOD}+k`);
         await expect(row.locator('[data-keybinds=conflict]')).toContainText('Command palette');
@@ -175,7 +175,7 @@ test.describe('commands', () => {
     });
 
     /**
-     * What the cheatsheet shows beside the command that continues the last reply
+     * Returns the .commandCheatsheet row text for 'Continue the last reply'.
      * @param {import('@playwright/test').Page} page
      */
     async function continueKeys(page) {
@@ -187,13 +187,13 @@ test.describe('commands', () => {
         return (await row.textContent()) ?? '';
     }
 
-    test('names keys as written off a Mac', async ({ page }) => {
+    test('cheatsheet names modifiers as Alt off macOS', async ({ page }) => {
         const keys = await continueKeys(page);
         expect(keys).toContain('Alt');
         expect(keys).toContain('↵');
     });
 
-    test('names keys as written on a Mac', async ({ page }) => {
+    test('cheatsheet names modifiers as symbols on macOS', async ({ page }) => {
         await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }));
         const keys = await continueKeys(page);
         expect(keys).toContain('⌥');

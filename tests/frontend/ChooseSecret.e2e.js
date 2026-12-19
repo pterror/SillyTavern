@@ -2,13 +2,13 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
-test.describe('the secret a connection sends', () => {
+test.describe('connection secret_id', () => {
     /** @type {Awaited<ReturnType<typeof startOpenAICompat>>} */
     let mock;
     test.beforeAll(async () => { mock = await startOpenAICompat(); });
     test.afterAll(async () => { await mock.close(); });
 
-    test('is none until one is chosen, then the one the key manager selects, marked and saved as the connection\'s', async ({ page }) => {
+    test('sends no key until choose-secret, then sends the chosen key and saves its secret_id', async ({ page }) => {
         await testSetup.awaitST({ page });
         const ids = await page.evaluate(async () => {
             // @ts-ignore
@@ -19,7 +19,7 @@ test.describe('the secret a connection sends', () => {
         await page.reload();
         await testSetup.awaitST({ page });
         await connectOpenAICompat(page, mock.url);
-        expect(mock.log.filter(entry => entry.url.includes('/models')).at(-1)?.authorization ?? '', 'no key is chosen: none is sent').not.toMatch(/-key/);
+        expect(mock.log.filter(entry => entry.url.includes('/models')).at(-1)?.authorization ?? '', 'no secret chosen, so no key is sent').not.toMatch(/-key/);
 
         await page.locator('#API-status-top').click();
         await page.locator('.manage-api-keys[data-key="api_key_custom"]').click();

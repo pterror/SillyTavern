@@ -150,7 +150,7 @@ test.describe('Replace / Update', () => {
         });
     }
 
-    test('keeps the same on Replace with URL from a loopback server', async ({ page, account }) => {
+    test('keeps identity, chats, assets and group on Replace with URL from a loopback server', async ({ page, account }) => {
         await openAlice(page, account.root);
         const before = await snapshot(page);
         const filesBefore = cardFiles(account.root);
@@ -221,7 +221,7 @@ async function openGreeter(page, avatar) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
- * @returns {Promise<{ stored: string[], held: string[] }>} the greetings as the server stores them and as the page holds them, default first
+ * @returns {Promise<{ stored: string[], held: string[] }>} greetings from /api/characters/get and from getCharacterByAvatar, first_mes first
  */
 function greetingsOf(page, avatar) {
     return page.evaluate(async avatar => {
@@ -239,7 +239,7 @@ test.describe('Replace / Update greetings', () => {
 });
 
 test.describe('Replace / Update greetings', () => {
-    test('keeps the first of repeated greetings and reports it', async ({ page }) => {
+    test('dedupes repeated greetings and toasts the duplicate count', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createGreeter(page, 'Greeter repeated', STARTING_GREETINGS);
         await openGreeter(page, avatar);

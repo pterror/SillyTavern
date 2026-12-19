@@ -22,7 +22,7 @@ async function edit(page, field, text) {
     await box.getByRole('button', { name: 'Confirm', exact: true }).click();
 }
 
-test('keeps chat overrides local until OK', async ({ page }) => {
+test('Chat overrides: keeps chat_scenario out of chatMetadata until OK', async ({ page }) => {
     await setup(page);
     const before = (await metadata(page)).scenario;
     await open(page);
@@ -43,7 +43,7 @@ test('keeps chat overrides local until OK', async ({ page }) => {
     await expect.poll(async () => (await metadata(page)).scenario).toBe('Kept scenario.');
 });
 
-test('leaves the new chat unchanged by a dialog from an earlier chat', async ({ page }) => {
+test('Chat overrides: OK after switching chats leaves the new chat metadata unchanged', async ({ page }) => {
     await setup(page);
     await open(page);
     await edit(page, 'chat_scenario', 'Earlier chat only');

@@ -3,9 +3,9 @@ import { testSetup, chatBox } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
 /**
- * A chat whose last reply has two alternatives, "first reply" and "second reply", the second shown
+ * Opens a new character's chat whose last reply has swipes "first reply" and "second reply", showing the second.
  * @param {import('@playwright/test').Page} page
- * @param {string} url the llama.cpp mock's
+ * @param {string} url llama.cpp mock URL
  * @returns {Promise<{ avatar: string, name: string, first: string, second: string }>}
  */
 async function twoSwipes(page, url) {
@@ -34,7 +34,7 @@ async function twoSwipes(page, url) {
 }
 
 /**
- * Holds every answer to `pattern` until `respond` is called: as a slow connection would
+ * Holds every request matching `pattern` until `respond` is called, simulating a slow connection.
  * @param {import('@playwright/test').Page} page
  * @param {string} pattern
  */
@@ -66,7 +66,7 @@ test.describe('immediate chat moves', () => {
         await mock.close();
     });
 
-    test('sends the text as typed when Send is pressed during a swipe', async ({ page }) => {
+    test('#send_but during a pending swipe sends the text typed at press time', async ({ page }) => {
         test.setTimeout(90000);
         await twoSwipes(page, mock.url);
         const held = await holdResponses(page, '**/api/chats/message/select');
@@ -86,10 +86,10 @@ test.describe('immediate chat moves', () => {
         expect(await boxText(page)).toBe('typed after');
     });
 
-    test('shows a swipe in the frame of the key press, while its answer is on the way', async ({ page }) => {
+    test('ArrowLeft shows the swipe in the next frame, before /api/chats/message/select answers', async ({ page }) => {
         test.setTimeout(90000);
         await page.addInitScript(() => {
-            // Before the page's own listeners, which may stop the key there
+            // Capture phase, ahead of page listeners that may stop propagation.
             window.addEventListener('keydown', event => {
                 // @ts-ignore
                 if (event.key === 'ArrowLeft') window.leftPressedAt = performance.now();
@@ -126,7 +126,7 @@ test.describe('immediate chat moves', () => {
         await page.keyboard.press('ArrowLeft');
         // @ts-ignore
         const shown = await page.evaluate(() => window.swipeShown);
-        console.log(`a swipe shows ${shown.ms.toFixed(1)}ms after its key press, in frame ${shown.frames}`);
+        console.log(`swipe shown ${shown.ms.toFixed(1)}ms after ArrowLeft, frame ${shown.frames}`);
         expect(held.arrived).toBe(true);
         expect(shown.frames).toBe(1);
 
@@ -136,7 +136,7 @@ test.describe('immediate chat moves', () => {
         expect(await page.evaluate(() => stTest.context().chat.at(-1).node_id)).toBe(first);
     });
 
-    test('undoes a rejected swipe with a notice and keeps the typing', async ({ page }) => {
+    test('rejected /api/chats/message/select reverts the swipe, toasts and keeps the draft', async ({ page }) => {
         test.setTimeout(90000);
         const { avatar, second } = await twoSwipes(page, mock.url);
         const held = await holdResponses(page, '**/api/chats/message/select');
@@ -159,7 +159,7 @@ test.describe('immediate chat moves', () => {
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
     });
 
-    test('keeps the typing while the chat switches branch', async ({ page }) => {
+    test('switchToNode keeps the draft typed while it is pending', async ({ page }) => {
         test.setTimeout(90000);
         await twoSwipes(page, mock.url);
         await page.locator('#chat .last_mes .swipe_left').click();
@@ -187,7 +187,7 @@ test.describe('immediate chat moves', () => {
         expect(await page.evaluate(async () => (await import('/scripts/chat-box.js')).leavingChatBox()?.[0]?.owner)).toEqual({ message: branch });
     });
 
-    test('shows a deleted message gone at once, then the line the server answers with', async ({ page }) => {
+    test('deleteMessage hides the message at once, then shows the /api/chats/message/cut result', async ({ page }) => {
         test.setTimeout(90000);
         const { avatar } = await twoSwipes(page, mock.url);
         const texts = () => page.locator('#chat .mes .mes_text');
@@ -208,7 +208,7 @@ test.describe('immediate chat moves', () => {
         await expect(texts()).toHaveText(['Hello.', 'second reply']);
     });
 
-    test('shows a deleted message again when the cut fails', async ({ page }) => {
+    test('deleteMessage restores the message when /api/chats/message/cut fails', async ({ page }) => {
         test.setTimeout(90000);
         await twoSwipes(page, mock.url);
         const texts = () => page.locator('#chat .mes .mes_text');
@@ -222,7 +222,7 @@ test.describe('immediate chat moves', () => {
         expect(await page.evaluate(() => stTest.context().chat.map(m => m.mes))).toEqual(['Hello.', 'hello', 'second reply']);
     });
 
-    test('shows an inserted message at once, then the line the server answers with', async ({ page }) => {
+    test('sendMessageAsUser at an index shows the message at once, then takes node_id from /api/chats/message/graft', async ({ page }) => {
         test.setTimeout(90000);
         await twoSwipes(page, mock.url);
         const texts = () => page.locator('#chat .mes .mes_text');
@@ -237,7 +237,7 @@ test.describe('immediate chat moves', () => {
         expect(await page.evaluate(() => stTest.context().chat.map(m => m.node_id).every(id => typeof id === 'string'))).toBe(true);
     });
 
-    test('shows the reply again when its regeneration fails', async ({ page }) => {
+    test('Generate(regenerate) restores the reply when /api/generation/generate fails', async ({ page }) => {
         test.setTimeout(90000);
         await twoSwipes(page, mock.url);
         const texts = () => page.locator('#chat .mes .mes_text');

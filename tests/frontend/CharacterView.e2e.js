@@ -109,7 +109,7 @@ test.describe('character view', () => {
             return ids;
         }
 
-        test('adds a tag pill from the server', async ({ page }) => {
+        test('adds a @tag pill for a tag from /api/tags/create', async ({ page }) => {
             const [moon] = await makeTags(page, ['moon']);
             await openSearch(page);
             await page.locator('.view_pill_add').click();
@@ -121,7 +121,7 @@ test.describe('character view', () => {
             await expect(page.locator(`.characters-page [id$=-character_search_pills] .view_tag_pill[data-tag-id="${moon}"] .search_pill_value`)).toHaveText(moon);
         });
 
-        test('combines tag pills with and until toggled to or', async ({ page }) => {
+        test('.view_pill_joiner switches tag pills from and to or', async ({ page }) => {
             const [sun, sea] = await makeTags(page, ['sun', 'sea']);
             await page.evaluate(async (include) => {
                 const list = (await import('/scripts/characters-page.js')).charactersPageList();
@@ -139,7 +139,7 @@ test.describe('character view', () => {
             await expect(page.locator(`.characters-page [id$=-character_search_pills] .view_tag_pill[data-tag-id="${sea}"]`)).toHaveAttribute('data-op', 'not_has');
         });
 
-        test('shows a tag from the tag filter as a pill', async ({ page }) => {
+        test('shows a FILTER_TYPES.TAG selection as a .view_tag_pill', async ({ page }) => {
             const [star] = await makeTags(page, ['star']);
             await openSearch(page);
             await page.evaluate(async (id) => {
@@ -151,7 +151,7 @@ test.describe('character view', () => {
             await expect(page.locator(`.characters-page [id$=-character_search_pills] .view_tag_pill[data-tag-id="${star}"] .search_pill_value`)).toHaveText(star);
         });
 
-        test('adds a favorites-only pill', async ({ page }) => {
+        test('adds a @fav pill that toggles to EXCLUDED', async ({ page }) => {
             await openSearch(page);
             await page.locator('.view_pill_add').click();
             await page.locator('.view_pill_field_option[data-field="@fav"]').click();
@@ -170,7 +170,7 @@ test.describe('character view', () => {
             await expect.poll(async () => 'fav' in ((await lastQuery(page))?.filter ?? {})).toBe(false);
         });
 
-        test('adds a created date range pill', async ({ page }) => {
+        test('adds a @range:create_date pill', async ({ page }) => {
             await openSearch(page);
             await page.locator('.view_pill_add').click();
             await page.locator('.view_pill_field_option[data-field="@range:create_date"]').click();
@@ -192,7 +192,7 @@ test.describe('character view', () => {
             await expect.poll(async () => 'ranges' in ((await lastQuery(page))?.filter ?? {})).toBe(false);
         });
 
-        test('sends a size range in bytes and keeps it after a reload', async ({ page }) => {
+        test('@range:chat_size sends KiB as bytes and persists over reload', async ({ page }) => {
             await openSearch(page);
             await page.locator('.view_pill_add').click();
             await page.locator('.view_pill_field_option[data-field="@range:chat_size"]').click();
@@ -208,7 +208,7 @@ test.describe('character view', () => {
 
     });
 
-    test('uses the view sort for the request and the dropdown', async ({ page }) => {
+    test('setView sort drives the query and #character_sort_order', async ({ page }) => {
         await page.evaluate(async () => {
             const list = (await import('/scripts/characters-page.js')).charactersPageList();
             list.setView({ sort: { field: 'create_date', order: 'asc' } });
@@ -217,7 +217,7 @@ test.describe('character view', () => {
         await expect.poll(async () => (await lastQuery(page))?.sort).toEqual({ field: 'create_date', order: 'asc' });
         await expect(page.locator('.characters-page [id$=-character_sort_order]')).toContainText('Oldest');
     });
-    test('changes the query and rerolls random order from the sort picker', async ({ page }) => {
+    test('#character_sort_order changes the query sort; charListRandomReroll reseeds random', async ({ page }) => {
         const picker = page.locator('.characters-page [id$=-character_sort_order]');
         await picker.click();
         await page.getByRole('option', { name: 'Z-A', exact: true }).click();
