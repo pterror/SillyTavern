@@ -1,12 +1,12 @@
-// The setting values stored in upstream's forms, as the app's own (public/scripts/upstream-values.js), for the one-off
-// converters: convert-setting-values.mjs, and convert-settings-statements.mjs, which converts the former format to them.
+// Upstream value forms -> app forms (public/scripts/upstream-values.js), for convert-setting-values.mjs and
+// convert-settings-statements.mjs.
 import { CONVERTED_SETTINGS, valueFromUpstream, valueToUpstream } from '../public/scripts/upstream-values.js';
 import { CONNECTION_TYPE, TOKENIZER } from '../public/scripts/settings.js';
 import { singleOf } from '../src/settings-cascade.js';
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
 
-/** The app's own former numeric tokenizer ids (1000 and up), as their names; upstream's are upstream-values.js's. */
+/** The app's old numeric tokenizer ids (>= 1000) -> names. Upstream ids are handled in upstream-values.js. */
 const FORMER_TOKENIZER_IDS = new Map(Object.entries({
     1000: 'qwen3', 1001: 'llama3_1', 1002: 'nemo_tekken', 1003: 'kimi', 1004: 'qwen2_vl', 1005: 'qwen2_5',
     1006: 'qwen3_5', 1007: 'qwen3_5_base', 1008: 'qwen3_8', 1009: 'codeqwen1_5', 1010: 'deepseek_v2',
@@ -31,14 +31,13 @@ const FORMER_TOKENIZER_IDS = new Map(Object.entries({
     1086: 'nemotron_3',
 }).map(([id, name]) => [Number(id), name]));
 
-/** The connection types renamed from upstream's source names. */
 const RENAMED_TYPES = Object.freeze({ makersuite: 'google_ai_studio', ooba: 'text_generation_webui' });
 
-/** The settings a value of which may be in a former form. */
+/** Settings whose values may be in an old form. */
 const NAMES = new Set([...CONVERTED_SETTINGS, CONNECTION_TYPE.name]);
 
 /**
- * A setting's value in the app's form; one in it already is kept.
+ * Idempotent.
  * @param {string} name
  * @param {unknown} value
  * @returns {unknown}
@@ -53,10 +52,10 @@ export function valueNow(name, value) {
 }
 
 /**
- * A list with each value of a setting stated alone in the app's form; the same list when none changes.
+ * Converts unconditional values with `valueNow`. Returns `list` itself when unchanged.
  * @param {unknown} list
- * @param {(name: string) => void} tell gets the name of each setting whose value changed: never the value, which may
- *   be a prompt's text or an address
+ * @param {(name: string) => void} tell called with each changed setting name; never the value, which may be prompt
+ *   text or a URL
  * @returns {unknown}
  */
 export function withValuesNow(list, tell) {
@@ -75,7 +74,7 @@ export function withValuesNow(list, tell) {
 }
 
 /**
- * A setting's value in upstream's form, from the app's.
+ * Inverse of `valueNow`.
  * @param {string} name
  * @param {unknown} value
  */

@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// For a store in the statement-list format from before 337ba42b0 and a353618c0: makes each logit bias list a preset
-// stating `chat/logit_bias`, switched on wherever a level chose the list, and the world the lorebook editor last opened
-// the user's `world_info/last_opened` (logit-bias-presets.mjs). Run it with the server stopped; --dry-run prints what
-// it would change.
+// One-off for statement-list stores from before 337ba42b0 and a353618c0: logit bias lists -> presets, last-opened
+// book -> `world_info/last_opened` (logit-bias-presets.mjs). Run with the server stopped.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -10,15 +8,16 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const USAGE = `Usage: bun scripts/convert-logit-bias-and-last-opened.mjs --data-root <data folder> [--user <handle>] [--dry-run]
-For each user folder holding a store/ (or only --user's): each logit bias list becomes a preset stating its entries as
-chat/logit_bias (named as the list, or "<name> (Logit Bias)" where a preset has its name), and the list is deleted.
-Each choice of a list (chat/bias_preset_selected) at the user, a tab, device, world, character, group, bookmark, chat or
-inside a preset becomes, where it is, the switch of that list's preset; a choice naming no list is left out. Where the
-user's level gives no logit bias, the preset of "Default (none)" is switched on there, upstream's choice where none was
-made. The world the lorebook editor last opened becomes the user's world_info/last_opened, unless the user states one,
-and its former record is cleared. Where a save of the page's settings since 337ba42b0 deleted the lists or the user's
-choice, they are read from the store's history. A store in the format before statement lists is left to
-convert-settings-statements.mjs, which does this too. Running it again changes nothing. Stop the server first.`;
+In each user folder with a store/ (or only --user):
+- each logit bias list -> preset stating chat/logit_bias, named as the list (or "<name> (Logit Bias)" if taken);
+  the list is deleted
+- each chat/bias_preset_selected (user, tabs, devices, worlds, characters, groups, bookmarks, chats, presets) ->
+  switch of that preset, in place; unknown names are dropped
+- if the user gives no logit bias, the "Default (none)" preset is switched on (upstream's default selection)
+- book-choice slot 2 -> user world_info/last_opened (unless set); the slot is cleared
+Lists or the user's selection deleted by a page save after 337ba42b0 are recovered from history.
+Pre-statement-list stores are skipped (convert-settings-statements.mjs does this too). Idempotent.
+Stop the server first.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' }, help: { type: 'boolean' } } });
 if (args.help || !args['data-root']) {
@@ -48,13 +47,12 @@ const PAGE = 500;
 const LIST = 'stmt:settings';
 const BOOKMARK_LIST = 'stmt:settings:';
 const ORPHANS = 's:orphans';
-/** The converter's session: this script writes as it, as the converter would have written this. */
+/** Writes as convert-settings-statements, which would have made these changes. */
 const CONVERTER_SESSION = 'convert-settings-statements';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
 const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
-/** A name or key as printed: quoted, as JSON. */
 const q = JSON.stringify;
-/** The slot of the user's book choices the lorebook editor's last world was in (logit-bias-presets.mjs). */
+/** For output only; see LAST_OPENED_SLOT in logit-bias-presets.mjs. */
 const LAST_OPENED_CHOICE = 'book_choice:2';
 const SWITCH = 'on:preset:';
 
@@ -99,8 +97,8 @@ async function fieldsOf(lib, entity) {
 async function convert(store, handle, say) {
     const { lib, chats } = store;
     const user = await lib.entity(TYPE.user, handle);
-    // A store converted before 26b859b34 keeps its b: choices until restore-theme-choices.mjs takes them: only o: marks
-    // the format before statement lists.
+    // Only o: marks the pre-statement-list format; stores converted before 26b859b34 still have b: fields until
+    // restore-theme-choices.mjs removes them.
     if (user?.values.some((/** @type {any} */ v) => typeof v.field === 'string' && v.field.startsWith('o:'))) {
         console.error(`skipped store ${q(handle)} unconverted`);
         return;
@@ -123,7 +121,6 @@ async function convert(store, handle, say) {
     const switchesIn = (/** @type {Statement[]} */ list) => list.filter(statement => statement.value === true && statement.aspect.startsWith(SWITCH)).map(statement => statement.aspect);
 
     /**
-     * The list with its choices of logit bias lists the switches of their presets, each printed.
      * @param {unknown} list
      * @param {string} label
      */
@@ -135,7 +132,7 @@ async function convert(store, handle, say) {
         return next;
     };
 
-    /** @type {[any, [string, unknown][], string][]} each entity's changes */
+    /** @type {[any, [string, unknown][], string][]} */
     const writes = [];
     for (const preset of presetEntities) {
         const list = presets.get(preset.key);
@@ -174,7 +171,6 @@ async function convert(store, handle, say) {
         const stored = valueAt(user, LIST) ?? [];
         let list = /** @type {Statement[]} */ (switched(stored, label));
         const back = await deletedSelection(lib, user.id, LIST, list, presets);
-        // A choice from history: its switch is printed as made.
         if (back) list = /** @type {Statement[]} */ (switched(putBack(list, back), label));
         const fallback = lists.length && !givesBias(list, presets) ? keyOfName(DEFAULT_LIST) : undefined;
         if (fallback !== undefined) {
@@ -275,7 +271,7 @@ if (holders?.length) {
 }
 try {
     for (const handle of handles) {
-        // As grep prints file names: each line led by its store's handle, where there are several.
+        // Prefix lines with the handle when there are several stores, like grep with several files.
         const say = (/** @type {string} */ line) => console.log(handles.length > 1 ? `${handle}: ${line}` : line);
         await convert(await userStore({ root: path.join(dataRoot, handle) }, handle), handle, say);
     }

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// One-off: converts the setting values a store in the statement-list format holds in upstream's forms to the app's own
-// (setting-values.mjs). Run it with the server stopped, after convert-logit-bias-and-last-opened.mjs and
-// restore-theme-choices.mjs; --dry-run prints what it would change.
+// One-off: converts upstream-form setting values in statement-list stores to app forms (setting-values.mjs).
+// Run with the server stopped, after convert-logit-bias-and-last-opened.mjs and restore-theme-choices.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -9,16 +8,19 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const USAGE = `Usage: bun scripts/convert-setting-values.mjs --data-root <data folder> [--user <handle>] [--dry-run]
-For each user folder holding a store/ (or only --user's): each statement of a setting's value held in upstream's form
-becomes the app's, at the user, each tab, device, world, character, group, bookmark, preset and chat, and in the
-characters' and groups' settings kept for those not in the library. The tokenizer's numeric id is its name, upstream's
-numeric codes of names behavior, the world info character strategy, the story string's position and role, the avatar
-style, the chat style, send on Enter and tag import choices are names, the toast position is its name without toastr's class, the
-connection types makersuite and ooba are google_ai_studio and text_generation_webui, a prompt order is the global order
-alone, a prompt's injection position is relative or absolute, the built-in prompts' identifiers in prompt lists, prompt
-orders and context template conditions are the app's (charDescription is char_description, main is system_prompt), and
-the world info format template's {0} is the macro {{worldInfo}}. A store in the format before statement lists is left
-to convert-settings-statements.mjs, which does this too. Running it again changes nothing. Stop the server first.`;
+In each user folder with a store/ (or only --user), converts upstream-form values in statement lists at the user,
+tabs, devices, worlds, characters, groups, bookmarks, presets, chats and orphan settings:
+- tokenizer numeric id -> name
+- numeric codes -> names: names behavior, world info character strategy, story string position and role, avatar
+  style, chat style, send on Enter, tag import
+- toast position: toastr class prefix removed
+- connection type makersuite -> google_ai_studio, ooba -> text_generation_webui
+- prompt order -> global order only; injection position -> relative/absolute
+- built-in prompt identifiers in prompt lists, prompt orders and context template conditions -> app ids
+  (charDescription -> char_description, main -> system_prompt)
+- world info format {0} -> {{worldInfo}}
+Pre-statement-list stores are skipped (convert-settings-statements.mjs does this too). Idempotent.
+Stop the server first.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' }, help: { type: 'boolean' } } });
 if (args.help || !args['data-root']) {
@@ -44,7 +46,7 @@ const PAGE = 500;
 const LIST = 'stmt:settings';
 const BOOKMARK_LIST = 'stmt:settings:';
 const ORPHANS = 's:orphans';
-/** The converter's session: this script writes as it, as the converter would have written this. */
+/** Writes as convert-settings-statements, which would have made these changes. */
 const CONVERTER_SESSION = 'convert-settings-statements';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
 const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
@@ -82,7 +84,6 @@ async function fieldsOf(lib, entity) {
     }
 }
 
-/** A name or key as printed: quoted, as JSON. */
 const q = JSON.stringify;
 
 /**
@@ -92,22 +93,21 @@ const q = JSON.stringify;
  */
 async function convert(store, handle, say) {
     /**
-     * The list with its values converted, each setting changed printed.
      * @param {unknown} list
      * @param {string} label
      */
     const converted = (list, label) => withValuesNow(list, name => say(`converted ${label} ${name}`));
     const { lib, chats } = store;
     const user = await lib.entity(TYPE.user, handle);
-    // A store converted before 26b859b34 keeps its b: choices until restore-theme-choices.mjs takes them: only o: marks
-    // the format before statement lists.
+    // Only o: marks the pre-statement-list format; stores converted before 26b859b34 still have b: fields until
+    // restore-theme-choices.mjs removes them.
     if (user?.values.some((/** @type {any} */ v) => typeof v.field === 'string' && v.field.startsWith('o:'))) {
         console.error(`skipped store ${q(handle)} unconverted`);
         return;
     }
     const actor = { user: handle, session: CONVERTER_SESSION };
 
-    /** @type {[any, [string, unknown][]][]} each entity's changes */
+    /** @type {[any, [string, unknown][]][]} */
     const writes = [];
     for await (const preset of entitiesOf(lib, TYPE.preset)) {
         const list = valueAt(preset, 'statements');
@@ -209,7 +209,7 @@ if (holders?.length) {
 }
 try {
     for (const handle of handles) {
-        // As grep prints file names: each line led by its store's handle, where there are several.
+        // Prefix lines with the handle when there are several stores, like grep with several files.
         const say = (/** @type {string} */ line) => console.log(handles.length > 1 ? `${handle}: ${line}` : line);
         await convert(await userStore({ root: path.join(dataRoot, handle) }, handle), handle, say);
     }

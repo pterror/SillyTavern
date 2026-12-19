@@ -1,9 +1,8 @@
-// The logit bias lists and the lorebook editor's last-opened world as a store kept them before 337ba42b0 and
-// a353618c0, for convert-settings-statements.mjs and convert-logit-bias-and-last-opened.mjs. A list was a
-// `TYPE.biasList` entity keyed by its name, its entries `TYPE.biasEntry` parts in list 0, and a level chose one by the
-// setting `chat/bias_preset_selected`; each list is now a preset stating `chat/logit_bias` alone, switched on where it
-// was chosen. The world last opened was the user's lorebook-choice record in slot 2; it is now the user's setting
-// `world_info/last_opened`.
+// Migration helpers for convert-settings-statements.mjs and convert-logit-bias-and-last-opened.mjs.
+// Before 337ba42b0, a logit bias list was a `TYPE.biasList` entity keyed by name with `TYPE.biasEntry` parts in list 0,
+// chosen by `chat/bias_preset_selected`. Now each list is a preset stating only `chat/logit_bias`, switched on where
+// it was chosen. Before a353618c0, the editor's last-opened book was book-choice slot 2 at the user; now it is the
+// user setting `world_info/last_opened`.
 import { TYPE } from '../src/library-codes.js';
 import { changed, presetId, singleOf, singles, singlesOf, switchesOf } from '../src/settings-cascade.js';
 import { BIAS_SUFFIX, biasPresetNamed, isBiasPreset, presetDraft, switchStatement } from '../src/settings-model/presets.js';
@@ -19,15 +18,15 @@ import { WORLD_INFO_LAST_OPENED } from '../src/world-info/settings.js';
 /** @typedef {{ key: string, name: string, statements: Statement[] }} Preset */
 /** @typedef {{ name: string, entries: Record<string, unknown>[], ids: bigint[], recovered: boolean }} BiasList */
 
-/** The setting a level chose a list by, under each name statements gave it. */
+/** Old selection setting; SELECTED_NAMES adds its page path and file key. */
 export const SELECTED = 'chat/bias_preset_selected';
 const SELECTED_NAMES = new Set([SELECTED, 'oai_settings.bias_preset_selected', 'preset.openai/bias_preset_selected']);
-/** Upstream's choice where nothing chose a list. */
+/** Upstream's selection when none is chosen. */
 export const DEFAULT_LIST = 'Default (none)';
-/** The lorebook-choice slot that held the world last opened (`CHOICE.lastOpened` before a353618c0). */
+/** `CHOICE.lastOpened` before a353618c0. */
 const LAST_OPENED_SLOT = 2;
 const DEFINED = 'model:defined';
-/** Fields from here on are list items: `ITEM_FIELDS + item * 8 + list` (`itemField`). */
+/** List item fields start here: `ITEM_FIELDS + item * 8 + list` (`itemField`). */
 const ITEM_FIELDS = 1024;
 const PAGE = 500;
 
@@ -37,12 +36,11 @@ const nameOf = statement => {
     return set && typeof set === 'object' && set.key === 'name' && typeof set.equals === 'string' ? set.equals : undefined;
 };
 
-/** Whether a statement is about the choice of a list. @param {Statement} statement */
+/** @param {Statement} statement */
 export const isSelection = statement => SELECTED_NAMES.has(nameOf(statement) ?? '');
 
 /**
- * A deleted entity as history last had it: its fields but those deleted, and the items placed in each of its lists,
- * in order.
+ * Reconstructs a deleted entity from history: last set value per field, and placed items per list in position order.
  * @param {any} lib
  * @param {bigint} entity
  */
@@ -76,13 +74,12 @@ async function fromHistory(lib, entity) {
 }
 
 /**
- * The store's logit bias lists: those it holds; where it holds none, those a save of the page's settings deleted
- * between 337ba42b0 and the app keeping them, read from history. Such a save deleted every list at once, by no
- * session: the newest such deletion is read. None is read where the lists were converted already: where a logit bias
- * preset is, or a session (the converter's) deleted a list.
+ * Returns stored bias lists. If there are none, recovers from history the lists a page save deleted after 337ba42b0:
+ * such a save deleted all lists at once with no session, so the newest such batch is used. Returns nothing to
+ * recover if a bias preset exists or a session (the converter) deleted a list, i.e. already converted.
  * @param {any} lib
  * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
- * @param {Map<string, Statement[]>} presets the store's presets' lists, by key
+ * @param {Map<string, Statement[]>} presets lists by key
  * @returns {Promise<BiasList[]>}
  */
 export async function biasLists(lib, entitiesOf, presets) {
@@ -123,7 +120,7 @@ export async function biasLists(lib, entitiesOf, presets) {
         for (const { item } of (await fromHistory(lib, id)).lists.get(0) ?? []) {
             const { values } = await fromHistory(lib, item);
             const partKey = deleted.get(item)?.key;
-            // A part's id was its key after the list's (`keyedPart`), but where it had none.
+            // `keyedPart` keys are `<list>:<id>`; restore `id` from the key unless it was `<list>:#…` (no id).
             entries.push(Object.hasOwn(values, 'id') || partKey === undefined || partKey.startsWith(`${key}:#`) ? values : { id: partKey.slice(key.length + 1), ...values });
         }
         out.push({ name: key, entries, ids: [], recovered: true });
@@ -132,15 +129,13 @@ export async function biasLists(lib, entitiesOf, presets) {
 }
 
 /**
- * Each list as a preset stating its entries as `chat/logit_bias`, as an import of upstream's lists makes it: keyed by
- * `preset:logit_bias:<name>`, named as the list or told apart by `BIAS_SUFFIX` from a preset with that name. A list
- * whose preset there is already (by its key) is that one. The keys are known first (`biasKeys`), for the lists
- * switching the presets on; the names last, told apart from every other preset made.
+ * Makes a preset per list stating `chat/logit_bias`, as the upstream import does. Keys come from `biasKeys` (needed
+ * earlier for switches); names are deduplicated last with `BIAS_SUFFIX`. Lists whose key already exists are skipped.
  * @param {BiasList[]} lists
- * @param {Map<string, string>} keys each list's preset's key, by its name
+ * @param {Map<string, string>} keys preset key by list name
  * @param {{ presets: Map<string, Statement[]>, names: Map<string, string>, taken: Set<string> }} into
- *   the presets there are: their lists by key and keys by name, and the names taken; all three added to
- * @returns {any[]} the drafts
+ *   existing presets (lists by key, keys by name, taken names); mutated
+ * @returns {any[]} drafts
  */
 export function biasPresetsOf(lists, keys, into) {
     const drafts = [];
@@ -159,15 +154,14 @@ export function biasPresetsOf(lists, keys, into) {
 }
 
 /**
- * Each list's preset's key, by the list's name.
  * @param {BiasList[]} lists
  * @param {string} handle
  */
 export const biasKeys = (lists, handle) => new Map(lists.map(({ name }) => [name, keyOf(handle, `preset:logit_bias:${name}`)]));
 
 /**
- * The key of the logit bias preset a list's name names: the one made of the list, else the one with the name (or told
- * apart by `BIAS_SUFFIX`).
+ * Resolves a list name to a bias preset key: the one made from the list, else an existing preset by name (or with
+ * `BIAS_SUFFIX`).
  * @param {Map<string, string>} made
  * @param {Map<string, Statement[]>} presets
  * @param {Map<string, string>} names
@@ -178,9 +172,8 @@ export function biasKeyOf(made, presets, names) {
 }
 
 /**
- * A list with each choice of a list replaced, where it is, by the switch of that list's preset: left out where it
- * names none (`unknown`), and where the list switches that preset on before it. Returns the same array where nothing
- * changed.
+ * Replaces each bias list selection in place with its preset switch. Unknown names are dropped and passed to
+ * `unknown`; duplicate switches are dropped. Returns `list` itself when unchanged.
  * @param {Statement[]} list
  * @param {(name: string) => string | undefined} keyOfName
  * @param {(name: unknown) => void} unknown
@@ -207,7 +200,7 @@ export function withBiasSwitches(list, keyOfName, unknown) {
 }
 
 /**
- * Whether a list gives a logit bias: it states one, or switches on a preset that gives one.
+ * True if the list states `chat/logit_bias` or switches on a preset that does (recursively).
  * @param {Statement[]} list
  * @param {Map<string, Statement[]>} presets
  * @param {Set<string>} [seen]
@@ -224,12 +217,12 @@ export function givesBias(list, presets, seen = new Set()) {
 }
 
 /**
- * The user's choice of a list that a save of the page's settings deleted since 337ba42b0, with the statement it came
- * after: from the newest of the user's lists in history stating one, where the user's list now neither states a
- * logit bias nor switches a logit bias preset on itself (a preset it switches on switching one on gives way to it).
+ * Recovers a bias list selection a page save deleted after 337ba42b0, from the newest historical user list with one,
+ * plus the statement before it. Undefined if `now` states a bias, a selection, or directly switches on a bias preset
+ * (an indirect switch through another preset does not count).
  * @param {any} lib
  * @param {bigint} user
- * @param {string} field the user's list's
+ * @param {string} field user list field
  * @param {Statement[]} now
  * @param {Map<string, Statement[]>} presets
  * @returns {Promise<{ statement: Statement, after: Statement | undefined } | undefined>}
@@ -254,7 +247,7 @@ export async function deletedSelection(lib, user, field, now, presets) {
 }
 
 /**
- * A list with a statement put back after the one it came after (first, where that one is gone).
+ * Inserts `statement` after `after`, or first if `after` is missing.
  * @param {Statement[]} list
  * @param {{ statement: Statement, after: Statement | undefined }} back
  */
@@ -264,9 +257,9 @@ export function putBack(list, { statement, after }) {
 }
 
 /**
- * The user's list with `world_info/last_opened` stated as the first world of the former record, else the world a
- * former-format store kept as `power_user.wi_last_editor_book` (`formerName`), unless the list states one; and the
- * record that clears the former one. None where neither names a world.
+ * Sets `world_info/last_opened` (unless already stated) from slot LAST_OPENED_SLOT, else from
+ * `power_user.wi_last_editor_book` (`formerName`). `clear` is the record emptying the slot. Undefined if neither has
+ * a book.
  * @param {any} lib
  * @param {bigint} user
  * @param {Statement[]} list

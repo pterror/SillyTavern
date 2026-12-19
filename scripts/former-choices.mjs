@@ -1,9 +1,8 @@
-// The presets, templates and themes a store kept before presets (54a149325), and the choices of them, for
-// convert-settings-statements.mjs and restore-theme-choices.mjs. Each was an entity of its own (`FORMER_TYPES`): a
-// sampler preset `<api>:<name>` with its prompts, prompt orders and logit bias as part entities, a template
-// `<kind>:<name>` and a theme `<name>` holding their files. A level chose one by the entity's id (`b:<section>` at the
-// user, an owner's `bundles`) or by its key (a tab's, device's or world's `bundles`, a chat's `bundle:<section>`).
-// The connection profiles, the user's connection per source and the bindings of templates to models were entities too.
+// Readers for pre-preset (54a149325) store records, used by convert-settings-statements.mjs and
+// restore-theme-choices.mjs. `FORMER_TYPES` entities: sampler preset `<api>:<name>` (prompts, prompt orders and logit
+// bias as part entities), template `<kind>:<name>`, theme `<name>`. Choices referenced them by entity id (`b:<section>`
+// at the user, owner `bundles`) or by key (tab/device/world `bundles`, chat `bundle:<section>`). Connection profiles,
+// per-source connections and model-template bindings were entities too.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -17,14 +16,14 @@ import { apiOfConnectionType } from '../src/settings-model/connection-catalogs.j
 
 export const FORMER_TYPES = Object.freeze([TYPE.samplerPreset, TYPE.template, TYPE.theme]);
 
-/** A user's choice of a section's preset, before presets. */
+/** User field prefix for a section choice. */
 export const CHOICE = 'b:';
-/** A chat's choice of a section's preset, before presets. */
+/** Chat key prefix for a section choice. */
 export const CHAT_CHOICE = 'bundle:';
 
 const DEFINED = 'model:defined';
 const EMPTY_LIST = 'list:';
-/** A sampler preset's lists of part entities, and the lists of values each kind held as JSON texts. */
+/** List indexes of part entities; SCALAR_LISTS: per-API keys of JSON-text lists, by list index. */
 const PART_LISTS = Object.freeze({ bias: 4, prompts: 5, orders: 6 });
 const SCALAR_LISTS = Object.freeze({
     openai: [],
@@ -32,7 +31,7 @@ const SCALAR_LISTS = Object.freeze({
     novel: ['order'],
     kobold: ['sampler_order'],
 });
-/** A sampler preset's field naming its connection entity: the connection, which a preset no longer holds. */
+/** Sampler preset field referencing a connection entity; dropped (presets no longer hold connections). */
 const CONNECTION_REF = 'connection';
 
 /**
@@ -41,7 +40,7 @@ const CONNECTION_REF = 'connection';
  */
 
 /**
- * An entity as the store held it then: its values, and its lists, each part entity read the same way.
+ * Reads values and lists; lists in `partLists` are read recursively as part entities.
  * @param {any} lib
  * @param {any} entity
  * @param {number[]} partLists
@@ -81,9 +80,9 @@ async function readEntity(lib, entity, partLists = []) {
 }
 
 /**
- * A part's record in its preset's file: the part's id was its key after the preset's.
+ * Part keys are `<holder>:<id>` (`<holder>:#…` when there was no id); restores `idField` from the key.
  * @param {{ key: string, values: Record<string, unknown> }} part
- * @param {string} holder the preset's key
+ * @param {string} holder preset key
  * @param {string} idField
  */
 function partRecord(part, holder, idField) {
@@ -92,8 +91,7 @@ function partRecord(part, holder, idField) {
 }
 
 /**
- * A sampler preset's file, as upstream's preset files are, from its entity (54a149325^'s `presetToUpstream`); its
- * connection, kept apart then, is left out.
+ * Rebuilds the upstream preset file (54a149325^ `presetToUpstream`), without CONNECTION_REF.
  * @param {string} key
  * @param {Read} read
  */
@@ -117,21 +115,20 @@ function samplerFile(key, read) {
 }
 
 /**
- * The store's former records, by the ids and the keys a choice named them by. With the user's folder, a file set aside
- * of which the store holds no record (`asideRecords`) is one too, by its key and by the id of the entity a choice named
- * it by where the store holds one without its values.
+ * Indexes former records by entity id and by section+key. With `root`, set-aside files with no stored record
+ * (`asideRecords`) are included, by key and by the id of a value-less entity with that key if any.
  * @param {any} lib
  * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
- * @param {string} [root] the user's folder
+ * @param {string} [root] user folder
  */
 export async function formerRecords(lib, entitiesOf, root) {
     /** @type {Map<string, FormerRecord>} */
     const byId = new Map();
     /** @type {Map<string, FormerRecord>} */
     const byKey = new Map();
-    /** @type {Map<string, string>} the ids of the entities without values, by section and key */
+    /** @type {Map<string, string>} `${section}\0${key}` -> id, for entities without values */
     const undefinedIds = new Map();
-    /** @type {Map<string, string>} every entity's name, by its id */
+    /** @type {Map<string, string>} id -> name */
     const nameById = new Map();
     for (const type of FORMER_TYPES) {
         for await (const entity of entitiesOf(lib, type)) {
@@ -161,15 +158,15 @@ export async function formerRecords(lib, entitiesOf, root) {
     }
     const stored = [...byId.values()].filter(record => !aside.includes(record));
     return {
-        /** Every record, in the order of `FORMER_TYPES` and then of the entities' keys; then the files set aside. */
+        /** Stored records (FORMER_TYPES order, then key order), then set-aside files. */
         all: [...stored, ...aside],
         /**
-         * The name a choice's ref names: its entity's, where it is an id.
+         * Entity name if `ref` is a known id, else `ref` as a string.
          * @param {unknown} ref
          */
         nameOf: ref => nameById.get(String(ref)) ?? String(ref),
         /**
-         * The record a choice of a section names, by its entity's id or key.
+         * Looks up by id, then by key.
          * @param {string} section
          * @param {unknown} ref
          * @returns {FormerRecord | undefined}
@@ -182,13 +179,12 @@ export async function formerRecords(lib, entitiesOf, root) {
 }
 
 /**
- * The preset a former choice chose: the one made of the record's file before (its key is the file's), else the
- * section's preset with the record's name (as it is, or told apart by the section's label), else one made of the
- * record's file as an import of that file makes it.
+ * Resolves a former choice to a preset: `presetNamed` if one exists, else a new one made from the record's file as an
+ * import would (`presetsFromFiles`).
  * @param {FormerRecord} record
  * @param {{ names: Map<string, string>, presets: Map<string, any[]>, taken: Set<string>, newKey: (hint: string) => string, biasKeyOf?: (name: string) => string | undefined }} into
- *   the presets there are: their keys by name and lists by key, and the names taken, all three added to; the key of the
- *   logit bias preset a chat completion file's choice of a list names (`presetsFromFiles`)
+ *   existing presets (keys by name, lists by key, taken names; all mutated); `biasKeyOf` resolves a chat completion
+ *   file's bias list selection
  * @returns {{ key: string, draft?: import('../src/settings-model/entity-draft.js').EntityDraft, name?: string, warnings: string[], skipped: import('../src/settings-model/presets.js').Skipped[] }}
  */
 export function presetOfRecord(record, into) {
@@ -205,9 +201,8 @@ export function presetOfRecord(record, into) {
 }
 
 /**
- * The preset of a section's file of a name, as a reference to it names it: the one made of the file (`presetsFromFiles`
- * keys it by the file's section and name), else the one with the name, as it is or told apart by the section's label,
- * that holds the section.
+ * Finds the preset for a section's named file: the key `presetsFromFiles` would give it, else a preset named `name`
+ * or `name (<section label>)` that holds the section.
  * @param {string} section
  * @param {string} name
  * @param {{ names: Map<string, string>, presets: Map<string, any[]>, newKey: (hint: string) => string }} into
@@ -223,7 +218,7 @@ export function presetNamed(section, name, into) {
     return undefined;
 }
 
-/** The kind of entity of each section's former records, and its key, from a file's name (54a149325^ `bundleEntityOf`). */
+/** Section head -> former entity type and key for a file name (54a149325^ `bundleEntityOf`). */
 const ENTITY_OF_SECTION = Object.freeze({
     preset: (/** @type {string} */ kind, /** @type {string} */ name) => ({ type: TYPE.samplerPreset, key: `${kind}:${name}` }),
     template: (/** @type {string} */ kind, /** @type {string} */ name) => ({ type: TYPE.template, key: `${kind}:${name}` }),
@@ -231,11 +226,10 @@ const ENTITY_OF_SECTION = Object.freeze({
 });
 
 /**
- * The files the app set aside on making the store's former records of them (fe0c05c9b to 54a149325), of which the
- * store holds no record: each section's, as a record. A file set aside again under its name was given a suffix; those
- * are left out, the record of the name being the store's.
+ * Files set aside in FILES_ASIDE when records were made from them (fe0c05c9b to 54a149325) that have no stored record.
+ * Files re-set-aside with a suffix are skipped; the stored record of that name wins.
  * @param {any} lib
- * @param {string} root the user's folder
+ * @param {string} root user folder
  * @returns {Promise<FormerRecord[]>}
  */
 export async function asideRecords(lib, root) {
@@ -260,16 +254,15 @@ export async function asideRecords(lib, root) {
     return out;
 }
 
-/** The connection profiles' fields naming another former entity (54a149325^ refs.js), by the entity's id. */
+/** Profile fields holding a former entity id (54a149325^ refs.js). */
 const PROFILE_REFS = Object.freeze(['preset', 'instruct', 'context', 'sysprompt', 'reasoning-template', 'proxy', 'regex-preset']);
-/** The fields naming a preset or template by `<kind>:<name>`, which upstream's profile named by the name alone. */
+/** Keyed `<kind>:<name>`; upstream profiles use the bare name. */
 const KIND_PREFIXED = Object.freeze(['preset', 'instruct', 'context', 'sysprompt', 'reasoning-template']);
 
 /**
- * The key of the entity a former ref names: refs were stored as the entity's id.
  * @param {any} lib
- * @param {unknown} ref
- * @returns {Promise<any>} the entity; undefined where there is none
+ * @param {unknown} ref entity id as a decimal string
+ * @returns {Promise<any>} undefined if not found
  */
 async function entityOfRef(lib, ref) {
     if (typeof ref !== 'string' || !/^\d+$/.test(ref)) return undefined;
@@ -278,9 +271,9 @@ async function entityOfRef(lib, ref) {
 }
 
 /**
- * The connection profiles the store kept as entities (b21a31e35 to 30791c70c), each as upstream's profile
- * (30791c70c^ connection-catalogs.js `profileToUpstream`): its API from the connection entity it named, the presets and
- * templates by their names, the proxy by its name and the regex preset by its id.
+ * Connection profile entities (b21a31e35 to 30791c70c) as upstream profiles (30791c70c^ connection-catalogs.js
+ * `profileToUpstream`): `api` from the referenced connection, presets/templates by name, proxy by name, regex preset
+ * by key.
  * @param {any} lib
  * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
  * @returns {Promise<Record<string, any>[]>}
@@ -308,8 +301,7 @@ export async function formerProfiles(lib, entitiesOf) {
 }
 
 /**
- * The templates the store bound to models (`TYPE.modelTemplateBinding`, until 30791c70c), as upstream's
- * `model_templates_mappings`.
+ * `TYPE.modelTemplateBinding` entities (until 30791c70c) as upstream's `model_templates_mappings`.
  * @param {any} lib
  * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
  * @returns {Promise<Record<string, Record<string, string>>>}
@@ -332,7 +324,7 @@ export async function formerBindings(lib, entitiesOf) {
 }
 
 /**
- * The saved proxies, as upstream's `proxies`.
+ * Saved proxies as upstream's `proxies`.
  * @param {any} lib
  * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
  */
@@ -346,9 +338,8 @@ export async function proxiesOf(lib, entitiesOf) {
 }
 
 /**
- * Upstream's connection manager settings the app set aside on making the store (fe0c05c9b), from the settings folder
- * or the single settings file.
- * @param {string} root the user's folder
+ * Upstream `extension_settings.connectionManager` from FILES_ASIDE (fe0c05c9b): settings folder, else settings.json.
+ * @param {string} root user folder
  * @returns {Record<string, any> | undefined}
  */
 export function asideConnectionManager(root) {
@@ -366,9 +357,9 @@ export function asideConnectionManager(root) {
 }
 
 /**
- * The connections the user kept per source (`TYPE.connection`, until b2e31417f), of those the ids given name, each as
- * the upstream profile that would state its type, mode, model and server (`profilePresets`), with its reverse proxy
- * apart. A capability's connection (Extras, a browser's speech, a translator), which names no API, is left out.
+ * Per-source `TYPE.connection` entities (until b2e31417f) for `ids`, each as an upstream profile stating type, mode,
+ * model and server (`profilePresets`), with the reverse proxy separate. Capability connections (Extras, browser
+ * speech, translators) have no API and are skipped.
  * @param {any} lib
  * @param {string[]} ids
  * @returns {Promise<{ id: string, type: string, profile: Record<string, any>, proxy: { url: string, password: string } | undefined }[]>}
