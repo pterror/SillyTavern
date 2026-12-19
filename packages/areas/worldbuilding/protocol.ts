@@ -3,7 +3,7 @@ import type { ActionSchemas, PageSpec } from '@st/protocol';
 import type { NameStyles, Named } from '@st/protocol/name-styles';
 import { NAME_STYLE_FIXED_READS } from '@st/name-styles/protocol';
 
-// Acts on the chat of the chat tab it acts on (`@st/tabs`): whether its replies read a world, and the keys that brought entries in.
+// `actsOnChat` (`@st/tabs`): the page reads the tab's chat for which worlds its replies use and which keys activated entries.
 export const PAGE: PageSpec = { id: 'worldbuilding', actsOnChat: true };
 
 export const OVERVIEW_VIEW = 'worldbuilding.overview';
@@ -27,80 +27,79 @@ export const AXES_VIEW = 'worldbuilding.axes';
 
 export const FOUND_PER_QUERY = 20;
 export const CHARACTERS_FOUND_PER_QUERY = 20;
-// Characters and tags an entry's filter names that its page labels; past them it says how many more.
+// Max characters and tags of an entry's filter that the page labels; the rest are only counted (`more`).
 export const FILTER_ITEMS_LIMIT = 50;
-// One `/world` command's worlds, set used in every chat or not in one request.
+// Max worlds one `/world` command changes in a single setGlobal request.
 export const WORLDS_CHANGED_AT_MOST = 1000;
 export const MENTIONS_PER_PAGE = 20;
 export const KEY_ENTRIES_LIMIT = 20;
-// One read of the keys that start with what is typed: a key read each.
+// Each suggestion costs one key read.
 export const KEY_SUGGESTIONS_LIMIT = 8;
 export const SELECTION_COUNT_LIMIT = 1000;
-// A board's or grid's columns and rows each, and the cards a cell draws first and adds each time more are asked for.
+// AXIS_ITEMS_AT_MOST: max columns, and max rows, of a board or grid. CELL_CARDS_PER_PAGE: cards a cell draws first and
+// adds per "more".
 export const AXIS_ITEMS_AT_MOST = 6;
 export const CELL_CARDS_PER_PAGE = 6;
 export const CELL_COUNT_LIMIT = 1000;
-// The region heads a cell draws above each entry in it (engine/src/store/world_cells.rs, HEADS_ABOVE): a cell draws at
-// most this many cards more than its entries for each of them.
+// Max region heads a cell draws above each of its entries (engine/src/store/world_cells.rs, HEADS_ABOVE), i.e. extra
+// cards per entry.
 export const CELL_HEADS_ABOVE = 2;
 export const LOOPS_LIMIT = 3;
-// Relations are bounded; the preview carries the complete body and entry metadata.
+// Only relations are capped; the card carries the full body and metadata.
 export const CARD_RELATIONS_LIMIT = 32;
-// The entries one hover card shows: a word can bring up several.
+// Max entries per hover card; one word can activate several.
 export const CARD_ENTRIES_AT_MOST = 8;
 export const ENTRIES_NAMED_PER_LOOP = 3;
 
-// One part of an answer: 200 ms at an assumed 8 µs a read (docs/design/worldbuilding-store.md, One request's budget).
+// Reads per answer part: 200 ms at an assumed 8 µs per read (docs/design/worldbuilding-store.md, "One request's budget").
 export const READS_PER_REQUEST = 24_000;
-// A job's step, and a write's chunk, changes at most this many entries, relations or sources.
+// Max entries, relations or sources changed per job step or per write chunk.
 export const RELATION_CHANGES_PER_STEP = 1000;
-// A card reads its title, text, keys, names and relations, and per relation the kind's name and the target's
-// label (its title, keys, names and, with neither a title nor a name, its text): 10 with one relation.
+// Card reads: title, text, keys, names, relations, and per relation the kind name and the target's label (title, keys,
+// names, or text when it has neither title nor name). 10 with one relation.
 export const READS_PER_CARD = 10;
-// A drawn name's look reads the thing's own look; the theme, its world's and the shared looks are read once per view.
+// Per drawn name: its own name style. Theme, world and shared styles are read once per view (NAME_STYLE_FIXED_READS).
 export const READS_PER_NAME_STYLE = 1;
-// A drawn card's own name and its relation's target, each in its look.
+// Plus the name styles of the card's own name and its relation target.
 export const READS_PER_RENDERED_CARD = READS_PER_CARD + 2 * READS_PER_NAME_STYLE;
-// A label reads the entry's title, keys, names and, with neither a title nor a name, its text; and its look.
+// Label reads: title, keys, names, text (when it has neither title nor name), and its name style.
 export const READS_PER_LABEL = 4 + READS_PER_NAME_STYLE;
 export const READS_PER_LOOP_CHECK_VISIT = 2;
-// An entry checked for a mention reads its place (in the world's order, or in the index's list for a name), whether it
-// is in the world, and its text's head and record; one that mentions the entry, its label and its picture too.
 export const READS_PER_PICTURE = 1;
+// Per entry checked for a mention: its place (world order, or the names index list), whether it is in the world, its
+// text head and record; for an entry that does mention, also its label and picture.
 export const READS_PER_MENTION_CHECK = 4 + READS_PER_LABEL + READS_PER_PICTURE;
-// The reads bounded by a count of labels: the key's sharers, the loops of the last change and of the jobs (each loop
-// its entry, its target and the entries it names), and the world header's example; and the targets found, each read
-// as a card with its picture.
+// Label-bounded reads: key sharers, loops of the last change and of jobs (per loop: entry, target and
+// ENTRIES_NAMED_PER_LOOP entries), the world header's example; plus found targets, each read as a card with its picture.
 export const READS_OF_BOUNDED_LABELS =
     (KEY_ENTRIES_LIMIT + 2 * LOOPS_LIMIT * (2 + ENTRIES_NAMED_PER_LOOP) + 1) * READS_PER_LABEL +
     FOUND_PER_QUERY * (READS_PER_RENDERED_CARD + READS_PER_PICTURE);
-// An answer's first part holds the action's own work and the views it names its own; every other view is a later part
-// of its own. So a part holds at most one view's bounded reads and one action's work, besides the counted labels.
-// The action's work: a write's loop check walks up from each source it changed (at most a step's) and, sharing one
-// visited set, about one ancestor of each; a step crossing top-level entries, or the results' walk, gets as much.
+// An answer's first part holds the action's work and the views the action owns; every other view gets a later part of
+// its own. So a part holds at most one view's bounded reads plus one action's work, besides the label-bounded reads.
+// Action work: a write's loop check walks up from each changed source (at most one step's worth) and, sharing one
+// visited set, about one ancestor of each. A step crossing top-level entries, or the results walk, gets the same.
 export const LOOP_CHECK_VISITS_PER_WRITE = 2 * RELATION_CHANGES_PER_STEP;
 export const READS_PER_ACTION = LOOP_CHECK_VISITS_PER_WRITE * READS_PER_LOOP_CHECK_VISIT;
 export const STEP_CARDS_AT_MOST = Math.floor(READS_PER_ACTION / READS_PER_CARD);
-// A walk of a chip's region (the results, a selection's count, a bulk chunk with no words) reads a key a step.
+// Chip region walks (results, selection count, bulk chunk without a query): one key read per step.
 export const WALK_STEPS_PER_REQUEST = READS_PER_ACTION;
-// One view's bounded reads: the rest of a part.
-// The views of a part that draw names (the overview, the world, the worlds, the entry, what points at it, the last
-// change) each read the looks besides their things' own once.
+// The 6 name-drawing views of a part (overview, world, worlds, entry, backlinks, last change) each read the shared name
+// styles once.
 export const NAME_STYLE_READS_PER_PART = 6 * NAME_STYLE_FIXED_READS;
+// One view's bounded reads: the rest of a part.
 export const READS_PER_VIEW =
     READS_PER_REQUEST - READS_OF_BOUNDED_LABELS - READS_PER_ACTION - NAME_STYLE_READS_PER_PART;
 export const MAX_CARDS_PER_REQUEST = Math.floor(READS_PER_VIEW / READS_PER_RENDERED_CARD);
-// The entry view reads the names its text writes and what mentions it, in halves. Looking for the names reads one key
-// per seek of the names index, per entry listed under a name found and per name checked one by one, and two (its case
-// and whole-word flags) per entry it names, whose look and picture are one more each.
+// The entry view splits its budget in half between text links and mentions. Finding names costs one key read per
+// names-index seek, per entry listed under a found name and per name checked individually; plus two (case and
+// whole-word flags) per linked entry, and one each for its name style and picture.
 const READS_PER_LINKED_ENTRY = READS_PER_NAME_STYLE + READS_PER_PICTURE;
 export const TEXT_LINK_READS_PER_REQUEST = Math.floor(READS_PER_VIEW / 2 / (1 + READS_PER_LINKED_ENTRY / 2));
 export const TEXT_LINK_READ_BUDGET =
     TEXT_LINK_READS_PER_REQUEST + Math.ceil(TEXT_LINK_READS_PER_REQUEST / 2) * READS_PER_LINKED_ENTRY;
-// An old answer that carries a chat's messages (its open, a reply, an edit, a swipe, messages shown later) looks through
-// them for the names of the entries of the chat's worlds, newest first, in one part's budget, besides the looks of the
-// chat's speakers and of the entries named: a read as the entry's text does, and for every two (an entry named) its
-// look and where it opens.
+// Legacy responses carrying chat messages (chat open, reply, edit, swipe, messages shown later) scan them newest first
+// for names of the chat's worlds' entries, within one part's budget minus the shared name styles: one read per text
+// read, as for entry text, and per two reads at most one linked entry costing its name style plus its open target.
 export const READS_PER_CHAT_LINKED_ENTRY = READS_PER_NAME_STYLE + 1;
 export const CHAT_TEXT_LINK_READS_PER_RESPONSE = Math.floor(
     (READS_PER_REQUEST - 2 * NAME_STYLE_FIXED_READS) / (1 + READS_PER_CHAT_LINKED_ENTRY / 2),
@@ -110,10 +109,10 @@ export const MENTION_CHECKS_PER_REQUEST = Math.floor(
 );
 export const MENTION_PAGES_AT_MOST = Math.floor(MAX_CARDS_PER_REQUEST / MENTIONS_PER_PAGE);
 export const PICKED_AT_MOST = MAX_CARDS_PER_REQUEST;
-// The selection's count checks each picked entry it leaves out (one read each), then walks.
+// Selection count: one read per excluded picked entry, then the walk.
 export const SELECTION_WALK_STEPS = READS_PER_VIEW - PICKED_AT_MOST;
 
-// A world's fields as its search index numbers them, and the labels its search syntax gives them.
+// Field numbers in a world's search index; WORLD_LABELS maps search syntax labels to them.
 export const WORLD_FIELD = Object.freeze({
     key: 0,
     group: 1,
@@ -135,7 +134,7 @@ export const WORLD_LABELS = Object.freeze({
 
 export type { Named };
 
-// Every view of the area carries the looks of the names it draws.
+// Every view of the area carries the name styles of the names it draws.
 export type WithNameStyles<T> = T & { nameStyles: NameStyles };
 
 export type RelationOnCard = {
@@ -155,7 +154,7 @@ export type EntryCell = {
     entry: string;
     entryKey: string;
     label: Named;
-    // The URL of the entry's picture.
+    // URL.
     picture: string | null;
     title: string | null;
     text: string;
@@ -204,14 +203,14 @@ export function sameLayout(one: OverviewLayout, other: OverviewLayout): boolean 
     );
 }
 
-// A top-level card; its rank is its place in the overview's pages, which the list's order carries.
+// Top-level card. Its rank (index across the overview's pages) is implied by list order.
 export type OverviewCell = EntryCell | DeletedEntryPlaceholderCell;
 
-// One read's worth of top-level entries: page `k` holds the ranks from `k * pageSize`.
+// One read's worth of top-level entries; page `k` holds ranks from `k * pageSize`.
 export type OverviewPage = { firstRank: number; entries: OverviewCell[] };
 
-// The top-level entries the tab has read, from the first: `pageCount` pages of `pageSize`, read in parts, each page a
-// part of its own. A page past `pageCount` is null or missing.
+// Top-level entries the tab has read, from the first: `pageCount` pages of `pageSize`, each streamed as its own part.
+// Pages past `pageCount` are null or missing.
 export type OverviewView = {
     book: string | null;
     groupBy: string | null;
@@ -227,8 +226,8 @@ export type RelationKindsView = { book: string | null; kinds: RelationKind[] };
 
 export type UnreachableLoop = { entry: string; kind: string; entries: string[] };
 
-// `entry`'s relation of `kind` to `target` is the one its loop check walked first; `entries` are the first
-// ENTRIES_NAMED_PER_LOOP the loop holds, `moreEntries` how many more it does.
+// `entry`'s relation of `kind` to `target` is the edge the loop check walked first; `entries` are the first
+// ENTRIES_NAMED_PER_LOOP entries in the loop, `moreEntries` the count of the rest.
 export type ReportedLoop = {
     entry: Named;
     kind: string;
@@ -258,9 +257,9 @@ export type KeyOfEntry = { text: string; isName: boolean; alsoBringsUp: number }
 
 export type Sentence = { before: string; mention: string; after: string };
 
-// A page read at `cursor` (null: the first), and the cursor of the page after it (null: the last). `lookedThrough`
-// counts the entries looked through from the first page to this one's end; `stoppedForBound` says the page ended at
-// the read's MENTION_CHECKS_PER_REQUEST with more to look through, not because it filled or the world ended.
+// `cursor`: where the page was read (null: first); `next`: the following page's cursor (null: last). `lookedThrough`:
+// entries scanned from the first page through this one. `stoppedForBound`: the page ended at MENTION_CHECKS_PER_REQUEST
+// with more to scan, not because it was full or the world ended.
 export type MentionsPage = {
     cursor: string | null;
     entries: { from: Named; picture: string | null; sentence: Sentence }[];
@@ -269,14 +268,13 @@ export type MentionsPage = {
     stoppedForBound: boolean;
 };
 
-// The run of pages the page asked for: the first at the cursor asked from, each next the page after the one before.
-// One read looks through at most MENTION_CHECKS_PER_REQUEST entries in all, so the run ends at a page that stopped for
-// it.
+// Consecutive pages from the requested cursor. One read scans at most MENTION_CHECKS_PER_REQUEST entries in total, so a
+// run that hits the bound ends at a page with `stoppedForBound`.
 export type MentionedIn = { pages: MentionsPage[] };
 
-// Where the entry's text names another entry: `from` and `to` are UTF-16 offsets into `text`, in order, never overlapping.
-// `linksComplete` is false when the read stopped at TEXT_LINK_READS_PER_REQUEST before it had looked for every name, so
-// words it hadn't reached may be names it doesn't link. `picture` is the linked entry's own picture.
+// A span of the entry's `text` naming another entry. `from`/`to` are UTF-16 offsets; links are sorted and never overlap.
+// `linksComplete` is false when the read stopped at TEXT_LINK_READS_PER_REQUEST before checking every name, so words past
+// that point may be unlinked names. `picture`: the linked entry's own picture.
 export type TextLink = { entry: string; from: number; to: number; picture: string | null };
 
 export const TRIGGERS = ['normal', 'continue', 'impersonate', 'swipe', 'regenerate', 'quiet'] as const;
@@ -342,14 +340,14 @@ export type OpenEntryView = EntryAt & {
     settings: EntrySettings;
     settingsDifferFromDefaults: boolean;
     tokens: number | null;
-    // The tokenizer that counted `tokens`, as the page's other counts name theirs.
+    // Key of the tokenizer that counted `tokens`.
     tokensKey: string | null;
     characterFilter: CharacterFilterView;
     mentionedIn: MentionedIn;
 };
 
-// Upstream's filter names a character by its avatar file's name without the extension (`key`) and a tag by its key;
-// `named` is null for one this user has no character or tag for.
+// Upstream's filter names a character by its avatar file name without extension (`key`) and a tag by its key. `named`
+// is null when this user has no such character or tag.
 export type FilteredCharacter = { key: string; named: Named | null; picture: string | null };
 export type FilteredTag = { key: string; named: Named | null };
 export type CharacterFilterView = {
@@ -382,22 +380,22 @@ export type BacklinksViewport = v.InferOutput<typeof backlinksViewport>;
 
 export type EntryView = OpenEntryView | DeletedEntryView | { book: null };
 
-// The world's keys that start with `typed`, in byte order, the first KEY_SUGGESTIONS_LIMIT of them, each with the number
-// of keys of the world with that text.
+// The first KEY_SUGGESTIONS_LIMIT of the world's keys starting with `typed`, in byte order. `keys`: how many of the
+// world's keys have that text.
 export type KeySuggestionsView =
     | { book: string; typed: string; suggestions: { text: string; keys: number }[] }
     | { book: null };
 
-// The other entries of the open entry's world that have `key` among their keys, the first KEY_ENTRIES_LIMIT of them.
+// Up to KEY_ENTRIES_LIMIT other entries of the open entry's world that have `key`.
 export type KeyEntriesView = (EntryAt & { key: string; entries: Named[]; more: boolean }) | { book: null };
 
-// `picture`: the URL of the world's picture.
+// `picture`: URL of the world's picture.
 export type World = { id: string; name: string; entries: number; isGlobal: boolean; picture: string | null };
 
 export type WorldsView = { worlds: World[] };
 
-// `entries`: live entries with a key that has their title's words and isn't a name; `example` is the first of them, null
-// only while a job runs and none is left; `marked`: entries the offer has marked and Undo would take back.
+// `entries`: live entries with a non-name key matching their title's words. `example`: the first of them; null only while
+// a job runs and none is left. `marked`: entries the suggestion marked, which Undo reverts.
 export type NameSuggestion = {
     entries: number;
     example: Named | null;
@@ -405,8 +403,8 @@ export type NameSuggestion = {
     marked: number;
 };
 
-// `inCurrentChat`: a reply in the tab's chat reads the world. `cameWith`: the character whose own lorebook the world is
-// (its card carries it); such a world is not among the worlds listed and is opened by its character.
+// `inCurrentChat`: a reply in the tab's chat reads this world. `cameWith`: the character whose embedded lorebook this is
+// (stored on its card); such a world is not listed in WorldsView and opens via its character.
 export type OpenWorldView = World & {
     nameSuggestion: NameSuggestion | null;
     description: string;
@@ -418,9 +416,9 @@ export type OpenWorldView = World & {
 
 export type WorldView = OpenWorldView | { id: null };
 
-// What pointing at an entry's name shows: its metadata, body and first CARD_RELATIONS_LIMIT relations.
-// `triggeredBy`: the keys that brought it into the reply the card was asked about, in
-// the order activation found them; null when no reply was named or the entry didn't come up for it.
+// Hover card of an entry: metadata, body and the first CARD_RELATIONS_LIMIT relations. `triggeredBy`: keys that
+// activated the entry for the requested reply, in activation order; null when no reply was requested or the entry
+// wasn't activated for it.
 export type HoverCard = EntryAt & {
     title: string | null;
     keys: KeyOfEntry[];
@@ -436,7 +434,7 @@ export type HoverCard = EntryAt & {
 
 export type CardRequest = { entries: EntryAt[]; reply: string | null };
 
-// The cards of the entries `cardRequest` names that are still there, in its order; `cardRequest` null: none was asked for.
+// Cards of the still-existing entries `cardRequest` names, in its order. `cardRequest` null: nothing requested.
 export type CardView = { cardRequest: CardRequest | null; cards: HoverCard[] };
 
 export type ExportedWorld = { fileName: string; json: string };
@@ -445,14 +443,12 @@ export type Depth = v.InferOutput<typeof depth>;
 
 export type Chip = v.InferOutput<typeof chip>;
 
-// What a drawn card or row shows of how the entry comes into the prompt. `status`: upstream's `constant` and `disable`;
-// `chance` is null when it comes in every time; `tokens` is null unless the view's rows show it.
-// An entry's version: an edit names the one it was made against.
+// An edit names the entry version it was made against.
 export type EntryVersion = v.InferOutput<typeof entryVersion>;
 
-// An edit that can't merge with what another tab changed since its version: the version the entry now is, and each
-// field both changed (its path in the entry, as `content` or `characterFilter.isExclude`), with both sides' values. For
-// a text field, `merged` holds both texts laid together and `diff` runs from mine to theirs, word by word.
+// An edit that can't merge with another tab's changes since its version. `version`: the entry's current version.
+// `fields`: each field both sides changed (path in the entry, e.g. `content` or `characterFilter.isExclude`) with both
+// values. For text fields, `merged` interleaves both texts and `diff` runs word by word from mine to theirs.
 export type EntryConflict = {
     book: string;
     entry: string;
@@ -469,6 +465,8 @@ export type ConflictField = {
 export type DiffRun = { text: string; in: 'both' | 'mine' | 'theirs' };
 export type ConflictNotice = { conflict: EntryConflict };
 
+// Activation summary on a card or row. `status`: from upstream's `constant` and `disable`. `chance`: null when it always
+// fires. `tokens`: null unless the view's rows show tokens.
 export type CardSettings = {
     version: EntryVersion;
     status: 'always' | 'keyword' | 'found' | 'never';
@@ -493,17 +491,17 @@ export const ROW_FIELDS = [
 ] as const;
 export type RowField = (typeof ROW_FIELDS)[number];
 
-// One column or row of a board or grid: the entries with a relation of `kind` to a target, with any, or with none.
+// A board or grid column/row: entries with a relation of `kind` to a given target, to any target, or to none.
 export type AxisItem = v.InferOutput<typeof axisItem>;
 
-// How a view lists the world's entries: in the world's own order, or by a field (each field's ties by order, highest
-// first, then uid). A field's sort reads the world ungrouped.
+// `world`: the world's own order; otherwise a field, ties broken by order (highest first), then uid. Field sorts read
+// the world ungrouped.
 export const SORTS = ['world', 'title', 'depth', 'order', 'uid', 'probability', 'priority'] as const;
 export type SortBy = (typeof SORTS)[number];
 export type ViewSort = v.InferOutput<typeof viewSort>;
 export const WORLD_SORT: ViewSort = { by: 'world', descending: false };
 
-// A saved view. Targets are entity ids. The world file carries the author's views with targets as entries' keys (uids).
+// Targets are entity ids; the world file stores the author's views with targets as entry uids.
 export type SavedView = {
     id: string;
     name: string;
@@ -526,12 +524,12 @@ export const shapeOf = (view: Pick<SavedView, 'drawing' | 'columns' | 'rows'>): 
           ? 'board'
           : view.drawing;
 
-// A card in a board's or grid's cell, in the regions of the grouping relation's targets: a head drawn only for
-// where its members are is not `inCell`.
+// Card in a board or grid cell, nested in the regions of the grouping relation's targets. `inCell` is false for a region
+// head drawn only to hold members that are in the cell.
 export type CellCard = Omit<EntryCell, 'region'> & { inCell: boolean; region: CellCard[] };
 
-// `count` stops at CELL_COUNT_LIMIT, or where one request's reads end; `capped` says there may be more. `drops`: the
-// item is a relation to one entry, so a card dropped in its column or row gets that relation.
+// `count` stops at CELL_COUNT_LIMIT or when the request's reads run out; `capped`: there may be more. `drops`: the item is
+// a relation to one entry, so a card dropped in its column or row gains that relation.
 export type AxisHeader = {
     item: AxisItem;
     kindName: string | null;
@@ -542,7 +540,7 @@ export type AxisHeader = {
     drops: boolean;
 };
 
-// `column` and `row` index the view's columns and rows, null when the view has none on that axis.
+// `column`/`row` index the view's columns and rows; null when the view has no items on that axis.
 export type AxisCell = {
     column: number | null;
     row: number | null;
@@ -554,10 +552,10 @@ export type AxisCell = {
 
 export type AxesView = { book: string; columns: AxisHeader[]; rows: AxisHeader[]; cells: AxisCell[] } | { book: null };
 
-// `own`: the reader's own view; `changed`: the reader keeps a changed copy of the world's view.
+// `own`: the reader's own view. `changed`: the reader has a changed copy of the world's view.
 export type ViewTab = { id: string; name: string; shape: ViewShape; own: boolean; changed: boolean };
 
-// `currentView`: the current view as the tab draws it, `unsaved` saying it differs from what is saved for the reader.
+// `currentView`: as the tab draws it. `unsaved`: it differs from the reader's saved version.
 export type ViewsView =
     | { book: string; tabs: ViewTab[]; current: string | null; currentView: SavedView | null; unsaved: boolean }
     | { book: null };
@@ -572,20 +570,20 @@ export type ResolvedChip = {
 
 export type ResultsPage = { cursor: string | null; entries: EntryCell[]; next: string | null };
 
-// `generation` counts the filters set, so the page tells a new filter from the one it shows; `pages` are the run the page
-// asked for, as MentionedIn's are.
+// `generation` counts filters set, so the page can tell a new filter from the shown one. `pages`: the requested run, as
+// in MentionedIn.
 export type ResultsView =
     | { book: string; generation: number; filter: { query: string; chips: ResolvedChip[] }; pages: ResultsPage[] }
     | { book: null };
 
-// An entry a search for a target found: its label, picture and relations, so the page can say where it sits.
+// Target search result; `relations` let the page show where the entry sits.
 export type FoundEntry = { label: Named; picture: string | null; relations: RelationOnCard[] };
 
 export type FoundView = { book: string; query: string; entries: FoundEntry[]; next: string | null } | { book: null };
 
-// `none`: the entries in `except` are selected; `matching`: what the shown filter (else the whole world) matches is,
-// but those in `except`. `matching` counts the selected up to SELECTION_COUNT_LIMIT, `matchingCapped` saying there may
-// be more; it is null under `none`.
+// `none`: exactly the entries in `except` are selected. `matching`: everything the shown filter (or the whole world)
+// matches, minus `except`. `matching` counts the selection up to SELECTION_COUNT_LIMIT (`matchingCapped`: may be more);
+// null under `none`.
 export type SelectionView =
     | {
           book: string;
@@ -598,7 +596,7 @@ export type SelectionView =
 
 export type RelationTo = v.InferOutput<typeof relationTo>;
 
-// A delete's answer: its own id, which undoing it names, and the entry's label when it took one.
+// `set`: the delete's id, passed to undoDelete. `one`: the entry's label when a single entry was deleted.
 export type Deleted = { deleted: { book: string; set: string; one: Named | null } };
 
 export type BulkAction = v.InferOutput<typeof bulkAction>;
@@ -623,7 +621,7 @@ export function requestFitsBudget(topLevelEntries: number, layout: OverviewLayou
     return topLevelEntries * cardsPerTopLevelEntry(layout.regionsByNestingLevel) <= MAX_CARDS_PER_REQUEST;
 }
 
-// How many top-level entries one read draws under `layout`, each with its regions as full as the layout lets them be.
+// Top-level entries per read under `layout`, assuming every region is full.
 export function topLevelPerRequest(layout: OverviewLayout): number {
     return Math.max(1, Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(layout.regionsByNestingLevel)));
 }
@@ -657,13 +655,12 @@ const betweenMembers = { after: v.nullable(entityId), before: v.nullable(entityI
 const relationNamed = { book: entityId, entry: entityId, kind: kindId, target: entityId };
 
 const entryNamed = { book: entityId, entry: entityId };
-// `version`: the entry's version the edit was made against.
 const entryVersion = v.pipe(v.string(), v.regex(/^\d{1,20}$/));
 const editedEntry = { ...entryNamed, version: entryVersion };
 const worldName = v.pipe(v.string(), v.trim(), v.minLength(1, 'Enter a world name.'));
 const fitsOneEntry = <T extends { layout: OverviewLayout }>(overviewRequest: T) =>
     requestFitsBudget(1, overviewRequest.layout);
-// `ahead`: how many top-level entries the page wants read to begin with, as many as fill some screens of it.
+// `ahead`: top-level entries to read up front, enough to fill a few screens.
 const visibleOverview = v.pipe(
     v.strictObject({ layout, ahead: positiveWholeNumber }),
     v.check(fitsOneEntry, CARD_LIMIT_ERROR),
@@ -677,7 +674,7 @@ const backlinksViewport = v.pipe(
         CARD_LIMIT_ERROR,
     ),
 );
-// A destination identifies what to show. Loading parameters use the same envelope for every destination.
+// Every destination takes the same `overview` and `backlinks` viewport.
 const navigationTarget = v.variant('kind', [
     v.pipe(
         v.object({
@@ -787,7 +784,7 @@ export const actions = {
     }),
     'worldbuilding.setEntryText': v.object({ ...editedEntry, text: v.string() }),
     'worldbuilding.setEntryTitle': v.object({ ...editedEntry, title: v.string() }),
-    // `version` null: keys added to an entry not read, as it is.
+    // `version` null: apply to the entry as it is (the caller hasn't read it).
     'worldbuilding.addKeys': v.object({
         ...entryNamed,
         version: v.nullable(entryVersion),
@@ -822,7 +819,7 @@ export const actions = {
     'worldbuilding.moveEntryToWorld': v.object({ ...entryNamed, toBook: entityId }),
     'worldbuilding.copyEntryToWorld': v.object({ ...entryNamed, toBook: entityId }),
     'worldbuilding.duplicateEntry': v.object({ ...entryNamed, loopCheckLimit }),
-    // Moves an entry in the world's own order: right after `after`, or first when it is null.
+    // Moves the entry in the world's own order to right after `after`, or first when null.
     'worldbuilding.placeInWorldOrder': v.object({ ...entryNamed, after: v.nullable(entityId) }),
     // Renumbers every entry's order by its place in the shown view's sort (see applySortAsOrder in the server).
     'worldbuilding.applySortAsOrder': v.object({
@@ -832,13 +829,13 @@ export const actions = {
         ascending: v.boolean(),
     }),
     'worldbuilding.openWorlds': v.object({}),
-    // `reply`: the stored reply of the tab's chat whose activation says what brought each entry up.
+    // `reply`: a stored reply of the tab's chat; its activation fills `triggeredBy`.
     'worldbuilding.showCard': v.object({
         entries: v.pipe(v.array(v.object(entryNamed)), v.minLength(1), v.maxLength(CARD_ENTRIES_AT_MOST)),
         reply: v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
     }),
     'worldbuilding.setWorldDescription': v.object({ book: entityId, description: v.string() }),
-    // The upload is the picture; `entry` null: the world's own.
+    // The picture is the request's upload. `entry` null: the world's picture.
     'worldbuilding.setPicture': v.object({ book: entityId, entry: v.nullable(entityId) }),
     'worldbuilding.removePicture': v.object({ book: entityId, entry: v.nullable(entityId) }),
     'worldbuilding.createWorld': v.object({ name: worldName, ...opensWorld }),
@@ -876,24 +873,24 @@ export const actions = {
     'worldbuilding.selectAllMatching': v.object({ book: entityId }),
     'worldbuilding.selectNone': v.object({ book: entityId }),
     'worldbuilding.bulk': v.object({ book: entityId, action: bulkAction, loopCheckLimit }),
-    // `set`: the delete's own id, as its answer named it.
+    // `set`: the id from the delete's `Deleted` answer.
     'worldbuilding.undoDelete': v.object({ book: entityId, set: entryVersion }),
-    // Shows a saved view of the shown world (null: none, as a world with no views is shown).
+    // `view` null: no saved view, as for a world without views.
     'worldbuilding.showView': v.object({ book: entityId, view: v.nullable(viewId), overview: visibleOverview }),
-    // Changes the shown view for this tab only, until it is saved or discarded.
+    // Changes the shown view for this tab only, until saved or discarded.
     'worldbuilding.changeView': v.object({ book: entityId, change: viewChange, overview: visibleOverview }),
     'worldbuilding.saveView': v.object({ book: entityId }),
     'worldbuilding.discardView': v.object({ book: entityId, overview: visibleOverview }),
     // Drops the reader's changed copy of the world's view.
     'worldbuilding.resetView': v.object({ book: entityId, overview: visibleOverview }),
-    // A view of the reader's own, starting as the shown view is drawn.
+    // Adds a reader-owned view, copied from the shown view.
     'worldbuilding.addView': v.object({ book: entityId, overview: visibleOverview }),
-    // A reader's own view is renamed or deleted outright; a world's view is renamed or deleted in the world, and the
-    // reader's changed copy of it goes with it.
+    // A reader-owned view is renamed/deleted directly; a world's view is renamed/deleted in the world, along with the
+    // reader's changed copy.
     'worldbuilding.renameView': v.object({ book: entityId, view: viewId, name: viewName }),
     'worldbuilding.deleteView': v.object({ book: entityId, view: viewId, overview: visibleOverview }),
     'worldbuilding.showMoreInCell': v.object({ book: entityId, ...cellAt.entries }),
-    // A card dropped from one cell of a board or grid into another: the relations of the axes it crossed change.
+    // Drag between board/grid cells: changes the entry's relations on each axis it crossed.
     'worldbuilding.moveBetweenCells': v.object({
         book: entityId,
         entry: entityId,

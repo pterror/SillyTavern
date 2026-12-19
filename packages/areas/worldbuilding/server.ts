@@ -113,34 +113,33 @@ export type Who = { user: User; session: string };
 
 export type Grouping = { book: string; groupBy: string | null };
 
-// The page at `from` (null: the first) and the pages after it, `pages` in all.
+// `pages` consecutive pages starting at `from` (null: the first).
 export type PagesRun = { from: string | null; pages: number };
 
-// The entry view's reads: the run of mention pages, looking through at most `mentionChecks` entries in all, and the
-// names its text writes, looked for in at most `textLinkReads` reads.
+// Mention pages scan at most `mentionChecks` entries in total; text links take at most `textLinkReads` reads.
 export type EntryRequest = { mentions: PagesRun; mentionChecks: number; textLinkReads: number };
 
-// The top-level entries the tab has read, from the first to `endRank`, streamed a read's worth (topLevelPerRequest) a part.
+// Top-level entries the tab has read, from the first up to `endRank`, streamed one topLevelPerRequest read per part.
 export type CurrentOverview = Grouping & { sort: ViewSort; endRank: number; layout: OverviewLayout };
 
-// `sort`: a field's sort reads the world ungrouped (`groupBy` null); grouped, the world's order.
+// `sort`: a field sort reads the world ungrouped (`groupBy` null); grouped reads use the world's order.
 export type OverviewQuery = Grouping & { sort: ViewSort; firstRank: number; endRank: number; layout: OverviewLayout };
 
-// A top-level cell as the store reads it, with its rank among the top-level entries.
+// A store cell with its rank among the top-level entries.
 export type Ranked<T> = T & { topLevelRank: number };
 
 export type OverviewRange = { topLevelCount: number; firstRank: number; entries: Ranked<OverviewCell>[] };
 
 export type RankedSection = Omit<BacklinksSection, 'entries'> & { entries: Ranked<EntryCell>[] };
 
-// A cell without its rank, which is its place in a list and so not part of what the cell is.
+// The rank is a list position, not part of the cell's identity.
 const unranked = <T extends object>(ranked: Ranked<T>): T => {
     const { topLevelRank: _, ...cell } = ranked;
     return cell as unknown as T;
 };
 
-// `groupBy` undefined: the world's default grouping, its first relation kind (none when it has none). `around`: an
-// occurrence whose top-level entry the read reaches.
+// `groupBy` undefined: the world's default grouping, its first relation kind (none if it has none). `around`: an
+// occurrence whose top-level entry the read must include.
 export type ShowWorldOptions = {
     layout: OverviewLayout;
     ahead: number;
@@ -204,7 +203,7 @@ export type ResultsQuery = {
     pageSize: number;
     from: string | null;
     pages: number;
-    // The keys a chip's region walk reads in all the run's pages.
+    // Max keys a chip region walk reads across all the run's pages.
     walkSteps: number;
 };
 
@@ -227,7 +226,6 @@ export type SessionSelection = {
 
 export type SelectionCount = Omit<Extract<SelectionView, { base: unknown }>, 'book' | 'base'>;
 
-// The reader's layer over a world's views: changed copies of the world's, by id, and views of the reader's own.
 export type CellsQuery = {
     book: string;
     groupBy: string | null;
@@ -241,6 +239,7 @@ export type CellsQuery = {
 
 export type CellPage = { entries: CellCard[]; count: number; capped: boolean; more: boolean };
 
+// The reader's layer over a world's views: `changed` copies of world views by id, and the reader's `own` views.
 export type UserViews = { changed: Record<string, SavedView>; own: SavedView[] };
 
 export type StoredViews = { world: SavedView[]; userViews: UserViews };
@@ -248,7 +247,7 @@ export type StoredViews = { world: SavedView[]; userViews: UserViews };
 export type Ports = {
     readViews(user: User, book: string): Promise<StoredViews | null>;
     writeUserViews(who: Who, book: string, userViews: UserViews): Promise<'ok' | 'missing'>;
-    // Renames or deletes the world's view `id`, and writes the reader's layer, in one write.
+    // Renames or deletes world view `id` and writes the reader's layer in one write.
     changeWorldView(
         who: Who,
         book: string,
@@ -256,14 +255,12 @@ export type Ports = {
         change: { name: string } | { deleted: true },
         userViews: UserViews,
     ): Promise<'ok' | 'missing' | 'no view'>;
-    // What rows show of each entry, in the order asked; null for one that isn't a live entry of the world.
-    // `tokens`: also count each entry's tokens.
+    // Per entry, in order; null for one that isn't a live entry of the world. `tokens`: also count each entry's tokens.
     readCardSettings(user: User, book: string, entries: string[], tokens: boolean): Promise<(CardSettings | null)[]>;
-    // Each cell's entries (its first `limit`) and count: those passing the filter and every one of its items.
+    // Per cell: its first `limit` entries and its count, of entries passing the filter and all of the cell's items.
     readCells(user: User, query: CellsQuery): Promise<CellPage[]>;
-    // The looks of the things a view draws, as the view is read: the session's views' things are what a look's edit
-    // answers looks for.
-    // `adding`: the things are drawn besides those the view's earlier parts drew.
+    // Name styles of the things `view` draws. The things are recorded per session; a name style edit answers with
+    // styles for them. `adding`: these things add to those the view's earlier parts drew.
     nameStylesOf(
         context: ViewContext,
         view: string,
@@ -272,11 +269,11 @@ export type Ports = {
     ): Promise<NameStyles>;
     readWorlds(user: User): Promise<World[]>;
     readWorld(user: User, book: string): Promise<Omit<OpenWorldView, 'inCurrentChat'> | null>;
-    // The world's name, null when there is no such world.
+    // Null when the world doesn't exist.
     worldName(user: User, book: string): Promise<string | null>;
-    // Whether a reply in the tab's chat reads the world; false with no chat.
+    // Whether a reply in the tab's chat reads the world; false without a chat.
     chatReadsWorld(context: ViewContext, book: string): Promise<boolean>;
-    // The character's own lorebook, null when it has none.
+    // The character's embedded lorebook, or null.
     characterBook(user: User, character: string): Promise<string | null>;
     worldNamed(user: User, name: string): Promise<string | null>;
     entryOfUid(user: User, book: string, uid: number): Promise<string | null>;
@@ -288,15 +285,15 @@ export type Ports = {
         entry: string | null,
         file: Upload | null,
     ): Promise<'ok' | 'missing' | 'no entry' | { rejected: string }>;
-    // Complete body and metadata, with at most `relations` relationships.
+    // Full body and metadata, with at most `relations` relations.
     readCard(
         user: User,
         book: string,
         entry: string,
         limits: { relations: number },
     ): Promise<Omit<HoverCard, 'book' | 'entry' | 'triggeredBy'> | null>;
-    // For each entry, the keys that brought it into `reply`, a stored reply of the tab's chat; null where it didn't come
-    // up for it, or the reply isn't one.
+    // Per entry, the keys that activated it for `reply` (a stored reply of the tab's chat); null if it wasn't
+    // activated, or `reply` isn't a stored reply.
     triggeredBy(context: ViewContext, reply: string, entries: EntryAt[]): Promise<(string[] | null)[]>;
     entryIn(user: User, book: string, entry: string): Promise<boolean>;
     openWorld(who: Who, book: string | null): Promise<string | null>;
@@ -306,7 +303,7 @@ export type Ports = {
     deleteWorld(who: Who, book: string): Promise<'ok' | 'missing' | { rejected: string }>;
     importWorld(who: Who, file: Upload): Promise<NewWorld>;
     exportWorld(user: User, book: string): Promise<ExportedWorld | null | { rejected: string }>;
-    // All of `changes` in one write, or none of them.
+    // Atomic: all of `changes` in one write, or none.
     setGlobal(
         who: Who,
         changes: { book: string; isGlobal: boolean }[],
@@ -325,15 +322,15 @@ export type Ports = {
     labelEntries(user: User, book: string, entries: string[]): Promise<(Named | null)[]>;
     readResults(user: User, query: ResultsQuery): Promise<SearchResults>;
     findEntries(user: User, query: { book: string; query: string; limit: number }): Promise<Found>;
-    // The user's characters and tags whose names have the words, for an entry's character filter.
+    // The user's characters and tags whose names match `query`, for an entry's character filter.
     findCharacters(
         user: User,
         query: { query: string; limit: number },
     ): Promise<Omit<Extract<CharactersFoundView, { characters: unknown }>, 'query'>>;
     readLoopsLeftByJobs(user: User, book: string): Promise<UnreachableLoop[]>;
-    // `walkSteps`: the keys a chips-only count's walk reads.
+    // `walkSteps`: max keys a chips-only count's walk reads.
     readSelection(user: User, selection: SessionSelection, walkSteps: number): Promise<SelectionCount | null>;
-    // A delete answers `deleted`: its own id (`set`), and the entry's label when it took one.
+    // A delete returns `deleted`: its id (`set`) and the entry's label when it deleted a single entry.
     startBulk(
         who: Who,
         selection: SessionSelection,
@@ -344,7 +341,8 @@ export type Ports = {
         | 'missing'
         | { rejected: string }
     >;
-    // Restores what the delete `set` took in the world, stopping it if it is still running; the rest runs as a job.
+    // Restores what delete `set` removed from the world, stopping the delete if still running; the remainder runs as a
+    // job.
     restoreDeleted(
         who: Who,
         book: string,
@@ -364,25 +362,25 @@ export type Ports = {
         kind: string,
         into: string,
     ): Promise<'ok' | 'missing' | 'no kind' | 'same kind' | 'being merged'>;
-    // `changes` are of one entry, made in turn and written together: all of them, or none when one is refused.
+    // `changes` all target one entry, apply in order and are written together: all, or none if one is refused.
     changeRelations(
         who: Who,
         book: string,
         changes: RelationChange[],
         loopCheckLimit: number,
     ): Promise<RelationChangeOutcome>;
-    // `context`: the tab the entry is read for, whose settings (with the entry's world's) its links are matched with.
+    // `context`: the tab the entry is read for; links are matched with its settings combined with the entry's world's.
     readEntry(context: ViewContext, book: string, entry: string, entryRequest: EntryRequest): Promise<EntryContent>;
     readKeyEntries(
         user: User,
         query: { book: string; entry: string; key: string; limit: number },
     ): Promise<{ entries: Named[]; more: boolean } | null>;
-    // Null when the world isn't there.
+    // Null when the world doesn't exist.
     readKeySuggestions(
         user: User,
         query: { book: string; typed: string; limit: number },
     ): Promise<{ text: string; keys: number }[] | null>;
-    // `version`: the entry's version the edit was made against; null: applied to the entry as it is.
+    // `version`: the entry version the edit was made against; null: apply to the entry as it is.
     editEntry(
         who: Who,
         book: string,
@@ -425,7 +423,7 @@ export type Ports = {
         loopCheckLimit: number,
     ): Promise<{ entry: string; unreachableLoops: UnreachableLoop[] } | EntryWriteRejection>;
     placeInWorldOrder(who: Who, book: string, entry: string, after: string | null): Promise<'ok' | EntryWriteRejection>;
-    // The first entry of `sort` gets `start`, each next one `step` less (to no less than 0), or more when `ascending`.
+    // The first entry in `sort` gets `start`, each next one `step` less (floored at 0), or `step` more when `ascending`.
     applySortAsOrder(
         who: Who,
         book: string,
@@ -436,7 +434,7 @@ export type Ports = {
 
 const NO_OVERVIEW: OverviewView = { book: null, groupBy: null, topLevelCount: 0, pageSize: 0, pageCount: 0, pages: {} };
 
-// `loops`: the loops the change left, in the world it changed.
+// `loops`: loops the change left in the world it changed.
 type LastChange = Omit<LastChangeView, keyof ReportedLoops> & {
     loops: { book: string; found: UnreachableLoop[] } | null;
 };
@@ -489,7 +487,7 @@ const BEING_MERGED = 'That relation type is being merged.';
 const NO_SUCH_ENTRY = 'Entry not found.';
 const CHANGED_ELSEWHERE = 'Changed in another tab.';
 const NOTHING_TO_UNDO = 'Nothing to undo.';
-// The set of the entries deleted before deletes had sets: not undone as one.
+// Set id of entries deleted before delete sets existed; not undoable as one set.
 const EARLIER_SET = '0';
 const NO_ENTRY_OPEN = 'No entry open.';
 const NO_CHARACTER_BOOK = 'This character has no lorebook.';
@@ -500,7 +498,7 @@ const WORLD_NOT_OPEN = 'That world isn’t open.';
 const NOTHING_SELECTED_ERROR = 'Nothing selected.';
 const TOO_MANY_PICKED = `Select up to ${PICKED_AT_MOST} entries one at a time, or use Select all.`;
 
-// Grouped by nothing, a top-level entry draws no region, so a page holds a read's worth of plain cards.
+// Ungrouped, top-level entries have no regions, so a page holds a full read of plain cards.
 const renderedLayout = ({ groupBy, layout }: Grouping & { layout: OverviewLayout }): OverviewLayout =>
     groupBy === null ? { ...layout, regionsByNestingLevel: [] } : layout;
 
@@ -513,11 +511,11 @@ export function rangeAround(rank: number, firstRank: number, endRank: number): {
     return { firstRank: start, endRank: start + (endRank - firstRank) };
 }
 
-// `ranges` holds the sections' ranges the page asked for, the most recently asked first.
+// `ranges`: the requested section ranges, most recent first.
 export type VisibleBacklinks = BacklinksViewport & { ranges: BacklinksRange[] };
 
-// `mentions` is the run of pages of what mentions it the page asked for; its cursors are shown to the page as
-// `<generation>.<cursor>`, the generation counting entries opened, so a cursor of another entry is never read for this one.
+// `mentions`: the requested run of mention pages. The page sees cursors as `<generation>.<cursor>`, the generation
+// counting entries opened, so a cursor from another entry is never read for this one.
 export type OpenEntry = {
     entry: string;
     label: Named | null;
@@ -528,8 +526,8 @@ export type OpenEntry = {
 
 export type LabeledChip = Chip & { label: Named };
 
-// `run` names the pages held by the store's cursor of the first; the page sees each cursor as `<generation>.<cursor>`, so
-// a cursor of an earlier filter is never read under this one.
+// `run.from` is a store cursor. The page sees cursors as `<generation>.<cursor>`, so a cursor from an earlier filter is
+// never read under this one.
 export type CurrentFilter = {
     book: string;
     query: string;
@@ -541,14 +539,14 @@ export type CurrentFilter = {
 
 export type CurrentWorldState = { overview: CurrentOverview; entry: OpenEntry | null };
 
-// The view a tab shows of a world: `id` null when the world has no views; `draft` the tab's unsaved change of it.
+// `id` null when the world has no views; `draft`: the tab's unsaved change.
 type CurrentViewState = { book: string; id: string | null; draft: SavedView | null };
 
-// How many pages of CELL_CARDS_PER_PAGE each cell of the shown board or grid draws, by `cellKey`; none: one.
+// Pages of CELL_CARDS_PER_PAGE each cell of the shown board or grid draws, by `cellKey`; absent: one.
 type CellPages = { book: string; view: string | null; pages: Record<string, number> };
 
-// What the tab shows, kept with its session. `filtersSet` and `entriesOpened` count the filters and entries the tab has
-// shown, each the generation of the one it shows.
+// Per-tab state kept with its session. `filtersSet`/`entriesOpened` count filters set and entries opened; each is the
+// generation of the current one.
 type TabState = {
     view: CurrentViewState | null;
     cellPages: CellPages | null;
@@ -561,11 +559,10 @@ type TabState = {
     entriesOpened: number;
 };
 
-// What the tab's reads in progress hold: what the last read of the overview sent, the entry card its pointer is over, and
-// what its pickers look for.
+// Per-tab state of reads in progress: the last overview sent, the hovered entry card, and picker queries.
 type Transient = {
-    // The overview the tab's last read of it sent, and how many pages: a later read of the same one patches those and
-    // nulls the pages it no longer has.
+    // Key and page count of the last overview sent: a later read of the same overview patches those pages and nulls
+    // the ones it no longer has.
     overviewSent: { key: string; count: number } | null;
     card: CardRequest | null;
     finding: { book: string; query: string } | null;
@@ -691,7 +688,7 @@ const FIRST_PAGE: PagesRun = { from: null, pages: 1 };
 
 const tagged = (generation: number) => (cursor: string | null) => (cursor === null ? null : `${generation}.${cursor}`);
 
-// The store's cursor of a page's `<generation>.<cursor>`, or undefined when it is another generation's.
+// The store cursor inside a `<generation>.<cursor>` page cursor, or undefined when it is from another generation.
 const untagged = (generation: number, cursor: string | null): string | null | undefined => {
     if (cursor === null) return null;
     const ours = `${generation}.`;
@@ -721,7 +718,7 @@ const rangeOf = (backlinks: VisibleBacklinks, kind: string): BacklinksRange =>
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
-// The things a view draws by name: every label, the entries its text links, and the worlds it lists or shows.
+// Things a view draws by name: every label, entries its text links, and worlds it lists or shows.
 export function renderedThings(view: string, value: unknown): string[] {
     const found = new Set<string>();
     const walk = (part: unknown): void => {
@@ -745,7 +742,7 @@ export function renderedThings(view: string, value: unknown): string[] {
     return [...found];
 }
 
-// The tabs of a world's views: the world's, each as the reader changed it, then the reader's own.
+// View tabs: the world's views (as the reader changed them), then the reader's own.
 export const tabsOf = (stored: StoredViews): SavedView[] => [
     ...stored.world.map((view) => stored.userViews.changed[view.id] ?? view),
     ...stored.userViews.own,
@@ -760,7 +757,7 @@ const NO_DROP_HERE = 'Cards can only be dropped on a cell for a single entry.';
 
 const cellKey = (column: number | null, row: number | null) => `${column ?? '-'}:${row ?? '-'}`;
 
-// The cells a view with axes draws: one per column and row, or per item of its one axis.
+// Cells of a view with axes: one per column × row, or per item of its single axis.
 export const cellsOf = (columns: number, rows: number): { column: number | null; row: number | null }[] => {
     if (columns === 0 && rows === 0) return [];
     const across: (number | null)[] = columns === 0 ? [null] : [...Array(columns).keys()];
@@ -776,7 +773,6 @@ const NOT_THE_WORLDS_VIEW = 'This view is your own; the world has no version to 
 const NEW_VIEW_NAME = 'New view';
 const RESULTS_PAGE_SIZE = 40;
 
-// A cell of a list of cards, as `asCards` takes it.
 type Occurring = { occurrence: string; entry?: string; cardSettings?: CardSettings; region?: readonly Occurring[] };
 
 export function worldbuildingArea(ports: Ports) {
@@ -862,7 +858,7 @@ export function worldbuildingArea(ports: Ports) {
 
     const who = (context: ActionContext): Who => ({ user: context.user, session: context.session });
 
-    // The view the tab shows of its world, as saved for the reader and as the tab changed it.
+    // The tab's view of its world: as saved for the reader, and as the tab changed it.
     const currentView = async (user: User, session: string) => {
         const state = stateOf(session).view;
         if (!state || state.id === null) return null;
@@ -873,16 +869,14 @@ export function worldbuildingArea(ports: Ports) {
         return { state, stored, saved, view: state.draft ?? saved };
     };
 
-    // The shown view's rows show each entry's tokens.
     const rowsShowTokens = async (user: User, session: string): Promise<boolean> => {
         const savedView = (await currentView(user, session))?.view;
         return savedView?.drawing === 'rows' && savedView.fields.includes('tokens');
     };
 
-    // Gives the entry cards among `cells` (and their regions') their settings, and marks every cell the entity of its
-    // occurrence among the cells read with `read`: what a cell shows besides its entry (its region, its text's length,
-    // what is open above it) follows from the read (world, grouping, layout, filter), and its settings from whether the
-    // shown view's rows show tokens.
+    // Fills `cardSettings` on the entry cards in `cells` (and their regions) and marks each cell's occurrence entity
+    // under `read`: a cell's content besides its entry (region, text length, open-above) depends on the read (world,
+    // grouping, layout, filter), and its settings on whether the shown view's rows show tokens.
     const asCards = async (
         context: ViewContext,
         book: string,
@@ -914,7 +908,7 @@ export function worldbuildingArea(ports: Ports) {
         });
     };
 
-    // Shows `view` (null: the world's without views) as the tab's, its grouping, and its filter.
+    // Shows `view` (null: the world's default, without views) as the tab's, with its grouping and filter.
     const showViewOf = async (
         context: ActionContext,
         book: string,
@@ -1122,8 +1116,8 @@ export function worldbuildingArea(ports: Ports) {
         return selection && selection.book === overviewOf(session)?.book ? selection : null;
     };
 
-    // A board's or grid's headers and cells, each under the tab's filter: headers count only, cells draw their first
-    // pages. One request's walk is shared out among them.
+    // Board/grid headers and cells under the tab's filter: headers only count, cells draw their first pages. One
+    // request's walk budget is shared among them.
     const readAxesView = async (context: ViewContext): Promise<AxesView> => {
         const tabView = await currentView(context.user, context.session);
         const overview = overviewOf(context.session);
@@ -1195,7 +1189,7 @@ export function worldbuildingArea(ports: Ports) {
             };
         });
         const read = ['axes', book, overview.groupBy, overview.layout, filtered?.query ?? '', filtered?.chips ?? []];
-        // A cell is named by its axis items, not their places, so a column added or moved keeps its cards' keys.
+        // Cells are keyed by axis items, not positions, so adding or moving a column keeps card keys.
         const itemOf = (items: AxisItem[], at: number | null) => (at === null ? null : (items[at] ?? null));
         for (const cell of rendered)
             await asCards(context, book, [read, itemOf(columns, cell.column), itemOf(rows, cell.row)], cell.entries);
@@ -1207,8 +1201,8 @@ export function worldbuildingArea(ports: Ports) {
         };
     };
 
-    // Each page a part. A read of what the tab already holds (the same world, grouping and page size) patches it, so
-    // what is drawn stays while the parts come; the first read of another sets it.
+    // One part per page. Rereading what the tab holds (same world, grouping and page size) patches it, so drawn cards
+    // stay while parts arrive; otherwise the first part replaces it.
     const readOverviewView = async function* (context: ViewContext): AsyncIterable<unknown> {
         const overview = overviewOf(context.session);
         if (!overview) {
@@ -1402,7 +1396,7 @@ export function worldbuildingArea(ports: Ports) {
         };
     };
 
-    // Shows `book` and, when one is named, opens `entry` in it, keeping the grouping the tab shows that world by.
+    // Shows `book` and opens `entry` if given, keeping the tab's grouping for that world.
     const openAt = async (
         context: ActionContext,
         book: string,
@@ -1442,7 +1436,7 @@ export function worldbuildingArea(ports: Ports) {
         const sessions = new Set([...tabStates.held().map(([session]) => session), ...transients.keys()]);
         for (const session of sessions) {
             const state = stateOf(session);
-            // Its tab closes: what it edits is gone (`subject`).
+            // That tab closes, since its `subject` is gone.
             if (state.world?.overview.book === book) continue;
             const cardShows = state.card?.entries.some((at) => at.book === book) === true;
             const selected = state.selection?.book === book;

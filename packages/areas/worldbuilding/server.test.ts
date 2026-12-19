@@ -201,7 +201,7 @@ const card = (occurrence: string, topLevelRank: number): EntryCell & { topLevelR
     topLevelRank,
 });
 
-// A card as the shown results draw it: with how it comes into the prompt, from the fake `readCardSettings`.
+// A results card, with `cardSettings` from the fake `readCardSettings`.
 const resultCard = (rank: number): EntryCell => {
     const { topLevelRank: _, ...cell } = card(String(300 + rank), rank);
     return {
@@ -233,9 +233,8 @@ const cardsOf = (layout: OverviewLayout) => cardsPerTopLevelEntry(layout.regions
 const crossedBy = (step: OverviewStep) => ('by' in step ? Math.abs(step.by) + 1 : 1);
 const loopCheck = (limit: number) => limit * READS_PER_LOOP_CHECK_VISIT;
 
-// Counts the reads each bounded port is asked for, at the most its bounds let it read: cards, steps, loop checks, mention
-// checks, the names a text writes, walks and labels. What a world holds a count of (worlds, kinds, jobs, chips) isn't
-// bounded and isn't counted.
+// Worst-case reads per bounded port call, at the call's limits: cards, steps, loop checks, mention checks, text links,
+// walks and labels. Per-world counts (worlds, kinds, jobs, chips) are unbounded and not counted.
 type Costs = { [K in keyof Ports]?: (...args: Parameters<Ports[K]>) => number };
 
 const READS_REQUESTED: Costs = {
@@ -253,13 +252,13 @@ const READS_REQUESTED: Costs = {
             0,
         ),
     findEntries: (_u, q) => q.limit * (READS_PER_RENDERED_CARD + READS_PER_PICTURE),
-    // A character found reads its name and picture; a tag, its name.
+    // Per character: name and picture; per tag: name.
     findCharacters: (_u, q) => q.limit * 3,
     readSelection: (_u, selection, walkSteps) => selection.except.length + walkSteps,
-    // The first chunk walks in the engine's own share (WALK_STEPS_PER_REQUEST) before its loop check.
+    // The first chunk walks WALK_STEPS_PER_REQUEST (the engine's own limit) before its loop check.
     startBulk: (_w, _s, _a, limit) => WALK_STEPS_PER_REQUEST + loopCheck(limit),
     changeRelations: (_w, _b, _c, limit) => loopCheck(limit),
-    // Each entry the text names costs at least two of its reads, and its look and picture one more each.
+    // Each linked entry costs at least two text-link reads, plus one each for its name style and picture.
     readEntry: (_u, _b, _e, entryRequest) =>
         entryRequest.textLinkReads +
         Math.ceil(entryRequest.textLinkReads / 2) * (READS_PER_NAME_STYLE + READS_PER_PICTURE) +
@@ -268,7 +267,7 @@ const READS_REQUESTED: Costs = {
     readKeyEntries: (_u, q) => q.limit * READS_PER_LABEL,
     readKeySuggestions: (_u, q) => q.limit,
     createEntry: (_w, _b, _c, limit) => loopCheck(limit),
-    // These run the engine's loop check at its own limit.
+    // These use the engine's own loop check limit.
     deleteEntry: () => loopCheck(LOOP_CHECK_VISITS_PER_WRITE),
     restoreEntry: () => loopCheck(LOOP_CHECK_VISITS_PER_WRITE),
     moveEntryToWorld: () => loopCheck(LOOP_CHECK_VISITS_PER_WRITE),
@@ -276,9 +275,7 @@ const READS_REQUESTED: Costs = {
     duplicateEntry: (_w, _b, _e, limit) => loopCheck(limit),
 };
 
-// Counts the reads each bounded port is asked for, at the most its bounds let it read: cards, steps, loop checks, mention
-// checks, the names a text writes, walks and labels. What a world holds a count of (worlds, kinds, jobs, chips) isn't
-// bounded and isn't counted.
+// Wraps `ports` to add each call's worst-case cost (READS_REQUESTED) to `reads.count`.
 function countingReads(ports: Ports, reads: { count: number }): Ports {
     type Port = (...args: unknown[]) => Promise<unknown>;
     const counted = Object.entries(ports as Record<string, Port>).map(([key, port]) => {
@@ -420,10 +417,10 @@ function world(
         ['8', { text: 'The Lantern House', deleted: false, picture: null }],
     ]);
     const descriptions = new Map<string, string>();
-    // The own lorebook of the character `42`, which isn't among the worlds listed.
+    // Character `42`'s embedded lorebook; not in the world list.
     const cardBook = { id: '5', name: "Rhea's notes", entries: 240, isGlobal: false, picture: null };
     let nextEntry = 50;
-    // What mentions an entry: three pages, `p0` (read at null), `p1` and `p2`, each naming the entry `m<page>`.
+    // Three mention pages, `p0` (cursor null), `p1`, `p2`, each holding entry `m<page>`.
     const mentionsPage = (at: number) => ({
         cursor: at === 0 ? null : `p${at}`,
         entries: [
@@ -915,7 +912,7 @@ function world(
     const otherView = <T>(key: string) => withoutNameStyles<T>(area.views[key]!({ ...context, session: 't' }));
     const chatView = <T>(key: string) => withoutNameStyles<T>(area.views[key]!({ ...context, chat: { tree: '9' } }));
     const renderedView = (key: string) => settled(area.views[key]!(context)) as Promise<{ nameStyles: NameStyles }>;
-    // Each part of a view's read, the reads asked for each.
+    // Reads per part of a view.
     const readsPerPart = async (key: string): Promise<number[]> => {
         const viewValue = area.views[key]!(context);
         if (!isParts(viewValue)) {
@@ -943,7 +940,7 @@ function world(
         reads,
         views: Object.keys(area.views),
         readsPerPart,
-        // Each part of a read, without its looks, and whether it patches what the page holds.
+        // Each part's value without `nameStyles`, and whether it is a patch.
         parts: async (key: string): Promise<{ patch: boolean; value: unknown }[]> => {
             const viewValue = area.views[key]!(context);
             const all: { patch: boolean; value: unknown }[] = [];
@@ -969,7 +966,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isParts = (value: unknown): value is AsyncIterable<unknown> =>
     typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
 
-// What the page holds once every part of a read is in, as its client merges a patch into what it holds.
+// Deep-merges a patch into a view, as the client does.
 const mergedInto = (view: unknown, change: unknown): unknown => {
     if (!isRecord(view) || !isRecord(change)) return change;
     const merged = { ...view };
@@ -987,7 +984,6 @@ async function settled(viewValue: unknown): Promise<unknown> {
     return view;
 }
 
-// The overview's top-level entries, page after page, as the page draws them.
 const entriesOf = (view: OverviewView): OverviewCell[] => {
     const all: OverviewCell[] = [];
     for (let at = 0; at < view.pageCount; at++) all.push(...(view.pages[at]?.entries ?? []));
@@ -2576,9 +2572,9 @@ test('validates selection schemas', () => {
     expect(bulk({ delete: true, moveTo: { kind: '1', target: '8' } })).toBe(false);
 });
 
-// A tab at the most every view can read: the widest overview, a results run of one read's cards, a selection of every
-// match but one read's picked entries, an entry open with the widest sections and the most mention pages, a key's
-// keyEntries and a target search shown.
+// A tab with every view at its maximum read: widest overview, a results run of one read's cards, a selection of all
+// matches except PICKED_AT_MOST entries, an entry open with the widest sections and most mention pages, key entries,
+// and a target search.
 async function atTheMost() {
     const w = world(3, { results: 10 * MAX_CARDS_PER_REQUEST });
     const widest = Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
@@ -2600,7 +2596,7 @@ async function atTheMost() {
     return { w, widest, widestRange };
 }
 
-// The reads of an answer's first part: the action's own work and the views it names its own.
+// Reads in an answer's first part: the action's work and the views it owns.
 async function firstPartReads(w: Awaited<ReturnType<typeof atTheMost>>['w'], action: () => Promise<ActionResult>) {
     w.reads.count = 0;
     const result = await action();
@@ -2615,7 +2611,7 @@ test("keeps every action's first part within one part's budget", async () => {
     const most = LOOP_CHECK_VISITS_PER_WRITE;
     const relation = { book: '1', entry: '7', kind: '1', target: '8', loopCheckLimit: most };
     const farthest = Math.floor(STEP_CARDS_AT_MOST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
-    // Each action, with what another tab did first.
+    // Each action, with an optional setup action from another tab.
     const cases: [string, (view: Awaited<ReturnType<typeof atTheMost>>) => unknown, [string, unknown]?][] = [
         [
             'worldbuilding.navigate',
