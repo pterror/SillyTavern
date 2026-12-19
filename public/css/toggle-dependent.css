@@ -19,9 +19,8 @@ body.clipBehindOverlays .stackCovered {
 }
 
 @media not screen and (max-width: 1000px) {
-    /* A drawer bar along the top or bottom edge lies over the chat's column. A drawer's container offsets
-       (--drawerContainer*) are the drawer bar's distances from the window's sides, so the drawers dropping from any
-       drawer bar are centered in the main area. */
+    /* A top or bottom drawer bar spans the chat column. --drawerContainer* are the drawer bar's offsets from the
+       window's sides, so drawers from any drawer bar center in the main area. */
     #top-settings-holder {
         width: var(--chatColumnWidth);
         margin-inline: var(--chatColumnLeft) 0;

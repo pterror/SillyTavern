@@ -20,7 +20,7 @@
     margin: 0 10px;
 }
 
-/* One row of chips, clipped at the edge; a chip wider than the row ends in an ellipsis. */
+/* Single row, clipped; a chip wider than the row gets an ellipsis. */
 .tags.tags_div_preview {
     flex-wrap: nowrap;
     overflow: hidden;
@@ -100,7 +100,7 @@
     color: var(--SmartThemeBodyColor) !important;
 }
 
-/* The strut of .tags_reserve_row must keep the chip's box, so they share it here. */
+/* .tags_reserve_row::before is a strut that must match a chip's box, so it shares the chip's box rules. */
 .tag,
 .tags_reserve_row::before {
     border-style: solid;
@@ -185,7 +185,7 @@
     align-items: flex-end;
 }
 
-/* One chip tall even with no tags. The margin cancels the gap after the strut. */
+/* Keeps the row one chip tall with no tags. The negative margin cancels the flex gap after the strut. */
 .tags_reserve_row::before {
     content: '\200b';
     width: 0;

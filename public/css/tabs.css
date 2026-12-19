@@ -1,11 +1,11 @@
-/* The main area (#sheld) draws its groups in #tab_strip (@st/tabs/page Layout); each side area is drawn in its own
-   element, #layout_left, #layout_right and #layout_bottom. A group is a tab strip over the body of the tab it shows: an
-   empty tab, or none, shows the launcher; a page tab its page (.page-tab); the chat tab the old chat (#chat_tab: #chat
-   and #form_sheld), moved into the group holding it. #home_tab and #page_tabs are no longer drawn in. The main area
-   spans the space between the pinned side panels and the side areas; an unpinned side panel is transient and lies
-   over it. The chat width setting (--sheldWidth) sizes only the chat's column, centered in its group. */
+/* Tab layout (@st/tabs/page Layout). The main area (#sheld) renders its groups into #tab_strip; side areas render into
+   #layout_left, #layout_right and #layout_bottom. Each group is a tab strip above the active tab's body: the launcher
+   for an empty tab or no tab, the page for a page tab (.page-tab), or #chat_tab (#chat and #form_sheld, moved into
+   the group) for the chat tab. #home_tab and #page_tabs are unused. The main area spans the space between pinned side
+   panels and side areas; an unpinned side panel overlays it. --sheldWidth sizes only the chat column, centered in its
+   group. */
 
-/* Its empty part, beside the chat's column, is the window's background. */
+/* Pointer events on the empty space beside the chat column pass through to the window background. */
 #sheld,
 #sheld > #tab_strip,
 .layout-group,
@@ -25,8 +25,7 @@
     pointer-events: auto;
 }
 
-/* A side panel pinned open at its side insets the main area; one shown fullscreen (toggle-dependent.css) covers it
-   instead. */
+/* A pinned side panel insets the main area; a fullscreen one (toggle-dependent.css) covers it instead. */
 @media not screen and (max-width: 1000px) {
     :root:has(.fillLeft.openDrawer.pinnedOpen) {
         --mainAreaInsetLeft: calc(var(--sidePanelWidth) + 1px);
@@ -77,7 +76,7 @@
     position: relative;
 }
 
-/* The group the user was in last, whose tab is the window's active one. */
+/* .focused: the last-used group, whose tab is the window's active tab. */
 .layout-split .layout-group.focused > .tab-strip,
 .layout-side-area .layout-group.focused > .tab-strip {
     box-shadow: inset 0 2px 0 var(--SmartThemeQuoteColor);
@@ -109,8 +108,8 @@
     display: none;
 }
 
-/* A side area lies along its edge of the space between the drawer bars, past a pinned side panel there; the bottom
-   one is under the main area only. */
+/* Side areas sit inside the drawer bars, outside any pinned side panel on that side. The bottom area spans only the
+   main area's width. */
 .layout-side {
     position: fixed;
     z-index: 30;
@@ -148,7 +147,7 @@
     backdrop-filter: blur(var(--SmartThemeBlurStrength));
 }
 
-/* Its handle is on its edge toward the main area. */
+/* Puts the resize handle on the edge facing the main area. */
 .layout-side-area[data-side="left"] {
     flex-direction: row-reverse;
 }
@@ -196,13 +195,13 @@
     text-overflow: ellipsis;
 }
 
-/* The group's preview tab, which the next plain open replaces, as in VS Code. */
+/* Preview tab: replaced by the next plain open, as in VS Code. */
 .tab-strip-tab.preview .tab-strip-title,
 .tab-list-item.preview .tab-strip-title {
     font-style: italic;
 }
 
-/* Tab Icons Only (power_user.tab_icons_only): the strip's tabs show no names; the list at narrow widths keeps them. */
+/* power_user.tab_icons_only hides titles in the strip only; the narrow-width list keeps them. */
 body.tabIconsOnly .tab-strip .tab-strip-title {
     display: none;
 }
@@ -211,7 +210,7 @@ body.tabIconsOnly .tab-strip-tab {
     min-width: 0;
 }
 
-/* A chat tab's character or group image, square, in its icon's place. */
+/* Chat tab: square character or group avatar in place of the icon. */
 .tab-strip-avatar.avatar,
 .tab-strip-avatar.missing-avatar {
     --tab-avatar-size: 24px;
@@ -228,7 +227,7 @@ body.tabIconsOnly .tab-strip-tab {
     box-shadow: none;
 }
 
-/* A collage's images are laid out by group-avatars.css. */
+/* Collage images are sized by group-avatars.css. */
 .tab-strip-avatar.avatar:not(.avatar_collage) img {
     width: var(--tab-avatar-size);
     height: var(--tab-avatar-size);
@@ -240,7 +239,7 @@ body.tabIconsOnly .tab-strip-tab {
     justify-content: center;
 }
 
-/* A pinned tab (`tabs.pin`) is left open by "close others", "close to the right" and "close all". */
+/* Pinned tabs (`tabs.pin`) survive "close others", "close to the right" and "close all". */
 .tab-strip-pin {
     font-size: 0.7em;
     opacity: 0.6;
@@ -273,7 +272,7 @@ body.tabIconsOnly .tab-strip-tab {
     display: none;
 }
 
-/* At narrow widths the strip is one button naming the active tab, which opens the tabs as a list. */
+/* Narrow widths: the strip collapses to one button labeled with the active tab; it opens the tabs as a list. */
 .tab-list-header {
     display: none;
     position: relative;
@@ -482,9 +481,9 @@ body.tabIconsOnly .tab-strip-tab {
     opacity: 0.7;
 }
 
-/* The rail (@st/tabs/page Rail): along the window's left edge under a top drawer bar, the whole height otherwise;
-   along its bottom edge at narrow widths. Its room is --railWidth and --railHeight (style.css), which the drawer bar
-   and everything placed past the drawer bars take into account. */
+/* Rail (@st/tabs/page Rail): left edge, below a top drawer bar or full height without one; bottom edge at narrow
+   widths. It reserves --railWidth and --railHeight (style.css); the drawer bars and everything inside them are offset
+   by those. */
 #rail {
     position: fixed;
     top: var(--drawerBarTop);
