@@ -20,7 +20,7 @@ use crate::log::format::{
 };
 
 pub const HIST: u64 = 210;
-// An entity's version: the id of its newest change, kept on every change to it.
+// Entity version: id of its newest change, updated on every change.
 pub const LAST: u64 = 211;
 pub const JSON_EDIT: u64 = 212;
 pub const DELETION: u64 = 213;
@@ -28,7 +28,8 @@ pub const DELETED: u64 = 214;
 pub const MARKS: u64 = 215;
 pub const PURGE: u64 = 216;
 pub const KEEP: u64 = 217;
-// A world's deleted entries by the delete that took them (its set), and each one's set.
+// `DELETED_SET (book, set, entry)`: a book's deleted entries grouped by the delete that removed them;
+// `DELETED_SET_OF entry`: (book, set).
 pub const DELETED_SET: u64 = 254;
 pub const DELETED_SET_OF: u64 = 255;
 
@@ -354,7 +355,7 @@ fn latest(
 }
 
 fn change(view: &View, extra: Option<(u64, &Record)>, c: u64) -> Result<(Loc, Record), StoreError> {
-    let l = change_loc(view, c)?.ok_or_else(|| corrupt("a change in the history has no record"))?;
+    let l = change_loc(view, c)?.ok_or_else(|| corrupt("history change has no record"))?;
     Ok((l, read_at(view, extra, l)?))
 }
 
@@ -390,7 +391,7 @@ impl Chain {
         let mut v = bytes(base, 2).to_vec();
         for (_, e) in &self.edits {
             v = apply_edit(&v, id(e, 2), id(e, 3), bytes(e, 4))
-                .ok_or_else(|| corrupt("an edit is out of range"))?;
+                .ok_or_else(|| corrupt("edit out of range"))?;
         }
         Ok(Some((self.json(), v)))
     }
@@ -426,7 +427,7 @@ fn chain_before(
             }
             "histDelete" => Ok(false),
             _ => {
-                err = Some(corrupt("a field's value history holds another kind"));
+                err = Some(corrupt("field value history has an unexpected kind"));
                 Ok(false)
             }
         }
@@ -435,13 +436,13 @@ fn chain_before(
         return Err(e);
     }
     if base.is_none() && !edits.is_empty() {
-        return Err(corrupt("an edit of no value"));
+        return Err(corrupt("edit with no base value"));
     }
     edits.reverse();
     if let Some((_, b)) = &base
         && edits.iter().any(|(_, r)| bit(r, 5) != bit(b, 3))
     {
-        return Err(corrupt("an edit of a value of the other type"));
+        return Err(corrupt("edit doesn't match the value's type"));
     }
     Ok(Chain { base, edits })
 }
@@ -457,11 +458,11 @@ fn json_of_head(view: &View, e: u64, f: &FieldRef, head: &Head) -> Result<Vec<u8
         let l = parse_loc(
             &view
                 .get(&json_edit_key(e, f, n))?
-                .ok_or_else(|| corrupt("a JSON head misses an edit"))?,
+                .ok_or_else(|| corrupt("JSON head is missing an edit"))?,
         )?;
         let (r, _) = view.record(l.pos)?;
         v = apply_edit(&v, id(&r, 2), id(&r, 3), bytes(&r, 4))
-            .ok_or_else(|| corrupt("an edit is out of range"))?;
+            .ok_or_else(|| corrupt("edit out of range"))?;
     }
     Ok(v)
 }
@@ -724,7 +725,7 @@ fn set_position(
                 && parse_uvarint(&b)? != item
             {
                 return Err(rejected(format!(
-                    "position {p} of list {list} holds another item"
+                    "list {list}: position {p} holds another item"
                 )));
             }
             out.put(ik, uvarint(item));
@@ -743,7 +744,7 @@ fn deletion(view: &View, e: u64) -> Result<Option<[u64; 3]>, StoreError> {
 
 fn reject_deleted(view: &View, e: u64) -> Result<(), StoreError> {
     if deletion(view, e)?.is_some() {
-        return Err(rejected(format!("entity {e} is deleted: restore it first")));
+        return Err(rejected(format!("entity {e} is deleted; restore it first")));
     }
     Ok(())
 }
@@ -777,13 +778,12 @@ fn deleted_set_key(book: u64, set: u64, e: u64) -> Vec<u8> {
     k
 }
 
-// Puts a deleted entry in a delete's set.
 fn file_in_set(out: &mut Out, book: u64, set: u64, e: u64) {
     out.put(deleted_set_key(book, set, e), Vec::new());
     out.put(key::id(DELETED_SET_OF, e), varints(&[book, set]));
 }
 
-// Takes a deleted entry out of its delete's set, as it is restored or erased.
+// On restore or erase.
 fn unfile_from_set(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     let k = key::id(DELETED_SET_OF, e);
     if let Some(b) = view.get(&k)? {
@@ -962,25 +962,25 @@ impl Deriver for ValueChange {
                 let json = bit(&rec, 5);
                 let Some((cj, cv)) = &cur else {
                     return Err(rejected(format!(
-                        "an edit of entity {e}'s field with no value"
+                        "edit of entity {e}: field has no value"
                     )));
                 };
                 if *cj != json {
                     return Err(rejected(format!(
-                        "an edit of entity {e}'s field as the other type"
+                        "edit of entity {e}: field has the other type"
                     )));
                 }
                 let (offset, removed) = (id(&rec, 2), id(&rec, 3));
                 let v = apply_edit(cv, offset, removed, bytes(&rec, 4)).ok_or_else(|| {
                     rejected(format!(
-                        "an edit of entity {e}: bytes {offset}..{} are outside its {} bytes",
+                        "edit of entity {e}: bytes {offset}..{} outside its {} bytes",
                         offset.saturating_add(removed),
                         cv.len()
                     ))
                 })?;
                 if wtf8_to_utf16(&v).is_err() {
                     return Err(rejected(format!(
-                        "an edit of entity {e}: an offset falls inside a character"
+                        "edit of entity {e}: offset falls inside a character"
                     )));
                 }
                 Some((json, v))
@@ -1162,7 +1162,7 @@ impl Deriver for EntityDelete {
         };
         if !library::has_history(kind) {
             return Err(rejected(format!(
-                "entity {e} is of type {kind}: only a world-info entry or a settings entity is deleted with its history kept"
+                "entity {e} is of type {kind}; only world-info entries and settings entities keep history when deleted"
             )));
         }
         place_change(view, out, e, None, Family::Entity, m.change())?;
@@ -1245,7 +1245,7 @@ fn take_down(
     let ek = key::id(key::ENTITY, e);
     let host = view
         .get(&ek)?
-        .ok_or_else(|| corrupt("an entity without its entry"))?;
+        .ok_or_else(|| corrupt("entity has no entry"))?;
     let (made, _) = parse_host(&host)?;
     out.del(ek);
     out.del(entity_key_key(kind, k));
@@ -1464,7 +1464,7 @@ impl Deriver for Revert {
                 let cur = current(view, e, &f)?;
                 if want == cur {
                     return Err(rejected(format!(
-                        "entity {e}'s field is as change {target} left it"
+                        "entity {e}'s field already matches change {target}"
                     )));
                 }
                 value_record(e, &f, &cur, head_edit_bytes(view, e, &f)?, &want, &m)
@@ -1619,13 +1619,13 @@ fn purge_parts(rec: &Record) -> Result<PurgeParts, StoreError> {
     let marker = Meta::of(rec).id;
     if bit(rec, 3) != marker.is_some() {
         return Err(rejected(
-            "a purge has an id exactly when it leaves a marker".into(),
+            "a purge must have an id iff it leaves a marker".into(),
         ));
     }
     let what = match (f, target) {
         (f, Some(_)) => Some(f),
         (None, None) => None,
-        (Some(_), None) => return Err(rejected("a purge of a field names its change".into())),
+        (Some(_), None) => return Err(rejected("a field purge must name its change".into())),
     };
     Ok(PurgeParts {
         e,
@@ -1654,7 +1654,7 @@ impl Deriver for Purge {
         }
         if pending_purge(view, e)?.is_some() {
             return Err(rejected(format!(
-                "entity {e}'s history is being forgotten already"
+                "entity {e}'s history is already being forgotten"
             )));
         }
         let mut out = vec![rec];
@@ -1667,7 +1667,7 @@ impl Deriver for Purge {
                 let (_, r) = change(view, None, c)?;
                 if r.kind.name == "histEdit" {
                     let (json, v) =
-                        value_at(view, e, f, c)?.ok_or_else(|| corrupt("an edit of no value"))?;
+                        value_at(view, e, f, c)?.ok_or_else(|| corrupt("edit with no base value"))?;
                     out.push(set_record(e, f, json, v, &Meta::of(&r)));
                 }
             }
@@ -1682,7 +1682,7 @@ impl Deriver for Purge {
         }
         if latest(view, e, slot.as_ref(), part)?.map(|(l, _)| l) == Some(c) {
             return Err(rejected(format!(
-                "change {c} is the current one: it can't be forgotten"
+                "change {c} is current and can't be forgotten"
             )));
         }
         if let (VALUES, Some(f)) = (part, &slot) {
@@ -1736,7 +1736,7 @@ impl Deriver for Purge {
         check_actor(view, m.session, m.user)?;
         if pending_purge(view, e)?.is_some() {
             return Err(rejected(format!(
-                "entity {e}'s history is being forgotten already"
+                "entity {e}'s history is already being forgotten"
             )));
         }
         let mut marks = Marks::default();
@@ -1925,7 +1925,7 @@ fn change_js(view: &View, c: u64, marker: Option<u64>) -> Result<Js, StoreError>
         (None, "histPlace") => "place",
         (None, "histEntityDelete") => "deleted",
         (None, "histRestore") => "restored",
-        _ => return Err(corrupt("a change of another kind")),
+        _ => return Err(corrupt("unexpected change kind")),
     };
     let m = Meta::of(&r);
     let mut o = vec![
@@ -2055,7 +2055,7 @@ pub fn deleted_page(
         let mut at = p.len();
         let e = get_u64(&k, &mut at).ok_or_else(|| corrupt("a deleted key doesn't decode"))?;
         let [flags, stored_position, index] = parse_varints::<3>(&v)?;
-        let [gp, _, _] = deletion(view, e)?.ok_or_else(|| corrupt("a deleted entry isn't gone"))?;
+        let [gp, _, _] = deletion(view, e)?.ok_or_else(|| corrupt("deleted entry has no deletion"))?;
         let (r, _) = view.record(gp)?;
         let (_, ek) = books::parse_entry_key(bytes(&r, 2))?;
         let position = if flags & 1 != 0 {
@@ -2081,7 +2081,7 @@ pub fn deleted_page(
     ]))
 }
 
-// The entity's version: the id of its newest change, 0 for one with none.
+// Id of `e`'s newest change, 0 if none.
 pub fn last_change(view: &View, e: u64) -> Result<u64, StoreError> {
     Ok(view.get(&key::id(LAST, e))?.and_then(|b| max_value(&b)).unwrap_or(0))
 }
@@ -2091,7 +2091,7 @@ enum Was<T> {
     Unknown,
 }
 
-// The changes after `since` in one part of a slot, newest first, and the newest at or before it.
+// Changes after `since` in one part of a slot, newest first, plus the newest at or before `since`.
 fn part_since(
     view: &View,
     e: u64,
@@ -2128,9 +2128,9 @@ fn by_others(
     Ok(false)
 }
 
-// Each field and place of the entity that changes made after change `since`, by other sessions than `session`, have
-// touched, with what it was as of `since`. A slot only `session` changed since is left out: its changes are what that
-// session made its edit after. A slot whose value as of `since` the history no longer holds is `unknown`.
+// Fields and places of `e` that sessions other than `session` changed after change `since`, each with its value as of
+// `since`. Slots only `session` changed are omitted, since that session's edit already builds on them. A slot whose
+// value at `since` is no longer in the history is `unknown`.
 pub fn changes_since(
     view: &View,
     e: u64,
@@ -2207,7 +2207,7 @@ pub fn changes_since(
     Ok(Js::Arr(out))
 }
 
-// The entries of a world in a delete's set that are still deleted: at most `limit`.
+// Up to `limit` entries of `book` in delete set `set` that are still deleted.
 pub fn deleted_in(view: &View, book: u64, set: u64, limit: usize) -> Result<Js, StoreError> {
     let p = key::ids(DELETED_SET, book, set);
     let found = view.scan(&p, &key::prefix_end(&p), limit)?;
@@ -2219,7 +2219,7 @@ pub fn deleted_in(view: &View, book: u64, set: u64, limit: usize) -> Result<Js, 
     Ok(Js::Arr(out))
 }
 
-// Puts a deleted entry of a world in a delete's set: the record follows the entry's deletion in the delete's commit.
+// Files a deleted entry in a delete set. The record follows the entry's deletion in the same commit.
 struct DeletedIn;
 
 impl Deriver for DeletedIn {
