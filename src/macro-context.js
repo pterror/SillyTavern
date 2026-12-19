@@ -1,10 +1,10 @@
 /**
  * @typedef {object} PageMacroContext
- * @property {string} [persona] the persona the page's chat is with now
+ * @property {string} [persona] persona currently selected for the page's chat
  */
 
 /**
- * What the page knows that macros read, as a request says it: in its body, or in the header every request carries
+ * Page macro context from `body.page_macro_context`, else the `x-st-page-macro-context` header.
  * @param {{ body?: any, headers?: Record<string, unknown> }} request
  * @returns {unknown}
  */

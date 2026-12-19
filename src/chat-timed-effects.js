@@ -8,7 +8,7 @@ export const TIMED_EFFECTS_KEY = 'timedWorldInfo';
 export const SETTABLE_TIMED_EFFECTS = ['sticky', 'cooldown'];
 
 /**
- * @param {Record<string, any>[]} messages the chat's line
+ * @param {Record<string, any>[]} messages
  */
 export function scannedMessageCount(messages) {
     return messages.filter(message => !isSystemChatItem(message)).length;
@@ -16,7 +16,7 @@ export function scannedMessageCount(messages) {
 
 /**
  * @param {string} book
- * @param {Record<string, any>} entry the entry as its book file has it
+ * @param {Record<string, any>} entry book-file entry; `entry.uid` is used
  */
 export function timedEffectKey(book, entry) {
     return `${book}.${entry.uid}`;
@@ -38,10 +38,10 @@ export function timedEffectOf(chatMetadata, effect, key) {
  * @param {Record<string, unknown>} chatMetadata
  * @param {object} p
  * @param {string} p.book
- * @param {Record<string, any>} p.entry the entry as its book file has it; it has the effect
+ * @param {Record<string, any>} p.entry book-file entry; `entry[effect]` is the duration in messages
  * @param {string} p.effect
  * @param {boolean} p.active
- * @param {number} p.start {@link scannedMessageCount} of the chat now
+ * @param {number} p.start current {@link scannedMessageCount}
  */
 export function withTimedEffect(chatMetadata, { book, entry, effect, active, start }) {
     const stored = chatMetadata[TIMED_EFFECTS_KEY];

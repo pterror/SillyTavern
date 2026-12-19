@@ -2,8 +2,7 @@ import { pageContextOf, readPageMacroContext } from './macro-context.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 
 /**
- * Who a request's write of a chat's messages is by (`message-authorship.js`): a person's records the persona the chat is
- * with, as the page says it (`page_macro_context`)
+ * `MessageWriter` for a request. `persona` comes from `page_macro_context`, else the chat's `persona` setting.
  * @param {import('express').Request} request
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {'model' | 'person' | 'upstream'} [origin]

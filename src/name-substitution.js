@@ -1,18 +1,18 @@
 import { substituteNames as substituteNameMacros } from '../public/scripts/name-macros.js';
 
 /**
- * Who the name macros stand for
+ * Values for the name macros.
  * @typedef {object} NameContext
- * @property {string} [name1] `{{user}}`: the persona's name
- * @property {string} [name2] `{{char}}`: the character's name
- * @property {string} [group] `{{group}}` as given, in place of the group's members
+ * @property {string} [name1] `{{user}}`: persona name
+ * @property {string} [name2] `{{char}}`: character name
+ * @property {string} [group] `{{group}}` override; replaces the joined member names
  * @property {boolean} [isGroup]
- * @property {string[]} [groupMembers] the names of the group's members, muted ones included
+ * @property {string[]} [groupMembers] member names, muted members included
  */
 
 /**
  * @param {NameContext} context
- * @returns {string} the group's members' names, or the character's in a chat with one
+ * @returns {string} `{{group}}`: member names joined, or `name2` outside a group
  */
 function groupValue({ name2 = '', group, groupMembers, isGroup = false }) {
     if (typeof group === 'string') return group;

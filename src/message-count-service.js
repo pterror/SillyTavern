@@ -14,8 +14,8 @@ export const MESSAGE_COUNTS_EVENT = 'message-counts';
 
 /**
  * @typedef {object} Counting
- * @property {string} key which tokenizer counts: its identity when it has one
- * @property {(text: string) => Promise<number | null>} known its count known without waiting, or null when it must be counted
+ * @property {string} key tokenizer cache key (`countingKey`)
+ * @property {(text: string) => Promise<number | null>} known cached count, or null if it must be counted
  * @property {(text: string) => Promise<number | null>} count
  * @property {() => Promise<void>} write
  */
@@ -152,7 +152,7 @@ function countLater(store, counting, items) {
  * @param {import('./user-stores.js').UserStore} store
  * @param {Counting} counting
  * @param {import('./message-counts.js').CountSources} sources
- * @param {{ pushStored?: boolean }} [options] pushStored: also push the known counts, for an answer already sent
+ * @param {{ pushStored?: boolean }} [options] `pushStored`: also push cached counts, for a response already sent
  * @returns {Promise<Record<string, CountRecord>>}
  */
 export async function countForPage(store, counting, sources, { pushStored = false } = {}) {
@@ -207,12 +207,12 @@ async function countFor(directories, store, owner, sources, options) {
 }
 
 /**
- * Counts messages without waiting on a count: each gets its count known without waiting (`Counting.known`), or
- * `token_count_waiting` and its count is pushed once made.
+ * Non-blocking count: each message gets its cached count (`Counting.known`) or `token_count_waiting`, and the count is
+ * pushed once computed.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
  * @param {Owner} owner
- * @param {Record<string, any>[]} messages their `extra` is replaced with the counted one
+ * @param {Record<string, any>[]} messages `extra` is replaced in place
  */
 export async function countMessagesLater(directories, store, owner, messages) {
     await countFor(directories, store, owner, { messages });
@@ -229,9 +229,9 @@ export async function countSent(request, owner, sources) {
 }
 
 /**
- * The chat's openings for the page, with their token counts and the values of the macros they draw (`first_message_macros`).
+ * `firstMessageState` plus token counts and `first_message_macros`.
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {Parameters<typeof firstMessageState>[0] & { owner: Owner }} p owner: the chat's character or group
+ * @param {Parameters<typeof firstMessageState>[0] & { owner: Owner }} p `owner`: the chat's character or group
  */
 export async function countedFirstMessageState(directories, p) {
     const state = await firstMessageState(p);

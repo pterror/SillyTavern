@@ -152,7 +152,7 @@ assert.equal(
 console.log('instruct-template-format.test.js: all assertions passed');
 
 {
-    // Not set, a standing-in sequence is the plain one; set empty, it is nothing.
+    // An unset derived sequence falls back to its source; one set to '' stays empty.
     const unset = { ...preset };
     delete unset.last_output_sequence;
     const notSet = { ...unset, input_sequence: '[U]', output_sequence: '[A]', names_behavior: 'none' };

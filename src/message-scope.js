@@ -3,15 +3,14 @@ import { withoutBiasMarkers } from './prompt-line-formatting.js';
 import { filledMessageText } from '../public/scripts/text-authorship.js';
 
 /**
- * The scope a text's names are filled in from, besides the chat or card it is in: the speaker it is from (null for the
- * person) and the persona it was written with (null for the one the chat is with now)
+ * Name-macro scope of a text within its chat or card: `speaker` (null for the user) and `persona` it was written with
+ * (null for the chat's current persona).
  * @typedef {{ speaker: string | null, persona: string | null }} TextScope
  */
 
 /**
- * @param {Record<string, any>} message a stored message, an alternative, or a card's greeting drawn as one
- * @returns {TextScope} a person's message's persona is the one it was sent as; a character's, the one a person wrote it
- *   with; one that records none is the chat's now
+ * @param {Record<string, any>} message stored message, swipe, or card greeting
+ * @returns {TextScope}
  */
 export function messageScopeOf(message) {
     return {
@@ -21,9 +20,9 @@ export function messageScopeOf(message) {
 }
 
 /**
- * @param {Readonly<Record<string, { name?: unknown }>>} personas the person's, by avatar (`personaRecordsOf`)
+ * @param {Readonly<Record<string, { name?: unknown }>>} personas user's personas by avatar (`personaRecordsOf`)
  * @param {string | null} persona
- * @returns {string | null} the persona, when it is one of the person's
+ * @returns {string | null} `persona` if it is a known named persona, else null
  */
 export function knownPersona(personas, persona) {
     const name = persona === null || !Object.hasOwn(personas, persona) ? undefined : personas[persona]?.name;
@@ -31,12 +30,11 @@ export function knownPersona(personas, persona) {
 }
 
 /**
- * The names a text of the given scope is filled in with: the scope's speaker as `{{char}}` and the scope's persona as
- * `{{user}}`. A persona no longer among the person's is the chat's now.
- * @param {import('./name-substitution.js').NameContext} context the chat's or card's, for its persona now
+ * Name context for `scope`: speaker as `{{char}}`, persona as `{{user}}`. An unknown persona falls back to `context`'s.
+ * @param {import('./name-substitution.js').NameContext} context the chat's or card's
  * @param {TextScope} scope
- * @param {Readonly<Record<string, { name?: unknown }>>} personas the person's, by avatar (`personaRecordsOf`)
- * @param {string | undefined} [ownName2] `{{char}}` for the person's texts: the chat's or card's own
+ * @param {Readonly<Record<string, { name?: unknown }>>} personas user's personas by avatar (`personaRecordsOf`)
+ * @param {string | undefined} [ownName2] `{{char}}` in user-written texts
  * @returns {import('./name-substitution.js').NameContext}
  */
 export function scopedContext(context, scope, personas, ownName2 = context.name2) {
@@ -46,13 +44,13 @@ export function scopedContext(context, scope, personas, ownName2 = context.name2
 }
 
 /**
- * A chat's messages as a prompt sends them: what a person wrote with its names filled in from its scope and its
- * `{{bias}}` markers left out, what a model wrote as written (`filledMessageText`)
+ * Messages as sent in a prompt: person-written text gets its scope's names and loses `{{bias}}` markers;
+ * model-written text is kept verbatim (`filledMessageText`).
  * @template {Record<string, any>} M
  * @param {M[]} messages
- * @param {import('./name-substitution.js').NameContext} context the prompt's
- * @param {Readonly<Record<string, { name?: unknown }>>} personas the person's, by avatar (`personaRecordsOf`)
- * @param {string | undefined} ownName2 `{{char}}` for the person's texts: the chat's own
+ * @param {import('./name-substitution.js').NameContext} context
+ * @param {Readonly<Record<string, { name?: unknown }>>} personas user's personas by avatar (`personaRecordsOf`)
+ * @param {string | undefined} ownName2 `{{char}}` in user-written texts
  * @returns {M[]}
  */
 export function filledChat(messages, context, personas, ownName2) {

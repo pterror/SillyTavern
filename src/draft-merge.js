@@ -1,20 +1,19 @@
 import DiffMatchPatch from 'diff-match-patch';
 
 /**
- * Drafts written at once in several places merge three ways: each save carries the changes from the text it was written
- * over (its base) to its text, so what it changed is laid over what the draft has had changed since that base, and what
- * both changed alike is taken once.
+ * Three-way merge for drafts edited in several places at once. Each save carries its changes from its base text, which
+ * are applied over the draft's changes since that base; identical changes on both sides are applied once.
  */
 
 /**
- * One replacement, in the positions of the text it applies to, with the text it removes
+ * A replacement in the coordinates of the text it applies to; `deleted` is the replaced text.
  * @typedef {{ from: number, to: number, insert: string, deleted: string }} DraftChange
  */
 
 /** @typedef {{ from: number, to: number, insert: string }} Hunk */
 
 const dmp = new DiffMatchPatch();
-/** No time limit: a merge never depends on how fast a diff ran */
+/** No time limit, so merge results never depend on diff speed. */
 dmp.Diff_Timeout = 0;
 
 /**
@@ -29,10 +28,10 @@ function isChange(change) {
 }
 
 /**
- * The text a save was written over: its changes undone on its text
- * @param {unknown} text the saved text
- * @param {unknown} changes the changes from the base to the text, in the base's positions, in order
- * @returns {string | null} null when the changes don't fit the text
+ * Reconstructs a save's base by undoing `changes` on `text`.
+ * @param {unknown} text
+ * @param {unknown} changes base-to-text changes in base coordinates, in order
+ * @returns {string | null} null when `changes` don't fit `text`
  */
 export function baseOf(text, changes) {
     if (typeof text !== 'string' || !Array.isArray(changes)) return null;
@@ -61,7 +60,7 @@ export function baseOf(text, changes) {
 const splitsPair = (text, at) => at > 0 && at < text.length && (text.charCodeAt(at - 1) & 0xfc00) === 0xd800 && (text.charCodeAt(at) & 0xfc00) === 0xdc00;
 
 /**
- * The changes from one text to another, each run that differs one hunk, never splitting a character
+ * One hunk per differing run; never splits a surrogate pair.
  * @param {string} from
  * @param {string} to
  * @returns {Hunk[]}
@@ -113,8 +112,8 @@ export function hunksBetween(from, to) {
 /**
  * @param {Hunk} a
  * @param {Hunk} b
- * @returns {boolean} whether two changes touch the same text: their ranges overlap, one inserts inside the other's range,
- *   or both insert at one place
+ * @returns {boolean} true when the ranges overlap, one inserts inside the other's range, or both
+ *   insert at the same position
  */
 const meet = (a, b) => (a.from < b.to && b.from < a.to) || (a.from === a.to && b.from === b.to && a.from === b.from);
 
@@ -122,8 +121,8 @@ const meet = (a, b) => (a.from < b.to && b.from < a.to) || (a.from === a.to && b
  * @param {string} base
  * @param {number} from
  * @param {number} to
- * @param {Hunk[]} hunks within from..to, in order
- * @returns {string} base's from..to with the hunks applied
+ * @param {Hunk[]} hunks within `from..to`, in order
+ * @returns {string} `base.slice(from, to)` with `hunks` applied
  */
 function applied(base, from, to, hunks) {
     let out = '';
@@ -136,9 +135,9 @@ function applied(base, from, to, hunks) {
 }
 
 /**
- * @param {[Hunk[], Hunk[]]} sides the draft's changes and the save's, over one stretch of the base
- * @param {string} kept the stretch as the draft has it
- * @param {string} written the stretch as the save has it
+ * @param {[Hunk[], Hunk[]]} sides `[draft hunks, save hunks]` over one stretch of the base
+ * @param {string} kept the stretch in the draft
+ * @param {string} written the stretch in the save
  * @returns {string}
  */
 function merged(sides, kept, written) {
@@ -150,8 +149,8 @@ function merged(sides, kept, written) {
 }
 
 /**
- * The base cut into stretches where the draft, the save or both changed it, with the stretch as each has it; stretches
- * where both changed text that touches are one.
+ * Splits `base` into the stretches changed by the draft, the save or both; touching changes from both sides form one
+ * stretch.
  * @param {string} base
  * @param {string} current
  * @param {string} saved
@@ -182,7 +181,7 @@ function stretches(base, current, saved) {
 
 /**
  * @param {string} base
- * @param {{ from: number, to: number, text: string }[]} pieces in order, within the base
+ * @param {{ from: number, to: number, text: string }[]} pieces in order, in base coordinates
  * @returns {string}
  */
 function laid(base, pieces) {
@@ -196,12 +195,11 @@ function laid(base, pieces) {
 }
 
 /**
- * The draft a save makes: what the save changed since its base laid over what the draft has had changed since. Where
- * both changed the same text, a version that holds the other is taken alone, so merging a save that is already in the
- * draft changes nothing; otherwise both are kept, the draft's first.
- * @param {string} base the text the save was written over
- * @param {string} current the draft as it is
- * @param {string} saved the saved text
+ * Merges `saved` into `current`. Where both changed the same text and one version contains the other, the containing
+ * one wins (so re-merging a save already in the draft is a no-op); otherwise both are kept, the draft's first.
+ * @param {string} base the save's base text
+ * @param {string} current the draft
+ * @param {string} saved
  * @returns {string}
  */
 export function mergeDraft(base, current, saved) {
@@ -211,11 +209,10 @@ export function mergeDraft(base, current, saved) {
 }
 
 /**
- * A save laid over what was changed since its base, when the two changed no text in the same place, or changed it
- * alike
- * @param {string} base the text the save was written over
- * @param {string} current the text as it is
- * @param {string} saved the saved text
+ * Like `mergeDraft`, but only for non-conflicting changes.
+ * @param {string} base the save's base text
+ * @param {string} current
+ * @param {string} saved
  * @returns {string | null} null when both changed the same text differently
  */
 export function mergeApart(base, current, saved) {
@@ -230,11 +227,10 @@ export function mergeApart(base, current, saved) {
 }
 
 /**
- * The draft after a send: what the sender had, laid over the draft, then taken out of it, so text written elsewhere
- * since stays
- * @param {string} base the text the sent text was written over
- * @param {string} current the draft as it is
- * @param {string} sent the text sent
+ * Removes the sent text from the draft, keeping text written elsewhere since `base`.
+ * @param {string} base the sent text's base
+ * @param {string} current the draft
+ * @param {string} sent
  * @returns {string}
  */
 export function draftAfterSend(base, current, sent) {
@@ -244,7 +240,7 @@ export function draftAfterSend(base, current, sent) {
 const WORD = /\s+|[\p{L}\p{N}\p{M}_'’-]+|[^\s\p{L}\p{N}\p{M}_'’-]/gu;
 
 /**
- * The runs of one text against another, word by word: what both have, and what only one has
+ * Word-level diff of `from` against `to`.
  * @param {string} from
  * @param {string} to
  * @returns {{ text: string, in: 'both' | 'from' | 'to' }[]}

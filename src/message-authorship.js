@@ -1,20 +1,20 @@
 import { generatedSpansOf, validSpans, isUpstreamGenerated } from '../public/scripts/text-authorship.js';
 
 /**
- * Who a write that stores a message's text is by, which the store records with the text (`text-authorship.js`):
- * - `model`: a generation's: a reply, an alternative, a continuation of the text stored before
- * - `person`: a person's: a message sent, a greeting stored, an edit saved
- * - `upstream`: a text written as upstream wrote it, an import's or an upstream-compatible save's: a new message is the
- *   model's when upstream's generation marks it (`isUpstreamGenerated`), unless it records who wrote it
+ * Author of a message text write, recorded with the text (`text-authorship.js`):
+ * - `model`: generation output (reply, alternative, continuation)
+ * - `person`: sent message, stored greeting, saved edit
+ * - `upstream`: import or upstream-compatible save; a new message counts as the model's when `isUpstreamGenerated`,
+ *   unless it records its author
  * @typedef {object} MessageWriter
  * @property {'model' | 'person' | 'upstream'} origin
- * @property {string | null} [persona] the persona the chat is with, recorded with what a person writes
+ * @property {string | null} [persona] chat's current persona, recorded on `person` writes
  */
 
 /**
  * @param {string} a
  * @param {string} b
- * @returns {number} how long their common start is
+ * @returns {number} length of the common prefix
  */
 function commonStart(a, b) {
     let n = 0;
@@ -24,7 +24,7 @@ function commonStart(a, b) {
 
 /**
  * @param {[number, number][]} spans
- * @returns {[number, number][]} with touching spans joined
+ * @returns {[number, number][]} `spans` with overlapping or touching spans merged
  */
 function joined(spans) {
     /** @type {[number, number][]} */
@@ -44,11 +44,10 @@ function joined(spans) {
 const extraOf = message => (message.extra && typeof message.extra === 'object' && !Array.isArray(message.extra) ? { ...message.extra } : {});
 
 /**
- * A message as a write stores it, with who wrote its text (`extra.generated`, kept only where upstream's marks don't
- * already say it: `isUpstreamGenerated`) and the persona a person wrote it with (`persona`). A write that keeps the text
- * keeps them as stored; an edit that changes it makes the text the person's, and a continuation adds the model's text
- * after what it keeps.
- * @param {Record<string, any> | null} before the message as stored; none for a new one
+ * Sets `extra.generated` (only where `isUpstreamGenerated` doesn't already tell) and `persona` on `content`. Unchanged
+ * text keeps the stored authorship; an edit makes the text the person's; a continuation marks the appended text as the
+ * model's.
+ * @param {Record<string, any> | null} before stored message; null for a new one
  * @param {Record<string, any>} content
  * @param {MessageWriter | null | undefined} writer
  * @returns {Record<string, any>}
@@ -97,8 +96,8 @@ export function authoredContent(before, content, writer) {
 
 /**
  * @param {Record<string, any>} next
- * @param {Record<string, any>} content as written, which may have no `extra`
- * @returns {Record<string, any>} next, with no `extra` where the content had none and the write records nothing in it
+ * @param {Record<string, any>} content may lack `extra`
+ * @returns {Record<string, any>} `next` without `extra` when `content` had none and nothing was recorded in it
  */
 function withoutEmptyExtra(next, content) {
     if (!('extra' in content) && Object.keys(next.extra).length === 0) delete next.extra;
@@ -106,8 +105,7 @@ function withoutEmptyExtra(next, content) {
 }
 
 /**
- * Who wrote a stored message's text, as the page draws its name macros: the persona it was written with and its
- * `extra`'s `generated`, those it records
+ * Stored `persona` and `extra.generated`, which the page needs to draw name macros.
  * @typedef {{ persona?: string, generated?: unknown }} StoredAuthorship
  */
 
@@ -124,11 +122,10 @@ export function authorshipOfStored(message) {
 }
 
 /**
- * Who wrote the texts of messages an action stored, for the answer to it (`written`): what the store recorded at that
- * write, which the page's copies lack
+ * Stored authorship of the given messages for a response's `written` field; the page's copies lack it.
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {unknown[]} nodeIds
- * @returns {Promise<Record<string, StoredAuthorship> | undefined>} by node; none when they record none
+ * @returns {Promise<Record<string, StoredAuthorship> | undefined>} by node id; undefined when none records any
  */
 export async function storedAuthorship(chat, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
@@ -144,8 +141,8 @@ export async function storedAuthorship(chat, nodeIds) {
 /**
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {string} nodeId
- * @returns {Promise<{ authorship?: StoredAuthorship }>} who wrote the stored message's text, as the page draws its macros; none
- *   when it records none
+ * @returns {Promise<{ authorship?: StoredAuthorship }>} empty when the message records no
+ *   authorship
  */
 export async function authorshipRecordOf(chat, nodeId) {
     const message = await chat.store.chats.displayedMessage(chat.tree, nodeId);

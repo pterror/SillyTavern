@@ -4,8 +4,7 @@ export const names_behavior_types = { NONE: 'none', FORCE: 'force', ALWAYS: 'alw
 export const force_output_sequence = { FIRST: 1, LAST: 2 };
 
 /**
- * The sequences and suffixes standing in for another one, by the one they are unless stated (the settings' derived
- * defaults); a template resolved from settings has them all.
+ * Sequence/suffix key to the key it defaults to when unset. A template resolved from settings has all of them.
  */
 export const DERIVED_SEQUENCES = Object.freeze({
     system_sequence: 'input_sequence', system_suffix: 'input_suffix',
@@ -14,9 +13,9 @@ export const DERIVED_SEQUENCES = Object.freeze({
 });
 
 /**
- * A template file as the settings read it: upstream's files give a standing-in sequence as '' for the other one and
- * null for nothing, and the system message's as the user's with `system_same_as_user`; here a sequence not given is
- * the other one. Keys of the file's not given stay absent.
+ * Upstream template file to settings form. Upstream uses '' for "same as the `DERIVED_SEQUENCES` source", null for
+ * "empty", and `system_same_as_user` for the system sequence; here an absent key means "same as the source" and ''
+ * means empty. Keys absent from the file stay absent.
  * @param {Record<string, any>} file
  * @returns {Record<string, any>}
  */
@@ -36,8 +35,7 @@ export function templateOfFile(file) {
 }
 
 /**
- * A template's settings as upstream's file gives them (`templateOfFile` undone): a standing-in sequence of nothing
- * is null, the system message's not given is the user's.
+ * Inverse of `templateOfFile`.
  * @param {Record<string, any>} template
  * @returns {Record<string, any>}
  */
@@ -53,7 +51,7 @@ export function fileOfTemplate(template) {
 }
 
 /**
- * A template file's values, each standing-in sequence resolved: what formatting reads.
+ * `templateOfFile` with every `DERIVED_SEQUENCES` key filled from its source, as formatting reads it.
  * @param {Record<string, any>} file
  * @returns {InstructSettings}
  */
@@ -68,7 +66,7 @@ export function resolvedTemplateOfFile(file) {
  * @property {boolean} [wrap]
  * @property {boolean} [macro]
  * @property {string} [names_behavior]
- * @property {boolean} [name_reply] false: the reply's line leaves out the character's name the names would give it
+ * @property {boolean} [name_reply] false omits the character's name from the reply line even when `names_behavior` would add it
  * @property {string} [input_sequence]
  * @property {string} [output_sequence]
  * @property {string} [first_input_sequence]
@@ -154,7 +152,7 @@ export function formatInstructModeChat(name, mes, isUser, isNarrator, isGroup, f
  * @param {boolean} isGroup
  * @param {InstructSettings} instructPreset
  * @param {import('./name-substitution.js').NameContext} [macroContext]
- * @param {boolean} [forceName] the character's reply is named even where the template leaves its name out
+ * @param {boolean} [forceName] name the reply even when `name_reply` is false
  * @returns {string}
  */
 export function formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, isQuietToLoud, isGroup, instructPreset, macroContext = {}, forceName = false) {
@@ -195,7 +193,7 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
     }
 
     if (!isImpersonate && promptBias) {
-        // After a name with a space, as a message's text follows its name.
+        // `Name: bias`, spaced as message text follows a name.
         text += includeNames ? ` ${promptBias.trimStart()}` : separator + promptBias.trimStart();
     }
 
@@ -203,7 +201,6 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
 }
 
 /**
- * Whether the reply's line starts with the speaker's name.
  * @param {{ name?: string, isImpersonate?: boolean, isQuiet?: boolean, isQuietToLoud?: boolean, isGroup?: boolean, forceName?: boolean }} turn
  * @param {InstructSettings} instruct
  * @returns {boolean}
@@ -214,9 +211,9 @@ export function replyIsNamed({ name, isImpersonate = false, isQuiet = false, isQ
 }
 
 /**
- * Whether the template writes plain lines: it neither wraps nor marks a message's start (no input and no output
- * sequence), as the Plain template, which writes upstream's instruct-off format (`Name: text` lines) and so takes on
- * its line breaks and example headings. Shipped templates without sequences (Adventure, Story) wrap.
+ * True for templates with no `wrap`, `input_sequence` or `output_sequence`, like Plain, which reproduces upstream's
+ * instruct-off `Name: text` format, so it uses that format's line breaks and example headings. Adventure and Story
+ * have no sequences but wrap.
  * @param {InstructSettings} instruct
  * @returns {boolean}
  */
@@ -225,8 +222,8 @@ export function writesPlainLines(instruct) {
 }
 
 /**
- * Whether the story string, not ending in a newline, gets one before the chat: where the template gives it no suffix
- * and either wraps or writes plain lines, which would run the chat on.
+ * Whether a newline is added after a story string that lacks one: without a `story_string_suffix`, a wrapping or
+ * plain-lines template would otherwise run the story string into the chat.
  * @param {InstructSettings} instruct
  * @returns {boolean}
  */

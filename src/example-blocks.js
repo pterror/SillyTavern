@@ -3,7 +3,7 @@ import { wi_anchor_position } from './world-info/result-bucketing.js';
 
 /**
  * @param {string} examplesStr
- * @returns {string[]} each block, headed `<START>`: the template puts the example separator there, chat completion its own
+ * @returns {string[]} blocks, each starting with `<START>`, where the template or chat completion inserts its example separator
  */
 export function parseMesExamples(examplesStr) {
     if (!examplesStr || examplesStr.length === 0 || examplesStr === '<START>') {

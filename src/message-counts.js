@@ -5,8 +5,8 @@ import { tokenCountText } from '../public/scripts/token-count-text.js';
  * @typedef {object} CountSources
  * @property {Record<string, any>[]} [messages]
  * @property {Record<string, any>[]} [swipes]
- * @property {string | null} [avatar] the chat's character, whose card greetings an alternative naming no
- *   `original_avatar` is; null for a group
+ * @property {string | null} [avatar] the chat's character, owner of swipes without `original_avatar`; null
+ *   for a group
  */
 
 /**
@@ -18,7 +18,7 @@ export function extraOf(extra) {
 }
 
 /**
- * Newest message first; then the alternatives and openings given apart.
+ * Messages newest first, then `swipes` in order.
  * @param {CountSources} sources
  * @returns {{ holder: Record<string, any>, text: string, key: string | null }[]}
  */
@@ -39,8 +39,8 @@ export function targetsOf({ messages = [], swipes = [], avatar = null }) {
 }
 
 /**
- * @param {{ first_message?: Record<string, any> | null } | null | undefined} state a first-message state
- * @returns {Record<string, any>[]} the opening it says the session shows
+ * @param {{ first_message?: Record<string, any> | null } | null | undefined} state `firstMessageState` result
+ * @returns {Record<string, any>[]} the shown opening, if any
  */
 export function shownFirstMessages(state) {
     return state?.first_message ? [state.first_message] : [];

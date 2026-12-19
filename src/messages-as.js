@@ -11,7 +11,7 @@ const NARRATOR_AVATAR = 'img/five.png';
 const COMMENT_AVATAR = 'img/quill.png';
 
 /**
- * A text that is only a `{{bias}}` goes into no prompt.
+ * True when `text` is only a `{{bias}}` macro; such messages are left out of prompts.
  * @param {string} text
  */
 function onlyBias(text) {
@@ -28,8 +28,8 @@ function extraOf(compact, more = {}) {
 
 /**
  * @param {import('./chat-request.js').ChatContext} chat
- * @param {string} name a character's name or avatar
- * @returns {Promise<import('./chat-codec.js').Speaker | null>} one of the chat's characters before any other
+ * @param {string} name character name or avatar
+ * @returns {Promise<import('./chat-codec.js').Speaker | null>} the chat's own characters match first, then the library
  */
 export async function characterNamed(chat, name) {
     const { people, lib } = chat.store;
@@ -47,9 +47,9 @@ export async function characterNamed(chat, name) {
  * @param {object} p
  * @param {string} p.text
  * @param {string} p.name
- * @param {import('./chat-codec.js').Speaker | null} p.character the character named `name`
- * @param {import('./chat-codec.js').Speaker | null} p.avatarCharacter the character whose avatar it shows
- * @param {string | null} p.chatAvatar the character whose chat it is; null in a group's
+ * @param {import('./chat-codec.js').Speaker | null} p.character
+ * @param {import('./chat-codec.js').Speaker | null} p.avatarCharacter character whose avatar the message shows
+ * @param {string | null} p.chatAvatar the chat's character; null in a group chat
  * @param {boolean} p.compact
  */
 export function characterMessage({ text, name, character, avatarCharacter, chatAvatar, compact }) {

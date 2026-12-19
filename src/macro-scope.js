@@ -15,7 +15,7 @@ import { FIELD, TYPE } from './library-codes.js';
  * @property {Record<string, any> | null} character
  * @property {string[]} groupMembers
  * @property {string[]} groupDisabledMembers
- * @property {Record<string, any>[]} memberCards the group's members' cards, muted ones included, in the group's order
+ * @property {Record<string, any>[]} memberCards member cards in group order, muted members included
  */
 
 /**
@@ -36,8 +36,7 @@ async function readCard(directories, avatar) {
 const nameOf = card => card?.name || card?.data?.name || '';
 
 /**
- * What a character's card says about them where a mention shows it: its creator's notes, or its description when it
- * has none
+ * Text shown for a character mention: `creator_notes`, else `description`.
  * @param {Record<string, any> | null | undefined} card
  * @returns {string}
  */

@@ -4,10 +4,8 @@ import { messageScopeOf } from './message-scope.js';
 import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 
 /**
- * The values of the name macros of texts the page draws, as an answer carries them: by the speaker the texts are from
- * and the persona they were written with (none for the chat's now), each macro's source to its value, and what the
- * mentions among them say. They are the scope's (the chat or card the answer is about, the speaker and the persona),
- * not any one text's, and derived, never stored.
+ * Name macro values for one scope (`speaker`, plus `persona`; absent means the chat's current persona), mapping macro
+ * source to value, with mention details in `about`. Computed per scope, not per text, and never stored.
  * @typedef {{ speaker: string | null, persona?: string, values: Record<string, string | null>, about?: import('./endpoints/macros.js').MentionAbout }} ScopeValues
  */
 
@@ -15,13 +13,12 @@ import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-au
  * @typedef {object} MacroOwner
  * @property {string | null} avatar
  * @property {string | null} groupId
- * @property {import('./chat-request.js').ChatContext | null} [chat] the chat the messages are in, whose settings name the persona
- * @property {string | null} [at] the message the chat is read up to; its end when none
+ * @property {import('./chat-request.js').ChatContext | null} [chat] chat whose settings select the persona
+ * @property {string | null} [at] node id to read the chat up to; null for its end
  */
 
 /**
- * Macros the page draws and the scope they are filled in for: the speaker (null for the user) and the persona (null
- * for the chat's now)
+ * Macro sources to fill, with their scope: `speaker` null for the user, `persona` null for the chat's current one.
  * @typedef {{ sources: string[], speaker: string | null, persona?: string | null }} DisplayedMacros
  */
 
@@ -33,8 +30,8 @@ const extraOf = extra => (extra && typeof extra === 'object' && !Array.isArray(e
 
 /**
  * @param {Record<string, any>} message
- * @returns {DisplayedMacros} the name macros the page draws of a message: those a person wrote in its text, and its
- *   bias's; its reasoning is the model's, drawn as written
+ * @returns {DisplayedMacros} name macros in person-written text and in `extra.bias`;
+ *   reasoning is model-written and drawn verbatim
  */
 function displayedMessage(message) {
     const bias = extraOf(message.extra).bias;
@@ -45,7 +42,6 @@ function displayedMessage(message) {
 }
 
 /**
- * Each message, alternative and opening the page is sent, as the page draws its macros
  * @param {import('./message-counts.js').CountSources} sources
  * @returns {DisplayedMacros[]}
  */
@@ -63,11 +59,11 @@ function displayedMacrosOf({ messages = [], swipes = [] }) {
 }
 
 /**
- * The values of macros, filled in once for each scope
+ * Fills macros once per distinct scope.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {MacroOwner} owner
  * @param {DisplayedMacros[]} wanted
- * @returns {Promise<ScopeValues[]>} for each scope with macros
+ * @returns {Promise<ScopeValues[]>} one per scope that has macros
  */
 export async function scopeMacroValues(directories, owner, macroRequests) {
     /** @type {Map<string, { speaker: string | null, persona: string | null, sources: Set<string> }>} */
@@ -92,11 +88,10 @@ export async function scopeMacroValues(directories, owner, macroRequests) {
 }
 
 /**
- * The values of the macros each sent message, alternative and opening draws
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {MacroOwner} owner
  * @param {import('./message-counts.js').CountSources} sources
- * @returns {Promise<ScopeValues[] | undefined>} none when they draw none
+ * @returns {Promise<ScopeValues[] | undefined>} undefined when there are no macros
  */
 export async function sentMacroValues(directories, owner, sources) {
     const scopeValues = await scopeMacroValues(directories, owner, displayedMacrosOf(sources));
@@ -104,7 +99,7 @@ export async function sentMacroValues(directories, owner, sources) {
 }
 
 /**
- * The owner a chat's sent messages fill their macros in for, read up to the last of them
+ * `MacroOwner` for `chat`, read up to the last of `messages`.
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {Record<string, any>[]} [messages]
  * @returns {MacroOwner}
@@ -115,11 +110,11 @@ export function chatMacroOwner(chat, messages = []) {
 }
 
 /**
- * The values of the macros stored messages draw, for the answer to an action that wrote them
+ * Macro values for stored messages, for the response to the action that wrote them.
  * @param {import('express').Request} request
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {unknown[]} nodeIds
- * @returns {Promise<ScopeValues[] | undefined>} none when they draw none
+ * @returns {Promise<ScopeValues[] | undefined>} undefined when there are no macros
  */
 export async function storedMessageMacros(request, chat, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
@@ -129,8 +124,7 @@ export async function storedMessageMacros(request, chat, nodeIds) {
 }
 
 /**
- * The draft of where an answer leaves the chat ending, with the values of the name macros it draws (`macro_values`): as
- * the person's message after where the chat ends
+ * Adds `macro_values` to `draft`, filled as a user message at the end of the chat.
  * @param {import('express').Request} request
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {import('./chat-drafts.js').WireDraft | undefined} draft
@@ -150,12 +144,10 @@ export async function draftWithMacros(request, chat, draft) {
 const named = value => (typeof value === 'string' && value !== '' ? value : null);
 
 /**
- * The answer's part for an action that may have changed the values of every macro the page holds: their values now, by
- * the scope the page listed each in
+ * Recomputes every macro the page displays, per the scopes it listed; for actions that may change any macro value.
  * @param {import('express').Request} request
- * @param {unknown} displayedMacros the macros the page holds, as `displayedMessageMacros` lists them (page): the open chat
- *   (`avatar_url` or `group_id`) with where it is read up to (`at`), and `scopes`: `[{ avatar_url?, group_id?, speaker,
- *   persona?, sources }]`
+ * @param {unknown} displayedMacros the page's `displayedMessageMacros`: the open chat (`avatar_url` or
+ *   `group_id`), `at`, and `scopes`: `[{ avatar_url?, group_id?, speaker, persona?, sources }]`
  * @returns {Promise<{ macro_values?: (ScopeValues & { avatar_url?: string, group_id?: string })[] }>}
  */
 export async function displayedMacroValues(request, displayedMacros) {
@@ -190,7 +182,7 @@ export async function displayedMacroValues(request, displayedMacros) {
         }
         return { macro_values: scopeValues };
     } catch (error) {
-        console.warn('Could not fill in the macros the page shows:', error);
+        console.warn('cannot fill displayed macros:', error);
         return {};
     }
 }
