@@ -60,7 +60,7 @@ export type Ports = {
 // A page a tab can show. `subject`: what the page edits in a session, as its area defines it.
 export type Page = PageSpec & { subject?: Subject };
 
-// `chat`: session of the window's chat tab; legacy requests act for it (docs/design/tabs.md, stage 1).
+// `chat`: session of the window's chat tab; legacy requests act for it.
 export type Started = { home: string; chat: string | null };
 
 const newId = (): string => crypto.randomUUID();
@@ -220,7 +220,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     };
 
     /**
-     * Places `tab` in `group` as its preview tab (docs/design/tabs.md, "Opening"), at the position `place` gives from
+     * Places `tab` in `group` as its preview tab, at the position `place` gives from
      * `from`. It replaces the group's existing preview tab, unless `from` is an empty tab, which it replaces instead.
      * The old preview tab closes, except a chat tab: a window has only one chat tab (stage 6), so it is made permanent.
      */
@@ -346,7 +346,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     const statementsFrom = (home: string, from: StoredTab | null) =>
         from && from.kind !== 'new' ? from.session : home;
 
-    // The legacy page renders the single chat in main until chats render per tab (docs/design/tabs.md, stage 6).
+    // The legacy page renders the single chat in main until chats render per tab.
     const CHAT_STAYS = 'The chat tab stays in the main area.';
 
     const area = defineArea({
@@ -369,7 +369,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                         if (preview === true) await placePreview(user, window, group, tab, shown);
                         else place(group, tab, shown);
                     } else if (shown?.kind === 'new') {
-                        // One chat tab per window (docs/design/tabs.md, stage 7): move it to the empty tab's place.
+                        // One chat tab per window: move it to the empty tab's place.
                         remove(window, tab.id);
                         place(findGroup(window, group.id)?.group ?? groupIn(window, 'main', newId), tab, shown);
                     }

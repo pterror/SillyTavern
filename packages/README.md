@@ -13,7 +13,7 @@ new code is structured.
 - **The page sends what the user did**, never the resulting state. Every view the operation changed that the window
   shows is pushed on the window's stream, the views named in its result first (those show the operation as done); the
   answer names the push after which the window shows them. The user's other windows get the same pushes.
-- **A window is sent what its views need minus what it already holds** (`docs/design/tabs.md`, "View model").
+- **A window is sent what its views need minus what it already holds**.
   Entities, marked by the reader with `entity()`, are held once per window however many views reach them; a push sends
   only fields whose hash changed, and keyed edits for lists. Nothing is sent twice.
 - **Opening a view is an operation too**: it pushes the view. A view changed by anything else (another tab, a write

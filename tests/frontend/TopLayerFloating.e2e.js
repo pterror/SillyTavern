@@ -67,7 +67,7 @@ test.describe('top-layer floating elements', () => {
         await sweep('start');
 
         await openCharactersPage(page);
-        // Opening a chat closes the Characters page, like anything over the main area (docs/design/tabs.md).
+        // Opening a chat closes the Characters page, like anything over the main area.
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
         await sweep('a chat');
 

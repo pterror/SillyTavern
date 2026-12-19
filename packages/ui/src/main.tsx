@@ -182,7 +182,7 @@ export type StartOptions = {
     headers: () => Record<string, string>;
     // Home session; identifies the window, and the empty-tab launcher draws in it.
     home: () => string;
-    // Session old code acts for: the chat tab's, or `home` while there is no chat tab (docs/design/tabs.md, stage 1).
+    // Session old code acts for: the chat tab's, or `home` while there is no chat tab.
     oldSession: () => string;
     t: (text: string, key?: string) => string;
     quietPrompt: (prompt: string) => Promise<string>;
@@ -350,7 +350,7 @@ export function start(options: StartOptions) {
         const started = await opened.client.send('characterEditor.new', {});
         return started.ok ? null : started.error;
     };
-    // Ctrl, Alt, Cmd or middle click opens a permanent tab (docs/design/tabs.md, "Opening").
+    // Ctrl, Alt, Cmd or middle click opens a permanent tab.
     const heldOpen = (event: Event | undefined) =>
         (event instanceof MouseEvent || event instanceof KeyboardEvent) &&
         (event.ctrlKey || event.altKey || event.metaKey || (event instanceof MouseEvent && event.button === 1));
@@ -803,7 +803,7 @@ export function start(options: StartOptions) {
         ...options.recentHistory,
         animatedThumbnails: backgrounds.animatedThumbnails,
         async go(chat, nodeId) {
-            // Plain click: opens in a preview tab (docs/design/tabs.md, "Opening").
+            // Plain click: opens in a preview tab.
             const go = nodeId === null ? { opening: true as const } : { message: nodeId };
             const rejected = await tabs.open(chat.owner, { go, preview: true });
             return rejected ?? (await options.recentHistory.show(chat.owner));

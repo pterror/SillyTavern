@@ -22,7 +22,7 @@ export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
     };
 }
 
-// Tab access for legacy code, whose requests act for the chat tab's session (docs/design/tabs.md, stage 1). `shown`
+// Tab access for legacy code, whose requests act for the chat tab's session. `shown`
 // runs once a tab it opened is active and rendered.
 export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () => void) {
     const view = window.home.view<ListView>(VIEW);

@@ -63,7 +63,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     const folderBack = () => props.row.type === 'folder' && props.row.entity === 'none';
     const selected = () => props.actions?.state.selected(props.row.entity) === true;
     const choosing = () => props.actions?.state.view().selecting === true;
-    // `permanent`: Ctrl, Alt, Cmd or middle button (docs/design/tabs.md, "Opening").
+    // `permanent`: Ctrl, Alt, Cmd or middle button.
     const click = (shift: boolean, permanent = false) => {
         if (!props.actions || props.actions.state.busy()) return;
         if (choosing()) {

@@ -1,7 +1,7 @@
 import { changeStreamRetryDelayMs } from './change-stream-backoff.js';
 import { deviceId } from './device-id.js';
 
-/** sessionStorage key for the window's home session, its id on the server (docs/design/tabs.md). */
+/** sessionStorage key for the window's home session, its id on the server. */
 const TAB_KEY = 'st:tab-session';
 const TOKEN_KEY = 'st:tab-token';
 const OLD_DEVICE_KEY = 'st:device-session';

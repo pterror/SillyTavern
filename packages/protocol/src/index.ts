@@ -66,7 +66,7 @@ export type Thumbnail = { url: string; still: string | null };
 // members' images. Empty `images` for a group with neither.
 export type Avatar = { images: Thumbnail[]; collage: boolean };
 
-// A page an area shows in its own tab (docs/design/tabs.md). `actsOnChat`: its views read the chat of the tab they
+// A page an area shows in its own tab. `actsOnChat`: its views read the chat of the tab they
 // act for (the last chat tab the user was in, or the page's target). `area`: where its tabs open unless the user moved
 // one before; defaults to main.
 export type PageSpec = { id: string; actsOnChat: boolean; area?: 'main' | 'left' | 'right' | 'bottom' };

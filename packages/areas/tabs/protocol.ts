@@ -7,7 +7,7 @@ export const VIEW = 'tabs.list';
 // `new`: an empty tab showing recent chats and things to open; opening something from it replaces it.
 export type Kind = 'new' | 'chat' | 'page';
 
-// TODO: add streaming, finished-while-hidden and failed states (docs/design/tabs.md, stage 7).
+// TODO: add streaming, finished-while-hidden and failed states.
 export type Status = 'idle';
 
 // Character or group owning the tree of a chat tab's session, with its image; null if the session is in no tree.
@@ -16,8 +16,8 @@ export type Title = { owner: ChatOwner; name: string; avatar: Avatar } | null;
 // `session`: null for an empty tab. `title`: chat tabs only. `page`: page id, as its area defines it. `subject`: name
 // of what a page edits; null for non-page tabs and pages that edit nothing. `actsOn`: for a page acting on a chat, the
 // user-picked `target`, else the last active chat tab; null otherwise. `pinned`: survives `tabs.closeMany`; doesn't
-// change position or rendering. `preview`: the group's preview tab, replaced by the next plain open
-// (docs/design/tabs.md, "Opening"). `group`: id of the group whose strip holds it, in `area`.
+// change position or rendering. `preview`: the group's preview tab, replaced by the next plain open.
+// `group`: id of the group whose strip holds it, in `area`.
 export type Tab = {
     id: string;
     kind: Kind;
@@ -78,7 +78,7 @@ export const actions = {
     // Shows the chat in the window's chat tab, creating it in main if missing. If main's group shows an empty tab, the
     // chat tab replaces it. `preview`: true for a plain open (a new chat tab replaces the group's preview tab); false
     // for an open with a modifier (the chat tab becomes permanent); omitted, an existing chat tab is unchanged and a
-    // new one is permanent. A window has one chat tab until chats render per tab (docs/design/tabs.md, stage 6).
+    // new one is permanent. A window has one chat tab until chats render per tab.
     'tabs.open': v.object({ chat: chatOwner, go: v.optional(go), preview: v.optional(v.boolean()) }),
     // Activates an existing tab of the page: with `subject`, the one whose subject has that key (`Subject`); else the
     // most recently active. If none, opens the page in `area`, defaulting to the area it was last in, then

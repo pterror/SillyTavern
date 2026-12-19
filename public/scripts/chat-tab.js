@@ -1,7 +1,7 @@
 import { newUi, newUiStarted } from './new-ui-page.js';
 
 /**
- * Opens `chat` in the window's chat tab, which hosts the legacy page (docs/design/tabs.md, stage 1). The server
+ * Opens `chat` in the window's chat tab, which hosts the legacy page. The server
  * creates the tab if the window has none.
  * @param {{ avatar: string } | { group: string }} chat
  * @param {{ preview?: boolean }} [how] `preview`: true for a plain click, false with a modifier key (`tabs.open`)
