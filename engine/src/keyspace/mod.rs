@@ -87,8 +87,8 @@ pub struct Version {
     pub runs: Vec<Arc<Run>>,
 }
 
-/// The keyspace as it was at one published sequence: reads through it see every entry published up to then and
-/// nothing after, however long it is held.
+/// Read view of the keyspace at one published sequence: sees every entry published up to it and nothing later, for
+/// as long as it is held.
 pub struct Snapshot<'a> {
     ks: SnapshotOf<'a>,
     version: Arc<Version>,
@@ -304,7 +304,7 @@ pub struct Keyspace {
     hooks: OnceLock<Box<dyn Hooks>>,
     flush_unit: AtomicU64,
     seqs: Mutex<Seqs>,
-    /// Opened read-only (`open_read_only`): it writes no file, and so neither flushes nor merges
+    /// Set by `open_read_only`: never writes a file, so never flushes or merges.
     read_only: bool,
 }
 
@@ -344,8 +344,8 @@ impl Keyspace {
         Keyspace::open_with(dir, cfg, pool, false)
     }
 
-    /// Opens the runs in `dir` without writing any file: what an open would remove (an unfinished run, a run another
-    /// covers) is passed over, and nothing is flushed or merged.
+    /// Opens the runs in `dir` without writing any file. Files a normal open would remove (unfinished runs, runs
+    /// covered by another) are skipped; nothing is flushed or merged.
     pub fn open_read_only(dir: &Path, cfg: KsConfig, pool: Arc<Pool>) -> KsResult<Arc<Keyspace>> {
         Keyspace::open_with(dir, cfg, pool, true)
     }
@@ -379,7 +379,7 @@ impl Keyspace {
                     why: if lo > next {
                         format!("flushes {next} to {} are in no run", lo - 1)
                     } else {
-                        "holds some of another run's flushes but not all".into()
+                        "partially overlaps another run's flushes".into()
                     },
                 });
             }
@@ -391,7 +391,7 @@ impl Keyspace {
             if w[0].covered < w[1].covered {
                 return Err(KsError::Corrupt {
                     file: w[0].path.display().to_string(),
-                    why: "covers less of the log than the run before it".into(),
+                    why: "covers less of the log than an older run".into(),
                 });
             }
         }
@@ -760,7 +760,7 @@ impl Keyspace {
         }
     }
 
-    /// A snapshot that owns its hold on the keyspace, so it can outlive the borrow it was taken from.
+    /// Like `snapshot`, but holds an `Arc` to the keyspace, so it can outlive the borrow.
     pub fn snapshot_shared(self: &Arc<Self>) -> Snapshot<'static> {
         let (version, seq) = self.pin();
         Snapshot {
@@ -779,12 +779,12 @@ impl Keyspace {
         (version, seq)
     }
 
-    /// The sequence the newest published entries carry: a snapshot taken from now on sees them.
+    /// Sequence of the newest published entries; any snapshot taken from now on sees them.
     pub fn published(&self) -> u64 {
         self.seqs.lock().unwrap().published
     }
 
-    /// The sequence the oldest snapshot still held was taken at, if any is held.
+    /// Sequence of the oldest held snapshot, or `None` if none is held.
     pub fn oldest_snapshot(&self) -> Option<u64> {
         self.seqs.lock().unwrap().readers.keys().next().copied()
     }
@@ -866,7 +866,7 @@ impl Keyspace {
         let mut w = self.write.lock().unwrap();
         while self.version().mems.len() > 1 {
             if self.jobs.lock().unwrap().flush_failures > failures {
-                return Err(KsError::Io(io::Error::other("a flush failed")));
+                return Err(KsError::Io(io::Error::other("flush failed")));
             }
             self.flush_act.kick();
             w = self.pool.exec.wait(&self.write, &self.flushed_cv, w);
@@ -918,7 +918,7 @@ impl Keyspace {
                 true
             }
             Err(e) => {
-                eprintln!("st-engine: flushing the derived keyspace failed: {e}");
+                eprintln!("st-engine: keyspace flush failed: {e}");
                 self.jobs.lock().unwrap().flush_failures += 1;
                 {
                     let _w = self.write.lock().unwrap();
@@ -1047,7 +1047,7 @@ impl Keyspace {
         let room = free >= bytes + bytes / 8 + (1 << 30);
         if !room && !self.short_of_room.swap(true, Ordering::Relaxed) {
             eprintln!(
-                "st-engine: a merge into the oldest run needs about {} MB free beside {}; it waits for room",
+                "st-engine: merge into oldest run waiting for ~{} MB free in {}",
                 (bytes + bytes / 8 + (1 << 30)) >> 20,
                 self.dir.display()
             );
@@ -1080,7 +1080,7 @@ impl Keyspace {
             match self.begin_merge(inputs, slot) {
                 Ok(job) => merging.push(job),
                 Err(e) => {
-                    eprintln!("st-engine: merging runs failed: {e}");
+                    eprintln!("st-engine: run merge failed: {e}");
                     break;
                 }
             }
@@ -1093,11 +1093,11 @@ impl Keyspace {
             Ok(false) => merging.push(job),
             Ok(true) => {
                 if let Err(e) = self.finish_merge(job) {
-                    eprintln!("st-engine: merging runs failed: {e}");
+                    eprintln!("st-engine: run merge failed: {e}");
                 }
             }
             Err(e) => {
-                eprintln!("st-engine: merging runs failed: {e}");
+                eprintln!("st-engine: run merge failed: {e}");
                 let MergeJob { w, tmp, .. } = job;
                 drop(w);
                 let _ = remove(&tmp);

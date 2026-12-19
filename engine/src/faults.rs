@@ -34,7 +34,7 @@ pub fn set_len(_: &Path, _: u64) -> io::Result<()> {
 }
 
 pub fn torn() -> io::Error {
-    io::Error::other("injected: a write torn part way")
+    io::Error::other("injected: torn write")
 }
 
 #[cfg(test)]

@@ -82,13 +82,13 @@ impl Block {
         }
         let crc = u32::from_le_bytes(bytes[len - 4..].try_into().unwrap());
         if crc32c::crc32c(&bytes[..len - 4]) != crc {
-            return Err("block checksum doesn't hold".into());
+            return Err("block checksum mismatch".into());
         }
         let kind = bytes[len - 5];
         let restarts = u32::from_le_bytes(bytes[len - 9..len - 5].try_into().unwrap()) as usize;
         let entries_end = (len - TAIL)
             .checked_sub(restarts.checked_mul(4).ok_or("restart count overflows")?)
-            .ok_or("restart count larger than the block")?;
+            .ok_or("restart count exceeds block size")?;
         let block = Block {
             bytes,
             entries_end,

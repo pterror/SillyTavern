@@ -9,7 +9,7 @@ pub enum FormatError {
 impl fmt::Display for FormatError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FormatError::Incomplete => write!(f, "the log ends inside an item"),
+            FormatError::Incomplete => write!(f, "log ends mid-item"),
             FormatError::Invalid(why) => write!(f, "invalid log bytes: {why}"),
         }
     }
@@ -158,7 +158,7 @@ fn wtf8_units(bytes: &[u8], mut emit: impl FnMut(u16)) -> FormatResult<()> {
         } else {
             let is_trail = (0xdc00..0xe000).contains(&cp);
             if is_trail && prev_lead {
-                return invalid("text is not WTF-8 (a surrogate pair in two parts)");
+                return invalid("text is not WTF-8 (split surrogate pair)");
             }
             prev_lead = (0xd800..0xdc00).contains(&cp);
             emit(cp as u16);

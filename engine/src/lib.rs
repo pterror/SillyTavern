@@ -20,7 +20,7 @@ pub fn ping() -> &'static str {
     "st-engine"
 }
 
-/// Bytes the engine holds from its allocator now.
+/// Bytes currently allocated by the engine.
 #[cfg(not(feature = "measure"))]
 #[napi_derive::napi]
 pub fn memory_committed() -> f64 {

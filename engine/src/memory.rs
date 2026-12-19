@@ -77,7 +77,7 @@ pub fn committed() -> usize {
 
 pub struct Counting<A>(pub A);
 
-// SAFETY: every call is passed on to the inner allocator as it came; only the counts are added to.
+// SAFETY: every call is forwarded unchanged to the inner allocator; only the counters are updated.
 unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let p = unsafe { self.0.alloc(layout) };

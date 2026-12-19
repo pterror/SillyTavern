@@ -56,9 +56,9 @@ impl std::fmt::Display for LogError {
             LogError::Position(p, why) => write!(f, "record log position {p}: {why}"),
             LogError::TooLarge(n) => write!(
                 f,
-                "a commit of {n} bytes is larger than a log file can hold"
+                "commit of {n} bytes exceeds the log file size limit"
             ),
-            LogError::Failed => write!(f, "the record log stopped after a failed write; reopen it"),
+            LogError::Failed => write!(f, "record log stopped after a failed write; reopen it"),
             LogError::Corrupt(c) => write!(
                 f,
                 "record log file {} is damaged: bytes {}..{}, after its first {} groups, hold no whole group, \
@@ -72,10 +72,10 @@ impl std::fmt::Display for LogError {
                 c.damaged_to,
                 c.after_to
             ),
-            LogError::Closed => write!(f, "the record log is closed"),
+            LogError::Closed => write!(f, "record log is closed"),
             LogError::Removed(file) => write!(
                 f,
-                "record log file {file} has been cleaned away; read from a later position"
+                "record log file {file} was removed by cleaning; read from a later position"
             ),
         }
     }
@@ -325,7 +325,7 @@ impl<'a> Scanner<'a> {
             let mut ctx = self.ctx;
             let decoded = match bytes[at0] {
                 PAD if start.is_multiple_of(block) => {
-                    Err(FormatError::Invalid("a pad at a block start".into()))
+                    Err(FormatError::Invalid("pad at block start".into()))
                 }
                 PAD => Ok((Item::Pad, at0 + 1)),
                 TRAILER => match bytes.get(at0 + 1..at0 + TRAILER_LEN) {
@@ -361,7 +361,7 @@ impl<'a> Scanner<'a> {
                     {
                         return Err(self.error(
                             start,
-                            FormatError::Invalid("an item crosses a block boundary".into()),
+                            FormatError::Invalid("item crosses block boundary".into()),
                         ));
                     }
                     self.ctx = ctx;
@@ -557,7 +557,7 @@ impl Log {
         Log::open_parts_with(dir, cfg, start, false)
     }
 
-    /// The log's parts, as `open_parts` makes them, without writing any file: a torn tail is passed over, not cut off.
+    /// Like `open_parts`, but writes no file: a torn tail is skipped rather than truncated.
     pub fn open_parts_read_only(dir: &Path, cfg: Config, start: Start) -> LogResult<Opened> {
         Log::open_parts_with(dir, cfg, start, true)
     }
@@ -845,7 +845,7 @@ impl Log {
         }
         Ok(out
             .into_iter()
-            .map(|r| r.expect("every position read"))
+            .map(|r| r.expect("position not read"))
             .collect())
     }
 

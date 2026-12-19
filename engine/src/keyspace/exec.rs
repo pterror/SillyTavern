@@ -85,7 +85,7 @@ impl Inner {
         }
         assert!(
             self.pump(),
-            "simulated engine deadlock: a wait with no step queued that could end it"
+            "simulated engine deadlock: waiting with no step queued"
         );
     }
 }
@@ -131,7 +131,7 @@ impl Executor {
                         task();
                     }
                 })
-                .expect("spawning an engine thread");
+                .expect("failed to spawn engine thread");
         }
         Executor { inner }
     }

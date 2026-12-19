@@ -24,13 +24,13 @@ struct Bytes {
     len: usize,
 }
 
-// SAFETY: a `Bytes` only reads chunk memory the owning `Mem` keeps alive and never writes it.
+// SAFETY: a `Bytes` only reads chunk memory that its owning `Mem` keeps alive, and never writes it.
 unsafe impl Send for Bytes {}
 unsafe impl Sync for Bytes {}
 
 impl Bytes {
     fn get(&self) -> &[u8] {
-        // SAFETY: points into a live chunk of the `Mem` that holds this `Bytes` (see the type's doc).
+        // SAFETY: `ptr..ptr + len` lies in a live chunk of the `Mem` that holds this `Bytes`.
         unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
     }
 }
@@ -111,7 +111,8 @@ pub struct Mem {
     pub(super) full: bool,
 }
 
-// SAFETY: `base` points into a chunk the `Mem` owns; it is written only through `&mut Mem` (`alloc`), and what
+// SAFETY: `base` points into a chunk the `Mem` owns; chunks are written only through `&mut Mem` (`alloc`), and only
+// past every byte an existing `Bytes` reads.
 unsafe impl Send for Mem {}
 unsafe impl Sync for Mem {}
 
@@ -141,7 +142,7 @@ impl Mem {
             (self.used, self.cap) = (0, size);
             self.bytes += size;
         }
-        // SAFETY: `used + len <= cap` bytes of the chunk at `base`, written nowhere else.
+        // SAFETY: `used + len <= cap`, and bytes past `used` in the current chunk are referenced by no `Bytes`.
         let ptr = unsafe { self.base.add(self.used) };
         unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), ptr, b.len()) };
         self.used += b.len();

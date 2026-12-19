@@ -425,9 +425,9 @@ pub fn add_onto(key: &[u8], deltas: &[(u32, i64)], base: Vec<(u32, u64)>) -> Vec
         match u64::try_from(n) {
             Ok(v) => out.push((slot, v)),
             Err(_) => {
-                debug_assert!(false, "an AddMap takes slot {slot} of key {key:?} to {n}");
+                debug_assert!(false, "AddMap slot {slot} of key {key:?} out of range: {n}");
                 eprintln!(
-                    "st-engine: an added map's slot left the range of a count, dropped: key {key:?}, slot {slot}, count {n}"
+                    "st-engine: AddMap count out of range, slot dropped: key {key:?}, slot {slot}, count {n}"
                 );
             }
         }
@@ -523,42 +523,42 @@ impl Val {
             (Val::Add(d), Val::Add(o)) => Val::Add(o.wrapping_add(d)),
             (Val::Add(d), Val::Put(b)) => {
                 let base = counter_value(b);
-                debug_assert!(base.is_some(), "an Add over a value that isn't a counter");
+                debug_assert!(base.is_some(), "Add over a non-counter value");
                 Val::Put(counter_bytes(base.unwrap_or(0).wrapping_add(d)))
             }
             (Val::Add(d), Val::Del) => Val::Put(counter_bytes(d)),
             (Val::Max(m), Val::Max(o)) => Val::Max(m.max(*o)),
             (Val::Max(m), Val::Put(b)) => {
                 let base = max_value(b);
-                debug_assert!(base.is_some(), "a Max over a value that isn't a maximum");
+                debug_assert!(base.is_some(), "Max over a non-maximum value");
                 Val::Put(max_bytes(base.unwrap_or(0).max(m)))
             }
             (Val::Max(m), Val::Del) => Val::Put(max_bytes(m)),
             (Val::Map(n), Val::Map(o)) => Val::Map(map_over(&n, o.clone())),
             (Val::Map(n), Val::Put(b)) => {
                 let base = map_pairs(b);
-                debug_assert!(base.is_some(), "a Map over a value that isn't a map");
+                debug_assert!(base.is_some(), "Map over a non-map value");
                 map_stored(map_over(&n, base.unwrap_or_default()))
             }
             (Val::Map(n), Val::Del) => map_stored(n),
             (Val::MaxMap(n), Val::MaxMap(o)) => Val::MaxMap(map_max(&n, o.clone())),
             (Val::MaxMap(n), Val::Put(b)) => {
                 let base = map_pairs(b);
-                debug_assert!(base.is_some(), "a MaxMap over a value that isn't a map");
+                debug_assert!(base.is_some(), "MaxMap over a non-map value");
                 map_stored(map_max(&n, base.unwrap_or_default()))
             }
             (Val::MaxMap(n), Val::Del) => map_stored(n),
             (Val::AddMap(n), Val::AddMap(o)) => Val::AddMap(add_pairs(&n, o.clone())),
             (Val::AddMap(n), Val::Put(b)) => {
                 let base = map_counts(b);
-                debug_assert!(base.is_some(), "an AddMap over a value that isn't a map");
+                debug_assert!(base.is_some(), "AddMap over a non-map value");
                 counts_stored(add_onto(key, &n, base.unwrap_or_default()))
             }
             (Val::AddMap(n), Val::Del) => counts_stored(add_onto(key, &n, Vec::new())),
             (Val::AddMap(n), Val::Counts(p)) => Val::Counts(add_onto(key, &n, p.clone())),
             (v @ Val::AddMap(_), Val::Map(_) | Val::MaxMap(_))
             | (v @ (Val::Map(_) | Val::MaxMap(_)), Val::AddMap(_) | Val::Counts(_)) => {
-                debug_assert!(false, "an AddMap and another map at one key {key:?}");
+                debug_assert!(false, "AddMap mixed with another map kind at key {key:?}");
                 v
             }
             (v, _) => v,
@@ -1075,7 +1075,7 @@ mod tests {
         let want = vec![(2, past as u64), (8, 2)];
         assert_eq!(v.clone().settled(K), Some(Val::Counts(want.clone())));
         let Some(Val::Put(b)) = v.clone().bottom(K) else {
-            panic!("an added map's bottom isn't a Put");
+            panic!("AddMap bottom isn't a Put");
         };
         assert_eq!(map_counts(&b), Some(want.clone()));
         assert_eq!(v.clone().into_counts(K), Some(want.clone()));

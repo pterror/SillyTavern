@@ -175,7 +175,7 @@ impl RunFile {
                     let f = m
                         .file
                         .get()
-                        .expect("a run's bytes leave memory once its file is written");
+                        .expect("run has neither bytes nor file");
                     return f.read_exact_at(buf, offset);
                 };
                 let from = usize::try_from(offset).unwrap_or(usize::MAX);
@@ -337,16 +337,16 @@ impl Run {
         let u64_at = |i: usize| u64::from_le_bytes(f[i..i + 8].try_into().unwrap());
         let u32_at = |i: usize| u32::from_le_bytes(f[i..i + 4].try_into().unwrap());
         if (&f[..8] != MAGIC && &f[..8] != MAGIC_KINDS) || crc32c::crc32c(&f[..56]) != u32_at(56) {
-            return Err(corrupt("footer doesn't check out".into()));
+            return Err(corrupt("bad footer magic or checksum".into()));
         }
         let (kinds, blocks_end) = if &f[..8] == MAGIC_KINDS {
             if bytes < (FOOTER + KINDS_BYTES) as u64 {
-                return Err(corrupt("shorter than a footer and its kinds".into()));
+                return Err(corrupt("too short for footer and kinds".into()));
             }
             let mut k = [0u8; KINDS_BYTES];
             let at = bytes - (FOOTER + KINDS_BYTES) as u64;
             file.read_exact_at(&mut k, at)?;
-            let kinds = Kinds::parse(&k).ok_or_else(|| corrupt("its kinds don't check out".into()))?;
+            let kinds = Kinds::parse(&k).ok_or_else(|| corrupt("bad kinds section".into()))?;
             (kinds, at)
         } else {
             (Kinds::ALL, bytes - FOOTER as u64)
@@ -358,7 +358,7 @@ impl Run {
         let (levels, entries, covered) = (u32_at(20), u64_at(24), u64_at(32));
         let dels = u64::from(u32_at(60));
         if (u64_at(40), u64_at(48)) != (lo, hi) {
-            return Err(corrupt("footer holds other flushes than its name".into()));
+            return Err(corrupt("footer flush range doesn't match file name".into()));
         }
         if levels == 0 || top.offset + top.len > blocks_end {
             return Err(corrupt("top block outside the file".into()));
@@ -566,7 +566,7 @@ impl Run {
             None => {
                 let (h, mut s) = self
                     .data_block_at(&self.max_key, cache, counts)?
-                    .ok_or_else(|| self.corrupt("its last key has no data block".into()))?;
+                    .ok_or_else(|| self.corrupt("max key has no data block".into()))?;
                 s.before = s.entries;
                 (h, s)
             }
@@ -1315,7 +1315,7 @@ impl RunWriter {
                 }
                 file.sync_data()?
             }
-            RunOut::Memory(_) => return Err(io::Error::other("a run in memory has no file")),
+            RunOut::Memory(_) => return Err(io::Error::other("in-memory run has no file")),
         }
         Ok(self.offset)
     }
@@ -1324,7 +1324,7 @@ impl RunWriter {
         self.close(covered, lo, hi)?;
         match self.out {
             RunOut::Memory(bytes) => Ok(bytes),
-            RunOut::File(_) => Err(io::Error::other("a run written to a file isn't in memory")),
+            RunOut::File(_) => Err(io::Error::other("file-backed run isn't in memory")),
         }
     }
 }
