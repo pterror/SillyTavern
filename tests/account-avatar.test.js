@@ -99,8 +99,8 @@ afterAll(async () => {
     fs.rmSync(dataRoot, { recursive: true, force: true });
 });
 
-describe('account avatar', () => {
-    test('keeps the upload as uploaded and frames its square thumbnail by the crop', async () => {
+describe('/api/users avatar', () => {
+    test('change-avatar keeps the original; change-avatar-crop sets the 120x120 thumbnail crop', async () => {
         const image = await png(300, 200);
         expect((await post('alice', '/api/users/change-avatar', { handle: 'alice', avatar: dataUrl(image) })).status).toBe(204);
 
@@ -134,7 +134,7 @@ describe('account avatar', () => {
         expect(cleared.avatar_crop).toBeNull();
     });
 
-    test('gives the original only to its account and admins', async () => {
+    test('avatar-original: 403 except for the account and admins', async () => {
         const image = await png(64, 64);
         await post('bob', '/api/users/change-avatar', { handle: 'bob', avatar: dataUrl(image) });
         expect((await get('bob', '/api/users/avatar-original/bob')).bytes.equals(image)).toBe(true);
@@ -143,7 +143,7 @@ describe('account avatar', () => {
         expect((await post('alice', '/api/users/change-avatar-crop', { handle: 'bob', crop: null })).status).toBe(403);
     });
 
-    test('drops the crop with a new upload and the image with a removal', async () => {
+    test('change-avatar: a new upload clears avatar_crop, an empty avatar removes account-avatar.png', async () => {
         await post('alice', '/api/users/change-avatar', { handle: 'alice', avatar: dataUrl(await png(300, 200)) });
         await post('alice', '/api/users/change-avatar-crop', { handle: 'alice', crop: { x: 0, y: 0, width: 50, height: 50 } });
         await post('alice', '/api/users/change-avatar', { handle: 'alice', avatar: dataUrl(await png(80, 80)) });
@@ -157,7 +157,7 @@ describe('account avatar', () => {
         expect((await post('alice', '/api/users/change-avatar-crop', { handle: 'alice', crop: null })).status).toBe(404);
     });
 
-    test('keeps an avatar stored as a data URL as the account image, uncropped', async () => {
+    test('list: moves a data URL avatar from storage to the account image, uncropped', async () => {
         await account('carol');
         const image = await png(90, 90);
         await storage.setItem(users.toAvatarKey('carol'), dataUrl(image));
@@ -169,7 +169,7 @@ describe('account avatar', () => {
         expect((await get('', String(listed?.avatar))).status).toBe(200);
     });
 
-    test('shows the default persona\'s whole image without one of its own', async () => {
+    test('me: shows the default_persona image uncropped without an account avatar', async () => {
         await account('dave');
         const directories = users.getUserDirectories('dave');
         fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({ power_user: { default_persona: 'face.png' } }));
@@ -185,7 +185,7 @@ describe('account avatar', () => {
         expect((await get('', shown.avatar)).status).toBe(200);
     });
 
-    test('shows nothing of an unknown account', async () => {
+    test('avatar: 404 for an unknown account', async () => {
         expect((await get('', '/api/users/avatar/nobody/s0000000000000000000000000000000000000000000000000000000000000000.c120x120.full.webp')).status).toBe(404);
     });
 });

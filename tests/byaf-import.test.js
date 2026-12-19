@@ -43,8 +43,7 @@ describe('BYAF import buffer handling', () => {
 
     beforeAll(async () => {
         zipBuffer = await buildByafArchive();
-        // Simulate Node's buffer pooling: the archive bytes sit at an offset inside
-        // a larger backing buffer surrounded by unrelated bytes.
+        // Node pools small Buffers: the archive sits at an offset inside a larger ArrayBuffer of unrelated bytes.
         const backing = Buffer.alloc(zipBuffer.length + 8192, 0xFF);
         zipBuffer.copy(backing, 4096);
         pooledView = backing.subarray(4096, 4096 + zipBuffer.length);
