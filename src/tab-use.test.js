@@ -38,7 +38,7 @@ test('the tab used last outlasts its store closing, as a server stopping closes 
 });
 
 /**
- * Reports the use of `session`'s tab, as a page does.
+ * Reports tab use for `session` the way the page does.
  * @param {{ root: string }} directories
  * @param {string | null} session
  */

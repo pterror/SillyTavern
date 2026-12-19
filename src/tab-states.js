@@ -3,7 +3,7 @@ import { basedOn } from './entity-values.js';
 import { readJson, writeJson } from './json-entities.js';
 
 /**
- * The areas' states for a tab (`@st/server-ui` `SessionStore`): one entity per session, a field per state by its name.
+ * Backing for `@st/server-ui` `SessionStore`: one entity per session, one field per state name.
  * @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine
  */
 
@@ -21,13 +21,13 @@ export async function readTabStates(lib, session) {
  * @param {LibraryEngine} lib
  * @param {string} session
  * @param {string} name
- * @param {unknown} value null: none
+ * @param {unknown} value null clears
  */
 export const writeTabState = (lib, session, name, value) => writeJson(lib, TYPE.tabState, session, name, value);
 
 /**
- * The key of a tab's aside: values of its own kept apart from its states, which are written whole at each change, so a
- * large one written seldom (an image) isn't written again with them. It goes and is copied with them.
+ * Key of a tab's aside entity. States are rewritten whole on each change, so large, rarely-written values (an image)
+ * live here instead. Deleted and copied along with the states.
  * @param {string} session
  */
 const asideOf = session => `${session}\u0000aside`;
@@ -36,7 +36,7 @@ const asideOf = session => `${session}\u0000aside`;
  * @param {LibraryEngine} lib
  * @param {string} session
  * @param {string} name
- * @returns {Promise<unknown>} null: none
+ * @returns {Promise<unknown>} null if absent
  */
 export const readTabAside = (lib, session, name) => readJson(lib, TYPE.tabState, asideOf(session), name);
 
@@ -44,7 +44,7 @@ export const readTabAside = (lib, session, name) => readJson(lib, TYPE.tabState,
  * @param {LibraryEngine} lib
  * @param {string} session
  * @param {string} name
- * @param {unknown} value null: none
+ * @param {unknown} value null clears
  */
 export const writeTabAside = (lib, session, name, value) => writeJson(lib, TYPE.tabState, asideOf(session), name, value);
 
@@ -62,7 +62,6 @@ export async function deleteTabStates(lib, session) {
 }
 
 /**
- * Gives `to` each state `from` has.
  * @param {LibraryEngine} lib
  * @param {string} from
  * @param {string} to

@@ -1,10 +1,10 @@
 import { TYPE } from './library-codes.js';
 import { basedOn } from './entity-values.js';
 
-/** The record of the tab session used last: its one entity's key, and the field holding the session. */
+/** Entity key and field of the last-used tab session record. */
 export const LAST_USED = Object.freeze({ key: 'last', field: 'session' });
 
-/** How long a use waits to be written, so that a burst of uses is one write. A crash within it loses only that use. */
+/** Debounce for writing tab use; a crash within the window loses only that use. */
 export const TAB_USE_WRITE_DELAY_MS = 2000;
 
 /**
@@ -16,8 +16,8 @@ export const TAB_USE_WRITE_DELAY_MS = 2000;
 const uses = new WeakMap();
 
 /**
- * Records the tab session as the one used last. Reads in this process see it at once; the record follows within
- * TAB_USE_WRITE_DELAY_MS, or at `flushTabUse`.
+ * Marks `session` as last used. Visible to this process immediately; persisted within TAB_USE_WRITE_DELAY_MS or on
+ * `flushTabUse`.
  * @param {LibraryEngine} lib
  * @param {string} session
  */
@@ -34,13 +34,13 @@ export function useTab(lib, session) {
 
 /** @param {LibraryEngine} lib */
 function schedule(lib) {
-    const timer = setTimeout(() => void flushTabUse(lib).catch(err => console.error('Recording the tab used last failed:', err)), TAB_USE_WRITE_DELAY_MS);
+    const timer = setTimeout(() => void flushTabUse(lib).catch(err => console.error('flushTabUse failed:', err)), TAB_USE_WRITE_DELAY_MS);
     timer.unref?.();
     return timer;
 }
 
 /**
- * Writes the use `useTab` holds for the store, if it isn't written yet; settles once every write asked for so far has.
+ * Persists the pending `useTab` value, if any; resolves after all writes requested so far.
  * @param {LibraryEngine} lib
  * @returns {Promise<void>}
  */
@@ -61,9 +61,9 @@ export function flushTabUse(lib) {
 }
 
 /**
- * The tab session used last, as `useTab` last recorded it in this process or, before that, as the store keeps it.
+ * Pending `useTab` value from this process, else the stored record.
  * @param {LibraryEngine} lib
- * @returns {Promise<string | null>} null when the store keeps no record of use
+ * @returns {Promise<string | null>} null if no record
  */
 export async function lastUsedTab(lib) {
     const use = uses.get(lib);

@@ -16,7 +16,7 @@ import { openReading } from '../engine/reads.js';
 const storeOf = user => userStore(/** @type {any} */ (user.directories), user.handle);
 
 /**
- * Whether a tab opened from another takes over the statement: not one of a single setting declared `copied: false`.
+ * A tab opened from another copies every statement except single-setting ones whose schema says `copied: false`.
  * @param {import('./settings-cascade.js').Statement} statement
  */
 const copied = (statement) => {
@@ -52,7 +52,7 @@ export const tabPorts = {
             if ((await store.chats.pointer(session))?.tree === tree) return null;
             nodeId = await store.chats.landingOf(tree, actor);
             if (nodeId === null) {
-                // A tree it lands at the opening of: the opening it chose there last.
+                // Landing on a tree's opening: restore the opening last chosen there.
                 const sid = await store.chats.sessionId(session);
                 const chosen = sid === null ? null : await store.chats.cardChoice(sid, tree);
                 const went = await store.chats.chooseCardGreeting({ tree, greeting: chosen && { card: chosen.card, id: chosen.id }, epoch: chosen?.epoch ?? 0, actor });

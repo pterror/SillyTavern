@@ -4,8 +4,8 @@ import { lastUsedTab } from './tab-use.js';
 const PAGE = 500;
 
 /**
- * The session a new window starts from: the window used last (`useTab`: started, or asking for something on its
- * user's behalf), else, in a store that has no such record yet, the newest tab that states anything.
+ * Source session for a new window: the last used tab (`useTab`: started or acted for the user), else, in stores
+ * without that record yet, the newest tab with statements.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @returns {Promise<string | null>}
  */
