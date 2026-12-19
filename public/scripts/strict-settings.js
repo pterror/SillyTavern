@@ -1,14 +1,13 @@
 import { SETTINGS } from '../../packages/areas/settings/settings-index.js';
 import { STRICT } from './settings-strictness.js';
 
-// While settings are strict (settings-strictness.js), the page's settings objects and the server's resolved settings
-// throw on reading or writing a key no declaration has, so a setting read under a wrong or forgotten name fails where
-// it is read instead of reading undefined. Allowed besides: symbols and what every object has (`toJSON`, `then`,
-// `constructor`...), which serializing, awaiting and inspecting read.
+// With STRICT (settings-strictness.js), page settings objects and resolved settings throw on any get or set of an
+// undeclared key, so a misspelled setting name fails at the read instead of yielding undefined. Symbols,
+// Object.prototype keys and PROBES are always allowed, since serializing, awaiting and inspecting read them.
 
 const PAGE_PATHS = Object.values(SETTINGS).flatMap(schema => schema.page ?? []);
 
-/** Keys asked of any object by what serializes it (`toJSON`) or awaits it (`then`). */
+/** Read by JSON.stringify (`toJSON`) and await (`then`) on any object. */
 const PROBES = new Set(['toJSON', 'then']);
 
 /**
@@ -25,7 +24,7 @@ const always = key => typeof key === 'symbol' || key in Object.prototype || PROB
  */
 function strict(object, declared, what) {
     const check = (/** @type {string | symbol} */ key) => {
-        if (!always(key) && !declared(/** @type {string} */ (key))) throw new Error(`${what}: ${String(key)} is no declared setting.`);
+        if (!always(key) && !declared(/** @type {string} */ (key))) throw new Error(`${what}: undeclared setting ${String(key)}`);
     };
     return new Proxy(object, {
         get(target, key, receiver) {
@@ -40,8 +39,8 @@ function strict(object, declared, what) {
 }
 
 /**
- * One of the page's settings objects (`power_user`, `oai_settings`...), strict while settings are: a key is declared
- * where a declaration's page path is the key's path or one under it.
+ * Wraps a page settings object (`power_user`, `oai_settings`, ...) when STRICT. A key is declared if some setting's
+ * page path equals `container.key` or lies under it.
  * @template {object} T
  * @param {string} container
  * @param {T} object
@@ -59,7 +58,7 @@ export function strictContainer(container, object) {
 }
 
 /**
- * Settings by name, as they resolve, strict while settings are: a key is declared where it is a setting's name.
+ * Wraps resolved settings keyed by setting name when STRICT; a key is declared if SETTINGS has it.
  * @template {object} T
  * @param {T} values
  * @returns {T}

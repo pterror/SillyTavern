@@ -1,20 +1,20 @@
-/** The most frames the stack probe goes down; a probe that reaches it found at least this many free */
+/** Stack probe depth limit; a result equal to it means at least this many frames were free. */
 export const PROBE_FRAMES = 10000;
 const OPENING_LENGTH = 200;
 
 /**
  * @typedef {object} StreamDrawRecord
- * @property {string} at when the draw began, as an ISO time
+ * @property {string} at draw start, ISO 8601
  * @property {number} messageId
- * @property {number} stackFramesFree frames the probe found free on the stack when the draw began, up to `probeFrames`
+ * @property {number} stackFramesFree at draw start, capped at `probeFrames`
  * @property {number} probeFrames
  * @property {number} textLength
- * @property {string} textOpening the text's first characters
+ * @property {string} textOpening first OPENING_LENGTH characters
  */
 
 /**
  * @param {number} [limit]
- * @returns {number} how many frames of a minimal function fit on the stack above the caller's, up to `limit`
+ * @returns {number} minimal frames that fit on the stack above the caller, capped at `limit`
  */
 export function stackFramesFree(limit = PROBE_FRAMES) {
     let depth = 0;
@@ -32,7 +32,7 @@ export function stackFramesFree(limit = PROBE_FRAMES) {
 
 /**
  * @param {unknown} error
- * @returns {boolean} whether the error is the engine running out of stack: Firefox's "too much recursion" or a RangeError
+ * @returns {boolean} true for a RangeError or Firefox's InternalError "too much recursion"
  */
 function isStackOverflow(error) {
     if (error instanceof RangeError) return true;
@@ -74,21 +74,21 @@ function overflowReport(record, error) {
 
 /**
  * @param {string} text
- * @returns {Promise<boolean>} whether it is on the clipboard
+ * @returns {Promise<boolean>} whether the copy succeeded
  */
 async function copy(text) {
     try {
         await navigator.clipboard.writeText(text);
         return true;
     } catch (error) {
-        console.warn('[stream diagnostics] Could not copy the report:', error);
+        console.warn('[stream diagnostics] clipboard write failed', error);
         return false;
     }
 }
 
 /**
- * Shows the report of a draw that ran out of stack in a toast that stays until closed, and copies it; a click on the
- * toast copies it, since a browser may refuse a copy no click asked for.
+ * On stack overflow, copies the report and shows it in a sticky toast. Clicking the toast copies again, since browsers
+ * may refuse clipboard writes without a user gesture.
  * @param {StreamDrawRecord} record
  * @param {unknown} error
  */
@@ -108,8 +108,7 @@ function drawFailed(record, error) {
 }
 
 /**
- * @returns {boolean} whether the page was opened with `?streamDiagnostics`, or `localStorage` holds `streamDiagnostics`
- *   as `on`
+ * @returns {boolean} true with `?streamDiagnostics` in the URL or `localStorage.streamDiagnostics === 'on'`
  */
 function turnedOn() {
     try {
@@ -120,8 +119,8 @@ function turnedOn() {
 }
 
 /**
- * Records, for each draw of a streamed reply, how much stack was free when it began and the text it draws; a draw that
- * runs out of stack reports its record with the error. Null when turned off, as it is decided once, when the page loads.
+ * Records free stack and text at each streamed-reply draw, and reports the record if the draw overflows the stack.
+ * Null when disabled; checked once at page load.
  * @type {{ drawBegins: typeof drawBegins, drawFailed: typeof drawFailed } | null}
  */
 export const streamDiagnostics = turnedOn() ? { drawBegins, drawFailed } : null;

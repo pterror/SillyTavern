@@ -1,17 +1,17 @@
 /**
- * @typedef {object} SiblingPlace a shown message's place among its siblings: a reply's among its parent's replies, an
- *   opening's among the tree's openings, card greetings no stored opening holds counted in
+ * @typedef {object} SiblingPlace position among siblings: replies to the same parent, or the tree's openings (counting
+ *   card greetings not yet stored as openings)
  * @property {number} index
  * @property {number} count
- * @property {true} [draft] the message is a new sibling being written, which only the page holds
+ * @property {true} [draft] a new sibling being written, not yet on the server
  */
 
-/** @type {WeakMap<object, SiblingPlace>} by the page's message object, apart from what the message says */
+/** @type {WeakMap<object, SiblingPlace>} keyed by message object, so the place stays out of the message content */
 const places = new WeakMap();
 
 /**
  * @param {object|null|undefined} message
- * @returns {SiblingPlace} the only one of its siblings when the page knows no place for it
+ * @returns {SiblingPlace} `{ index: 0, count: 1 }` when unknown
  */
 export function siblingsOf(message) {
     return (message ? places.get(message) : undefined) ?? { index: 0, count: 1 };
@@ -26,7 +26,7 @@ export function setSiblingPlace(message, place) {
 }
 
 /**
- * The place of a message the page replaced with a changed copy goes with the copy.
+ * Copies the place from `from` to its replacement `to`.
  * @param {object} from
  * @param {object} to
  */
@@ -37,15 +37,14 @@ export function carrySiblingPlace(from, to) {
 
 /**
  * @param {object|null|undefined} message
- * @returns {boolean} whether it is a new sibling being written (`SiblingPlace.draft`)
+ * @returns {boolean} `SiblingPlace.draft`
  */
 export function isDraftSibling(message) {
     return siblingsOf(message).draft === true;
 }
 
 /**
- * A message as the server sent it, for the page to show: its place among its siblings (`sibling_index`,
- * `sibling_count`) is kept apart from what it says.
+ * Strips `sibling_index` and `sibling_count` from a server message and records them as its SiblingPlace.
  * @template {Record<string, any>} T
  * @param {T} message
  * @returns {T}

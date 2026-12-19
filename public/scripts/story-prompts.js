@@ -1,7 +1,6 @@
 /**
- * One entry of a context template's prompt list: literal text (`content`), or a marker standing for a part of the
- * prompt, sent between `prefix` and `suffix`. It is sent while its condition holds; a condition's `empty` names a
- * marker by its identifier.
+ * A context template prompt entry: literal `content`, or a marker for a prompt part wrapped in `prefix`/`suffix`.
+ * Sent only while `when` holds; a condition's `empty` refers to a marker by identifier.
  * @typedef {object} StoryPrompt
  * @property {string} identifier
  * @property {string} name
@@ -51,7 +50,7 @@ export function storyPromptOrderOf(prompts) {
 }
 
 /**
- * The enabled entries of the order that name a prompt, in order.
+ * Returns the prompts of enabled order entries, in order; entries naming no prompt are skipped.
  * @param {StoryPrompt[] | undefined} prompts
  * @param {StoryPromptOrderEntry[] | undefined} promptOrder
  * @returns {StoryPrompt[]}

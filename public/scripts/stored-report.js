@@ -24,7 +24,7 @@ export function reportStoredHeader(response) {
     try {
         adopter(JSON.parse(header));
     } catch (error) {
-        console.error('Unreadable X-ST-Stored header:', header, error);
+        console.error('reportStoredHeader: invalid X-ST-Stored header', header, error);
         toastr.warning('The server stored your message, but its answer could not be read. Reload the chat before sending again, or the message may be saved twice.');
     }
 }
