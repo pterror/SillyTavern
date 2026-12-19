@@ -1,15 +1,13 @@
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from './setting-schemas.js';
 import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from './settings.js';
 
-// The settings of a connection (docs/design/settings.md, Presets): its type, the protocol or service; its mode where the
-// type has two; the URL, model and chosen secret; and each type's options. The page and upstream hold them at their own
-// paths, under the pickers they have (main API, chat completion source, text completion type): this module maps the
-// two ways, the page shown picking the paths of the type in use. Shared: the server maps the page's paths with it.
+// Maps connection settings (`connection/type`, `connection/mode`, `connection/url`, `connection/model`, options; see
+// docs/design/settings.md, Presets) to and from upstream's page paths, which are keyed by `main_api`,
+// `chat_completion_source` and text completion `type`. Also imported by the server.
 
 /**
- * Each type: `chat` the chat completion source and `text` the text completion type it is on the page; `api` the main
- * API of a type that is neither; `kobold` the KoboldAI API, whose server, when KoboldCpp, the page shows as the
- * text completion type `text`.
+ * Per connection type: `chat` = chat completion source, `text` = text completion type, `api` = `main_api` for types
+ * that are neither, `kobold` = KoboldAI API (shown as text completion type `text` when the server is KoboldCpp).
  * @type {Readonly<Record<string, Readonly<{ chat?: string, text?: string, api?: string, kobold?: true }>>>}
  */
 export const CONNECTION_TYPES = Object.freeze({
@@ -56,7 +54,7 @@ export const CONNECTION_TYPES = Object.freeze({
     horde: { api: 'koboldhorde' },
 });
 
-/** The key of each chat completion source's model under `oai_settings`. */
+/** Model key under `oai_settings`, by chat completion source. */
 const CHAT_MODEL_KEYS = Object.freeze({
     openai: 'openai_model', claude: 'claude_model', openrouter: 'openrouter_model', ai21: 'ai21_model',
     mistralai: 'mistralai_model', cohere: 'cohere_model', perplexity: 'perplexity_model', groq: 'groq_model',
@@ -67,7 +65,7 @@ const CHAT_MODEL_KEYS = Object.freeze({
     zai: 'zai_model', workers_ai: 'workers_ai_model', azure_openai: 'azure_openai_model',
 });
 
-/** The key of each text completion type's model under `textgenerationwebui_settings`; KoboldCpp and Hugging Face have none. */
+/** Model key under `textgenerationwebui_settings`, by text completion type. KoboldCpp and Hugging Face have none. */
 const TEXT_MODEL_KEYS = Object.freeze({
     mancer: 'mancer_model', togetherai: 'togetherai_model', infermaticai: 'infermaticai_model', ollama: 'ollama_model',
     openrouter: 'openrouter_model', vllm: 'vllm_model', aphrodite: 'aphrodite_model', dreamgen: 'dreamgen_model',
@@ -75,10 +73,10 @@ const TEXT_MODEL_KEYS = Object.freeze({
     generic: 'generic_model',
 });
 
-/** The text completion types whose server the user gives, each under `server_urls`; the others' is the service's own. */
+/** Text completion types with a user-set URL in `server_urls`; other types use the provider's fixed endpoint. */
 const TEXT_SERVER_TYPES = Object.freeze(['ooba', 'vllm', 'aphrodite', 'tabby', 'koboldcpp', 'llamacpp', 'ollama', 'huggingface', 'generic']);
 
-/** The text completion servers' addresses, by type: upstream's map, of which `connection/url` is the type in use's. */
+/** Upstream's URL map by text completion type; `connection/url` maps to the entry of the current type. */
 export const SERVER_URLS = 'textgenerationwebui_settings.server_urls';
 
 const KOBOLD_URL = 'kai_settings.api_server';
@@ -86,7 +84,7 @@ const CHAT = 'oai_settings';
 const TEXT = 'textgenerationwebui_settings';
 
 /**
- * Our name of the connection setting a page's path holds, if it holds one.
+ * Name of the connection setting stored at page path `path`, or undefined.
  * @param {string} path
  * @returns {string | undefined}
  */
@@ -96,7 +94,7 @@ export function connectionIdOf(path) {
 }
 
 /**
- * Whether a type is both chat and text completion, which `connection/mode` picks between.
+ * True if `type` supports both chat and text completion, so `connection/mode` applies.
  * @param {string | undefined} type
  */
 export function hasModes(type) {
@@ -105,7 +103,7 @@ export function hasModes(type) {
 }
 
 /**
- * The mode a type is used in: the one stated where it has two, else the one it implies.
+ * Effective mode: `mode` for dual-mode types (default 'chat'), otherwise the type's only mode.
  * @param {string | undefined} type
  * @param {unknown} mode `connection/mode`
  * @returns {'chat' | 'text' | undefined}
@@ -118,10 +116,10 @@ export function modeOf(type, mode) {
 }
 
 /**
- * The type and mode the page's pickers show.
+ * Connection type and mode from upstream's picker values.
  * @param {unknown} mainApi `main_api`
- * @param {unknown} source the chat completion source; none: its default
- * @param {unknown} textType the text completion type; none: its default
+ * @param {unknown} source chat completion source; nullish means the default
+ * @param {unknown} textType text completion type; nullish means the default
  * @returns {{ type: string, mode: 'chat' | 'text' } | undefined}
  */
 export function typeOfPickers(mainApi, source, textType) {
@@ -140,11 +138,10 @@ export function typeOfPickers(mainApi, source, textType) {
 }
 
 /**
- * The page's pickers for a type: the main API, and the chat completion source and text completion type shown under it,
- * each the default where it isn't the type's.
+ * Upstream picker values for `type`. `source` and `textType` fall back to their defaults when not set by the type.
  * @param {string | undefined} type
- * @param {'chat' | 'text' | undefined} mode as `modeOf` gives it
- * @param {boolean} koboldCpp whether the KoboldAI server in use is KoboldCpp
+ * @param {'chat' | 'text' | undefined} mode result of `modeOf`
+ * @param {boolean} koboldCpp true if the KoboldAI server is KoboldCpp
  * @returns {{ main_api?: string, source: string, textType: string }}
  */
 export function pickersOf(type, mode, koboldCpp) {
@@ -158,7 +155,7 @@ export function pickersOf(type, mode, koboldCpp) {
 }
 
 /**
- * The page's path of a type's model in a mode, if the page holds one.
+ * Page path of the model setting for `type` in `mode`, or undefined.
  * @param {string | undefined} type
  * @param {'chat' | 'text' | undefined} mode
  * @returns {string | undefined}
@@ -173,7 +170,8 @@ export function modelPathOf(type, mode) {
 }
 
 /**
- * The page's path of a type's URL in a mode, if the page holds one; KoboldAI's, which is two, isn't one of them.
+ * Page path of the URL setting for `type` in `mode`, or undefined. Not used for KoboldAI, which stores the URL at two
+ * paths (see KOBOLD_URL).
  * @param {string | undefined} type
  * @param {'chat' | 'text' | undefined} mode
  * @returns {string | undefined}
@@ -187,19 +185,19 @@ function urlPathOf(type, mode) {
 }
 
 /**
- * KoboldAI's API address, the server's address under `/api`.
+ * Server URL to KoboldAI API URL (appends `/api`).
  * @param {string} url
  */
 const koboldApiOf = url => (url ? `${url.replace(/\/+$/, '')}/api` : '');
 
 /**
- * A server's address from its KoboldAI API address.
+ * KoboldAI API URL to server URL (strips `/api`).
  * @param {string} api
  */
 const koboldServerOf = api => api.replace(/\/+$/, '').replace(/\/api$/, '');
 
 /**
- * The value a page's path shows when no setting states it: a type's own default, where a setting's paths have one each.
+ * Default for page path `path`: the schema's `pageDefaults[path]` if present, else the setting's `default`.
  * @param {string} path
  * @returns {unknown}
  */
@@ -217,14 +215,14 @@ function at(object, path) {
     return path.split('.').reduce((value, key) => (value && typeof value === 'object' ? value[key] : undefined), object);
 }
 
-/** The connection settings but the type, mode, model and URL: each at its page paths, read at the mode's. */
+/** Connection option settings, i.e. all except type, mode, model and URL. */
 const optionNames = () => settingNames().filter(name => schemaOf(name)?.connection !== undefined && !['type', 'mode', 'model', 'url'].includes(/** @type {string} */ (schemaOf(name)?.connection)));
 
 /**
- * The connection settings the page's settings state, by name: the type and mode from the pickers, the model and URL at
- * the type's paths in its mode, an option held at two paths at the mode's. A model the type's own default is none
- * stated (`''`), as the page shows that for none. A type with no URL path states none: its URL is kept, for the type it was set for.
- * @param {Record<string, any>} page the page's (or upstream's) settings
+ * Reads connection settings, by name, from page (or upstream) settings. An option stored at both chat and text paths
+ * is read from the current mode's path. A model equal to the type's default becomes `''`. Types without a URL path
+ * produce no `connection/url`, so the stored URL is left unchanged.
+ * @param {Record<string, any>} page page or upstream settings
  * @returns {Record<string, unknown>}
  */
 export function connectionOfPage(page) {
@@ -258,12 +256,12 @@ export function connectionOfPage(page) {
 }
 
 /**
- * The page's paths of the connection settings, as the settings resolve: the pickers of the type, the model and URL at
- * the type's paths in its mode (every other type's model its default, every other URL none), each option at each of
- * its paths. A model none states shows the type's default.
- * @param {(name: string) => unknown} resolved a connection setting's value
- * @param {(url: string) => boolean} koboldCpp whether the KoboldAI server at a URL is KoboldCpp, as last detected
- * @returns {Record<string, unknown>} values by path; none for a picker or URL path with nothing to show
+ * Inverse of `connectionOfPage`: page values by path from resolved connection settings. Model paths of other types
+ * are reset to their defaults and their URL paths to ''; an empty model leaves the default in place. Options are
+ * written to every page path they have.
+ * @param {(name: string) => unknown} resolved returns a connection setting's value
+ * @param {(url: string) => boolean} koboldCpp true if the KoboldAI server at `url` was last detected as KoboldCpp
+ * @returns {Record<string, unknown>} values by path
  */
 export function connectionPage(resolved, koboldCpp) {
     /** @type {Record<string, unknown>} */
