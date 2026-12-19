@@ -5,15 +5,15 @@ import { VIEW } from '../protocol.ts';
 import type { Counts, Stats, StatsOf, StatsView } from '../protocol.ts';
 
 export type OldPage = {
-    // The avatar of the character the character panel shows.
+    // Avatar of the character open in the character panel.
     currentCharacter(): string | null;
     failed(message: string): void;
 };
 
 export type Buttons = { character: HTMLElement };
 
-// The old page's button shows the stats of the character its panel shows. `show`: shows them in the page's tab; why
-// it couldn't, or null. Answers how to stop listening.
+// Wires the old page's button to show the current character's stats. `show` resolves to an error message, or null.
+// Returns an unsubscribe function.
 export function listenToButtons(
     buttons: Buttons,
     old: OldPage,
@@ -33,7 +33,6 @@ export function listenToButtons(
     };
 }
 
-// The stats, drawn in their page tab: those its session names.
 export function UsageStats() {
     const { client } = useTab();
     const view = client.view<StatsView>(VIEW);

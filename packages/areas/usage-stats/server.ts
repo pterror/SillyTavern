@@ -3,8 +3,8 @@ import type { Counts, StatsOf, StatsView, Stats } from './protocol.ts';
 import { defineArea, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 
-// As the store counts them: `charMsgs` counts every alternative of a reply, `swipes` the alternatives past the first
-// of each; times are milliseconds since the epoch, `genMs` milliseconds.
+// Store counts: `charMsgs` counts every swipe of a reply, `swipes` every swipe past the first. Times are milliseconds
+// since the epoch; `genMs` is milliseconds.
 export type Stored = {
     userMsgs: number;
     charMsgs: number;
@@ -18,7 +18,7 @@ export type Stored = {
 
 export type Ports = {
     totals(user: User): Promise<Stored>;
-    // A character that isn't stored has no messages.
+    // Zero counts for an unknown `avatar`.
     character(user: User, avatar: string): Promise<Stored>;
     oldStatsFile(user: User): Promise<string | null>;
 };

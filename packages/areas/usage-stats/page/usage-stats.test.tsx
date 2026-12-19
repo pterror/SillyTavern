@@ -19,7 +19,7 @@ const counts: Counts = {
     swipes: 1,
 };
 
-// The stats drawn in their tab, whose session's view is `push`ed.
+// Mounts `UsageStats` with a fake client; `push` sets its view.
 function mount() {
     const [view, setView] = createSignal<StatsView | undefined>(undefined);
     const client: Client = {

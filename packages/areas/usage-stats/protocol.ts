@@ -11,15 +11,15 @@ export type Counts = {
     generationMs: number;
     repliesWithoutTime: number;
     userMessages: number;
-    // Character replies, each counted once however many alternatives it has.
+    // Each reply counts once, regardless of its number of swipes.
     characterMessages: number;
     userWords: number;
     characterWords: number;
     swipes: number;
 };
 
-// `of` null: the tab's session names no stats to show. `all`: every chat of the user's. `oldStatsFile`: the stats file
-// kept from before the stats were counted from the stored messages, by its name in the user's folder.
+// `of: null`: the session has no stats selected. `all`: all of the user's chats. `oldStatsFile`: file name, in the
+// user's folder, of the legacy stats file kept from before stats were counted from stored messages.
 export type StatsView =
     | { of: null }
     | { of: 'all'; counts: Counts; oldStatsFile: string | null }
@@ -36,7 +36,7 @@ export const actions = {
 
 export type StatsOf = v.InferOutput<typeof of>;
 
-// For a caller that isn't a tab: the stats a show of the same would show, as a `Stats`.
+// For non-tab callers: answers the same `Stats` that `usageStats.open` would show.
 export const queries = {
     'usageStats.get': of,
 } satisfies ActionSchemas;
