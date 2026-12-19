@@ -1,37 +1,38 @@
 # Installing and updating
 
-Today: Bun and git required; `git clone`, then `start.sh` (`scripts/start.mjs`) runs `bun install` when the lockfile,
-the patches, the install settings or Bun's version changed since the last install, builds or fetches the page (`scripts/build-ui.mjs --ensure`), and fetches the engine by
-source hash from a GitHub release (`engine/fetch.js`), building it with cargo between releases (Rust). There are
-no data migrations (importing upstream's data is an import, not one). Updating is `git pull` and the same script.
+Today: Bun and git are required. `git clone`, then `start.sh` (`scripts/start.mjs`): runs `bun install` when the
+lockfile, the patches, the install settings or Bun's version changed since the last install; builds or fetches the page
+(`scripts/build-ui.mjs --ensure`); fetches the engine by source hash from a GitHub release (`engine/fetch.js`), or builds
+it with cargo between releases (Rust). No data migrations (importing upstream's data is an import, not a migration).
+Update: `git pull`, then the same script.
 
-## The goal
+## Goal
 
-Nothing to install first, nothing to build, nothing to run by hand: download, run, and from then on the app keeps
-itself current, with a way back.
+Nothing to install first, nothing to build, nothing to run by hand: download, run, and the app keeps itself current
+from then on, with a way back.
 
-## The launcher
+## Launcher
 
-A small native program (Rust: one static binary per platform, no runtime) is what the user installs and runs. It
-owns versions; the app is data to it.
+A small native program (Rust, one static binary per platform, no runtime) that the user installs and runs. It owns
+versions; the app is data to it.
 
-- **Versions side by side**: each version is a directory holding everything it needs: Node, the server, the page
-  built, the engine and every native module prebuilt for the platform. Installing a version is unpacking it next to
-  the others; switching is changing which one the launcher starts (atomic: a pointer file renamed into place). The
-  previous version stays until the next one has run, so going back is switching back.
-- **Data outside the app**: the user's data lives in the platform's data directory (XDG on Linux,
-  `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, Termux's home on Android), never in a version's
-  directory, so no update touches it. An existing checkout's `data/` is adopted where it is (the launcher records
-  its path), never copied without asking.
-- **Running**: starts the server of the current version, opens the browser at it, shows a tray icon (open, update,
-  versions, logs, quit) on desktops; runs headless where there's no desktop (servers, Docker, Termux) with the same
-  commands on its CLI (`st update`, `st versions`, `st use <version>`, `st logs`).
-- **Developers**: a git checkout is a version too (`st use ./path`), built by the checkout's own scripts, so working
-  on the app needs no second setup.
+- **Versions side by side**: each version is a directory with everything it needs: Node, the server, the built page,
+  the engine, every native module prebuilt for the platform. Install = unpack next to the others; switch = change which
+  one the launcher starts (atomic: rename a pointer file into place). The previous version stays until the next one has
+  run, so rollback is switching back.
+- **Data outside the app**: user data lives in the platform's data directory (XDG on Linux, `%APPDATA%` on Windows,
+  `~/Library/Application Support` on macOS, Termux's home on Android), never in a version directory, so no update
+  touches it. An existing checkout's `data/` is adopted in place (the launcher records its path), never copied without
+  asking.
+- **Running**: starts the current version's server, opens the browser at it, shows a tray icon (open, update, versions,
+  logs, quit) on desktops. Headless where there's no desktop (servers, Docker, Termux), with the same commands on its
+  CLI: `st update`, `st versions`, `st use <version>`, `st logs`.
+- **Developers**: a git checkout is a version too (`st use ./path`), built by the checkout's own scripts; no second
+  setup.
 
-## Fitting into the system
+## System integration
 
-The launcher's install step, per platform:
+Launcher install step per platform:
 
 | Platform | Added |
 |---|---|
@@ -40,15 +41,15 @@ The launcher's install step, per platform:
 | Linux | a `.desktop` file in `~/.local/share/applications`, icons in the hicolor theme; optional autostart; AppImage and tarball installs get it from `st integrate`, Flatpak does its own |
 | Termux | a Termux:Widget shortcut |
 
-- File associations: "Open with" for `.charx`, `.byaf`, lorebook and preset files, handed to the input handlers
-  (`core/PLAN.md`); not PNG or JSON (too generic to claim).
-- A link scheme, `sillytavern://import?url=…`, so a site's "open in SillyTavern" lands in the import handlers.
-- Uninstalling removes the app and its integration; the data stays unless the user asks for it to go.
+- File associations: "Open with" for `.charx`, `.byaf`, lorebook and preset files, passed to the input handlers
+  (`core/PLAN.md`). Not PNG or JSON (too generic to claim).
+- Link scheme `sillytavern://import?url=…`, so a site's "open in SillyTavern" reaches the import handlers.
+- Uninstall removes the app and its integration; data stays unless the user asks to remove it.
 
 ## Packages
 
-Per platform, the launcher in the platform's usual form; each fetches the current version on first run (or carries
-it, for offline installs). The platforms are all of them, mobile included, on every relevant architecture.
+Per platform, the launcher in the platform's usual form. Each fetches the current version on first run (or carries it,
+for offline installs). Every platform, mobile included, on every relevant architecture.
 
 | Platform | Form |
 |---|---|
@@ -58,50 +59,49 @@ it, for offline installs). The platforms are all of them, mobile included, on ev
 | Android | a Termux package now; an app later (OT2) |
 | Docker | the existing image, built from the same version archives |
 
-A version archive per platform is built by CI from a release commit: Node, the server, the page, the engine and the
-native modules, prebuilt and tested on that platform.
+CI builds one version archive per platform from a release commit: Node, the server, the page, the engine and the native
+modules, prebuilt and tested on that platform.
 
 ## Updating
 
-- **Where from**: releases of this fork on GitHub (the engine and page builds are released there already), with a
-  manifest per channel listing versions, their archives per platform, sizes and hashes.
-- **Trust**: every manifest and archive is signed (minisign); the launcher carries the public key and refuses
-  anything unsigned or altered. HTTPS alone isn't trusted.
-- **Channels**: release; staging (every staging commit CI passes).
-- **The flow**: the launcher checks the channel (at start and daily, never while generating); the page shows a
-  notice with what changed (the release notes); on the user's word it downloads the archive (resumable), checks its
-  signature, unpacks it beside the current version, stops the server, switches, starts the new version, and checks
-  it came up (a health check); if it didn't, it switches back by itself and says why.
-- **Rolling back**: from the tray or `st use`, any version still installed.
+- **Source**: this fork's GitHub releases (engine and page builds are already released there), with a manifest per
+  channel listing versions, their archives per platform, sizes and hashes.
+- **Trust**: every manifest and archive is signed (minisign); the launcher carries the public key and refuses anything
+  unsigned or altered. HTTPS alone isn't trusted.
+- **Channels**: release; staging (every staging commit that passes CI).
+- **Flow**: the launcher checks the channel at start and daily, never during a generation. The page shows a notice with
+  the release notes. On the user's go-ahead the launcher downloads the archive (resumable), checks its signature,
+  unpacks it beside the current version, stops the server, switches, starts the new version and health-checks it; on
+  failure it switches back by itself and says why.
+- **Rollback**: from the tray or `st use`, to any installed version.
 
-## Changes to our own data formats
+## Our own format changes
 
-While there are no users, a change to our own formats is a hard cutover: the repo keeps no code that converts or
-reads an earlier format of ours, and a store opens without checking what format it was written in. Data that must be
-carried over (the developer's own) is converted by a throwaway script run from outside the repo, never committed.
-Upstream SillyTavern's data is imported; that is not a migration, and it stays. How our own formats change once there
-are users is not decided.
+While there are no users, a change to our own formats is a hard cutover: the repo keeps no code that converts or reads
+an earlier format of ours, and a store opens without checking its format. Data that must carry over (the developer's
+own) is converted by a throwaway script run from outside the repo, never committed. Importing upstream SillyTavern's
+data is not a migration and stays. How our formats change once there are users is not decided.
 
-## Also
+## start.sh, Start.bat and config
 
 - `start.sh` / `Start.bat` stay: git installs, their guides, Termux and headless setups, and third-party installers
-  (SillyTavern Launcher, Pinokio, StabilityMatrix) call them. They become thin: in a launcher install they hand
-  off to the launcher; in a plain checkout they run it as a version, as now (dependencies, the page and engine fetched
-  or built, then start).
+  (SillyTavern Launcher, Pinokio, StabilityMatrix) call them. They become thin: in a launcher install they hand off to
+  the launcher; in a plain checkout they run it as a version, as now (dependencies, page and engine fetched or built,
+  then start).
 - Remote access (`Remote-Link.cmd`) and the config file become launcher settings shown in the page.
 
-## Running elsewhere, and reaching it
+## Headless and remote access
 
 ### Headless
 
 A one-line install (downloads the launcher, checks its signature) that installs it as a service: a systemd unit on
 Linux, a launchd agent on macOS, a Windows service. Everything over SSH with `st` (status, logs, update, versions,
-rollback); updates on a schedule the user sets, never during a generation, with the health check and rollback.
+rollback). Updates run on a user-set schedule, never during a generation, with the health check and rollback.
 
-### From other devices
+### Access from other devices
 
-One "Access from other devices" setup in the page, a choice per situation that writes the few settings it needs
-(listen addresses, allowed ranges, login, TLS):
+One "Access from other devices" setup in the page: a choice per situation, writing the few settings it needs (listen
+addresses, allowed ranges, login, TLS):
 
 | Situation | What it sets up |
 |---|---|
@@ -111,5 +111,5 @@ One "Access from other devices" setup in the page, a choice per situation that w
 | public, with a domain | HTTPS by ACME (Let's Encrypt) itself, or behind the user's reverse proxy (Caddy, nginx) with trusted proxy headers |
 | tunnel | Cloudflare Tunnel (what `Remote-Link.cmd` does), run by the launcher |
 
-Always: localhost only until one is chosen; never beyond localhost without a login; never public without HTTPS; the
-page shows how and from where it is reachable now.
+Invariants: localhost only until a choice is made; never beyond localhost without a login; never public without HTTPS;
+the page shows how and from where the app is reachable now.
