@@ -14,10 +14,10 @@ import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
 import { characterEditorPage } from './character-editor-page.js';
 
-/** Where the page kept the messages pinned to the welcome screen, before pins were the server's. */
+/** Legacy accountStorage key for welcome-screen pins, from before the server stored them. */
 const OLD_PINS_KEY = 'pinnedChats';
 
-/** @type {string | null} the session old code acted for when it last looked */
+/** @type {string | null} Last `sessionHeaderValue()` seen by `chatTabChanged`. */
 let oldSession = null;
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
@@ -36,7 +36,7 @@ const tabsOldPage = {
 };
 
 /**
- * Gives the server the pins the page kept, once.
+ * One-time migration of OLD_PINS_KEY pins to the server; the key is removed once the server accepts them.
  * @param {ReturnType<typeof start>} started
  */
 function takeOldPins(started) {
@@ -51,11 +51,11 @@ function takeOldPins(started) {
             else if (typeof pin.avatar === 'string' && pin.avatar !== '') pins.push({ chat: { avatar: pin.avatar }, nodeId: pin.node_id });
         }
     } catch (error) {
-        console.warn('The pins the page kept are unreadable; they are dropped.', error);
+        console.warn('takeOldPins: unparseable pinnedChats, dropping', error);
     }
     void started.takePins(pins).then(taken => {
         if (taken.ok) accountStorage.removeItem(OLD_PINS_KEY);
-        else console.error('The pins the page kept were not taken:', taken.error);
+        else console.error('takeOldPins: server rejected pins:', taken.error);
     });
 }
 
@@ -66,12 +66,12 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
-        if (!found) throw new Error(`The new page's container #${id} is missing`);
+        if (!found) throw new Error(`startNewUi: missing container #${id}`);
         return found;
     };
     const one = (/** @type {string} */ selector) => {
         const found = document.querySelector(selector);
-        if (!(found instanceof HTMLElement)) throw new Error(`The new page's element ${selector} is missing`);
+        if (!(found instanceof HTMLElement)) throw new Error(`startNewUi: missing element ${selector}`);
         return found;
     };
     const started = start({

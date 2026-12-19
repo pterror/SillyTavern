@@ -36,14 +36,14 @@ function post(route, body) {
 async function fetchItemization(nodeId) {
     const response = await post('message', { node_id: nodeId });
     if (response.status === 404) return null;
-    if (!response.ok) throw new Error(`the server answered ${response.status}`);
+    if (!response.ok) throw new Error(`fetchItemization: HTTP ${response.status}`);
     return response.json();
 }
 
 async function clearItemizedPrompts() {
     try {
         const response = await post('clear', {});
-        if (!response.ok) throw new Error(`the server answered ${response.status}`);
+        if (!response.ok) throw new Error(`clearItemizedPrompts: HTTP ${response.status}`);
         itemizedPrompts = [];
     } catch (error) {
         console.error('Error clearing itemized prompts', error);
@@ -53,7 +53,7 @@ async function clearItemizedPrompts() {
 
 /**
  * @param {ChatMessage | undefined} message
- * @returns {boolean} whether the message has a prompt breakdown to show
+ * @returns {boolean} True if the message has a stored prompt itemization.
  */
 export function hasItemizedPrompt(message) {
     return message !== undefined && !message.is_user && message.extra?.[ITEMIZED_PROMPT_FLAG] === true;
@@ -117,7 +117,7 @@ const PART_VIEWS = {
 };
 
 /**
- * Upstream's export: the prompt view's values for an itemization, as the server counted it.
+ * Kept for upstream API compatibility: prompt view template params for an itemization, with server-side token counts.
  * @param {Record<string, any>[]} itemizedPrompts
  * @param {number} thisPromptSet
  * @param {number} incomingMesId
@@ -275,15 +275,15 @@ const UPSTREAM_BATCH_CHATS = 200;
 const UPSTREAM_BATCH_BYTES = 4 * 1024 * 1024;
 const UPSTREAM_WARNED_KEY = 'itemized_prompts_upstream_left_out';
 
-/** @type {Promise<void>} the import running, which the next waits for */
+/** @type {Promise<void>} Tail of the import queue; imports run one at a time. */
 let importingUpstream = Promise.resolve();
 
-/** @type {JQuery<HTMLElement> | null} the warning of what the last import left out, while it shows */
+/** @type {JQuery<HTMLElement> | null} Open toast listing entries the last import skipped. */
 let leftOutWarning = null;
 
 /**
- * Imports upstream's itemized prompts this browser holds, once any import already running is done, and warns about
- * what is left out: the warning shown is the last import's.
+ * Imports upstream itemized prompts from this browser's localforage into the server, after any running import.
+ * Entries that fail stay in the browser and are listed in a toast, replaced by each later import's.
  * @returns {Promise<void>}
  */
 export function importUpstreamItemizedPrompts() {
@@ -306,7 +306,7 @@ async function importUpstreamNow() {
             }
         });
     } catch (error) {
-        console.warn('[itemized-prompts] reading upstream\'s itemized prompts in this browser failed', error);
+        console.warn('[itemized-prompts] reading upstream localforage store failed', error);
         return;
     }
     let batch = [];
@@ -366,7 +366,7 @@ async function importUpstreamNow() {
 
 export function initItemizedPrompts() {
     eventSource.on(event_types.APP_READY, () => {
-        importUpstreamItemizedPrompts().catch(error => console.warn('[itemized-prompts] importing upstream\'s itemized prompts failed', error));
+        importUpstreamItemizedPrompts().catch(error => console.warn('[itemized-prompts] importUpstreamItemizedPrompts failed', error));
     });
 
     registerDebugFunction('clearPrompts', 'Delete itemized prompts', 'Deletes every stored prompt breakdown.', async () => {

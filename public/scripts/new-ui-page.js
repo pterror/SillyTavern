@@ -11,9 +11,9 @@ let started = null;
 let waiting = [];
 
 /**
- * Runs `attach` now if the page has started, else once it has
+ * Runs `attach` now if the new UI has started, else when `setNewUi` is called.
  * @param {(page: import('/ui/entry.js').NewUi) => () => void} attach
- * @returns {() => void} undoes it, or keeps it from being done
+ * @returns {() => void} Detaches, or cancels the pending attach.
  */
 export function onceStarted(attach) {
     if (started) return attach(started);
@@ -39,26 +39,25 @@ export function setNewUi(page) {
 export const newUiStarted = () => started !== null;
 
 export function newUi() {
-    if (!started) throw new Error('The new page is not started yet');
+    if (!started) throw new Error('newUi: not started');
     return started;
 }
 
 /**
- * Gives an element its own focus actions (Confirm, Cancel, Next, Previous, Activate), as the page's
- * `commands.attachActions` does; ones attached before the page starts apply once it has
+ * `commands.attachActions` (Confirm, Cancel, Next, Previous, Activate), deferred until the new UI starts.
  * @param {Element} element
  * @param {FocusActions} actions
- * @returns {() => void} takes them off
+ * @returns {() => void} Detaches the actions.
  */
 export function attachActions(element, actions) {
     return onceStarted(page => page.commands.attachActions(element, actions));
 }
 
 /**
- * Registers commands, as the page's `commands.register` does, made once the page has started (their labels translated)
+ * `commands.register`, deferred until the new UI starts. `make` runs then, so its labels can be translated.
  * @param {() => Registration[0]} make
  * @param {Registration[1]} [placement]
- * @returns {() => void} takes them out
+ * @returns {() => void} Unregisters the commands.
  */
 export function registerCommands(make, placement) {
     return onceStarted(page => page.commands.register(make(), placement));

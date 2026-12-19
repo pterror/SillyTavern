@@ -32,7 +32,7 @@ const NOT_FOCUSABLE_CONTROL_CLASS = 'not_focusable';
 const DISABLED_CONTROL_CLASS = 'disabled';
 
 /** @type {MutationObserver} */
-// eslint-disable-next-line no-restricted-syntax -- watches the page from before the ban: whatever changes it is to say so
+// eslint-disable-next-line no-restricted-syntax -- legacy DOM is mutated by code that predates the ban and doesn't notify
 const observer = new MutationObserver(mutations => {
     mutations.forEach(mutation => {
         if (mutation.type === 'childList') {
@@ -123,12 +123,12 @@ function initializeScrollResetBehaviors(element = document) {
     scrollResetContainers.forEach(container => applyScrollResetBehavior(container));
 }
 
-/** Controls the browser activates by Enter or Space itself */
+/** Elements the browser already activates on Enter or Space. */
 const NATIVELY_ACTIVATED = 'button, a[href], input, select, summary, textarea';
 
 /**
- * The interactable that has focus or holds it, unless the browser activates it itself or it is disabled
- * @returns {HTMLElement | null}
+ * @returns {HTMLElement | null} Focused keyboard interactable or its nearest interactable ancestor; null if natively
+ *   activated or disabled.
  */
 function focusedInteractable() {
     const focused = document.activeElement;
@@ -152,7 +152,7 @@ export function initKeyboard() {
     initializeInteractables();
     initializeScrollResetBehaviors();
 
-    // On the root, so an element nearer the focus that has its own Activate comes first
+    // Attached at the root so any Activate action closer to the focused element takes precedence.
     attachActions(document.documentElement, {
         when: () => focusedInteractable() !== null,
         activate: () => focusedInteractable()?.click(),

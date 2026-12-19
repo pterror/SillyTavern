@@ -7,7 +7,8 @@ import { resetScrollHeight } from './utils.js';
 import { instructControls as controls, migrateInstructModeSettings } from './formatting-template-fields.js';
 
 /**
- * Shows the instruct template's values as the server resolves them for the window's range, firing no save handlers.
+ * Applies server-resolved instruct values (for this window's range) to `power_user.instruct` and the controls without
+ * triggering save handlers.
  * @param {Record<string, any>} values
  */
 export async function instructFromServer(values) {
@@ -23,7 +24,7 @@ export async function instructFromServer(values) {
 }
 
 /**
- * Shows the instruct mode settings the page loaded.
+ * Populates the instruct mode controls from `power_user.instruct`.
  */
 export async function loadInstructMode() {
     migrateInstructModeSettings(power_user.instruct);

@@ -6,13 +6,13 @@ import { siblingsOf } from './sibling-places.js';
 import { cardGreetingOf, isStoredNodeId } from './node-identity.js';
 
 /**
- * @typedef {'before' | 'after'} Side before: the previous sibling, or for the first the last, as the left arrow goes
- *   round; after: the next one
+ * @typedef {'before' | 'after'} Side `before` is the previous sibling, wrapping from the first to the last like the
+ *   left arrow; `after` is the next one.
  */
 
 /**
- * @typedef {Record<string, any>[]} NearLine a move to a sibling as the page shows it: the sibling, then the line under
- *   it, as the server sent them (each with its place among its siblings)
+ * @typedef {Record<string, any>[]} NearLine Messages shown after moving to a sibling: the sibling, then the branch below
+ *   it, as the server sent them (each with its sibling position).
  */
 
 /** @typedef {{ avatar_url: string } | { group_id: string }} ChatOwner */
@@ -20,13 +20,13 @@ import { cardGreetingOf, isStoredNodeId } from './node-identity.js';
 const HELD_MAX = 2000;
 
 /**
- * The siblings beside messages the page showed, by chat and message, with the message's place when they were read: a
- * place changed since means its siblings did.
+ * LRU cache of neighboring siblings, keyed by `keyOf(owner, node_id)`. `place` is the message's `placeKey` when
+ * fetched; a different place now means the siblings changed and the entry is stale.
  * @type {Map<string, { place: string, before: NearLine | null, after: NearLine | null }>}
  */
 const held = new Map();
 
-/** @type {Set<string>} the keys being read */
+/** @type {Set<string>} Keys with a fetch in flight. */
 const reading = new Set();
 
 /**
@@ -44,8 +44,8 @@ const placeKey = message => {
 /**
  * @param {ChatOwner} owner
  * @param {Record<string, any>} message
- * @returns {{ node_id: string } | { greeting_id: number, avatar: string } | null} how the server names it; null for
- *   one it has no name for (a sibling being written, an opening written on the page)
+ * @returns {{ node_id: string } | { greeting_id: number, avatar: string } | null} Server reference; null for messages
+ *   the server can't address (a swipe being generated, a first message composed on the page).
  */
 export function nameOf(owner, message) {
     if (isStoredNodeId(message.node_id)) return { node_id: message.node_id };
@@ -64,12 +64,11 @@ function hold(key, entry) {
 }
 
 /**
- * What a move from `message` to the sibling on `side` shows, while the page holds it at the message's place
- * @param {ChatOwner} owner the chat it is shown in
+ * @param {ChatOwner} owner
  * @param {Record<string, any>} message
  * @param {Side} side
- * @returns {NearLine | null | undefined} a copy; null when there is no sibling there; undefined when the page doesn't
- *   hold it
+ * @returns {NearLine | null | undefined} A copy of the cached line; null if there is no sibling on `side`; undefined
+ *   if not cached or stale.
  */
 export function nearSibling(owner, message, side) {
     if (typeof message?.node_id !== 'string') return undefined;
@@ -80,12 +79,12 @@ export function nearSibling(owner, message, side) {
 }
 
 /**
- * The page moved from a message to its sibling on `side`, at `place` among them: the sibling holds, on the other side,
- * the line the page showed.
+ * After moving to a sibling, caches the line just left as `reached`'s neighbor on the opposite side, so moving back is
+ * instant. No-op unless `reached` already has a fresh entry.
  * @param {ChatOwner} owner
- * @param {Record<string, any>} reached the sibling, as the page holds it
- * @param {Side} side the side of the message moved from the sibling is on
- * @param {NearLine} left the message moved from and its line, each with its place among its siblings
+ * @param {Record<string, any>} reached Sibling moved to.
+ * @param {Side} side Side `reached` was on, relative to the message left.
+ * @param {NearLine} left The message left and the branch below it.
  */
 export function keepNearSibling(owner, reached, side, left) {
     if (typeof reached?.node_id !== 'string') return;
@@ -96,7 +95,7 @@ export function keepNearSibling(owner, reached, side, left) {
 }
 
 /**
- * Forgets the siblings held for a chat, which the server is read again for: when the chat is opened.
+ * Drops cached siblings for `owner`. Call when the chat is (re)opened.
  * @param {ChatOwner | null} owner
  */
 export function forgetNearSiblings(owner) {
@@ -108,9 +107,9 @@ export function forgetNearSiblings(owner) {
 }
 
 /**
- * Reads the siblings beside each shown message that has any, which the page doesn't hold at its place yet, so a left or
- * right move shows at once.
- * @param {ChatOwner | null} owner the chat shown
+ * Prefetches neighboring siblings of every shown message that has siblings and no fresh cache entry, so swipes render
+ * without a round trip.
+ * @param {ChatOwner | null} owner
  * @returns {Promise<void>}
  */
 export async function holdNearSiblings(owner) {
@@ -142,7 +141,7 @@ export async function holdNearSiblings(owner) {
             if (near) hold(key, { place, before: near.before ?? null, after: near.after ?? null });
         });
     } catch (error) {
-        console.warn('[siblings] Could not read the siblings beside the messages shown:', error);
+        console.warn('[siblings] holdNearSiblings failed:', error);
     } finally {
         for (const { key } of wanted) reading.delete(key);
     }

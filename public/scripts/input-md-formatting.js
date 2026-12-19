@@ -1,4 +1,4 @@
-/** The marks each style wraps text in, and how far around a selection an earlier wrapping is looked for */
+/** `margin`: how many characters around the selection to search for existing marks when toggling off. */
 const MARKS = {
     bold: { marks: '**', margin: 2 },
     italic: { marks: '*', margin: 1 },
@@ -8,10 +8,10 @@ const MARKS = {
 };
 
 /**
- * Wraps the selection, or the word at the caret, of a plain textarea in a style's marks, or takes them off again
+ * Toggles `style` marks around the selection, or around the word at the caret if nothing is selected.
  * @param {HTMLTextAreaElement} textarea
  * @param {keyof typeof MARKS} style
- * @returns {boolean} whether the style is one it knows
+ * @returns {boolean} False if `style` is not in MARKS.
  */
 export function formatTextarea(textarea, style) {
     const known = MARKS[style];

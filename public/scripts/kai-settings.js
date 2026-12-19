@@ -14,7 +14,7 @@ import { getSortableDelay, versionCompare } from './utils.js';
 import { pageDefaults } from './setting-schemas.js';
 import { strictContainer } from './strict-settings.js';
 
-// The settings' defaults are their schema entries'.
+// Defaults come from the setting schema.
 export const kai_settings = strictContainer('kai_settings', pageDefaults('kai_settings'));
 
 /**
@@ -62,7 +62,7 @@ export function loadKoboldSettings(preset, settings) {
 }
 
 /**
- * Shows KoboldAI's settings as the server resolves them for the window's range.
+ * Applies server-resolved KoboldAI settings for this window's range.
  * @param {Record<string, any>} values `kai_settings`
  */
 export function koboldFromServer(values) {
@@ -70,7 +70,7 @@ export function koboldFromServer(values) {
 }
 
 /**
- * Greys out and disables the samplers, which a request using KoboldAI's own settings doesn't send.
+ * Disables the sampler controls when `gui` is set, since requests using KoboldAI GUI settings don't send them.
  * @param {boolean} gui
  */
 function showKoboldGuiSettings(gui) {
@@ -253,7 +253,7 @@ async function getStatusKobold() {
     }
 
     try {
-        // The server checks the connection as the settings have it, with the changes not yet saved.
+        // Carries unsaved settings changes so the server checks against them.
         const response = await postCarryingSettings('/api/backends/kobold/status', chatMacroScope() ?? {}, { signal: abortStatusCheck.signal });
 
         const data = await response.json();

@@ -1,16 +1,15 @@
 const PROVISIONAL_NODE_PREFIX = 'card:';
 
 /**
- * A card greeting by its character and its id (`docs/design/greeting-ids.md`), as the server names one
+ * Server reference to a card greeting (see docs/design/greeting-ids.md).
  * @typedef {{ greeting: number, avatar: string }} CardGreetingRef
  */
 
 /**
- * The card greeting a message is from: its `extra.greeting_id`, of the character who says it (`original_avatar`, a
- * group member) or else the chat's own character
+ * Uses `extra.greeting_id` and the speaker's `original_avatar` (group member), falling back to `avatar`.
  * @param {{ original_avatar?: unknown, extra?: unknown } | null | undefined} message
- * @param {string | null | undefined} avatar the chat's character; null for a group
- * @returns {CardGreetingRef | null} null for a message from no greeting
+ * @param {string | null | undefined} avatar The chat's character; null for a group.
+ * @returns {CardGreetingRef | null} Null if the message isn't a card greeting.
  */
 export function cardGreetingOf(message, avatar) {
     const greeting = /** @type {{ greeting_id?: unknown } | null | undefined} */ (message?.extra)?.greeting_id;
@@ -21,10 +20,10 @@ export function cardGreetingOf(message, avatar) {
 }
 
 /**
- * The node id of a card greeting not stored yet, the same for every alternative that is that greeting
- * @param {{ original_avatar?: unknown, extra?: unknown } | null | undefined} message an unstored opening
- * @param {string | null | undefined} avatar the chat's character; null for a group
- * @returns {string | null} null when it is no card greeting (`cardGreetingOf`)
+ * Provisional node id for an unstored card greeting. Deterministic, so every swipe of the same greeting gets the same id.
+ * @param {{ original_avatar?: unknown, extra?: unknown } | null | undefined} message Unstored first message.
+ * @param {string | null | undefined} avatar The chat's character; null for a group.
+ * @returns {string | null} Null if `cardGreetingOf` returns null.
  */
 export function unstoredGreetingNodeId(message, avatar) {
     const ref = cardGreetingOf(message, avatar);
@@ -32,7 +31,7 @@ export function unstoredGreetingNodeId(message, avatar) {
 }
 
 /**
- * The node id of an opening written on the page, not stored yet and from no card greeting: each call a new one
+ * Provisional node id for an unstored first message not from a card greeting. Random on each call.
  * @returns {string}
  */
 export function composedFirstMessageNodeId() {

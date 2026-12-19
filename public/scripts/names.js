@@ -3,7 +3,7 @@ import { newUi, onceStarted } from './new-ui-page.js';
 const NOTHING_TO_UNDO = () => {};
 
 /**
- * Held once the page has started, when an answer comes before it.
+ * Deferred until the new UI starts if called earlier.
  * @param {string} scope
  * @param {import('@st/protocol/name-styles').NameStyles} nameStyles
  */
@@ -15,7 +15,7 @@ export function setNameStyles(scope, nameStyles) {
 }
 
 /**
- * Added once the page has started, when an answer comes before it.
+ * Deferred until the new UI starts if called earlier.
  * @param {string} scope
  * @param {import('@st/protocol/name-styles').NameStyles} nameStyles
  */
@@ -27,7 +27,7 @@ export function addNameStyles(scope, nameStyles) {
 }
 
 /**
- * A thing's name as the one name renderer draws it; text alone for what has no thing to draw by.
+ * Renders a name via `newUi().names`; a plain text node when `thing` is empty.
  * @param {string | null | undefined} thing
  * @param {string} text
  * @param {{ picture?: string | null, selected?: boolean }} [options]

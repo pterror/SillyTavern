@@ -308,10 +308,10 @@ function onToggleLogprobsPanel() {
 }
 
 /**
- * Stores a new sibling of the message, its text the prompt to continue from
+ * Adds a swipe to `messageId` with `prompt` as its text, to continue generating from.
  * @param {number} messageId
  * @param {string} prompt
- * @returns {Promise<string|null>} its node
+ * @returns {Promise<string|null>} New node id; null on failure.
  */
 async function createSibling(messageId, prompt) {
     let replyText = prompt;
@@ -345,7 +345,7 @@ async function createSibling(messageId, prompt) {
     const extra = { ...structuredClone(msg.extra), from_logprobs: new Date().getTime() };
     if (shouldRerollReasoning) extra.reasoning = replyText;
     const created = await chatOpAddSwipe(messageId, shouldRerollReasoning ? '' : replyText, { extra }).catch(error => {
-        console.error('Could not store the new swipe:', error);
+        console.error('createSibling: chatOpAddSwipe failed:', error);
         return null;
     });
     return typeof created === 'string' ? created : null;

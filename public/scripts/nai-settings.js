@@ -19,14 +19,14 @@ import { strictContainer } from './strict-settings.js';
 
 const default_preamble = NOVEL_PREAMBLE.schema.default;
 const default_order = structuredClone(NOVEL_ORDER.schema.default);
-// The preset applied when the model is chosen, by model.
+// Preset applied on selecting each model.
 const default_presets = {
     'clio-v1': 'Talker-Chat-Clio',
     'kayra-v1': 'Carefree-Kayra',
     'llama-3-erato-v1': 'Erato-Dragonfruit',
 };
 
-// The settings' defaults are their schema entries'.
+// Defaults come from the setting schema.
 export const nai_settings = strictContainer('nai_settings', pageDefaults('nai_settings'));
 
 const nai_tiers = {

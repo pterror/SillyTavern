@@ -1,16 +1,16 @@
 /**
- * The macros that stand for names: `{{char}}`, `{{user}}` and `{{group}}`, in any letter case and with spaces inside the
- * braces. Every other `{{…}}` is text.
+ * Name macros are `{{char}}`, `{{user}}` and `{{group}}`, case-insensitive, with optional whitespace inside the braces.
+ * This module treats every other `{{…}}` as plain text.
  * @typedef {'char' | 'user' | 'group'} NameMacro
- * @typedef {{ user: string, char: string, group: string }} Names what each name macro stands for
+ * @typedef {{ user: string, char: string, group: string }} Names Value by name macro.
  */
 
 const NAME_MACRO = /\{\{\s*(char|user|group)\s*\}\}/gi;
 const ORIGINAL = /\{\{\s*original\s*\}\}/gi;
 
 /**
- * @param {string} source a whole macro, as written
- * @returns {NameMacro | null} the name it stands for; none when it isn't a name macro
+ * @param {string} source Whole macro as written, e.g. `{{ User }}`.
+ * @returns {NameMacro | null} Null if not a name macro.
  */
 export function nameMacroOf(source) {
     const match = /^\{\{\s*(char|user|group)\s*\}\}$/i.exec(source);
@@ -19,7 +19,7 @@ export function nameMacroOf(source) {
 
 /**
  * @param {string} text
- * @returns {{ start: number, end: number }[]} where each name macro starts and ends in the text, in order
+ * @returns {{ start: number, end: number }[]} Name macro spans in order; `end` is exclusive.
  */
 export function nameMacroSpans(text) {
     return [...text.matchAll(NAME_MACRO)].map(match => ({ start: /** @type {number} */ (match.index), end: /** @type {number} */ (match.index) + match[0].length }));
@@ -27,7 +27,7 @@ export function nameMacroSpans(text) {
 
 /**
  * @param {string} text
- * @returns {string[]} the name macros in the text, as written
+ * @returns {string[]} Name macro sources as written.
  */
 export function nameMacrosIn(text) {
     return nameMacroSpans(text).map(({ start, end }) => text.slice(start, end));
@@ -44,8 +44,8 @@ export function substituteNames(text, names) {
 
 /**
  * @param {string} text
- * @param {(source: string) => string | null | undefined} valueOf a name macro's value, by the macro as written; the
- *   macro stays as written when it has none
+ * @param {(source: string) => string | null | undefined} valueOf Value by macro source; null or undefined leaves the
+ *   macro unchanged.
  * @returns {string}
  */
 export function withNameValues(text, valueOf) {
@@ -53,8 +53,8 @@ export function withNameValues(text, valueOf) {
 }
 
 /**
- * A card's system prompt or post-history instructions, which replace the global one: `{{original}}` in it is the global
- * one, at its first place only; any other is removed
+ * For a card's system prompt or post-history instructions overriding the global one: replaces the first `{{original}}`
+ * with `original` and removes the rest.
  * @param {string} text
  * @param {string} original
  * @returns {string}
