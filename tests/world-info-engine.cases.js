@@ -179,24 +179,24 @@ function modelApply(book, entryChanges, fieldChanges) {
 }
 
 /**
- * The world info engine's tests on one engine build; each build is a test file of its own, so they run side by side.
+ * Registers the WorldInfoEngine tests for one engine build. Each build has its own test file so bun runs them in parallel.
  * @param {'native' | 'wasm'} kind
  */
 export function worldInfoEngineTests(kind) {
     if (!(/** @type {readonly string[]} */ (ENGINE_KINDS)).includes(kind)) {
-        test.skip(`the ${kind} engine`, () => {});
+        test.skip(`${kind} engine: not in ENGINE_KINDS`, () => {});
         return;
     }
     beforeAll(() => {
         engine = testEngine(kind);
     });
 
-    describe('world books vs a route model', () => {
+    describe('books: route model parity', () => {
         async function same(name, want) {
             expectSameBook(json(await books.read(name)), want);
         }
 
-        test('reads books back as written', async () => {
+        test('read and list return books as written', async () => {
             const r = rng(5);
             const want = [];
             for (let b = 0; b < 8; b++) {
@@ -211,7 +211,7 @@ export function worldInfoEngineTests(kind) {
             expect(await books.list()).toEqual(want);
         }, 120_000);
 
-        test('records only the diff of a whole-book write', async () => {
+        test('write records only changed entries', async () => {
             const r = rng(9);
             const data = makeBook(r, 40);
             await books.write('B', data);
@@ -226,7 +226,7 @@ export function worldInfoEngineTests(kind) {
             await same('B', next);
         }, 120_000);
 
-        test('matches the routes for entry actions', async () => {
+        test('createEntry, editEntry, transplant, apply and write match the route model', async () => {
             const r = rng(13);
             const a = makeBook(r, 12);
             const b = makeBook(r, 6);
@@ -291,7 +291,7 @@ export function worldInfoEngineTests(kind) {
             }
         }, 120_000);
 
-        test('updates a card copy originalData on an applied delete', async () => {
+        test('apply prunes originalData.entries of a card copy on entry delete', async () => {
             const r = rng(21);
             const data = withCardBook(makeBook(r, 5));
             await storeCardCopy('O', data);
@@ -304,7 +304,7 @@ export function worldInfoEngineTests(kind) {
             await same('O', current);
         }, 120_000);
 
-        test('duplicates and deletes books', async () => {
+        test('write copies a book; delete removes it', async () => {
             const r = rng(3);
             const data = makeBook(r, 7);
             await books.write('D', data);
@@ -320,12 +320,12 @@ export function worldInfoEngineTests(kind) {
         }, 120_000);
     });
 
-    describe('embedded book copies', () => {
+    describe('books: card copies', () => {
         async function same(name, want) {
             expectSameBook(json(await books.read(name)), want);
         }
 
-        test('creates none on write', async () => {
+        test('write and apply reject originalData with "card copy"', async () => {
             const r = rng(31);
             const plain = makeBook(r, 4);
             expect(await books.write('Copy', withCardBook(plain))).toBe('card copy');
@@ -340,8 +340,8 @@ export function worldInfoEngineTests(kind) {
     });
 
 
-    describe('engine-only behaviour', () => {
-        test('keeps a chat-bound lorebook through renames and deletes', async () => {
+    describe('books: engine-only behavior', () => {
+        test('chat metadata world_info follows rename and clears on delete', async () => {
             const { ChatEngine } = await import('../src/chat-engine.js');
             const { libraryPeople } = await import('../src/chat-people.js');
             await library.writeCard(directories, 'c.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'C', extensions: {} } }));
@@ -377,7 +377,7 @@ export function worldInfoEngineTests(kind) {
             expect(await chats.metadata(/** @type {bigint} */ (tree), null)).toEqual({ other: 1 });
         }, 120_000);
 
-        test('tracks a settings book choice by id', async () => {
+        test('book-choices: rename updates chooseRecord choices; delete drops them', async () => {
             const { CHOICE, chooseRecord, readChoices } = await import('../src/settings-model/book-choices.js');
             await library.writeCard(directories, 'c.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'C', extensions: {} } }));
             await library.writeGroup({ id: 'g1', name: 'G', members: ['c.png'], chat_id: 'g1', chats: ['g1'] });
@@ -413,7 +413,7 @@ export function worldInfoEngineTests(kind) {
             expect(await choices()).toEqual([{ 0: ['Other'] }, {}, {}, { 0: ['Other'] }]);
         }, 120_000);
 
-        test('writes and edits a large book per entry', async () => {
+        test('editEntry and write on a 12,000-entry book', async () => {
             const entries = Object.fromEntries(Array.from({ length: 12_000 }, (_, i) => [i, { uid: i, key: [`k${i}`], content: `c${i}`, displayIndex: i }]));
             await books.write('Big', { entries });
             const worldFile = /** @type {any} */ (await books.read('Big'));
@@ -422,13 +422,13 @@ export function worldInfoEngineTests(kind) {
             expect((await books.write('Big', { entries: { ...entries, 6000: { ...entries[6000], content: 'changed' } } })).records).toBe(0);
         }, 300_000);
 
-        test('finds the same book under a sanitized name', async () => {
+        test('exists and read resolve "a/b" as sanitized "ab"', async () => {
             await books.write('a/b', { entries: {} });
             expect(await books.exists('ab')).toBe(true);
             expect(await books.read('a/b')).toEqual({ entries: {} });
         });
 
-        test('round-trips a character embedded book', async () => {
+        test('writeCard round-trips data.character_book', async () => {
             const r = rng(17);
             const entries = Array.from({ length: 6 }, (_, i) => ({ keys: [`k${i}`], content: `c${i}`, extensions: { depth: i }, enabled: true, insertion_order: i, ...(i % 2 ? { id: i } : {}) }));
             const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'C', description: 'd', extensions: {}, character_book: { name: 'cb', entries, extensions: {} } } };
@@ -451,7 +451,7 @@ export function worldInfoEngineTests(kind) {
             expect(r()).toBeLessThan(1);
         }, 120_000);
 
-        test('moves links with renames and drops them on delete', async () => {
+        test('rename moves extensions.world links; delete clears them', async () => {
             const card = (/** @type {string} */ world, name = 'A') => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: { world } } });
             const worldOf = async (/** @type {string} */ avatar) => /** @type {any} */ ((await library.cards([avatar]))[0]).data.extensions.world;
             const linked = async (/** @type {string} */ world) => (await library.query({ world, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id).sort();
@@ -513,7 +513,7 @@ export function worldInfoEngineTests(kind) {
             expect(await linked('Found')).toEqual([]);
         }, 120_000);
 
-        test('keeps character links as one list led by world', async () => {
+        test('extraLinks: extensions.world leads the link list', async () => {
             const card = (/** @type {string | undefined} */ world, name = 'A') => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: world === undefined ? {} : { world } } });
             const worldOf = async (/** @type {string} */ avatar) => /** @type {any} */ ((await library.cards([avatar]))[0]).data.extensions?.world;
             const extras = (/** @type {string} */ avatar) => library.extraBookNames(avatar);
@@ -592,7 +592,7 @@ export function worldInfoEngineTests(kind) {
             expect(await library.charLoreDiffers([{ name: 1 }])).toBe(true);
         }, 120_000);
 
-        test('keeps extra books without a main world', async () => {
+        test('extraLinks: keeps extra books with an empty extensions.world', async () => {
             const card = (/** @type {string | undefined} */ world) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'N', extensions: world === undefined ? {} : { world } } });
             const worldOf = async () => /** @type {any} */ ((await library.cards(['n.png']))[0]).data.extensions?.world;
             const extras = () => library.extraBookNames('n.png');
@@ -651,7 +651,7 @@ export function worldInfoEngineTests(kind) {
             await hashCurrent();
         }, 120_000);
 
-        test('changes a link list with an empty main slot by book', async () => {
+        test('linkListRecords: handles a null main link', async () => {
             const { characterLinks, linkList, linkListRecords } = await import('../src/character-links.js');
             const names = ['A', 'B', 'C', 'D', 'E'];
             for (const name of names) await books.write(name, { entries: {} });
@@ -674,7 +674,7 @@ export function worldInfoEngineTests(kind) {
             }
         }, 120_000);
 
-        test('commits any link list change by book', async () => {
+        test('linkListRecords: commits any reorder without textEdit', async () => {
             const { linkListRecords, storedLinks } = await import('../src/character-links.js');
             const names = ['A', 'B', 'C', 'D', 'E'];
             for (const name of names) await books.write(name, { entries: {} });

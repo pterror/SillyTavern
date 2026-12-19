@@ -108,9 +108,9 @@ async function settingsVersions() {
     return (await lib.entities(/** @type {bigint[]} */ (ids))).map(e => e?.version);
 }
 
-describe('settings lorebook choices', () => {
+describe('worldbuildingWorldPorts: settings lorebook choices', () => {
 
-    test('shows a renamed book everywhere it is chosen', async () => {
+    test('renameWorld renames globalSelect and persona lorebook choices', async () => {
         await writeBook('Old');
         await writeBook('Other');
         await chooseBooks(['Old', 'Other'], { 'p.png': 'Old', 'q.png': 'Other' });
@@ -124,7 +124,7 @@ describe('settings lorebook choices', () => {
 
     });
 
-    test('unchooses a deleted book in the same commit', async () => {
+    test('deleteWorld drops the book from globalSelect and persona lorebooks', async () => {
         await writeBook('Gone');
         await writeBook('Stays');
         await chooseBooks(['Gone', 'Stays'], { 'p.png': 'Gone', 'q.png': 'Stays' });
@@ -144,7 +144,7 @@ describe('settings lorebook choices', () => {
         expect(chosen()).toEqual({ globalSelect: ['Stays'], lorebooks: { 'p.png': '', 'q.png': 'Stays' } });
     });
 
-    test('keeps world choices on a save from the page', async () => {
+    test('/api/settings/save without world_info_settings keeps globalSelect', async () => {
         await writeBook('Everywhere');
         await chooseBooks(['Everywhere'], { 'p.png': 'Everywhere' });
         const page = settingsStore.readAllSettings(directories);

@@ -56,8 +56,8 @@ async function kinds(id, field) {
     return (await books.history(id, field)).changes.map((/** @type {any} */ c) => c.kind);
 }
 
-describe('world-info history', () => {
-    test('records each committed write with author and time', async () => {
+describe('WorldInfoEngine history', () => {
+    test('history records user, session and time per write', async () => {
         await makeBook();
         const id = await entity(0);
         const before = Date.now();
@@ -84,7 +84,7 @@ describe('world-info history', () => {
         expect(fields.fields).toContain(ORDER);
     });
 
-    test('restores a deleted entry under its uid or a free one', async () => {
+    test('restore reuses the deleted uid, or the next free uid when taken', async () => {
         await makeBook();
         const id = await entity(1);
         const read = async () => /** @type {any} */ (await books.read('b')).entries;
@@ -110,7 +110,7 @@ describe('world-info history', () => {
         expect(await books.restore('b', id, ALICE)).toBe('no entry');
     });
 
-    test('records a revert as a new change', async () => {
+    test('revert adds a new change', async () => {
         await makeBook();
         const id = await entity(0);
         await books.editEntry('b', 0, { key: ['dragon'], content: 'Gone.', order: 100, displayIndex: 5 }, ALICE);
@@ -129,7 +129,7 @@ describe('world-info history', () => {
         expect(await books.revert('b', 0, '\u0001relations', first.id, ALICE)).toBe('relations change by their own actions');
     });
 
-    test('never forgets the current value', async () => {
+    test('forget rejects the current change', async () => {
         await makeBook();
         const id = await entity(0);
         const long = `${'The village keeps its watch from the tower. '.repeat(8)}`;

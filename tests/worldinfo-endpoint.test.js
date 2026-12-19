@@ -81,7 +81,7 @@ describe('readWorldInfoFile', () => {
         expect(worldInfoFiles.readWorldInfoFile(directories, '', true)).toEqual({ entries: {} });
     });
 
-    test('opens the store on this thread when closed', async () => {
+    test('opens the store synchronously after closeUserStores', async () => {
         await saveBook({ name: 'Before', data: { entries: { 0: makeEntry(0, 'kept') } } });
         await stores.closeUserStores();
         expect(worldInfoFiles.readWorldInfoFile(directories, 'Before', false).entries['0'].content).toBe('kept');
@@ -91,8 +91,8 @@ describe('readWorldInfoFile', () => {
     });
 });
 
-describe('book deletion', () => {
-    test('unlinks characters and chats and leaves no entries', async () => {
+describe('books.delete', () => {
+    test('clears extensions.world, chat world_info and deleted entries', async () => {
         const store = await stores.userStore(directories, 'u');
         const { lib, chats } = store;
         await saveBook({ name: 'Linked', data: { entries: { 0: makeEntry(0, 'Alpha'), 1: makeEntry(1, 'Beta') } } });
@@ -121,16 +121,16 @@ describe('book deletion', () => {
     });
 });
 
-describe('embedded lorebook copies', () => {
+describe('importWorldInfoFromRaw: card copies', () => {
     const copy = { entries: { 0: makeEntry(0, 'Card lore') }, originalData: { name: 'Card book', entries: [{ id: 0, keys: ['key0'], content: 'Card lore', enabled: true, insertion_order: 100 }] } };
 
-    test('stores none on import', async () => {
+    test('returns null for a book with originalData', async () => {
         expect(await saveBook({ name: 'Copy', data: copy })).toBeNull();
         expect(await getBook('Copy')).toEqual({ entries: {} });
     });
 });
 
-describe('missing books', () => {
+describe('readWorldInfo: missing books', () => {
     afterEach(() => {
         jest.restoreAllMocks();
     });
@@ -143,7 +143,7 @@ describe('missing books', () => {
         return errorSpy.mock.calls.filter(([message]) => String(message).includes(`${name}.json`)).length;
     }
 
-    test('returns an empty book and logs once per absence', async () => {
+    test('returns { entries: {} } and logs once per absence', async () => {
         const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
         for (let i = 0; i < 3; i++) {
             expect(await getBook('Ghost Get')).toEqual({ entries: {} });
@@ -158,7 +158,7 @@ describe('missing books', () => {
     });
 });
 
-describe('lorebook actions', () => {
+describe('POST /api/worldinfo/additional-books', () => {
     /**
      * @param {string} name
      * @param {object} entries
@@ -168,7 +168,7 @@ describe('lorebook actions', () => {
         expect(await saveBook({ name, data: { entries, ...extra } })).toBe(name);
     }
 
-    test('changes additional character links without writing settings', async () => {
+    test('add, remove and set extra books without writing settings', async () => {
         const { lib } = await stores.userStore(directories, 'u');
         const { readAllSettingsAsJson } = await import('../src/settings-store.js');
         const data = { name: 'Extra', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
@@ -197,8 +197,8 @@ describe('lorebook actions', () => {
 
 });
 
-describe('settings world choices', () => {
-    test('reads chat and character worlds without hashing or saving them', async () => {
+describe('/api/settings: world_info_settings.world_info', () => {
+    test('serves charLore without keyHashes; ignores client writes', async () => {
         const { lib } = await stores.userStore(directories, 'u');
         const { readSettingsAtPaths, writeSettingsKeys } = await import('../src/settings-store.js');
         const data = { name: 'Lore', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
