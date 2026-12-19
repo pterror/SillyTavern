@@ -29,8 +29,8 @@ function tempRoot() {
     return dir;
 }
 
-describe('user stores', () => {
-    test('creates a store marked for default tags for a new user', async () => {
+describe('userStore', () => {
+    test('returns one store per root, marked tags_seed_pending when new', async () => {
         const root = path.join(tempRoot(), 'u');
         fs.mkdirSync(root);
         const first = stores.userStore({ root });
@@ -45,7 +45,7 @@ describe('user stores', () => {
         expect((await again.lib.tags.byIds(['t1'])).tags.map((/** @type {any} */ t) => t.name)).toEqual(['One']);
     });
 
-    test('shares the thread store with userStore()', async () => {
+    test('shares its store with engineStoreHere', async () => {
         const root = path.join(tempRoot(), 'u');
         fs.mkdirSync(root);
         const here = stores.engineStoreHere({ root });
@@ -57,7 +57,7 @@ describe('user stores', () => {
         expect(here.worldBookSync('Shared').entries).toHaveLength(1);
     });
 
-    test('serves the standard user', async () => {
+    test('serves lib, people and chats queries on the standard-user fixture', async () => {
         const root = path.join(tempRoot(), 'u');
         /** @type {any} */
         const directories = { root };

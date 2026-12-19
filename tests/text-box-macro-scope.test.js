@@ -41,7 +41,7 @@ beforeAll(async () => {
     textBoxes.initTextBoxes({ macroScope: () => open, macroPerson: () => null, t: (/** @type {any} */ s) => s });
 });
 
-test('fills macros from the open chat in a text box made at page start', () => {
+test('promptTextPorts: reads the macro scope from the open chat at use time', () => {
     const ports = textBoxes.promptTextPorts({});
     open = { avatar_url: 'Bo.png' };
     ports.reader(/** @type {any} */ ({ textContent: '' })).show('{{user}}');
@@ -51,7 +51,7 @@ test('fills macros from the open chat in a text box made at page start', () => {
     expect(made.map(values => values.scope())).toEqual([{ group_id: 'g' }, { group_id: 'g' }]);
 });
 
-test('keeps a given scope whichever chat is open', () => {
+test('promptTextPorts: keeps a given scope regardless of the open chat', () => {
     made.length = 0;
     const fixed = { avatar_url: 'Cy.png' };
     const ports = textBoxes.promptTextPorts({ scope: () => fixed });

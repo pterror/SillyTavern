@@ -66,8 +66,8 @@ async function cardPng(/** @type {string} */ name) {
     return write(image, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name, data: { name, description: 'dropped in', first_mes: 'Hello.' } }));
 }
 
-describe('user created at runtime', () => {
-    test('picks up dropped PNGs until deleted, which closes its store', async () => {
+describe('POST /api/users/create', () => {
+    test('watches PNGs dropped into characters/ until /api/users/delete closes the user store', async () => {
         const codes = await import('../src/library-codes.js');
         const { getUserDirectories } = await import('../src/users.js');
         process.chdir(dataRoot);
