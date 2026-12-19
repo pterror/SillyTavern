@@ -22,8 +22,8 @@ const isAppReady = page => page.evaluate(() => window['__appReady'] === true);
 /** @param {import('@playwright/test').Page} page */
 const syncFailedToast = page => page.locator('#toast-container .toast-title', { hasText: 'Character sync failed' });
 
-test.describe('character residency failure at boot', () => {
-    test('reaches APP_READY with a toast when /changes never responds', async ({ page }) => {
+test.describe('boot with failing /api/characters/changes', () => {
+    test('reaches APP_READY and shows the Character sync failed toast when the request never responds', async ({ page }) => {
         await page.clock.install();
         await page.route('**/api/characters/changes', () => {});
         await testSetup.awaitST({ page });

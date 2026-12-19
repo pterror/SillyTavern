@@ -6,7 +6,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-test('finishes a user message edit on Ctrl+Enter without regenerating', async ({ page }) => {
+test('.mes_edit: Ctrl+Enter saves a user message edit without the Regenerate Message popup', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'CtrlEnterEdit');
     await openCharacter(page, avatar);

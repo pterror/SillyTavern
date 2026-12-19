@@ -12,16 +12,16 @@ const editorTab = (page, name) => page.locator('.tab-strip-tab', { hasText: `Cha
 const editor = page => page.locator('.page-tab[data-page="character"]:not([hidden]) .character-editor-page');
 
 /**
- * The shown editor's field tab
+ * The visible editor's `.character-editor-tab` for `tab`
  * @param {import('@playwright/test').Page} page
- * @param {string} tab as `char_info/tab` names it
+ * @param {string} tab a `char_info/tab` value
  */
 const fieldTab = (page, tab) => editor(page).locator(`.character-editor-tab[data-tab="${tab}"]`);
 
 /**
- * The shown editor's field of a tab, shown
+ * Selects the field tab and returns its visible `.cm-content`
  * @param {import('@playwright/test').Page} page
- * @param {string} tab as `char_info/tab` names it
+ * @param {string} tab a `char_info/tab` value
  */
 async function field(page, tab) {
     await fieldTab(page, tab).click();
@@ -32,7 +32,7 @@ async function field(page, tab) {
 const pagerOf = page => editor(page).locator('.character-editor-greetings');
 
 /**
- * The greeting the shown editor's pager shows: its editor, among those it keeps for the greetings shown before
+ * The unhidden greeting's `.cm-content`; the pager keeps hidden editors for greetings shown before
  * @param {import('@playwright/test').Page} page
  */
 const shownGreeting = page => pagerOf(page).locator('.character-editor-greeting:not([hidden]) .cm-content');
@@ -41,8 +41,8 @@ const shownGreeting = page => pagerOf(page).locator('.character-editor-greeting:
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  * @param {string} description
- * @param {string[]} [alternates] its alternate greetings
- * @returns {Promise<string>} its avatar
+ * @param {string[]} [alternates] alternate_greetings
+ * @returns {Promise<string>} the character's avatar
  */
 async function newCharacter(page, name, description, alternates = []) {
     return page.evaluate(async ({ name, description, alternates }) => {
@@ -62,7 +62,7 @@ async function newCharacter(page, name, description, alternates = []) {
 }
 
 /**
- * The character's description as stored
+ * The stored `data.description`, from /api/characters/get
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  * @returns {Promise<string>}
@@ -77,7 +77,7 @@ async function storedDescription(page, avatar) {
 }
 
 /**
- * The character's card as stored
+ * The stored card, from /api/characters/get
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  * @returns {Promise<any>}
@@ -92,7 +92,7 @@ async function storedCard(page, avatar) {
 }
 
 /**
- * The character's greetings as stored, in order
+ * The stored greetings, in order, from /api/characters/greetings/get
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  * @returns {Promise<string[]>}
@@ -109,7 +109,7 @@ async function storedGreetings(page, avatar) {
 }
 
 /**
- * Opens the character's editor from its row's menu in a Characters tab
+ * Opens the editor with Edit in the character row's context menu on the Characters page
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  * @param {{ modifiers?: ('Control' | 'Alt')[] }} [how]
@@ -121,7 +121,7 @@ async function editFromRow(page, avatar, { modifiers = [] } = {}) {
 }
 
 /**
- * Shows the editor tab of the character named `name`
+ * Selects the editor tab for `name` and waits for its header name
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
@@ -131,7 +131,7 @@ async function showEditor(page, name) {
 }
 
 /**
- * Opens the character's editor as the old page does (`newUi().characterEditor.open`)
+ * Opens the editor with `newUi().characterEditor.open`, as the old page does
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
@@ -141,7 +141,7 @@ async function edit(page, avatar) {
 }
 
 /**
- * Puts the caret at the end of the field's text
+ * Clicks `content` and moves the caret to the end
  * @param {import('@playwright/test').Locator} content
  */
 async function caretAtEnd(content) {
@@ -150,14 +150,14 @@ async function caretAtEnd(content) {
 }
 
 test.describe('character editor page', () => {
-    test('opens from a Characters row\'s menu, and the chat menu\'s "Edit character" shows the same tab', async ({ page }) => {
+    test('opens from the Characters row menu Edit; chat menu "Edit character" shows the same tab', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await editFromRow(page, avatar);
         await expect(editorTab(page, 'Rogue')).toHaveCount(1);
         await expect(editor(page).locator('.character-editor-name')).toHaveText('Rogue');
         await expect(await field(page, 'description')).toHaveText('A rogue.');
-        // The row the menu opened on isn't left selected
+        // Opening the context menu must not leave the row bulk-selected
         await expect(page.locator('.characters-page-rows .bulk_select_checkbox')).toHaveCount(0);
 
         await page.evaluate(async (avatar) => {
@@ -172,7 +172,7 @@ test.describe('character editor page', () => {
         await expect(editor(page).locator('.character-editor-name')).toHaveText('Rogue');
     });
 
-    test('a plain open replaces the preview tab, a Ctrl open makes a kept tab, and typing keeps a preview', async ({ page }) => {
+    test('plain open replaces the preview tab, Ctrl open adds a kept tab, typing pins a preview', async ({ page }) => {
         await testSetup.awaitST({ page });
         const rogue = await newCharacter(page, 'Rogue', 'A rogue.');
         const bard = await newCharacter(page, 'Bard', 'A bard.');
@@ -194,7 +194,7 @@ test.describe('character editor page', () => {
         await expect(editorTab(page, 'Bard')).not.toHaveClass(/\bpreview\b/);
     });
 
-    test('typing is saved as it is typed, and is there after a reload', async ({ page }) => {
+    test('saves typing as it happens and restores it after reload', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -210,7 +210,7 @@ test.describe('character editor page', () => {
         await expect(await field(page, 'description')).toHaveText('A rogue. Sneaky.');
     });
 
-    test('each tab keeps the field it shows', async ({ page }) => {
+    test('restores each tab\'s selected field tab after reload', async ({ page }) => {
         await testSetup.awaitST({ page });
         const rogue = await newCharacter(page, 'Rogue', 'A rogue.');
         const bard = await newCharacter(page, 'Bard', 'A bard.');
@@ -229,7 +229,7 @@ test.describe('character editor page', () => {
         await expect(fieldTab(page, 'personality')).toHaveAttribute('aria-selected', 'true');
     });
 
-    test('two windows on one character show each other\'s typing as it is saved', async ({ page, context }) => {
+    test('syncs typing between two pages editing one character', async ({ page, context }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         const other = await context.newPage();
@@ -250,7 +250,7 @@ test.describe('character editor page', () => {
         await expect.poll(() => storedDescription(page, avatar)).toBe('Truly A rogue. Quiet.');
     });
 
-    test('a write over text changed meanwhile is refused, laid over it and written again, losing neither', async ({ page, context }) => {
+    test('characterEditor.write: rebases a stale write and keeps both edits', async ({ page, context }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         const other = await context.newPage();
@@ -260,7 +260,7 @@ test.describe('character editor page', () => {
         const here = await field(page, 'description');
         const there = await field(other, 'description');
 
-        // The other window's write waits until this one's, made over the same word, is stored
+        // Hold `other`'s characterEditor.write until `page`'s overlapping write is stored, so `other`'s arrives stale
         /** @type {(() => void) | null} */
         let release = null;
         const released = new Promise(resolve => { release = () => resolve(undefined); });
@@ -298,7 +298,7 @@ test.describe('character editor page', () => {
         await expect(there).toHaveText(final);
     });
 
-    test('undo and redo step back and forth through the field\'s changes, by key and by button', async ({ page }) => {
+    test('undoes and redoes field changes by keyboard and by .character-editor-undo/-redo', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -321,7 +321,7 @@ test.describe('character editor page', () => {
         await expect.poll(() => storedDescription(page, avatar)).toBe('A rogue. Sly.');
     });
 
-    test('greetings are paged, typed with undo, added, moved and deleted', async ({ page }) => {
+    test('greeting pager: types with undo, adds, moves and deletes greetings', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -359,7 +359,7 @@ test.describe('character editor page', () => {
         await expect(pager.locator('.character-editor-greeting-total')).toHaveText('/ 1');
     });
 
-    test('a greeting typed to another\'s text is held, unsaved, with a link to that one', async ({ page }) => {
+    test('holds a greeting duplicating another unsaved, with .character-editor-held linking to it', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -371,7 +371,7 @@ test.describe('character editor page', () => {
         const held = pager.locator('.character-editor-held');
         await expect(held).toContainText('Not saved');
         await expect(held.locator('a')).toHaveText('1');
-        // The greeting was added with its first letter; the text that is another's is held.
+        // The add stored the first typed letter; the rest duplicates greeting 1 and is held.
         expect(await storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'H']);
         await page.keyboard.type(' Again.');
         await expect(held).toHaveCount(0);
@@ -379,7 +379,7 @@ test.describe('character editor page', () => {
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(again);
     });
 
-    test('"Show in character info" opens the editor on the opening\'s greeting', async ({ page }) => {
+    test('.mes_show_greeting opens the editor on that message\'s greeting', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.']);
         await edit(page, avatar);
@@ -401,7 +401,7 @@ test.describe('character editor page', () => {
         await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
     });
 
-    test('the character\'s note\'s depth and role, talkativeness, creator and version are saved', async ({ page }) => {
+    test('saves depth_prompt depth and role, talkativeness and creator; undo stays in the focused field', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -423,7 +423,7 @@ test.describe('character editor page', () => {
 
         await page.keyboard.press('Control+z');
         await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('');
-        // Undo in the creator field never reaches talkativeness, which focus isn't in.
+        // Undo in the creator field must not reach talkativeness, which is not focused.
         await page.keyboard.press('Control+z');
         await page.keyboard.type('Bo');
         await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('Bo');
@@ -433,7 +433,7 @@ test.describe('character editor page', () => {
         await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.talkativeness).not.toBe(0.8);
     });
 
-    test('the header favorites and renames the character, and its tab follows the name', async ({ page }) => {
+    test('header .character-editor-fav and rename are saved; the tab title follows the name', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -452,7 +452,7 @@ test.describe('character editor page', () => {
         await expect.poll(async () => (await storedCard(page, avatar)).name).toBe('Thief');
     });
 
-    test('deleting the character closes its editor tabs', async ({ page }) => {
+    test('.character-editor-delete deletes the character and closes its tabs', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -468,7 +468,7 @@ test.describe('character editor page', () => {
         }, avatar)).not.toBe(200);
     });
 
-    test('duplicate and export act on the editor\'s character', async ({ page }) => {
+    test('.character-editor-more export_json and duplicate act on the edited character', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -490,7 +490,7 @@ test.describe('character editor page', () => {
         expect(response.ok()).toBe(true);
     });
 
-    test('tags, the world link, {{original}} and token counts', async ({ page }) => {
+    test('saves tags, world link and {{original}} system_prompt; shows token counts', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -509,7 +509,7 @@ test.describe('character editor page', () => {
             const headers = stTest.context().getRequestHeaders();
             const body = JSON.stringify({ format: 'json', avatar_url: avatar });
             return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
-        }, avatar), { message: 'the export carries the app\'s tags' }).toEqual(['outlaw']);
+        }, avatar), { message: 'export data.tags carries the app\'s tags' }).toEqual(['outlaw']);
 
         await editor(page).locator('.character-editor-world-link > summary').click();
         await editor(page).locator('.character-editor-world-primary').selectOption('Eldoria');
@@ -524,7 +524,7 @@ test.describe('character editor page', () => {
         await expect.poll(async () => (await storedCard(page, avatar)).data.system_prompt).toBe('');
     });
 
-    test('an uploaded avatar is offered for cropping', async ({ page }) => {
+    test('avatar upload opens the cropper and posts /api/characters/crop', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -538,7 +538,7 @@ test.describe('character editor page', () => {
         await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.avatar_crop).toBeTruthy();
     });
 
-    test('undo and redo act on the field focus is in, never on another', async ({ page }) => {
+    test('undo and redo act only on the focused field', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -554,20 +554,20 @@ test.describe('character editor page', () => {
         await page.keyboard.press('Control+z');
         await expect(description).toHaveText('A rogue.');
         await expect.poll(() => storedDescription(page, avatar)).toBe('A rogue.');
-        // Nothing of the description is left to undo: the personality, typed later, is left too.
+        // Description history is exhausted; undo must not touch personality, though it was typed later.
         await page.keyboard.press('Control+z');
         await expect(editor(page).locator('.character-editor-undo')).toBeDisabled();
         await expect(editor(page).locator('.character-editor-redo')).toBeEnabled();
         expect((await storedCard(page, avatar)).data.personality).toBe('Quiet.');
 
-        // The header's buttons act on the shown tab's field once another tab is chosen.
+        // After a field tab switch, the header undo acts on the shown tab's field.
         await fieldTab(page, 'personality').click();
         await editor(page).locator('.character-editor-undo').click();
         await expect.poll(async () => (await storedCard(page, avatar)).data.personality).toBe('');
         expect(await storedDescription(page, avatar)).toBe('A rogue.');
     });
 
-    test('adding, moving and deleting greetings are undone from the pager, apart from their text', async ({ page }) => {
+    test('pager undo/redo covers greeting add, move and delete, apart from greeting text undo', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
@@ -603,7 +603,7 @@ test.describe('character editor page', () => {
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second.', 'Hello from Rogue.']);
         await expect(shownGreeting(page)).toHaveText('Second.');
 
-        // A greeting's text has its own undo, which the list's leaves: this undoes the move, the text stays.
+        // Greeting text has its own undo history; pager undo reverts the move and keeps the text.
         await caretAtEnd(shownGreeting(page));
         await page.keyboard.type(' Hi.');
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second. Hi.', 'Hello from Rogue.']);
@@ -612,7 +612,7 @@ test.describe('character editor page', () => {
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second. Hi.']);
     });
 
-    test('a greeting\'s text held unsaved is there still when the pager comes back to it', async ({ page }) => {
+    test('keeps a held greeting\'s unsaved text when the pager returns to it', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.']);
         await edit(page, avatar);
@@ -635,7 +635,7 @@ test.describe('character editor page', () => {
         expect((await storedGreetings(page, avatar))[1]).not.toBe('Hello from Rogue.');
     });
 
-    test('a greeting\'s write refused as stale is written again after the pager moved away', async ({ page, context }) => {
+    test('characterEditor.greetingWrite: rebases a stale write after the pager moved away', async ({ page, context }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.']);
         const other = await context.newPage();
@@ -649,7 +649,7 @@ test.describe('character editor page', () => {
             await expect(shownGreeting(each)).toHaveText('Second.');
         }
 
-        // This window's write waits until the other's, made over the same word, is stored
+        // Hold `page`'s greetingWrite until `other`'s overlapping write is stored, so `page`'s arrives stale
         /** @type {(() => void) | null} */
         let release = null;
         const released = new Promise(resolve => { release = () => resolve(undefined); });
@@ -664,7 +664,7 @@ test.describe('character editor page', () => {
             await route.fulfill({ response });
         });
         /**
-         * Types `word` over "Second" in the window's shown greeting
+         * Replaces "Second" in the shown greeting with `word`
          * @param {import('@playwright/test').Page} where
          * @param {string} word
          */
@@ -692,7 +692,7 @@ test.describe('character editor page', () => {
         await expect(shownGreeting(page)).toHaveText(final);
     });
 
-    test('two windows page through the greetings each on its own, and each keeps its place', async ({ page, context }) => {
+    test('two pages keep independent greeting pager positions across reload', async ({ page, context }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.', 'Third.']);
         const other = await context.newPage();
@@ -719,7 +719,7 @@ test.describe('character editor page', () => {
         await expect(shownGreeting(other)).toHaveText('Third.');
     });
 
-    test('"Link to source" is offered only for a card that names its source', async ({ page }) => {
+    test('.character-editor-more source is enabled only with extensions.github_repo', async ({ page }) => {
         await testSetup.awaitST({ page });
         const plain = await newCharacter(page, 'Rogue', 'A rogue.');
         const sourced = await newCharacter(page, 'Bard', 'A bard.');
@@ -739,7 +739,7 @@ test.describe('character editor page', () => {
         await expect(source).toBeEnabled();
     });
 
-    test('the header warns of a card past half the context size', async ({ page }) => {
+    test('shows .character-editor-token-warning for a card over half the context size', async ({ page }) => {
         await testSetup.awaitST({ page });
         const small = await newCharacter(page, 'Rogue', 'A rogue.');
         const large = await newCharacter(page, 'Sage', 'The sage speaks at length. '.repeat(4000));
@@ -752,7 +752,7 @@ test.describe('character editor page', () => {
         await expect(editor(page).locator('.character-editor-totals')).toHaveClass(/\bneutral_warning\b/);
     });
 
-    test('find and replace is in the formatting bar of the long fields only', async ({ page }) => {
+    test('.format-bar offers find only in long fields', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await page.evaluate(async (avatar) => {
@@ -774,9 +774,9 @@ test.describe('character editor page', () => {
     });
 });
 
-test.describe('a new character on the editor page', () => {
+test.describe('character editor page: new character', () => {
     /**
-     * Opens a new character from the Characters tab's "Create New Character"
+     * Opens a new character with the Characters page create button
      * @param {import('@playwright/test').Page} page
      */
     async function openNew(page) {
@@ -785,7 +785,7 @@ test.describe('a new character on the editor page', () => {
         await expect(editor(page).locator('.character-editor-new-name')).toBeVisible();
     }
 
-    test('is made on Create with its fields, greetings, tags and image, then its chat opens', async ({ page }) => {
+    test('Create posts /api/characters/create with fields, greetings, tags and image, then opens the chat', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openNew(page);
         const creates = [];
@@ -826,7 +826,7 @@ test.describe('a new character on the editor page', () => {
         await editor(page).locator('.character-editor-avatar-button').click();
         await (await chooser).setFiles(path.join(process.cwd(), '..', 'default', 'content', 'user-default.png'));
         await expect(editor(page).locator('.character-editor-remove-image')).toBeVisible();
-        expect(creates, 'nothing is made before Create').toEqual([]);
+        expect(creates, 'no /api/characters/create before Create').toEqual([]);
 
         const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
         await editor(page).locator('.character-editor-create').click();
@@ -846,7 +846,7 @@ test.describe('a new character on the editor page', () => {
         expect(listRequests.filter(body => /"(?:pageSize|limit|perPage)"\s*:\s*1000\b/.test(body))).toEqual([]);
     });
 
-    test('is kept through a reload, and goes with its tab without a question', async ({ page }) => {
+    test('survives reload; closing its tab discards it without a popup', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openNew(page);
         await editor(page).locator('.character-editor-new-name').fill('Kept');

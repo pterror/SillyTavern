@@ -1,10 +1,10 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-test.describe('live editor focus checks', () => {
+test.describe('.mes_editor focus', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('keeps the chat in place as an edited message grows', async ({ page }) => {
+    test('keeps #chat scrollTop while Enter grows the edited message', async ({ page }) => {
         await page.evaluate(async () => {
             // @ts-ignore
             const ctx = stTest.context();

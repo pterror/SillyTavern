@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
-test('sends the custom stop strings with a chat completion request, names filled in', async ({ page }) => {
+test('/api/generation/raw: sends custom_stopping_strings as chat completion stop with macros substituted', async ({ page }) => {
     const mock = await startOpenAICompat();
     try {
         await testSetup.awaitST({ page });

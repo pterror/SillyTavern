@@ -66,7 +66,7 @@ async function instrument(page) {
     });
 
     const log = {
-        /** The server's stream, which carries the window's views (its tabs), until a test fakes the stream */
+        /** true: pass /changes/stream through to the server, which also carries the window's views (tabs); false: fake it */
         realStream: true,
         streamStatus: 200,
         streamRetry: 86400000,
@@ -157,7 +157,8 @@ async function setSearchTerm(page, log, term) {
 }
 
 /**
- * Saves a character's description from the page, as a local character edit does.
+ * Saves `description` with `/api/characters/merge-attributes`, then calls `getOneCharacter` and `characterSaved` as a
+ * local character edit does.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  * @param {string} description
@@ -189,7 +190,7 @@ test.describe('change message ({}) on /changes/stream', () => {
         await waitForQuiet(log);
     });
 
-    test('updates an active search on a local character edit without a stream message', async ({ page }) => {
+    test('characterSaved updates an active description: search without a stream message', async ({ page }) => {
         const name = 'Localedit';
         const term = `${name}match`;
         const avatar = await page.evaluate(async name => {
@@ -214,7 +215,7 @@ test.describe('change message ({}) on /changes/stream', () => {
     });
 });
 
-test.describe('visible page re-render', () => {
+test.describe('charactersPageList scroll on re-render', () => {
     const CHARACTER_COUNT = 40;
     const SCROLLED_TO = 200;
 
@@ -288,7 +289,7 @@ test.describe('visible page re-render', () => {
         expect(await listScrollTop(page)).toBe(SCROLLED_TO);
     });
 
-    test('keeps scroll position on a list\'s refreshCurrentPage()', async ({ page }) => {
+    test('keeps scroll position on refreshCurrentPage()', async ({ page }) => {
         const term = 'Scrollkeep';
         await createCharacters(page, term);
         await page.reload();
@@ -311,7 +312,7 @@ test.describe('visible page re-render', () => {
     });
 });
 
-test.describe('background refresh', () => {
+test.describe('charactersPageList page and scroll on background refresh', () => {
     const CHARACTER_COUNT = 30;
     const PAGE_SIZE = 10;
     const SCROLLED_TO = 100;
@@ -482,7 +483,7 @@ test.describe('background refresh', () => {
         await expectPage2Cached(page, from);
     });
 
-    test.describe('when the user changes the query', () => {
+    test.describe('on a user query change', () => {
         async function expectPage1Top(page) {
             expect(await currentPage(page)).toBe(1);
             expect(await listScrollTop(page)).toBe(0);
@@ -570,7 +571,7 @@ test.describe('change stream reconnection', () => {
     /** @type {Awaited<ReturnType<typeof instrument>>} */
     let log;
 
-    /** Boots on a faked stream, which carries no views: no Characters tab can be opened. */
+    /** Boots with `log.realStream` false; the fake stream carries no views, so no Characters page can open. */
     async function bootFakeStream(page) {
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
@@ -622,7 +623,7 @@ test.describe('change stream reconnection', () => {
 
         await expect(disconnectedNotice(page)).toHaveCount(1, { timeout: 30000 });
         const { events, notice } = await page.evaluate(() => ({ events: window['__streamEvents'], notice: window['__notice'] }));
-        // The mocked stream opens, then its body ends: the browser keeps it CONNECTING and the page doesn't rebuild it.
+        // The fake stream's body ends after open, so the browser leaves it CONNECTING and the page does not rebuild it.
         expect(events.map(e => [e.type, e.readyState])).toEqual([['create', EVENT_SOURCE_CONNECTING], ['open', EVENT_SOURCE_OPEN], ['error', EVENT_SOURCE_CONNECTING]]);
         expect(notice.addedAt - events[2].at).toBeGreaterThanOrEqual(10000);
 

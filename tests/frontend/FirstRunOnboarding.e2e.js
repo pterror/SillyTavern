@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 
 test.use({ freshAccount: true });
 
-test('saves the first-run dialog result so it does not return', async ({ page }) => {
+test('.onboarding: OK saves firstRun false so the dialog does not reopen', async ({ page }) => {
     const storedFirstRun = () => page.evaluate(async () => {
         const { getRequestHeaders } = await import('./scripts/request-headers.js');
         const data = await (await fetch('/api/settings/get', { method: 'POST', headers: getRequestHeaders(), body: '{}' })).json();

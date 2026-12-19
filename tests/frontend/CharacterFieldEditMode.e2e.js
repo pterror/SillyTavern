@@ -5,7 +5,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-test('loads the app without page errors', async ({ page }) => {
+test('awaitST: loads the app without page errors', async ({ page }) => {
     /** @type {string[]} */
     const errors = [];
     page.on('pageerror', error => errors.push(String(error)));
