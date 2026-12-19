@@ -126,7 +126,7 @@ export function worldFromFile(bytes) {
     let data;
     if (bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
         data = worldInPng(bytes);
-        if (data === undefined) return { rejected: 'This picture has no world in it.' };
+        if (data === undefined) return { rejected: 'This image has no world embedded in it.' };
     } else {
         try {
             data = JSON.parse((bytes.subarray(0, UTF8_BOM.length).equals(UTF8_BOM) ? bytes.subarray(UTF8_BOM.length) : bytes).toString('utf8'));

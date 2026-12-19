@@ -97,7 +97,7 @@ export function cardEntryAsWorld(card, index) {
 /**
  * @param {string} field
  */
-export const NOT_IN_CARD_BOOKS = field => `A character's own lorebook has no ${field} for its entries.`;
+export const NOT_IN_CARD_BOOKS = field => `Entries in a character's own lorebook can't use ${field}.`;
 
 /**
  * The rejection message for the first of `fields` a card book entry can't hold, else null.

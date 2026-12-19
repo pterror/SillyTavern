@@ -154,7 +154,7 @@ function renamedKey(entry, keys, key, to) {
     const extensions = /** @type {Record<string, unknown>} */ (entry.extensions);
     return { ...renamed, extensions: { ...extensions, names: /** @type {string[]} */ (stored).map(name => (name === key ? to : name)) } };
 }
-export const CARD_ENTRY_STAYS = 'An entry doesn\'t move into or out of a character\'s own lorebook.';
+export const CARD_ENTRY_STAYS = 'Entries can\'t be moved into or out of a character\'s own lorebook.';
 
 /**
  * @param {Record<string, unknown>} current

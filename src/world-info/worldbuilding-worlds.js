@@ -18,7 +18,7 @@ export const LENGTH_ERROR = 'A world\'s name can be at most 250 bytes long.';
 const MAX_NAME_BYTES = 250;
 export const EMBEDDED_NAME_ERROR = `"${EMBEDDED_WORLD_NAME}" is kept for the lorebooks embedded in characters.`;
 const CARD_COPY_ERROR = 'This is a copy of a character\'s embedded lorebook; the character keeps its own.';
-export const CARD_BOOK_ERROR = 'A character\'s own lorebook stays with its character: it isn\'t renamed, copied, exported or used in every chat.';
+export const CARD_BOOK_ERROR = 'A character\'s own lorebook can\'t be renamed, copied, exported or used in every chat.';
 // Book field; world files and card books carry it as `description`.
 const DESCRIPTION_FIELD = 'description';
 
@@ -386,7 +386,7 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
             const imported = worldFromFile(await fs.promises.readFile(file.path));
             if ('rejected' in imported) return imported;
             const name = path.parse(file.name).name.trim();
-            if (name === '') return { rejected: 'The file needs a name for the world to take.' };
+            if (name === '') return { rejected: 'The file needs a name to use as the world name.' };
             const { fonts, ...world } = withoutPictures(imported.world);
             const kept = await putFontsOfFile(who.user.directories.root, fonts);
             const made = await writeNew(who, name, world);

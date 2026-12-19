@@ -199,7 +199,7 @@ const RELATION_KIND_MERGE_FIELD = `${EXTENSION_MARK}relationKindMergingInto:`;
 const NAMES_FIELD = `${EXTENSION_MARK}names`;
 export const NAME_SUGGESTION_FIELD = `${EXTENSION_MARK}nameSuggestion`;
 const CARD_BOOK_BULK_ERROR = 'A character\'s own lorebook is changed one entry at a time.';
-const CARD_ENTRY_STAYS_ERROR = 'An entry doesn\'t move into or out of a character\'s own lorebook.';
+const CARD_ENTRY_STAYS_ERROR = 'Entries can\'t be moved into or out of a character\'s own lorebook.';
 const TRANSFER_TARGET_MISSING = 'That world no longer exists.';
 
 /**
@@ -2541,7 +2541,7 @@ export class WorldInfoEngine {
         if (!from || from.type !== TYPE.book) return 'missing';
         if (to && characterOfBook(to) !== null) return { rejected: CARD_ENTRY_STAYS_ERROR };
         if (!to || to.type !== TYPE.book) return { rejected: TRANSFER_TARGET_MISSING };
-        if (book === toBook) return { rejected: 'The entries are in that world already.' };
+        if (book === toBook) return { rejected: 'The entries are already in that world.' };
         return this.lane([from.key, to.key], async () => {
             const [stillFrom, stillTo] = [await this.find(from.key), await this.find(to.key)];
             if (!stillFrom?.defined || stillFrom.id !== book) return 'missing';
