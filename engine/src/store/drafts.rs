@@ -1,7 +1,6 @@
-//! Drafts: the text being written, kept with what it will be sent after. That is a stored message, a chat's root (its
-//! tree: the character or group), or a card greeting not yet stored (the card and the greeting's id). A draft is a
-//! value with edits, as a text field is, but it is no part of what it follows: writing it changes no message, card,
-//! version or feed.
+//! Drafts: unsent text, keyed by the `Owner` it will be sent after (a stored message, a tree's root, or a card
+//! greeting not yet stored). Stored as a head plus edits, like a text field, but independent of its owner: writing a
+//! draft changes no message, card, version or feed.
 
 use super::StoreError;
 use super::chat::{opt_id, require_message};
@@ -11,9 +10,9 @@ use super::{library, prune, sessions};
 use crate::keyspace::val::put_u64;
 use crate::log::format::{Ctx, Record, Value, encode, kind_by_name, wtf8_to_utf16};
 
-/// A draft's head, by owner: as a text field's head
+/// Draft head by owner, in text field head format.
 pub const DRAFT: u64 = 306;
-/// A draft's edits, by owner and edit number
+/// Draft edits by (owner, edit number).
 pub const DRAFT_EDIT: u64 = 307;
 
 const AT: usize = 0;
@@ -26,13 +25,12 @@ const EDIT_TEXT: usize = 4;
 const EDIT_SESSION: usize = 5;
 const EDIT_USER: usize = 6;
 
-/// What a draft will be sent after
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {
     Message(u64),
-    /// A chat at its root: the tree
+    /// Root of a tree (character or group)
     Root(u64),
-    /// A greeting not yet stored: the card, and the greeting's id
+    /// Unstored greeting: (card, greeting id)
     Greeting(u64, u64),
 }
 
@@ -45,7 +43,7 @@ impl Owner {
         match (rec.values[AT].clone(), greeting) {
             (Value::Sel(1, m), None) => Ok(Owner::Message(m)),
             (Value::Sel(1, m), Some(_)) => Err(StoreError::Rejected(format!(
-                "a draft after message {m} has no greeting"
+                "draft after message {m} can't name a greeting"
             ))),
             (Value::Sel(_, t), None) => Ok(Owner::Root(t)),
             (Value::Sel(_, t), Some(g)) => Ok(Owner::Greeting(t, g)),
@@ -100,7 +98,7 @@ fn head(view: &View, o: Owner) -> Result<Option<Head>, StoreError> {
         .map(|b| match super::kinds::Cur::parse(&b)? {
             super::kinds::Cur::Text(h) => Ok(h),
             _ => Err(StoreError::Entry(format!(
-                "{o:?}'s draft head has another form"
+                "{o:?}: draft head is not text"
             ))),
         })
         .transpose()
@@ -114,7 +112,7 @@ fn edits(view: &View, o: Owner, h: &Head) -> Result<Vec<(Vec<u8>, Loc)>, StoreEr
     let found = view.scan(&start, &key::prefix_end(&start), h.edits() as usize)?;
     if found.len() as u64 != h.edits() {
         return Err(StoreError::Entry(format!(
-            "{o:?}'s draft has {} edit entries, its head says {}",
+            "{o:?}: draft has {} edit entries, head says {}",
             found.len(),
             h.edits()
         )));
@@ -136,12 +134,12 @@ fn materialize(view: &View, o: Owner, h: &Head) -> Result<Vec<u8>, StoreError> {
             id(&e, EDIT_REMOVED),
             bytes(&e, EDIT_TEXT),
         )
-        .ok_or_else(|| StoreError::Entry(format!("an edit of {o:?}'s draft is out of range")))?;
+        .ok_or_else(|| StoreError::Entry(format!("{o:?}: draft edit out of range")))?;
     }
     Ok(text)
 }
 
-/// The version of the draft kept after an owner (`super::basis`), if any
+/// `super::basis` version of `o`'s draft, if any.
 pub fn version(view: &View, o: Owner) -> Result<Option<u64>, StoreError> {
     match head(view, o)? {
         Some(h) => super::basis::head_version(view, |n| o.edit_key(n), &h).map(Some),
@@ -149,7 +147,6 @@ pub fn version(view: &View, o: Owner) -> Result<Option<u64>, StoreError> {
     }
 }
 
-/// The draft kept after an owner, if any
 pub fn draft(view: &View, o: Owner) -> Result<Option<Vec<u8>>, StoreError> {
     match head(view, o)? {
         Some(h) => materialize(view, o, &h).map(Some),
@@ -179,7 +176,7 @@ fn check_owner(view: &View, o: Owner) -> Result<(), StoreError> {
         Owner::Root(e) | Owner::Greeting(e, _) => {
             if library::entity_info(view, e)?.is_none() {
                 return Err(StoreError::Rejected(format!(
-                    "a draft after entity {e}, which isn't there"
+                    "draft owner: no entity {e}"
                 )));
             }
             Ok(())
@@ -187,12 +184,11 @@ fn check_owner(view: &View, o: Owner) -> Result<(), StoreError> {
     }
 }
 
-/// Drops the draft after a message going away
 pub fn message_deleted(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
     drop_draft(view, out, Owner::Message(m))
 }
 
-/// Drops the drafts at a tree's root and after each of a card's greetings, for an entity going away
+/// Drops the drafts at `e`'s tree root and after each of its greetings.
 pub fn entity_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     let mut p = key::of(DRAFT);
     put_u64(&mut p, 0);
@@ -289,8 +285,8 @@ impl Deriver for DraftEdit {
         true
     }
 
-    /// An edit of no draft, an edit that empties it, and an edit whose draft's edits would outweigh its text are
-    /// written as the whole value
+    /// Rewrites the edit as a whole `draftValue` when there is no draft yet, the result is empty, or the draft's edits
+    /// would outweigh its text.
     fn prepare(&self, rec: Record, view: &View) -> Result<Record, StoreError> {
         let o = Owner::of(&rec)?;
         let h = head(view, o)?;
@@ -327,7 +323,7 @@ impl Deriver for DraftEdit {
                     rec.values[EDIT_USER].clone(),
                 ],
             )
-            .expect("a draftValue of a draftEdit's values"));
+            .expect("draftValue from draftEdit values"));
         }
         Ok(rec)
     }
@@ -341,9 +337,9 @@ impl Deriver for DraftEdit {
         check_owner(view, o)?;
         sessions::check_actor(view, opt_id(rec, EDIT_SESSION), opt_id(rec, EDIT_USER))?;
         let h = head(view, o)?
-            .ok_or_else(|| StoreError::Entry(format!("a draftEdit of {o:?} with no draft")))?;
+            .ok_or_else(|| StoreError::Entry(format!("draftEdit of {o:?}: no draft")))?;
         let size = h.size().checked_sub(id(rec, EDIT_REMOVED)).ok_or_else(|| {
-            StoreError::Entry(format!("a draftEdit of {o:?} removes more than it has"))
+            StoreError::Entry(format!("draftEdit of {o:?}: removes more than the draft has"))
         })? + bytes(rec, EDIT_TEXT).len() as u64;
         let n = h.edits() + 1;
         out.put(o.edit_key(n), loc_bytes(at));

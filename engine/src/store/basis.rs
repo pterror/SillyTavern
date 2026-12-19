@@ -1,11 +1,10 @@
-//! What a change was computed from. A writer that computes a change from a value it read names that value's version
-//! as the change's basis; the commit is applied only while each basis is still the version of what it names, and
-//! answers `StoreError::Conflict` otherwise, writing nothing, for the writer to compute the change again from the
-//! value as it is. An edit (an offset into bytes) means nothing against bytes it wasn't computed from, so each
-//! `textEdit`, `histEdit` and `draftEdit` must name its basis.
+//! Optimistic concurrency for commits. With each change a writer sends a `Basis`: the version of the value it computed
+//! the change from. `check` applies the commit only if every basis is still current; otherwise it returns
+//! `StoreError::Conflict` and writes nothing, and the writer recomputes. `textEdit`, `histEdit` and `draftEdit` must
+//! carry a basis, since a byte offset is meaningless against bytes it wasn't computed from.
 //!
-//! A version is a log position that changes whenever the value does and is never taken again, so two states never
-//! share one. A cleaning that moves a value's records gives the same value a new version.
+//! A version is a log position: it changes whenever the value does and is never reused. Cleaning that moves a value's
+//! records gives it a new version.
 
 use super::StoreError;
 use super::chat::message_loc;
@@ -13,26 +12,23 @@ use super::derive::View;
 use super::kinds::{Head, Owner, field, key, parse_loc, parse_pos};
 use crate::log::format::{FieldRef, Record, Space, Ty, Value};
 
-/// What a basis is the version of
 #[derive(Debug, Clone, PartialEq)]
 pub enum Based {
-    /// An entity: all its values, places and parts. Its version is the position of its newest change, 0 for one with
-    /// none, as entity reads give it.
+    /// Covers all of the entity's values, places and parts. Version: position of its newest change, 0 if none (as
+    /// entity reads report it).
     Entity(u64),
-    /// One field of a message
     MessageField(u64, FieldRef),
-    /// The draft kept after an owner
     Draft(super::drafts::Owner),
 }
 
-/// A change's basis: the version of what it changes as the writer read it, `None` when it was absent
+/// `version` is what the writer read; `None` if the value was absent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Basis {
     pub of: Based,
     pub version: Option<u64>,
 }
 
-/// A basis that is no longer the version of what it names, and that version
+/// A basis that is no longer current; `now` is the current version.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stale {
     pub basis: Basis,
@@ -43,7 +39,7 @@ impl std::fmt::Display for Stale {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{:?} was computed from version {:?}, and is at {:?}",
+            "{:?}: basis version {:?}, current {:?}",
             self.basis.of, self.basis.version, self.now
         )
     }
@@ -52,7 +48,7 @@ impl std::fmt::Display for Stale {
 const EDITS: [&str; 3] = ["textEdit", "histEdit", "draftEdit"];
 
 impl Based {
-    /// What a basis given with `rec` is the version of; `None` for a kind that changes no value a basis can name
+    /// `None` for a record kind that changes nothing a basis can name.
     pub fn of(rec: &Record) -> Result<Option<Based>, StoreError> {
         if matches!(rec.kind.name, "draftValue" | "draftEdit") {
             return super::drafts::Owner::of(rec).map(|o| Some(Based::Draft(o)));
@@ -76,18 +72,18 @@ impl Based {
     }
 }
 
-/// The version of a text head: the position of the record that last made its value
+/// Position of the record that last set the head's value.
 pub(super) fn head_version(view: &View, edit_key: impl FnOnce(u64) -> Vec<u8>, head: &Head) -> Result<u64, StoreError> {
     if head.edits() == 0 {
         return Ok(head.full.pos);
     }
     let b = view
         .get(&edit_key(head.edits()))?
-        .ok_or_else(|| StoreError::Entry("a text head names an edit that isn't there".into()))?;
+        .ok_or_else(|| StoreError::Entry("text head names a missing edit".into()))?;
     Ok(parse_loc(&b)?.pos)
 }
 
-/// The version of a message's field as it is: `None` when the message or the field isn't there
+/// `None` if the message or the field is missing.
 pub fn message_field_version(view: &View, m: u64, f: &FieldRef) -> Result<Option<u64>, StoreError> {
     if message_loc(view, m)?.is_none() {
         return Ok(None);
@@ -104,7 +100,6 @@ pub fn message_field_version(view: &View, m: u64, f: &FieldRef) -> Result<Option
     Ok(None)
 }
 
-/// The version of what `of` names, as it is in `view`
 pub fn version(view: &View, of: &Based) -> Result<Option<u64>, StoreError> {
     match of {
         Based::Entity(e) => match view.get(&key::id(key::VERSION, *e))? {
@@ -116,17 +111,17 @@ pub fn version(view: &View, of: &Based) -> Result<Option<u64>, StoreError> {
     }
 }
 
-/// Refuses `records` when an edit among them names no basis, and answers a conflict when a basis is no longer the
-/// version of what it names. `view` is the store as the commit finds it, before any of its own records.
+/// Rejects an edit in `records` that has no basis; returns `Conflict` for a stale basis. `view` must not yet include
+/// the commit's own records.
 pub fn check(view: &View, records: &[Record], bases: &[Basis]) -> Result<(), StoreError> {
     for rec in records {
         if !EDITS.contains(&rec.kind.name) {
             continue;
         }
-        let of = Based::of(rec)?.expect("an edit changes a value a basis names");
+        let of = Based::of(rec)?.expect("edit kinds have a basis target");
         if !bases.iter().any(|b| b.of == of) {
             return Err(StoreError::Rejected(format!(
-                "a {} of {of:?} names no basis: an edit applies only to the value it was computed from",
+                "{} of {of:?} names no basis",
                 rec.kind.name
             )));
         }
@@ -143,12 +138,12 @@ pub fn check(view: &View, records: &[Record], bases: &[Basis]) -> Result<(), Sto
     Ok(())
 }
 
-/// The bases of `records`' edits as `view` has their versions: a test's edits computed from the store as it is
+/// Bases for `records`' edits at their current versions in `view`.
 #[cfg(test)]
 pub fn current(view: &View, records: &[Record]) -> Result<Vec<Basis>, StoreError> {
     let mut out = Vec::new();
     for rec in records.iter().filter(|r| EDITS.contains(&r.kind.name)) {
-        let of = Based::of(rec)?.expect("an edit changes a value a basis names");
+        let of = Based::of(rec)?.expect("edit kinds have a basis target");
         out.push(Basis { version: version(view, &of)?, of });
     }
     Ok(out)

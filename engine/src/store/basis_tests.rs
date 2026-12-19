@@ -132,8 +132,8 @@ fn version(s: &Store, of: &Based) -> Option<u64> {
     s.derived(|v| basis::version(v, of)).unwrap()
 }
 
-/// Two writers read a value at one version and each computes an edit from it: the first applies; the second is
-/// answered a conflict and writes nothing, and computed again from the value as it is, it applies over the first.
+/// Two writers edit from the same read: the first applies; the second gets a conflict and writes nothing, then applies
+/// once recomputed from the current value.
 fn two_writers_from_one_read(of: Based, set: impl Fn(&str) -> Record, edit: impl Fn(&str, &str) -> Record) {
     let dir = temp_dir("two-writers");
     let s = open(&dir);
