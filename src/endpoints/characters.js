@@ -113,8 +113,7 @@ class DiskCache {
     }
 
     /**
-     * Removes one entry, by its already-computed cache key (see getCacheKey()).
-     * @param {string} cacheKey
+     * @param {string} cacheKey from getCacheKey()
      */
     async invalidateKey(cacheKey) {
         if (!useDiskCache) return;
@@ -127,7 +126,7 @@ class DiskCache {
     }
 
     /**
-     * Full-corpus reconciliation, pruning entries invalidateKey() never caught. Expensive (~24 min on 330k+ files) - manual/rare use only.
+     * Prunes entries invalidateKey() missed, across all users. Slow (~24 min for 330k files); manual use only.
      * @param {import('../users.js').UserDirectoryList[]} directoriesList List of user directories
      */
     async verify(directoriesList) {
@@ -172,7 +171,7 @@ export const diskCache = new DiskCache();
 /**
  * Gets the cache key for the specified image file.
  * @param {string} inputFile - Path to the image file
- * @param {fs.Stats} [precomputedStat] Already-fetched stat for `inputFile`, to avoid statting it twice.
+ * @param {fs.Stats} [precomputedStat] stat of `inputFile`, if the caller has it
  * @returns {string} - Cache key
  */
 function getCacheKey(inputFile, precomputedStat = undefined) {
@@ -191,7 +190,7 @@ function getCacheKey(inputFile, precomputedStat = undefined) {
  * Reads the character card from the specified image file.
  * @param {string} inputFile - Path to the image file
  * @param {string} inputFormat - 'png'
- * @param {fs.Stats} [precomputedStat] See getCacheKey()'s doc comment.
+ * @param {fs.Stats} [precomputedStat] stat of `inputFile`, if the caller has it
  * @returns {Promise<string | undefined>} - Character card data
  */
 export async function readCharacterData(inputFile, inputFormat = 'png', precomputedStat = undefined) {
@@ -221,10 +220,10 @@ export async function readCharacterData(inputFile, inputFormat = 'png', precompu
 }
 
 /**
- * A character's card as stored, as JSON (use readCharacterData() for a file not yet in the library).
+ * Card JSON from the library store. For a file not yet imported, use readCharacterData().
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {string} avatar Avatar filename, e.g. `Alice.png`
- * @returns {Promise<string|undefined>} undefined when there is no such character.
+ * @returns {Promise<string|undefined>} undefined if not found
  */
 export async function readCardContent(directories, avatar) {
     const [card] = await (await userStore(directories)).lib.cards([avatar]);
@@ -271,14 +270,14 @@ export async function materializeCardPng(directories, avatar) {
  * @param {string} avatar
  * @param {string} data
  * @param {object} [o]
- * @param {string|Buffer|null} [o.image] null: the character has no image of its own, and no crop; left out keeps the stored image, if any
- * @param {Crop | null} [o.crop] the card's crop; with no image given, left out keeps the stored one
+ * @param {string|Buffer|null} [o.image] null: no image and no crop; undefined: keep the stored image
+ * @param {Crop | null} [o.crop] undefined with no `image`: keep the stored crop
  * @param {string|null} [o.contentHash]
  * @param {boolean} [o.fav]
  * @param {number} [o.dateAdded]
  * @param {{ from: string, pastChats: boolean }} [o.renamed]
  * @param {import('../greeting-items.js').GreetingModel} [o.greetings]
- * @param {string[]} [o.dropped] receives the texts of the duplicate greetings the card had, which aren't stored
+ * @param {string[]} [o.dropped] out: texts of duplicate greetings, which are not stored
  * @returns {Promise<void>}
  * @throws {ImageReadError}
  */
@@ -346,8 +345,8 @@ function cardWithCrop(card, crop) {
 }
 
 /**
- * An uploaded or given image that can't be read. Nothing is written when it's thrown; routes answer 400 with its
- * message, which names the file.
+ * Thrown before anything is written when an image can't be decoded. Routes send 400 with `message`, which names the
+ * file.
  */
 class ImageReadError extends Error {
     /**
@@ -363,8 +362,8 @@ class ImageReadError extends Error {
 }
 
 /**
- * The name a user would recognise for an image passed to writeCharacterData(): the upload's original file name when
- * it's the request's upload, else the file's own name.
+ * Display name for an image passed to writeCharacterData(): the upload's original name if `inputFile` is the
+ * request's upload, else its basename.
  * @param {string|Buffer} inputFile
  * @param {import('express').Request} request
  * @returns {string}
@@ -381,7 +380,7 @@ function imageDisplayName(inputFile, request) {
 }
 
 /**
- * Answers a failed character write: 400 with the reason for an image that couldn't be read, else 500.
+ * Sends 400 with the message for an ImageReadError, else 500.
  * @param {import('express').Response} response
  * @param {unknown} err
  */
@@ -397,8 +396,7 @@ function sendWriteFailure(response, err) {
  * @param {import('express').Request} request
  * @param {string[]} avatars
  * @param {{ shallow: boolean }} o
- * @returns {Promise<(Record<string, any> | null)[]>} a full one carries `card_greetings`, its greetings in card order with
- *   their ids (`readCardGreetings`)
+ * @returns {Promise<(Record<string, any> | null)[]>} unless `shallow`, each has `card_greetings` (readCardGreetings())
  */
 export async function characterObjects(request, avatars, { shallow }) {
     const store = await requestStore(request);
@@ -437,7 +435,7 @@ export async function characterObjects(request, avatars, { shallow }) {
 /**
  * Import a character from a YAML file.
  * @param {string} uploadPath Path to the uploaded file
- * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context Express request/response objects, the uploaded file's content hash (bulk-import dedup), and a list that receives the texts of the duplicate greetings dropped
+ * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context `contentHash`: for bulk-import dedup; `dropped`: out, texts of dropped duplicate greetings
  * @param {string|undefined} preservedFileName Preserved file name
  * @returns {Promise<string>} Internal name of the character
  */
@@ -594,7 +592,7 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
 /**
  * Import a character from a JSON file.
  * @param {string} uploadPath Path to the uploaded file
- * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context Express request/response objects, the uploaded file's content hash (bulk-import dedup), and a list that receives the texts of the duplicate greetings dropped
+ * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context `contentHash`: for bulk-import dedup; `dropped`: out, texts of dropped duplicate greetings
  * @param {string|undefined} preservedFileName Preserved file name
  * @returns {Promise<string>} Internal name of the character
  */
@@ -695,7 +693,7 @@ async function imageFileExtension(file, name) {
 /**
  * Import a character from an image with embedded card data.
  * @param {string} uploadPath Path to the uploaded file
- * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context Express request/response objects, the uploaded file's content hash (bulk-import dedup), and a list that receives the texts of the duplicate greetings dropped
+ * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context `contentHash`: for bulk-import dedup; `dropped`: out, texts of dropped duplicate greetings
  * @param {string|undefined} preservedFileName Preserved file name
  * @returns {Promise<string>} Internal name of the character
  */
@@ -943,8 +941,8 @@ function processUnsetSentinels(target, source) {
  * @param {object} updateData The merge payload to apply
  * @param {import("express").Request} request Express request object
  * @param {((data: any) => boolean) | null} [shouldSkip] Used for bulk merge filtering.
- * @param {{ destination: string, filename: string } | null} [avatarUpload] A new image, uploaded.
- * @param {import("express").Response | null} [response] Told of the tab's session when `chat` moves it.
+ * @param {{ destination: string, filename: string } | null} [avatarUpload] uploaded replacement image
+ * @param {import("express").Response | null} [response] gets the tab's session when `chat` moves it
  * @returns {Promise<{ok: boolean, error?: string, skipped?: boolean, hashes?: Object<string, number>}>}
  */
 async function mergeCharacterUpdate(avatar, updateData, request, shouldSkip = null, avatarUpload = null, response = null) {
@@ -1025,7 +1023,7 @@ async function mergeCharacterUpdate(avatar, updateData, request, shouldSkip = nu
  * @returns {void}
  */
 /**
- * The saved card's texts counted as the character editor shows them.
+ * Token counts of the saved card's fields, as the character editor shows them.
  * @param {import('express').Request} request
  * @param {string} avatar
  */
@@ -1236,13 +1234,13 @@ async function runGreetingOperation(directories, avatar, op) {
  * @property {import('../chat-engine.js').Actor | null} actor
  * @property {string} avatar
  * @property {import('../greeting-ops.js').GreetingChange} change
- * @property {{ tree: bigint, groupId: string }} [group] the group chat whose openings the answer has, one the character
- *   is a member of; the character's own chat's when absent
+ * @property {{ tree: bigint, groupId: string }} [group] group chat (with the character as member) whose openings the
+ *   answer carries; absent: the character's own chat
  */
 const greetingChangeQueues = new Map();
 
 /**
- * Runs `run` after the character's greeting changes before it, each to its end.
+ * Serializes greeting changes per character: `run` starts after earlier queued changes settle.
  * @template T
  * @param {{ directories: import('../users.js').UserDirectoryList, avatar: string }} p
  * @param {() => Promise<T>} run
@@ -1263,8 +1261,8 @@ export function changeGreetings(p) {
 }
 
 /**
- * Writes a greeting's text as `edit` decides, with history (`LibraryEngine.writeGreeting`), in the character's
- * greeting queue; the openings linked to its old text are linked to the new, and the pages hear of it as of an edit.
+ * Writes a greeting via `edit` with history (`LibraryEngine.writeGreeting`) in the character's greeting queue,
+ * relinks openings that matched the old text, and emits `greeting-edited`.
  * @template R
  * @param {{ directories: import('../users.js').UserDirectoryList, store: import('../user-stores.js').UserStore,
  *   avatar: string, id: number, edit: (current: string) => { value: string } | { refused: R },
@@ -1454,7 +1452,7 @@ router.post('/greetings/select', validateAvatarUrlMiddleware, async function (re
         const greeting = await store.lib.readGreeting(avatar, id);
         if (!greeting || hashGreetingText(greeting.text) !== expectedHash) return response.status(409).send({ ok: false, reason: 'the greeting changed or is gone' });
         const document = settingsDocumentOf(request.user.directories);
-        if (!document) throw new Error('the settings aren\'t open');
+        if (!document) throw new Error('settings not open');
         await showGreeting(document, { user: request.user.profile.handle, session: tab }, avatar, id, order);
         return response.send({ ok: true, greeting_selected: { id } });
     } catch (error) {
@@ -1464,7 +1462,7 @@ router.post('/greetings/select', validateAvatarUrlMiddleware, async function (re
 });
 
 /**
- * Every character's avatar, in name order, read a page at a time.
+ * Yields every character avatar in name order, paged.
  * @param {import('express').Request} request
  * @returns {AsyncGenerator<string, void, undefined>}
  */
@@ -1590,7 +1588,7 @@ async function deleteOneCharacter(request, avatarUrl, deleteChats) {
         console.error('[characters/delete] Failed to delete the character:', err);
         return { ok: false, status: 500 };
     }
-    await tabs.treeDeleted(uiUser(request), String(e.id)).catch(error => console.error('[characters/delete] Its chat tabs were not closed:', error));
+    await tabs.treeDeleted(uiUser(request), String(e.id)).catch(error => console.error('[characters/delete] failed to close chat tabs:', error));
     await inAvatarLane(store.lib, avatarUrl, async () => fs.rmSync(avatarFile(request.user.directories, avatarUrl), { force: true }));
     return { ok: true, dropped };
 }
@@ -1678,7 +1676,7 @@ async function importDropped(directories, avatars, repairExtensions = undefined)
             await writeCharacter(request, avatar, data, { image: file, contentHash });
             imported++;
         } catch (err) {
-            console.warn(`[characters/rescan] ${avatar} could not be imported:`, err);
+            console.warn(`[characters/rescan] failed to import ${avatar}:`, err);
             failed.push(avatar);
         }
     }
@@ -1717,7 +1715,7 @@ async function rescanCharacters(directories) {
     if (repairExtensions && !repairExtensions.failed) {
         await lib.store.commit([{ kind: 'metaValue', key: REPAIRED_AVATAR_EXTENSIONS, json: 'true' }]);
     }
-    console.info(`[characters/rescan] ${imported} imported, ${skipped} converted file(s) left as converted, ${failed.length} not importable${failed.length ? `: ${failed.join(', ')}` : ''}`);
+    console.info(`[characters/rescan] imported ${imported}, skipped ${skipped} converted, failed ${failed.length}${failed.length ? `: ${failed.join(', ')}` : ''}`);
     return total;
 }
 
@@ -1759,9 +1757,9 @@ export function watchDroppedCharacters(directories, quietMs = DROP_QUIET_MS) {
             clearTimeout(timer);
             timer = setTimeout(flush, quietMs);
         });
-        watcher.on('error', err => console.error('[characters/watch] The watch on characters/ failed:', err));
+        watcher.on('error', err => console.error('[characters/watch] watcher failed:', err));
     } catch (err) {
-        console.error(`[characters/watch] Can't watch ${directories.characters}; files dropped there are found at the next start or by a rescan:`, err);
+        console.error(`[characters/watch] cannot watch ${directories.characters}; new files are found on next start or rescan:`, err);
     }
     return {
         first,
@@ -2090,13 +2088,13 @@ async function runQuery(request, body, { compat = true } = {}) {
 }
 
 /**
- * The looks of a list page's names: its folders', characters', groups' and their members'.
+ * Name styles for a list page's folders, characters, groups and group members.
  * @param {import('express').Request} request
  * @param {string} scope
  * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {(bigint | string | null)[]} ids the page's folders', characters' and groups'
+ * @param {(bigint | string | null)[]} ids folder, character and group ids on the page
  * @param {any[]} groups
- * @param {boolean} more the rest of a page whose start was answered already
+ * @param {boolean} more continues a page already partly sent
  */
 async function listNameStyles(request, scope, lib, ids, groups, more) {
     const members = [...new Set(groups.flatMap(g => (Array.isArray(g?.members) ? g.members.filter(m => typeof m === 'string') : [])))];
@@ -2225,7 +2223,7 @@ function writeHashRow(buf, offset, row) {
 
 /**
  * @param {{seq:number, token:string|null, total:number|undefined, approxTotal:boolean, hashRows:object[], hidden?:number, approxHidden?:boolean, more?:boolean, cursor?:string, favHashRows?:object[], nameStyles?:import('@st/protocol/name-styles').NameStyles, leadRows?:import('../list-folders.js').LeadRow[]}} params
- * `leadRows`: the rows before `hashRows`, the page's first.
+ * `leadRows`: rows sent before `hashRows`, first page only.
  * @returns {Buffer}
  */
 export function serializeQueryHashesBinary({ seq, token, total, approxTotal, hashRows, hidden, approxHidden = false, more = false, cursor, favHashRows, nameStyles, leadRows }) {
@@ -2305,7 +2303,7 @@ router.get('/changes/stream', async function (request, response) {
     try {
         store = await requestStore(request);
     } catch (err) {
-        console.error('[characters/changes/stream] The store could not be opened:', err);
+        console.error('[characters/changes/stream] cannot open store:', err);
         return response.sendStatus(500);
     }
     const { lib } = store;
@@ -2331,7 +2329,7 @@ router.get('/changes/stream', async function (request, response) {
         const user = uiUser(request);
         const device = deviceIdOf(request.query.device);
         const windowConnection = connection = ui.connect(user, tab.home, device, send);
-        // The stream carries every session the window's tabs show, as they change.
+        // Keep the stream attached to every session the window's tabs show.
         let syncing = Promise.resolve();
         const sync = () => syncing = syncing.then(async () => {
             const { all, chat } = await tabs.sessionsOf(user, tab.home);
@@ -2341,13 +2339,13 @@ router.get('/changes/stream', async function (request, response) {
                 detach();
                 carried.delete(session);
             }
-            // Attaching again with the session a page now acts for shows its views for that one.
+            // Reattach when `actsFor` changes so the views follow it.
             for (const { session, actsFor } of all) {
                 if (carried.get(session)?.actsFor === actsFor) continue;
                 carried.set(session, { actsFor, detach: windowConnection.attach(session, actsFor) });
             }
             tab.follow(chat ?? tab.home);
-        }).catch(error => console.error('[characters/changes/stream] The window\'s sessions were not carried:', error));
+        }).catch(error => console.error('[characters/changes/stream] failed to sync window sessions:', error));
         unwatchWindow = tabs.watch(user, tab.home, () => void sync());
         await sync();
     }
@@ -2378,7 +2376,7 @@ router.get('/changes/stream', async function (request, response) {
             tagEnd = nextTag;
             await tab?.told(records);
         } catch (err) {
-            console.error('[characters/changes/stream] A change could not be told:', err);
+            console.error('[characters/changes/stream] failed to send change:', err);
         }
     });
     let greetingPushChain = Promise.resolve();
@@ -2451,8 +2449,8 @@ const STATE_KINDS = new Set(['stateChange', 'stateUnset']);
  * @param {import('../user-stores.js').UserStore} store
  * @param {(frame: object) => void} send
  * @returns {Promise<{ home: string, chat(): string, follow(session: string): void, told(records: object[]): Promise<void>, release(): void } | null>}
- *   `home`: the window's home session, which the stream holds; `chat`: the session whose chat the old page shows, which
- *   its frames follow (`follow`)
+ *   `home`: the window's home session, held by the stream; `chat`: the session whose chat the legacy page shows,
+ *   which frames track (`follow` changes it)
  */
 async function tabStreamSession(request, store, send) {
     const token = typeof request.query.token === 'string' && TAB_TOKEN.test(request.query.token) ? request.query.token : null;
@@ -2539,9 +2537,9 @@ async function tabStreamSession(request, store, send) {
             firstMessageStatePushed = null;
         },
         async told(records) {
-            stateChain = stateChain.then(() => pushState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The chat state was not pushed:', error));
-            stateChain = stateChain.then(() => pushFirstMessageState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The openings were not pushed:', error));
-            stateChain = stateChain.then(() => pushDrafts(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The drafts were not pushed:', error));
+            stateChain = stateChain.then(() => pushState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] failed to push chat state:', error));
+            stateChain = stateChain.then(() => pushFirstMessageState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] failed to push openings:', error));
+            stateChain = stateChain.then(() => pushDrafts(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] failed to push drafts:', error));
         },
         release: claim.release,
     };
@@ -2678,7 +2676,7 @@ const EXCERPT_LENGTH = 40;
 
 /**
  * @param {string} text
- * @returns {string} the start of the text on one line, shortened with an ellipsis
+ * @returns {string} whitespace collapsed, truncated with an ellipsis
  */
 export function greetingExcerpt(text) {
     const line = text.replace(/\s+/g, ' ').trim();
@@ -2836,7 +2834,7 @@ async function duplicateOneCharacter(request, avatarUrl) {
             }
         });
     } catch (err) {
-        console.error(`The duplicate of "${avatar}" could not be saved`, err);
+        console.error(`failed to save duplicate of "${avatar}":`, err);
         return { ok: false, status: 500, error: `The duplicate of "${avatar}" could not be saved` };
     }
     return { ok: true, newAvatar };
@@ -2969,7 +2967,7 @@ async function* listRows(request, query, start) {
     let cursor;
     for (;;) {
         const reply = await runQuery(request, { filter, sort: query.sort, page, pageSize: BULK_QUERY_PAGE_SIZE, include: ['hashes'], cursor }, { compat: false });
-        if (!('hashes' in reply)) throw new Error(`The list could not be read: ${reply.status}`);
+        if (!('hashes' in reply)) throw new Error(`cannot read list: status ${reply.status}`);
         const { hashRows, leadRows = [] } = reply.hashes;
         for (let i = 0; i < leadRows.length; i++) {
             if (position >= start) yield { position, avatar: null };
@@ -3040,7 +3038,7 @@ router.post('/bulk/prepare', async function (request, response) {
         const missing = selection.include.filter((_, i) => found[i] === null);
         return response.send({ count, containsCurrent, sample, missing });
     } catch (err) {
-        console.error('[characters/bulk/prepare] The selection could not be read:', err);
+        console.error('[characters/bulk/prepare] cannot read selection:', err);
         return response.status(500).send({ error: true, reason: 'selection-failed' });
     }
 });
@@ -3063,7 +3061,7 @@ router.post('/bulk/ids', async function (request, response) {
         }
         return response.send({ avatars, more, ...(more ? { after } : {}) });
     } catch (err) {
-        console.error('[characters/bulk/ids] The selection could not be read:', err);
+        console.error('[characters/bulk/ids] cannot read selection:', err);
         return response.status(500).send({ error: true, reason: 'selection-failed' });
     }
 });
@@ -3158,8 +3156,8 @@ export async function dropStoppedRuns(lib) {
         const [state] = await lib.store.meta([runKey(run)]);
         const s = state ? JSON.parse(state) : null;
         console.warn(s
-            ? `[characters/bulk] A bulk "${s.action}" was stopped by the server stopping, after ${s.done} of ${s.total} characters; the rest weren't changed.`
-            : '[characters/bulk] A bulk action was stopped by the server stopping before it began; nothing was changed.');
+            ? `[characters/bulk] "${s.action}" interrupted by server stop after ${s.done}/${s.total} characters; rest unchanged`
+            : '[characters/bulk] bulk action interrupted by server stop before start; nothing changed');
         let chunks = s?.chunks ?? 0;
         while ((await lib.store.meta([chunkKey(run, chunks)]))[0] !== null) chunks++;
         await endRunList(lib, run, chunks);
@@ -3185,7 +3183,7 @@ router.post('/bulk/mutual-tags', async function (request, response) {
         }
         return response.send({ tagIds: [...(mutual ?? [])] });
     } catch (err) {
-        console.error('[characters/bulk/mutual-tags] The selection could not be read:', err);
+        console.error('[characters/bulk/mutual-tags] cannot read selection:', err);
         return response.status(500).send({ error: true, reason: 'selection-failed' });
     } finally {
         if (list) await endRunList(lib, list.run, list.chunks);
@@ -3293,16 +3291,15 @@ router.post('/bulk/run', requireSessionHeader, async function (request, response
         try {
             await send({ type: 'error', done, failed });
         } catch {
-            // The connection is gone; nothing left to tell.
+            // Client disconnected.
         }
     } finally {
-        if (list) await endRunList(lib, list.run, list.chunks).catch(err => console.error('[characters/bulk/run] Its run list could not be removed:', err));
+        if (list) await endRunList(lib, list.run, list.chunks).catch(err => console.error('[characters/bulk/run] failed to remove run list:', err));
         response.end();
     }
 });
 
 /**
- * The names of the app's tags on the character.
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {string} avatar
  * @returns {Promise<string[]>}
@@ -3322,7 +3319,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         }
         const avatar = sanitize(request.body.avatar_url);
         const tags = await appTagNames(request.user.directories, avatar);
-        // The card leaves with the app's tags as its own: one set of tags, merged into the app's again on import.
+        // Export the app's tags as the card's `tags`; import merges them back into the app's.
         const exported = (/** @type {any} */ card) => {
             unsetPrivateFields(card);
             setAtPath(card, 'data.tags', tags);
