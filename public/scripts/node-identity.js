@@ -1,7 +1,7 @@
 const PROVISIONAL_NODE_PREFIX = 'card:';
 
 /**
- * Server reference to a card greeting (see docs/design/greeting-ids.md).
+ * Server reference to a card greeting: its id on the card of the character with avatar `avatar`.
  * @typedef {{ greeting: number, avatar: string }} CardGreetingRef
  */
 

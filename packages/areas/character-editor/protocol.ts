@@ -83,7 +83,8 @@ export type CardView = { card: Card | null };
 // distinct parts with steps to undo or redo, next first.
 export type EditsView = { includes: Partial<Record<Part, string>>; undo: Part[]; redo: Part[] };
 
-// `id`: see docs/design/greeting-ids.md. `hash`: of the text; operations name a greeting by id and hash.
+// `id`: a whole number, unique within the card and never reused for another of its greetings. `hash`: of the text;
+// operations name a greeting by id and hash.
 export type Greeting = { id: number; text: string; hash: number };
 // `list`: in card order. `defaultId`: null for none. `shown`: id of the greeting the tab's pager shows (view setting
 // `char_info/greeting`); null for the first.
@@ -181,7 +182,7 @@ export const actions = {
     }),
     // Appends a greeting; `change`: id of its first edit (`GreetingOutcome`).
     'characterEditor.greetingAdd': v.object({ text: v.string(), change: id }),
-    // Deletes, moves, or sets/unsets the default greeting, named by id and text hash (docs/design/greeting-ids.md).
+    // Deletes, moves, or sets/unsets the default greeting, named by id and text hash.
     // Deletes and moves are undoable greeting list steps, as `characterEditor.greetingAdd` is.
     'characterEditor.greeting': greetingOp,
     // Sets the greeting the tab's pager shows (view setting `char_info/greeting`). `order` increases per move; ignored

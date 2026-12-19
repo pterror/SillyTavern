@@ -52,7 +52,7 @@ export type CardRecord = {
 // of the overwritten value; null if the history doesn't end there, in which case `before` holds the overwritten value.
 export type Written = { change: string | null; previous: string | null; value: CardValue; before?: CardValue };
 
-// Write refused by the greeting rules (docs/design/greeting-ids.md): the greeting is gone, the text is blank, or it
+// Write refused by the greeting rules: the greeting is gone, the text is blank, or it
 // duplicates greeting `same`.
 export type GreetingRefusal = 'gone' | { blank: true } | { same: number };
 

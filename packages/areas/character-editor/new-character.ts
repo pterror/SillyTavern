@@ -6,7 +6,7 @@ import type { CharacterPorts, GreetingList, Ports } from './server.ts';
 const cardValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
 
 // A new character, owned by its tab until created. `values`: by field; a missing field has the card default.
-// `greetings`, `defaultId`, `nextId`: as on a card (docs/design/greeting-ids.md). `shown`: the greeting the pager
+// `greetings`, `defaultId`, `nextId`: as on a card. `shown`: the greeting the pager
 // shows, null for the first, set by the move with order `shownOrder` (`characterEditor.showGreeting`). `changes`:
 // count of field and greeting text changes, which is also the latest change id. `last`: per part, its latest change id.
 export const newCharacter = v.object({
