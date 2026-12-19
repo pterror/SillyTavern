@@ -1,6 +1,6 @@
 import { setting } from '../packages/areas/settings/setting.js';
 
-// The settings script.js reads: whether the app runs the first time, and the side panels.
+// Settings read by script.js: first-run flag and side panel state.
 
 export const FIRST_RUN = setting('firstRun', { page: ['firstRun'] });
 export const PANEL_LEFT_OPEN = setting('panel/left/open', { view: true, editsAt: 'first', default: false });

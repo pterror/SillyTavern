@@ -1,7 +1,6 @@
-// Upstream's forms of the setting values the app holds in forms of its own, the built-in prompts' identifiers among
-// them: an import (`importUpstream`, an upstream file's `sectionStatements`, the prompt manager's import) reads
-// upstream's into ours, and an export to upstream's files (`sectionFile`, `exportUpstream`, the prompt manager's export)
-// writes ours as upstream's. Nothing else reads upstream's forms.
+// Converts setting values and built-in prompt identifiers between upstream SillyTavern's encoding and ours.
+// Only import paths (`importUpstream`, `sectionStatements`, prompt manager import) use the *FromUpstream direction,
+// and only export paths (`sectionFile`, `exportUpstream`, prompt manager export) the *ToUpstream one.
 
 import {
     CHAT_NAMES_BEHAVIOR, CHAT_PROMPTS, CHAT_WI_FORMAT, CHAT_PROMPT_ORDER, CONTEXT_PROMPTS, CONTEXT_PROMPT_ORDER, CONTEXT_STORY_STRING_POSITION,
@@ -9,14 +8,14 @@ import {
     WORLD_INFO_CHARACTER_STRATEGY,
 } from './settings.js';
 
-/** Upstream's tokenizer ids, by our name of each tokenizer. */
+/** Our tokenizer name -> upstream numeric tokenizer id. */
 const UPSTREAM_TOKENIZERS = Object.freeze({
     none: 0, gpt2: 1, openai: 2, llama: 3, nerd: 4, nerd2: 5, api_current: 6, mistral: 7, yi: 8,
     api_textgenerationwebui: 9, api_kobold: 10, claude: 11, llama3: 12, gemma: 13, jamba: 14, qwen2: 15, command_r: 16,
     nemo: 17, deepseek: 18, command_a: 19, best_match: 99,
 });
 
-/** Each setting held in another form than upstream's: its values, ours to upstream's. */
+/** Setting name -> (our value -> upstream value), for settings encoded differently from upstream. */
 const UPSTREAM_CODES = Object.freeze({
     [TOKENIZER.name]: UPSTREAM_TOKENIZERS,
     [CHAT_NAMES_BEHAVIOR.name]: Object.freeze({ none: -1, default: 0, completion: 1, content: 2 }),
@@ -33,16 +32,16 @@ const UPSTREAM_CODES = Object.freeze({
     [TAG_IMPORT_SETTING.name]: Object.freeze({ ask: 1, none: 2, all: 3, existing: 4 }),
 });
 
-/** Upstream's id of the prompt order its prompt manager reads, the one of its global strategy. */
+/** Upstream `character_id` of the global prompt order, the only one its prompt manager reads. */
 const UPSTREAM_PROMPT_ORDER_ID = 100001;
 
-/** Upstream's placeholder of the world info entries' text in `chat/wi_format`, and our macro of it. */
+/** World info placeholder in `chat/wi_format`: upstream's, then ours. */
 const UPSTREAM_WORLD_INFO = '{0}';
 const WORLD_INFO_MACRO = '{{worldInfo}}';
 
 /**
- * The built-in prompts' identifiers, upstream's to ours. The context template's markers that upstream has no prompt of
- * (the extension prompts' and the unformatted examples') were the app's own former ones.
+ * Built-in prompt identifiers, upstream -> ours. `dialogueExamplesRaw`, `anchorBefore` and `anchorAfter` are not
+ * upstream prompts; they are this app's former identifiers for context template markers.
  */
 const UPSTREAM_PROMPT_IDS = Object.freeze({
     main: 'system_prompt', nsfw: 'auxiliary_prompt', jailbreak: 'post_history_instructions',
@@ -56,7 +55,7 @@ const UPSTREAM_PROMPT_IDS = Object.freeze({
 const OUR_PROMPT_IDS = Object.freeze(Object.fromEntries(Object.entries(UPSTREAM_PROMPT_IDS).map(([upstream, ours]) => [ours, upstream])));
 
 /**
- * A condition of a context template's prompt with each `empty` prompt identifier mapped.
+ * Returns a copy of a context template prompt's `when` condition with each `empty` identifier mapped through `ids`.
  * @param {unknown} when
  * @param {Readonly<Record<string, string>>} ids
  * @returns {unknown}
@@ -71,7 +70,7 @@ function conditionWith(when, ids) {
 }
 
 /**
- * Prompts or a prompt order's entries with their built-in identifiers, and their conditions', mapped.
+ * Maps `identifier` and `when` of each prompt or prompt order entry through `ids`.
  * @param {unknown} list
  * @param {Readonly<Record<string, string>>} ids
  * @returns {unknown}
@@ -87,18 +86,18 @@ function withPromptIds(list, ids) {
     });
 }
 
-/** Prompts or a prompt order's entries with upstream's built-in identifiers as ours; ours are kept. @param {unknown} list */
+/** Maps upstream built-in identifiers to ours; identifiers already ours pass through. @param {unknown} list */
 export const promptsFromUpstream = list => withPromptIds(list, UPSTREAM_PROMPT_IDS);
 
-/** Prompts or a prompt order's entries with our built-in identifiers as upstream's. @param {unknown} list */
+/** Maps our built-in identifiers to upstream's. @param {unknown} list */
 export const promptsToUpstream = list => withPromptIds(list, OUR_PROMPT_IDS);
 
-/** A prompt's position, upstream's to ours: among the prompts in order, or at a depth in the chat. */
+/** `injection_position`: our name -> upstream code. `relative` places the prompt in order, `absolute` at a chat depth. */
 const UPSTREAM_INJECTION_POSITIONS = Object.freeze({ relative: 0, absolute: 1 });
 
 /**
- * Our value of a code upstream gives: a code of ours, or one upstream's doesn't name, is kept. Upstream's page kept
- * some of its numbers as their text.
+ * Maps an upstream code to our value; values already ours, or unknown, pass through. Numeric strings match numeric
+ * codes because upstream stored some numbers as strings.
  * @param {Readonly<Record<string, unknown>>} codes
  * @param {unknown} value
  */
@@ -109,8 +108,8 @@ function codeFromUpstream(codes, value) {
 }
 
 /**
- * @param {unknown} order upstream's: one `{ character_id, order }` per character, the global one at 100001
- * @returns {unknown} ours: the global one's order; a list of entries is ours already
+ * @param {unknown} order upstream form: `{ character_id, order }[]`, global at `UPSTREAM_PROMPT_ORDER_ID`
+ * @returns {unknown} the global entry's `order`; input already in our form passes through
  */
 function orderFromUpstream(order) {
     if (!Array.isArray(order) || !order.some(entry => entry && typeof entry === 'object' && Object.hasOwn(entry, 'character_id'))) return order;
@@ -124,8 +123,8 @@ const withPositions = (prompts, position) => (Array.isArray(prompts)
     : prompts);
 
 /**
- * A setting's value in our form, from upstream's; a value in ours already, or one this doesn't know, is kept.
- * @param {string} name the setting's
+ * Converts a setting value from upstream's encoding to ours. Values already ours, or unknown, pass through.
+ * @param {string} name setting name
  * @param {unknown} value
  * @returns {unknown}
  */
@@ -139,8 +138,8 @@ export function valueFromUpstream(name, value) {
 }
 
 /**
- * A setting's value in upstream's form, from ours.
- * @param {string} name the setting's
+ * Converts a setting value from our encoding to upstream's.
+ * @param {string} name setting name
  * @param {unknown} value
  * @returns {unknown}
  */
@@ -158,5 +157,5 @@ export function valueToUpstream(name, value) {
     return value;
 }
 
-/** The settings whose values an import reads from upstream's forms. */
+/** Names of the settings `valueFromUpstream` converts. */
 export const CONVERTED_SETTINGS = Object.freeze([...Object.keys(UPSTREAM_CODES), CHAT_PROMPT_ORDER.name, CONTEXT_PROMPT_ORDER.name, CHAT_PROMPTS.name, CONTEXT_PROMPTS.name, CHAT_WI_FORMAT.name]);

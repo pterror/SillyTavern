@@ -2,15 +2,12 @@ import { resolveSettings, stateSetting } from './settings-state.js';
 import { PAGE_SETTINGS } from './page-setting-names.js';
 import { VIEW_SETTINGS, schemaOf, settingNames } from './setting-schemas.js';
 
-// The settings the page reads by name, as they resolve for a tab: how the page is shown (which tab, drawer or panel
-// is open, a list's filters and sorts), the view settings, stated at the first level of each one's order (the tab
-// unless an order says), and, for the old page's session, the settings areas in PAGE_SETTINGS, stated where the
-// cascade edits them. Each session the page shows views of has its own answers: the old page's (the chat tab's, which
-// moves with it) and each page tab's.
+// Client-side cache of resolved settings, one per session: `oldPage` for the old page (its session follows the chat
+// tab) and one per page tab in `tabSessions`. Holds VIEW_SETTINGS (open tab/drawer/panel, list filters and sorts) and,
+// for `oldPage` only, PAGE_SETTINGS.
 
 /**
- * One session's settings as the page holds them.
- * @param {string | undefined} session undefined: the old page's, whichever session its requests name at the time
+ * @param {string | undefined} session undefined for the old page, which uses whatever session its requests carry
  */
 function sessionSettings(session) {
     /** @type {Map<string, import('./settings-state.js').SettingAnswer>} */
@@ -37,7 +34,7 @@ function sessionSettings(session) {
             answers.clear();
             for (const [name, resolvedAnswer] of Object.entries(resolved ?? {})) answers.set(name, resolvedAnswer);
         },
-        /** Reads the settings again; a name with a write on its way keeps what the page shows. */
+        /** Re-resolves all settings; names with a pending write keep their local value. */
         async refresh() {
             const resolved = session === undefined
                 ? await resolveSettings({ names: [...PAGE_SETTINGS], set: VIEW_SETTINGS })
@@ -64,7 +61,7 @@ function sessionSettings(session) {
         /**
          * @param {string} name
          * @param {unknown} value
-         * @param {string} [level] where it is stated; else where the cascade edits it
+         * @param {string} [level] cascade level to write at; default: where the cascade edits the setting
          */
         set(name, value, level) {
             const before = answers.get(name);
@@ -74,7 +71,7 @@ function sessionSettings(session) {
             const run = previous.then(() => stateSetting(name, value, { ...(level ? { level } : {}), ...(session === undefined ? {} : { session }) })).then((stated) => {
                 if (writing.get(name) === run) answers.set(name, stated);
             }, (error) => {
-                console.error(`Could not keep ${name}:`, error);
+                console.error(`viewState: failed to write ${name}:`, error);
             }).finally(() => {
                 if (writing.get(name) === run) writing.delete(name);
             });
@@ -84,20 +81,20 @@ function sessionSettings(session) {
 }
 
 const oldPage = sessionSettings(undefined);
-/** @type {Map<string, ReturnType<typeof sessionSettings>>} the page tabs' sessions', by session */
+/** @type {Map<string, ReturnType<typeof sessionSettings>>} by page tab session id */
 const tabSessions = new Map();
 
 /**
- * @param {Record<string, import('./settings-state.js').SettingAnswer> | undefined} resolved the settings the page's
- *   settings were answered with
+ * @param {Record<string, import('./settings-state.js').SettingAnswer> | undefined} resolved the page's initial settings
+ *   response
  */
 export function takeViewState(resolved) {
     oldPage.take(resolved);
 }
 
 /**
- * Reads the old page's settings again, as the tab's line now has them: a statement at the chat's messages or bookmarks
- * can change them. A name with a write on its way keeps what the page shows.
+ * Re-resolves the old page's settings, e.g. after the chat or a bookmark changes the cascade. Names with a pending
+ * write keep their local value.
  */
 export function refreshViewState() {
     return oldPage.refresh();
@@ -105,8 +102,8 @@ export function refreshViewState() {
 
 /**
  * @template T
- * @param {string} name a view setting's, or one of PAGE_SETTINGS
- * @param {T} fallback the value when nothing states one
+ * @param {string} name a view setting or a PAGE_SETTINGS name
+ * @param {T} fallback returned when the setting has no value
  * @returns {T | unknown}
  */
 export function viewState(name, fallback) {
@@ -114,7 +111,7 @@ export function viewState(name, fallback) {
 }
 
 /**
- * Calls back with a setting's value each time it resolves to another one (a write of this page's is not one).
+ * Calls `watch` when the setting's resolved value changes; this page's own writes don't trigger it.
  * @param {string} name
  * @param {(value: unknown) => void} watch
  * @returns {() => void} stops watching
@@ -124,17 +121,17 @@ export function watchViewState(name, watch) {
 }
 
 /**
- * Shows the change at once and states it; a name's writes go one after another, so the last made is the one kept.
- * @param {string} name a view setting's, or one of PAGE_SETTINGS
- * @param {unknown} value undefined takes the statement back
+ * Updates the local value immediately, then writes it. Writes to one name are serialized, so the last one wins.
+ * @param {string} name a view setting or a PAGE_SETTINGS name
+ * @param {unknown} value undefined removes the stored value
  */
 export function setViewState(name, value) {
     oldPage.set(name, value);
 }
 
 /**
- * The view settings as a store, for the modules handed one: `get` a setting's value, undefined when nothing states it;
- * `set` states it, undefined taking the statement back.
+ * Store interface over the old page's view settings. `get` returns undefined when unset; `set(name, undefined)`
+ * removes the value.
  * @typedef {{ get(name: string): unknown, set(name: string, value: unknown): void }} ViewStore
  */
 
@@ -142,36 +139,33 @@ export function setViewState(name, value) {
 export const viewStore = Object.freeze({ get: name => viewState(name, undefined), set: (name, value) => setViewState(name, value) });
 
 /**
- * A family of view settings (`character_list/…`) as one session resolves them. Keys are the names' last parts
- * (`page_size` for `character_list/page_size`). A key whose schema doesn't edit it at the first level is stated at the
- * user's.
+ * One family of view settings (`character_list/…`) in one session. Keys are the part after the slash (`page_size` for
+ * `character_list/page_size`). Keys whose schema `editsAt` isn't 'first' are written at the 'user' level.
  * @typedef {object} ViewHandle
  * @property {string} family
- * @property {string | undefined} session undefined: the old page's
- * @property {(key: string) => string} name the setting's whole name
- * @property {(key: string, fallback?: unknown) => unknown} get the value; `fallback` when nothing states one
- * @property {(key: string, value: unknown) => void} set states it at once; undefined takes the statement back
- * @property {(key: string, watch: (value: unknown) => void) => () => void} watch calls back each time it resolves to
- *   another value (not on this page's own writes); the function returned stops it
- * @property {() => Promise<void>} refresh reads the session's view settings again (the old page's: its page settings
- *   too)
- * @property {() => void} takeBack takes back the family's statements at the first level, the tab's: the keys stated at
- *   the user's are kept
- * @property {ViewStore} store the same by key, for the modules handed a store
+ * @property {string | undefined} session undefined for the old page
+ * @property {(key: string) => string} name full setting name for a key
+ * @property {(key: string, fallback?: unknown) => unknown} get returns `fallback` when unset
+ * @property {(key: string, value: unknown) => void} set updates immediately; undefined removes the value
+ * @property {(key: string, watch: (value: unknown) => void) => () => void} watch calls back when the resolved value
+ *   changes (not on this page's own writes); returns an unsubscribe function
+ * @property {() => Promise<void>} refresh re-resolves the session's view settings (plus PAGE_SETTINGS for the old page)
+ * @property {() => void} takeBack removes the family's values at the first level; keys written at 'user' are kept
+ * @property {ViewStore} store ViewStore keyed by family key
  */
 
 /**
- * Lets go of what the page holds of a session it no longer shows (its tab is closed). A handle made for it before
- * keeps working on what it held, but no longer shares it with handles made after.
- * @param {string} session a page tab's
+ * Drops the cache for a closed page tab's session. Existing handles keep working on the dropped cache, but handles
+ * created later get a fresh one.
+ * @param {string} session page tab session id
  */
 export function forgetViewSession(session) {
     tabSessions.delete(session);
 }
 
 /**
- * @param {string} family the names' first part, without its slash
- * @param {{ session?: string }} [where] `session`: a page tab's; the old page's when absent
+ * @param {string} family setting name prefix, without the slash
+ * @param {{ session?: string }} [where] page tab session id; omit for the old page
  * @returns {ViewHandle}
  */
 export function viewHandle(family, { session } = {}) {
