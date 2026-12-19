@@ -11,11 +11,11 @@ const OPEN_SELECTOR = ':popover-open, dialog[open]';
 const ORDERED_SELECTOR = `${DRAWER_SELECTOR}, ${FLOATING_SELECTOR}`;
 const EDITING_SELECTOR = '.field_editing:not(.field_edit_saving), .mes_editor, .reasoning_editor';
 const HOLE_SOURCE = 'drawer-stack';
-/** Surfaces that cut nothing behind them: strips of controls over what they serve, as the formatting bar */
+/** Elements that cut no holes in the layers below them, e.g. the formatting bar. */
 const COVERS_NOTHING_SELECTOR = '[data-covers-nothing]';
 const REPLACED_SELECTOR = 'img, video, canvas, svg, iframe';
 const MAX_ORDER = 1000;
-/** The view setting keeping the drawers' order: their elements' ids, the lowest first. */
+/** View-state key for the saved stacking order: element ids, bottom first. */
 const SAVED_ORDER_KEY = DRAWER_ORDER.name;
 let savedOrderRestored = false;
 
@@ -36,8 +36,7 @@ let frame = 0;
 let found = null;
 
 /**
- * Popovers and dialogs the browser said it opened, in the order it opened them (the top layer's order), each with the
- * element it was opened from, if the browser said
+ * Open popovers and dialogs in top-layer order, each mapped to its `ToggleEvent.source` (null if the browser gave none).
  * @type {Map<HTMLElement, Element | null>}
  */
 const surfaces = new Map();
@@ -65,21 +64,21 @@ function removeSurface(el) {
     sizeWatcher?.unobserve(el);
 }
 
-/** @returns {HTMLElement[]} the surfaces open, bottom up */
+/** @returns {HTMLElement[]} open surfaces, bottom first */
 function openSurfaces() {
     for (const el of [...surfaces.keys()]) {
-        // Taken out of the page, a popover closes without saying so
+        // A popover removed from the DOM closes without firing toggle
         if (!el.isConnected) removeSurface(el);
     }
     return [...surfaces.keys()].filter(isOpen);
 }
 
 /**
- * The panel a surface belongs to: the one holding what it was opened from (or, if the browser didn't say, where it is
- * in the page), through any surface holding that
+ * Finds the panel owning `surface`: the panel containing its toggle source (or its parent element if there is none),
+ * following any chain of surfaces opened from surfaces.
  * @param {HTMLElement} surface
  * @param {HTMLElement[]} open
- * @returns {HTMLElement | null} none for a surface outside every shown panel
+ * @returns {HTMLElement | null} null if no visible panel owns it
  */
 function panelOf(surface, open) {
     const seen = new Set([surface]);
@@ -104,12 +103,12 @@ function stackOn() {
     return document.body.classList.contains('stackedDrawers');
 }
 
-/** Whether what lies behind a layer or surface is cut away (the theme setting `clip_behind_overlays`), in either drawer mode */
+/** Theme setting `clip_behind_overlays`; applies with or without stacked drawers. */
 function clipOn() {
     return document.body.classList.contains('clipBehindOverlays');
 }
 
-/** @returns {HTMLElement | null} the main area, which lies behind every layer and surface */
+/** @returns {HTMLElement | null} #sheld, below every layer and surface */
 function mainArea() {
     return document.getElementById(MAIN_AREA_ID);
 }
@@ -191,7 +190,7 @@ function isVisible(el) {
 }
 
 /**
- * Each shown panel with the surfaces that belong to it just above it, then the surfaces outside every panel
+ * Visible panels bottom first, each followed by the surfaces it owns; surfaces with no owning panel come last.
  * @param {HTMLElement[]} ordered
  * @param {HTMLElement[]} open
  * @returns {HTMLElement[]}
@@ -210,8 +209,8 @@ function visibleLayersBottomUp(ordered, open) {
 }
 
 /**
- * Whether an element paints its own box: a background, a shadow, a border, or replaced content (an image, a video, a
- * canvas), as the zoomed avatar shows nothing but its image
+ * True if `el` paints its own box: background, shadow, backdrop filter, visible border, or replaced content (e.g. the
+ * zoomed avatar, which is only an image).
  * @param {HTMLElement} el
  * @param {CSSStyleDeclaration} style
  * @returns {boolean}
@@ -225,14 +224,15 @@ function paintsItself(el, style) {
 }
 
 /**
- * What an element paints: its box, if it paints one, with what its positioned children paint, which can lie outside
- * it; else what its children paint, though its box is empty (an empty popover holding positioned children)
+ * Rects `el` paints. If it paints its own box: that box plus what its absolute/fixed children paint, which can lie
+ * outside it. Otherwise: what its children paint, even when its own box is empty (an empty popover holding positioned
+ * children).
  * @param {HTMLElement} el
  * @param {DOMRect} box
- * @param {boolean} whole
- * @param {number} [depth]
- * @param {Set<HTMLElement>} [painters] gets each element whose box is in the answer
- * @param {boolean} [byVisibility] whether a child made invisible counts as not shown; else only its display does
+ * @param {boolean} whole treat `box` as painted without checking
+ * @param {number} [depth] levels of children to descend
+ * @param {Set<HTMLElement>} [painters] collects each element whose box is returned
+ * @param {boolean} [byVisibility] if false, only `display` hides a child, not `visibility`
  * @returns {Rect[]}
  */
 function paintedBoxes(el, box, whole, depth = 4, painters, byVisibility = true) {
@@ -250,11 +250,11 @@ function paintedBoxes(el, box, whole, depth = 4, painters, byVisibility = true) 
 }
 
 /**
- * What a panel paints: its box, if it paints one; else what its children paint, shown or not: a panel's visibility is
- * the stack's (stackCovered)
+ * Rects a panel paints: its own box if it paints one, else its children's. Children hidden by `visibility` still count,
+ * since `.stackCovered` hides the panel that way.
  * @param {HTMLElement} el
  * @param {DOMRect} box
- * @param {Set<HTMLElement>} [painters] gets each child whose box is in the answer
+ * @param {Set<HTMLElement>} [painters] collects each child whose box is returned
  * @returns {Rect[]}
  */
 function panelBoxes(el, box, painters) {
@@ -263,8 +263,8 @@ function panelBoxes(el, box, painters) {
 }
 
 /**
- * The elements a surface, or a panel that paints no box of its own, paints with, whose size is watched: one can change
- * size, appear or go inside it, without its own box changing
+ * Children whose boxes stand in for a surface or box-less panel; sizeWatcher observes them because they can resize,
+ * appear or move without the parent's box changing.
  * @type {Set<HTMLElement>}
  */
 let watchedParts = new Set();
@@ -295,9 +295,9 @@ function roundedBox(el, box, style = getComputedStyle(el)) {
 }
 
 /**
- * @param {Rect} box where the holes can be
+ * @param {Rect} box area the holes are clipped to
  * @param {Rect[]} covers
- * @param {Rect} [origin] what the holes are measured from, if not the box's corner
+ * @param {Rect} [origin] origin of the returned coordinates; defaults to `box`
  * @returns {Rect[]}
  */
 function holesIn(box, covers, origin = box) {
@@ -338,7 +338,7 @@ function clearLayer(el) {
 }
 
 /**
- * A top-bar drawer reaching past the chat's column on both sides
+ * True for a top-bar drawer wider than #chat_tab on both sides.
  * @param {HTMLElement} el
  * @param {DOMRect} box
  * @param {DOMRect | null} chatBox
@@ -349,14 +349,14 @@ function isFullscreenDrawer(el, box, chatBox) {
 }
 
 /**
- * Cuts a panel where covers are. It is hidden whole when everything it paints is covered but slivers
- * (`uncoveredPieces`).
+ * Cuts holes in panel `el` where `layersAbove` cover it. Sets `.stackCovered` when all it paints is covered except
+ * slivers (see `uncoveredPieces`), or, with `hideIfSplit`, when one layer above splits its visible part in pieces.
  * @param {HTMLElement} el
  * @param {DOMRect} box
  * @param {Rect[]} painted
- * @param {Rect[][]} layersAbove what each layer above it paints
- * @param {DOMRect[] | null} hideIfSplit
- * @returns {boolean}
+ * @param {Rect[][]} layersAbove rects painted by each layer above
+ * @param {DOMRect[] | null} hideIfSplit rects also counted as hidden in the split check
+ * @returns {boolean} whether `.stackCovered` changed
  */
 function cutLayer(el, box, painted, layersAbove, hideIfSplit) {
     const covers = layersAbove.flat();
@@ -373,12 +373,12 @@ function cutLayer(el, box, painted, layersAbove, hideIfSplit) {
 }
 
 /**
- * Cuts a surface where covers are, anywhere in the window: what it paints can lie outside its own box. It is hidden
- * whole when everything it paints is covered.
+ * Cuts holes in surface `el` anywhere in the viewport, since its painted parts can lie outside its box. Sets
+ * `.stackCovered` when all of them are covered.
  * @param {HTMLElement} el
  * @param {DOMRect} box
  * @param {Rect[]} covers
- * @returns {boolean}
+ * @returns {boolean} whether `.stackCovered` changed
  */
 function cutSurface(el, box, covers) {
     const window = { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
@@ -396,9 +396,9 @@ function cutSurface(el, box, covers) {
 
 /**
  * @param {DOMRect} box
- * @param {Rect[][]} layers the holes each layer above makes in it
+ * @param {Rect[][]} layers holes made by each layer above
  * @param {Rect[]} alsoHidden
- * @returns {boolean} whether some one layer leaves its visible part in more than one piece
+ * @returns {boolean} whether a single layer leaves the visible part of `box` in more than one piece
  */
 function isSplitByOne(box, layers, alsoHidden) {
     return layers.some(holes => holes.length > 0 && uncoveredPieces(box.width, box.height, [...holes, ...alsoHidden]) > 1);
@@ -468,7 +468,7 @@ function updateDrawerStack() {
                 : cutLayer(el, box, painted, layersAbove, isFullscreenDrawer(el, box, chatBox) ? barBoxes : null)) || changed;
             if (!el.classList.contains('stackCovered') && !el.matches(COVERS_NOTHING_SELECTOR)) above.push({ el, covers: painted });
         }
-        // Cut, never hidden whole: hiding it would take focus from the chat's input
+        // #sheld only gets holes, never .stackCovered: hiding it would take focus from the chat input
         if (main) setHoles(main, HOLE_SOURCE, holesIn(main.getBoundingClientRect(), above.flatMap(a => a.covers)));
         watchParts(parts);
     }
@@ -527,7 +527,7 @@ function scheduleUpdate() {
 }
 
 /**
- * The panel an input went to: the one it is in, or the one the surface it is in belongs to
+ * The panel receiving input at `target`: the panel containing it, or the owner of the surface containing it.
  * @param {EventTarget | null} target
  * @returns {HTMLElement | null}
  */
@@ -540,8 +540,8 @@ function orderedLayerOf(target) {
 }
 
 /**
- * Hears a popover or dialog opening or closing. Opening, it goes on top of the surfaces open, as the browser puts it on
- * top of the top layer.
+ * Tracks popovers and dialogs opening and closing. An opened one moves to the end of `surfaces`, matching the browser's
+ * top-layer order.
  * @param {Event} event
  */
 function onToggle(event) {
@@ -583,9 +583,9 @@ export function drawerStackChanged() {
 }
 
 /**
- * Puts a panel (a floating panel, a dragged-out avatar) on the page. Panels come only this way, so the stack knows them
- * without watching the page; a removed panel needs no call, as its size watcher reports it. What floats over panels
- * (menus, tooltips, cards, toasts) is a popover or a dialog, which the browser tells the stack of.
+ * Appends a panel (floating panel, dragged-out avatar) and registers it. Every panel must be added through here, since
+ * the DOM is not observed; removal needs no call because sizeWatcher reports it. Menus, tooltips, cards and toasts must
+ * be popovers or dialogs, which are tracked through toggle events.
  * @param {HTMLElement} layer
  * @param {Element} [parent]
  */
