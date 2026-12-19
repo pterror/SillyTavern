@@ -5,10 +5,10 @@ import { storyMarker, storyPromptOrderOf } from '../../public/scripts/story-prom
 /** @typedef {import('../../public/scripts/story-prompts.js').StoryPrompt} StoryPrompt */
 
 /**
- * A part of a story string its list leaves out, as written.
+ * Story string source text left out of the prompt list.
  * @typedef {object} Unconverted
  * @property {string} part
- * @property {boolean} renderedNothing a field the story string renderer didn't know, which it rendered as nothing
+ * @property {boolean} renderedNothing an unknown field, which the story string renderer rendered as ''
  */
 
 const OUTLET_REFERENCE = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
@@ -32,12 +32,12 @@ const FIELD_MARKERS = Object.freeze({
 
 const NAMES = Object.freeze(['char', 'user']);
 
-// No helper or field has these names: they render nothing.
+// Not a helper or field; renders ''.
 const NOTHING = Object.freeze(['trim']);
 
 /**
- * A story string from before the injection anchors existed (no `story_string_position`) gets them, at its start and
- * end, as rendering it did.
+ * A story string without `story_string_position` predates injection anchors; add `anchorBefore` at the start and
+ * `anchorAfter` at the end, as upstream's renderer did.
  * @param {{ story_string?: string, story_string_position?: number }} context
  * @returns {string}
  */
@@ -62,7 +62,7 @@ function withAnchors(context) {
 
 /**
  * @param {any} node
- * @returns {string | null} the field a plain `{{field}}` names, or null for anything else
+ * @returns {string | null} the field of a plain `{{field}}`, else null
  */
 function fieldOf(node) {
     if (node?.type !== 'MustacheStatement' && node?.type !== 'PathExpression') return null;
@@ -73,9 +73,9 @@ function fieldOf(node) {
 }
 
 /**
- * Converts a Handlebars story string into a context template's list: each `{{#if field}}…{{field}}…{{/if}}` becomes
- * the marker for that field with the block's text around the field as its prefix and suffix, bare `{{field}}` a marker
- * without them, and the text between them literal entries. The list renders what the story string rendered.
+ * Converts a Handlebars story string to a prompt list that renders the same text. `{{#if field}}…{{field}}…{{/if}}`
+ * becomes the field's marker with the surrounding block text as prefix and suffix; a bare `{{field}}` becomes a plain
+ * marker; text between them becomes literal entries.
  * @param {string} storyString
  * @returns {{ prompts: StoryPrompt[], unconverted: Unconverted[] }}
  */
@@ -112,8 +112,8 @@ export function storyStringToPrompts(storyString) {
     /**
      * @param {string} field
      * @param {any} node
-     * @param {{ prefix: string, suffix: string, otherwise: string } | null} [wrapped] an if-block's text around the field,
-     *   and its else branch's
+     * @param {{ prefix: string, suffix: string, otherwise: string } | null} [wrapped] if-block text around the field;
+     *   `otherwise` is the else branch
      */
     const addMarker = (field, node, wrapped = null) => {
         const identifier = FIELD_MARKERS[field];
@@ -135,7 +135,7 @@ export function storyStringToPrompts(storyString) {
 
     /**
      * @param {any} node
-     * @returns {string | null} the literal text a node in a run of text renders, or null when it isn't one
+     * @returns {string | null} the node's literal text, or null if it isn't text
      */
     const textOf = node => {
         if (node.type === 'ContentStatement') return node.value;
@@ -171,7 +171,7 @@ export function storyStringToPrompts(storyString) {
 
 /**
  * @param {any} node
- * @returns {boolean} whether it renders text with no field of the story string in it
+ * @returns {boolean} true if the node renders text without a FIELD_MARKERS field
  */
 function isText(node) {
     if (node.type === 'ContentStatement' || node.type === 'CommentStatement') return true;
@@ -180,7 +180,7 @@ function isText(node) {
 }
 
 /**
- * An `{{#if field}}…{{field}}…{{/if}}` block, with a plain `{{else}}` branch or none.
+ * Matches `{{#if field}}…{{field}}…{{/if}}`, optionally with a plain `{{else}}` branch.
  * @param {any} block
  * @param {(node: any) => string | null} textOf
  * @returns {{ field: string, prefix: string, suffix: string, otherwise: string } | null}
@@ -201,8 +201,7 @@ function wrappedField(block, textOf) {
 }
 
 /**
- * A context template with its story string converted into its list (`prompts` and `prompt_order`, as chat
- * completion's), and what couldn't be converted.
+ * Replaces `story_string` with `prompts` and `prompt_order` (chat completion format).
  * @param {Record<string, any>} context
  * @returns {{ context: Record<string, any>, unconverted: Unconverted[] }}
  */
@@ -222,6 +221,6 @@ export function contextWithStoryPrompts(context) {
  */
 export function unconvertedWarnings(where, unconverted) {
     return unconverted.map(({ part, renderedNothing }) => (renderedNothing
-        ? `${where}: ${part} rendered nothing in a story string; left out`
-        : `${where}: the story string's ${part} couldn't be converted into the prompt list; left out`));
+        ? `${where}: dropped ${part}: renders nothing`
+        : `${where}: cannot convert ${part} to prompt list; dropped`));
 }

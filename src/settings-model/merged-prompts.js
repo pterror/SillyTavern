@@ -1,30 +1,29 @@
 import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
 import { CONTEXT_CHAT_START, CONTEXT_EXAMPLE_SEPARATOR, SYSPROMPT_CONTENT, SYSPROMPT_ENABLED, SYSPROMPT_POST_HISTORY, USER_PROMPT_BIAS } from '../../public/scripts/settings.js';
 
-// Upstream keeps some prompt texts twice, once for chat completion and once for text completion; here each is one
-// setting both read (public/scripts/settings.js, at context/example_separator). These read upstream's
-// chat completion copies into them.
+// Upstream keeps some prompt texts twice, for chat and text completion; here each is one setting read by both
+// (public/scripts/settings.js, near context/example_separator). These functions fold upstream's chat completion
+// copies into those settings and back.
 
-/** Upstream's chat completion keys of texts that are settings both modes read, with the setting and upstream's default. */
+/** Upstream chat completion key -> shared setting, with upstream's default (`shipped`). */
 export const FOLDED_CC_KEYS = Object.freeze({
     new_chat_prompt: { setting: CONTEXT_CHAT_START.name, shipped: '[Start a new Chat]' },
     new_example_chat_prompt: { setting: CONTEXT_EXAMPLE_SEPARATOR.name, shipped: '[Example Chat]' },
     assistant_prefill: { setting: USER_PROMPT_BIAS.name, shipped: '' },
 });
 
-/** The chat completion prompts whose texts are the system prompt's, by upstream's identifiers (these read and write its files), with the setting and upstream's default. */
+/** Chat completion prompt identifier -> system prompt setting, with upstream's default (`shipped`). */
 const FOLDED_PROMPTS = Object.freeze({
     main: { setting: SYSPROMPT_CONTENT.name, shipped: 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.' },
     jailbreak: { setting: SYSPROMPT_POST_HISTORY.name, shipped: '' },
 });
 
-/** The prompt list's names of the markers placing the system prompt's texts. */
+/** Marker names that replace the `main` and `jailbreak` prompts in the prompt list. */
 const MARKER_NAMES = Object.freeze({ main: 'System Prompt', jailbreak: 'Post-History Instructions' });
 
 /**
- * A chat completion prompt list with its `main` and `jailbreak` prompts made the markers placing the system prompt's
- * texts, and those texts as the settings they are: `texts` has each prompt's text, `changed` only those other than
- * upstream's default.
+ * Replaces the `main` and `jailbreak` prompts with markers. `texts`: their text by setting; `changed`: only those
+ * differing from upstream's default.
  * @param {unknown} prompts
  * @returns {{ prompts: unknown, texts: Record<string, string>, changed: Record<string, string> }}
  */
@@ -49,9 +48,8 @@ export function foldedPrompts(prompts) {
 }
 
 /**
- * An upstream chat completion preset file with its copies of the texts both modes read stated as those settings,
- * where they aren't upstream's defaults: a preset of upstream's defaults would otherwise state them over the
- * templates'. `settings`: the settings it states, by name; `file`: the rest of the file.
+ * Splits FOLDED_CC_KEYS and folded prompts out of an upstream chat completion preset file. Only non-default values go
+ * to `settings`, so a preset of defaults doesn't override the templates.
  * @param {Record<string, unknown>} file
  * @returns {{ file: Record<string, unknown>, settings: Record<string, unknown> }}
  */
@@ -73,9 +71,8 @@ export function foldedCcFile(file) {
 }
 
 /**
- * Upstream's settings with its chat completion copies of the texts both modes read moved to those settings when
- * upstream generated with chat completion (`main_api`), else left out: each mode read only its own. Changes
- * `settings`; answers what it couldn't keep.
+ * Moves FOLDED_CC_KEYS and folded prompts from `oai_settings` into the shared settings if `main_api` is 'openai',
+ * else drops them. Mutates `settings`.
  * @param {Record<string, any>} settings upstream's whole settings
  * @returns {string[]} warnings
  */
@@ -99,11 +96,11 @@ export function foldUpstreamPrompts(settings) {
         delete oai[key];
         if (!chat || typeof value !== 'string') continue;
         if (key === 'assistant_prefill') {
-            // Claude's prefill and Start Reply With both started the reply; only Claude was sent the prefill.
+            // Upstream sent the prefill only to Claude, and Start Reply With also starts the reply.
             if (value === '' || oai.chat_completion_source !== 'claude') continue;
             const bias = get(setting);
             if (typeof bias === 'string' && bias !== '' && bias !== value) {
-                warnings.push(`oai_settings.assistant_prefill (${JSON.stringify(value)}) left out: Start Reply With (${JSON.stringify(bias)}) starts the reply`);
+                warnings.push(`dropped oai_settings.assistant_prefill (${JSON.stringify(value)}): Start Reply With is set (${JSON.stringify(bias)})`);
                 continue;
             }
         }
@@ -114,7 +111,7 @@ export function foldUpstreamPrompts(settings) {
         oai.prompts = folded.prompts;
         if (chat) {
             for (const [setting, text] of Object.entries(folded.texts)) put(setting, text);
-            // Upstream's chat completion sent its system prompt whatever text completion's switch said.
+            // Upstream's chat completion always sent the system prompt, regardless of text completion's switch.
             if (Object.keys(folded.texts).length) put(SYSPROMPT_ENABLED.name, true);
         }
     }
@@ -122,10 +119,10 @@ export function foldUpstreamPrompts(settings) {
 }
 
 /**
- * A chat completion preset file as upstream writes it: `foldedCcFile` undone, from the settings a preset states. A
- * text it doesn't state is left out, which upstream reads as its default; in the prompt list, it is the default.
- * @param {Record<string, unknown>} file the preset's settings of chat completion presets, as their file
- * @param {Record<string, unknown>} overrides every setting the preset states
+ * Inverse of `foldedCcFile`. An unstated text is omitted (upstream reads its default), except in the prompt list,
+ * where it is written as the default.
+ * @param {Record<string, unknown>} file the preset's chat completion settings, in file form
+ * @param {Record<string, unknown>} overrides all settings the preset states
  * @returns {Record<string, unknown>}
  */
 export function unfoldedCcFile(file, overrides) {
@@ -144,5 +141,5 @@ export function unfoldedCcFile(file, overrides) {
     return out;
 }
 
-/** Upstream's names of the prompts holding the system prompt's texts. */
+/** Upstream's display names for the `main` and `jailbreak` prompts. */
 const UPSTREAM_NAMES = Object.freeze({ main: 'Main Prompt', jailbreak: 'Post-History Instructions' });

@@ -30,13 +30,13 @@ test('names exactly what it can\'t convert, and leaves it out', () => {
         + '{{#if wiBefore}}{{random}}{{wiBefore}}{{/if}}{{#if wiAfter}}{{wiAfter}}{{else}}{{scenario}}{{/if}}',
     );
     assert.deepEqual(unconvertedWarnings('t', unconverted), [
-        't: the story string\'s {{#unless scenario}}None.{{/unless}} couldn\'t be converted into the prompt list; left out',
-        't: the story string\'s {{#if description}}{{description}}{{else if persona}}{{persona}}{{/if}} couldn\'t be converted into the prompt list; left out',
-        't: {{group}} rendered nothing in a story string; left out',
-        't: the story string\'s {{#if persona}}{{#if system}}{{system}}{{/if}}{{persona}}{{/if}} couldn\'t be converted into the prompt list; left out',
-        't: the story string\'s {{#if system}}{{else}}{{system}}{{/if}} couldn\'t be converted into the prompt list; left out',
-        't: {{random}} rendered nothing in a story string; left out',
-        't: the story string\'s {{#if wiAfter}}{{wiAfter}}{{else}}{{scenario}}{{/if}} couldn\'t be converted into the prompt list; left out',
+        't: cannot convert {{#unless scenario}}None.{{/unless}} to prompt list; dropped',
+        't: cannot convert {{#if description}}{{description}}{{else if persona}}{{persona}}{{/if}} to prompt list; dropped',
+        't: dropped {{group}}: renders nothing',
+        't: cannot convert {{#if persona}}{{#if system}}{{system}}{{/if}}{{persona}}{{/if}} to prompt list; dropped',
+        't: cannot convert {{#if system}}{{else}}{{system}}{{/if}} to prompt list; dropped',
+        't: dropped {{random}}: renders nothing',
+        't: cannot convert {{#if wiAfter}}{{wiAfter}}{{else}}{{scenario}}{{/if}} to prompt list; dropped',
     ]);
     assert.deepEqual(prompts.map(prompt => prompt.identifier), ['char_description', 'world_info_before']);
 });
