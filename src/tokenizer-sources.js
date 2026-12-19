@@ -3234,7 +3234,7 @@ export async function getPinnedTokenizerFile(entry, directories) {
         fs.mkdirSync(cacheDir, { recursive: true });
     }
 
-    // No connection's secret: the Hugging Face key's newest value.
+    // Global Hugging Face key (latest value), not a per-connection secret.
     const hfToken = directories ? readSecret(directories, SECRET_KEYS.HUGGINGFACE) : '';
     const download = downloadEntry(entry, cachedFile, hfToken);
     inFlight.set(sha256, download);

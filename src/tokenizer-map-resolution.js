@@ -182,7 +182,7 @@ export function estimateResolution(basis) {
  * @property {string} [url]
  * @property {import('./users.js').UserDirectoryList} [directories]
  * @property {string} [customIncludeHeaders]
- * @property {import('./settings-reads.js').SettingsContext} [settingsContext] what the headers are read in, when not given
+ * @property {import('./settings-reads.js').SettingsContext} [settingsContext] read headers from these settings when `customIncludeHeaders` is absent
  * @property {import('./llamacpp-props.js').LlamaCppPropsCheck} [llamaCppProps]
  * @property {import('./token-count-store.js').StoredEncoder} [storedEncoder]
  */

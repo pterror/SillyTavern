@@ -302,8 +302,8 @@ async function encodeWithRegistryEntry(source, text, options) {
  * @property {'remote'|'local'|'unknown'|'none'|'fallback'|'failed'} basis
  * @property {LocalTokenizer|null} localCopy
  * @property {import('./custom-llamacpp.js').CustomLlamaCppEndpoint & { model: string }} [llamaCpp]
- * @property {true} [countedInPlace] its counts are a pure, cheap function of the text: counted wherever a count is
- *   answered, never stored, waited for or pushed
+ * @property {true} [countedInPlace] counts are cheap and depend only on the text: computed on demand, never stored,
+ *   awaited or pushed
  */
 
 /**

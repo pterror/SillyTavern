@@ -135,7 +135,7 @@ openRouterModels.rememberOpenRouterModels?.([]);
 
 const tmpRoot = fs.mkdtempSync(path.join(testTmpdir(), 'tokenizer-resolve-test-'));
 const directories = /** @type {any} */ ({ root: tmpRoot });
-// The status endpoints resolve the connection through the account's store.
+// Status endpoints resolve the connection via the user store, so it needs an engine.
 {
     const engine = (await import('../engine/load.js')).loadEngine().binding;
     (await import('./user-stores.js')).setStoreEngine(() => engine);
