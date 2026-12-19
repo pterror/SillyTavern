@@ -122,7 +122,7 @@ their outcome. Whether a section is empty is settled while rendering, on that se
 before placement.
 
 **Groups**: of the active entries in a group, keep one (by weight, or by scoring), as inclusion groups do. A group
-is an entry containing its members (`worldbuilding.md`, The model) with that rule as a field. An always-active
+is an entry containing its members (`worldbuilding.md`, Model) with that rule as a field. An always-active
 entry hides the condition editor (WI4).
 
 ## Reading worlds
@@ -132,7 +132,7 @@ model's entries and the entries they're in, not a second structure.
 
 - A prompt entry's content, role, placement and condition are fields of a world entry, each resolved through the
   cascade (`settings.md`), so a world whose path follows a relation can set them for every entry under it.
-- An entry's keywords are its names (`worldbuilding.md`, The model) and its **triggers**: words that bring it into the
+- An entry's keywords are its names (`worldbuilding.md`, Model) and its **triggers**: words that bring it into the
   prompt without being references to it ("blood" for an entry on vampires). Both are matched the same way; only names
   link.
 - Conditions are world predicates over a context with the chat added: `{ state, chat, activations, generation }`,
