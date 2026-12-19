@@ -53,6 +53,7 @@ const { CONNECTION_TYPES, hasModes, typeOfPickers } = await import('../public/sc
 const { FOLDED_CC_KEYS, foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
 const { SETTINGS } = await import('../packages/areas/settings/settings-index.js');
 const { DERIVED_SEQUENCES } = await import('../src/instruct-template-format.js');
+const { valueBefore, withValuesNow } = await import('./setting-values.mjs');
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
 /** @typedef {import('../src/settings-cascade.js').Predicate} Predicate */
@@ -848,11 +849,11 @@ const OLD_DEFAULTS = Object.freeze({
     'instruct/skip_examples': false, ...Object.fromEntries(Object.keys(STANDING_IN).map(name => [name, ''])),
 });
 /**
- * A setting's default as statement lists had it.
+ * A setting's default as statement lists had it, in upstream's form as they held it.
  * @param {string} name
  * @returns {unknown}
  */
-const oldDefault = name => (Object.hasOwn(OLD_DEFAULTS, name) ? OLD_DEFAULTS[name] : Object.hasOwn(GONE, name) ? GONE[name].default : schemaOf(name)?.default);
+const oldDefault = name => (Object.hasOwn(OLD_DEFAULTS, name) ? OLD_DEFAULTS[name] : Object.hasOwn(GONE, name) ? GONE[name].default : valueBefore(name, schemaOf(name)?.default));
 
 /**
  * A list's instruct statements read as the derived sequences are: the system's not stated where it was the user's, a
@@ -1114,6 +1115,8 @@ const CHANGES = [
     (list) => withConnectionSwitches(list),
     // A choice of a logit bias list is the switch of its preset (337ba42b0).
     (list, where) => biasSwitched(list, where.label),
+    // The values held in upstream's forms are the app's (setting-values.mjs).
+    (list, where) => valuesNow(list, where.label),
 ];
 
 /** The proxy password's names: statement lists' and the page's. */
@@ -1150,11 +1153,19 @@ function withConnectionSwitches(list) {
 const biasSwitched = (list, label) => withBiasSwitches(list, made.biasKeyOf ?? (() => undefined), name => note(`${label}: a choice of the logit bias list ${JSON.stringify(name)}, which is no list, left out`));
 
 /**
+ * A list with its values held in upstream's forms in the app's.
+ * @param {Statement[]} list
+ * @param {string} label
+ * @returns {Statement[]}
+ */
+const valuesNow = (list, label) => /** @type {Statement[]} */ (withValuesNow(list, line => note(`${label.split(' ')[0]}: ${line.split(':')[0]} in the app's form`)));
+
+/**
  * A list the app wrote since, with the changes since that apply to it.
  * @param {unknown} stored
  * @param {string} label
  */
-const sweptList = (stored, label) => (Array.isArray(stored) ? biasSwitched(withConnectionSwitches(stored), label) : stored);
+const sweptList = (stored, label) => (Array.isArray(stored) ? valuesNow(biasSwitched(withConnectionSwitches(stored), label), label) : stored);
 
 /** The sections of sampler presets. */
 const SAMPLER_SECTIONS = Object.freeze(['preset.openai', 'preset.textgenerationwebui', 'preset.novel', 'preset.kobold']);
@@ -1193,7 +1204,7 @@ function connectionPresetsOf(entities, lists) {
 }
 
 /** The secrets key a type's key is kept under (the importer's `secretKeyOf`). */
-const SECRET_KEY_OF_TYPE = Object.freeze({ openai_compatible: 'api_key_custom', kobold: 'api_key_koboldcpp' });
+const SECRET_KEY_OF_TYPE = Object.freeze({ openai_compatible: 'api_key_custom', kobold: 'api_key_koboldcpp', google_ai_studio: 'api_key_makersuite', text_generation_webui: 'api_key_ooba' });
 /**
  * @param {string} type
  * @param {string | undefined} mode
