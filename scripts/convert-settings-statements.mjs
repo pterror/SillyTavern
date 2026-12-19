@@ -1158,7 +1158,7 @@ const biasSwitched = (list, label) => withBiasSwitches(list, made.biasKeyOf ?? (
  * @param {string} label
  * @returns {Statement[]}
  */
-const valuesNow = (list, label) => /** @type {Statement[]} */ (withValuesNow(list, line => note(`${label.split(' ')[0]}: ${line.split(':')[0]} in the app's form`)));
+const valuesNow = (list, label) => /** @type {Statement[]} */ (withValuesNow(list, name => note(`${label.split(' ')[0]}: ${name} in the app's form`)));
 
 /**
  * A list the app wrote since, with the changes since that apply to it.

@@ -52,6 +52,11 @@ const ORPHANS = 's:orphans';
 const CONVERTER_SESSION = 'convert-settings-statements';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
 const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
+/** A name or key as printed: quoted, as JSON. */
+const q = JSON.stringify;
+/** The slot of the user's book choices the lorebook editor's last world was in (logit-bias-presets.mjs). */
+const LAST_OPENED_CHOICE = 'book_choice:2';
+const SWITCH = 'on:preset:';
 
 /** @param {any} v a stored value */
 const valueOf = v => (v.text !== undefined ? v.text : JSON.parse(v.json));
@@ -89,14 +94,15 @@ async function fieldsOf(lib, entity) {
 /**
  * @param {any} store
  * @param {string} handle
+ * @param {(line: string) => void} say prints a change
  */
-async function convert(store, handle) {
+async function convert(store, handle, say) {
     const { lib, chats } = store;
     const user = await lib.entity(TYPE.user, handle);
     // A store converted before 26b859b34 keeps its b: choices until restore-theme-choices.mjs takes them: only o: marks
     // the format before statement lists.
     if (user?.values.some((/** @type {any} */ v) => typeof v.field === 'string' && v.field.startsWith('o:'))) {
-        console.log('  in the format before statement lists: convert-settings-statements.mjs converts it, this too');
+        console.error(`skipped store ${q(handle)} unconverted`);
         return;
     }
     const actor = { user: handle, session: CONVERTER_SESSION };
@@ -112,27 +118,36 @@ async function convert(store, handle) {
     const keys = biasKeys(lists, handle);
     const keyOfName = biasKeyOf(keys, presets, names);
     const drafts = biasPresetsOf(lists, keys, { presets, names, taken: new Set(names.keys()) });
-    for (const draft of drafts) console.log(`  preset "${draft.values.name}" made from the logit bias list "${lists.find(list => keys.get(list.name) === draft.key)?.name ?? draft.values.name}"${lists.find(list => keys.get(list.name) === draft.key)?.recovered ? ', recovered from history' : ''}`);
+    for (const draft of drafts) say(`created preset ${q(String(draft.values.name))}${lists.find(list => keys.get(list.name) === draft.key)?.recovered ? ' from=history' : ''}`);
     const nameOf = (/** @type {string} */ key) => String(drafts.find(draft => draft.key === key)?.values.name ?? [...names].find(([, k]) => k === key)?.[0] ?? key);
+    const switchesIn = (/** @type {Statement[]} */ list) => list.filter(statement => statement.value === true && statement.aspect.startsWith(SWITCH)).map(statement => statement.aspect);
 
     /**
+     * The list with its choices of logit bias lists the switches of their presets, each printed.
      * @param {unknown} list
      * @param {string} label
      */
-    const switched = (list, label) => (Array.isArray(list) ? withBiasSwitches(list, keyOfName, name => console.log(`  ${label}: a choice of the logit bias list ${JSON.stringify(name)}, which is no list, left out`)) : list);
+    const switched = (list, label) => {
+        if (!Array.isArray(list)) return list;
+        const next = withBiasSwitches(list, keyOfName, name => say(`skipped ${label} chat/bias_preset_selected=${q(name)}`));
+        const had = new Set(switchesIn(list));
+        for (const aspect of switchesIn(next)) if (!had.has(aspect)) say(`switched-on ${label} ${q(nameOf(aspect.slice(SWITCH.length)))}`);
+        return next;
+    };
 
     /** @type {[any, [string, unknown][], string][]} each entity's changes */
     const writes = [];
     for (const preset of presetEntities) {
         const list = presets.get(preset.key);
-        const next = switched(list, `preset ${preset.key}`);
+        const label = `preset ${q(nameOf(preset.key))}`;
+        const next = switched(list, label);
         if (next === list) continue;
         presets.set(preset.key, /** @type {Statement[]} */ (next));
-        writes.push([preset, [['statements', next]], `preset ${preset.key}`]);
+        writes.push([preset, [['statements', next]], label]);
     }
     for (const type of PLACE_TYPES) {
         for await (const entity of entitiesOf(lib, type)) {
-            const label = `${TYPE_NAMES.get(type)} ${entity.key}`;
+            const label = `${TYPE_NAMES.get(type)} ${q(entity.key)}`;
             const list = valueAt(entity, LIST);
             const next = switched(list, label);
             if (next !== list) writes.push([entity, [[LIST, next]], label]);
@@ -144,10 +159,10 @@ async function convert(store, handle) {
         for (const field of await fieldsOf(lib, marks.id)) {
             if (typeof field !== 'string' || !field.startsWith(BOOKMARK_LIST)) continue;
             const list = valueAt(marks, field);
-            const next = switched(list, `bookmark ${field}`);
+            const next = switched(list, `bookmarks ${q(marks.key)} ${field}`);
             if (next !== list) changes.push([field, next]);
         }
-        if (changes.length) writes.push([marks, changes, `bookmarks of tree ${marks.key}`]);
+        if (changes.length) writes.push([marks, changes, `bookmarks ${q(marks.key)}`]);
     }
 
     /** @type {object | null} */
@@ -159,19 +174,17 @@ async function convert(store, handle) {
         const stored = valueAt(user, LIST) ?? [];
         let list = /** @type {Statement[]} */ (switched(stored, label));
         const back = await deletedSelection(lib, user.id, LIST, list, presets);
-        if (back) {
-            console.log(`  ${label}: its choice of the logit bias list ${JSON.stringify(back.statement.value)}, recovered from history`);
-            list = /** @type {Statement[]} */ (switched(putBack(list, back), label));
-        }
+        // A choice from history: its switch is printed as made.
+        if (back) list = /** @type {Statement[]} */ (switched(putBack(list, back), label));
         const fallback = lists.length && !givesBias(list, presets) ? keyOfName(DEFAULT_LIST) : undefined;
         if (fallback !== undefined) {
-            console.log(`  ${label}: preset "${nameOf(fallback)}" switched on, the logit bias list "${DEFAULT_LIST}" upstream used where none was chosen`);
+            say(`switched-on ${label} ${q(nameOf(fallback))}`);
             list = [...list, switchStatement(fallback)];
         }
         const opened = await lastOpened(lib, user.id, list);
         if (opened) {
-            if (opened.list !== list) console.log(`  ${label}: world_info/last_opened stated, the world the lorebook editor last opened`);
-            if (opened.clear) console.log(`  ${label}: the former record of the world the lorebook editor last opened cleared`);
+            if (opened.list !== list) say(`created ${label} world_info/last_opened`);
+            if (opened.clear) say(`removed ${label} ${LAST_OPENED_CHOICE}`);
             list = opened.list;
             clear = opened.clear;
         }
@@ -181,7 +194,7 @@ async function convert(store, handle) {
             let more = false;
             const next = orphans.map(orphan => {
                 const statements = orphan?.says?.settings?.statements;
-                const swept = switched(statements, `settings kept for ${orphan?.key}, not in the library`);
+                const swept = switched(statements, `orphan ${q(orphan?.key)}`);
                 if (swept === statements) return orphan;
                 more = true;
                 return { ...orphan, says: { ...orphan.says, settings: { ...orphan.says.settings, statements: swept } } };
@@ -196,10 +209,10 @@ async function convert(store, handle) {
     for (const type of [TYPE.character, TYPE.group]) {
         for await (const owner of entitiesOf(lib, type)) {
             const tree = owner.id;
-            const label = `chat of ${owner.key}`;
+            const label = `chat ${q(owner.key)}`;
             const rootList = JSON.parse((await lib.store.chatQuery('state', { tree })).find((/** @type {any} */ e) => e.field === CHAT_STATEMENTS)?.json ?? 'null');
             const rootNext = switched(rootList, label);
-            if (rootNext !== rootList) chatWrites.push({ tree, key: null, field: CHAT_STATEMENTS, list: /** @type {Statement[]} */ (rootNext), label: `${label}, at its root` });
+            if (rootNext !== rootList) chatWrites.push({ tree, key: null, field: CHAT_STATEMENTS, list: /** @type {Statement[]} */ (rootNext), label });
             /** @type {(bigint | null)[]} */
             const queue = [null];
             while (queue.length) {
@@ -209,18 +222,18 @@ async function convert(store, handle) {
                     const field = chatStatementsAt(message);
                     if (!(await lib.store.chatQuery('activeChanges', { message })).some((/** @type {{ key: unknown }} */ c) => c.key === field)) continue;
                     const list = JSON.parse((await lib.store.chatQuery('state', { tree, at: message })).find((/** @type {any} */ e) => e.field === field)?.json ?? 'null');
-                    const next = switched(list, label);
-                    if (next === list) continue;
                     const key = chats.externalId((await chats.stored([message])).get(message));
-                    chatWrites.push({ tree, key, field, list: /** @type {Statement[]} */ (next), label: `${label}, at message ${key}` });
+                    const at = `${label} message=${q(key)}`;
+                    const next = switched(list, at);
+                    if (next === list) continue;
+                    chatWrites.push({ tree, key, field, list: /** @type {Statement[]} */ (next), label: at });
                 }
             }
         }
     }
 
     if (!dry && drafts.length) await writeDrafts(lib, drafts, { actor });
-    for (const [entity, changes, label] of writes) {
-        for (const [field] of changes) console.log(`  ${label}: ${field === ORPHANS ? 'the settings kept for characters not in the library' : 'its settings'} written, choices of logit bias lists in it now switches of their presets`);
+    for (const [entity, changes] of writes) {
         if (dry) continue;
         /** @type {object[]} */
         const records = [];
@@ -234,7 +247,7 @@ async function convert(store, handle) {
     }
     const ids = lists.flatMap(list => list.ids);
     if (ids.length) {
-        for (const list of lists.filter(each => each.ids.length)) console.log(`  the logit bias list "${list.name}" kept before presets deleted: a preset holds it now`);
+        for (const list of lists.filter(each => each.ids.length)) say(`removed logit_bias_list ${q(list.name)}`);
         if (!dry) {
             /** @type {object[]} */
             const records = [];
@@ -244,27 +257,27 @@ async function convert(store, handle) {
     }
     if (clear && !dry) await lib.store.commit([clear]);
     for (const { tree, key, field, list, label } of chatWrites) {
-        console.log(`  ${label}: its settings written, choices of logit bias lists in it now switches of their presets`);
         if (dry) continue;
         const done = await chats.mergeMetadata({ tree, at: key, set: list.length ? { [field]: list } : {}, unset: list.length ? [] : [field], actor: { user: handle, session: null } });
-        if (!done.ok) throw new Error(`the ${label} wasn't converted: ${done.reason}`);
+        if (!done.ok) throw new Error(`${label}: ${done.reason}`);
     }
 }
 
-const handles = (args.user ? [args.user] : fs.readdirSync(dataRoot)).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR))).sort();
+const handles = (args.user ? [args.user] : fs.existsSync(dataRoot) ? fs.readdirSync(dataRoot) : []).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR))).sort();
 if (!handles.length) {
-    console.error(`No user folder under ${dataRoot} holds a ${STORE_DIR}/ folder.`);
+    console.error(`error: no ${STORE_DIR}/ under ${q(dataRoot)}`);
     process.exit(1);
 }
 const holders = processesHolding(handles.map(handle => fs.realpathSync(path.join(dataRoot, handle, STORE_DIR))));
 if (holders?.length) {
-    console.error(`The stores are open in another process (${holders.join(', ')}); stop the server first.`);
+    console.error(`error: stores held by pid ${holders.join(',')}`);
     process.exit(1);
 }
 try {
     for (const handle of handles) {
-        console.log(`${handle}${dry ? ' (dry run)' : ''}`);
-        await convert(await userStore({ root: path.join(dataRoot, handle) }, handle), handle);
+        // As grep prints file names: each line led by its store's handle, where there are several.
+        const say = (/** @type {string} */ line) => console.log(handles.length > 1 ? `${handle}: ${line}` : line);
+        await convert(await userStore({ root: path.join(dataRoot, handle) }, handle), handle, say);
     }
 } finally {
     await closeUserStores();

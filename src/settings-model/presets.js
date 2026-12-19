@@ -265,6 +265,14 @@ export function presetsIn(entities) {
 }
 
 /**
+ * What an import left out, as its warning tells it, for a tool that prints it by name.
+ * @typedef {object} Skipped
+ * @property {string} of the preset's name, or the upstream record's
+ * @property {string} field upstream's field or setting left out
+ * @property {string} [ref] the name or id the field named, where it named another record
+ */
+
+/**
  * Upstream's preset files as presets, one each, named as its file; a name files of several sections have, or a preset
  * has, is followed by the section's label, and by a number if that is taken too.
  * @param {(section: string) => { name: string, file: Record<string, any> }[]} list each section's files
@@ -272,13 +280,16 @@ export function presetsIn(entities) {
  * @param {Set<string>} [taken] the names of the presets there are
  * @param {(name: string) => string | undefined} [biasKeyOf] the key of the logit bias preset a chat completion file's
  *   choice of upstream's list names (`withBiasChoice`)
- * @returns {{ drafts: EntityDraft[], presets: Presets, warnings: string[] }}
+ * @returns {{ drafts: EntityDraft[], presets: Presets, warnings: string[], skipped: Skipped[] }} `skipped`: what the
+ *   warnings tell, by the preset's name
  */
 export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = () => undefined) {
     /** @type {EntityDraft[]} */
     const drafts = [];
     /** @type {string[]} */
     const warnings = [];
+    /** @type {Skipped[]} */
+    const skipped = [];
     const files = SECTIONS.flatMap(section => list(section).map(({ name, file }) => ({ section, name, file })));
     /** @type {Map<string, number>} */
     const count = new Map([...taken].map(name => [name, 1]));
@@ -287,23 +298,30 @@ export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = ()
     /** @type {Map<string, string>} */
     const byFile = new Map();
     for (const { section, name, file } of files) {
-        let read = file;
-        if (section === 'template.context') {
-            const { context, unconverted } = contextWithStoryPrompts(file);
-            warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(name)}`, unconverted));
-            read = context;
-        }
-        if (section === 'template.instruct') read = instructFile(file);
         const base = /** @type {number} */ (count.get(name)) > 1 ? `${name} (${SECTION_LABELS[section]})` : name;
         let unique = base;
         for (let n = 2; used.has(unique); n++) unique = `${base} ${n}`;
         used.add(unique);
+        let read = file;
+        if (section === 'template.context') {
+            const { context, unconverted } = contextWithStoryPrompts(file);
+            warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(name)}`, unconverted));
+            skipped.push(...unconverted.map(({ part }) => ({ of: unique, field: 'story_string', ref: part })));
+            read = context;
+        }
+        if (section === 'template.instruct') read = instructFile(file);
         const key = newKey(`preset:${section}:${name}`);
         byFile.set(`${section}/${name}`, key);
         const label = `${SECTION_LABELS[section]} preset ${JSON.stringify(name)}`;
-        const statements = singles(sectionStatements(section, read, leftOut => warnings.push(`${label}: ${JSON.stringify(leftOut)} isn't a setting this app knows; left out`)));
+        const statements = singles(sectionStatements(section, read, leftOut => {
+            warnings.push(`${label}: ${JSON.stringify(leftOut)} isn't a setting this app knows; left out`);
+            skipped.push({ of: unique, field: leftOut });
+        }));
         drafts.push(presetDraft(key, unique, section === 'preset.openai'
-            ? withBiasChoice(statements, read, biasKeyOf, [], choice => warnings.push(`${label}: no logit bias list is named ${JSON.stringify(choice)}; its choice of one left out`))
+            ? withBiasChoice(statements, read, biasKeyOf, [], choice => {
+                warnings.push(`${label}: no logit bias list is named ${JSON.stringify(choice)}; its choice of one left out`);
+                skipped.push({ of: unique, field: 'bias_preset_selected', ref: String(choice) });
+            })
             : statements));
     }
     const presets = presetsIn(drafts);
@@ -311,5 +329,6 @@ export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = ()
         drafts,
         presets: { ...presets, named: (section, name) => byFile.get(`${section}/${name}`) ?? presets.named(section, name) },
         warnings,
+        skipped,
     };
 }

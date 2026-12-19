@@ -228,6 +228,7 @@ function bundleLayout(settings) {
 }
 
 /** @typedef {import('./presets.js').Presets} Presets */
+/** @typedef {import('./presets.js').Skipped} Skipped */
 
 /**
  * @param {Presets} presets
@@ -302,14 +303,14 @@ function typeOfApi(api) {
  * id, `regex-preset` a regex preset's id).
  * @param {Record<string, any>} profile
  * @param {Record<string, any>[]} proxies upstream's `proxies`
- * @param {(warning: string) => void} warn
+ * @param {(warning: string, field: string) => void} warn `field`: the profile's field left out
  * @returns {{ overrides: Record<string, unknown>, family: string | undefined }} `family`: of the connection's API
  */
 function profileSettings(profile, proxies, warn) {
     /** @type {Record<string, unknown>} settings by name, and the page's paths of the rest */
     const overrides = {};
     const picked = typeof profile.api === 'string' ? typeOfApi(profile.api) : undefined;
-    if (typeof profile.api === 'string' && picked === undefined) warn(`its API ${JSON.stringify(profile.api)} is none this app knows; left out`);
+    if (typeof profile.api === 'string' && picked === undefined) warn(`its API ${JSON.stringify(profile.api)} is none this app knows; left out`, 'api');
     const type = picked?.type;
     const mode = modeOf(type, picked?.mode);
     const known = type === undefined ? undefined : CONNECTION_TYPES[type];
@@ -319,25 +320,25 @@ function profileSettings(profile, proxies, warn) {
     const given = (/** @type {string} */ field) => typeof profile[field] === 'string' && (profile[field] !== '' || ['stop-strings', 'start-reply-with'].includes(field));
     if (given('model')) {
         if (modelPathOf(type, mode) !== undefined) overrides[CONNECTION_MODEL.name] = profile.model;
-        else warn(`its model ${JSON.stringify(profile.model)} is for no API's model setting; left out`);
+        else warn(`its model ${JSON.stringify(profile.model)} is for no API's model setting; left out`, 'model');
     }
     if (given('api-url')) {
         const source = mode === 'chat' ? known?.chat : undefined;
         if (source !== undefined && Object.hasOwn(CC_URL_OPTIONS, source)) overrides[CC_URL_OPTIONS[source]] = profile['api-url'];
         else if (known && (known.kobold || source === 'custom' || source === 'azure_openai' || mode === 'text')) overrides[CONNECTION_URL.name] = known.kobold ? String(profile['api-url']).replace(/\/+$/, '').replace(/\/api$/, '') : profile['api-url'];
-        else warn(`its server URL ${JSON.stringify(profile['api-url'])} is for no API's server setting; left out`);
+        else warn(`its server URL ${JSON.stringify(profile['api-url'])} is for no API's server setting; left out`, 'api-url');
     }
     if (given('proxy')) {
         const proxy = proxies.find(p => p && p.name === profile.proxy);
         if (proxy) Object.assign(overrides, { [CONNECTION_URL.name]: proxy.url ?? '', ...(proxy.secret_id ? { [CONNECTION_SECRET.name]: proxy.secret_id } : {}) });
-        else warn(`its proxy ${JSON.stringify(profile.proxy)} is no saved proxy; left out`);
+        else warn(`its proxy ${JSON.stringify(profile.proxy)} is no saved proxy; left out`, 'proxy');
     }
     // With a proxy, its password is the secret sent.
     if (given('secret-id') && !Object.hasOwn(overrides, CONNECTION_SECRET.name)) overrides[CONNECTION_SECRET.name] = profile['secret-id'];
     if (given('sysprompt-state')) overrides['power_user.sysprompt.enabled'] = profile['sysprompt-state'] === 'true';
     if (given('tokenizer')) {
         if (tokenizerOf(profile.tokenizer) !== undefined) overrides['power_user.tokenizer'] = profile.tokenizer;
-        else warn(`its tokenizer ${JSON.stringify(profile.tokenizer)} is none this app knows; left out`);
+        else warn(`its tokenizer ${JSON.stringify(profile.tokenizer)} is none this app knows; left out`, 'tokenizer');
     }
     if (given('stop-strings')) overrides['power_user.custom_stopping_strings'] = profile['stop-strings'];
     if (given('start-reply-with')) overrides['power_user.user_prompt_bias'] = profile['start-reply-with'];
@@ -401,14 +402,17 @@ const BOUND_SECTIONS = Object.freeze({ instruct: 'template.instruct', context: '
  * @param {(hint: string) => string} newKey
  * @param {Record<string, any>[]} proxies upstream's `proxies`
  * @param {Map<string, string>} regexPresets each upstream regex preset's id: its preset
- * @returns {{ drafts: EntityDraft[], selected: string | undefined, warnings: string[] }} `selected`: the key of the
- *   profile upstream had selected
+ * @returns {{ drafts: EntityDraft[], selected: string | undefined, warnings: string[], skipped: Skipped[] }} `selected`: the
+ *   key of the profile upstream had selected; `skipped`: what the warnings tell, by the profile's name and field (a
+ *   bound model's by the model, field `binding`), and the name a field named where it is no value of the user's
  */
 export function profilePresets(manager, bindings, presets, newKey, proxies, regexPresets) {
     /** @type {EntityDraft[]} */
     const drafts = [];
     /** @type {string[]} */
     const warnings = [];
+    /** @type {Skipped[]} */
+    const skipped = [];
     /** @type {Set<string>} */
     const bound = new Set();
     /** @type {Set<string>} */
@@ -420,27 +424,37 @@ export function profilePresets(manager, bindings, presets, newKey, proxies, rege
         const label = `connection profile ${JSON.stringify(profile.name ?? profile.id ?? index + 1)}`;
         /** @type {string[]} */
         const selected = [];
-        const select = (/** @type {string} */ section, /** @type {unknown} */ name) => {
+        const of = String(profile.name ?? profile.id ?? index + 1);
+        const select = (/** @type {string} */ field, /** @type {string} */ section, /** @type {unknown} */ name) => {
             if (typeof name !== 'string' || name === '') return;
             const key = presets.named(section, name);
-            if (key === undefined) warnings.push(`${label} names ${JSON.stringify(name)}, which is no preset of its kind; left out`);
-            else selected.push(key);
+            if (key !== undefined) selected.push(key);
+            else {
+                warnings.push(`${label} names ${JSON.stringify(name)}, which is no preset of its kind; left out`);
+                skipped.push({ of, field, ref: name });
+            }
         };
-        const connection = profileSettings(profile, proxies, warning => warnings.push(`${label}: ${warning}`));
+        const connection = profileSettings(profile, proxies, (warning, field) => {
+            warnings.push(`${label}: ${warning}`);
+            skipped.push({ of, field });
+        });
         const family = connection.family !== undefined && connection.family !== 'horde' ? `preset.${connection.family}` : PROFILE_FAMILY[profile.mode];
-        if (family) select(family, profile.preset);
+        if (family) select('preset', family, profile.preset);
         // `instruct-state` 'false': instruct mode off, which the Plain template is now.
-        for (const [field, section] of Object.entries(PROFILE_SECTIONS)) select(section, field === 'instruct' && profile['instruct-state'] === 'false' ? PLAIN_TEMPLATE : profile[field]);
+        for (const [field, section] of Object.entries(PROFILE_SECTIONS)) select(field, section, field === 'instruct' && profile['instruct-state'] === 'false' ? PLAIN_TEMPLATE : profile[field]);
         if (typeof profile['regex-preset'] === 'string' && profile['regex-preset'] !== '') {
             const key = regexPresets.get(profile['regex-preset']);
-            if (key === undefined) warnings.push(`${label} names the regex preset ${JSON.stringify(profile['regex-preset'])}, which is none upstream had; left out`);
-            else selected.push(key);
+            if (key !== undefined) selected.push(key);
+            else {
+                warnings.push(`${label} names the regex preset ${JSON.stringify(profile['regex-preset'])}, which is none upstream had; left out`);
+                skipped.push({ of, field: 'regex-preset', ref: profile['regex-preset'] });
+            }
         }
         const binding = typeof profile.model === 'string' ? bindings?.[profile.model] : undefined;
         if (binding && typeof binding === 'object') {
             bound.add(profile.model);
             for (const [kind, section] of Object.entries(BOUND_SECTIONS)) {
-                if (!selected.some(key => holdsSection(section, presets.values(key) ?? {}))) select(section, binding[kind]);
+                if (!selected.some(key => holdsSection(section, presets.values(key) ?? {}))) select(kind, section, binding[kind]);
             }
         }
         const named = typeof profile.name === 'string' && profile.name !== '' ? profile.name : `Connection profile ${index + 1}`;
@@ -454,9 +468,11 @@ export function profilePresets(manager, bindings, presets, newKey, proxies, rege
         drafts.push(presetDraft(key, name, [...selected.map(k => switchStatement(k)), ...singles(connection.overrides)]));
     }
     for (const model of Object.keys(bindings ?? {})) {
-        if (!bound.has(model)) warnings.push(`the templates bound to the model ${JSON.stringify(model)} are no connection profile's; left out`);
+        if (bound.has(model)) continue;
+        warnings.push(`the templates bound to the model ${JSON.stringify(model)} are no connection profile's; left out`);
+        skipped.push({ of: model, field: 'binding' });
     }
-    return { drafts, selected: chosen, warnings };
+    return { drafts, selected: chosen, warnings, skipped };
 }
 
 /**

@@ -7,7 +7,8 @@
 // convert-setting-values.mjs then states every value in the app's form. Each changes nothing already done, so it is
 // safe after any of them ran, in any order, and run again. Each refuses while a process (the server) holds a store
 // open; this stops at the first that refuses or fails. Each prints its changes one per line, by setting and preset
-// name, never a value. ST_DATA_ROOT names another data folder, for tests.
+// name, never a value; where none prints one, this prints "nothing to do". ST_DATA_ROOT names another data folder, for
+// tests.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import process from 'node:process';
@@ -17,11 +18,14 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataRoot = process.env.ST_DATA_ROOT ?? path.join(ROOT, 'data');
 const STEPS = ['convert-logit-bias-and-last-opened.mjs', 'restore-theme-choices.mjs', 'convert-setting-values.mjs'];
 
+let changed = false;
 for (const step of STEPS) {
-    console.log(`== ${step}`);
-    const run = spawnSync(process.execPath, [path.join(ROOT, 'scripts', step), '--data-root', dataRoot], { stdio: 'inherit', cwd: ROOT });
+    const run = spawnSync(process.execPath, [path.join(ROOT, 'scripts', step), '--data-root', dataRoot], { stdio: ['inherit', 'pipe', 'inherit'], cwd: ROOT });
+    process.stdout.write(run.stdout ?? '');
+    if (run.stdout?.length) changed = true;
     if (run.status !== 0) {
-        console.error(`${step} stopped (${run.status ?? run.signal}); the steps after it didn't run.`);
+        console.error(`error: ${step} exited ${run.status ?? run.signal}`);
         process.exit(run.status ?? 1);
     }
 }
+if (!changed) console.log('nothing to do');

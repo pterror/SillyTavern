@@ -82,24 +82,27 @@ async function fieldsOf(lib, entity) {
     }
 }
 
-/**
- * The list with its values converted, each change printed under the label.
- * @param {unknown} list
- * @param {string} label
- */
-const converted = (list, label) => withValuesNow(list, line => console.log(`  ${label}: ${line}`));
+/** A name or key as printed: quoted, as JSON. */
+const q = JSON.stringify;
 
 /**
  * @param {any} store
  * @param {string} handle
+ * @param {(line: string) => void} say prints a change
  */
-async function convert(store, handle) {
+async function convert(store, handle, say) {
+    /**
+     * The list with its values converted, each setting changed printed.
+     * @param {unknown} list
+     * @param {string} label
+     */
+    const converted = (list, label) => withValuesNow(list, name => say(`converted ${label} ${name}`));
     const { lib, chats } = store;
     const user = await lib.entity(TYPE.user, handle);
     // A store converted before 26b859b34 keeps its b: choices until restore-theme-choices.mjs takes them: only o: marks
     // the format before statement lists.
     if (user?.values.some((/** @type {any} */ v) => typeof v.field === 'string' && v.field.startsWith('o:'))) {
-        console.log('  in the format before statement lists: convert-settings-statements.mjs converts it, this too');
+        console.error(`skipped store ${q(handle)} unconverted`);
         return;
     }
     const actor = { user: handle, session: CONVERTER_SESSION };
@@ -108,13 +111,13 @@ async function convert(store, handle) {
     const writes = [];
     for await (const preset of entitiesOf(lib, TYPE.preset)) {
         const list = valueAt(preset, 'statements');
-        const next = converted(list, `preset "${valueAt(preset, 'name') ?? preset.key}"`);
+        const next = converted(list, `preset ${q(String(valueAt(preset, 'name') ?? preset.key))}`);
         if (next !== list) writes.push([preset, [['statements', next]]]);
     }
     for (const type of PLACE_TYPES) {
         for await (const entity of entitiesOf(lib, type)) {
             const list = valueAt(entity, LIST);
-            const next = converted(list, `${TYPE_NAMES.get(type)} ${entity.key}`);
+            const next = converted(list, `${TYPE_NAMES.get(type)} ${q(entity.key)}`);
             if (next !== list) writes.push([entity, [[LIST, next]]]);
         }
     }
@@ -124,7 +127,7 @@ async function convert(store, handle) {
         for (const field of await fieldsOf(lib, marks.id)) {
             if (typeof field !== 'string' || !field.startsWith(BOOKMARK_LIST)) continue;
             const list = valueAt(marks, field);
-            const next = converted(list, `bookmarks of tree ${marks.key}, ${field}`);
+            const next = converted(list, `bookmarks ${q(marks.key)} ${field}`);
             if (next !== list) changes.push([field, next]);
         }
         if (changes.length) writes.push([marks, changes]);
@@ -140,7 +143,7 @@ async function convert(store, handle) {
             let more = false;
             const now = orphans.map(orphan => {
                 const statements = orphan?.says?.settings?.statements;
-                const swept = converted(statements, `settings kept for ${orphan?.key}, not in the library`);
+                const swept = converted(statements, `orphan ${q(orphan?.key)}`);
                 if (swept === statements) return orphan;
                 more = true;
                 return { ...orphan, says: { ...orphan.says, settings: { ...orphan.says.settings, statements: swept } } };
@@ -155,10 +158,10 @@ async function convert(store, handle) {
     for (const type of [TYPE.character, TYPE.group]) {
         for await (const owner of entitiesOf(lib, type)) {
             const tree = owner.id;
-            const label = `chat of ${owner.key}`;
+            const label = `chat ${q(owner.key)}`;
             const rootList = JSON.parse((await lib.store.chatQuery('state', { tree })).find((/** @type {any} */ e) => e.field === CHAT_STATEMENTS)?.json ?? 'null');
-            const rootNext = converted(rootList, `${label}, at its root`);
-            if (rootNext !== rootList) chatWrites.push({ tree, key: null, field: CHAT_STATEMENTS, list: /** @type {unknown[]} */ (rootNext), label: `${label}, at its root` });
+            const rootNext = converted(rootList, label);
+            if (rootNext !== rootList) chatWrites.push({ tree, key: null, field: CHAT_STATEMENTS, list: /** @type {unknown[]} */ (rootNext), label });
             /** @type {(bigint | null)[]} */
             const queue = [null];
             while (queue.length) {
@@ -169,8 +172,9 @@ async function convert(store, handle) {
                     if (!(await lib.store.chatQuery('activeChanges', { message })).some((/** @type {{ key: unknown }} */ c) => c.key === field)) continue;
                     const list = JSON.parse((await lib.store.chatQuery('state', { tree, at: message })).find((/** @type {any} */ e) => e.field === field)?.json ?? 'null');
                     const key = chats.externalId((await chats.stored([message])).get(message));
-                    const next = converted(list, `${label}, at message ${key}`);
-                    if (next !== list) chatWrites.push({ tree, key, field, list: /** @type {unknown[]} */ (next), label: `${label}, at message ${key}` });
+                    const at = `${label} message=${q(key)}`;
+                    const next = converted(list, at);
+                    if (next !== list) chatWrites.push({ tree, key, field, list: /** @type {unknown[]} */ (next), label: at });
                 }
             }
         }
@@ -189,24 +193,25 @@ async function convert(store, handle) {
     }
     for (const { tree, key, field, list, label } of chatWrites) {
         const done = await chats.mergeMetadata({ tree, at: key, set: { [field]: list }, unset: [], actor: { user: handle, session: null } });
-        if (!done.ok) throw new Error(`the ${label} wasn't converted: ${done.reason}`);
+        if (!done.ok) throw new Error(`${label}: ${done.reason}`);
     }
 }
 
-const handles = (args.user ? [args.user] : fs.readdirSync(dataRoot)).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR))).sort();
+const handles = (args.user ? [args.user] : fs.existsSync(dataRoot) ? fs.readdirSync(dataRoot) : []).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR))).sort();
 if (!handles.length) {
-    console.error(`No user folder under ${dataRoot} holds a ${STORE_DIR}/ folder.`);
+    console.error(`error: no ${STORE_DIR}/ under ${q(dataRoot)}`);
     process.exit(1);
 }
 const holders = processesHolding(handles.map(handle => fs.realpathSync(path.join(dataRoot, handle, STORE_DIR))));
 if (holders?.length) {
-    console.error(`The stores are open in another process (${holders.join(', ')}); stop the server first.`);
+    console.error(`error: stores held by pid ${holders.join(',')}`);
     process.exit(1);
 }
 try {
     for (const handle of handles) {
-        console.log(handle);
-        await convert(await userStore({ root: path.join(dataRoot, handle) }, handle), handle);
+        // As grep prints file names: each line led by its store's handle, where there are several.
+        const say = (/** @type {string} */ line) => console.log(handles.length > 1 ? `${handle}: ${line}` : line);
+        await convert(await userStore({ root: path.join(dataRoot, handle) }, handle), handle, say);
     }
 } finally {
     await closeUserStores();

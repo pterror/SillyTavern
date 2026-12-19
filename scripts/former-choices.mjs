@@ -117,19 +117,31 @@ function samplerFile(key, read) {
 }
 
 /**
- * The store's former records, by the ids and the keys a choice named them by.
+ * The store's former records, by the ids and the keys a choice named them by. With the user's folder, a file set aside
+ * of which the store holds no record (`asideRecords`) is one too, by its key and by the id of the entity a choice named
+ * it by where the store holds one without its values.
  * @param {any} lib
  * @param {(lib: any, type: number) => AsyncIterable<any>} entitiesOf
+ * @param {string} [root] the user's folder
  */
-export async function formerRecords(lib, entitiesOf) {
+export async function formerRecords(lib, entitiesOf, root) {
     /** @type {Map<string, FormerRecord>} */
     const byId = new Map();
     /** @type {Map<string, FormerRecord>} */
     const byKey = new Map();
+    /** @type {Map<string, string>} the ids of the entities without values, by section and key */
+    const undefinedIds = new Map();
+    /** @type {Map<string, string>} every entity's name, by its id */
+    const nameById = new Map();
     for (const type of FORMER_TYPES) {
         for await (const entity of entitiesOf(lib, type)) {
-            if (!entity.values.some((/** @type {any} */ v) => v.field === DEFINED)) continue;
             const colon = entity.key.indexOf(':');
+            nameById.set(String(entity.id), type === TYPE.theme ? entity.key : entity.key.slice(colon + 1));
+            if (!entity.values.some((/** @type {any} */ v) => v.field === DEFINED)) {
+                const section = type === TYPE.theme ? 'theme' : `${type === TYPE.template ? 'template' : 'preset'}.${entity.key.slice(0, colon)}`;
+                undefinedIds.set(`${section}\u0000${entity.key}`, String(entity.id));
+                continue;
+            }
             /** @type {FormerRecord} */
             let record;
             if (type === TYPE.theme) record = { section: 'theme', name: entity.key, file: (await readEntity(lib, entity)).values };
@@ -139,9 +151,23 @@ export async function formerRecords(lib, entitiesOf) {
             byKey.set(`${record.section}\u0000${entity.key}`, record);
         }
     }
+    const aside = root === undefined ? [] : await asideRecords(lib, root);
+    for (const record of aside) {
+        const [head, kind = ''] = record.section.split('.');
+        const { key } = ENTITY_OF_SECTION[/** @type {keyof typeof ENTITY_OF_SECTION} */ (head)](kind, record.name);
+        byKey.set(`${record.section}\u0000${key}`, record);
+        const id = undefinedIds.get(`${record.section}\u0000${key}`);
+        if (id !== undefined) byId.set(id, record);
+    }
+    const stored = [...byId.values()].filter(record => !aside.includes(record));
     return {
-        /** Every record, in the order of `FORMER_TYPES` and then of the entities' keys. */
-        all: [...byId.values()],
+        /** Every record, in the order of `FORMER_TYPES` and then of the entities' keys; then the files set aside. */
+        all: [...stored, ...aside],
+        /**
+         * The name a choice's ref names: its entity's, where it is an id.
+         * @param {unknown} ref
+         */
+        nameOf: ref => nameById.get(String(ref)) ?? String(ref),
         /**
          * The record a choice of a section names, by its entity's id or key.
          * @param {string} section
@@ -156,27 +182,45 @@ export async function formerRecords(lib, entitiesOf) {
 }
 
 /**
- * The preset a former choice chose: the section's preset with the record's name (as it is, or told apart by the
- * section's label), else one made of the record's file as an import of that file makes it.
+ * The preset a former choice chose: the one made of the record's file before (its key is the file's), else the
+ * section's preset with the record's name (as it is, or told apart by the section's label), else one made of the
+ * record's file as an import of that file makes it.
  * @param {FormerRecord} record
  * @param {{ names: Map<string, string>, presets: Map<string, any[]>, taken: Set<string>, newKey: (hint: string) => string, biasKeyOf?: (name: string) => string | undefined }} into
  *   the presets there are: their keys by name and lists by key, and the names taken, all three added to; the key of the
  *   logit bias preset a chat completion file's choice of a list names (`presetsFromFiles`)
- * @returns {{ key: string, draft?: import('../src/settings-model/entity-draft.js').EntityDraft, name?: string, warnings: string[] }}
+ * @returns {{ key: string, draft?: import('../src/settings-model/entity-draft.js').EntityDraft, name?: string, warnings: string[], skipped: import('../src/settings-model/presets.js').Skipped[] }}
  */
 export function presetOfRecord(record, into) {
     const { section, name, file } = record;
-    for (const candidate of [name, `${name} (${SECTION_LABELS[/** @type {keyof typeof SECTION_LABELS} */ (section)]})`]) {
-        const key = into.names.get(candidate);
-        if (key !== undefined && holdsSection(section, singlesOf({ statements: into.presets.get(key) ?? [] }))) return { key, warnings: [] };
-    }
+    const key = presetNamed(section, name, into);
+    if (key !== undefined) return { key, warnings: [], skipped: [] };
     const made = presetsFromFiles(each => (each === section ? [{ name, file }] : []), into.newKey, into.taken, into.biasKeyOf);
     const [draft] = made.drafts;
     const madeName = String(draft.values.name);
     into.taken.add(madeName);
     into.names.set(madeName, draft.key);
     into.presets.set(draft.key, /** @type {any[]} */ (draft.values.statements));
-    return { key: draft.key, draft, name: madeName, warnings: made.warnings };
+    return { key: draft.key, draft, name: madeName, warnings: made.warnings, skipped: made.skipped };
+}
+
+/**
+ * The preset of a section's file of a name, as a reference to it names it: the one made of the file (`presetsFromFiles`
+ * keys it by the file's section and name), else the one with the name, as it is or told apart by the section's label,
+ * that holds the section.
+ * @param {string} section
+ * @param {string} name
+ * @param {{ names: Map<string, string>, presets: Map<string, any[]>, newKey: (hint: string) => string }} into
+ * @returns {string | undefined}
+ */
+export function presetNamed(section, name, into) {
+    const holds = (/** @type {string | undefined} */ key) => key !== undefined && into.presets.has(key) && holdsSection(section, singlesOf({ statements: into.presets.get(key) ?? [] }));
+    const own = into.newKey(`preset:${section}:${name}`);
+    if (holds(own)) return own;
+    for (const candidate of [name, `${name} (${SECTION_LABELS[/** @type {keyof typeof SECTION_LABELS} */ (section)]})`]) {
+        if (holds(into.names.get(candidate))) return into.names.get(candidate);
+    }
+    return undefined;
 }
 
 /** The kind of entity of each section's former records, and its key, from a file's name (54a149325^ `bundleEntityOf`). */
@@ -205,11 +249,11 @@ export async function asideRecords(lib, root) {
         for (const file of fs.readdirSync(dir).filter(name => name.endsWith('.json')).sort()) {
             const name = file.slice(0, -'.json'.length);
             const { type, key } = entityOf(kind, name);
-            if (await lib.entity(type, key)) continue;
+            if ((await lib.entity(type, key))?.values.some((/** @type {any} */ v) => v.field === DEFINED)) continue;
             try {
                 out.push({ section, name, file: JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) });
             } catch {
-                console.log(`  the ${section} file "${name}" set aside isn't valid JSON: left out`);
+                console.error(`skipped ${JSON.stringify(path.join(FILES_ASIDE, folder, file))} invalid_json`);
             }
         }
     }

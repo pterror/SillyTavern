@@ -55,8 +55,8 @@ export function valueNow(name, value) {
 /**
  * A list with each value of a setting stated alone in the app's form; the same list when none changes.
  * @param {unknown} list
- * @param {(line: string) => void} tell gets each setting whose value changed, by name: never the value, which may be
- *   a prompt's text or an address
+ * @param {(name: string) => void} tell gets the name of each setting whose value changed: never the value, which may
+ *   be a prompt's text or an address
  * @returns {unknown}
  */
 export function withValuesNow(list, tell) {
@@ -68,7 +68,7 @@ export function withValuesNow(list, tell) {
         const value = valueNow(name, statement.value);
         if (JSON.stringify(value) === JSON.stringify(statement.value)) return statement;
         more = true;
-        tell(`${name} stated in the app's form`);
+        tell(name);
         return { ...statement, value };
     });
     return more ? out : list;

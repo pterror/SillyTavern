@@ -38,7 +38,7 @@ const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('
 const { CHAT_STATEMENTS, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
 const { singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
-const { SECTION_LABELS, biasPresetNamed, holdsSection, presetDraft, presetsIn, switchStatement } = await import('../src/settings-model/presets.js');
+const { biasPresetNamed, holdsSection, presetDraft, presetsIn, switchStatement } = await import('../src/settings-model/presets.js');
 const { profilePresets, secretKeyOf } = await import('../src/settings-model/settings-compat.js');
 const { upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
 const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_SECRET, CONNECTION_TYPE, CONNECTION_URL } = await import('../public/scripts/settings.js');
@@ -47,7 +47,7 @@ const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { schemaOf, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { CHAT_CHOICE, CHOICE, asideConnectionManager, asideRecords, formerBindings, formerConnections, formerProfiles, formerRecords, presetOfRecord, proxiesOf } = await import('./former-choices.mjs');
+const { CHAT_CHOICE, CHOICE, asideConnectionManager, formerBindings, formerConnections, formerProfiles, formerRecords, presetNamed, presetOfRecord, proxiesOf } = await import('./former-choices.mjs');
 const { SecretManager } = await import('../src/endpoints/secrets.js');
 setStoreEngine(() => loadEngine().binding);
 
@@ -81,8 +81,14 @@ const IN_USE = 's:textGeneration';
 const SOURCE_FIELDS = Object.freeze([SOURCES, IN_USE, 's:remembered.openai', 's:remembered.textgenerationwebui']);
 /** The secrets key of reverse proxies' passwords (`SECRET_KEYS.PROXY`). */
 const PROXY_SECRET_KEY = 'api_key_proxy';
-/** @param {string} section */
-const kindOf = section => (section === 'theme' ? 'theme' : `${SECTION_LABELS[/** @type {keyof typeof SECTION_LABELS} */ (section)]} ${section.startsWith('template.') ? 'template' : 'preset'}`);
+/** A name or key as printed: quoted, as JSON. */
+const q = JSON.stringify;
+/**
+ * What an import left out, as printed.
+ * @param {string} subject
+ * @param {import('../src/settings-model/presets.js').Skipped} skip
+ */
+const skippedLine = (subject, skip) => `skipped ${subject} ${skip.field}${skip.ref === undefined ? '' : `=${q(skip.ref)}`}`;
 
 /**
  * A CSS color's channels, alpha 1 when not given; undefined for another value.
@@ -185,22 +191,16 @@ async function chosenProfile(lib, user) {
 }
 
 /**
- * An import's warning about a connection profile without the values it quotes after the profile's name: a model, a
- * server's address, a proxy's name.
- * @param {string} warning
- */
-const withoutValues = warning => warning.replace(/(its (?:API|model|server URL|proxy|tokenizer)) "(?:[^"\\]|\\.)*"/g, '$1');
-
-/**
  * @param {any} store
  * @param {string} handle
  * @param {string} root the user's folder
+ * @param {(line: string) => void} say prints a change
  */
-async function restore(store, handle, root) {
+async function restore(store, handle, root, say) {
     const { lib, chats } = store;
     const [session] = await lib.store.chatQuery('ids', { space: SPACE.session, keys: [CONVERTER_SESSION] });
     if (session === null || session === undefined) {
-        console.log('  not converted: the converter reads its choices (convert-settings-statements.mjs)');
+        console.error(`skipped store ${q(handle)} unconverted`);
         return;
     }
     const actor = { user: handle, session: CONVERTER_SESSION };
@@ -219,7 +219,7 @@ async function restore(store, handle, root) {
     // convert-logit-bias-and-last-opened.mjs makes: it runs first.
     const biasKeyOf = (/** @type {string} */ name) => biasPresetNamed([...presets].map(([key, statements]) => ({ key, name: nameOf(key), statements })), name);
     const into = { names, presets, taken: new Set(names.keys()), newKey, biasKeyOf };
-    const former = await formerRecords(lib, entitiesOf);
+    const former = await formerRecords(lib, entitiesOf, root);
     /** @type {any[]} */
     const drafts = [];
     const holds = (/** @type {string} */ section, /** @type {string} */ key) => holdsSection(section, singlesOf({ statements: presets.get(key) ?? [] }));
@@ -236,18 +236,18 @@ async function restore(store, handle, root) {
 
     // Every former record, and each file set aside of which the store holds none, becomes a preset, unless a preset of
     // its name holds its section already: one a level chose is switched on there below.
-    for (const record of [...former.all, ...await asideRecords(lib, root)]) {
+    for (const record of former.all) {
         const found = presetOfRecord(record, into);
         if (!found.draft) continue;
         // Made, it wouldn't count as the section's on a later run, which would make it again.
         if (!holds(record.section, found.key)) {
             forget(found);
-            console.log(`  the ${kindOf(record.section)} "${record.name}" kept before presets states no setting this app has: left out`);
+            console.error(`skipped ${record.section} ${q(record.name)} empty`);
             continue;
         }
-        for (const warning of found.warnings) console.log(`  ${warning}`);
         drafts.push(found.draft);
-        console.log(`  preset "${found.name}" made from the ${kindOf(record.section)} "${record.name}" kept before presets`);
+        say(`created preset ${q(found.name)}`);
+        for (const skip of found.skipped) say(skippedLine(`preset ${q(found.name)}`, skip));
     }
 
     // Every former connection profile, and each one set aside of which the store holds none, becomes a connection
@@ -264,7 +264,11 @@ async function restore(store, handle, root) {
         const id = profile['regex-preset'];
         if (typeof id === 'string' && presets.has(newKey(`preset:regex:${id}`))) regexPresets.set(id, newKey(`preset:regex:${id}`));
     }
-    const view = presetsIn([...presets].map(([key, statements]) => presetDraft(key, nameOf(key), statements)));
+    // A reference names a file's preset by the file's name: the preset made of that file, whatever its name.
+    const view = {
+        ...presetsIn([...presets].map(([key, statements]) => presetDraft(key, nameOf(key), statements))),
+        named: (/** @type {string} */ section, /** @type {string} */ name) => presetNamed(section, name, into),
+    };
     const proxies = await proxiesOf(lib, entitiesOf);
     /**
      * A connection preset's draft stating the key upstream had active for its type, where it states none.
@@ -285,15 +289,35 @@ async function restore(store, handle, root) {
         names.set(name, draft.key);
         into.taken.add(name);
     };
+    /** @type {[any, [string, unknown][], string][]} each entity's changes */
+    const writes = [];
+    const switchesOf = (/** @type {Statement[]} */ statements) => statements.filter(statement => statement.value === true && statement.aspect.startsWith(SWITCH));
+    const linked = (/** @type {string} */ from, /** @type {Statement} */ statement) => say(`linked ${q(from)} -> ${q(nameOf(statement.aspect.slice(SWITCH.length)))}`);
     const made = profilePresets({ profiles }, await formerBindings(lib, entitiesOf), view, newKey, proxies, regexPresets);
+    let createdProfile = false;
     for (const [index, draft] of made.drafts.entries()) {
-        if (await lib.entity(TYPE.preset, draft.key)) continue;
+        const of = String(profiles[index].name ?? profiles[index].id ?? index + 1);
+        const switches = switchesOf(draft.values.statements);
+        const stored = await lib.entity(TYPE.preset, draft.key);
+        if (stored) {
+            // Made by a run before, which left out the presets it named that it didn't find: their switches.
+            const list = /** @type {Statement[]} */ (valueAt(stored, 'statements') ?? []);
+            const lacking = switches.filter(statement => !list.some(each => each.aspect === statement.aspect));
+            if (!lacking.length) continue;
+            const next = [...list, ...lacking];
+            presets.set(draft.key, next);
+            writes.push([stored, [['statements', next]], `preset ${q(nameOf(draft.key))}`]);
+            for (const statement of lacking) linked(nameOf(draft.key), statement);
+            continue;
+        }
         withActiveSecret(draft);
         add(draft);
-        const settings = Object.keys(singlesOf({ statements: draft.values.statements }));
-        console.log(`  preset "${draft.values.name}" made from the connection profile "${profiles[index].name ?? profiles[index].id}", stating ${settings.join(', ') || 'no setting'}`);
+        createdProfile = true;
+        say(`created preset ${q(String(draft.values.name))}`);
+        for (const statement of switches) linked(String(draft.values.name), statement);
+        for (const skip of made.skipped.filter(each => each.of === of && each.field !== 'binding')) say(skippedLine(`profile ${q(of)}`, skip));
     }
-    for (const warning of made.warnings) console.log(`  ${withoutValues(warning)}`);
+    if (createdProfile) for (const skip of made.skipped.filter(each => each.field === 'binding')) say(`skipped binding ${q(skip.of)}`);
 
     // The user's own connection of each source it kept: a connection preset stating what a profile's would, named after
     // its type, and its model too where the user kept several of the type; none where a preset states just that
@@ -324,16 +348,16 @@ async function restore(store, handle, root) {
             draft.values.statements = [...draft.values.statements.filter((/** @type {Statement} */ s) => singleOf(s) !== CONNECTION_URL.name), ...singles({ [CONNECTION_URL.name]: source.proxy.url })];
         }
         if (!source.proxy) withActiveSecret(draft);
+        // A preset stating just this connection stands for it.
         const same = [...presets].find(([, statements]) => connectionOf(statements) === connectionOf(draft.values.statements) && !source.proxy?.password);
         if (same) {
-            console.log(`  the user's ${type} connection kept before presets is what preset "${nameOf(same[0])}" states: not made again`);
             if (source.id === inUse) inUseKey = same[0];
             continue;
         }
         if (source.proxy?.password) {
             const id = new SecretManager({ root }).writeSecret(PROXY_SECRET_KEY, source.proxy.password, source.proxy.url);
             draft.values.statements = [...draft.values.statements, ...singles({ [CONNECTION_SECRET.name]: id })];
-            console.log(`  its reverse proxy's password stored as a secret, for the user's ${type} connection`);
+            say(`created secret ${PROXY_SECRET_KEY} id=${q(id)}`);
         }
         const model = singlesOf({ statements: draft.values.statements })[CONNECTION_MODEL.name];
         const base = typesOf.filter(each => each === type).length > 1 && typeof model === 'string' ? `${type} connection (${model})` : `${type} connection`;
@@ -342,10 +366,9 @@ async function restore(store, handle, root) {
         draft.values.name = name;
         add(draft);
         if (source.id === inUse) inUseKey = draft.key;
-        const settings = Object.keys(singlesOf({ statements: draft.values.statements }));
-        console.log(`  preset "${name}" made from the user's ${type} connection kept before presets, stating ${settings.join(', ')}`);
+        say(`created preset ${q(name)}`);
+        for (const skip of sourceDrafts.skipped.filter(each => each.of === source.profile.id)) say(skippedLine(`connection ${q(source.type)}`, skip));
     }
-    for (const warning of sourceDrafts.warnings) console.log(`  ${withoutValues(warning).replace(/^connection profile "[^"]*"/, 'the user\'s connection')}`);
 
     /**
      * A list switching on, at its end, each preset its level chose before presets, unless it switches one of that
@@ -353,30 +376,31 @@ async function restore(store, handle, root) {
      * @param {Statement[]} list
      * @param {Record<string, unknown>} choices each section's choice
      * @param {string} label
+     * @param {string[]} notes gets what is left out, printed where the level is written
      */
-    const choosing = (list, choices, label) => {
+    const choosing = (list, choices, label, notes) => {
         let out = list;
         for (const [section, ref] of Object.entries(choices)) {
             if (typeof ref !== 'string' || ref === '') continue;
             if (out.some(statement => statement.value === true && statement.aspect.startsWith(SWITCH) && holdsSection(section, singlesOf({ statements: presets.get(statement.aspect.slice(SWITCH.length)) ?? [] })))) continue;
             const record = former.chosen(section, ref);
             if (!record) {
-                console.log(`  ${label}: its choice of a ${kindOf(section)} made before presets names none the store holds: left out`);
+                notes.push(`skipped ${label} ${section}=${q(former.nameOf(ref))}`);
                 continue;
             }
             const found = presetOfRecord(record, into);
             // Switched on, it wouldn't count as the section's on a later run, which would make it again.
             if (!holds(section, found.key)) {
                 forget(found);
-                console.log(`  ${label}: the ${kindOf(section)} "${record.name}" it chose before presets states no setting this app has: left out`);
+                notes.push(`skipped ${label} ${section}=${q(record.name)}`);
                 continue;
             }
-            for (const warning of found.warnings) console.log(`  ${warning}`);
             if (found.draft) {
                 drafts.push(found.draft);
-                console.log(`  preset "${found.name}" made from the ${kindOf(section)} "${record.name}" chosen before presets`);
+                say(`created preset ${q(String(found.name))}`);
+                for (const skip of found.skipped) say(skippedLine(`preset ${q(String(found.name))}`, skip));
             }
-            console.log(`  ${label}: preset "${nameOf(found.key)}" switched on, the ${kindOf(section)} it chose before presets`);
+            say(`switched-on ${label} ${q(nameOf(found.key))}`);
             out = [...out, switchStatement(found.key)];
         }
         return out;
@@ -396,7 +420,7 @@ async function restore(store, handle, root) {
             return name !== undefined && COLORS.includes(name) && !had.has(name) && channels(statement.value) !== undefined
                 && channels(statement.value) === channels(/** @type {any} */ (schemaOf(name))?.default);
         });
-        for (const statement of taken) console.log(`  ${label}: ${singleOf(statement)} taken back, the default the page stated there since the conversion`);
+        for (const statement of taken) say(`removed ${label} ${singleOf(statement)}`);
         return taken.length ? list.filter(statement => !taken.includes(statement)) : list;
     };
 
@@ -414,13 +438,13 @@ async function restore(store, handle, root) {
         if (key === undefined || !presets.has(key) || list.some(statement => statement.aspect === `${SWITCH}${key}`)) return list;
         const gives = new Set(Object.keys(singlesOf({ statements: presets.get(key) ?? [] })).filter(name => name.startsWith('connection/')));
         const taken = list.filter(statement => gives.has(String(singleOf(statement))));
-        for (const statement of taken) console.log(`  user: ${singleOf(statement)} taken back, which the preset "${nameOf(key)}" switched on states`);
-        console.log(`  user: preset "${nameOf(key)}" switched on, ${chosen ? 'the connection profile it chose' : 'the connection it had in use'} before presets`);
+        for (const statement of taken) say(`removed user ${singleOf(statement)}`);
+        say(`switched-on user ${q(nameOf(key))}`);
         return [...list.filter(statement => !taken.includes(statement)), switchStatement(key)];
     };
 
-    /** @type {[any, [string, unknown][], string][]} each entity's changes */
-    const writes = [];
+    /** @type {Map<any, string[]>} what each entity's choices left out, printed where it is written */
+    const notesOf = new Map();
 
     if (user) {
         const now = /** @type {Statement[]} */ (valueAt(user, LIST) ?? []);
@@ -442,50 +466,61 @@ async function restore(store, handle, root) {
             if (last) choices[field.slice(CHOICE.length)] = await valueAfter(lib, user.id, field, last.id);
         }
         const { written } = await aroundConversion(lib, user.id, LIST, session);
-        const list = withConnection(unpinned(choosing(now, choices, 'user'), written, 'user'), await chosenProfile(lib, user) ?? manager?.selectedProfile);
+        /** @type {string[]} */
+        const notes = [];
+        const list = withConnection(unpinned(choosing(now, choices, 'user', notes), written, 'user'), await chosenProfile(lib, user) ?? manager?.selectedProfile);
         if (list !== now) changes.push([LIST, list]);
         writes.push([user, changes, 'user']);
+        notesOf.set(user, notes);
     }
 
     for (const type of PLACE_TYPES) {
         for await (const entity of entitiesOf(lib, type)) {
             const list = valueAt(entity, LIST);
             if (!Array.isArray(list)) continue;
-            const label = `${TYPE_NAMES.get(type)} ${entity.key}`;
+            const label = `${TYPE_NAMES.get(type)} ${q(entity.key)}`;
             const { written, before } = await aroundConversion(lib, entity.id, LIST, session);
             const choices = isMap(before) && isMap(before.bundles) ? before.bundles : {};
-            const next = unpinned(choosing(list, choices, label), written, label);
+            /** @type {string[]} */
+            const notes = [];
+            const next = unpinned(choosing(list, choices, label, notes), written, label);
             if (next !== list) writes.push([entity, [[LIST, next]], label]);
+            notesOf.set(entity, notes);
         }
     }
     for await (const marks of entitiesOf(lib, TYPE.bookmarkSettings)) {
         /** @type {[string, unknown][]} */
         const changes = [];
+        /** @type {string[]} */
+        const notes = [];
         for (const field of await fieldsOf(lib, marks.id)) {
             if (typeof field !== 'string' || !field.startsWith(BOOKMARK_LIST)) continue;
             const list = valueAt(marks, field);
             if (!Array.isArray(list)) continue;
             const { before } = await aroundConversion(lib, marks.id, field, session);
-            const next = choosing(list, isMap(before) && isMap(before.bundles) ? before.bundles : {}, `bookmark ${field}`);
+            const next = choosing(list, isMap(before) && isMap(before.bundles) ? before.bundles : {}, `bookmarks ${q(marks.key)} ${field}`, notes);
             if (next !== list) changes.push([field, next]);
         }
-        writes.push([marks, changes, `bookmarks of tree ${marks.key}`]);
+        writes.push([marks, changes, `bookmarks ${q(marks.key)}`]);
+        notesOf.set(marks, notes);
     }
 
     // The chats' former choices: their keys at the root and at the messages that made them, each taken back.
-    /** @type {{ tree: bigint, at: bigint | null, key: string | null, field: string, list: Statement[], taken: string[], label: string }[]} */
+    /** @type {{ tree: bigint, at: bigint | null, key: string | null, field: string, list: Statement[], taken: string[], label: string, notes: string[] }[]} */
     const chatWrites = [];
     const choicesIn = (/** @type {{ field: string, json: string }[]} */ state) => state.filter(e => e.field.startsWith(CHAT_CHOICE));
     for (const type of [TYPE.character, TYPE.group]) {
         for await (const owner of entitiesOf(lib, type)) {
             const tree = owner.id;
-            const label = `chat of ${owner.key}`;
+            const label = `chat ${q(owner.key)}`;
             const rootState = await lib.store.chatQuery('state', { tree });
             const rootChoices = choicesIn(rootState);
             if (rootChoices.length) {
                 const list = JSON.parse(rootState.find((/** @type {any} */ e) => e.field === CHAT_STATEMENTS)?.json ?? '[]');
                 const choices = Object.fromEntries(rootChoices.map(e => [e.field.slice(CHAT_CHOICE.length), JSON.parse(e.json)]));
-                chatWrites.push({ tree, at: null, key: null, field: CHAT_STATEMENTS, list: choosing(list, choices, label), taken: rootChoices.map(e => e.field), label: `${label}, at its root` });
+                /** @type {string[]} */
+                const notes = [];
+                chatWrites.push({ tree, at: null, key: null, field: CHAT_STATEMENTS, list: choosing(list, choices, label, notes), taken: rootChoices.map(e => e.field), label, notes });
             }
             /** @type {(bigint | null)[]} */
             const queue = [null];
@@ -501,7 +536,10 @@ async function restore(store, handle, root) {
                     const list = JSON.parse(here.find((/** @type {any} */ e) => e.field === field)?.json ?? '[]');
                     const choices = Object.fromEntries(here.filter((/** @type {any} */ e) => keys.includes(e.field)).map((/** @type {any} */ e) => [e.field.slice(CHAT_CHOICE.length), JSON.parse(e.json)]));
                     const key = chats.externalId((await chats.stored([message])).get(message));
-                    chatWrites.push({ tree, at: message, key, field, list: choosing(list, choices, label), taken: keys, label: `${label}, at message ${key}` });
+                    const at = `${label} message=${q(key)}`;
+                    /** @type {string[]} */
+                    const notes = [];
+                    chatWrites.push({ tree, at: message, key, field, list: choosing(list, choices, at, notes), taken: keys, label: at, notes });
                 }
             }
         }
@@ -511,7 +549,8 @@ async function restore(store, handle, root) {
     for (const [entity, changes, label] of writes) {
         const kept = changes.filter(([field, value]) => value !== undefined || entity.values.some((/** @type {any} */ v) => v.field === field));
         if (!kept.length) continue;
-        for (const [field] of kept) if (field.startsWith(CHOICE)) console.log(`  ${label}: its choice of a ${kindOf(field.slice(CHOICE.length))} made before presets taken back`);
+        for (const line of notesOf.get(entity) ?? []) say(line);
+        for (const [field] of kept) if (field.startsWith(CHOICE)) say(`removed ${label} ${field}`);
         /** @type {object[]} */
         const records = [];
         const stamped = historyWrites(await lib.stamper(actor, records));
@@ -522,32 +561,34 @@ async function restore(store, handle, root) {
         }
         await lib.store.commit(records);
     }
-    for (const { tree, at, key, field, list, taken, label } of chatWrites) {
-        for (const key of taken) console.log(`  ${label}: its choice of a ${kindOf(key.slice(CHAT_CHOICE.length))} made before presets taken back`);
+    for (const { tree, at, key, field, list, taken, label, notes } of chatWrites) {
+        for (const line of notes) say(line);
+        for (const key of taken) say(`removed ${label} ${key}`);
         const by = { user: handle, session: null };
         const done = await chats.mergeMetadata({ tree, at: key, set: list.length ? { [field]: list } : {}, unset: at === null ? taken : [], actor: by });
-        if (!done.ok) throw new Error(`the ${label} wasn't restored: ${done.reason}`);
+        if (!done.ok) throw new Error(`${label}: ${done.reason}`);
         if (key !== null) {
             const reverted = await chats.revertStatements({ tree, at: key, keys: taken, actor: by });
-            if (!reverted.ok) throw new Error(`the ${label} wasn't restored: ${reverted.reason}`);
+            if (!reverted.ok) throw new Error(`${label}: ${reverted.reason}`);
         }
     }
 }
 
-const handles = (args.user ? [args.user] : fs.readdirSync(dataRoot)).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR)));
+const handles = (args.user ? [args.user] : fs.existsSync(dataRoot) ? fs.readdirSync(dataRoot) : []).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR)));
 if (!handles.length) {
-    console.error(`No user folder under ${dataRoot} holds a ${STORE_DIR}/ folder.`);
+    console.error(`error: no ${STORE_DIR}/ under ${q(dataRoot)}`);
     process.exit(1);
 }
 const holders = processesHolding(handles.map(handle => fs.realpathSync(path.join(dataRoot, handle, STORE_DIR))));
 if (holders?.length) {
-    console.error(`The stores are open in another process (${holders.join(', ')}); stop the server first.`);
+    console.error(`error: stores held by pid ${holders.join(',')}`);
     process.exit(1);
 }
 try {
     for (const handle of handles) {
-        console.log(handle);
-        await restore(await userStore({ root: path.join(dataRoot, handle) }, handle), handle, path.join(dataRoot, handle));
+        // As grep prints file names: each line led by its store's handle, where there are several.
+        const say = (/** @type {string} */ line) => console.log(handles.length > 1 ? `${handle}: ${line}` : line);
+        await restore(await userStore({ root: path.join(dataRoot, handle) }, handle), handle, path.join(dataRoot, handle), say);
     }
 } finally {
     await closeUserStores();
