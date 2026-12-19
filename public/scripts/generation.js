@@ -38,8 +38,8 @@ import { getRequestHeaders } from './request-headers.js';
 import { newUi } from './new-ui-page.js';
 
 /**
- * @returns {import('../../src/macro-context.js').PageMacroContext} the persona the chat is with, which the messages a
- *   generation stores record
+ * @returns {import('../../src/macro-context.js').PageMacroContext} the active persona, recorded on messages the
+ *   generation stores
  */
 const writeMacroContext = () => ({ persona: user_avatar });
 
@@ -210,13 +210,12 @@ window.addEventListener(REPLY_STORED_EVENT, (/** @type {any} */ event) => {
 });
 
 /**
- * Takes a generation's answer about its reply into message `mesId`, which shows the reply: the values and links of the
- * messages it carries, the reply's stored text and node id, and its alternatives among its siblings
+ * Applies the server's `reply` to `chat[mesId]`: macro values, chat links, stored text, node id and alternatives.
  * @param {number} mesId
  * @param {import('./generation-request.js').ReplyAnswer | null | undefined} reply
- * @param {{ received?: boolean, stamp?: boolean }} [options] stamp: false for a message the generation goes on from
- *   (a tool call's), which keeps the node id it has
- * @returns {ChatMessage | null} the message as now shown; null when the answer is of no stored reply
+ * @param {{ received?: boolean, stamp?: boolean }} [options] stamp: pass false for a tool-call message the generation
+ *   continues from, so it keeps its node id
+ * @returns {ChatMessage | null} the updated message; null when `reply` has no stored node id
  */
 export function takeReply(mesId, reply, { received = false, stamp = true } = {}) {
     if (!reply || typeof reply.mes !== 'string' || !isStoredNodeId(reply.node_id)) return null;
@@ -228,10 +227,10 @@ export function takeReply(mesId, reply, { received = false, stamp = true } = {})
 }
 
 /**
- * Shows a reply the server stored for a generation stopped before it answered, which the page has no message for: the
- * line the tab shows below its parent, with the values and links of what the answer carries
+ * Shows a reply the server stored for a generation stopped before it answered, when the page has no message for it.
+ * Replaces the shown line below the reply's parent with `reply.shown`.
  * @param {import('./generation-request.js').ReplyAnswer} reply
- * @returns {Promise<boolean>} false when the page can't show it there (it shows no such line, or the answer has none)
+ * @returns {Promise<boolean>} false when no chat is open, `reply.shown` is missing, or takeShownLine refuses it
  */
 export async function showStoppedReply(reply) {
     const owner = currentChatOwner();
@@ -242,9 +241,9 @@ export async function showStoppedReply(reply) {
 }
 
 /**
- * The page shows the line the tab shows below the reply's parent (`ReplyAnswer.shown`) in place of its own from there
- * down, the messages it shows as they are where the line has them where they are
- * @param {number} mesId the message that shows the reply
+ * Replaces the chat below the reply's parent with `reply.shown`, reusing local message objects whose node ids match
+ * at the same position. No-op when the chat already matches.
+ * @param {number} mesId index of the reply's message
  * @param {import('./generation-request.js').ReplyAnswer | null | undefined} reply
  * @returns {Promise<void>}
  */
@@ -259,10 +258,11 @@ async function showReplyLine(mesId, reply) {
 }
 
 /**
- * Counts a stored reply's alternatives (its other generated choices, stored after it) among its message's siblings.
+ * Adds the stored alternatives (other choices from the same generation, stored after the reply) to the message's
+ * sibling count.
  * @param {number} mesId
  * @param {import('./llamacpp-compact-stream.js').StoredAlternative[]|undefined} alternatives
- * @returns {ChatMessage|null} the message as now shown
+ * @returns {ChatMessage|null}
  */
 function showStoredAlternatives(mesId, alternatives) {
     const msg = /** @type {ChatMessage | undefined} */ (chat[mesId]);
@@ -301,7 +301,7 @@ function applyStoredReply(mesId, stored, { received = false } = {}) {
 
 /**
  * @param {{reply?: import('./generation-request.js').ReplyAnswer|null, shown?: () => boolean}} params reply: the
- *   stream's; shown: whether the reply's message is still shown, so the stored reply is its
+ *   stream's final answer; shown: returns false once the streamed message is gone, so nothing is applied to it
  */
 export async function finishStreamedReplyPersistence({ reply, shown = () => true }) {
     const stop = await takeStreamStopResult();
@@ -318,7 +318,7 @@ export async function finishStreamedReplyPersistence({ reply, shown = () => true
             await showReplyLine(mesId, stop.reply);
         } else {
             if (!stop || stop.state === 'stopping') {
-                console.warn('[stop] The server did not confirm the stop; the saved reply may differ until the chat is reloaded.', stop);
+                console.warn('finishStreamedReplyPersistence: stop not confirmed by server; stored reply may differ until reload', stop);
             }
             _markReplyNotSaved();
         }
@@ -346,9 +346,9 @@ export async function finishStreamedReplyPersistence({ reply, shown = () => true
  * @property {string} [quietName]
  * @property {number} [depth]
  * @property {JsonSchema|null} [jsonSchema]
- * @property {boolean} [removeReasoning] a quiet generation gives its text as the server finished it, its reasoning
- *   block split off, instead of as generated
- * @property {ChatBoxSend} [typed] what the person sent from the chat box: its text, and the draft it was
+ * @property {boolean} [removeReasoning] quiet only: return the server's finished text (reasoning stripped) instead
+ *   of the raw generated text
+ * @property {ChatBoxSend} [typed] the chat box text being sent and its draft
  */
 
 /**
@@ -521,7 +521,6 @@ function sentUserMessageForRequest(sent) {
 }
 
 /**
- * The chat a generation is in, as the server names it.
  * @returns {{ character_avatar: string, group_id: string|undefined }|null}
  */
 function generationOwner() {
@@ -539,7 +538,7 @@ function generationOwner() {
  */
 
 /**
- * Sends a generation action with the settings changes the server hasn't seen yet, which it applies first.
+ * Sends a generation action with pending settings changes attached; the server applies them before generating.
  * @param {object} body
  * @param {AbortSignal} signal
  * @param {string} [url]
@@ -558,8 +557,8 @@ export async function sendCarryingSettings(body, signal, url = undefined) {
 }
 
 /**
- * What became of settings changes an action carried that didn't succeed: taken if the server applied them, reloaded
- * if it refused them, and saved again if they never reached it.
+ * Settles settings changes carried by a failed request: noted as saved if the server applied them, resolved as a
+ * conflict if it refused them, requeued if they never reached it.
  * @param {ReturnType<typeof takePendingSettingsChanges>} changes
  * @param {{ settings_saved?: any, settings_conflict?: string[]|null }|null|undefined} failure
  */
@@ -571,9 +570,9 @@ async function settleCarriedSettings(changes, failure) {
 }
 
 /**
- * The prompt the next reply would be sent with, as the server builds it, without sending it.
+ * Asks the server to build the prompt for the next reply without generating.
  * @param {string} [type]
- * @returns {Promise<BuiltPrompt|null>} Null when no chat is open.
+ * @returns {Promise<BuiltPrompt|null>} null when no chat is open
  */
 export async function buildPrompt(type = 'normal') {
     const owner = generationOwner();
@@ -630,7 +629,7 @@ export async function Generate(type, options = {}) {
 }
 
 /**
- * Puts what the person sent back in the chat box, when the send is refused before anything is sent
+ * Restores the typed text to the chat box when a send is refused before anything is sent.
  * @param {ChatBoxSend | undefined} typed
  */
 function giveBack(typed) {
@@ -694,7 +693,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
     const lastMessage = /** @type {ChatMessage | undefined} */ (chat[chat.length - 1]);
     const lastMessageIndex = chat.length - 1;
-    /** @type {{ message: ChatMessage, at: number, parent: unknown } | null} the reply the page stopped showing to generate another, under `parent` */
+    /** @type {{ message: ChatMessage, at: number, parent: unknown } | null} reply removed for regeneration, under `parent` */
     let regenerated = null;
 
     let textareaText;
@@ -783,7 +782,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
         const generation = await sendCarryingSettings(action, abortController.signal);
         connection = generation.connection;
-        // The server answers a continue with only the new text; what is shown and returned is this text followed by it
+        // For a continue the server returns only the new text; prepend the existing message text.
         continuedText = joinedOnto(continued?.mes ?? '', connection === 'openai' ? oai_settings.continue_postfix : '');
 
         if (generation.stream && type !== 'quiet') {
@@ -866,7 +865,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
     return finishGenerating().then(onSuccess, onError).finally(showRegeneratedUnlessReplaced);
 
     /**
-     * The reply a regenerate stopped showing is still the one the tab shows when no other reply took its place.
+     * Restores the reply removed for regeneration when no new reply replaced it.
      */
     function showRegeneratedUnlessReplaced() {
         if (regenerated === null || chat.length !== regenerated.at || chat[regenerated.at - 1]?.node_id !== regenerated.parent) return;
@@ -969,13 +968,13 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 }
 
 /**
- * Ends the streamed reply whose message was deleted: its generation is cancelled and nothing of it is stored.
+ * Cancels the streaming generation after its message was deleted; nothing is stored.
  */
 export function discardStreamedReply() {
     const generationId = streamingProcessor?.generationId;
     if (typeof generationId === 'string' && generationId !== '') void discardServerGeneration(generationId);
     streamingProcessor?.onStopStreaming();
-    abortController.abort('The message being streamed was deleted');
+    abortController.abort('Streamed message deleted');
     hideStopButton();
     eventSource.emit(event_types.GENERATION_STOPPED);
 }
