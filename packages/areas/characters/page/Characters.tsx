@@ -1,7 +1,7 @@
 import { For, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import { useTab, useUi } from '@st/page/context';
 
-// Where the old page draws the tab's list: its controls, its rows and the favorites over them.
+// Elements the old page draws the list's controls, rows and favorites into.
 export type Hosts = {
     favs: HTMLElement;
     rows: HTMLElement;
@@ -16,21 +16,21 @@ export type Hosts = {
     searchButton: HTMLElement;
 };
 
-// What the old page drew: `shown` once the tab is shown again (a hidden list refreshes then), `dispose` takes it away.
+// Call `shown` when the tab is shown again (a hidden list refreshes then); `dispose` unmounts.
 export type Mounted = { shown(): void; toggleGrid(): void; dispose(): void };
 
-// The header buttons: they run what the old page runs for them.
+// Header buttons; `OldPage.run` performs them.
 export type Action = 'create' | 'import' | 'externalImport' | 'newGroup' | 'tags';
 
 export type OldPage = {
-    // Draws a list bound to the tab's session's view settings (`character_list/…`) into `hosts`. `root` holds its
-    // bulk commands' keys; `grid` is told whether its rows are drawn as a grid, at once and on each change.
+    // Draws a list bound to the session's view settings (`character_list/…`) into `hosts`. `root` receives the bulk
+    // command keys; `grid` is called now and on each change with whether rows are drawn as a grid.
     mount(
         hosts: Hosts,
         where: { session: string; tab: string; root: HTMLElement; grid: (grid: boolean) => void },
     ): Mounted;
-    // Runs a header button's action for the tab whose session is `session`; what it makes is revealed there. `event`:
-    // the input that ran it, whose modifiers say how what it opens opens.
+    // Runs a header action in `session`'s tab and reveals the result there. `event`'s modifiers decide how anything it
+    // opens is opened.
     run(action: Action, session: string, event?: Event): void;
 };
 
@@ -42,7 +42,6 @@ const ACTIONS: { action: Action; icon: string; label: string }[] = [
     { action: 'tags', icon: 'fa-tags', label: 'View all tags' },
 ];
 
-// The character list in its page tab: its view is its tab's session's.
 export function Characters(props: { old: OldPage }) {
     const { t, commands } = useUi();
     const tab = useTab();
