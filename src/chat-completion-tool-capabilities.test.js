@@ -13,7 +13,7 @@ import {
     isInterleavedReasoningProvider,
 } from './chat-completion-tool-capabilities.js';
 
-// The cases state the connection as upstream's settings held it: its source, OpenRouter's model, its post-processing.
+// Cases use upstream's settings keys: source, OpenRouter model, post-processing.
 const isReasoningSignatureSupported = (settings) => signatureSupported(settings.chat_completion_source, settings.openrouter_model);
 const withConnection = (options) => ({
     ...options,

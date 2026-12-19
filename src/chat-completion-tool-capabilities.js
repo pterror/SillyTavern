@@ -60,8 +60,8 @@ export function getEffectiveToolReasoningMode(settings) {
 }
 
 /**
- * @param {string | undefined} source the connection's chat completion source
- * @param {string | undefined} model the model in use
+ * @param {string | undefined} source chat completion source
+ * @param {string | undefined} model
  * @returns {boolean}
  */
 export function isReasoningSignatureSupported(source, model) {
@@ -82,8 +82,8 @@ export function isInterleavedReasoningProvider(chatCompletionSource) {
  * @param {object} [options]
  * @param {string} [options.mainApi]
  * @param {ChatCompletionToolCapabilitySettings} options.settings
- * @param {string} [options.source] the connection's chat completion source
- * @param {string} [options.postProcessing] the connection's prompt post-processing
+ * @param {string} [options.source] chat completion source
+ * @param {string} [options.postProcessing] prompt post-processing mode
  * @param {string} [options.model]
  * @param {ChatCompletionToolCapabilityModel[]} [options.modelList]
  * @returns {boolean}

@@ -63,7 +63,7 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 /**
  * @param {Record<string, any>} settings
  * @param {string} model
- * @param {string | undefined} source the chat completion source the connection is
+ * @param {string | undefined} source chat completion source
  * @param {{ electronHubReasoningEfforts?: string[] | null }} [options]
  */
 function getReasoningEffort(settings, model, source, { electronHubReasoningEfforts = null } = {}) {
@@ -161,7 +161,7 @@ function getVerbosity(settings) {
  * @property {import('./users.js').UserDirectoryList} [directories]
  * @property {import('./llamacpp-props.js').LlamaCppPropsCheck} [llamaCppProps]
  * @property {import('./token-count-store.js').PendingTokenRows} [tokenCountRows]
- * @property {import('./connection.js').Connection} connection the connection the request is sent with
+ * @property {import('./connection.js').Connection} connection
  */
 
 /**
@@ -277,11 +277,11 @@ export async function createGenerationParameters(settings, model, type, messages
         delete generate_data.stop;
     }
 
-    // The stored secret the connection chooses; none sends no key.
+    // No secret: no key is sent.
     if (connection.secret !== null) generate_data.secret_id = connection.secret;
 
     if (connection.url && proxySupportedSources.includes(source)) {
-        // Its password is the chosen secret (`secret_id`), from the secrets store.
+        // The proxy password is the secret named by `secret_id`.
         generate_data.reverse_proxy = connection.url;
     }
 
@@ -303,7 +303,7 @@ export async function createGenerationParameters(settings, model, type, messages
         generate_data.top_k = Number(settings.top_k_openai);
         generate_data.use_sysprompt = settings.use_sysprompt;
         generate_data.stop = getStoppingStrings();
-        // Start Reply With is the prompt's last assistant message, which Claude continues; impersonation has its own.
+        // Start Reply With is sent as the prompt's last assistant message; impersonation uses `assistant_impersonation`.
         if (type === 'impersonate') generate_data.assistant_prefill = substituteNames(settings.assistant_impersonation, macroContext);
     }
 

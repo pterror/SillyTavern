@@ -38,13 +38,12 @@ export function replyTextAsPageShows(data, api) {
 }
 
 /**
- * A generated choice besides the first, which is stored as an alternative of the reply: its text, with the answer as
- * it reads for that choice alone (whole), or the reasoning it streamed (streamed).
+ * A non-first choice, stored as an alternative of the reply. `completion` is set for a whole answer (narrowed to this
+ * choice), `reasoning` for a stream.
  * @typedef {{ text: string, completion?: {data?: any}, reasoning?: string }} ReplyAlternative
  */
 
 /**
- * The choices of a whole answer besides the first, as their texts read.
  * @param {any} data
  * @param {string|undefined} api the connection's `main_api`
  * @returns {ReplyAlternative[]}
@@ -69,7 +68,7 @@ export function alternativesOfAnswer(data, api) {
  */
 export function unreadableReplyWarning(data, key) {
     const keys = data !== null && typeof data === 'object' ? Object.keys(data) : [];
-    console.warn(`Reply not saved: the ${key} answer has no reply text where it is read. Answer keys: ${JSON.stringify(keys)}`);
+    console.warn(`reply not saved: no reply text in ${key} answer; keys: ${JSON.stringify(keys)}`);
     return {
         kind: 'unreadable-reply',
         key,
@@ -78,8 +77,8 @@ export function unreadableReplyWarning(data, key) {
 }
 
 /**
- * The pending of a reply that isn't stored (an impersonation, a quiet or a raw generation): it is finished, its
- * reasoning split off with the format, and not stored.
+ * Pending state for a reply that isn't stored (impersonation, quiet or raw generation); `finish` still splits off
+ * reasoning.
  * @param {import('./reply-reasoning.js').ReasoningFormat} finish
  * @returns {UnstoredReplyPending}
  */
@@ -99,7 +98,7 @@ export function isUnstoredReply(pending) {
 }
 
 /**
- * Whether the pending is of a reply the server stores, whose generation goes on when the page leaves.
+ * Stored replies keep generating after the page leaves.
  * @param {unknown} pending
  * @returns {boolean}
  */
@@ -117,8 +116,8 @@ export function isStoredReply(pending) {
  * @param {object|null} pending.anchorContent
  * @param {import('./generation-stop.js').StopEntry} [pending.generationStop]
  * @param {string} generatedText
- * @param {{data?: any, alternatives?: ReplyAlternative[]}} [completion] a whole answer's data, or a stream's choices
- *   besides the first; a whole answer's are read from its data
+ * @param {{data?: any, alternatives?: ReplyAlternative[]}} [completion] `data` for a whole answer (alternatives are
+ *   read from it), `alternatives` for a stream
  * @returns {Promise<StoredReply|UnstoredReply|null>}
  */
 export function persistAssistantReply(pending, generatedText, completion = {}) {
@@ -127,7 +126,7 @@ export function persistAssistantReply(pending, generatedText, completion = {}) {
 }
 
 /**
- * Stores the reply, unless its generation is discarded: a reply stored while it was discarded is removed again.
+ * No-op if the generation is discarded; a reply stored before the discard landed is removed again.
  * @param {any} pending
  * @param {string} generatedText
  * @param {{data?: any}} completion
@@ -142,7 +141,7 @@ async function persistUnlessDiscarded(pending, generatedText, completion) {
     try {
         result = await persistReply(pending, generatedText);
     } catch (error) {
-        console.error('Failed to store the reply:', error);
+        console.error('persistReply failed:', error);
         result = { error: String(error?.message ?? error) };
     }
     if (result && 'error' in result) {
@@ -163,15 +162,14 @@ async function persistUnlessDiscarded(pending, generatedText, completion) {
 /**
  * @param {any} pending
  * @param {StoredReply} stored
- * @returns {() => Promise<void>} what removes the reply stored, for a discard of its generation
+ * @returns {() => Promise<void>} removes `stored`; called when the generation is discarded
  */
 export function storedReplyRemover(pending, stored) {
     return () => removeStoredReply(pending, stored);
 }
 
 /**
- * Removes the message a reply stored as new, with what was stored below it. A continuation was stored into the message
- * it continued, which isn't the reply's to remove.
+ * Deletes the reply's subtree and its alternatives'. No-op for a continuation, which edited an existing message.
  * @param {any} pending
  * @param {StoredReply} stored
  */
@@ -180,44 +178,43 @@ async function removeStoredReply(pending, stored) {
     const { store, tree, session } = pending.chat;
     for (const node_id of [stored.node_id, ...(stored.alternatives ?? []).map(alternative => alternative.node_id)]) {
         const removed = await store.chats.deleteSubtree({ tree, node_id, actor: session.actor(), confirm: 'any' });
-        if (!removed.ok && removed.reason !== 'unknown node') throw new Error(`the reply could not be removed: ${removed.reason}`);
+        if (!removed.ok && removed.reason !== 'unknown node') throw new Error(`cannot remove reply: ${removed.reason}`);
     }
 }
 
 /** @typedef {{node_id: string, mes: string, extra: Record<string, any>}} StoredAlternative */
 /**
- * @typedef {object} ShownBelowReply the line the tab shows below the reply's parent, which the page shows in place of its
- *   own from there down; with `below` null, the whole line, with the opening the session shows (`first_message` and
- *   the rest of `countedFirstMessageState`), when the reply is an opening or the line no longer has its parent
+ * @typedef {object} ShownBelowReply the tab's line below the reply's parent; the page replaces its own from there down.
+ *   `below` is null for the whole line (reply is an opening, or its parent is gone), which then also carries
+ *   `countedFirstMessageState`.
  * @property {string | null} below
  * @property {Record<string, any>[]} messages
  */
 
 /**
  * @typedef {{node_id: string, mes: string, extra: ReturnType<typeof finishReply>['extra'] & { token_count?: number, text_token_count?: number }, alternatives?: StoredAlternative[], links?: import('./chat-links.js').ChatLinks, macro_values?: import('./message-macros.js').ScopeValues[], shown?: ShownBelowReply}} StoredReply
- *   links and macro_values: those of the messages it carries and the message sent
+ *   links, macro_values: for the carried messages and the sent message
  */
 
 /**
- * @typedef {StoredReply | UnstoredReply} ReplyAnswer what a generation answers about its reply, the same on each path it
- *   answers on: a whole answer's `reply`, a stream's `reply` control frame (`encodeReplyFrame`), a stop's and a store
- *   again's `reply`
+ * @typedef {StoredReply | UnstoredReply} ReplyAnswer same shape on every path: a whole answer's `reply`, a stream's
+ *   `reply` frame (`encodeReplyFrame`), and the stop and retry-store responses
  */
 
 /**
- * @typedef {object} Generated what the connection generated, read out of its whole answer, as a stream's content,
- *   reasoning and probabilities frames carry it
+ * @typedef {object} Generated a whole answer's output, in the shape a stream's content, reasoning and logprobs frames
+ *   carry
  * @property {string} text
- * @property {string} reasoning the connection's own, apart from a reasoning block in the text; read for a reply the
- *   server stores, which is read with its connection's settings
- * @property {string | null} signature the connection's signature of its reasoning
- * @property {(import('./reply-logprobs.js').TokenLogprobs | null)[] | null} logprobs each token's candidates
+ * @property {string} reasoning API-provided reasoning (not a block in the text); empty unless `pending.finish.mainApi`
+ *   is set
+ * @property {string | null} signature
+ * @property {(import('./reply-logprobs.js').TokenLogprobs | null)[] | null} logprobs per-token candidates
  */
 
 /**
- * @param {any} pending the reply's
- * @param {string} text the reply's text, read out of the answer
- * @param {any} data the whole answer
+ * @param {any} pending
+ * @param {string} text
+ * @param {any} data whole answer
  * @param {{ logprobs?: Generated['logprobs'] }} [o]
  * @returns {Generated}
  */
@@ -233,14 +230,12 @@ export function generatedOf(pending, text, data, { logprobs = null } = {}) {
 }
 
 /**
- * Stores a whole answer's reply (`persistAssistantReply`) and gives the answer what the page reads of it: the reply
- * (`reply`, when there is one to answer about) and what the connection generated (`generated`)
- * @param {object} body the whole answer the page is sent
+ * Stores the reply via `persistAssistantReply` and sets `body.reply` (if any) and `body.generated`.
+ * @param {object} body response sent to the page
  * @param {any} pending
- * @param {string} text the reply's text, read out of the answer
- * @param {{ data?: any, alternatives?: ReplyAlternative[] }} completion as `persistAssistantReply` takes it
- * @param {{ data?: any, logprobs?: Generated['logprobs'] }} [read] data: the answer the reasoning is read out of, when
- *   not `completion.data`
+ * @param {string} text
+ * @param {{ data?: any, alternatives?: ReplyAlternative[] }} completion see `persistAssistantReply`
+ * @param {{ data?: any, logprobs?: Generated['logprobs'] }} [read] data: reasoning source, default `completion.data`
  */
 export async function answerReply(body, pending, text, completion, { data = completion.data, logprobs = null } = {}) {
     const persisted = await persistAssistantReply(pending, text, completion);
@@ -290,7 +285,7 @@ export function replyNotSavedWarning(generationId, reason, replyChanges = []) {
 function recordReplyNotSaved(pending, generatedText, reason) {
     const entry = pending.generationStop;
     if (!entry) {
-        console.error(`Reply not saved and can't be retried (no generation to keep it on): ${reason}`);
+        console.error(`reply not saved, no generationStop to retry from: ${reason}`);
         return;
     }
     const warning = replyNotSavedWarning(entry.id, reason, pending.chat?.replyChanges);
@@ -337,7 +332,7 @@ async function persistReply(pending, generatedText) {
         try {
             await pending.chat.store.chats.recordItemization({ node_id: result.node_id, entry: await pending.itemization });
         } catch (error) {
-            console.error('Failed to store the prompt itemization of a reply:', error);
+            console.error('recordItemization failed:', error);
             pending.itemizationNotSaved = itemizationNotSavedWarning(result.node_id);
             if (Array.isArray(pending.warnings)) pending.warnings.push(pending.itemizationNotSaved);
         }
@@ -358,7 +353,7 @@ async function withShownLine(pending, reply) {
     try {
         return { ...reply, shown: await shownBelowReply(pending, reply) };
     } catch (error) {
-        console.warn('Could not read the line the tab shows below the stored reply:', error);
+        console.warn('shownBelowReply failed:', error);
         return reply;
     }
 }
@@ -386,7 +381,7 @@ async function shownBelowReply(pending, reply) {
 /**
  * @param {StoredReply} reply
  * @param {string | null | undefined} sentNodeId
- * @returns {string[]} the stored messages the reply's answer carries, and the message sent
+ * @returns {string[]} node ids of the sent message, the shown line and the reply
  */
 function carriedIds(reply, sentNodeId) {
     const ids = [...(typeof sentNodeId === 'string' ? [sentNodeId] : []), ...(reply.shown?.messages ?? []).map(m => m.node_id), reply.node_id];
@@ -394,7 +389,7 @@ function carriedIds(reply, sentNodeId) {
 }
 
 /**
- * The values of the macros the reply and the sent message draw, for the page to draw them with
+ * Adds `macro_values` for the carried messages.
  * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, name2?: string, sentNodeId?: string | null }} pending
  * @param {StoredReply} reply
  * @returns {Promise<StoredReply>}
@@ -410,13 +405,12 @@ async function withReplyMacros(pending, reply) {
         const values = await sentMacroValues(directories, owner, { messages });
         return values ? { ...reply, macro_values: values } : reply;
     } catch (error) {
-        console.warn('Could not fill in the macros of the stored reply:', error);
+        console.warn('withReplyMacros failed:', error);
         return reply;
     }
 }
 
 /**
- * The reply's links and the sent message's, in the reply's answer.
  * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, sentNodeId?: string | null }} pending
  * @param {StoredReply} reply
  * @returns {Promise<StoredReply>}
@@ -429,7 +423,7 @@ async function withReplyLinks(pending, reply) {
         const links = await storedChatLinks(directories, pending.chat, carriedIds(reply, pending.sentNodeId));
         return links ? { ...reply, links } : reply;
     } catch (error) {
-        console.warn('Could not link the stored reply:', error);
+        console.warn('withReplyLinks failed:', error);
         return reply;
     }
 }
@@ -454,7 +448,7 @@ async function withReplyCounts(pending, reply) {
         const [tokenCount, textTokenCount] = counts;
         return { ...reply, extra: { ...reply.extra, token_count: tokenCount, token_count_hash: getStringHash(counted), text_token_count: textTokenCount } };
     } catch (error) {
-        console.warn('Could not count the stored reply:', error);
+        console.warn('withReplyCounts failed:', error);
         return reply;
     } finally {
         const index = entry?.aborts.indexOf(stopped) ?? -1;
@@ -463,7 +457,7 @@ async function withReplyCounts(pending, reply) {
 }
 
 /**
- * The reply of a stopped generation, which doesn't wait on its count: with its stored count, or one pushed once made.
+ * For a stopped generation: doesn't wait for the count; uses the stored count, or `countMessagesLater` pushes it.
  * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList }} pending
  * @param {StoredReply} reply
  * @returns {Promise<StoredReply>}
@@ -475,7 +469,7 @@ async function countedLater(pending, reply) {
     try {
         await countMessagesLater(directories, pending.chat.store, pending.chat, [counted]);
     } catch (error) {
-        console.warn('Could not count the stored reply:', error);
+        console.warn('countMessagesLater failed:', error);
         return reply;
     }
     return { ...reply, extra: counted.extra };
@@ -503,7 +497,7 @@ async function generatedBy(pending) {
     try {
         model = (await finish.model) ?? '';
     } catch (error) {
-        console.warn('Could not tell which model generated the reply:', error);
+        console.warn('cannot resolve reply model:', error);
     }
     return { api: finish.api, model: typeof model === 'string' ? model : String(model) };
 }
@@ -552,7 +546,7 @@ async function storeReply(pending, generatedText) {
     }
     if (isContinue) {
         if (!anchorContent || typeof anchorNodeId !== 'string') {
-            console.error('Failed to persist continue edit: no anchor content resolved.');
+            console.error('continue not stored: no anchor content');
             return { error: 'the message being continued could not be read' };
         }
 
@@ -562,7 +556,7 @@ async function storeReply(pending, generatedText) {
             tree, treeSpeaker, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor: session.actor(), writer,
         });
         if (edited.rejected.length) {
-            console.error('Failed to persist continue edit:', edited.rejected[0].reason);
+            console.error('continue not stored:', edited.rejected[0].reason);
             return { error: String(edited.rejected[0].reason ?? 'the continued message could not be written') };
         }
         return { node_id: anchorNodeId, mes, extra: finished.extra };
@@ -572,7 +566,7 @@ async function storeReply(pending, generatedText) {
     else if (isSwipe) {
         const replaced = typeof anchorNodeId === 'string' ? await store.chats.messageOf(tree, anchorNodeId) : null;
         if (!replaced) {
-            console.error('Failed to persist swipe alternative: the message being replaced is not in the chat.');
+            console.error('swipe not stored: replaced message not in chat');
             return { error: 'the new swipe could not be written' };
         }
         after = replaced.parent === null ? null : (await store.chats.externalIds([replaced.parent]))[0];
@@ -581,7 +575,7 @@ async function storeReply(pending, generatedText) {
         ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], writer })
         : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], actor: session.actor(), writer });
     if (!appended.ok || !appended.node_ids.length) {
-        console.error('Failed to persist assistant reply:', appended.reason);
+        console.error('reply not stored:', appended.reason);
         return { error: String(appended.reason ?? (isSwipe ? 'the new swipe could not be written' : 'the reply could not be written')) };
     }
     const nodeId = appended.node_ids[appended.node_ids.length - 1];
@@ -590,11 +584,11 @@ async function storeReply(pending, generatedText) {
 }
 
 /**
- * Stores the reply's other choices as alternatives of it, each finished as the reply is, the reply staying the one
- * shown. One that can't be stored is left out, with a warning.
+ * Stores the other choices as siblings of the reply; the reply stays shown. Failures are skipped and counted in an
+ * `alternatives-not-saved` warning.
  * @param {any} pending
- * @param {string} nodeId the reply's
- * @param {{ title: string, times: object, changes: import('./chat-engine.js').StateOp[], writer: import('./message-authorship.js').MessageWriter }} stored as the reply is
+ * @param {string} nodeId reply
+ * @param {{ title: string, times: object, changes: import('./chat-engine.js').StateOp[], writer: import('./message-authorship.js').MessageWriter }} stored same as the reply's
  * @returns {Promise<StoredAlternative[]>}
  */
 async function storeAlternatives(pending, nodeId, { title, times, changes, writer }) {
@@ -620,7 +614,7 @@ async function storeAlternatives(pending, nodeId, { title, times, changes, write
         const content = { name: pending.name2, is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
         const added = await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [content], changes: [changes], actor: { user: session.actor().user }, writer });
         if (!added.ok || !added.node_ids.length) {
-            console.error('Failed to store an alternative of the reply:', added.reason);
+            console.error('reply alternative not stored:', added.reason);
             failed++;
             continue;
         }

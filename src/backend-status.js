@@ -66,7 +66,6 @@ function atLeast(version, minimum) {
 }
 
 /**
- * What a KoboldAI server's versions say it takes.
  * @param {{ koboldUnitedVersion?: string, koboldCppVersion?: string }} versions
  * @returns {import('./kobold-generation-data.js').KoboldGenerationFlags}
  */
@@ -93,7 +92,7 @@ export function rememberKoboldFlags(apiServer, flags) {
 }
 
 /**
- * What the KoboldAI server at this address takes: from its last status check, or asked now.
+ * Cached from the last status check, else fetched now.
  * @param {string} apiServer
  * @returns {Promise<import('./kobold-generation-data.js').KoboldGenerationFlags>}
  */
@@ -107,19 +106,18 @@ export async function koboldFlagsFor(apiServer) {
     return flags;
 }
 
-/** Whether the KoboldAI server at an address is KoboldCpp, by the server's address without its `/api`. */
+/** KoboldAI server URL (without `/api`) -> whether it is KoboldCpp. */
 const koboldFlavors = new Map();
 let koboldFlavorsChanged = 0;
 
 /**
- * A KoboldAI server's address, its API's or the server's, as `koboldFlavors` keys it.
+ * `koboldFlavors` key for a server or API URL.
  * @param {string} url
  */
 const koboldServerKey = url => cleanStatusUrl('kobold', url).replace(/\/+$/, '').replace(/\/api$/, '');
 
 /**
- * Notes what a reached KoboldAI server answered it is.
- * @param {string} url its address or its API's
+ * @param {string} url server or API URL
  * @param {boolean} koboldCpp
  */
 export function rememberKoboldFlavor(url, koboldCpp) {
@@ -130,16 +128,14 @@ export function rememberKoboldFlavor(url, koboldCpp) {
 }
 
 /**
- * Whether the KoboldAI server at an address was last found to be KoboldCpp; undefined when it wasn't reached since
- * this server started.
- * @param {string} url its address or its API's
- * @returns {boolean | undefined}
+ * @param {string} url server or API URL
+ * @returns {boolean | undefined} undefined if not reached since startup
  */
 export function koboldCppAt(url) {
     return koboldFlavors.get(koboldServerKey(url));
 }
 
-/** Changes each time a KoboldAI server is found to be another kind than was known, so what showed it can be redone. */
+/** Bumped whenever a server's KoboldCpp flag changes, so dependent views can refresh. */
 export function koboldFlavorsVersion() {
     return koboldFlavorsChanged;
 }
@@ -318,7 +314,7 @@ export async function fetchKoboldStatus(apiServer) {
  * @property {string} [type]
  * @property {string} url
  * @property {import('./users.js').UserDirectoryList} [directories]
- * @property {string} [secretId] the stored secret the connection's settings choose
+ * @property {string} [secretId]
  */
 
 /**

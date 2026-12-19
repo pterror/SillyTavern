@@ -40,7 +40,7 @@ async function ctxOf(owner, name) {
 }
 
 /**
- * The chat context of a named branch and its last message, as the page sends a generation: at the message it's on.
+ * Chat context for branch `name`, positioned at its last message as the page sends it.
  * @param {{ avatar?: string, group?: string }} owner
  * @param {string} name
  */

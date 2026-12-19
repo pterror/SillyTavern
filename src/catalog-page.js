@@ -84,7 +84,7 @@ export function catalogRouter(sourceOf, what) {
             if (page === 'invalid-cursor') return response.status(400).send({ error: true, reason: 'invalid-cursor' });
             response.send(pageOrUnchanged(page, parsed.request.ifHash));
         } catch (err) {
-            console.error(`Could not query ${what}`, err);
+            console.error(`${what} query failed:`, err);
             response.status(500).send({ error: true });
         }
     });

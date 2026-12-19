@@ -24,7 +24,7 @@ export function warnBackendUnreachable(url, code) {
     try {
         origin = new URL(origin).origin;
     } catch {
-        // Not a URL: named as it was given.
+        // Not a URL: log it as given.
     }
     const now = Date.now();
     if (now - (lastSaid.get(origin) ?? -Infinity) < QUIET_MS) return;
@@ -32,7 +32,7 @@ export function warnBackendUnreachable(url, code) {
         if (now - at >= QUIET_MS) lastSaid.delete(key);
     }
     lastSaid.set(origin, now);
-    console.warn(`The backend at ${origin} can't be reached (${code}). Is it running?`);
+    console.warn(`backend unreachable: ${origin} (${code})`);
 }
 
 /**

@@ -192,7 +192,7 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {object} [params.macroExtras]
  * @param {import('./llamacpp-props.js').LlamaCppPropsCheck} [params.llamaCppProps]
  * @param {import('./token-count-store.js').PendingTokenRows} [params.tokenCountRows]
- * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
+ * @param {boolean} [params.skipWorldInfoAndNote] omit lorebook entries and author's note
  * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { promptChat: TreeChatMessage[], worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
  */
 export async function resolveChatCompletionGenerationInput(directories, {
