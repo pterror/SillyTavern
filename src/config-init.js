@@ -3,7 +3,7 @@ import path from 'node:path';
 import yaml from 'yaml';
 import color from 'chalk';
 import { serverDirectory } from './server-directory.js';
-import { isPlainObject, keyToEnv, setConfigFilePath, stringToBool } from './util.js';
+import { isPlainObject, setConfigFilePath } from './util.js';
 import { getAtPath, setAtPath, unsetAtPath } from '../public/scripts/hash-utils.js';
 
 const keyMigrationMap = [
@@ -141,18 +141,6 @@ export function addMissingConfigValues(configPath) {
         // Migrate old keys to new keys
         const migratedKeys = [];
         for (const { oldKey, newKey, migrate, remove } of keyMigrationMap) {
-            // Migrate environment variables
-            const oldEnvKey = keyToEnv(oldKey);
-            const newEnvKey = keyToEnv(newKey);
-            if (process.env[oldEnvKey] && !process.env[newEnvKey]) {
-                const oldValue = process.env[oldEnvKey];
-                const newValue = migrate(stringToBool(oldValue));
-                process.env[newEnvKey] = String(newValue);
-                delete process.env[oldEnvKey];
-                console.warn(color.yellow(`Warning: Using a deprecated environment variable: ${oldEnvKey}. Please use ${newEnvKey} instead.`));
-                console.log(`Redirecting ${color.blue(oldEnvKey)}=${oldValue} -> ${color.blue(newEnvKey)}=${newValue}`);
-            }
-
             if (getAtPath(config, oldKey) !== undefined) {
                 if (remove) {
                     unsetAtPath(config, oldKey);

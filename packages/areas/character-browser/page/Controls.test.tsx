@@ -165,15 +165,6 @@ test('keeps the rename draft across a saved-view refresh', async () => {
     expect(document.querySelector('.view_picker_popover')).not.toBeNull();
 });
 
-test('shows tag filters despite the legacy hidden-chip style', () => {
-    const s = mount();
-    const tags = [{ id: 'used', name: 'Used', icon: '', className: '', title: '', state: 'UNDEFINED', action: false }];
-    s.controls.showTags({ tags, folders: [], visible: false, tail: null, expanded: false });
-    expect(s.host.querySelector<HTMLElement>('#used')?.style.display).toBe('none');
-    s.controls.showTags({ tags, folders: [], visible: true, tail: null, expanded: false });
-    expect(s.host.querySelector<HTMLElement>('#used')?.style.display).toBe('inline-flex');
-});
-
 test('shows merged tag aliases as one pill', async () => {
     const s = mount();
     s.old.tagNames = async (ids) => ids.map((id) => ({ id, name: 'Merged', canonicalId: 'target' }));

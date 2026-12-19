@@ -125,10 +125,6 @@
     text-shadow: none !important;
 }
 
-.rm_tag_filter .tag:not(.actionable) {
-    display: none;
-}
-
 .tag.tag-absent {
     text-decoration: line-through;
 }

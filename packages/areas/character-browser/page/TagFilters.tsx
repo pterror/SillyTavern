@@ -35,7 +35,7 @@ export function TagFilters(props: {
                                     state().tags.some((each) => !each.action && each.state !== 'UNDEFINED'),
                             },
                         ]}
-                        style={{ display: tag.action ? undefined : state().visible ? 'inline-flex' : 'none' }}
+                        style={{ display: tag.action || state().visible ? undefined : 'none' }}
                         title={tag.title}
                         onClick={(event) => {
                             void props.old.tagAction(tag.id, event.currentTarget, event);
@@ -63,7 +63,6 @@ export function TagFilters(props: {
                     role="button"
                     tabindex={0}
                     class="tag placeholder-expander interactable-control"
-                    style={{ display: 'inline-flex' }}
                     title={t('More tags are not displayed.')}
                     onClick={(event) => {
                         props.old.moreTags(event.currentTarget, state().tail === 'failed');

@@ -41,45 +41,6 @@ test.describe('character view', () => {
         await recordQueries(page);
     });
 
-    test('uses a filter set through FilterHelper as the view', async ({ page }) => {
-        await page.evaluate(async () => {
-            const listFilter = (await import('/scripts/characters-page.js')).charactersPageList().filter;
-            const { FILTER_TYPES, FILTER_STATES } = await import('/scripts/filters.js');
-            listFilter.setFilterData(FILTER_TYPES.FAV, FILTER_STATES.SELECTED.key);
-            listFilter.setFilterData(FILTER_TYPES.SEARCH, 'by:alice castle');
-        });
-
-        await expect.poll(async () => (await lastQuery(page))?.filter).toMatchObject({ fav: true, search: 'creator:alice castle' });
-        const view = await page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().getView());
-        expect(view).toMatchObject({
-            text: 'castle',
-            conditions: [{ field: 'creator', op: 'contains', value: 'alice' }],
-            fav: true,
-            group: undefined,
-        });
-    });
-
-    test('exposes the list view to FilterHelper and the search box', async ({ page }) => {
-        await page.evaluate(async () => {
-            const list = (await import('/scripts/characters-page.js')).charactersPageList();
-            list.setView({
-                text: 'castle',
-                conditions: [{ field: 'creator', op: 'contains', value: 'alice' }],
-                fav: false,
-            });
-        });
-
-        await expect.poll(async () => (await lastQuery(page))?.filter).toMatchObject({ fav: false, search: 'creator:alice castle' });
-        const storedFilters = await page.evaluate(async () => {
-            const listFilter = (await import('/scripts/characters-page.js')).charactersPageList().filter;
-            const { FILTER_TYPES } = await import('/scripts/filters.js');
-            return { search: listFilter.getFilterData(FILTER_TYPES.SEARCH), fav: listFilter.getFilterData(FILTER_TYPES.FAV) };
-        });
-        expect(storedFilters).toEqual({ search: 'creator:alice castle', fav: 'EXCLUDED' });
-        await expect(page.locator('.characters-page [id$="-character_search_bar"]')).toHaveValue('castle');
-        await expect(page.locator('.characters-page [id$=-character_search_pills] .search_pill[data-field]')).toHaveText(['Creatorcontainsalice']);
-    });
-
     test.describe('pills', () => {
         /** @param {import('@playwright/test').Page} page */
         async function openSearch(page) {

@@ -264,7 +264,6 @@ const EXPLICIT_LOCAL_TOKENIZERS = [
     tokenizers.CLAUDE,
     tokenizers.NERD,
     tokenizers.NERD2,
-    tokenizers.OPENAI,
 ];
 
 /**
@@ -282,8 +281,6 @@ async function encodeWithRegistryEntry(source, text, options) {
     });
     return Array.from(await tokenizer.encode(text));
 }
-
-const EXPLICIT_OPENAI_MODEL = 'gpt-3.5-turbo';
 
 /** @typedef {import('./connection-state-header.js').TokenizerState} TokenizerState */
 
@@ -326,10 +323,7 @@ function resolveExplicitSetting(id, registry) {
     if (id === tokenizers.NONE) {
         return estimateResolution('none');
     }
-    const local = id === tokenizers.OPENAI
-        ? { id: tokenizers.OPENAI, name: EXPLICIT_OPENAI_MODEL, model: EXPLICIT_OPENAI_MODEL }
-        : describeTokenizerId(id, registry);
-    return localResolution(local, null);
+    return localResolution(describeTokenizerId(id, registry), null);
 }
 
 /**

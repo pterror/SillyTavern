@@ -320,16 +320,14 @@ await check('chat completion Mistral-Nemo-Instruct on NanoGPT -> NEMO, and the t
     assert.equal(unknown.basis, 'unknown');
 });
 
-await check('rule 1: explicit settings, including CLAUDE, NERD, NERD2 and OPENAI, win over the backend', async () => {
+await check('rule 1: explicit settings, including CLAUDE, NERD and NERD2, win over the backend', async () => {
     const base = { api: TEXTGEN, type: TEXTGEN_TYPES.MANCER, url: 'https://neuro.mancer.tech', model: 'llama-2-13b-chat' };
-    for (const id of [tokenizers.GPT2, tokenizers.QWEN2, tokenizers.CLAUDE, tokenizers.NERD, tokenizers.NERD2, tokenizers.OPENAI]) {
+    for (const id of [tokenizers.GPT2, tokenizers.QWEN2, tokenizers.CLAUDE, tokenizers.NERD, tokenizers.NERD2]) {
         const resolved = await resolveTokenizer({ ...base, tokenizerSetting: id }, { directories });
         assert.equal(resolved.kind, 'local', `setting ${id}`);
         assert.equal(resolved.id, id, `setting ${id}`);
         assert.equal(resolved.basis, 'local', `setting ${id}`);
     }
-    const openai = await resolveTokenizer({ ...base, tokenizerSetting: tokenizers.OPENAI }, { directories });
-    assert.equal(openai.model, 'gpt-3.5-turbo', 'upstream counts an explicit OpenAI setting with /openai/encode and no model');
     const none = await resolveTokenizer({ ...base, tokenizerSetting: tokenizers.NONE }, { directories });
     assert.equal(none.kind, 'estimate');
     assert.equal(none.basis, 'none');
