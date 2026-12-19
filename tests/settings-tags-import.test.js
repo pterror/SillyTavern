@@ -79,8 +79,8 @@ function logged(...spies) {
     return spies.flatMap(spy => spy.mock.calls.map(call => call.map(String).join(' '))).join('\n');
 }
 
-describe('migrateSettingsTagsIfNeeded', () => {
-    test('imports tags.json and tag_map.json and marks the pass done', async () => {
+describe('tags.importSettingsTags', () => {
+    test('imports tags.json and tag_map.json and sets settings_tags_migrated', async () => {
         await seedEntities();
         const tags = [
             { id: 't1', name: 'Zeta' },
@@ -126,7 +126,7 @@ describe('migrateSettingsTagsIfNeeded', () => {
         expect(await metaValue('settings_tags_migrated')).toBeUndefined();
     });
 
-    test('skips and lists existing tags, keys and tag ids', async () => {
+    test('skips and logs existing ids, invalid tags, unknown keys and tag ids', async () => {
         await seedEntities();
         await user.store.lib.tags.create({ id: 'x1', name: 'Kept', sort_order: 1 });
         writeKeyFile('tags', [
@@ -200,7 +200,7 @@ describe('migrateSettingsTagsIfNeeded', () => {
         expect(Object.keys(await definitionsById())).toEqual(['t1']);
     });
 
-    test('marks the pass done without a source', async () => {
+    test('sets settings_tags_migrated without a source and ignores later files', async () => {
         await seedEntities();
 
         await migrate();

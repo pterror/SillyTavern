@@ -71,7 +71,7 @@ function eraseSettings() {
 }
 
 describe('POST /api/settings/save conflict detection', () => {
-    test('keeps server-owned keys and leaves them out of the hash', async () => {
+    test('keeps the stored background and leaves it out of the hash', async () => {
         writeSettingsFile({ a: 1, background: { name: 'mine.png' } });
         const pageHash = String(getStringHash(JSON.stringify({ a: 1 }, null, 4)));
 

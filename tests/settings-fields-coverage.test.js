@@ -13,8 +13,8 @@ const ELSEWHERE = {
     'textgenerationwebui_settings.generic_model': 'the connection panel',
 };
 
-describe('settings declarations', () => {
-    test('declares every setting of the old tables or names its owner', async () => {
+describe('settings FIELDS', () => {
+    test('cover every settingsToUpdate and setting_names key not in ELSEWHERE', async () => {
         const { FIELDS } = await import('../packages/areas/settings/protocol.ts');
         const { settingsToUpdate } = await import('../public/scripts/chat-completion-defaults.js');
         const { setting_names } = await import('../public/scripts/textgen-setting-names.js');

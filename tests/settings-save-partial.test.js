@@ -65,7 +65,7 @@ function readSettingsFile() {
 }
 
 describe('POST /api/settings/save-partial', () => {
-    test('answers with the counts of the texts the page shows, the saved text\'s among them', async () => {
+    test('returns text_counts for the shown texts, the saved sysprompt included', async () => {
         const { textCountKey } = await import('../public/scripts/text-count-key.js');
         const connection = { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } };
         writeSettingsFile({ ...connection, persona: 'me.png', power_user: { tokenizer: 'gpt2', persona_data: { 'me.png': { description: 'A tall traveller from the north.' } }, sysprompt: { content: 'Be brief.' } } });

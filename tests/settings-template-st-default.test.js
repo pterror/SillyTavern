@@ -25,8 +25,8 @@ afterEach(async () => {
     await user.close();
 });
 
-describe('default settings template', () => {
-    test('selects "ST Default" for Seraphina without default tags', async () => {
+describe('checkForNewContent', () => {
+    test('tags default_Seraphina.png with "ST Default"', async () => {
         jest.spyOn(console, 'info').mockImplementation(() => {});
         jest.spyOn(console, 'log').mockImplementation(() => {});
         const { directories } = user;

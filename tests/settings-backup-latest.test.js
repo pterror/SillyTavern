@@ -16,8 +16,8 @@ beforeAll(async () => {
     ({ isDuplicateBackup } = await import('../src/endpoints/settings.js'));
 });
 
-describe('settings backup duplicate check', () => {
-    test('compares against the newest backup name regardless of ctime', () => {
+describe('isDuplicateBackup', () => {
+    test('compares with the newest backup by name, not ctime', () => {
         const newest = path.join(backupsDir, `settings_${handle}_20260926-150503.json`);
         const older = path.join(backupsDir, `settings_${handle}_20260926-150448.json`);
         fs.writeFileSync(newest, '{"newest":true}');
