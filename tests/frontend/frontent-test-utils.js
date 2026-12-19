@@ -529,3 +529,30 @@ export async function personaRows(page, avatars) {
         }), avatars);
     });
 }
+
+/**
+ * Makes a character through the API, selects it, and leaves its character info open.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @returns {Promise<string>} its avatar
+ */
+export async function createCharacterWithInfoOpen(page, name) {
+    const avatar = await page.evaluate(async (name) => {
+        // @ts-ignore
+        const ctx = stTest.context();
+        const form = new FormData();
+        form.set('ch_name', name);
+        const response = await fetch('/api/characters/create', { method: 'POST', headers: ctx.getRequestHeaders({ omitContentType: true }), body: form });
+        if (!response.ok) throw new Error(`create failed: ${response.status}`);
+        const avatar = await response.text();
+        await ctx.getCharacters();
+        const { selectCharacterByAvatar } = await import('/script.js');
+        await selectCharacterByAvatar(avatar);
+        return avatar;
+    }, name);
+    await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
+    const panel = page.locator('#char-info-panel');
+    if (!(await panel.evaluate(el => el.classList.contains('openDrawer')))) await page.locator('#charInfoDrawerIcon').click();
+    await expect(panel).toHaveClass(/openDrawer/);
+    return avatar;
+}

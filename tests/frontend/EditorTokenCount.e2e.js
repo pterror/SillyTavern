@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { cardFieldEditor, chatBox, openInfoTab, personasPage, testSetup, charactersButton, openCharactersPage } from './frontent-test-utils.js';
+import { cardFieldEditor, chatBox, openInfoTab, personasPage, testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -33,16 +33,11 @@ async function chatWithUserMessage(page, text) {
 }
 
 /**
- * Makes a character in the editor and leaves its editor open
+ * Makes a character and leaves its character info open
  * @param {import('@playwright/test').Page} page
  */
 async function createCharacter(page) {
-    const name = 'Counted';
-    await openCharactersPage(page);
-    await charactersButton(page, 'create').click();
-    await page.locator('#character_name_pole').fill(name);
-    await page.locator('#create_button').evaluate(el => /** @type {HTMLElement} */ (el).click());
-    await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
+    await createCharacterWithInfoOpen(page, 'Counted');
 }
 
 /** What a count draws within the room it keeps, and what CodeMirror draws over the text */

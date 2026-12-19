@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, openInfoTab, fillCardField, charactersButton } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab, fillCardField } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -121,26 +121,6 @@ test.describe('greeting copy actions', () => {
         await expect(page.locator('#greeting_field')).toHaveValue(g[0]);
         await pageTo(page, 2);
         await expect(page.locator('#greeting_field')).toHaveValue(g[1]);
-    });
-
-    test('keeps a duplicate greeting open and unsaved in the create form', async ({ page }) => {
-        await openCharactersPage(page);
-        await charactersButton(page, 'create').click();
-        await expect(page.locator('#form_create')).toHaveAttribute('actiontype', 'createcharacter');
-        await openInfoTab(page, 'greeting');
-        await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
-        await fillCardField(page, 'greeting_field', 'First');
-        await page.locator('.field_edit_done[data-for="greeting_field"]').click();
-        await page.locator('.greeting-pager-add').click();
-        await fillCardField(page, 'greeting_field', 'First');
-        await page.locator('.field_edit_done[data-for="greeting_field"]').click();
-        await expect(page.locator('#greeting_same_note')).toHaveText('Same as greeting 1');
-        await expect(page.locator('#charInfoTab_greeting')).toHaveClass(/field_editing/);
-        await fillCardField(page, 'greeting_field', 'Second');
-        await expect(page.locator('#greeting_same_note')).toBeHidden();
-        await page.locator('.field_edit_done[data-for="greeting_field"]').click();
-        await expect(page.locator('#charInfoTab_greeting')).not.toHaveClass(/field_editing/);
-        await expect(page.locator('.greeting-pager-total')).toHaveText('/2');
     });
 
     test('links the pager and chat through "Use in chat" and "Show in character info"', async ({ page }) => {

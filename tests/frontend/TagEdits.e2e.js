@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, charactersButton } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -97,20 +97,9 @@ function recordRequests(page, path) {
  * @returns {Promise<string>}
  */
 async function openNewCharacter(page, name) {
-    await openCharactersPage(page);
-    await charactersButton(page, 'create').click();
-    await page.locator('#character_name_pole').fill(name);
-    await page.locator('#create_button_label').click();
-    await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
-    await page.waitForFunction(name => {
-        const context = window['stTest'].context();
-        return context.characters[context.characterId]?.name === name;
-    }, name, { timeout: 10000 });
+    const avatar = await createCharacterWithInfoOpen(page, name);
     await page.locator('#tagInput').waitFor({ state: 'visible', timeout: 10000 });
-    return await page.evaluate(() => {
-        const context = window['stTest'].context();
-        return context.characters[context.characterId].avatar;
-    });
+    return avatar;
 }
 
 /**

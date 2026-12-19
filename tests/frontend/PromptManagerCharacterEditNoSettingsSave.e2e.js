@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, openInfoTab, fillCardField, charactersButton } from './frontent-test-utils.js';
+import { testSetup, openInfoTab, fillCardField, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -26,12 +26,7 @@ async function switchToChatCompletionApi(page) {
  * @param {import('@playwright/test').Page} page
  */
 async function createTestCharacter(page) {
-    const name = 'PromptManagerCharacterEditTest';
-    await openCharactersPage(page);
-    await charactersButton(page, 'create').click();
-    await page.locator('#character_name_pole').fill(name);
-    await page.locator('#create_button_label').click();
-    await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
+    await createCharacterWithInfoOpen(page, 'PromptManagerCharacterEditTest');
     await openInfoTab(page, 'description');
     await page.locator('.field_preview[data-for="description_textarea"]').waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(1500);

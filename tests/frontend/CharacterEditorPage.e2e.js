@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { test, expect } from './fixtures.js';
-import { openCharactersPage, testSetup } from './frontent-test-utils.js';
+import { charactersButton, openCharactersPage, testSetup } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 const editorTabs = page => page.locator('.tab-strip-tab', { hasText: /^Character · / });
@@ -771,5 +771,98 @@ test.describe('character editor page', () => {
             await expect(bar.locator('button[data-tool="bold"]'), tab).toBeVisible();
             await expect(bar.locator('button[data-tool="find"]'), tab).toHaveCount(find ? 1 : 0);
         }
+    });
+});
+
+test.describe('a new character on the editor page', () => {
+    /**
+     * Opens a new character from the Characters tab's "Create New Character"
+     * @param {import('@playwright/test').Page} page
+     */
+    async function openNew(page) {
+        await openCharactersPage(page);
+        await charactersButton(page, 'create').click();
+        await expect(editor(page).locator('.character-editor-new-name')).toBeVisible();
+    }
+
+    test('is made on Create with its fields, greetings, tags and image, then its chat opens', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await openNew(page);
+        const creates = [];
+        const listRequests = [];
+        page.on('request', request => {
+            const path = new URL(request.url()).pathname;
+            if (path === '/api/characters/create') creates.push(path);
+            if (path === '/api/characters/query') listRequests.push(request.postData() ?? '');
+        });
+
+        await editor(page).locator('.character-editor-new-name').fill('Bard');
+        await editor(page).locator('.character-editor-new-name').blur();
+        await expect(editorTab(page, 'Bard')).toHaveCount(1);
+        await (await field(page, 'description')).click();
+        await page.keyboard.type('A bard.');
+        await expect(editor(page).locator('.character-editor-undo')).toBeEnabled();
+        await page.keyboard.press('Control+z');
+        await expect(await field(page, 'description')).not.toContainText('A bard.');
+        await (await field(page, 'description')).click();
+        await page.keyboard.type('A loud bard.');
+
+        await field(page, 'greeting');
+        await pagerOf(page).locator('.character-editor-greeting-add').click();
+        await shownGreeting(page).click();
+        await page.keyboard.type('Well met!');
+        await pagerOf(page).locator('.character-editor-greeting-add').click();
+        await shownGreeting(page).click();
+        await page.keyboard.type('Again.');
+        await expect(pagerOf(page).locator('.character-editor-greeting-total')).toHaveText('/ 2');
+
+        const tagInput = editor(page).locator('.character-editor-tags input');
+        await tagInput.click();
+        await tagInput.fill('minstrel');
+        await page.locator('.st-autocomplete-menu:visible [role="option"]').first().click();
+        await expect(editor(page).locator('.character-editor-tags')).toContainText('minstrel');
+
+        const chooser = page.waitForEvent('filechooser');
+        await editor(page).locator('.character-editor-avatar-button').click();
+        await (await chooser).setFiles(path.join(process.cwd(), '..', 'default', 'content', 'user-default.png'));
+        await expect(editor(page).locator('.character-editor-remove-image')).toBeVisible();
+        expect(creates, 'nothing is made before Create').toEqual([]);
+
+        const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
+        await editor(page).locator('.character-editor-create').click();
+        const avatar = await (await created).text();
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Well met!');
+        await expect(editor(page).locator('.character-editor-name')).toHaveText('Bard');
+        await expect(editorTabs(page)).toHaveCount(1);
+        const card = await storedCard(page, avatar);
+        expect(card.data.description).toBe('A loud bard.');
+        expect(await storedGreetings(page, avatar)).toEqual(['Well met!', 'Again.']);
+        await expect.poll(() => page.evaluate(async (avatar) => {
+            // @ts-ignore
+            const headers = stTest.context().getRequestHeaders();
+            const body = JSON.stringify({ format: 'json', avatar_url: avatar });
+            return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
+        }, avatar)).toEqual(['minstrel']);
+        expect(listRequests.filter(body => /"(?:pageSize|limit|perPage)"\s*:\s*1000\b/.test(body))).toEqual([]);
+    });
+
+    test('is kept through a reload, and goes with its tab without a question', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await openNew(page);
+        await editor(page).locator('.character-editor-new-name').fill('Kept');
+        await editor(page).locator('.character-editor-new-name').blur();
+        await (await field(page, 'description')).click();
+        await page.keyboard.type('Still here.');
+        await expect(editorTab(page, 'Kept')).not.toHaveClass(/\bpreview\b/);
+
+        await page.reload();
+        await testSetup.awaitST({ page });
+        await editorTab(page, 'Kept').click();
+        await expect(editor(page).locator('.character-editor-new-name')).toHaveValue('Kept');
+        await expect(await field(page, 'description')).toHaveText('Still here.');
+
+        await editorTab(page, 'Kept').locator('.tab-strip-close').click();
+        await expect(editorTabs(page)).toHaveCount(0);
+        await expect(page.locator('dialog.popup[open]')).toHaveCount(0);
     });
 });

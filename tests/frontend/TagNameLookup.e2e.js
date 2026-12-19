@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, charactersButton } from './frontent-test-utils.js';
+import { testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -53,13 +53,7 @@ async function createUncachedTags(page, list) {
  * @returns {Promise<string>}
  */
 async function openNewCharacter(page, name) {
-    await openCharactersPage(page);
-    await charactersButton(page, 'create').click();
-    await page.locator('#character_name_pole').fill(name);
-    const created = page.waitForResponse(response => response.url().endsWith('/api/characters/create'));
-    await page.locator('#create_button_label').click();
-    const avatar = await (await created).text();
-    await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
+    const avatar = await createCharacterWithInfoOpen(page, name);
     await page.locator('#tagInput').waitFor({ state: 'visible', timeout: 10000 });
     return avatar;
 }

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { openInfoTab, testSetup, fillCardField, charactersButton, openCharactersPage } from './frontent-test-utils.js';
+import { openInfoTab, testSetup, fillCardField, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -24,11 +24,7 @@ test.describe('character editor counts', () => {
     test('shows the card counts returned by a field save', async ({ page }) => {
         const marker = 'editor-count-marker';
         const name = 'EditorCounts';
-        await openCharactersPage(page);
-        await charactersButton(page, 'create').click();
-        await page.locator('#character_name_pole').fill(name);
-        await page.locator('#create_button').evaluate(el => el.click());
-        await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
+        await createCharacterWithInfoOpen(page, name);
         const counted = recordCountRequests(page);
 
         await openInfoTab(page, 'description');
@@ -44,11 +40,7 @@ test.describe('character editor counts', () => {
 
     test('recounts the open card on a tokenizer change', async ({ page }) => {
         const name = 'EditorRecount';
-        await openCharactersPage(page);
-        await charactersButton(page, 'create').click();
-        await page.locator('#character_name_pole').fill(name);
-        await page.locator('#create_button').evaluate(el => el.click());
-        await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
+        await createCharacterWithInfoOpen(page, name);
         const counted = recordCountRequests(page);
 
         const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/save-partial') && response.ok()

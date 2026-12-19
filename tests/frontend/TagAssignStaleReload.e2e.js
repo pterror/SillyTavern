@@ -1,19 +1,14 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, charactersButton } from './frontent-test-utils.js';
+import { testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
  */
 async function openNewCharacter(page) {
     const name = 'TagAssignStaleReload';
-    await openCharactersPage(page);
-    await charactersButton(page, 'create').click();
-    await page.locator('#character_name_pole').fill(name);
-    await page.locator('#create_button_label').click();
-    await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
+    const avatar = await createCharacterWithInfoOpen(page, name);
     await page.locator('#tagInput').waitFor({ state: 'visible', timeout: 10000 });
-    await expect.poll(() => page.evaluate(() => stTest.context().characterId), { timeout: 10000 }).not.toBeUndefined();
-    return await page.evaluate(() => stTest.context().characters[stTest.context().characterId].avatar);
+    return avatar;
 }
 
 /**

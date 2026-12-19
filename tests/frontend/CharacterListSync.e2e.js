@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, setStackedDrawers, charactersButton } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, setStackedDrawers } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -24,7 +24,12 @@ async function awaitAppReady(page) {
  */
 async function coverListWithCharacterInfo(page) {
     await setStackedDrawers(page, true);
-    await charactersButton(page, 'create').click();
+    await page.evaluate(async () => {
+        await window['stTest'].context().selectCharacterById('default_Seraphina.png');
+    });
+    if (!await page.locator('#char-info-panel').evaluate(el => el.classList.contains('openDrawer'))) {
+        await page.locator('#charInfoDrawerIcon').click();
+    }
     await expect.poll(() => listShowing(page)).toBe(false);
 }
 
@@ -266,8 +271,7 @@ test.describe('change message ({}) on /changes/stream', () => {
 
     test('syncs while hidden and fetches the page once on return with a search term', async ({ page }) => {
         await setSearchTerm(page, log, 'zq');
-        await charactersButton(page, 'create').click();
-        await expect.poll(() => listShowing(page)).toBe(false);
+        await coverListWithCharacterInfo(page);
         const from = log.queries.length;
         const changesBefore = log.changes;
 
@@ -277,7 +281,7 @@ test.describe('change message ({}) on /changes/stream', () => {
         expect(log.queries.slice(from)).toEqual([]);
         const changesSynced = log.changes;
 
-        await page.locator('#rm_button_back').click();
+        await page.locator('#charInfoDrawerIcon').click();
         await expect.poll(() => pageQueries(log, from).length).toBe(1);
         await waitForQuiet(log);
 

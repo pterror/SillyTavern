@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, openInfoTab, setStackedDrawers, charactersButton } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab, setStackedDrawers } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -499,26 +499,6 @@ test.describe('character field edit mode', () => {
                         await expect(f.textarea).toHaveValue('in progress');
                         await f.cancel.click();
                     });
-                });
-
-                test('blocks Create in create mode', async ({ page }) => {
-                    await openCharactersPage(page);
-                    await charactersButton(page, 'create').click();
-                    await page.locator('#character_name_pole').fill('FieldEditCreate');
-                    await enterEdit(page, field);
-                    const f = fieldLocators(page, field.id);
-                    await fillField(page, f, 'in progress');
-                    /** @type {string[]} */
-                    const creates = [];
-                    page.on('request', (request) => {
-                        if (new URL(request.url()).pathname === '/api/characters/create') creates.push(request.url());
-                    });
-                    await page.locator('#create_button_label').click();
-                    await expectBlockedByFlash(page, f);
-                    await expectEditMode(page, field);
-                    await expect(f.textarea).toHaveValue('in progress');
-                    expect(creates).toEqual([]);
-                    await f.cancel.click();
                 });
 
                 test('blocks starting a chat message edit', async ({ page }) => {
