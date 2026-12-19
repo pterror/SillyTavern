@@ -40,7 +40,7 @@ export async function sources(): Promise<string[]> {
         ...areas,
         path.resolve(UI_ROOT, '../../vendor/interact'),
         path.resolve(UI_ROOT, '../../bun.lock'),
-        // How a build is made and laid out, which the server reads it by.
+        // This file: it defines how a build is made and laid out.
         import.meta.filename,
     ];
 }
@@ -88,7 +88,7 @@ function startTime(pid: number): string | null {
     }
 }
 
-/** This process, as `<pid>.<start time>`: with the start time, a later process given the same pid isn't taken for it. */
+/** `<pid>.<start time>`; the start time keeps a later process that reuses the pid from passing as this one. */
 const SELF = `${process.pid}.${startTime(process.pid) ?? ''}`;
 
 function isAlive(owner: string): boolean {
@@ -102,22 +102,22 @@ function isAlive(owner: string): boolean {
     }
 }
 
-/** Writes `file` whole in one rename, through a temp file named for its writer, `.<owner>-<token>`. */
+/** Writes `file` with one rename from a temp file `.<SELF>-<token>`. */
 async function writeAtomically(file: string, content: string) {
     const temp = path.join(path.dirname(file), `.${SELF}-${token()}`);
     await fs.writeFile(temp, content);
     await fs.rename(temp, file);
 }
 
-/** The owner of a temp file `writeAtomically` named, or null for another name. */
+/** Owner of a `writeAtomically` temp file, or null if `name` isn't one. */
 const tempOwner = (name: string) => /^\.(\d+\.\d*)-[0-9a-f]+$/.exec(name)?.[1] ?? null;
 
 /**
- * Runs `work` while no other process or call holds the lock of `outDir`.
+ * Runs `work` holding `outDir`'s lock, exclusive across processes and calls.
  *
- * The lock is a sequence of directories `<n>`, each holding its taker's `owner`, and `released` once given back. The
- * highest is held while it isn't released and its owner runs. A taker moves a directory it made to the next number:
- * a rename onto a directory that has files fails, so one taker gets each number, and one that died never blocks.
+ * The lock is a sequence of directories `<n>`, each with an `owner` file and, once released, a `released` file. The
+ * highest `<n>` is held while unreleased and its owner is alive. To take it, rename a fresh directory to `<n + 1>`: a
+ * rename onto a non-empty directory fails, so each number has one taker, and a dead owner never blocks.
  */
 async function withLock<T>(outDir: string, work: () => Promise<T>): Promise<T> {
     const dir = path.join(outDir, LOCK);
@@ -149,7 +149,7 @@ async function takeLock(dir: string): Promise<number> {
             await fs.rm(mine, { recursive: true, force: true });
             continue;
         }
-        // A rename onto a directory emptied while being removed succeeds, so a higher number means another holds it.
+        // A rename onto a directory emptied mid-removal succeeds; if a higher number exists, someone else holds the lock.
         if (Math.max(0, ...(await fs.readdir(dir)).filter((name) => /^\d+$/.test(name)).map(Number)) !== taken) {
             await fs.rm(path.join(dir, String(taken)), { recursive: true, force: true });
             continue;
@@ -173,7 +173,7 @@ async function isFree(lock: string): Promise<boolean> {
     try {
         return !isAlive(await fs.readFile(path.join(lock, 'owner'), 'utf8'));
     } catch (error) {
-        // Removed by a later holder: the next look finds that one.
+        // Removed by a later holder; the next poll sees that one.
         if (isMissing(error)) return false;
         throw error;
     }
@@ -194,15 +194,15 @@ const sourceOf = (build: string) =>
         throw error;
     });
 
-/** The directory of the build `outDir` serves now, or null before its first build. */
+/** Directory of `outDir`'s current build, or null before the first build. */
 export async function currentBuild({ outDir = DIST }: { outDir?: string } = {}): Promise<string | null> {
     const name = await readCurrent(outDir);
     return name === null ? null : path.join(outDir, BUILDS, name);
 }
 
 /**
- * Under the lock: makes a build in a new directory with `make`, then moves it into the builds and makes it current,
- * and removes the builds nothing can still serve.
+ * Call under the lock. Runs `make` on a new STAGING directory, moves it into BUILDS, makes it CURRENT, then removes
+ * unserved builds.
  */
 async function replaceCurrent(outDir: string, source: string, make: (dir: string) => Promise<void>) {
     await fs.mkdir(path.join(outDir, STAGING), { recursive: true });
@@ -220,7 +220,7 @@ async function replaceCurrent(outDir: string, source: string, make: (dir: string
     await removeUnserved(outDir);
 }
 
-/** Under the lock: removes each build that isn't current and that no running server has served. */
+/** Call under the lock. Removes every build that is neither current nor listed by a live server. */
 async function removeUnserved(outDir: string) {
     const kept = new Set<string>();
     const servers = path.join(outDir, SERVERS);
@@ -240,13 +240,13 @@ async function removeUnserved(outDir: string) {
             if (!isMissing(error)) throw error;
         }
     }
-    // Read after the servers' lists: a server lists a build before it checks the build is still current.
+    // Read after the server lists: a server lists a build before checking that it is still current.
     const current = await readCurrent(outDir);
     if (current !== null) kept.add(current);
     for (const name of await fs.readdir(path.join(outDir, BUILDS))) {
         if (!kept.has(name)) await fs.rename(path.join(outDir, BUILDS, name), path.join(staging, name));
     }
-    // Under the lock, whatever is staged is a removed build or was left by a holder that died.
+    // Under the lock, STAGING holds only removed builds and leftovers of dead holders.
     await fs.rm(staging, { recursive: true, force: true });
     for (const name of await fs.readdir(outDir)) {
         const owner = tempOwner(name);
@@ -271,7 +271,7 @@ async function viteBuild(dir: string, source: string) {
             emptyOutDir: false,
             minify: true,
             manifest: true,
-            // Named by their content, so a page served with an older build still gets the libraries it was served.
+            // Content-hashed names, so a page served an older build still gets that build's libraries.
             lib: { entry: LIBRARIES, formats: ['es'], fileName: (_format, name) => `${name}-[hash].js` },
         },
     });
@@ -279,8 +279,8 @@ async function viteBuild(dir: string, source: string) {
 }
 
 /**
- * Builds the page from its source and makes that build current, unless one of the same source was made current while
- * it waited.
+ * Builds `ui` and makes the build current, unless a build of the same source became current while waiting for the
+ * lock.
  */
 export async function buildUi({ outDir = DIST }: { outDir?: string } = {}): Promise<void> {
     await fs.mkdir(outDir, { recursive: true });
@@ -296,7 +296,7 @@ export async function buildUi({ outDir = DIST }: { outDir?: string } = {}): Prom
 
 export async function packUi({ outDir = DIST }: { outDir?: string } = {}): Promise<string> {
     const build = await currentBuild({ outDir });
-    if (build === null) throw new Error(`${outDir} has no build`);
+    if (build === null) throw new Error(`${outDir}: no build`);
     const files: Bundle['files'] = {};
     for (const file of await filesOf(build))
         files[path.relative(build, file).split(path.sep).join('/')] = (await fs.readFile(file)).toString('base64');
@@ -307,13 +307,13 @@ async function unpack(bundle: Bundle, outDir: string) {
     for (const [name, content] of Object.entries(bundle.files)) {
         const target = path.resolve(outDir, name);
         if (path.relative(outDir, target).startsWith('..') || path.isAbsolute(name))
-            throw new Error(`A build file outside the build: ${name}`);
+            throw new Error(`${name}: path outside the build`);
         await fs.mkdir(path.dirname(target), { recursive: true });
         await fs.writeFile(target, Buffer.from(content, 'base64'));
     }
 }
 
-/** Makes a build of the page's source current: the one there, its release, or one built here. */
+/** Makes a build of the current source current: the existing one, the release's, or a local build. */
 export async function ensureUi({
     outDir = DIST,
     releases = RELEASE_BASE,
@@ -332,7 +332,7 @@ export async function ensureUi({
             const bundle = (await response.json()) as Bundle;
             await replaceCurrent(outDir, source, async (dir) => {
                 await unpack(bundle, dir);
-                if ((await sourceOf(dir)) !== source) throw new Error(`${url} is not a build of this source`);
+                if ((await sourceOf(dir)) !== source) throw new Error(`${url}: not a build of this source`);
             });
             return 'downloaded';
         }
@@ -340,8 +340,8 @@ export async function ensureUi({
             await import('vite');
         } catch {
             throw new Error(
-                `The new page has no released build for this source (${url}: ${response ? `HTTP ${response.status}` : 'unreachable'}), ` +
-                    'and it can only be built here with the dev dependencies (bun install without --production).',
+                `No released UI build for this source (${url}: ${response ? `HTTP ${response.status}` : 'unreachable'}); ` +
+                    'building it locally needs the dev dependencies (bun install without --production).',
             );
         }
         await replaceCurrent(outDir, source, (dir) => viteBuild(dir, source));
@@ -355,29 +355,28 @@ export type ServeUiOptions = {
     releases?: string;
 };
 
-/** A build as a page is served with it. */
 export type ServedBuild = {
-    /** The build's name, different for each build. */
+    /** Unique per build. */
     id: string;
-    /** The import map entries that point a page at this build's files: the page's entry and the libraries. */
+    /** Import map entries pointing a page at this build's entry and libraries. */
     imports: Record<string, string>;
 };
 
 export type ServedUi = {
     router: Router;
-    /** The build pages are served with now, read on each call, so a build made while the server runs is served next. */
+    /** Re-read on each call, so a build made while the server runs is served next. */
     current: () => Promise<ServedBuild>;
 };
 
 type Build = ServedBuild & {
     directory: string;
-    /** Every file of the build that is served, by its path in the build. */
+    /** Served files, as paths relative to `directory`. */
     files: Set<string>;
-    /** The file each library's URL names in this build. */
+    /** Library URL -> its file in this build. */
     libraries: Map<string, string>;
 };
 
-/** Every file under `dir` but those under a name starting with a dot, by its `/`-separated path in `dir`. */
+/** Files under `dir` as `/`-separated relative paths, skipping any path with a dot-prefixed part. */
 async function servedFiles(dir: string): Promise<string[]> {
     return (await fs.readdir(dir, { recursive: true, withFileTypes: true }))
         .filter((entry) => entry.isFile())
@@ -397,7 +396,7 @@ async function loadBuild(outDir: string, id: string, dev: boolean): Promise<Buil
     const built = Object.values(await manifest(LIBRARY_DIR));
     for (const [name, file] of Object.entries(LIBRARIES)) {
         const entry = built.find((chunk) => chunk.isEntry === true && chunk.name === name);
-        if (!entry) throw new Error(`The new page's build ${id} was built without the library ${name}`);
+        if (!entry) throw new Error(`build ${id}: no library ${name}`);
         const url = `/${path.relative(PUBLIC, file).split(path.sep).join('/')}`;
         imports[url] = `/${entry.file}`;
         libraries.set(url, entry.file);
@@ -406,7 +405,7 @@ async function loadBuild(outDir: string, id: string, dev: boolean): Promise<Buil
         imports[ENTRY] = '/ui/src/main.tsx';
     } else {
         const main = (await manifest(PAGE_DIR))['src/main.tsx'];
-        if (!main) throw new Error('The new page was built without its entry');
+        if (!main) throw new Error(`build ${id}: no entry src/main.tsx`);
         imports[ENTRY] = `/${PAGE_DIR}/${main.file}`;
     }
     return { id, imports, directory, files: new Set(await servedFiles(directory)), libraries };
@@ -416,7 +415,7 @@ const IMMUTABLE = { immutable: true, maxAge: '365d' } as const;
 
 export async function serveUi({ dev, outDir = DIST, releases = RELEASE_BASE }: ServeUiOptions): Promise<ServedUi> {
     await ensureUi({ outDir, releases });
-    // Every build served since the server started, the latest last: a page served with one may ask for any of its files.
+    // Every build served since startup, latest last: a page served any of them may still request its files.
     const served = new Map<string, Build>();
     const servers = path.join(outDir, SERVERS);
     const list = path.join(servers, `${SELF}-${token()}`);
@@ -438,10 +437,10 @@ export async function serveUi({ dev, outDir = DIST, releases = RELEASE_BASE }: S
     async function serveNewBuild(): Promise<Build> {
         for (;;) {
             const name = await readCurrent(outDir);
-            if (name === null) throw new Error(`${outDir} has no build`);
+            if (name === null) throw new Error(`${outDir}: no build`);
             const known = served.get(name);
             if (known) return known;
-            // Listed before it is checked current: a build is only removed while no running server lists it.
+            // List before checking it is current: `removeUnserved` keeps every build a live server lists.
             await writeAtomically(list, JSON.stringify([...served.keys(), name]));
             if ((await readCurrent(outDir)) !== name) continue;
             const build = await loadBuild(outDir, name, dev);
@@ -450,7 +449,7 @@ export async function serveUi({ dev, outDir = DIST, releases = RELEASE_BASE }: S
         }
     }
 
-    /** The file of a build served since the server started at `relative`, the current build's first. */
+    /** The served build that has `relative`, trying the current build first. */
     async function find(relative: string): Promise<Build | null> {
         const now = await current();
         if (now.files.has(relative)) return now;
@@ -478,7 +477,7 @@ export async function serveUi({ dev, outDir = DIST, releases = RELEASE_BASE }: S
             return true;
         }),
     );
-    // The libraries and the chunks they share, beside the old page's modules.
+    // Libraries and their shared chunks, served at the root beside the old page's modules.
     router.get(
         /^\/[^/]+\.js$/,
         route(async (request, response) => {
@@ -526,7 +525,7 @@ export async function serveUi({ dev, outDir = DIST, releases = RELEASE_BASE }: S
             }),
         );
     }
-    // A file of the page no build has is missing, not a route of the server's.
+    // 404 here so a missing build file doesn't fall through to the server's other routes.
     router.use(`/${PAGE_DIR}`, (_request, response) => void response.sendStatus(404));
     await current();
     return {

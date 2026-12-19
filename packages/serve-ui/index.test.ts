@@ -19,7 +19,7 @@ import {
 
 declare module 'vite-plus/test' {
     interface ProvidedContext {
-        /** The test run's root (`tests/util/vitest-run-root.js`), the place for every temp dir a test makes. */
+        /** Test run root (`tests/util/vitest-run-root.js`); every temp dir a test makes goes here. */
         testTmpdir: string;
     }
 }
@@ -64,13 +64,13 @@ async function start(dev: boolean, outDir = built) {
 
 async function builtDir(outDir: string): Promise<string> {
     const dir = await currentBuild({ outDir });
-    if (dir === null) throw new Error(`${outDir} has no build`);
+    if (dir === null) throw new Error(`${outDir}: no build`);
     return dir;
 }
 
 const readJson = <T>(file: string) => JSON.parse(fs.readFileSync(file, 'utf8')) as T;
 
-/** Each file a page served with the build may ask for, by its URL. */
+/** URL -> content of each file a page served this build may request. */
 function urlsOf(build: string): Map<string, Buffer> {
     const urls = new Map<string, Buffer>();
     for (const file of fs.readdirSync(build, { recursive: true, encoding: 'utf8' })) {
@@ -92,7 +92,7 @@ async function withRelease<T>(bundle: string, work: () => Promise<T>): Promise<T
     }
 }
 
-/** A release of `outDir`'s build with a changed entry module, as a build of changed source is. */
+/** A release of `outDir`'s build with a changed entry module, standing in for a build of changed source. */
 async function changedRelease(outDir: string): Promise<{ bundle: string; entry: string; text: string }> {
     const { files } = JSON.parse(await packUi({ outDir })) as { files: Record<string, string> };
     const manifest = JSON.parse(Buffer.from(files['ui/.vite/manifest.json']!, 'base64').toString()) as Record<
