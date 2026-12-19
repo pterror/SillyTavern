@@ -62,7 +62,7 @@ const STORAGE_KEYS = {
  * @property {string} name - The user's name. Displayed in the UI
  * @property {string} avatar - The URL of the user's avatar image
  * @property {{ x: number, y: number, width: number, height: number } | null} avatar_crop - The crop of the user's own avatar image
- * @property {boolean} avatar_custom - Whether the user has an avatar image of their own, rather than a default persona's or none
+ * @property {boolean} avatar_custom - Whether the user has an uploaded avatar (not a default persona's, not none)
  * @property {boolean} [admin] - Whether the user is an admin (can manage other users)
  * @property {boolean} password - Whether the user is password protected
  * @property {boolean} [enabled] - Whether the user is enabled
@@ -651,7 +651,7 @@ export function getCsrfSecret(request) {
         return ANON_CSRF_SECRET;
     }
 
-    // No connection's secret: the key's newest value.
+    // Global secret (latest value), not a per-connection one.
     let csrfSecret = readSecret(request.user.directories, STORAGE_KEYS.csrfSecret);
 
     if (!csrfSecret) {

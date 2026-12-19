@@ -29,7 +29,7 @@ const open = new Map();
 /** @type {Map<string, any>} */
 const openedHere = new Map();
 const createdHere = new Set();
-/** Roots whose account was closed (`closeUserStore`): their store is not opened again until `admitUserStore`. */
+/** Roots closed by `closeUserStore`; `userStore` refuses them until `admitUserStore`. */
 const closed = new Set();
 
 export class UserStoreClosedError extends Error {}
@@ -64,13 +64,13 @@ function dropNamedThumbnails(root) {
 
 /**
  * @param {{ root: string }} directories
- * @param {string} [handle] the account's, which is who the store's changes are reported for (`onUserStoreOpened`); by
- * default the root's folder name, which is the handle `getUserDirectories` made it from
+ * @param {string} [handle] passed to `onUserStoreOpened` listeners; defaults to the root's basename, which
+ * `getUserDirectories` derives from the handle
  * @returns {Promise<UserStore>}
  */
 export function userStore(directories, handle = path.basename(directories.root)) {
     const key = path.resolve(directories.root);
-    if (closed.has(key)) return Promise.reject(new UserStoreClosedError(`the account at ${key} is closed`));
+    if (closed.has(key)) return Promise.reject(new UserStoreClosedError(`account closed: ${key}`));
     let found = open.get(key);
     if (!found) {
         found = openStore(key, handle);
@@ -109,7 +109,7 @@ async function openStore(root, handle) {
         };
         lib.books.jobs.onStepDone = (/** @type {bigint} */ book, /** @type {string} */ touched) => events.emit('worldbuildingJobStep', book, touched);
         for (const listener of openedListeners) listener({ lib, events, root, handle });
-        lib.books.jobs.resume().catch(error => console.error('Resuming worldbuilding jobs failed.', error));
+        lib.books.jobs.resume().catch(error => console.error('[user-stores] cannot resume worldbuilding jobs:', error));
         const people = libraryPeople(lib);
         const chats = await ChatEngine.open(lib.store, people, await lib.nextIds());
         return { lib, chats, people, tokens: new TokenCache(lib.store), handle, events };
@@ -132,7 +132,7 @@ export async function resumeStoreWork(directoriesList, also) {
             await lib.tags.importSettingsTags(d);
             if (also) await also(store, d);
         } catch (err) {
-            console.error(`[user-stores] Resuming the store work of ${d.root} failed:`, err);
+            console.error(`[user-stores] cannot resume store work for ${d.root}:`, err);
         }
     }
 }
@@ -145,7 +145,7 @@ export function engineStoreHere(directories) {
     const key = path.resolve(directories.root);
     const found = openedHere.get(key);
     if (found) return found;
-    if (closed.has(key)) throw new UserStoreClosedError(`the account at ${key} is closed`);
+    if (closed.has(key)) throw new UserStoreClosedError(`account closed: ${key}`);
     const dir = path.join(key, STORE_DIR);
     if (!open.has(key)) {
         if (!fs.existsSync(dir)) {
@@ -159,8 +159,8 @@ export function engineStoreHere(directories) {
 }
 
 /**
- * Closes one account's store for good: its `events` say 'close' first, so what serves the account from it ends, and
- * from then on it is not opened, until `admitUserStore` is called for the same root.
+ * Closes an account's store: emits 'close' on its `events` first so subscribers stop serving it, then refuses to
+ * reopen the root until `admitUserStore`.
  * @param {{ root: string }} directories
  */
 export async function closeUserStore(directories) {
@@ -182,7 +182,7 @@ export async function closeUserStore(directories) {
         if (store) {
             store.events.emit('close');
             await store.tokens.idle?.();
-            await flushTabUse(store.lib).catch(err => console.error('Recording the tab used last failed:', err));
+            await flushTabUse(store.lib).catch(err => console.error('[user-stores] cannot flush tab use:', err));
             await store.lib.close();
         }
     }
@@ -190,7 +190,7 @@ export async function closeUserStore(directories) {
 }
 
 /**
- * Lets the store at a root closed by `closeUserStore` be opened again, for an account made there anew.
+ * Allows reopening a root closed by `closeUserStore`, for an account recreated there.
  * @param {{ root: string }} directories
  */
 export function admitUserStore(directories) {
@@ -207,7 +207,7 @@ export async function closeUserStores() {
         try {
             const s = await p;
             await s.tokens.idle?.();
-            await flushTabUse(s.lib).catch(err => console.error('Recording the tab used last failed:', err));
+            await flushTabUse(s.lib).catch(err => console.error('[user-stores] cannot flush tab use:', err));
             await s.lib.close();
         } catch {
             // A store that failed to open has nothing to close.
@@ -227,7 +227,7 @@ export function requestStore(request) {
 const requestReadings = new WeakMap();
 
 /**
- * Makes each request's reads one reading (`engine/reads.js`), which ends when its response closes.
+ * Middleware: runs each request's reads in one reading (`engine/reads.js`), ended when the response closes.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {import('express').NextFunction} next
@@ -240,8 +240,7 @@ export function readingPerRequest(request, response, next) {
 }
 
 /**
- * Ends a request's reading before its response closes, for a request that stays open after its own reads, as a stream
- * of pushes does: reads it makes later each see the state when they run.
+ * Ends a request's reading early, for long-lived requests such as push streams, so later reads see current state.
  * @param {import('express').Request} request
  */
 export function endRequestReading(request) {

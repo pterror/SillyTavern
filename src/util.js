@@ -30,8 +30,8 @@ let CACHED_CONFIG = null;
 let CONFIG_PATH = null;
 
 /**
- * Set in a test run (tests/util/temp-run-root.js): the run's root, whose `config.yaml` is the run's config. The run may
- * use no other config but one under its root or the shipped defaults.
+ * Test run root (`ST_TEST_RUN_ROOT`, set by tests/util/temp-run-root.js). When set, config must be under it or be
+ * default/config.yaml.
  */
 const TEST_RUN_ROOT = process.env.ST_TEST_RUN_ROOT ? path.resolve(process.env.ST_TEST_RUN_ROOT) : null;
 const DEFAULT_CONFIG_PATH = path.join(serverDirectory, 'default', 'config.yaml');
@@ -45,7 +45,7 @@ function assertConfigInTestRun(configFilePath) {
     }
     const relative = path.relative(TEST_RUN_ROOT, configFilePath);
     if (relative.startsWith('..') || path.isAbsolute(relative)) {
-        throw new Error(`A test run's config must be under its run root ${TEST_RUN_ROOT}, not ${configFilePath}`);
+        throw new Error(`test run config must be under ${TEST_RUN_ROOT}: ${configFilePath}`);
     }
 }
 

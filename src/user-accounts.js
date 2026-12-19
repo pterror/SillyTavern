@@ -13,8 +13,7 @@ import { tabs, ui } from './ui-wiring.js';
 import { color } from './util.js';
 
 /**
- * Starts the work each account's store runs while the server serves it: at startup for every account, and for an
- * account made while the server runs, over whatever its folder already holds.
+ * Starts each account's store work: at startup for every account, and for an account created while running.
  * @param {import('./users.js').UserDirectoryList[]} directoriesList
  * @returns {Promise<void>}
  */
@@ -31,14 +30,14 @@ export function resumeAccounts(directoriesList) {
         await dropStoppedRuns(store.lib);
         importing.get(directories.root)?.(startDroppedWatch(userDirectories).first
             .then(() => resumeUpstreamImport(store, userDirectories))
-            .catch(err => console.error(color.red('[upstream-import] Importing the upstream data failed:'), err)));
+            .catch(err => console.error(color.red('[upstream-import] import failed:'), err)));
     }).finally(() => {
         for (const resolve of importing.values()) resolve(Promise.resolve());
     });
 }
 
 /**
- * Stops everything the server holds or runs for an account, its store last; its folder is then the caller's.
+ * Stops all work for account `handle`, closing its store last. Afterwards the caller owns `directories`.
  * @param {string} handle
  * @param {import('./users.js').UserDirectoryList} directories
  */
