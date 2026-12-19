@@ -91,12 +91,12 @@ await testCase('a good body is written under its sha256 name, and a second call 
     const first = await getPinnedTokenizerFile(entry);
     assert.deepEqual(first, { path: path.join(cacheDir, `${entry.sha256}.json`), downloaded: true, license: 'Test License 1.0' });
     assert.deepEqual(fs.readFileSync(first.path), body);
-    assert.ok(infoLines.some(line => line.includes('Test family') && line.includes('Test License 1.0')), 'a console line names the family and license');
+    assert.ok(infoLines.some(line => line.includes('Test family') && line.includes('Test License 1.0')), 'console line names family and license');
 
     const second = await getPinnedTokenizerFile(entry);
     assert.deepEqual(second, { path: first.path, downloaded: false, license: 'Test License 1.0' });
     assert.equal(requests.length, 1, 'one request');
-    assert.equal(infoLines.filter(line => line.includes('License')).length, 1, 'the license line is printed on the download only');
+    assert.equal(infoLines.filter(line => line.includes('License')).length, 1, 'license line printed on download only');
 });
 
 await testCase('the cache extension comes from the format, not the source path', async () => {
@@ -221,21 +221,21 @@ await testCase('a changed file at a URL is a failed download of that source: the
     const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
     try {
         const first = await getPinnedTokenizerFile(entry);
-        assert.deepEqual(requests.map(r => r.url), [url, copyUrl], 'the URL failed its sha256, the copy served the file');
+        assert.deepEqual(requests.map(r => r.url), [url, copyUrl], 'URL failed sha256; next source served the file');
         assert.deepEqual(fs.readFileSync(first.path), body);
 
         fs.rmSync(first.path);
         requests.length = 0;
         clock.mockImplementation(() => realNow + 59_999);
         await getPinnedTokenizerFile(entry);
-        assert.deepEqual(requests.map(r => r.url), [copyUrl], 'the URL is not tried again within 60 s');
+        assert.deepEqual(requests.map(r => r.url), [copyUrl], 'URL not retried within 60 s');
 
         fs.rmSync(first.path);
         requests.length = 0;
         responses.set(url, ok(body));
         clock.mockImplementation(() => realNow + 60_000);
         await getPinnedTokenizerFile(entry);
-        assert.deepEqual(requests.map(r => r.url), [url], 'after 60 s the URL is tried first again');
+        assert.deepEqual(requests.map(r => r.url), [url], 'after 60 s URL tried first again');
     } finally {
         clock.mockRestore();
     }
@@ -254,11 +254,11 @@ await testCase('the license is that of the source the file came from: the consol
     /** @type {{ downloads?: Array<{ family: string, license: string }> }} */
     const outcome = {};
     const { encode } = await loadRegistryTokenizer(entry.id, { registry: [entry], outcome });
-    assert.deepEqual(requests.map(r => r.url), entry.sources.map(getSourceUrl), 'the first source failed, the second served the file');
+    assert.deepEqual(requests.map(r => r.url), entry.sources.map(getSourceUrl), 'first source failed; second served the file');
     assert.deepEqual(await encode('ab'), [107, 108]);
     assert.deepEqual(outcome.downloads, [{ family: 'Test family', license: 'Second License' }]);
-    assert.ok(infoLines.some(line => line.includes('Test family') && line.includes('License: Second License')), 'the console line');
-    assert.ok(!infoLines.some(line => line.includes('Test License 1.0')), 'not the entry\'s license');
+    assert.ok(infoLines.some(line => line.includes('Test family') && line.includes('License: Second License')), 'console line');
+    assert.ok(!infoLines.some(line => line.includes('Test License 1.0')), 'not the entry license');
 
     const cached = await getPinnedTokenizerFile(entry);
     assert.equal(cached.downloaded, false);
@@ -274,10 +274,10 @@ await testCase('two entries sharing one file are told apart by their tokenizer c
     const none = makeEntry(body, [{ repo: 'owner/none' }], { format: 'tiktoken', tiktoken: { ...config, allowedSpecial: 'none' } });
 
     assert.equal(getTokenizerConfigHash(plain), null);
-    assert.equal(getTokenizerIdentity(plain), plain.sha256, 'a file with no config is its sha256');
+    assert.equal(getTokenizerIdentity(plain), plain.sha256, 'no config: hash is sha256');
     assert.match(getTokenizerIdentity(all), new RegExp(`^${all.sha256}\\.[0-9a-f]{64}$`));
-    assert.equal(getTokenizerIdentity(reordered), getTokenizerIdentity(all), 'key order doesn\'t matter');
-    assert.notEqual(getTokenizerIdentity(none), getTokenizerIdentity(all), 'the special-token mode does');
+    assert.equal(getTokenizerIdentity(reordered), getTokenizerIdentity(all), 'key order ignored');
+    assert.notEqual(getTokenizerIdentity(none), getTokenizerIdentity(all), 'special-token mode counts');
 });
 
 await testCase('every registry entry is pinned', () => {
@@ -286,7 +286,7 @@ await testCase('every registry entry is pinned', () => {
     for (const entry of TOKENIZER_SOURCES) {
         assert.ok(!ids.has(entry.id), `${entry.id}: unique id`);
         ids.add(entry.id);
-        assert.ok(!identities.has(getTokenizerIdentity(entry)), `${entry.id}: no other entry has its file and tokenizer config`);
+        assert.ok(!identities.has(getTokenizerIdentity(entry)), `${entry.id}: file and tokenizer config unique`);
         identities.add(getTokenizerIdentity(entry));
         if (entry.tiktoken) {
             assert.ok(['all', 'none'].includes(entry.tiktoken.allowedSpecial), `${entry.id}: allowedSpecial`);
@@ -297,10 +297,10 @@ await testCase('every registry entry is pinned', () => {
         assert.ok(entry.license && entry.licenseUrl, `${entry.id}: license`);
         assert.ok(entry.sources.length > 0, `${entry.id}: sources`);
         entry.sources.forEach((source, index) => {
-            assert.equal(Boolean(source.license), Boolean(source.licenseUrl), `${entry.id}: ${source.repo ?? source.url}'s license and its URL come together`);
+            assert.equal(Boolean(source.license), Boolean(source.licenseUrl), `${entry.id}: ${source.repo ?? source.url} license and URL set together`);
             if ('url' in source) {
                 assert.match(source.url, /^https:\/\/[^/]+\/./, `${entry.id}: url`);
-                assert.deepEqual(Object.keys(source).filter(key => !['url', 'license', 'licenseUrl'].includes(key)), [], `${entry.id}: a URL source has no repo, revision, path or gated`);
+                assert.deepEqual(Object.keys(source).filter(key => !['url', 'license', 'licenseUrl'].includes(key)), [], `${entry.id}: URL source has no repo, revision, path or gated`);
                 return;
             }
             assert.match(source.revision, /^[0-9a-f]{40}$/, `${entry.id}: revision`);
@@ -342,11 +342,11 @@ await testCase('every registry entry has its `tokenizers` value, its key lowerca
         const value = tokenizers[key];
         assert.equal(value, key.toLowerCase(), `${entry.id}: tokenizers.${key}`);
         assert.equal(TOKENIZER_TYPE_KEYS[value], entry.id, `${entry.id}: TOKENIZER_TYPE_KEYS`);
-        assert.ok(official.includes(`\n    ${key}: '${value}',\n`), `${entry.id}: the browser's tokenizers.${key}, an official file's`);
-        assert.ok(indexHtml.includes(`<option value="${value}">${getTokenizerDisplayName(entry)}</option>`), `${entry.id}: its #tokenizer option`);
+        assert.ok(official.includes(`\n    ${key}: '${value}',\n`), `${entry.id}: browser tokenizers.${key} is an official file`);
+        assert.ok(indexHtml.includes(`<option value="${value}">${getTokenizerDisplayName(entry)}</option>`), `${entry.id}: #tokenizer option`);
     }
     assert.deepEqual([...registryKeys].sort(), [...expected].sort());
-    assert.deepEqual([...official.matchAll(/^ {4}([A-Z0-9_]+):/gm)].map(m => m[1]).sort(), [...expected].sort(), 'the browser\'s official files are the registry entries');
+    assert.deepEqual([...official.matchAll(/^ {4}([A-Z0-9_]+):/gm)].map(m => m[1]).sort(), [...expected].sort(), 'browser official files are the registry entries');
 });
 
 await testCase('a repo id names the entries whose file the repo ships, ignoring letter case', () => {
@@ -362,7 +362,7 @@ await testCase('a repo id names the entries whose file the repo ships, ignoring 
     assert.deepEqual(idsFor('qwen/qwen2.5-72b-instruct'), ['qwen2.5'], 'another repo shipping the file');
     assert.deepEqual(idsFor('meta-llama/Meta-Llama-3.1-8B-Instruct'), ['llama3.1'], 'an old id Hugging Face redirects');
     assert.deepEqual(idsFor('CohereForAI/c4ai-command-r-08-2024'), ['command-r-08-2024-hf'], 'an old org id Hugging Face redirects');
-    assert.deepEqual(idsFor('moonshotai/Kimi-K3'), ['kimi-k3'], 'an entry sharing its file with others: only its own repos');
+    assert.deepEqual(idsFor('moonshotai/Kimi-K3'), ['kimi-k3'], 'entry sharing its file: own repos only');
     assert.deepEqual(idsFor('mistralai/Mixtral-8x22B-Instruct-v0.1'), ['mistral-7b-v0.3', 'mistral-7b-v0.3-hf'], 'a repo shipping two files');
     assert.deepEqual(idsFor('some-owner/some-model'), []);
 });

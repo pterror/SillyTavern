@@ -108,10 +108,10 @@ await testCase('two registry entries sharing one file get their own readers', as
     };
     const bytes = Array.from(Buffer.from('<think>'));
 
-    assert.deepEqual(await encodeWith('named', config({ '<think>': 256 }, 'all')), [256], 'the entry naming <think> reads it as its special id');
-    assert.deepEqual(await encodeWith('unnamed', config({}, 'all')), bytes, 'the entry not naming it reads it as text');
-    assert.deepEqual(await encodeWith('as-text', config({ '<think>': 256 }, 'none')), bytes, 'allowedSpecial none reads special text as text');
-    assert.deepEqual(await encodeWith('named', config({ '<think>': 256 }, 'all')), [256], 'each entry keeps its own reader');
+    assert.deepEqual(await encodeWith('named', config({ '<think>': 256 }, 'all')), [256], 'entry naming <think> encodes it as its special id');
+    assert.deepEqual(await encodeWith('unnamed', config({}, 'all')), bytes, 'entry not naming <think> encodes it as text');
+    assert.deepEqual(await encodeWith('as-text', config({ '<think>': 256 }, 'none')), bytes, 'allowedSpecial none: special text encoded as text');
+    assert.deepEqual(await encodeWith('named', config({ '<think>': 256 }, 'all')), [256], 'each entry has its own encoder');
 });
 
 await testCase('a tiktoken config with no split encodes the text whole; one with no reserved name names every special id', async () => {
@@ -135,7 +135,7 @@ await testCase('a tiktoken config with no split encodes the text whole; one with
 
     assert.deepEqual((await loadEntry('runs-of-2', config({ maxChars: 400000, maxRun: 2 }, bothNamed))).encode('aaa'), [256, 97], 'split into runs of 2');
     assert.deepEqual((await loadEntry('whole', config(null, bothNamed))).encode('aaa<b>'), [257, 259], 'encoded whole');
-    assert.deepEqual((await loadEntry('template', config(null, { '<a>': 258 }, '<|reserved_{id}|>'))).encode('<|reserved_259|>'), [259], 'the template names the rest');
+    assert.deepEqual((await loadEntry('template', config(null, { '<a>': 258 }, '<|reserved_{id}|>'))).encode('<|reserved_259|>'), [259], 'template names the rest');
     await assert.rejects(loadEntry('no-reserved-name', config(null, { '<a>': 258 })), /Special id 259 has no name/);
 });
 
@@ -166,7 +166,7 @@ await testCase('without the setting, the budget is 256mb', async () => {
     const lines = child.stdout.trim().split('\n');
     assert.equal(child.status, 0, `child exited ${child.status}: ${child.stderr}`);
     assert.deepEqual(JSON.parse(lines.at(-1)), { atBudget: true, pastBudget: true },
-        '256 MiB of tokenizers stay loaded; one byte more unloads the least recently used');
+        '256 MiB stays loaded; one more byte unloads the LRU tokenizer');
 });
 
 await testCase('a failing import(\'tokenizers\') fails the hf-json load, and the count goes to the failure path', async () => {

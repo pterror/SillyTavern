@@ -135,7 +135,7 @@ try {
             { identity: idB, hash: ccTurbo, count: 12 },
         ],
     }, 3000 + DAY);
-    assert.deepEqual(await counted(), { counts: empty.counts + 4, ids: empty.ids + 1 }, 'the two keys new to the table');
+    assert.deepEqual(await counted(), { counts: empty.counts + 4, ids: empty.ids + 1 }, 'two new keys in the table');
     assert.equal(await readCount(directories, idB, textHash), 4);
 
     const before = await counted();
@@ -200,14 +200,14 @@ try {
         const first = createStoredCounter({ resolved: llamaCpp(), identity: llamaIdentity, directories: storedDirs });
         await countAll(first);
         assert.deepEqual(fakeTokenize.contents, [t1, t2, t1, t1, `user\n\n${t1}`], 'once per distinct text and kind');
-        assert.deepEqual(first.pending, expectedRows, 'one row per distinct text and kind; a count and a prompt count are two');
+        assert.deepEqual(first.pending, expectedRows, 'one row per distinct text and kind; count and prompt count separate');
 
         await writeBack(storedDirs, first.pending);
         resetFake();
         const second = createStoredCounter({ resolved: llamaCpp(), identity: llamaIdentity, directories: storedDirs });
         await countAll(second);
-        assert.equal(tokenizerCalls(), 0, 'every value read from the tables');
-        assert.deepEqual(second.pending, expectedRows, 'the rows read are pending, so write-back marks them used');
+        assert.equal(tokenizerCalls(), 0, 'every value read from tables');
+        assert.deepEqual(second.pending, expectedRows, 'read rows pending, so write-back marks them used');
 
         const other = createStoredCounter({ resolved: llamaCpp(), identity: 'llamacpp:["/models/test.gguf","b2"]', directories: storedDirs });
         assert.equal(await other.countText(t1), bytes(t1));
@@ -233,8 +233,8 @@ try {
             const counter = createStoredCounter({ resolved: llamaCpp(), identity: llamaIdentity, directories: storedDirs });
             const counts = await Promise.all([...many, 'Not stored yet'].map(text => counter.countText(text)));
             assert.deepEqual(counts, [...many, 'Not stored yet'].map(bytes));
-            assert.equal(reads, 1, 'the stored counts an answer needs are read at once');
-            assert.deepEqual(fakeTokenize.contents, ['Not stored yet'], 'only what isn\'t stored is counted');
+            assert.equal(reads, 1, 'stored counts read in one batch');
+            assert.deepEqual(fakeTokenize.contents, ['Not stored yet'], 'only unstored texts counted');
         } finally {
             engineStore.chatQuery = chatQuery;
         }
@@ -245,11 +245,11 @@ try {
         const recounter = createStoredCounter({ resolved: llamaCpp(), identity: llamaIdentity, directories: storedDirs, recount: true });
         assert.equal(await recounter.countText(t1), bytes(t1));
         assert.deepEqual(Array.from(await recounter.encodeText(t1)), byteIds(t1));
-        assert.equal(tokenizerCalls(), 1, 'the count is taken again; the ids are read');
+        assert.equal(tokenizerCalls(), 1, 'count recomputed; ids read');
         assert.equal(recounter.pending.counts[0].replace, true);
         await writeBack(storedDirs, { counts: [{ ...recounter.pending.counts[0], count: 12345 }] });
         const after = createStoredCounter({ resolved: llamaCpp(), identity: llamaIdentity, directories: storedDirs });
-        assert.equal(await after.countText(t1), 12345, 'the recounted value replaced the stored one');
+        assert.equal(await after.countText(t1), 12345, 'recount replaced stored value');
         await writeBack(storedDirs, { counts: [{ ...recounter.pending.counts[0] }] });
     }
 
@@ -276,7 +276,7 @@ try {
         const count = await counter.countText(t3);
         const ids = await counter.encodeText(t3);
         const messagesCount = await counter.countChatMessage(m3);
-        assert.equal(tokenizerCalls(), 3, 'the remote was tried each time');
+        assert.equal(tokenizerCalls(), 3, 'remote tried on every call');
         assert.equal(count, ids.length);
         assert.equal(messagesCount, await countChatCompletionMessages({ kind: 'local', ...gpt4, basis: 'local', localCopy: null }, m3));
         assert.deepEqual(counter.pending, {
@@ -325,7 +325,7 @@ try {
         await writeBack(storedDirs, first.pending);
         const second = createStoredCounter({ resolved: asTurbo, identity: tiktokenIdentity, directories: storedDirs });
         const turboCount = await second.countChatMessage(m5);
-        assert.notEqual(turboCount, gpt4Count, 'the models count the messages differently');
+        assert.notEqual(turboCount, gpt4Count, 'models count messages differently');
         assert.equal(turboCount, await countChatCompletionMessages(asTurbo, m5), 'counted, not read');
         assert.notEqual(second.pending.counts[0].hash, first.pending.counts[0].hash);
     }
@@ -358,7 +358,7 @@ try {
         calls.length = 0;
         const stored = createStoredCounter({ resolved, identity: 'overrides', directories: storedDirs, encode, countMessages });
         const ids = await stored.encodeText('six');
-        assert.ok(ids instanceof Uint32Array, 'a miss returns what the encoder gave');
+        assert.ok(ids instanceof Uint32Array, 'miss returns encoder result');
         await stored.encodeText('six');
         assert.equal(await stored.countChatMessage(m6), 42);
         await stored.countChatMessage(m6);
@@ -366,7 +366,7 @@ try {
         assert.deepEqual(stored.pending, {
             counts: [{ identity: 'overrides', hash: tokenKeyHash(TOKEN_KEY_KINDS.CC_MESSAGE, chatMessageKeyText('test-model', m6)), count: 42 }],
             ids: [{ identity: copyIdentity, hash: tokenKeyHash(TOKEN_KEY_KINDS.IDS, 'six'), ids: [7, 8] }],
-        }, 'the copy\'s answer under the copy\'s identity, the resolution\'s under the given one');
+        }, 'copy result under copyIdentity, resolution result under given identity');
         assert.ok(Array.isArray(stored.pending.ids[0].ids));
 
         const byCopy = createStoredCounter({
@@ -388,11 +388,11 @@ try {
         assert.deepEqual(await readIds(chunksDirs, idC, hashAe), [0, 1, 2]);
 
         await writeBack(chunksDirs, { ids: [{ identity: idC, hash: hashAe, ids: [0, 1, 2], chunks: ['a', 'é'] }] }, 2000);
-        assert.deepEqual(await readIdsRow(chunksDirs, idC, hashAe), { ids: [0, 1, 2], chunks: ['a', 'é'] }, 'a row without chunks gets them');
+        assert.deepEqual(await readIdsRow(chunksDirs, idC, hashAe), { ids: [0, 1, 2], chunks: ['a', 'é'] }, 'row without chunks gets them');
 
         await writeBack(chunksDirs, { ids: [{ identity: idC, hash: hashAe, ids: [0, 1, 2], chunks: ['x'] }] }, 3000);
         await writeBack(chunksDirs, { ids: [{ identity: idC, hash: hashAe, ids: [0, 1, 2] }] }, 1000 + LAST_USED_GRANULARITY_MS);
-        assert.deepEqual(await readIdsRow(chunksDirs, idC, hashAe), { ids: [0, 1, 2], chunks: ['a', 'é'] }, 'a row with chunks keeps them');
+        assert.deepEqual(await readIdsRow(chunksDirs, idC, hashAe), { ids: [0, 1, 2], chunks: ['a', 'é'] }, 'row with chunks keeps them');
 
         const hashB = tokenKeyHash(TOKEN_KEY_KINDS.IDS, 'b');
         await writeBack(chunksDirs, { ids: [{ identity: idC, hash: hashB, ids: [0], chunks: ['b'] }] }, 5000);
@@ -427,7 +427,7 @@ try {
         assert.deepEqual(await needsChunks.encodeTextWithChunks('bé'), { ids: [0, 1, 2], chunks: ['b', 'é'] });
         assert.deepEqual(fakeTokenize.withPieces, [true], 'asked again, with pieces');
         await writeBack(counterDirs, needsChunks.pending);
-        assert.deepEqual(await readIdsRow(counterDirs, llamaIdentity, tokenKeyHash(TOKEN_KEY_KINDS.IDS, 'bé')), { ids: [0, 1, 2], chunks: ['b', 'é'] }, 'the row got its chunks');
+        assert.deepEqual(await readIdsRow(counterDirs, llamaIdentity, tokenKeyHash(TOKEN_KEY_KINDS.IDS, 'bé')), { ids: [0, 1, 2], chunks: ['b', 'é'] }, 'row got its chunks');
 
         resetFake();
         const both = counter();

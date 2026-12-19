@@ -30,12 +30,12 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.equal(await cache.readCount('tok', hash(0)), 12);
         assert.deepEqual(await cache.readIdsRow('tok', hash(0)), { ids: [1, 200, 70000], chunks: null });
         await write({ counts: [{ identity: 'tok', hash: hash(0), count: 99 }, { identity: 'other', hash: hash(0), count: 3 }], ids: [{ identity: 'tok', hash: hash(0), ids: [5], chunks: ['a', 'b\ud800', 'c'] }] }, 2_000);
-        assert.equal(await cache.readCount('tok', hash(0)), 12, 'a stored count keeps its value');
-        assert.deepEqual(await cache.readIdsRow('tok', hash(0)), { ids: [1, 200, 70000], chunks: ['a', 'b\ud800', 'c'] }, 'stored ids take the chunks given');
+        assert.equal(await cache.readCount('tok', hash(0)), 12, 'stored count kept');
+        assert.deepEqual(await cache.readIdsRow('tok', hash(0)), { ids: [1, 200, 70000], chunks: ['a', 'b\ud800', 'c'] }, 'stored ids take given chunks');
         assert.equal(await cache.readCount('other', hash(0)), 3);
         assert.equal(await cache.readIdsRow('other', hash(0)), null);
         await write({ counts: [{ identity: 'tok', hash: hash(0), count: 13, replace: true }] }, 3_000);
-        assert.equal(await cache.readCount('tok', hash(0)), 13, 'a replacing count writes over it');
+        assert.equal(await cache.readCount('tok', hash(0)), 13, 'replacing count overwrites');
         for (let n = 1; n <= 6; n++) await write({ counts: [{ identity: 'tok', hash: hash(n), count: n }] }, 10_000 + n);
         await write({ counts: [{ identity: 'tok', hash: hash(1), count: 1 }] }, 10_000 + DAY);
         await write({ counts: [{ identity: 'tok', hash: hash(7), count: 7 }] }, 20_000 + DAY);
@@ -44,7 +44,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(counts, [null, 1, null, null, 4, 5, 6, 7]);
         assert.equal(await cache.readCount('other', hash(0)), null);
         assert.equal(await store.chatQuery('tokenCacheCount', { table: 0 }), 5);
-        assert.deepEqual(prunes, [[], [], [], [], [], [], ['token_counts'], ['token_counts'], ['token_counts'], ['token_counts'], ['token_counts']], 'an eviction scheduled whenever a write leaves the table over its cap');
+        assert.deepEqual(prunes, [[], [], [], [], [], [], ['token_counts'], ['token_counts'], ['token_counts'], ['token_counts'], ['token_counts']], 'eviction scheduled when a write exceeds the cap');
         await store.close();
     });
 }

@@ -20,11 +20,11 @@ const settings = (/** @type {Record<string, any>} */ extra = {}) => ({
     ...extra,
 });
 
-test('takes the texts of the text boxes and the chosen persona\'s description, not the other settings', () => {
+test('takes text box texts and chosen persona description only', () => {
     assert.deepEqual(settingsTexts(settings(), settings().power_user.persona_data).sort(), ['### Input:', 'A tall traveller.', 'Write the next reply.'].sort());
 });
 
-test('counts each shown text by its key, with the chosen connection, and nothing without one', async () => {
+test('counts shown texts by key with chosen connection; none without one', async () => {
     writeAllSettings(user.directories, settings());
     const counted = await shownTextCounts(user.directories, {});
     for (const text of ['A tall traveller.', '### Input:', 'Write the next reply.']) {

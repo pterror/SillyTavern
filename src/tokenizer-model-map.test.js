@@ -406,14 +406,14 @@ const distillQwen = { result: { source: 'r1-distill-qwen' }, supersedes: ['qwen2
 assert.deepEqual(pickMapResult([{ result: { source: 'qwen2.5' } }, distillQwen]), { source: 'r1-distill-qwen' });
 assert.deepEqual(pickMapResult([distillQwen, { result: { source: 'qwen2.5' } }]), { source: 'r1-distill-qwen' }, 'order does not matter');
 assert.deepEqual(pickMapResult([distillQwen]), { source: 'r1-distill-qwen' });
-assert.deepEqual(pickMapResult([{ result: { source: 'qwen2.5' } }]), { source: 'qwen2.5' }, 'a superseded entry matching alone stands');
+assert.deepEqual(pickMapResult([{ result: { source: 'qwen2.5' } }]), { source: 'qwen2.5' }, 'superseded entry matching alone wins');
 assert.deepEqual(pickMapResult([{ result: tokenizers.LLAMA3 }, { result: { source: 'r1-distill-llama' }, supersedes: ['llama3', 'llama3.1'] }]), { source: 'r1-distill-llama' });
 assert.deepEqual(pickMapResult([{ result: { tiktoken: 'gpt-4o' } }, { result: { source: 'gpt-oss' }, supersedes: ['tiktoken'] }]), { source: 'gpt-oss' });
-assert.equal(pickMapResult([{ result: tokenizers.QWEN2 }, distillQwen]), null, 'a match with no supersedes relation still makes the name unmapped');
+assert.equal(pickMapResult([{ result: tokenizers.QWEN2 }, distillQwen]), null, 'match without supersedes still leaves the name unmapped');
 assert.equal(pickMapResult([
     { result: { source: 'a' }, supersedes: ['b'] },
     { result: { source: 'b' }, supersedes: ['a'] },
-]), null, 'entries superseding each other leave nothing');
+]), null, 'mutually superseding entries leave nothing');
 
 const severalFiles = { byBackend: { vendorApis: { mistralai: { source: 'nemo-tekken' } }, hf: tokenizers.NEMO } };
 assert.deepEqual(pickMapResult([{ result: severalFiles }, { result: structuredClone(severalFiles) }]), severalFiles);

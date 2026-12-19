@@ -190,7 +190,7 @@ await check('llamacpp, empty model, backend reports gemma-2, BEST_MATCH -> remot
     assert.equal(resolved.id, tokenizers.API_TEXTGENERATIONWEBUI);
     assert.equal(resolved.basis, 'remote');
     assert.equal(resolved.localCopy?.id, tokenizers.GEMMA);
-    assert.ok(gemmaLlamaCpp.paths.includes('/v1/models'), 'the model name was looked up from the backend');
+    assert.ok(gemmaLlamaCpp.paths.includes('/v1/models'), 'model name looked up from backend');
 });
 
 await check('same backend without a remote tokenizer (generic) -> GEMMA', async () => {
@@ -219,7 +219,7 @@ await check('OOBA without the encode endpoint (probed) -> GEMMA', async () => {
         }, { directories });
         assert.equal(resolved.kind, 'local');
         assert.equal(resolved.id, tokenizers.GEMMA);
-        assert.ok(ooba.paths.includes('/v1/internal/model/info'), 'the encode endpoint was probed');
+        assert.ok(ooba.paths.includes('/v1/internal/model/info'), 'encode endpoint probed');
     } finally {
         ooba.server.close();
     }
@@ -447,14 +447,14 @@ await check('textgen /status on OOBA remembers encode support; resolving then pr
         const body = await res.json();
         assert.equal(body.result, 'gemma-2-9b-it');
         assert.deepEqual(body.data, [{ id: 'gemma-2-9b-it' }]);
-        assert.equal(backendStatus.recallRemoteTokenization(TEXTGEN, TEXTGEN_TYPES.OOBA, ooba.url), true, 'remembered under the cleaned url');
+        assert.equal(backendStatus.recallRemoteTokenization(TEXTGEN, TEXTGEN_TYPES.OOBA, ooba.url), true, 'remembered under cleaned url');
 
         ooba.paths.length = 0;
         const resolved = await resolveTokenizer({
             api: TEXTGEN, type: TEXTGEN_TYPES.OOBA, url: ooba.url, model: 'gemma-2-9b-it', tokenizerSetting: tokenizers.BEST_MATCH,
         }, { directories });
         assert.equal(resolved.kind, 'remote');
-        assert.deepEqual(ooba.paths, [], 'the remembered answer is used, no probe');
+        assert.deepEqual(ooba.paths, [], 'remembered answer used, no probe');
     } finally {
         st.close();
         ooba.server.close();
@@ -693,7 +693,7 @@ await check('two failures then a success: every call tries the remote again', as
     const encodeTextgenRemote = async () => (++remoteCalls <= 2 ? { error: true } : { count: 1, ids: [5] });
     assert.equal(await encodeWithTokenizer(resolved, 'hi', { encodeTextgenRemote }), null);
     assert.equal(await encodeWithTokenizer(resolved, 'hi', { encodeTextgenRemote }), null);
-    assert.equal(remoteCalls, 2, 'the second call tried the remote again');
+    assert.equal(remoteCalls, 2, 'second call retried remote');
     assert.deepEqual(await encodeWithTokenizer(resolved, 'hi', { encodeTextgenRemote }), [5]);
     assert.equal(remoteCalls, 3);
 });
@@ -1314,8 +1314,8 @@ await check('chat completion, custom URL detected as llama.cpp -> remote, gemma 
     try {
         const resolved = await resolveTokenizer(customState(`${fake.url}/v1`), { directories });
         assert.deepEqual({ kind: resolved.kind, id: resolved.id, copy: resolved.localCopy?.id }, { kind: 'remote', id: tokenizers.API_TEXTGENERATIONWEBUI, copy: tokenizers.GEMMA });
-        assert.deepEqual(fake.requests.map(r => `${r.method} ${r.path}`), ['GET /props'], 'the /v1 suffix is removed, as the /props route does');
-        assert.equal(JSON.stringify(resolved).includes('custom-key'), false, 'the key is not in what a resolution serializes to');
+        assert.deepEqual(fake.requests.map(r => `${r.method} ${r.path}`), ['GET /props'], '/v1 suffix removed, as in /props route');
+        assert.equal(JSON.stringify(resolved).includes('custom-key'), false, 'key not serialized');
     } finally {
         fake.server.close();
     }
@@ -1328,14 +1328,14 @@ await check('chat completion, custom URL: the probe and /tokenize carry the cust
     try {
         const resolved = await resolveTokenizer(customState(fake.url), { directories });
         const count = await countChatCompletionMessages(resolved, [{ role: 'user', content: 'héllo' }]);
-        assert.equal(count, Buffer.byteLength('user\n\nhéllo'), 'counted by /tokenize over the joined message values');
+        assert.equal(count, Buffer.byteLength('user\n\nhéllo'), '/tokenize counts joined message values');
         assert.deepEqual(fake.requests.map(r => `${r.method} ${r.path}`), ['GET /props', 'POST /tokenize']);
         for (const request of fake.requests) {
             assert.equal(request.headers.authorization, 'Bearer custom-key', request.path);
             assert.equal(request.headers['x-custom'], 'yes', request.path);
             assert.equal(JSON.stringify(request.headers).includes('textgen-llamacpp-key'), false, request.path);
         }
-        assert.deepEqual(fake.requests[1].body, { model: 'gemma-2-9b-it.gguf', content: 'user\n\nhéllo' }, 'a single field: no add_special, as upstream');
+        assert.deepEqual(fake.requests[1].body, { model: 'gemma-2-9b-it.gguf', content: 'user\n\nhéllo' }, 'single field: no add_special, as upstream');
     } finally {
         fake.server.close();
     }
@@ -1363,7 +1363,7 @@ await check('chat completion, custom URL: a server down or loading (refused, 503
     saveCustomHeaders('');
     const refused = await resolveTokenizer(customState('http://127.0.0.1:1'), { directories });
     assert.equal(refused.kind, 'local');
-    assert.equal(customLlamaCpp.recallLlamaCppDetection('http://127.0.0.1:1'), undefined, 'a refused connection is not remembered');
+    assert.equal(customLlamaCpp.recallLlamaCppDetection('http://127.0.0.1:1'), undefined, 'refused connection not remembered');
 
     const fake = await startFakeLlamaCpp({ propsStatus: 503 });
     try {
@@ -1404,11 +1404,11 @@ await check('chat completion, custom URL: the answer is remembered per URL; /sta
         }
         assert.equal(customLlamaCpp.recallLlamaCppDetection(llamaCpp.url), true, '/status remembered it');
         const probe = llamaCpp.requests.find(r => r.path === '/props');
-        assert.equal(probe.headers['x-status'], 'substituted', 'the probe carries the headers /status sends');
+        assert.equal(probe.headers['x-status'], 'substituted', 'probe sends /status headers');
         assert.equal(probe.headers.authorization, 'Bearer custom-key');
         const resolved = await resolveTokenizer(customState(llamaCpp.url), { directories });
         assert.equal(resolved.kind, 'remote');
-        assert.equal(llamaCpp.requests.filter(r => r.path === '/props').length, 1, 'resolving used the remembered answer');
+        assert.equal(llamaCpp.requests.filter(r => r.path === '/props').length, 1, 'resolve used remembered answer');
         llamaCpp.server.close();
     } finally {
         st.close();
@@ -1437,8 +1437,8 @@ await check('chat completion, saved custom headers with a macro: no probe, no /t
         assert.deepEqual({ kind: resolved.kind, id: resolved.id }, { kind: 'local', id: tokenizers.GEMMA });
         customLlamaCpp.rememberLlamaCppDetection?.(fake.url, true);
         const remembered = await resolveTokenizer(customState(fake.url), { directories });
-        assert.deepEqual({ kind: remembered.kind, id: remembered.id }, { kind: 'local', id: tokenizers.GEMMA }, 'a URL remembered as llama.cpp too');
-        assert.deepEqual(fake.requests, [], 'nothing was asked');
+        assert.deepEqual({ kind: remembered.kind, id: remembered.id }, { kind: 'local', id: tokenizers.GEMMA }, 'URL also remembered as llama.cpp');
+        assert.deepEqual(fake.requests, [], 'no requests');
     } finally {
         fake.server.close();
         saveCustomHeaders('');
@@ -1515,12 +1515,12 @@ await check('textgen llamacpp /tokenize failing: a count that begins the prompt 
 
     const promptOutcome = createTokenizerOutcome();
     assert.equal(await countWithTokenizer(resolved, 'Hello world', { ...options, promptStart: true, outcome: promptOutcome }), estimateTokenCount('Hello world'));
-    assert.deepEqual(localCalls, [], 'no local copy answered');
+    assert.deepEqual(localCalls, [], 'local copy answered');
     assert.equal(tokenizerOutcomeBasis(resolved, promptOutcome), 'failed');
     assert.deepEqual(sendTokenizerWarnings(state, resolved, promptOutcome, []).map(w => w.kind), ['trim-estimate']);
 
     const fieldOutcome = createTokenizerOutcome();
-    assert.equal(await countWithTokenizer(resolved, 'Hello world', { ...options, outcome: fieldOutcome }), 2, 'a single field still uses the copy');
+    assert.equal(await countWithTokenizer(resolved, 'Hello world', { ...options, outcome: fieldOutcome }), 2, 'single field still uses local copy');
     assert.equal(tokenizerOutcomeBasis(resolved, fieldOutcome), 'fallback');
 });
 
@@ -1538,7 +1538,7 @@ await check('tokenizerIdentity: a bundled file gives its sha256, with the reader
     assert.equal(await tokenizerIdentity(local(tokenizers.LLAMA, 'Llama 1/2')), `file:sentencepiece:${fileSha256(bundled('llama.model'))}`);
     assert.equal(await tokenizerIdentity(local(tokenizers.LLAMA3, 'Llama 3')), `file:hf-json:${fileSha256(bundled('llama3.json'))}`);
     assert.equal(await tokenizerIdentity(local(tokenizers.CLAUDE, 'Claude 1/2')), `file:hf-json:${fileSha256(bundled('claude.json'))}`);
-    assert.equal(await tokenizerIdentity({ id: tokenizers.GEMMA, name: 'Gemma / Gemini' }), `file:sentencepiece:${fileSha256(bundled('gemma.model'))}`, 'a local copy is a local file too');
+    assert.equal(await tokenizerIdentity({ id: tokenizers.GEMMA, name: 'Gemma / Gemini' }), `file:sentencepiece:${fileSha256(bundled('gemma.model'))}`, 'local copy counts as local file');
 });
 
 await check('tokenizerIdentity: a registry entry gives its pinned sha256; entries that share a file and read it differently differ', async () => {
@@ -1566,7 +1566,7 @@ await check('tokenizerIdentity: tiktoken gives its encoding name and the tiktoke
 await check('tokenizerIdentity: an estimate, and a remote tokenizer other than llama.cpp, give null', async () => {
     assert.equal(await tokenizerIdentity({ kind: 'estimate', id: tokenizers.NONE, name: 'None / Estimated', basis: 'unknown', localCopy: null }), null);
     assert.equal(await tokenizerIdentity({ kind: 'estimate', id: tokenizers.NONE, name: 'None / Estimated', basis: 'none', localCopy: null }), null);
-    assert.equal(await tokenizerIdentity(null), null, 'no tokenizer answered');
+    assert.equal(await tokenizerIdentity(null), null, 'no tokenizer');
     const props = { model_path: '/m/gemma-2-9b-it.gguf', build_info: 'b4567-abcdef0' };
     for (const type of [TEXTGEN_TYPES.OOBA, TEXTGEN_TYPES.TABBY, TEXTGEN_TYPES.VLLM, TEXTGEN_TYPES.APHRODITE, TEXTGEN_TYPES.KOBOLDCPP]) {
         assert.equal(await tokenizerIdentity(remoteTextgen, { textgenApiType: type, llamaCppProps: props }), null, type);
@@ -1587,12 +1587,12 @@ await check('tokenizerIdentity: llama.cpp is its /props model_path and build_inf
     assert.notEqual(
         await tokenizerIdentity(remoteTextgen, llamaCppConnection({ model_path: 'a:b', build_info: 'c' })),
         await tokenizerIdentity(remoteTextgen, llamaCppConnection({ model_path: 'a', build_info: 'b:c' })),
-        'the two fields can\'t run into each other',
+        'fields do not run together',
     );
 
     const customUrl = { ...remoteTextgen };
     Object.defineProperty(customUrl, 'llamaCpp', { value: { url: 'http://127.0.0.1:1', model: '', headers: {} }, enumerable: false });
-    assert.equal(await tokenizerIdentity(customUrl, { llamaCppProps: props }), identity, 'a chat-completion custom URL that is llama.cpp');
+    assert.equal(await tokenizerIdentity(customUrl, { llamaCppProps: props }), identity, 'chat completion custom URL on llama.cpp');
     assert.equal(await tokenizerIdentity(customUrl, {}), null);
 });
 
@@ -1602,13 +1602,13 @@ await check('the tokenizer that answered each call: the resolution, its local co
 
     const tokenizerSlot = {};
     assert.deepEqual(await encodeWithTokenizer(remote, 'hi', { ...options, encodeTextgenRemote: async () => ({ count: 2, ids: [7, 8] }), tokenizerSlot: tokenizerSlot }), [7, 8]);
-    assert.equal(tokenizerSlot.tokenizer, remote, 'the remote answered');
+    assert.equal(tokenizerSlot.tokenizer, remote, 'remote answered');
 
     const byCopy = {};
     const encodeLocal = async (key, text) => encodeTextByLocalTokenizerType(key, text);
     await countWithTokenizer(remote, 'Hello world', { ...options, encodeTextgenRemote: failingRemote, encodeLocal, tokenizerSlot: byCopy });
-    assert.equal(byCopy.tokenizer, remote.localCopy, 'the copy answered');
-    assert.equal(await tokenizerIdentity(byCopy.tokenizer), `file:sentencepiece:${fileSha256(bundled('gemma.model'))}`, 'its count is the copy\'s');
+    assert.equal(byCopy.tokenizer, remote.localCopy, 'local copy answered');
+    assert.equal(await tokenizerIdentity(byCopy.tokenizer), `file:sentencepiece:${fileSha256(bundled('gemma.model'))}`, 'count from local copy');
 
     const next = {};
     await countWithTokenizer(remote, 'Hello world', { ...options, encodeTextgenRemote: async () => ({ count: 1, ids: [1] }), tokenizerSlot: next });
@@ -1616,7 +1616,7 @@ await check('the tokenizer that answered each call: the resolution, its local co
 
     const none = {};
     await countWithTokenizer({ ...remote, localCopy: null }, 'Hello world', { ...options, encodeTextgenRemote: failingRemote, tokenizerSlot: none });
-    assert.equal(none.tokenizer, null, 'no tokenizer answered: the estimate');
+    assert.equal(none.tokenizer, null, 'no tokenizer: estimate');
 
     const estimate = { tokenizer: 'unset' };
     await countWithTokenizer({ kind: 'estimate', id: tokenizers.NONE, name: 'None / Estimated', basis: 'unknown', localCopy: null }, 'Hello', { tokenizerSlot: estimate });
