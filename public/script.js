@@ -415,7 +415,7 @@ toastr.subscribe(function (args) {
 
 /**
  * @param {import('./scripts/character-list.js').CharacterList} list
- * @returns {BulkEditOverlay} the list's bulk selection
+ * @returns {BulkEditOverlay}
  */
 export function bulkSelectionFor(list) {
     return new BulkEditOverlay(list);
@@ -465,7 +465,6 @@ let exportPopper = Popper.createPopper(document.getElementById('export_button'),
 let isExportPopupOpen = false;
 
 /**
- * Shows or hides the export menu, a popover opened from its button
  * @param {boolean} open
  */
 function showExportPopup(open) {
@@ -715,7 +714,7 @@ export function saveCharacterField(avatar, formId, value, baseline = undefined) 
                     savedHash = payload?.hashes?.[mapping.v2];
                     savedCounts = payload?.card_token_counts ?? null;
                     if (displayedMacros) replaceMacroValues(payload?.macro_values);
-                } catch { /* no body, or not JSON - the fallback below covers it */ }
+                } catch { /* non-JSON body: chain.hash falls back to hashCharacterFieldValue */ }
             }
 
             await getOneCharacter(avatar);
@@ -883,8 +882,8 @@ const _debouncedSaveImpl = debounce(() => {
 }, DEFAULT_SAVE_EDIT_TIMEOUT);
 
 /**
- * A full request anywhere in the window makes its run a full save, so it is never dropped.
- * @param {{ full: boolean }} save The call's kind.
+ * Coalesces into the debounced save: one `full` request in the debounce window makes the whole run full.
+ * @param {{ full: boolean }} save
  */
 function scheduleSettingsSave({ full }) {
     _settingsSaveWindow = { full: _settingsSaveWindow.full || full };
@@ -892,24 +891,24 @@ function scheduleSettingsSave({ full }) {
 }
 
 /**
- * @param {...string} keys The settings that changed; none makes it a full save.
+ * @param {...string} keys Changed settings keys; none means a full save.
  */
 export function saveSettingsDebounced(...keys) {
     scheduleSettingsSave(noteSettingsKeys(keys));
 }
 
 /**
- * Each list's fetch mark when the last library change message came.
+ * Each list's `fetchMark()` at the last character change message.
  * @type {Map<import('./scripts/character-list.js').CharacterList, number>}
  */
 let listMarksAtChange = new Map();
 
-/** A page fetch a list started after the change came already shows it, so the sync doesn't print that list again. */
+/** Skips printing a list that fetched since the change message: that fetch already includes the change. */
 const getCharactersDebounced = debounce(() => getCharacters({ keepListPosition: true,
     printIf: list => listMarksAtChange.has(list) && !list.fetchedSince(listMarksAtChange.get(list)) }), 2000);
 
 /**
- * The warning for a queued tag move the server couldn't apply.
+ * Warning text for a `tag-move-failed` change message.
  * @param {{ tagId: string, tagName: string | null, anchorId: string | null, anchorName: string | null, rejectedId: string, reason: string }} message
  */
 function tagMoveFailedText({ tagId, tagName, anchorId, anchorName, rejectedId, reason }) {
@@ -1061,7 +1060,7 @@ function getCurrentChatContext() {
 }
 
 /**
- * The character or group whose chat is open, as requests name it.
+ * Owner of the open chat, in the shape request bodies use.
  * @returns {{ avatar_url: string } | { group_id: string } | null}
  */
 export function openChatOwner() {
@@ -1072,7 +1071,7 @@ export function openChatOwner() {
 }
 
 /**
- * The stored message the open chat's line ends at.
+ * Node id of the open chat's last message; null when that message isn't stored yet.
  * @returns {string|null}
  */
 export function openLineEnd() {
@@ -1144,7 +1143,7 @@ let this_edit_mes_id = undefined;
 //settings
 let settings;
 /**
- * The settings as the page last loaded or fully saved them, in the form a full save writes (`savedForm`).
+ * Settings as last loaded or fully saved, in `savedForm()` shape.
  * @type {Record<string, any>|null}
  */
 let lastSavedSettings = null;
@@ -1164,8 +1163,7 @@ function seedSettingsHashes(value, key = '') {
 }
 
 /**
- * Holds `value` as what the server stores at `key`, after the server changed it on its own and the page made the same
- * change to its copy.
+ * Records `value` as the server's stored value at `key`, for a change the server made itself and the page mirrored.
  * @param {string} key
  * @param {unknown} value
  */
@@ -1187,7 +1185,7 @@ export function settingsHashesStored(hashes, paths) {
 }
 
 /**
- * Whether the page holds changes at any of these settings paths that it hasn't sent.
+ * Whether any of `paths` has unsent changes.
  * @param {string[]} paths
  */
 export function settingsPending(paths) {
@@ -1427,7 +1425,7 @@ async function firstLoadInit() {
         currentCharacter: () => getCurrentCharacter()?.avatar ?? null,
     });
     newUi().settings.followHeld(held => {
-        heldFromServer(held).catch(error => console.error('[settings] the range\'s settings were not shown:', error));
+        heldFromServer(held).catch(error => console.error('heldFromServer failed:', error));
     });
     newUi().commands.keepBindingsIn({
         load: () => (power_user.keybindings && typeof power_user.keybindings === 'object' ? power_user.keybindings : {}),
@@ -1448,7 +1446,7 @@ async function firstLoadInit() {
         openChatMedia: openExternalMediaOverridesDialog,
     });
     const keyBindings = document.getElementById('key_bindings');
-    if (!keyBindings) throw new Error('The key settings container #key_bindings is missing');
+    if (!keyBindings) throw new Error('firstLoadInit: #key_bindings is missing');
     newUi().commands.keySettings(keyBindings);
     await checkOpenRouterAuth();
     initKeyboard();
@@ -1486,7 +1484,7 @@ async function firstLoadInit() {
         label: t`Message`,
         countTokens: countDraft,
         t,
-    }).catch(error => console.error('The chat box could not be made:', error));
+    }).catch(error => console.error('initChatBox failed:', error));
     initWorldLinks();
     initHorde();
     initRossMods();
@@ -1594,9 +1592,8 @@ export function resultCheckStatus() {
 /**
  * @param {string} avatar
  * @param {{ switchMenu?: boolean, toastMissing?: boolean, inTab?: boolean, preview?: boolean }} [options] `inTab`:
- *   the chat tab is where it should be already, as when it is drawn again or the tab was just opened; `preview` as
- *   `openInChatTab`'s
- * @returns {Promise<boolean>} false when there is no such character
+ *   skip `openInChatTab` because the tab already points at this chat; `preview` is passed to `openInChatTab`
+ * @returns {Promise<boolean>} false when the character doesn't exist
  */
 export async function selectCharacterByAvatar(
     avatar, { switchMenu = true, toastMissing = true, inTab = false, preview = undefined } = {},
@@ -1659,13 +1656,13 @@ export async function selectCharacterByAvatar(
 
 
 /**
- * A row of the chat list (`/api/chats/search`, `/api/chats/recent`): the message its line ends at, or a bookmark.
+ * Row from `/api/chats/search` or `/api/chats/recent`: a branch tip (`node_id`) or a bookmark.
  * @typedef {{ node_id: string|null, bookmark?: string|null, kind?: 'at'|'group'|'bookmark', label?: string|null }} ChatListRow
  */
 
 /**
- * Deletes a row of the chat list (`/api/chats/delete`): what only its line holds, or a bookmark at a message no tip
- * shows. When it is the open character's or group's, the chat opens again where the tab is.
+ * Deletes a chat list row via `/api/chats/delete`: the messages only its branch holds, or a bookmark not on any
+ * tip's branch. When `owner` is the open chat's owner, reopens the chat at the tab's position.
  * @param {{ avatar_url: string } | { group_id: string }} owner
  * @param {ChatListRow} row
  * @returns {Promise<boolean>}
@@ -1704,7 +1701,7 @@ export async function deleteChatListRow(owner, row) {
 }
 
 /**
- * Names a row of the chat list: renames its bookmark, or bookmarks its message.
+ * Renames the row's bookmark, or bookmarks its `node_id` when it has none.
  * @param {{ avatar_url: string } | { group_id: string }} owner
  * @param {ChatListRow} row
  * @param {string} name
@@ -1722,9 +1719,9 @@ export async function nameChatListRow(owner, row, name) {
 }
 
 /**
- * Draws the chat where the chat tab is, once the tab went there (`tabs.open`).
+ * Renders the chat at the chat tab's position, after `tabs.open` moved the tab.
  * @param {{ avatar_url: string } | { group_id: string }} owner
- * @returns {Promise<boolean>} whether the chat shows it
+ * @returns {Promise<boolean>} false when the chat couldn't be opened
  */
 export async function showTabChat(owner) {
     if (JSON.stringify(owner) === JSON.stringify(openChatOwner())) {
@@ -1739,11 +1736,10 @@ export async function showTabChat(owner) {
 }
 
 /**
- * The tab goes to a message of a character's or group's tree (`ChatEngine.goTo`), and the chat shows the line it
- * lands on.
+ * Moves the tab to `nodeId` in the owner's tree (`ChatEngine.goTo`) and renders the branch through it.
  * @param {{ avatar_url: string } | { group_id: string }} owner
- * @param {string|null} nodeId null: the tree's opening
- * @returns {Promise<boolean>} whether the chat shows it
+ * @param {string|null} nodeId null means the tree's root
+ * @returns {Promise<boolean>} false when the chat couldn't be opened
  */
 export async function openChatAt(owner, nodeId) {
     if (JSON.stringify(owner) === JSON.stringify(openChatOwner())) {
@@ -1767,8 +1763,7 @@ export async function openChatAt(owner, nodeId) {
 }
 
 /**
- * Draws the open character's chat as an action that opened it answered.
- * @param {OpenedChat} opened the answer, taken on with takeOpenedChat()
+ * @param {OpenedChat} opened already passed through takeOpenedChat()
  */
 export async function showOpenedCharacterChat(opened) {
     await clearChat({ clearData: true });
@@ -1778,9 +1773,8 @@ export async function showOpenedCharacterChat(opened) {
 }
 
 /**
- * Starts the open character's chat over from its opening (`/api/chats/new`): nothing is created. With `deleteLine`,
- * what only the line ending at that message holds is deleted first.
- * @param {string|null} [deleteLine]
+ * Moves the open character's tab back to the tree root via `/api/chats/new`; no chat file is created.
+ * @param {string|null} [deleteLine] tip node whose branch-only messages are deleted first
  */
 async function pointToFreshChat(deleteLine = null) {
     _setChatIntegrity(null);
@@ -1841,9 +1835,8 @@ export async function showMoreMessages(messagesToLoad = null) {
 }
 
 /**
- * Keeps the styles of the open chat's messages that aren't rendered applied, each message's as its shown text draws
- * them. They are put ahead of the rendered messages in chat order: the rendered messages are the chat's last ones, so
- * the styles cascade as they would with every message rendered.
+ * Keeps the `<style>` blocks of unrendered (truncated) messages applied by prepending them in `.style-pins`.
+ * Rendered messages are always the chat's last ones, so the cascade order matches a fully rendered chat.
  */
 function pinMessageStyles() {
     const rendered = new Set(chatElement.children('.mes').toArray().map(element => Number(element.getAttribute('mesid'))));
@@ -1956,13 +1949,12 @@ function scrollOnMediaLoad() {
 }
 
 /**
- * The renderer owns which element shows a message: each change that replaces, removes or renumbers message elements
- * tells the streamed reply where its message is shown after it. A reply whose message is no longer shown stops as a
- * stop stops it; one whose message was deleted is discarded, so nothing of it is stored.
+ * Every change that replaces, removes or renumbers message elements must call this so `streamingProcessor` keeps
+ * drawing into the right element. If the message is no longer rendered the stream is stopped; with `deleting` it is
+ * also discarded so nothing is stored.
  * @param {(messageId: number, element: HTMLElement) => { messageId: number, element: HTMLElement } | null} shownAfter
- *   the place and element showing, after the change, the message shown at `messageId` by `element` before it; null
- *   when it is not shown anymore
- * @param {{ deleting?: boolean }} [options] deleting: the change deletes the messages it no longer shows
+ *   maps the pre-change id and element to the post-change ones; null when no longer rendered
+ * @param {{ deleting?: boolean }} [options] deleting: the change deletes the messages it stops rendering
  */
 function streamedMessageMoved(shownAfter, { deleting = false } = {}) {
     const processor = streamingProcessor;
@@ -1979,7 +1971,7 @@ function streamedMessageMoved(shownAfter, { deleting = false } = {}) {
 }
 
 /**
- * Removes every message element from the chat; a reply streaming into one stops.
+ * Removes all `.mes` elements; stops any streaming reply.
  */
 export function removeMessageElements() {
     chatElement.children('.mes').remove();
@@ -2055,10 +2047,8 @@ export function getMessageDeletionStartId(id, deleteToolCalls = true) {
  * @param {number} [swipeDeletionIndex] Deletes the swipe with that index.
  * @param {boolean} [askConfirmation=false] Whether to ask for confirmation before deleting.
  * @param {boolean} [deleteToolCalls=true] Whether to delete preceding tool-call messages.
- * @param {boolean} [persist=true] Whether to persist this deletion to the tree (chatOpCut).
- * Pass false when a caller is deleting several messages in one user action and will persist the
- * whole range itself in a single call - this still performs every local effect (splice, DOM removal,
- * tainting, view update, event emission), it just skips the per-call network round trip.
+ * @param {boolean} [persist=true] Whether to call chatOpCut. Pass false when the caller deletes several messages and
+ *   cuts the whole range itself; all local effects still run.
  */
 export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfirmation = false, deleteToolCalls = true, persist = true) {
     const canDeleteSwipe = swipeDeletionIndex !== undefined && swipeDeletionIndex !== null;
@@ -2124,15 +2114,15 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
 }
 
 /**
- * Cuts `range` out of the tree, the page showing the line without it already: the page then shows the line the tab
- * shows now, or, when the cut is called off or fails, `before` again.
+ * Persists a cut the page already applied locally. On success renders the server's branch; when the cut is cancelled
+ * or fails, restores `before`.
  * @param {import('./scripts/chat-store.js').CutRange} range
- * @param {ChatMessage[]} before the line the page showed before the cut
+ * @param {ChatMessage[]} before the chat as rendered before the cut
  * @param {{ ask?: boolean }} options
  */
 export async function showCut(range, before, { ask = false } = {}) {
     const shown = await chatOpCut(range, { ask }).catch(error => {
-        console.error('Could not remove the deleted message(s) from the tree:', error);
+        console.error('showCut: chatOpCut failed:', error);
         return false;
     });
     const owner = currentChatOwner();
@@ -2146,8 +2136,8 @@ export async function showCut(range, before, { ask = false } = {}) {
 }
 
 /**
- * Shows the open chat's line as the server gives it now, each message drawn again in its own element where it changed:
- * for a change the server makes to what the messages show, as their speaker's rename
+ * Refetches the open chat and redraws only the messages that changed, for server-side changes such as a speaker
+ * rename.
  */
 async function showOpenLineAgain() {
     const owner = currentChatOwner();
@@ -2171,7 +2161,7 @@ export const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
 const QUEUED_SEND_POLL_MS = 50;
 /**
  * @type {{ chat: string, pressed: import('./scripts/chat-box.js').TakenText, timer: ReturnType<typeof setInterval> } | null}
- *   a send pressed while a swipe or a reply was in the way: the box's text as it was when pressed, sent once they are done
+ *   a send pressed during a swipe or generation; `pressed` is sent once both are idle
  */
 let queuedSend = null;
 
@@ -2210,7 +2200,7 @@ function clearQueuedSend() {
 }
 
 /**
- * The queued send isn't made: its text goes back (`giveBackChatBoxText`)
+ * Cancels the queued send and returns its text to the chat box (`giveBackChatBoxText`).
  * @param {string} [reason]
  */
 function cancelQueuedSend(reason) {
@@ -2245,8 +2235,8 @@ async function reloadCurrentChatUnsafe() {
 }
 
 /**
- * @param {import('./scripts/chat-box.js').TakenText} [pressed] the box's text as it was when Send was pressed, taken
- *   then; the box's text now when not given
+ * @param {import('./scripts/chat-box.js').TakenText} [pressed] chat box text taken when Send was pressed; defaults to
+ *   the current text
  */
 async function sendTextareaMessage(pressed) {
     const notSent = () => {
@@ -2830,7 +2820,6 @@ export function updateMessageItemizedPromptButton(message, { messageId = chat.in
 }
 
 /**
- * Fills the bookmark button on a bookmarked message and names its bookmark in the title.
  * @param {ChatMessage} message
  * @param {JQuery<HTMLElement>} messageElement
  */
@@ -2910,7 +2899,7 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
 /**
  * @param {JQuery<HTMLElement>} messageElement
  * @param {ChatMessage} mes
- * @returns {number|undefined} the count shown: only ever the count of the text shown
+ * @returns {number|undefined} token count of `mes.mes`; undefined when not yet counted for the current text
  */
 function renderCounter(messageElement, mes) {
     return drawCounter(messageElement.find('.tokenCounterDisplay')[0] ?? null, mes);
@@ -2919,7 +2908,7 @@ function renderCounter(messageElement, mes) {
 /**
  * @param {HTMLElement|null} counter the message's `.tokenCounterDisplay`
  * @param {ChatMessage} mes
- * @returns {number|undefined} the count shown: only ever the count of the text shown
+ * @returns {number|undefined} token count of `mes.mes`; undefined when not yet counted for the current text
  */
 function drawCounter(counter, mes) {
     const counted = hasCountOf(mes.extra, mes.mes);
@@ -2937,7 +2926,7 @@ function drawCounter(counter, mes) {
 }
 
 /**
- * The server's count of a text no request saves, as the chosen connection counts it
+ * Counts tokens of unsaved text with the selected connection's tokenizer.
  * @param {string} text
  */
 async function countDraft(text) {
@@ -2945,7 +2934,7 @@ async function countDraft(text) {
     return { count, tokenizer, key };
 }
 
-/** @type {WeakMap<HTMLElement, ReturnType<typeof tokenCount>>} each message counter's count */
+/** @type {WeakMap<HTMLElement, ReturnType<typeof tokenCount>>} keyed by `.tokenCounterDisplay` */
 const messageCounts = new WeakMap();
 
 /**
@@ -2967,7 +2956,7 @@ export function showMessageCount(mesId, mes) {
 }
 
 /**
- * The thing a message's name line is drawn by: its persona, or the character that said it.
+ * The `thing` the message's name is styled by: its persona's, or its character's.
  * @param {ChatMessage} mes
  * @returns {string | undefined}
  */
@@ -3132,13 +3121,13 @@ export function scrollChatToBottom({ waitForFrame } = {}) {
 }
 
 /**
- * Substitutes the name macros in a string: `{{user}}`, `{{char}}` and `{{group}}`
+ * Substitutes `{{user}}`, `{{char}}` and `{{group}}`.
  * @param {string} content
  * @param {object} [options]
- * @param {string} [options.name1Override] `{{user}}`; the persona's name when none
- * @param {string} [options.name2Override] `{{char}}`; the character's name when none
- * @param {string} [options.groupOverride] `{{group}}`; the group's members' names, or `{{char}}` in a chat with a
- *   character, when none
+ * @param {string} [options.name1Override] `{{user}}`; defaults to `name1`
+ * @param {string} [options.name2Override] `{{char}}`; defaults to `name2`
+ * @param {string} [options.groupOverride] `{{group}}`; defaults to the group members' names, or `{{char}}` outside a
+ *   group
  * @returns {string}
  */
 export function substituteNames(content, { name1Override, name2Override, groupOverride } = {}) {
@@ -3205,7 +3194,7 @@ export function baseChatReplace(value, name1Override = null, name2Override = nul
 /**
  * Parses an examples string.
  * @param {string} examplesStr
- * @returns {string[]} each block, headed `<START>`
+ * @returns {string[]} blocks, each starting with `<START>`
  */
 export function parseMesExamples(examplesStr) {
     if (!examplesStr || examplesStr.length === 0 || examplesStr === '<START>') {
@@ -3256,10 +3245,10 @@ export class StreamingProcessor {
         this.force_name2 = forceName2;
         this.isStopped = false;
         this.isFinished = false;
-        /** whether the message the reply streams into is no longer shown, so nothing is drawn or finished for it */
+        /** Set by messageGone(): the target message is no longer rendered, so nothing is drawn or finalized. */
         this.isMessageGone = false;
         this.generator = this.nullStreamingGeneration;
-        /** @type {string?} the server's id of the generation streamed */
+        /** @type {string?} server-side generation id */
         this.generationId = null;
         this.abortController = new AbortController();
         this.firstMessageText = '...';
@@ -3288,9 +3277,9 @@ export class StreamingProcessor {
 
 
     /**
-     * Draws the reply from now on into the element the renderer shows its message with.
+     * Retargets drawing to `messageElement`.
      * @param {HTMLElement} messageElement the message's `.mes`
-     * @param {number} messageId the message's place in the chat
+     * @param {number} messageId index in `chat`
      */
     showIn(messageElement, messageId) {
         this.messageId = messageId;
@@ -3302,7 +3291,7 @@ export class StreamingProcessor {
     }
 
     /**
-     * The renderer no longer shows the reply's message: the reply stops, and what is left of finishing it is not done.
+     * Called when the target message is no longer rendered: aborts the stream and skips finalization.
      */
     messageGone() {
         this.isMessageGone = true;
@@ -3609,7 +3598,7 @@ export class StreamingProcessor {
  */
 
 /**
- * Generates a reply to the given prompt instead of to the chat: the server makes the prompt for its connection and sends it.
+ * Generates from `prompt` instead of the chat; the server formats it for the selected connection.
  * @param {GenerateRawParams} params Parameters for generating a message
  * @returns {Promise<string>} Generated output: a cleaned-up message string when `jsonSchema` is not provided, or an extracted JSON string conforming to `jsonSchema` when it is.
  */
@@ -3675,7 +3664,7 @@ export function removeLastMessage() {
  *
  * @typedef {object} GenerateOptions
  * @property {boolean} [automatic_trigger] If the generation was triggered automatically (e.g. group auto mode).
- * @property {boolean} [force_name2] The prompt's last line starts with the character's name even where the template leaves it out (Text Completion).
+ * @property {boolean} [force_name2] Text Completion: end the prompt with the character's name even when the template omits it.
  * @property {string} [quiet_prompt] A system instruction to use for the quiet prompt.
  * @property {boolean} [quietToLoud] Whether the system instruction should be sent in background (quiet) or a foreground (loud) mode.
  * @property {boolean} [skipWIAN] Skip adding World Info and Author's Note to the prompt.
@@ -3685,11 +3674,11 @@ export function removeLastMessage() {
  * @property {string} [quietName] Name to use for the quiet prompt (defaults to "System:")
  * @property {number} [depth] Recursion depth for the generation. Used to prevent infinite loops in tool calls.
  * @property {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
- * @property {boolean} [removeReasoning] A quiet generation gives its text as the server finished it, its reasoning block split off.
+ * @property {boolean} [removeReasoning] Quiet generation returns the server's final text with the reasoning block removed.
  */
 
 /**
- * Shows the prompt the next reply would be sent with, as the server builds it.
+ * Shows the server-built prompt for a 'normal' generation.
  */
 async function previewFullPrompt() {
     if (is_send_press) {
@@ -3739,7 +3728,7 @@ export function unblockGeneration(type) {
  * Determines if the message should be auto-continued.
  * @param {string} messageChunk Current message chunk
  * @param {boolean} isImpersonate Is the user impersonation
- * @param {string} api The kind of connection the message came from
+ * @param {string} api `main_api` the message was generated with
  * @returns {boolean} Whether the message should be auto-continued
  */
 export function shouldAutoContinue(messageChunk, isImpersonate, api) {
@@ -3785,7 +3774,7 @@ export function shouldAutoContinue(messageChunk, isImpersonate, api) {
  * Triggers auto-continue if the message meets the criteria.
  * @param {string} messageChunk Current message chunk
  * @param {boolean} isImpersonate Is the user impersonation
- * @param {string} api The kind of connection the message came from
+ * @param {string} api `main_api` the message was generated with
  */
 export function triggerAutoContinue(messageChunk, isImpersonate, api) {
     if (selected_group) {
@@ -3808,17 +3797,13 @@ export function removeMacros(str) {
 
 /**
  * Inserts a user message into the chat history.
- * @param {string} messageText Message text, stored as written: its macros are filled in when it is sent, and a
- *   `{{bias}}` in it is read from there for the reply.
+ * @param {string} messageText Stored verbatim; macros are substituted at send time, including `{{bias}}`.
  * @param {number} [insertAt] Optional index to insert the message at.
  * @param {boolean} [compact] Send as a compact display message.
  * @param {string} [name] Name of the user sending the message. Defaults to name1.
  * @param {string} [avatar] Avatar of the user sending the message. Defaults to user_avatar.
- * @param {boolean} [skipTreePersistence] When true, skip this function's own tree-store
- *  append/graft call (chatOpAppend()/chatOpGraft(), public/scripts/chat-store.js). Set by
- *  Generate() (public/script.js) when a raw-action generate call is about to independently
- *  persist this SAME message server-side via its own appendMessages() call
- *  (src/chat-engine.js) - see Generate()'s own `willUseRawAction` local for the full rationale.
+ * @param {boolean} [skipTreePersistence] Skip chatOpAppend()/chatOpGraft(), for callers whose own request stores the
+ *   message server-side.
  * @returns {Promise<any>} A promise that resolves to the message when it is inserted.
  */
 export async function sendMessageAsUser(messageText, insertAt = null, compact = false, name = name1, avatar = user_avatar, skipTreePersistence = false) {
@@ -4074,7 +4059,7 @@ export async function resolveClientToolHandoffLoop(initialData, owner) {
     }
 
     if (Array.isArray(data?.pending_tool_calls) && data.pending_tool_calls.length) {
-        throw new Error('Exceeded the maximum number of client tool-call rounds without receiving a final reply.');
+        throw new Error(`resolveClientToolHandoffLoop: no final reply after ${ToolManager.RECURSE_LIMIT} tool-call rounds`);
     }
 
     return data;
@@ -4100,10 +4085,9 @@ onStoppedReply(stop => {
  * @property {string} [title] Message tooltip
  * @property {string} [reasoning] Message reasoning
  * @property {string?} [reasoningSignature] Encrypted signature of the reasoning text
- * @property {{mes: string, extra?: Record<string, any>}|null} [storedReply] The reply as the server stored it (its
- * reasoning split off), shown in place of the text and reasoning given here.
- * @property {string|null} [storedNodeId] The node the server stored the reply at: the message takes it before its
- * events are emitted.
+ * @property {{mes: string, extra?: Record<string, any>}|null} [storedReply] Server-stored reply, reasoning already split
+ *   off; overrides `getMessage` and `reasoning`.
+ * @property {string|null} [storedNodeId] Server node id, assigned to the message before events are emitted.
  *
  * @typedef {object} SaveReplyResult
  * @property {string} type Type of generation
@@ -4316,8 +4300,7 @@ export function setSendButtonState(value) {
 }
 
 /**
- * Turns the character's name at the top of its info into a text box: Enter, or leaving it, renames the character
- * (renameCharacter()); Escape leaves the name as it was.
+ * Replaces the character info heading with an input: Enter or blur calls renameCharacter(), Escape cancels.
  */
 function beginInlineCharacterRename() {
     if (getSelectionState().type !== 'character' || blockWhileFieldEditing()) return;
@@ -4342,7 +4325,6 @@ function beginInlineCharacterRename() {
 }
 
 /**
- * Asks, then opens the character's source in a new tab.
  * @param {Character | undefined} character
  */
 export async function openCharacterSource(character) {
@@ -4357,8 +4339,7 @@ export async function openCharacterSource(character) {
 }
 
 /**
- * Asks for a card, from a file or a URL, and replaces the character with it, its avatar key kept. The open chat is
- * opened again when it is the character's.
+ * Replaces the character's card from a file or URL, keeping its avatar key. Reopens the chat if it is this character's.
  * @param {string} avatar
  */
 export async function replaceCharacter(avatar) {
@@ -4426,7 +4407,6 @@ export async function replaceCharacter(avatar) {
 }
 
 /**
- * Offers the tags the character's card names, to add to the app's.
  * @param {Character | undefined} character
  */
 export async function importCharacterTags(character) {
@@ -4434,20 +4414,17 @@ export async function importCharacterTags(character) {
 }
 
 /**
- * Renames the currently selected character, updating relevant references. Its messages in every chat show the new
- * name; with `renameChats: false`, a message sent before the rename keeps the name the character had then. Its
- * sprites need nothing: their folder is named by its avatar, which a rename keeps.
+ * Renames the character via `/api/characters/rename`. Sprites need no change: their folder is keyed by avatar, which
+ * a rename keeps.
  *
  * If no name is provided, a popup prompts for a new name. If the new name matches the current name,
  * the renaming process is aborted.
  *
- * What shows the character's name shows the new one; the rest of the page stays as it is.
- *
  * @param {string?} [name=null] - The new name for the character. If not provided, a popup will prompt for it.
  * @param {object} [options] - Additional options.
  * @param {boolean} [options.silent=false] - If true, suppresses popups and warnings.
- * @param {boolean?} [options.renameChats=null] - False keeps the old name on messages sent before the rename.
- * @param {string?} [options.avatar=null] - The character to rename; the selected one by default.
+ * @param {boolean?} [options.renameChats=null] - false keeps the old name on existing messages.
+ * @param {string?} [options.avatar=null] - Defaults to the selected character.
  * @returns {Promise<boolean>} - Returns true if the character was successfully renamed, false otherwise.
  */
 
@@ -4488,7 +4465,7 @@ export async function renameCharacter(name = null, { silent = false, renameChats
     try {
         if (!response.ok) throw new Error('Could not rename the character');
         const answer = await response.json();
-        if (!await getOneCharacter(avatar)) throw new Error('The renamed character could not be read');
+        if (!await getOneCharacter(avatar)) throw new Error('renameCharacter: getOneCharacter failed');
         const character = charactersStore.get(avatar);
         if (!character) throw new Error('Newly renamed character was lost?');
         if (displayedMacros) replaceMacroValues(answer.macro_values);
@@ -4515,7 +4492,7 @@ export async function renameCharacter(name = null, { silent = false, renameChats
 }
 
 /**
- * Takes the avatar image from the input element as it is, uncropped.
+ * Uploads the input's avatar file uncropped; in the create form, only previews it.
  * @param {HTMLInputElement} input - The input element containing the avatar file.
  * @returns {Promise<void>}
  */
@@ -4538,7 +4515,7 @@ async function read_avatar_load(input) {
 }
 
 /**
- * Makes `file` the character's avatar image, uncropped, and shows it wherever its old one is shown.
+ * Saves `file` as the avatar, uncropped, and swaps every `<img>` showing the old thumbnail.
  * @param {string} avatar
  * @param {File} file
  * @returns {Promise<boolean>} whether it was saved
@@ -4552,8 +4529,7 @@ export async function uploadCharacterAvatar(avatar, file) {
 }
 
 /**
- * Asks, then removes the character's avatar image.
- * @param {string} [avatar] the character panel's by default
+ * @param {string} [avatar] defaults to the editor's character
  */
 export async function removeCharacterAvatar(avatar = getEditorCharacterAvatar()) {
     if ((avatar === getEditorCharacterAvatar() && menu_type == 'create') || !charactersStore.get(avatar)?.thumbnail) return;
@@ -4577,8 +4553,7 @@ export async function removeCharacterAvatar(avatar = getEditorCharacterAvatar())
 }
 
 /**
- * Asks how to crop the character's avatar image (the crop dialog), and keeps the crop.
- * @param {string} [avatar] the character panel's by default
+ * @param {string} [avatar] defaults to the editor's character
  */
 export async function adjustCharacterCrop(avatar = getEditorCharacterAvatar()) {
     const character = charactersStore.get(avatar);
@@ -4723,25 +4698,25 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
  * @typedef {object} OpenedChat
  * @property {ChatMetadata} chat_metadata
  * @property {ChatMessage[]} messages
- * @property {import('./scripts/first-message-view.js').ShownFirstMessage|null} [first_message] the opening the session shows
+ * @property {import('./scripts/first-message-view.js').ShownFirstMessage|null} [first_message]
  * @property {number} [date_last_chat]
- * @property {Group} [group] The whole group, when the open asked `with_group`.
- * @property {Character} [character] The whole card, when the open asked `with_character`.
+ * @property {Group} [group] present when the request set `with_group`
+ * @property {Character} [character] full card, present when the request set `with_character`
  * @property {Record<string, unknown>} [parts]
  * @property {string|null} active_character
  * @property {string|null} active_group
  * @property {number} [settings_hash]
  * @property {string[]} [stored_sends]
- * @property {import('./scripts/chat-box.js').Draft} [draft] the draft of the message the chat ends on
- * @property {unknown} [left] what became of the drafts the request carried (`chatBoxLeft`)
- * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles] The looks of the chat's speakers' names.
- * @property {import('./scripts/chat-links.js').ChatLinks} [links] Where its messages write names of entries.
- * @property {import('./scripts/macro-values.js').ScopeValues[]} [macro_values] The values of the macros its messages draw.
+ * @property {import('./scripts/chat-box.js').Draft} [draft] chat box draft for the chat's last message
+ * @property {unknown} [left] outcome of the request's `leaving` drafts, for `chatBoxLeft`
+ * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles]
+ * @property {import('./scripts/chat-links.js').ChatLinks} [links]
+ * @property {import('./scripts/macro-values.js').ScopeValues[]} [macro_values] values of macros in the messages
  */
 
 /**
  * @param {{ avatar_url?: string, group_id?: string, go_to?: string|null, fresh?: boolean, with_group?: boolean, with_character?: boolean }} body
- *   `go_to`: the tab goes to that message first (null: the tree's opening)
+ *   `go_to`: move the tab to this node first (null: the tree root)
  * @returns {Promise<OpenedChat>}
  */
 export async function requestChatOpen(body) {
@@ -4774,9 +4749,8 @@ function chatOpenOwner(body) {
 const chatBoxChatOf = body => (body.group_id ? { group_id: body.group_id } : { avatar_url: String(body.avatar_url) });
 
 /**
- * What a request that opens a chat asks with it, and the chat box's text the server hasn't confirmed: the box moves to
- * the chat as it is asked (`moveChatBox`), which the answer confirms (`takeOpenedChat`) or a refusal undoes
- * (`chatOpenRejected`)
+ * Extra body fields for any request that opens a chat. Moves the chat box to the chat optimistically (`moveChatBox`);
+ * the caller must follow up with `takeOpenedChat` on success or `chatOpenRejected` on failure.
  * @param {{ avatar_url?: string, group_id?: string }} body
  * @returns {{ send_keys: string[], parts: Record<string, unknown>, leaving: import('./scripts/chat-box.js').LeftDraft[] | undefined }}
  */
@@ -4787,7 +4761,7 @@ export function chatOpenAsk(body) {
 }
 
 /**
- * A request that asked to open a chat (`chatOpenAsk`) was refused
+ * Undoes `chatOpenAsk` after the request failed.
  * @param {{ avatar_url?: string, group_id?: string }} body
  */
 export function chatOpenRejected(body) {
@@ -4819,8 +4793,7 @@ export function takeOpenedChat(body, openedChat) {
 
 
 /**
- * Opens the character's chat where the tab is; with `goTo`, after the tab goes to that message (null: the tree's
- * opening).
+ * Opens the current character's chat at the tab's position, or at `goTo` (null: the tree root).
  * @param {{ goTo?: string|null, fresh?: boolean, opened?: OpenedChat|null }} [options]
  */
 async function openCharacterConversation({ goTo, fresh = false, opened = null } = {}) {
@@ -5165,7 +5138,7 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
 
 //MARK: saveSettings()
 /**
- * @param {...string} keys The settings that changed; none makes it a full save.
+ * @param {...string} keys Changed settings keys; none means a full save.
  */
 export async function saveSettings(...keys) {
     const save = noteSettingsKeys(keys);
@@ -5202,7 +5175,6 @@ async function runSettingsSave({ full }) {
 }
 
 /**
- * The settings the page holds, as a save sends them.
  * @returns {Record<string, any>}
  */
 function settingsPayload() {
@@ -5226,8 +5198,8 @@ function settingsPayload() {
 }
 
 /**
- * The settings as a full save writes them. The server keeps its own settings (`SERVER_OWNED`) whatever a save sends,
- * and the page reads them from the server as they change, so they aren't part of it.
+ * `payload` without `SERVER_OWNED` and `PAGE_SETTINGS` paths, which a full save doesn't write: the page reads them
+ * from the server.
  * @param {Record<string, any>} payload
  * @returns {Record<string, any>}
  */
@@ -5242,8 +5214,7 @@ function savedForm(payload) {
 }
 
 /**
- * Whether a full save of `form` changes nothing: it is the settings as the page last loaded, saved or took them from
- * the server.
+ * Whether `form` equals `lastSavedSettings`, ignoring key order.
  * @param {Record<string, any>} form
  * @returns {boolean}
  */
@@ -5262,8 +5233,8 @@ function sortedKeys(value) {
 }
 
 /**
- * Holds values as the server's in the settings a full save compares with.
- * @param {Record<string, any>} values The values, by settings key or dotted path.
+ * Writes server-confirmed values into `lastSavedSettings`.
+ * @param {Record<string, any>} values by settings key or dotted path
  */
 function holdSavedValues(values) {
     if (lastSavedSettings === null) return;
@@ -5282,7 +5253,7 @@ function holdSavedValues(values) {
 }
 
 /**
- * The page's values at these settings paths are the server's: it has just taken them from the server's view.
+ * Marks the page's current values at `paths` as server-confirmed, after taking them from the server.
  * @param {string[]} paths
  */
 export function settingsTaken(paths) {
@@ -5290,12 +5261,12 @@ export function settingsTaken(paths) {
     holdSavedValues(Object.fromEntries(paths.map(path => [path, getAtPath(payload, path)])));
 }
 
-/** Each part of the held settings last shown, as JSON, by its name in `HeldSettings`. */
+/** Last applied JSON of each `HeldSettings` part, by part name. */
 const heldShown = new Map();
 
 /**
- * Takes the settings the page holds outside the settings panel's fields as the server resolves them for the window's
- * range (`HeldSettings`), and shows them; a part the page changed and hasn't sent yet is kept, until a view after.
+ * Applies `HeldSettings` the server resolved for this window's range. Parts with unsent local changes are skipped
+ * until a later push.
  * @param {{ connection: Record<string, unknown>, templates: Record<string, Record<string, any>>, apis: Record<string, Record<string, any>>, completions: Record<'oai_settings' | 'textgenerationwebui_settings', Record<string, unknown>>, theme: Record<string, unknown>, hashes: Record<string, number> }} held
  */
 async function heldFromServer(held) {
@@ -5318,7 +5289,7 @@ async function heldFromServer(held) {
         await show(values);
         taken.push(...paths);
     }
-    // The completion settings and the theme are taken key by key: those the page holds otherwise and hasn't changed.
+    // Completion settings and theme are applied per key, skipping keys that already match or have unsent changes.
     const payload = settingsPayload();
     /** @type {[string, Record<string, unknown>, (values: Record<string, any>) => unknown][]} */
     const keyed = [
@@ -5338,11 +5309,10 @@ async function heldFromServer(held) {
 }
 
 /**
- * Takes the connection as the server resolves it for the window's range, and shows it; a value the page changed and
- * hasn't sent yet is kept.
- * @param {Record<string, unknown>} values the connection settings, by their paths in the page's settings
- * @param {Record<string, number>} hashes the server's key hashes
- * @returns {string[]} the paths taken
+ * Applies the server-resolved connection settings, skipping paths with unsent local changes.
+ * @param {Record<string, unknown>} values by settings path
+ * @param {Record<string, number>} hashes server key hashes
+ * @returns {string[]} the paths applied
  */
 function connectionFromServer(values, hashes) {
     const payload = settingsPayload();
@@ -5370,7 +5340,7 @@ function connectionFromServer(values, hashes) {
 }
 
 /**
- * The changed settings as a partial save sends them, with the hashes of the values they change.
+ * Builds a `/api/settings/save-partial` body: values at `dirtyKeys` plus their `serverKeyHashes`.
  * @param {Record<string, any>} payload
  * @param {string[]} dirtyKeys
  * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number> }|null}
@@ -5405,9 +5375,10 @@ function partialChangesOf(payload, dirtyKeys) {
 }
 
 /**
- * The settings changes the page holds that the server hasn't been sent, taken out of the waiting save, for an action
- * that the server answers from the settings to carry: the server applies them first.
- * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number>, displayedMacros?: ReturnType<typeof displayedMessageMacros> }|undefined} the changes, and the macros the chat shows, for the answer to carry their values
+ * Removes unsent settings changes from the pending save so a request can carry them; the server applies them before
+ * handling the request.
+ * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number>, displayedMacros?: ReturnType<typeof displayedMessageMacros> }|undefined}
+ *   `displayedMacros` asks the response to include those macros' new values
  */
 export function takePendingSettingsChanges() {
     if (!settingsReady) return undefined;
@@ -5421,7 +5392,7 @@ export function takePendingSettingsChanges() {
 }
 
 /**
- * Settings changes an action carried that never reached the server go back to wait for the next save.
+ * Requeues changes from takePendingSettingsChanges() whose request failed.
  * @param {{ keys: Record<string, any> }} changes
  */
 export function returnPendingSettingsChanges(changes) {
@@ -5429,9 +5400,9 @@ export function returnPendingSettingsChanges(changes) {
 }
 
 /**
- * Takes the server's answer to settings changes it applied, as a save's or an action's that carried them.
+ * Handles the receipt for applied settings changes, from a save or a request that carried them.
  * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_counts?: any, card_token_counts?: any, macro_values?: any }} saveReceipt
- * @param {Record<string, any>} sent The changes as they were sent, by key.
+ * @param {Record<string, any>} sent by key, as sent
  */
 export async function noteSettingsChangesSaved(saveReceipt, sent) {
     holdSavedValues(sent);
@@ -5450,7 +5421,7 @@ export async function noteSettingsChangesSaved(saveReceipt, sent) {
 }
 
 /**
- * Settings changes the server refused because another tab or device changed the same settings since.
+ * Handles a 409 on settings changes: another tab or device changed the same keys. Reloads settings.
  * @param {string[]} [conflictingKeys]
  */
 export async function settingsChangesConflicted(conflictingKeys) {
@@ -5549,9 +5520,8 @@ async function performSave({ full }) {
 }
 
 /**
- * Sets the response length and context size from a preset or a model's limits (upstream's; extensions call it).
- * They're the server's: the context is fitted to the size (unlocked past the locked limit) and the length set;
- * resolves once the server has them.
+ * Upstream API used by extensions. Both values are server-owned: `fitContext` unlocks the context past the locked
+ * limit when needed. Resolves once the server has stored them.
  * @param {{ genamt?: number, max_length?: number }} preset Preset object
  * @returns {Promise<void>}
  */
@@ -5576,15 +5546,14 @@ function bindSharedSettings(settings) {
 
 /**
  * @type {{ mesId: number, siblingIndex: number, node: string | undefined, greeting: string | undefined, editor: import('./scripts/chat-text/editor.js').ChatEditor } | null}
- *   the message being edited: its place, the alternative it was opened on, and its node, which is the node the editor's
- *   last save stored it as once it has saved; `greeting` is the text of the card greeting not stored in the tree it was
- *   opened on, until a save stores the edit as an opening
+ *   `node` is updated to the node each save stored. `greeting` holds the card greeting's text when the edit was opened
+ *   on an unstored greeting, until a save stores it as a first message.
  */
 let messageEditing = null;
 
 /**
- * @returns {boolean} whether the message at the editor's place is still the one it was opened on: the same node (a
- *   stored one, or a card greeting not stored), else the same alternative
+ * @returns {boolean} whether `chat[mesId]` is still the edited message: same `node_id` when known, else same sibling
+ *   index
  */
 function editingWhatWasOpened() {
     if (!messageEditing) return false;
@@ -5595,11 +5564,11 @@ function editingWhatWasOpened() {
 }
 
 /**
- * Shows the card greeting an edit was made on as it is, its edit not stored as an opening
+ * Reverts an edit of an unstored card greeting that failed to save.
  * @param {number} mesId
  * @param {string} greeting the card greeting's text
  * @param {string | undefined} node the card greeting's node
- * @param {{ redraw: boolean }} options redraw: the message is shown, not under its editor
+ * @param {{ redraw: boolean }} options redraw: the editor is closed, so redraw the message block
  */
 function undoGreetingEdit(mesId, greeting, node, { redraw }) {
     if (chat[mesId]?.node_id === node) {
@@ -5614,14 +5583,14 @@ function rejectEditElsewhere() {
 }
 
 /**
- * @returns {string | undefined} the text of the message being edited, as edited
+ * @returns {string | undefined}
  */
 function editedMessageText() {
     return messageEditing?.editor.text();
 }
 
 /**
- * Closes the editor of the message being edited, keeping nothing it holds
+ * Closes the message editor, discarding its contents.
  */
 function stopMessageEditor() {
     if (!messageEditing) return;
@@ -5633,7 +5602,7 @@ function stopMessageEditor() {
 }
 
 /**
- * Takes an edit into the message exactly as written: an edit fills in no macros and trims nothing
+ * Applies edited text verbatim: no macro substitution, no trimming.
  * @param {number} mesId
  * @param {string} text
  * @returns {{ mesBlock: JQuery<HTMLElement>, text: string, mes: ChatMessage }}
@@ -5700,28 +5669,26 @@ function messageEditAuto(mesId, text) {
 }
 
 /**
- * @param {Element} element a message or something in one
- * @returns {number} the message's id in the chat, NaN outside a message
+ * @param {Element} element a `.mes` or a descendant
+ * @returns {number} its `mesid`; NaN outside a message
  */
 export function messageIdOf(element) {
     return Number($(element).closest('.mes').attr('mesid'));
 }
 
-/** @returns {boolean} whether a character's or a group's chat is open */
 function chatIsOpen() {
     return getSelectionState().type !== 'none';
 }
 
 /**
  * @param {number} mesId
- * @returns {boolean} whether the message can be copied
+ * @returns {boolean}
  */
 export function canCopyMessage(mesId) {
     return chatIsOpen() && chat[mesId] !== undefined;
 }
 
 /**
- * Copies the message's text
  * @param {number} mesId
  */
 export async function copyMessage(mesId) {
@@ -5736,15 +5703,14 @@ export async function copyMessage(mesId) {
 
 /**
  * @param {number} mesId
- * @returns {boolean} whether the message can be opened for editing
+ * @returns {boolean}
  */
 export function canEditMessage(mesId) {
     return !is_delete_mode && chatIsOpen() && chat[mesId] !== undefined;
 }
 
 /**
- * Opens the message for editing, saving the edit open on another one first. The editor opens with what is selected in
- * the message's text.
+ * Opens the message editor, first finishing any edit open on another message. Keeps the reader's text selection.
  * @param {number} mesId
  */
 export async function editMessage(mesId) {
@@ -5759,8 +5725,7 @@ export async function editMessage(mesId) {
 /**
  * Create the message edit UI.
  * @param {number} editMessageId The ID of the message to edit
- * @param {{ from: number, to: number }} [selection] where in the text the editor opens selected: where the reader was, or
- *   the end of the text
+ * @param {{ from: number, to: number }} [selection] initial editor selection; defaults to the end of the text
  */
 export async function messageEdit(editMessageId, selection) {
     const editMessage = chat[editMessageId];
@@ -5855,10 +5820,10 @@ export async function messageEdit(editMessageId, selection) {
 }
 
 /**
- * Drops message `mesId` when it is a new sibling being written: the page goes to its last sibling, with the line under
- * it that ended most recently.
+ * Discards `mesId` if it is an unsent draft sibling and goes back to the branch shown before it was drafted (or to the
+ * previous sibling).
  * @param {number} mesId
- * @returns {Promise<boolean>} whether the page shows that sibling
+ * @returns {Promise<boolean>} whether the page went to that sibling
  */
 async function leaveDraftSibling(mesId) {
     const message = chat[mesId];
@@ -5870,12 +5835,11 @@ async function leaveDraftSibling(mesId) {
     return goToSibling(mesId, { message: back }, { shown: { line: left } });
 }
 
-/** @type {WeakMap<ChatMessage, import('./scripts/near-siblings.js').NearLine>} each new sibling being written, the line the page showed from its place before */
+/** @type {WeakMap<ChatMessage, import('./scripts/near-siblings.js').NearLine>} draft sibling -> branch shown from its position before drafting */
 const draftedFrom = new WeakMap();
 
 /**
- * Sends message `mesId`, a new sibling written on the page: a user message is stored with the reply generated to it,
- * an opening is stored.
+ * Stores draft sibling `mesId` (chatOpStoreDraft). Generates a reply unless it is the first message.
  * @param {number} mesId
  * @returns {Promise<boolean>} whether it was sent
  */
@@ -5988,7 +5952,7 @@ async function messageEditDone(div) {
     cancelDebounce(messageEditAutoSaveDebounced);
     try {
         if (composed && isDraftSibling(chat[editedMesId])) {
-            if (!await sendDraftSibling(editedMesId)) throw new Error('The new message was not sent.');
+            if (!await sendDraftSibling(editedMesId)) throw new Error('messageEditDone: sendDraftSibling failed');
             refreshSwipeButtons(true);
         } else if (await chatOpEdit(editedMesId) === null && greeting !== undefined) {
             undoGreetingEdit(editedMesId, greeting, openedNode, { redraw: true });
@@ -6001,9 +5965,9 @@ async function messageEditDone(div) {
 }
 
 /**
- * The rows of a character's chat list (`/api/characters/chats`): its tree's tips and bookmarks, the latest first.
+ * Chat list rows from `/api/characters/chats`: the tree's tips and bookmarks, newest first.
  * @param {string|null} [avatar=null] - The character's avatar. When null or undefined, the current character.
- * @returns {Promise<Array>} empty when the server can't answer
+ * @returns {Promise<Array>} empty on request failure
  */
 export async function getPastCharacterChats(avatar = null) {
     const character = charactersStore.get(avatar ?? this_avatar);
@@ -6046,7 +6010,7 @@ export function getCurrentChatDetails() {
  * The function first fetches the chats, processes them, and then displays them in
  * the HTML. It also has a built-in search functionality that allows filtering the
  * displayed chats based on a search query.
- * @param {(string|null)[]} highlighted - The messages whose rows to highlight
+ * @param {(string|null)[]} highlighted - node ids whose rows to highlight
  */
 export async function displayPastChats(highlighted = []) {
     $('#select_chat_div').empty();
@@ -6075,9 +6039,8 @@ export async function displayPastChats(highlighted = []) {
 }
 
 /**
- * A row of the chat list, drawn from its template.
- * @param {Record<string, any>} chat a bookmark row returned by `/api/chats/search`
- * @param {string|null} current the message the open chat's line ends at
+ * @param {Record<string, any>} chat a bookmark row from `/api/chats/search`
+ * @param {string|null} current openLineEnd()
  * @param {string} avatarImg
  * @returns {JQuery<HTMLElement>}
  */
@@ -6103,7 +6066,7 @@ let chatPickerList = 0;
 
 /**
  * @param {string} searchQuery
- * @param {string|null} current the message the open chat's line ends at
+ * @param {string|null} current openLineEnd()
  * @param {string} avatarImg
  * @param {string|null} selected_group
  * @param {(string|null)[]} highlighted
@@ -6240,10 +6203,8 @@ function closeUnpinnedDrawers() {
 }
 
 /**
- * Shows the main area, where a tab was just shown: what was over it gives way, as a click outside it would, or Escape,
- * and as the command palette closes once it runs a command. The light-dismissed popovers close, the unpinned drawers
- * close, and so does a pinned one that lies over the main area (a side panel shown fullscreen): a shown tab is
- * visible. Modal dialogs stay: each is its tab's, hidden while that tab is (`parkTabDialogs`).
+ * Uncovers `#sheld` after a tab is shown: closes auto popovers, unpinned drawers, and pinned drawers that overlap
+ * `#sheld` (e.g. a fullscreen side panel). Modal dialogs are left alone; `parkTabDialogs` hides them per tab.
  */
 export function showMainArea() {
     for (const popover of document.querySelectorAll('[popover="auto"]:popover-open')) {
@@ -6358,7 +6319,7 @@ export function select_rm_info(type, charId, previousCharId = null) {
     }
 
     const reveals = ['char_import', 'char_create', 'char_import_no_toast', 'group_create'].includes(type);
-    // Shown in the Characters tab whose header button made it, else in the one used last.
+    // Revealed in the Characters tab whose header button started it, else the last-used one.
     const session = reveals ? takeCharactersPageStart() : null;
 
     // Set a timeout so multiple flashes don't overlap
@@ -6466,8 +6427,8 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
  * Selects the right menu for creating a new character.
  * @param {object} [options] Options for the switch
  * @param {boolean} [options.switchMenu=true] Whether to switch the menu
- * @param {boolean} [options.show=true] false: the caller fills the editor and shows it after
- * @param {boolean} [options.resetTags=true] false: the caller keeps the tags it chose for the new character
+ * @param {boolean} [options.show=true] false when the caller fills and shows the editor itself
+ * @param {boolean} [options.resetTags=true] false keeps the tags already selected
  */
 function select_rm_create({ switchMenu = true, show = true, resetTags = true } = {}) {
     if (resetTags) selectCharacterTags(null, true);
@@ -6656,8 +6617,8 @@ export function isMessageSwipeable(messageId, message = undefined) {
     message ??= chat[messageId];
 
     if (
-        //Only messages below the currently edited message can be swiped, if it's not mid-swipe edit; a new sibling
-        //being written can be left.
+        //Only messages below the currently edited message can be swiped, if it's not mid-swipe edit; a draft sibling
+        //can always be swiped away from.
         (((messageId > (this_edit_mes_id ?? -1)) && (swipeState != SWIPE_STATE.EDITING)) || isDraftSibling(message)) &&
 
         (message &&
@@ -6676,8 +6637,7 @@ export function isMessageSwipeable(messageId, message = undefined) {
 }
 
 /**
- * Whether swiping right past the message's last sibling makes a new one: a reply generated, or a new user message or
- * opening to write.
+ * Whether overswiping the last sibling creates a new one: a generated reply, or a draft user message or first message.
  * @param {number} messageId
  * @param {ChatMessage} [message=undefined] If defined, this will be used instead of chat[messageId].
  * @returns {boolean}
@@ -6777,8 +6737,8 @@ export function hideSwipeButtons({ hideCounters = false } = {}) {
  * @param {number?} [swipeId = null] - The ID of the swipe to delete. If not provided, the current swipe will be deleted.
  * @param {number?} [messageId = chat.length - 1] - The ID of the message to delete from. If not provided, the last message will be targeted.
  * @param {object} [options]
- * @param {boolean} [options.ask=false] A delete the user asked for here: what else it drops (bookmarks, state changes
- * below the swipe) is asked about first, and saying no calls it off. Otherwise that is applied and shown as a warning.
+ * @param {boolean} [options.ask=false] Confirm side effects (dropped bookmarks, state changes below the swipe) with the
+ *   user first; declining cancels. Otherwise they are applied and reported as a warning.
  * @returns {Promise<number>|undefined} - The ID of the new swipe after deletion.
  */
 export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, { ask = false } = {}) {
@@ -6815,7 +6775,7 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
         return;
     }
     const ticket = await chatOpReadySwipeDelete(deletedNodeId, { ask }).catch(error => {
-        console.error('Could not ask the tree about the deleted alternative:', error);
+        console.error('deleteSwipe: chatOpReadySwipeDelete failed:', error);
         return null;
     });
     if (ticket === null) return;
@@ -6823,7 +6783,7 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
 
     if (!isCurrentSwipe) {
         const deleted = await chatOpDeleteSwipeNode(deletedNodeId, message.node_id, ticket, { ask }).catch(error => {
-            console.error('Could not remove the deleted alternative from the tree:', error);
+            console.error('deleteSwipe: chatOpDeleteSwipeNode failed:', error);
             return false;
         });
         if (!deleted) return;
@@ -6841,7 +6801,7 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
     const shown = chat[messageId];
     if (!shown || shown.node_id === deletedNodeId) return;
     const deleted = await chatOpDeleteSwipeNode(deletedNodeId, shown.node_id, ticket, { ask }).catch(error => {
-        console.error('Could not remove the deleted alternative from the tree:', error);
+        console.error('deleteSwipe: chatOpDeleteSwipeNode failed:', error);
         return false;
     });
     if (!deleted) return;
@@ -6918,16 +6878,12 @@ function updateEditArrowClasses() {
     deleteButton.removeClass('disabled');
 }
 
-/**
- * Closes the message editor.
- * @param {'message'|'reasoning'|'all'} what What to close. Default is 'all'.
- */
 /** @returns {boolean} whether a message or its reasoning is being edited */
 export function messageEditOpen() {
     return messageEditing !== null || $('.reasoning_editor').length > 0;
 }
 
-/** Leaves the message edit: saved first when edits save themselves, and the chat box takes focus */
+/** Closes the message editor (saving first when `autoSavesEdits()`) and focuses the chat box. */
 export function leaveMessageEdit() {
     if (autoSavesEdits()) {
         chatElement.find(`.mes[mesid="${this_edit_mes_id}"] .mes_edit_done`).trigger('click');
@@ -6938,16 +6894,18 @@ export function leaveMessageEdit() {
     focusChatBox();
 }
 
-/** @returns {boolean} whether a reply is being generated and can be stopped */
 export function canStopGenerating() {
     return this_edit_mes_id === undefined && $('#mes_stop').is(':visible');
 }
 
-/** Stops the reply being generated */
 export function stopGenerating() {
     $('#mes_stop').trigger('click');
 }
 
+/**
+ * Closes the message editor.
+ * @param {'message'|'reasoning'|'all'} what What to close. Default is 'all'.
+ */
 export function closeMessageEditor(what = 'all') {
     if (what === 'message' || what === 'all') {
         if (this_edit_mes_id >= 0) {
@@ -7119,14 +7077,14 @@ function hashGreetingText(text) {
  * @typedef {object} GreetingOpResult
  * @property {true} ok
  * @property {string[]} greetings
- * @property {number[]} ids `ids[k]` the id of `greetings[k]`
+ * @property {number[]} ids `ids[k]` is the id of `greetings[k]`
  * @property {number[]} hashes
  * @property {number|null} defaultPosition
- * @property {number} [id] the greeting the operation added or changed
+ * @property {number} [id] id of the greeting the operation added or changed
  * @property {string} [baseRevision]
  * @property {string} [revision]
  * @property {{ id: number, text: string, hash: number }} [edit]
- * @property {any} firstMessage the answer, carrying the character tree's openings when the server sent them
+ * @property {any} firstMessage the response; carries the tree's first-message state when the server sent it
  */
 
 /**
@@ -7184,7 +7142,7 @@ async function readGreetingSnapshot(avatar) {
     const response = await fetch('/api/characters/greetings/get', {
         method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, first_message_owner: currentChatOwner() }),
     });
-    if (!response.ok) throw new Error('Could not refresh the stale greeting list');
+    if (!response.ok) throw new Error(`readGreetingSnapshot: /api/characters/greetings/get responded ${response.status}`);
     return response.json();
 }
 
@@ -7259,7 +7217,7 @@ async function applyGreetingOpSuccess(character, result) {
     if (result.edit) void fetch('/api/characters/greetings/count', {
         method: 'POST', headers: getRequestHeaders(),
         body: JSON.stringify({ avatar_url: character.avatar, greeting_id: result.edit.id, expected_hash: result.edit.hash, first_message_owner: currentChatOwner() }),
-    }).then(response => response.ok ? response.json() : null).then(greetingCount => { takeGreetingTokenCount(greetingCount); takeMessageCounts(greetingCount?.message_counts); }).catch(error => console.warn('Could not count the edited greeting:', error));
+    }).then(response => response.ok ? response.json() : null).then(greetingCount => { takeGreetingTokenCount(greetingCount); takeMessageCounts(greetingCount?.message_counts); }).catch(error => console.warn('applyGreetingOpSuccess: greeting count failed:', error));
     refreshFirstMessageActions(chatElement.children('.mes[mesid="0"]'), 0);
 }
 
@@ -7332,8 +7290,8 @@ function queueGreetingSave(avatar, save) {
 }
 
 /**
- * The greetings the pager pages through: `ids[k]` is the id of `greetings[k]` on the card, none for one not saved yet
- * (the create form's, a new one being added), and `hashes[k]` the hash of its saved text
+ * Greeting pager model. `ids[k]` is the card id of `greetings[k]`, undefined while unsaved (create form, or a greeting
+ * being added); `hashes[k]` hashes its saved text.
  */
 const greetingPagerState = {
     /** @type {string|null} */
@@ -7358,14 +7316,14 @@ const greetingPagerState = {
  */
 
 /**
- * @param {{ avatar: string, card_greetings?: { ids: number[], texts: string[], default_index: number|null } }} character a
- *   full character, as the server sends it
+ * @param {{ avatar: string, card_greetings?: { ids: number[], texts: string[], default_index: number|null } }} character
+ *   full (non-shallow) character from the server
  * @returns {PagerCard}
  */
 function pagerCardOf(character) {
     const card = character.card_greetings;
     if (!card || !Array.isArray(card.ids) || !Array.isArray(card.texts) || card.ids.length !== card.texts.length) {
-        throw new TypeError(`The character ${character.avatar} came without its card greetings`);
+        throw new TypeError(`pagerCardOf: ${character.avatar} has no card_greetings`);
     }
     return { greetings: card.texts, ids: card.ids, defaultIndex: card.default_index ?? null, hashes: card.texts.map(hashGreetingText) };
 }
@@ -7373,7 +7331,7 @@ function pagerCardOf(character) {
 /**
  * @param {string[]} greetings
  * @param {number|null} defaultIndex
- * @returns {PagerCard} greetings no card has yet: the create form's
+ * @returns {PagerCard} for the create form, whose greetings have no ids yet
  */
 function unsavedPagerCard(greetings, defaultIndex) {
     return { greetings, ids: greetings.map(() => undefined), defaultIndex, hashes: greetings.map(hashGreetingText) };
@@ -7386,8 +7344,8 @@ function pagerDefaultIndex() {
 
 /**
  * @typedef {object} GreetingPagerEdit
- * @property {number} position the pager's place of the greeting being edited, where a new one is added
- * @property {number|undefined} id the greeting being edited, none until a new one is saved
+ * @property {number} position pager index of the edited (or new) greeting
+ * @property {number|undefined} id undefined until a new greeting is saved
  * @property {boolean} committed
  * @property {number|undefined} hash
  * @property {{owner: string|null, card: PagerCard}|null} pending
@@ -7477,7 +7435,7 @@ function renderGreetingPager() {
 }
 
 /**
- * The open chat the greeting the pager shows can be used in: the pager's character's own, or a group's it is a member of
+ * Open chat the pager's selected greeting can be used in: the pager character's own chat, or a group chat it belongs to.
  * @returns {{ avatar_url: string } | { group_id: string } | null}
  */
 function chatForSelectedGreeting() {
@@ -7510,7 +7468,7 @@ async function useSelectedGreetingInChat() {
         });
         greetingSwitch = response.ok ? await response.json() : null;
     } catch (error) {
-        console.error('[greetings] Could not use the greeting in the chat:', error);
+        console.error('useSelectedGreetingInChat failed:', error);
     }
     if (!greetingSwitch?.opened) {
         chatOpenRejected(owner);
@@ -7536,8 +7494,8 @@ async function useSelectedGreetingInChat() {
 }
 
 /**
- * The card greeting the chat's opening is, as the server's openings say: set exactly while the opening is that
- * greeting with its current text.
+ * The card greeting `chat[0]` came from, per the server's first-message state; null once the text differs from the
+ * greeting's current text.
  * @param {number} mesId
  * @returns {{ avatar: string, id: number, hash: number } | null}
  */
@@ -7563,17 +7521,16 @@ function refreshFirstMessageActions(messageElement, mesId) {
 
 /**
  * @param {number} mesId
- * @returns {boolean} whether the message is an opening that can be shown in character info: one still the greeting it was made from
+ * @returns {boolean} whether `mesId` is a first message still linked to its card greeting
  */
 export function canShowFirstMessageInCharacterInfo(mesId) {
     return firstMessageGreetingLink(mesId) !== null;
 }
 
 /**
- * Opens the opening's character in the character editor, on the greeting the opening is linked to.
+ * Opens the character editor on the greeting linked to the first message.
  * @param {number} mesId
- * @param {Event} [event] the input that asked: with Ctrl, Alt or Cmd, or a middle click, the editor opens in a
- *   tab of its own
+ * @param {Event} [event] Ctrl, Alt, Cmd or middle click opens the editor in a new tab
  */
 export async function showFirstMessageInCharacterInfo(mesId, event) {
     const link = firstMessageGreetingLink(mesId);
@@ -7595,7 +7552,7 @@ function navigateGreetingPager(newIndex) {
     keepSelectedGreeting();
 }
 
-/** Keeps selections made by paging, saving a new greeting, or removing the shown greeting. */
+/** Persists the pager's selected greeting via `/api/characters/greetings/select`. */
 function keepSelectedGreeting() {
     const { owner, index, ids, hashes } = greetingPagerState;
     const id = ids[index];
@@ -7608,8 +7565,8 @@ function keepSelectedGreeting() {
         keepalive: true,
         body: JSON.stringify({ avatar_url: owner, greeting_id: id, expected_hash: hash, order: nextGreetingSelectionOrder() }),
     }).then(response => {
-        if (!response.ok) console.warn('[greetings] The shown greeting was not kept:', response.status);
-    }, error => console.warn('[greetings] The shown greeting was not kept:', error));
+        if (!response.ok) console.warn('keepSelectedGreeting: /api/characters/greetings/select responded', response.status);
+    }, error => console.warn('keepSelectedGreeting: /api/characters/greetings/select failed:', error));
 }
 
 /** @type {Map<string, { id: number }>} */
@@ -7618,8 +7575,8 @@ const selectedGreetings = new Map();
 let lastGreetingSelectionOrder = 0;
 
 /**
- * @returns {number} the place of a move of the greeting shown among this tab's, which the server keeps the last of
- *   whatever order the moves reach it in: increasing, also across reloads of the tab
+ * @returns {number} monotonic order for greeting selections, also across reloads (seeded from `Date.now()`); the
+ *   server keeps the highest, whatever order requests arrive in
  */
 function nextGreetingSelectionOrder() {
     lastGreetingSelectionOrder = Math.max(lastGreetingSelectionOrder + 1, Date.now());
@@ -7627,10 +7584,10 @@ function nextGreetingSelectionOrder() {
 }
 
 /**
- * Says, under the greeting field, that what it holds is another greeting's text; the field stays open and unsaved.
- * @param {number} position the other greeting's place on the card
- * @param {number} [id] the other greeting, none on the create form, whose greetings have no ids
- * @param {any} [snapshot] the current list when the duplicate was added in another session
+ * Shows the "Same as greeting N" note under the greeting field; the field stays open and unsaved.
+ * @param {number} position card index of the duplicate
+ * @param {number} [id] the duplicate's id; undefined on the create form
+ * @param {any} [snapshot] current greeting list, when the duplicate was added in another session
  */
 function showSameGreeting(position, id, snapshot = null) {
     const link = $('<a href="#" class="greeting_same_link"></a>').text(String(position + 1)).data({ position, id, snapshot });
@@ -7656,7 +7613,7 @@ function takeSelectedGreeting(avatar, greeting) {
  * @param {number|undefined} id
  * @param {number|undefined} expectedHash
  * @param {string} text
- * @returns {Promise<{position: number, hash: number}|null>} where the greeting is now in the pager, with its saved text's hash
+ * @returns {Promise<{position: number, hash: number}|null>} the greeting's new pager index and saved hash
  */
 async function saveGreetingPagerEdit(avatar, character, id, expectedHash, text) {
     if (id === undefined || !Number.isFinite(expectedHash)) return null;
@@ -7818,7 +7775,7 @@ function stripEmptyAlternateGreetings(alternateGreetings, context) {
     const filtered = alternateGreetings.filter(greeting => greeting !== '');
     const dropped = alternateGreetings.length - filtered.length;
     if (dropped > 0) {
-        console.warn(`[alternate_greetings] Dropped ${dropped} empty entr${dropped === 1 ? 'y' : 'ies'} before writing (${context}). An empty string should never reach alternate_greetings - something upstream let one through.`);
+        console.warn(`stripEmptyAlternateGreetings: dropped ${dropped} empty entr${dropped === 1 ? 'y' : 'ies'} (${context}); callers should never pass empty greetings`);
     }
     return filtered;
 }
@@ -7848,7 +7805,7 @@ function openGreetingsList() {
 /**
  * @param {string} avatar
  * @param {{ greetings: string[], ids: number[], hashes: number[], defaultPosition: number|null }} card
- * @param {unknown} firstMessage the dialog's answer, carrying the character tree's openings
+ * @param {unknown} firstMessage the dialog's response, with the tree's first-message state
  * @returns {Promise<void>}
  */
 export function applyServerGreetings(avatar, card, firstMessage) {
@@ -8011,8 +7968,7 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
 }
 
 /**
- * Opens a new character's editor page.
- * @param {Event} [event] the input that asked: with Ctrl, Alt, Cmd or the middle button it opens in a tab of its own
+ * @param {Event} [event] Ctrl, Alt, Cmd or middle click opens the editor in a new tab
  */
 export async function openNewCharacter(event) {
     const error = await newUi().characterEditor.create(event);
@@ -8020,10 +7976,10 @@ export async function openNewCharacter(event) {
 }
 
 /**
- * Makes a new character from its editor page (`MadeCharacter` of packages/areas/character-editor/page/ports.ts) and
- * links its extra books, telling of a failure and of tags it couldn't be given.
+ * Creates a character from the editor page's `MadeCharacter` (packages/areas/character-editor/page/ports.ts) and
+ * links its extra books. Toasts on failure and on tags the server couldn't assign.
  * @param {import('@st/character-editor/page').MadeCharacter} made
- * @returns {Promise<string | null>} its avatar; null when it wasn't made
+ * @returns {Promise<string | null>} the new avatar; null on failure
  */
 export async function createNewCharacter(made) {
     if (!settingsReady) {
@@ -8067,7 +8023,7 @@ export async function createNewCharacter(made) {
             body: formData,
             cache: 'no-cache',
         });
-        if (!response.ok) throw new Error(`The server answered ${response.status}`);
+        if (!response.ok) throw new Error(`/api/characters/create responded ${response.status}`);
         const avatar = await response.text();
         if (made.extraBooks.length > 0) await sendAuxBooksOp(getCharaFilename(avatar), 'set', made.extraBooks);
         warnUnassignedCreateTags(response.headers.get('X-Unassigned-Tag-Ids'));
@@ -8138,8 +8094,8 @@ function formatSwipeCounter(current, total) {
  * @param {boolean} [params.repeated] Is the swipe event repeated.
  * @param {ChatMessage} [params.message=chat[chat.length - 1]] The chat message to swipe.
  * @param {number} [params.forceMesId] The message id to swipe.
- * @param {{ node_id: string } | { greeting_id: number, avatar: string }} [params.forceSibling] The sibling to go to, as
- *   `nameOf` names it.
+ * @param {{ node_id: string } | { greeting_id: number, avatar: string }} [params.forceSibling] sibling to go to, in
+ *   `nameOf` form
  * @param {number} [params.forceDuration] Overwrites the default swipe duration.
  */
 export async function swipe(event, direction, { source, repeated, message = chat[chat.length - 1], forceMesId, forceSibling, forceDuration } = {}) {
@@ -8302,9 +8258,9 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         /**
-         * Slides the message out, lets `change` show what it leaves from it down, and slides that in.
+         * Slides messages from `mesId` down out, runs `change` to render the new ones, and slides them in.
          * @param {() => Promise<boolean>} change
-         * @returns {Promise<boolean>} what `change` returned
+         * @returns {Promise<boolean>} `change`'s result
          */
         async function slide(change) {
             await animateSwipeTransition(mesId, { xEnd: `${swipeRange}px`, duration: swipeDuration });
@@ -8326,13 +8282,12 @@ export async function swipe(event, direction, { source, repeated, message = chat
         const goTo = (sibling) => slide(() => goToSibling(mesId, sibling));
 
         /**
-         * Goes to the sibling `to`.
          * @param {{ node_id: string } | { greeting_id: number, avatar: string }} to
          */
         const goToNamed = (to) => slide(() => goToSibling(mesId, { message: to }));
 
         /**
-         * Goes to the sibling on `side`: at once when the page holds it (`nearSibling`).
+         * Goes to the adjacent sibling; renders immediately when `nearSibling` has it cached.
          * @param {import('./scripts/near-siblings.js').Side} side
          */
         const goBeside = (side) => slide(async () => {
@@ -8345,8 +8300,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
         });
 
         /**
-         * A new reply in the message's place, generated from its parent; the page shows the line it ends. When none
-         * comes, the page goes back to the message.
+         * Generates a new reply sibling from the message's parent. If no reply gets stored, goes back to the original.
          */
         async function generateSibling() {
             const swipedFrom = chat[mesId].node_id;
@@ -8380,8 +8334,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         /**
-         * A new sibling for the person to write, after the message's parent: the page shows the parent's line with it
-         * at its end, the editor open; nothing is stored until it is sent (`sendDraftSibling`).
+         * Adds an empty draft sibling and opens the editor on it. Nothing is stored until `sendDraftSibling`.
          */
         async function draftSibling() {
             const parent = mesId === 0 ? null : chat[mesId - 1]?.node_id;
@@ -8452,11 +8405,12 @@ const IMPORTS_IN_FLIGHT = 4;
 const characterImportExtensions = new Set(['json', 'png', 'webp', 'jpg', 'jpeg', 'yaml', 'yml', 'charx', 'byaf']);
 
 /**
- * Imports supported files dropped into the app window. Each file is imported, applied to charactersStore, and (per `power_user.tag_import_setting`) has its tags imported before moving to the next file.
+ * Imports supported files dropped into the app window. Up to `IMPORTS_IN_FLIGHT` uploads run at once in batch mode;
+ * results are applied to charactersStore and tags imported (per `power_user.tag_import_setting`) in file order.
  * @param {File[]} files Array of files to process
  * @param {Map<File, string>} [data] Extra data to pass to the import function
  * @param {object} [options]
- * @param {Map<File, string>} [options.sourceUrls] URL or id each file was downloaded from, named in import errors
+ * @param {Map<File, string>} [options.sourceUrls] source URL or id per file, included in import errors
  * @returns {Promise<string[]>} Avatar filenames of the characters actually imported (skips duplicates), in import order
  */
 export async function processDroppedFiles(files, data = new Map(), { sourceUrls = new Map() } = {}) {
@@ -8624,7 +8578,7 @@ function selectImportedChar(charId) {
  * @param {File} file File to import
  * @param {object} [options] - Options
  * @param {string} [options.preserveFileName] Whether to preserve original file name
- * @param {string} [options.sourceUrl] URL or id the file was downloaded from, named in import errors
+ * @param {string} [options.sourceUrl] source URL or id, included in import errors
  * @returns {Promise<{ avatarFileName: string, replaced: boolean, character: object, droppedGreetings: number } | { duplicate: true } | undefined>} undefined for an unsupported extension or a hard failure (already toasted); `{ duplicate: true }` for exact byte-identical dedup.
  */
 async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } = {}) {
@@ -8743,7 +8697,7 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
 }
 
 /**
- * Names the line the open chat shows: bookmarks the message it ends at, or renames the bookmark there.
+ * Bookmarks openLineEnd(), or renames its existing bookmark.
  * @param {string} name
  * @returns {Promise<boolean>}
  */
@@ -8757,7 +8711,7 @@ export async function nameOpenLine(name) {
 }
 
 /**
- * Whether the open chat can be left now: not while a field is edited or a reply is generated, which says so itself.
+ * False while a field is being edited or a reply is generating; shows its own notice.
  * @returns {boolean}
  */
 export function mayLeaveChat() {
@@ -8770,7 +8724,7 @@ export function mayLeaveChat() {
 }
 
 /**
- * Stops drawing the open chat: its chat tab is closed, or its character is gone.
+ * Clears the open chat and selection, for when its chat tab closes or its character is deleted.
  */
 export async function clearOpenChat() {
     await clearChat({ clearData: true });
@@ -8873,9 +8827,8 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
 }
 
 /**
- * Takes deleted characters out of the page: their list rows, and the open chat when it is one of theirs (its chat tab
- * closes with it on the server).
- * @param {{avatar: string, entity: object}[]} [removedCharacters] The just-deleted characters, so charactersStore can report exactly what happened instead of a generic reset.
+ * Removes deleted characters' list rows, and clears the open chat if it belongs to one (the server closes its tab).
+ * @param {{avatar: string, entity: object}[]} [removedCharacters] lets charactersStore report specific removals instead of a full reset
  */
 export async function removeCharacterFromUI(removedCharacters = []) {
     const open = openChatOwner();
@@ -8917,7 +8870,7 @@ export async function doNavbarIconClick() {
     const drawerWasOpenAlready = $(this).parent().find('.drawer-content').hasClass('openDrawer');
     const targetDrawerID = $(this).parent().find('.drawer-content').attr('id');
     if (!drawerWasOpenAlready) {
-        // Character info without a character is a new one's, which its editor page holds.
+        // With nothing selected, character info means a new character, which lives on the editor page.
         if (targetDrawerID === 'char-info-panel' && getSelectionState().type === 'none') {
             await openNewCharacter();
             return;
@@ -9281,7 +9234,7 @@ jQuery(async function () {
         jumpGreetingPager();
     });
 
-    // A number input commits a step (arrow keys, spinner, wheel) with `change` at once, typed digits only on Enter or blur
+    // A number input fires `change` at once for steps (arrow keys, spinner, wheel), but for typed digits only on Enter or blur
     $('.greeting-pager-input').on('change', function () {
         if (blockWhileFieldEditing()) {
             renderGreetingPager();
@@ -9315,7 +9268,7 @@ jQuery(async function () {
     });
 
     eventSource.on(event_types.CHAT_CHANGED, refreshUseInChat);
-    eventSource.on(event_types.CHAT_CHANGED, () => refreshViewState().then(showCharInfoTab, error => console.error('Could not read the view state again:', error)));
+    eventSource.on(event_types.CHAT_CHANGED, () => refreshViewState().then(showCharInfoTab, error => console.error('refreshViewState failed:', error)));
     eventSource.on(event_types.CHAT_CHANGED, macroScopesChanged);
 
 
@@ -9382,7 +9335,7 @@ jQuery(async function () {
             }
         });
 
-        // In the capture phase, so the drawer it is in doesn't close with it
+        // capture: true so Escape closes the popover before the enclosing drawer's own Escape handler runs
         registerCommands(() => [{
             id: 'character.closeTalkativeness',
             label: t`Close talkativeness`,
@@ -9406,7 +9359,7 @@ jQuery(async function () {
         $('#character_rename_inline').toggle(named && getSelectionState().type === 'character');
         $('#character_name_style_inline').toggle(named && Boolean(currentThing()));
     };
-    // eslint-disable-next-line no-restricted-syntax -- watches the page from before the ban: whatever changes it is to say so
+    // eslint-disable-next-line no-restricted-syntax -- legacy code sets this heading from many places, so watch the DOM
     if (nameHeading) new MutationObserver(showRenameButton).observe(nameHeading, { childList: true, characterData: true, subtree: true });
     eventSource.on(event_types.CHAT_CHANGED, showRenameButton);
     $(document).on('click', '#character_rename_inline', () => beginInlineCharacterRename());
@@ -9481,7 +9434,7 @@ jQuery(async function () {
 
     function showMenu() {
         showBookmarksButtons();
-        // Other code hides the menu without closing its popover, so it is opened afresh, on top
+        // Other code hides the menu without closing its popover; reopen it so it is on top
         if (menu[0].matches(':popover-open')) menu[0].hidePopover();
         menu[0].showPopover({ source: button[0] });
         menu.stop(true).fadeIn(animation_duration);
@@ -9699,7 +9652,7 @@ jQuery(async function () {
 
     //********************
     //***Message Editor***
-    // A press on Edit leaves the read text's selection alone, so the edit opens with it selected
+    // preventDefault keeps the text selection, which the editor opens with
     $(document).on('mousedown', '.mes_edit', event => event.preventDefault());
     $(document).on('click', '.mes_edit', function () {
         void editMessage(messageIdOf(this));
@@ -9794,7 +9747,7 @@ jQuery(async function () {
         try {
             created = await chatOpAddSwipe(mesId, text, { version: true, typed: true });
         } catch (error) {
-            console.warn('[duplicate] Could not create the alternative:', error);
+            console.warn('.mes_edit_duplicate: chatOpAddSwipe failed:', error);
         }
 
         if (!created) {
@@ -9838,7 +9791,7 @@ jQuery(async function () {
 
         updateViewMessageIds();
         await chatOpGraft(targetId).catch(error =>
-            console.error('Could not save the copied message:', error));
+            console.error('.mes_edit_copy: chatOpGraft failed:', error));
         showSwipeButtons();
     });
 
@@ -10189,7 +10142,7 @@ jQuery(async function () {
         isManualInput = true;
     });
 
-    /** @returns {HTMLInputElement | null} the old page's slider counter with focus */
+    /** @returns {HTMLInputElement | null} focused legacy slider counter input, outside `[data-field]` */
     const focusedCounter = () => {
         const counter = document.activeElement;
         return counter instanceof HTMLInputElement && counter.matches(counterInputs) && !counter.closest('[data-field]') ? counter : null;
@@ -10314,7 +10267,7 @@ jQuery(async function () {
 });
 
 /**
- * The worlds page's toast: a refusal as a warning, or what was done with a button for what undoes it.
+ * Toast for the worlds page: a warning without `action`, else an info toast with an undo button.
  * @param {string} words
  * @param {{ label: string, run: () => void }} [action]
  */
