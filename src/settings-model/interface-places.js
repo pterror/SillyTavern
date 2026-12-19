@@ -1,27 +1,25 @@
 import { covers } from '../settings-cascade.js';
 
-// The places of the interface (`PLACES` of settings-index.js): each shows the settings its predicate covers, by their
-// metadata as it resolves, so a statement of metadata moves a setting into a place or out of it.
+// A place (`PLACES` in settings-index.js) shows the settings whose resolved metadata its predicate covers, so a
+// metadata statement can move a setting between places.
 
 /**
- * The settings each place covers, in the order of `names`.
- * @param {Readonly<Record<string, unknown>>} places each place's predicate, by its id
- * @param {readonly string[]} names every setting's
- * @param {(name: string) => Record<string, unknown>} metaOf a setting's metadata as it resolves
- * @returns {Record<string, string[]>}
+ * @param {Readonly<Record<string, unknown>>} places predicate by place id
+ * @param {readonly string[]} names all setting names
+ * @param {(name: string) => Record<string, unknown>} metaOf resolved metadata
+ * @returns {Record<string, string[]>} setting names by place id, in `names` order
  */
 export function membersOf(places, names, metaOf) {
     return Object.fromEntries(Object.entries(places).map(([id, predicate]) => [id, names.filter(name => covers(predicate, metaOf(name)))]));
 }
 
 /**
- * The places each level touches: those with a setting one of the level's statements is about. A statement switching a
- * level on (`on:<level>`) is about the settings of its set that the level it switches is about, none for a level not
- * given.
- * @param {Readonly<Record<string, readonly import('../settings-cascade.js').Statement[]>>} levels each level's statements
- * @param {Readonly<Record<string, readonly string[]>>} members each place's settings (`membersOf`)
+ * Places containing a setting that one of a level's statements covers. An `on:<level>` statement covers the settings
+ * of its set that the switched level covers; a level missing from `levels` covers none.
+ * @param {Readonly<Record<string, readonly import('../settings-cascade.js').Statement[]>>} levels statements by level
+ * @param {Readonly<Record<string, readonly string[]>>} members settings by place id (`membersOf`)
  * @param {(name: string) => Record<string, unknown>} metaOf
- * @returns {Record<string, string[]>} by level, the places' ids
+ * @returns {Record<string, string[]>} place ids by level
  */
 export function touchedBy(levels, members, metaOf) {
     const shown = [...new Set(Object.values(members).flat())];
@@ -35,7 +33,7 @@ export function touchedBy(levels, members, metaOf) {
         const known = abouts.get(level);
         if (known) return known;
         const about = new Set();
-        // Set before the statements are read, so that levels switching each other on end.
+        // Registered before recursing so that mutual `on:` switches terminate.
         abouts.set(level, about);
         for (const statement of levels[level] ?? []) {
             const switched = typeof statement.aspect === 'string' && statement.aspect.startsWith('on:') ? aboutOf(statement.aspect.slice(3)) : null;
@@ -50,7 +48,6 @@ export function touchedBy(levels, members, metaOf) {
 }
 
 /**
- * The settings a set covers, of those given.
  * @param {unknown} set
  * @param {readonly string[]} names
  * @param {(name: string) => Record<string, unknown>} metaOf

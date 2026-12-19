@@ -216,7 +216,7 @@ test('stores the presets with the model', async () => {
     const presets = back.entities.filter((/** @type {any} */ e) => e.type === TYPE.preset).map(presetOf);
     const deterministic = presets.find((/** @type {any} */ p) => p.name === 'Deterministic (Text Completion)' && Object.hasOwn(singlesOf(p), 'text/temp'));
     const file = shippedFiles('preset.textgenerationwebui').find(f => f.name === 'Deterministic')?.file;
-    // Upstream's former name of the repetition penalty range, which no setting holds.
+    // `rep_pen_size`: upstream's old name for the repetition penalty range; no setting holds it.
     delete file.rep_pen_size;
     assert.deepEqual(sectionFile('preset.textgenerationwebui', singlesOf(deterministic)), file);
     const azure = presets.find((/** @type {any} */ p) => p.name === 'Azure');

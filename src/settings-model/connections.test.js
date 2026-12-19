@@ -13,7 +13,7 @@ const newKey = (/** @type {string} */ hint) => hint;
 /**
  * @param {Record<string, any>} settings
  * @param {import('./entity-draft.js').EntityDraft[]} [drafts]
- * @param {import('../settings-cascade.js').Statement[]} [statements] the user's statements before
+ * @param {import('../settings-cascade.js').Statement[]} [statements] prior user statements
  */
 function model(settings, drafts = [], statements = []) {
     const made = modelOf(structuredClone(settings), { presets: presetsIn(drafts), newKey, statements });

@@ -62,7 +62,7 @@ export function proxiesFromUpstream(proxies, selected) {
             selectedKey = same.key;
         } else {
             selectedKey = uniqueKey(String(selected.name ?? ''), seen, 'proxy', warnings);
-            warnings.push(`the selected proxy ${JSON.stringify(selected.name)} isn't one of the saved ones; kept as ${JSON.stringify(selectedKey)}`);
+            warnings.push(`selected proxy ${JSON.stringify(selected.name)} not saved; kept as ${JSON.stringify(selectedKey)}`);
             drafts.push(draft(TYPE.proxy, selectedKey, without(selected, ['name'])));
         }
     }
@@ -96,12 +96,11 @@ export function serverHistoryFromUpstream(servers) {
 }
 
 /**
- * The server history with a connection to a server recorded: the entry of its label and URL, else a new one last,
- * connected at `at`.
- * @param {EntityDraft[]} servers in their order
+ * Sets `lastConnection` on the entry matching `label` and `url`, or appends a new entry.
+ * @param {EntityDraft[]} servers
  * @param {string} label
  * @param {string} url
- * @param {number} at milliseconds since the epoch
+ * @param {number} at epoch ms
  * @returns {EntityDraft[]}
  */
 export function withServerConnected(servers, label, url, at) {

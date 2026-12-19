@@ -36,7 +36,7 @@ export function keyedPart(type, holder, record, { idField, index, seen, warnings
         seen.add(String(id));
         return draft(type, `${holder}:${id}`, without(record, [idField]));
     }
-    warnings.push(`${holder}: ${what} ${index + 1} has ${valid(id) ? 'a repeated' : 'no usable'} ${idField}; kept under its place`);
+    warnings.push(`${holder}: ${what} ${index + 1} has ${valid(id) ? 'a repeated' : 'no usable'} ${idField}; keyed by index`);
     return draft(type, `${holder}:#${index}`, record && typeof record === 'object' ? { ...record } : { value: record });
 }
 

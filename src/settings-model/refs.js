@@ -5,7 +5,7 @@ export const PART_LISTS = Object.freeze({
     [TYPE.biasList]: Object.freeze({ 0: TYPE.biasEntry }),
 });
 
-// Stored list numbers of a user row; a retired number (1, 4, 5) may still be stored, so numbers are never reused.
+// List numbers stored on a user row. Retired numbers (1, 4, 5) may still be stored: never reuse them.
 export const USER_LISTS = Object.freeze({
     regexScripts: 0, proxies: 2, dataBank: 3, characters: 6, groups: 7,
 });

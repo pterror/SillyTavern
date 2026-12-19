@@ -42,16 +42,16 @@ test('round-trips a chat completion preset with prompts and orders', async () =>
     /** @type {string[]} */
     const leftOut = [];
     const preset = presetDraft('p1', 'Default', singles(sectionStatements('preset.openai', file, key => leftOut.push(key))));
-    // Upstream's per-source model list options, which no setting holds.
+    // Per-source model list options: no setting holds them.
     assert.deepEqual(leftOut, ['openrouter_group_models', 'openrouter_sort_models', 'chutes_sort_models', 'electronhub_sort_models', 'electronhub_group_models', 'proxy_password'].filter(key => Object.hasOwn(file, key)));
     for (const key of leftOut) delete file[key];
-    // The connection, which a connection preset holds and a sampler preset leaves out without a word.
+    // Connection keys belong to connection presets; sampler presets drop them silently.
     for (const key of CONNECTION_PRESET_KEYS) delete file[key];
-    // The logit bias list it chose, which is a switch of a preset of its own (`withBiasChoice`).
+    // `bias_preset_selected` is a switch on its own preset (`withBiasChoice`).
     delete file.bias_preset_selected;
-    // Texts both modes read, which a preset states only where they aren't upstream's defaults.
+    // FOLDED_CC_KEYS are stated only where they differ from upstream's default.
     for (const [key, { shipped }] of Object.entries(FOLDED_CC_KEYS)) if (file[key] === shipped) delete file[key];
-    // The orders of upstream's characters but the global one's, which upstream's prompt manager never reads.
+    // Upstream's prompt manager reads only the global order (character_id 100001).
     file.prompt_order = file.prompt_order.filter((/** @type {{ character_id: number }} */ order) => order.character_id === 100001);
     await writeDrafts(lib, [preset]);
     const read = await readDraft(lib, TYPE.preset, 'p1');
@@ -133,7 +133,7 @@ test('keeps character statements through a card write', async () => {
 test('keeps an instruct sequence not set apart from one set to empty', async () => {
     const lib = await open('instruct-empty');
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/instruct/OpenAI Harmony (Thinking).json'), 'utf8'));
-    // A retired key, which no setting holds.
+    // Retired key: no setting holds it.
     delete file.activation_regex;
     assert.equal(file.last_output_sequence, null);
     assert.equal(file.first_output_sequence, '');
@@ -142,7 +142,7 @@ test('keeps an instruct sequence not set apart from one set to empty', async () 
     assert.ok(read);
     const { name, ...rest } = file;
     assert.equal(name, 'OpenAI Harmony (Thinking)');
-    // A sequence not set (upstream's '') stays not set: the file leaves it out, which upstream reads as ''.
+    // An unset sequence ('') stays unset: the file omits it, which upstream reads as ''.
     const notSet = (/** @type {string} */ key, /** @type {unknown} */ value) => Object.hasOwn(DERIVED_SEQUENCES, key) && !key.startsWith('system_') && value === '';
     assert.deepEqual(sectionFile('template.instruct', singlesOf(presetOf(read))), Object.fromEntries(Object.entries(rest).filter(([key, value]) => !notSet(key, value))));
 });

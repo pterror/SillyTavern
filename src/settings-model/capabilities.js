@@ -14,7 +14,7 @@ const CAPTION_APIS = Object.freeze({
     vllm: tc('vllm'), xai: cc('xai'), zai: cc('zai'),
 });
 
-// Upstream's Extras server, which this app doesn't have, is no provider here: a choice of it is kept as an unknown one.
+// No Extras server here: a caption source of 'extras' is kept as an unknown provider.
 const CAPTION_SOURCES = Object.freeze({ local: 'transformers', horde: 'horde' });
 
 const CLASSIFICATION_APIS = Object.freeze({ 0: 'transformers', 2: FOLLOWS_TEXT_GENERATION, 3: 'browser:webllm', 99: null });
@@ -232,11 +232,11 @@ export function capabilitiesToUpstream(settings, capabilities, connections) {
             ? statement
             : /** @type {string | undefined} */ (connections.find(connection => connection.key === statement)?.values.type);
         if (type === undefined) {
-            warnings.push(`${slot} names a connection there isn't (${statement}); left out`);
+            warnings.push(`${slot}: unknown connection ${statement}; dropped`);
             continue;
         }
         out[capability.extension] ??= {};
-        if (!capability.to(out[capability.extension], type)) warnings.push(`${slot}: ${capability.extension} has no provider for ${type}; left out`);
+        if (!capability.to(out[capability.extension], type)) warnings.push(`${slot}: ${capability.extension} has no provider for ${type}; dropped`);
     }
     return { settings: out, warnings };
 }

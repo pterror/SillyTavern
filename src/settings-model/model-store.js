@@ -97,7 +97,7 @@ async function writeDraftsOnce(lib, drafts, { actor = null, warnings = [], refs 
         targets.forEach(([type, key], i) => {
             if (ids.has(idKey(type, key))) return;
             if (targetIds[i] === null && NO_PLACEHOLDER.has(type)) {
-                warnings.push(`a ref to ${key} (type ${type}) names nothing; dropped`);
+                warnings.push(`dropped dangling ref to ${key} (type ${type})`);
                 return;
             }
             const id = targetIds[i] ?? lib.nextId++;

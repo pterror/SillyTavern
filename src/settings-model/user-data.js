@@ -28,13 +28,13 @@ export function dataBankFromUpstream(settings) {
      */
     const urlsOf = (list, where) => (Array.isArray(list) ? list : []).flatMap((file) => {
         if (!file || typeof file.url !== 'string' || file.url === '') {
-            warnings.push(`${where}: a data bank file with no url is dropped: ${JSON.stringify(file)}`);
+            warnings.push(`${where}: dropped data bank file without url: ${JSON.stringify(file)}`);
             return [];
         }
         const values = { ...without(file, ['url']), ...(disabled.has(file.url) ? { disabled: true } : {}) };
         const existingDraft = files.get(file.url);
         if (!existingDraft) files.set(file.url, draft(TYPE.dataBankFile, file.url, values));
-        else if (JSON.stringify(existingDraft.values) !== JSON.stringify(values)) warnings.push(`${where}: the data bank file ${file.url} differs from another listing of it; the first is kept`);
+        else if (JSON.stringify(existingDraft.values) !== JSON.stringify(values)) warnings.push(`${where}: data bank file ${file.url} listed twice with different values; kept the first`);
         return [file.url];
     });
     const user = urlsOf(settings.attachments, 'the user\'s data bank');

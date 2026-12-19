@@ -6,7 +6,7 @@ import { REGEX_GLOBAL, REGEX_PRESET, REGEX_SCOPED } from './settings.js';
 
 const SCRIPT_LISTS = Object.freeze(['trimStrings', 'placement']);
 
-/** An upstream regex preset's lists, by scope, and the setting each is. */
+/** Upstream regex preset list field -> setting. */
 const PRESET_LISTS = Object.freeze({ global: REGEX_GLOBAL.name, scoped: REGEX_SCOPED.name, preset: REGEX_PRESET.name });
 
 /** @typedef {import('./entity-draft.js').EntityDraft} EntityDraft */
@@ -89,12 +89,12 @@ export function regexScriptsToUpstream(scripts, holder) {
 }
 
 /**
- * Upstream's regex presets as presets: each states, per scope, the scripts it turns on (`regex/global`, `regex/scoped`,
- * `regex/preset`: upstream's lists, by script id). A name another preset has gets " (Regex)", then a number.
+ * Each preset states `regex/global`, `regex/scoped` and `regex/preset` as lists of script ids. A name already taken
+ * gets " (Regex)", then a number.
  * @param {Record<string, any>[]} presets
- * @param {{ newKey: (hint: string) => string, has: (name: string) => boolean }} options `has`: whether a preset has a name
+ * @param {{ newKey: (hint: string) => string, has: (name: string) => boolean }} options `has`: whether a preset name is taken
  * @returns {{ drafts: EntityDraft[], keyOf: Map<string, string>, selected: string | undefined, warnings: string[] }}
- *   `keyOf`: each upstream id's preset
+ *   `keyOf`: preset key by upstream id
  */
 export function regexPresetsFromUpstream(presets, { newKey, has }) {
     /** @type {string[]} */
@@ -117,7 +117,7 @@ export function regexPresetsFromUpstream(presets, { newKey, has }) {
         if (typeof record.id === 'string' && record.id !== '' && !keyOf.has(record.id)) keyOf.set(record.id, key);
         if (record.isSelected === true) {
             if (selected === undefined) selected = key;
-            else warnings.push(`regex preset ${JSON.stringify(name)} is also marked selected; the first one marked is`);
+            else warnings.push(`regex preset ${JSON.stringify(name)} also marked selected; kept the first`);
         }
         /** @type {Record<string, unknown>} */
         const overrides = {};

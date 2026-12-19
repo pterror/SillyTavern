@@ -1,7 +1,7 @@
 import { bookKey } from '../world-info-keys.js';
 import { WORLD_INFO_BOOKS } from './settings.js';
 
-// Slot 2 held the world the lorebook editor last opened, the setting `world_info/last_opened` now; nothing reads it.
+// Slot 2 (unused) was the editor's last-opened book; now `world_info/last_opened`.
 export const CHOICE = Object.freeze({ selected: 0, lorebook: 1 });
 
 export const SELECTION_FIELD = WORLD_INFO_BOOKS.name;

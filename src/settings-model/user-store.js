@@ -16,12 +16,12 @@ const CATALOG_TYPES = Object.freeze([
     TYPE.biasList, TYPE.preset,
 ]);
 
-/** The types of the entities a user's settings are, deleted with them. */
+/** Entity types that make up a user's settings; deleted with the user. */
 const MODEL_TYPES = Object.freeze([...Array.from({ length: TYPE.device - TYPE.user + 1 }, (_, i) => TYPE.user + i), TYPE.preset]);
 
 const PAGE = 500;
 
-// On the user's entity and a character's or a group's: `settings`, the statements made there (`Statement[]`).
+// Fields on user, character and group entities. `settings` holds that level's `Statement[]`.
 const STATEMENTS = Object.freeze({
     settings: `${STATEMENT_PREFIX}settings`,
     dataBank: `${STATEMENT_PREFIX}dataBank`,
@@ -65,7 +65,7 @@ export function withChosen(model, chosen) {
 }
 
 /**
- * Statements with the user's statement of the lorebook selection's value given: where it is, else first.
+ * Sets the value of the SELECTION_FIELD statement in place, or prepends one.
  * @param {Statement[]} statements
  * @param {unknown} value
  * @returns {Statement[]}
@@ -129,7 +129,7 @@ function ownersOf(statements) {
  */
 export function userDraftOf(handle, model, owners) {
     const { user, statements } = model;
-    // The lorebook selection's names are the user's choices (book-choices.js); its other options stay a statement.
+    // Selected book names are stored as choices (book-choices.js); the selection's other options stay a statement.
     const stated = user.statements.flatMap((statement) => {
         const selection = singleOf(statement) === SELECTION_FIELD ? selectionOf(statement.value) : null;
         if (!selection) return [statement];
@@ -179,7 +179,7 @@ export async function writeUserModel(lib, handle, model, { actor = null, previou
         if (ownerIds[i] !== null) return;
         orphans.push(owner);
         owners.delete(id);
-        if (!previous?.kept?.includes(owner.key)) warnings.push(`${owner.key} isn't in the library: the statements made at it are kept as they came`);
+        if (!previous?.kept?.includes(owner.key)) warnings.push(`${owner.key}: not in library; kept its statements unchanged`);
     });
     /** @type {[number, string][]} */
     const refs = [];

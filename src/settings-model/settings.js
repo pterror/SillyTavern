@@ -1,7 +1,6 @@
 import { setting } from '../../packages/areas/settings/setting.js';
 
-// The settings the settings model reads: the regex scripts each scope turns on (regex.js), the lorebooks chosen
-// (book-choices.js).
+// Read by regex.js (REGEX_*) and book-choices.js (WORLD_INFO_BOOKS).
 
 export const REGEX_GLOBAL = setting('regex/global', { regex: 'global' });
 export const REGEX_SCOPED = setting('regex/scoped', { regex: 'scoped' });

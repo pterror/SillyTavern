@@ -2,18 +2,18 @@ import { TYPE } from '../library-codes.js';
 import { draft, without } from './entity-draft.js';
 
 /**
- * The persona in use is the setting `persona`, a persona's key, stated along the cascade like any other setting.
- * Upstream's persona choices are read as its statements: the default persona (else the current one) as the user's,
- * each character's or group's connected persona as that owner's, the first of several.
+ * The active persona is the `persona` setting (a persona key), stated on the cascade like any setting. Upstream's
+ * `default_persona` (else `user_avatar`) becomes the user's statement; each character's or group's first connected
+ * persona becomes that owner's.
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
  * @typedef {{ type: 'character' | 'group', id: string }} PersonaConnection
- * @typedef {object} PersonaRecord a persona as upstream's settings keep it
+ * @typedef {object} PersonaRecord upstream's `persona_descriptions` entry
  * @property {string} name
  * @property {string} description
- * @property {number} position where the description goes (`persona_description_positions`)
+ * @property {number} position `persona_description_positions` value
  * @property {number} depth
  * @property {number} role
- * @property {string} lorebook the name of the persona's world
+ * @property {string} lorebook world name
  * @property {string} title
  * @typedef {object} UpstreamPersonaSettings
  * @property {Record<string, string>} [personas]
@@ -24,8 +24,8 @@ import { draft, without } from './entity-draft.js';
  * @property {string} [username]
  * @typedef {object} PersonasFromUpstream
  * @property {EntityDraft[]} personas
- * @property {string | undefined} inUse the user's statement of the persona in use
- * @property {{ owner: PersonaConnection, persona: string }[]} connected each owner's statement of it
+ * @property {string | undefined} inUse user-level `persona` statement
+ * @property {{ owner: PersonaConnection, persona: string }[]} connected per-owner `persona` statements
  * @property {string | undefined} username
  * @property {string[]} warnings
  */
@@ -47,13 +47,13 @@ export function personasFromUpstream(settings) {
         const record = data[avatar] ?? { ...descriptions[avatar], name: names[avatar] ?? descriptions[avatar]?.name ?? '' };
         for (const connection of Array.isArray(record.connections) ? record.connections : []) {
             if (!connection || (connection.type !== 'character' && connection.type !== 'group') || typeof connection.id !== 'string') {
-                warnings.push(`persona ${JSON.stringify(avatar)}: a connection that names no character or group is dropped: ${JSON.stringify(connection)}`);
+                warnings.push(`persona ${JSON.stringify(avatar)}: dropped connection without character or group: ${JSON.stringify(connection)}`);
                 continue;
             }
             const owner = `${connection.type}:${connection.id}`;
             const had = connected.get(owner);
             if (!had) connected.set(owner, { owner: { type: connection.type, id: connection.id }, persona: avatar });
-            else if (had.persona !== avatar) warnings.push(`${owner}: persona ${JSON.stringify(avatar)} is dropped, as its persona is ${JSON.stringify(had.persona)}`);
+            else if (had.persona !== avatar) warnings.push(`${owner}: dropped persona ${JSON.stringify(avatar)}; already connected to ${JSON.stringify(had.persona)}`);
         }
         return draft(TYPE.persona, avatar, without(record, ['connections']));
     });
@@ -71,7 +71,7 @@ export function personasFromUpstream(settings) {
 /**
  * @param {EntityDraft[]} personas
  * @param {{ inUse?: unknown, connected?: { owner: PersonaConnection, persona: string }[], username?: string }} statements
- *   `inUse`: the persona in use as resolved where the settings are read
+ *   `inUse`: resolved `persona` value
  * @returns {{ persona_data: Record<string, Record<string, unknown>>, personas: Record<string, unknown>, persona_descriptions: Record<string, Record<string, unknown>>, username: string | undefined }}
  */
 export function personasToUpstream(personas, statements) {
