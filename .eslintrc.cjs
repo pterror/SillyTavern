@@ -2,29 +2,29 @@ const pageTokenCounters = 'getTokenCountAsync|getPromptTokenCountAsync|getTokenC
 const noPageDomWatching = [
     {
         selector: "NewExpression[callee.name='MutationObserver']",
-        message: 'The page does not watch its own DOM: the code that changes something tells what depends on it (a call or an event). Observers left from before that are marked with an eslint-disable comment.',
+        message: 'No MutationObserver in the page: the code that changes the DOM notifies dependents (call or event). Legacy observers carry an eslint-disable comment.',
     },
 ];
 
 const pageGeneration = [
     {
         selector: "Literal[value=/api.(backends.[a-z-]+.generate|novelai.generate|horde.generate-text)/]",
-        message: 'The page sends a generation as one action to /api/generation (generate, prompt or raw): the server knows the connection and makes the prompt.',
+        message: 'Generate via /api/generation (generate, prompt or raw); the server builds the prompt for the connection.',
     },
     {
         selector: "TemplateElement[value.raw=/api.(backends.[a-z-]+.generate|novelai.generate|horde.generate-text)/]",
-        message: 'The page sends a generation as one action to /api/generation (generate, prompt or raw): the server knows the connection and makes the prompt.',
+        message: 'Generate via /api/generation (generate, prompt or raw); the server builds the prompt for the connection.',
     },
 ];
 
 const noPageTokenCounting = [
     {
         selector: `CallExpression[callee.name=/^(${pageTokenCounters})$/]`,
-        message: 'The page does not count tokens: a count comes in the answer of the action that changes its text (a save, a reply, a chat\'s opening); /tokens and the message counters ask countWithConnection.',
+        message: 'No token counting in the page: counts come back in save/reply/chat-open responses; /tokens and message counters use countWithConnection.',
     },
     {
         selector: `CallExpression[callee.property.name=/^(${pageTokenCounters})$/]`,
-        message: 'The page does not count tokens: a count comes in the answer of the action that changes its text (a save, a reply, a chat\'s opening); /tokens and the message counters ask countWithConnection.',
+        message: 'No token counting in the page: counts come back in save/reply/chat-open responses; /tokens and message counters use countWithConnection.',
     },
 ];
 
@@ -63,7 +63,7 @@ module.exports = {
             rules: {
                 'no-restricted-globals': ['error', {
                     name: 'fetch',
-                    message: 'Use fetchOutgoing() (src/outgoing-fetch.js): it says why a request failed instead of "fetch failed".',
+                    message: 'Use fetchOutgoing() (src/outgoing-fetch.js); it reports the failure cause instead of "fetch failed".',
                 }],
             },
         },
@@ -73,7 +73,7 @@ module.exports = {
             rules: {
                 'no-restricted-syntax': ['error', {
                     selector: "CallExpression[callee.object.name='console'] > :matches(Identifier[name=/^(models|modelIds|modelResponse)$/], CallExpression[callee.property.name='map'], AwaitExpression, MemberExpression[object.name='request'][property.name='body'])",
-                    message: 'The server logs what went wrong, never what an API or a request sent: no model lists, response bodies or request bodies in the log.',
+                    message: 'Do not log model lists, response bodies or request bodies; log the error only.',
                 }],
             },
         },
@@ -84,7 +84,7 @@ module.exports = {
                 'no-restricted-imports': ['error', {
                     patterns: [{
                         group: ['**/png/encode.js', 'png-chunk-text'],
-                        message: 'Nothing writes to a PNG: a character\'s image is stored as it came. Only a card export builds one, in memory (character-card-parser.js write()).',
+                        message: 'Do not write PNGs: character images are stored as uploaded. Only card export builds one, in memory (character-card-parser.js write()).',
                     }],
                 }],
             },
@@ -144,7 +144,8 @@ module.exports = {
             },
         },
         {
-            // TypeScript via checkJs/JSDoc). Use @typescript-eslint's type-aware rules here to
+            // Files clean under tsconfig.chat-strict.json; type-aware rules catch nullable/string/number used as booleans.
+            // Kept to a list because the type-aware parser is slow.
             files: [
                 'public/scripts/node-identity.js',
                 'public/scripts/metadata-store.js',
@@ -158,7 +159,7 @@ module.exports = {
             parser: '@typescript-eslint/parser',
             parserOptions: {
                 sourceType: 'module',
-                // Deliberately NOT `projectService` (typescript-eslint's newer auto-discovery
+                // Not `projectService`: it only finds files named tsconfig.json, and this repo has none at the root.
                 project: './tsconfig.chat-strict.json',
                 tsconfigRootDir: __dirname,
             },
