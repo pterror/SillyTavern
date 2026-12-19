@@ -1,4 +1,4 @@
-/** Held under the `extension_settings` key of the user's settings. */
+/** Persisted under the `extension_settings` key of the user settings. */
 export const extension_settings = {
     note: {
         default: '',

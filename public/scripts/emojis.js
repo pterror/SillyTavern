@@ -1,4 +1,4 @@
-/** The emoji shortcodes (:name:) chat text may use, and what each renders as. */
+/** Emoji shortcode name (without colons) to its rendering: a character, or an `<img>` tag for `octocat`. */
 export const EMOJIS = Object.freeze({
     '100': '💯',
     '1234': '🔢',
