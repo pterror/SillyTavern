@@ -35,7 +35,7 @@ afterAll(async () => {
 
 const CHAT = 'Nia - 2024-01-01@10h00m00s';
 
-test('matches upstream itemized prompts once the account\'s upstream chats are imported', async () => {
+test('matches upstream itemized prompts after upstream chat import', async () => {
     const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Nia', first_mes: 'Hi.', data: { name: 'Nia', first_mes: 'Hi.', extensions: {} } });
     await writeLibraryCard(user, 'nia.png', card, writeCard(fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'img', 'ai4.png')), card));
     const file = path.join(directories.chats, 'nia', `${CHAT}.jsonl`);

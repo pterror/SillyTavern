@@ -249,11 +249,11 @@ async function run() {
         assert.equal(built.name1, 'Tester');
         assert.equal(built.name2, 'Rex');
         assert.ok(built.anchorNodeId);
-        assert.equal(built.params.model, 'llama-3-erato-v1', 'params.model is nai_settings.model_novel, matching createNovelGenerationData()\'s own settings.model_novel wire field');
+        assert.equal(built.params.model, 'llama-3-erato-v1', 'params.model is nai_settings.model_novel');
         assert.equal(typeof built.params.input, 'string');
         assert.ok(built.params.input.includes('Hello there, traveler.'));
         assert.ok(built.params.input.includes('What happens next, Rex?'));
-        assert.equal(built.params.streaming, false, 'the reply streams as the stored setting says, and it says not to');
+        assert.equal(built.params.streaming, false, 'params.streaming follows the stored setting (off)');
     }
 
     await assert.rejects(
@@ -299,9 +299,9 @@ async function run() {
             type: 'normal', userMessageText: 'Hi Fresh, this is our first message ever.',
             tokenizerOptions: fakeTokenizerOptions,
         });
-        assert.equal(builtFresh.anchorNodeId, null, 'a new, empty conversation is at its tree\'s root: the reply opens it');
-        assert.ok(builtFresh.params.input.includes('Hi Fresh, this is our first message ever.'), 'the raw user_message for this turn still made it into the prepared input even though the resolved prior history was empty');
-        assert.ok(!builtFresh.params.input.includes('Hello there, traveler.'), 'no unrelated prior history (Rex\'s) leaked into a brand-new character\'s resolved, empty chat');
+        assert.equal(builtFresh.anchorNodeId, null, 'new chat: anchorNodeId is null');
+        assert.ok(builtFresh.params.input.includes('Hi Fresh, this is our first message ever.'), 'user_message is in params.input with empty history');
+        assert.ok(!builtFresh.params.input.includes('Hello there, traveler.'), 'new chat: no history from another character');
     }
 
 
@@ -340,11 +340,11 @@ async function run() {
         });
         writeAllSettings(directories, buildSettingsFixture());
 
-        assert.ok(keys.length > 0, 'the clio send encodes with a local tokenizer');
-        assert.deepEqual([...new Set(keys)], ['nerdstash'], 'clio counts and ids use NERD (nerdstash), nothing else');
-        assert.ok(built.params.stop_sequences.some(ids => JSON.stringify(ids) === JSON.stringify(codePoints('\nNarrator:'))), 'the custom stop string is sent as NERD ids');
-        assert.ok(built.params.bad_words_ids.some(ids => JSON.stringify(ids) === JSON.stringify(codePoints('dragon'))), 'a text bad word is encoded');
-        assert.ok(built.params.bad_words_ids.some(ids => JSON.stringify(ids) === JSON.stringify([5, 6])), 'a raw-id bad word goes through');
+        assert.ok(keys.length > 0, 'clio: encodes with a local tokenizer');
+        assert.deepEqual([...new Set(keys)], ['nerdstash'], 'clio: only nerdstash is used');
+        assert.ok(built.params.stop_sequences.some(ids => JSON.stringify(ids) === JSON.stringify(codePoints('\nNarrator:'))), 'stop string sent as nerdstash ids');
+        assert.ok(built.params.bad_words_ids.some(ids => JSON.stringify(ids) === JSON.stringify(codePoints('dragon'))), 'text bad word encoded');
+        assert.ok(built.params.bad_words_ids.some(ids => JSON.stringify(ids) === JSON.stringify([5, 6])), 'raw-id bad word passed through');
     }
 
     for (const [label, modelNovel, tokenizerSetting] of [
@@ -360,19 +360,19 @@ async function run() {
         });
         writeAllSettings(directories, buildSettingsFixture());
 
-        assert.deepEqual(keys, [], `${label}: no tokenizer is loaded, counts use the estimate`);
-        assert.equal(built.params.stop_sequences, undefined, `${label}: stop strings need ids, so none are sent`);
-        assert.deepEqual(built.params.bad_words_ids, [[5, 6]], `${label}: only the raw-id bad word goes through`);
-        assert.deepEqual(built.params.logit_bias_exp.map(entry => entry.sequence), [[7]], `${label}: only the raw-id bias goes through`);
+        assert.deepEqual(keys, [], `${label}: no tokenizer loaded; counts estimated`);
+        assert.equal(built.params.stop_sequences, undefined, `${label}: no stop_sequences without ids`);
+        assert.deepEqual(built.params.bad_words_ids, [[5, 6]], `${label}: bad_words_ids has only the raw-id entry`);
+        assert.deepEqual(built.params.logit_bias_exp.map(entry => entry.sequence), [[7]], `${label}: logit_bias_exp has only the raw-id entry`);
 
         assert.equal(built.warnings.length, 1, `${label}: one warning`);
         const [warning] = built.warnings;
         assert.equal(warning.kind, 'dropped');
-        assert.ok(warning.entries.includes('\nNarrator:'), `${label}: the stop string is listed`);
-        assert.ok(warning.entries.includes('dragon'), `${label}: the text bad word is listed`);
-        assert.ok(warning.entries.includes('sword'), `${label}: the text bias is listed`);
-        assert.ok(!warning.entries.includes('[5,6]') && !warning.entries.includes('[7]'), `${label}: raw-id entries are not listed`);
-        assert.ok(warning.message.includes('dragon') && warning.message.includes('sword'), `${label}: the message names the entries`);
+        assert.ok(warning.entries.includes('\nNarrator:'), `${label}: warning lists the stop string`);
+        assert.ok(warning.entries.includes('dragon'), `${label}: warning lists the text bad word`);
+        assert.ok(warning.entries.includes('sword'), `${label}: warning lists the text bias`);
+        assert.ok(!warning.entries.includes('[5,6]') && !warning.entries.includes('[7]'), `${label}: warning omits raw-id entries`);
+        assert.ok(warning.message.includes('dragon') && warning.message.includes('sword'), `${label}: warning message names the entries`);
     }
 
     {
@@ -385,11 +385,11 @@ async function run() {
         writeAllSettings(directories, buildSettingsFixture());
 
         assert.ok(!(built.params.stop_sequences ?? []).includes(null), 'no stop sequence without ids');
-        assert.deepEqual(built.params.bad_words_ids, [[5, 6]], 'only the raw-id bad word goes through');
-        assert.deepEqual(built.params.logit_bias_exp.map(entry => entry.sequence), [[7]], 'only the raw-id bias goes through');
+        assert.deepEqual(built.params.bad_words_ids, [[5, 6]], 'bad_words_ids has only the raw-id entry');
+        assert.deepEqual(built.params.logit_bias_exp.map(entry => entry.sequence), [[7]], 'logit_bias_exp has only the raw-id entry');
         assert.deepEqual(built.warnings.map(w => w.kind), ['trim-estimate', 'dropped']);
         const dropped = built.warnings[1];
-        assert.ok(dropped.entries.includes('\nNarrator:') && dropped.entries.includes('dragon') && dropped.entries.includes('sword'), 'the entries needing ids are listed');
+        assert.ok(dropped.entries.includes('\nNarrator:') && dropped.entries.includes('dragon') && dropped.entries.includes('sword'), 'warning lists entries that need ids');
         assert.ok(dropped.message.includes('NerdStash'), dropped.message);
     }
 
@@ -417,12 +417,12 @@ async function run() {
         };
         try {
             const first = await build();
-            assert.ok(first.encoded.length > 0, 'the first build encodes with the local tokenizer');
-            assert.ok(first.encoded.includes('dragon') && first.encoded.includes('\nNarrator:'), 'the bad word and stop string were encoded');
+            assert.ok(first.encoded.length > 0, 'first build encodes locally');
+            assert.ok(first.encoded.includes('dragon') && first.encoded.includes('\nNarrator:'), 'bad word and stop string encoded');
             await writeBack(directories, first.built.tokenCountRows);
             const second = await build();
             const firstTexts = new Set(first.encoded);
-            assert.deepEqual(second.encoded.filter(text => firstTexts.has(text)), [], 'no text encoded in the first build is encoded again');
+            assert.deepEqual(second.encoded.filter(text => firstTexts.has(text)), [], 'second build reuses cached encodings');
             assert.deepEqual(second.built.params, first.built.params);
         } finally {
             writeAllSettings(directories, buildSettingsFixture());
@@ -432,7 +432,7 @@ async function run() {
 
     {
         const fakeBackend = await startFakeBackend((req, res) => {
-            assert.equal(req.url, '/ai/generate', 'the non-streaming raw-action request really hits NovelAI\'s real /ai/generate endpoint (llama-3-erato-v1 routes to TEXT_NOVELAI, not API_NOVELAI, but the path is the same either way - the mock.module() reroute matches both real hardcoded hosts)');
+            assert.equal(req.url, '/ai/generate', 'non-streaming raw action: request goes to /ai/generate');
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ output: 'Rex says hello back.' }));
         });
@@ -450,26 +450,26 @@ async function run() {
         pointNovelBackendAt(null);
 
         assert.equal(status, 200);
-        assert.equal(data.output, 'Rex says hello back.', 'the real NovelAI response body reaches the client unmodified');
-        assert.equal(typeof data.reply?.node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
+        assert.equal(data.output, 'Rex says hello back.', 'response body forwarded unchanged');
+        assert.equal(typeof data.reply?.node_id, 'string', 'reply.node_id is the node persistAssistantReply() wrote');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'both the user message and the assistant reply were appended');
+        assert.equal(branchAfter.messages.length, messageCountBefore + 2, 'user message and reply appended');
         const [userMsg, assistantMsg] = branchAfter.messages.slice(-2);
         assert.equal(userMsg.mes, 'One more time, Rex?');
         assert.equal(userMsg.is_user, true);
-        assert.equal(assistantMsg.mes, 'Rex says hello back.', 'the assistant reply text was extracted from data.output and appended');
+        assert.equal(assistantMsg.mes, 'Rex says hello back.', 'reply text taken from data.output');
         assert.equal(assistantMsg.is_user, false);
         assert.equal(assistantMsg.name, 'Rex');
 
         const userSwipes = await user.store.chats.swipes({ node_id: userMsg.node_id });
-        assert.equal(userSwipes.total, 1, 'the persisted user message has no siblings - it is a genuine new child, not a swipe alternative');
+        assert.equal(userSwipes.total, 1, 'user message is a new child, not a swipe');
     }
 
     {
         let sawStreamRequest = false;
         const fakeBackend = await startFakeBackend((req, res) => {
-            assert.equal(req.url, '/ai/generate-stream', 'with streaming stored on, the request lands on the streaming endpoint');
+            assert.equal(req.url, '/ai/generate-stream', 'streaming on: request goes to /ai/generate-stream');
             sawStreamRequest = true;
             res.writeHead(200, { 'Content-Type': 'text/event-stream' });
             res.end('data: ' + JSON.stringify({ token: 'Streamed as stored.' }) + '\n\n');
@@ -509,10 +509,10 @@ async function run() {
 
         assert.equal(status, 200);
         assert.equal(sawStreamRequest, true);
-        assert.equal(format, 'compact-v1', 'the page gets the reply as it comes');
+        assert.equal(format, 'compact-v1', 'reply streamed as compact-v1');
         const decoded = decodeCompactStream(bytes);
         assert.equal(decoded.text, 'Streamed as stored.');
-        assert.equal(typeof decoded.assistantNodeId, 'string', 'the streamed reply is stored, and its node named in the stream');
+        assert.equal(typeof decoded.assistantNodeId, 'string', 'streamed reply stored; assistantNodeId in stream');
 
         const branchAfter = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, streamBranch);
@@ -552,14 +552,14 @@ async function run() {
         sseBackend.server.close();
 
         const decodedDirect = decodeCompactStream(Buffer.concat(chunks.map(c => Buffer.isBuffer(c) ? c : Buffer.from(c))));
-        assert.equal(decodedDirect.text, sseChunks.join(''), 'the real forwardAndPersistCompactStream() + the route\'s own {"token":...} extractor correctly accumulated every chunk into the decoded compact stream');
-        assert.deepEqual(decodedDirect.probabilities, [{ token: 5, topLogprobs: [[5, -0.2], [6, null]] }], 'the route\'s own {"logprobs":...} extractor re-encoded NovelAI\'s per-token logprobs as a 0x02 probabilities frame, as the page reads them');
+        assert.equal(decodedDirect.text, sseChunks.join(''), 'forwardAndPersistCompactStream() + token extractor: all chunks in stream');
+        assert.deepEqual(decodedDirect.probabilities, [{ token: 5, topLogprobs: [[5, -0.2], [6, null]] }], 'logprobs re-encoded as 0x02 probabilities frames');
 
         const branchAfterDirect = await waitFor(async () => {
             const branch = await loadBranch(user.store, { avatar: ownerId }, directStreamBranch);
             return branch.messages.length === 2 ? branch : null;
         });
-        assert.equal(branchAfterDirect.messages[1].mes, 'Rex streams a reply.', 'the real forwardAndPersistCompactStream() + the route\'s own extractors correctly accumulated and persisted every chunk');
+        assert.equal(branchAfterDirect.messages[1].mes, 'Rex streams a reply.', 'forwardAndPersistCompactStream(): all chunks persisted');
         assert.equal(branchAfterDirect.messages[1].name, 'Rex');
         assert.equal(branchAfterDirect.messages[1].is_user, false);
     }
@@ -606,10 +606,10 @@ async function run() {
         fakeBackend.server.close();
         pointNovelBackendAt(null);
 
-        assert.equal(status, 500, 'NovelAI\'s own error-response branch replies with 500, not a thrown exception');
+        assert.equal(status, 500, 'NovelAI error response: status 500, no throw');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore + 1, 'only the user message was appended - no assistant reply for a failed generation');
+        assert.equal(branchAfter.messages.length, messageCountBefore + 1, 'failed generation: only the user message appended');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Are you there, Rex?');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].is_user, true);
     }
@@ -637,10 +637,10 @@ async function run() {
         pointNovelBackendAt(null);
 
         assert.equal(status, 200);
-        assert.deepEqual(data, { output: 'Legacy, unmanaged reply.' }, 'the legacy response is forwarded to the client completely unmodified');
+        assert.deepEqual(data, { output: 'Legacy, unmanaged reply.' }, 'legacy response forwarded unchanged');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
-        assert.equal(branchAfter.messages.length, messageCountBefore, 'no persistence was attempted for a non-raw-action request');
+        assert.equal(branchAfter.messages.length, messageCountBefore, 'non-raw-action request: nothing stored');
     }
 
     const written = new Map();
@@ -699,7 +699,7 @@ async function run() {
             const { status } = await postGenerate(buildTestApp(), body);
             assert.equal(status, 200);
             assert.ok(urls.includes('/ai/generate'), 'the backend received the generation');
-            assert.equal(rowsWhenReceived, rowsBefore, 'nothing stored when the backend received its request');
+            assert.equal(rowsWhenReceived, rowsBefore, 'nothing stored before the backend request');
             await waitFor(async () => (await storedRowsUnder(identity)) > rowsBefore);
         } finally {
             backend.server.close();
@@ -755,10 +755,10 @@ async function run() {
             };
             const failing = await postGenerate(buildTestApp(), body);
             tokens.read = realRead;
-            assert.equal(failing.status, 200, 'token table reads failing: the generation succeeds');
-            assert.notEqual(failing.data?.error, true, 'token table reads failing: no error');
-            assert.equal(generates.length, 2, 'token table reads failing: the backend received both generations');
-            assert.deepEqual(generates[1], generates[0], 'token table reads failing: the same request as counted fresh');
+            assert.equal(failing.status, 200, 'token table read failure: status 200');
+            assert.notEqual(failing.data?.error, true, 'token table read failure: no error');
+            assert.equal(generates.length, 2, 'token table read failure: both generations sent');
+            assert.deepEqual(generates[1], generates[0], 'token table read failure: same request as fresh count');
         } finally {
             tokens.read = realRead;
             backend.server.close();
@@ -788,7 +788,7 @@ async function run() {
             const branchAfter = await loadBranch(user.store, { avatar: ownerId }, chatName);
             const userNode = branchAfter.messages[branchBefore.messages.length];
             assert.equal(userNode?.mes, `Question for ${chatName}?`);
-            assert.deepEqual(data.stored, [{ ref, node_id: userNode.node_id }], 'the user message\'s ref is echoed with the node it was stored at');
+            assert.deepEqual(data.stored, [{ ref, node_id: userNode.node_id }], 'stored echoes user message ref and node_id');
         } finally {
             backend.server.close();
             pointNovelBackendAt(null);
@@ -826,7 +826,7 @@ async function run() {
             assert.deepEqual(added.map(m => m.mes), [`Question for ${chatName}?`], 'only the user message was stored');
             const stored = [{ ref, node_id: added[0].node_id }];
             assert.equal(res.status, 500);
-            assert.deepEqual(JSON.parse(res.headers.get('X-ST-Stored') ?? 'null'), stored, `the X-ST-Stored header names the stored user message (body ${text})`);
+            assert.deepEqual(JSON.parse(res.headers.get('X-ST-Stored') ?? 'null'), stored, `X-ST-Stored names the stored user message (body ${text})`);
             assert.deepEqual(JSON.parse(text), { error: { message: 'backend exploded' }, stored });
         } finally {
             backend.server.close();

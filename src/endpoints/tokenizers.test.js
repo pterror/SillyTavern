@@ -149,7 +149,7 @@ await testCase('computeLogitBias, unmapped model: entries needing ids dropped an
     assert.deepEqual(dropped, ['hello', '{world}']);
 });
 
-await testCase('computeLogitBias, claude: no bias, nothing listed as dropped', async () => {
+await testCase('computeLogitBias, claude: empty bias, nothing dropped', async () => {
     const dropped = [];
     const result = await computeLogitBias([{ text: 'hello', value: -5 }, { text: '[11]', value: 2 }], 'anthropic/claude-3-opus', dropped);
     assert.deepEqual(result, {});
@@ -188,7 +188,7 @@ async function postTokenizer(route, model, body) {
 const text = 'Antidisestablishmentarianism, naïveté and 東京.';
 const messages = [{ role: 'user', content: text }];
 
-await testCase('/current/count: a corrupt llama.model is a failed tokenizer, not 0 tokens', async () => {
+await testCase('/current/count: corrupt llama.model fails, not 0 tokens', async () => {
     const modelPath = 'src/tokenizers/llama.model';
     const corruptPath = path.join(dataRoot, 'llama.model');
     fs.writeFileSync(corruptPath, fs.readFileSync(modelPath).subarray(0, 1024));
@@ -214,7 +214,7 @@ await testCase('encodeTextByLocalTokenizerType: \'\' still encodes to []', async
     assert.deepEqual(await encodeTextByLocalTokenizerType('llama', ''), []);
 });
 
-await testCase('/current/*: a several-files model on Mistral\'s API gets the tekken file', async () => {
+await testCase('/current/*: multi-file Mistral API model uses tekken', async () => {
     const { TOKENIZER_SOURCES, getCacheFileName } = await import('../tokenizer-sources.js');
     const tekken = TOKENIZER_SOURCES.find(entry => entry.id === 'nemo-tekken');
     fs.writeFileSync(path.join(dataRoot, '_cache', getCacheFileName(tekken)), JSON.stringify({
@@ -237,7 +237,7 @@ await testCase('/current/*: a several-files model on Mistral\'s API gets the tek
 });
 
 {
-    await testCase('qwen2 download failure: no llama3.json load, a throw, and no new request for 60 s', async () => {
+    await testCase('qwen2 download failure: throws, no llama3.json load, no retry for 60 s', async () => {
         const readPaths = [];
         const realReadFile = fs.promises.readFile;
         fs.promises.readFile = function (file, ...rest) {
@@ -265,14 +265,14 @@ await testCase('/current/*: a several-files model on Mistral\'s API gets the tek
         assert.deepEqual(readPaths.filter(file => path.basename(file) === 'llama3.json'), [], 'no llama3.json load');
     });
 
-    await testCase('/command-r/encode: a failed download answers the estimate, not 0 tokens', async () => {
+    await testCase('/command-r/encode: failed download returns estimate, not 0 tokens', async () => {
         downloadRequests.length = 0;
         const response = await fetch(`${baseUrl}/command-r/encode`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' }, body: JSON.stringify({ text }),
         });
         assert.equal(response.status, 200);
         assert.deepEqual(await response.json(), { ids: [], count: guesstimate(text), chunks: [] });
-        assert.deepEqual(downloadRequests, ['https://github.com/SillyTavern/SillyTavern-Tokenizers/raw/main/command-r.json.gz'], 'the download was tried');
+        assert.deepEqual(downloadRequests, ['https://github.com/SillyTavern/SillyTavern-Tokenizers/raw/main/command-r.json.gz'], 'download attempted');
     });
 }
 
@@ -302,7 +302,7 @@ const unmappedState = { api: 'textgenerationwebui', type: 'generic', url: 'http:
 const remoteGemmaState = { api: 'textgenerationwebui', type: 'llamacpp', url: fakeUrl, model: 'gemma-2-9b-it', tokenizerSetting: tokenizers.BEST_MATCH };
 const remoteUnmappedState = { ...remoteGemmaState, model: 'some-unheard-of-model' };
 
-await testCase('/current/*: each route names the tokenizer it used', async () => {
+await testCase('/current/*: each route returns its tokenizer', async () => {
     const llama3Ids = await encodeTextByLocalTokenizerType('llama3', text);
     const expected = { id: tokenizers.LLAMA3, name: 'Llama 3', basis: 'local' };
     const check = (description, route) => {
@@ -329,10 +329,10 @@ await testCase('/current/*: each route names the tokenizer it used', async () =>
 
     const tokenizerReply = await postCurrent('tokenizer', { state: llama3State });
     check(tokenizerReply.tokenizer, 'tokenizer');
-    assert.deepEqual(Object.keys(tokenizerReply), ['counts_key', 'tokenizer'], 'the answer names the tokenizer as counts name theirs');
+    assert.deepEqual(Object.keys(tokenizerReply), ['counts_key', 'tokenizer'], 'reply keys: counts_key, tokenizer');
 });
 
-await testCase('/current/*: a registry entry picked in Advanced Formatting is named by the answer', async () => {
+await testCase('/current/*: returns the registry tokenizer chosen in Advanced Formatting', async () => {
     const { TOKENIZER_SOURCES } = await import('../tokenizer-sources.js');
     const qwen3 = TOKENIZER_SOURCES.find(entry => entry.id === 'qwen3');
     fs.copyFileSync(path.join(__dirname, '..', 'tokenizers', 'llama3.json'), path.join(dataRoot, '_cache', `${qwen3.sha256}.json`));
@@ -344,7 +344,7 @@ await testCase('/current/*: a registry entry picked in Advanced Formatting is na
     const counted = await postCurrent('count', { state, texts: [text] });
     assert.deepEqual(counted.counts, [standInIds.length]);
     assert.deepEqual(named(counted.tokenizer), expected, 'count');
-    assert.equal(counted.warnings, undefined, 'nothing was downloaded');
+    assert.equal(counted.warnings, undefined, 'no download warnings');
 
     const encoded = await postCurrent('encode', { state, texts: [text] });
     assert.deepEqual(encoded.ids, [standInIds]);
@@ -356,7 +356,7 @@ await testCase('/current/*: a registry entry picked in Advanced Formatting is na
     assert.deepEqual(named(decoded.tokenizer), expected, 'decode');
 });
 
-await testCase('/current/*: explicitTokenizer names the tokenizer on every api, chat completion included', async () => {
+await testCase('/current/*: explicitTokenizer applies on every api, including chat completion', async () => {
     const { TOKENIZER_SOURCES } = await import('../tokenizer-sources.js');
     const qwen3 = TOKENIZER_SOURCES.find(entry => entry.id === 'qwen3');
     fs.copyFileSync(path.join(__dirname, '..', 'tokenizers', 'llama3.json'), path.join(dataRoot, '_cache', `${qwen3.sha256}.json`));
@@ -369,7 +369,7 @@ await testCase('/current/*: explicitTokenizer names the tokenizer on every api, 
     assert.deepEqual(encoded.ids, [standInIds]);
     assert.equal(encoded.chunks[0].join(''), text, 'encode chunks');
     assert.deepEqual(named(encoded.tokenizer), expected, 'encode');
-    assert.equal(encoded.warnings, undefined, 'nothing was downloaded');
+    assert.equal(encoded.warnings, undefined, 'no download warnings');
 
     const decoded = await postCurrent('decode', { state, ids: standInIds, explicitTokenizer: tokenizers.QWEN3 });
     assert.equal(decoded.text, text);
@@ -380,7 +380,7 @@ await testCase('/current/*: explicitTokenizer names the tokenizer on every api, 
     assert.equal(textgen.tokenizer.id, tokenizers.QWEN3);
 });
 
-await testCase('/current/*: an explicitTokenizer that is not an explicit pick answers 400', async () => {
+await testCase('/current/*: non-explicit explicitTokenizer returns 400', async () => {
     const state = { api: 'openai', source: 'openai', model: 'gpt-4o' };
     for (const explicitTokenizer of [tokenizers.API_CURRENT, tokenizers.BEST_MATCH, 1000, 'QWEN3', 'gpt-4o']) {
         const response = await fetch(`${baseUrl}/current/encode`, {
@@ -391,7 +391,7 @@ await testCase('/current/*: an explicitTokenizer that is not an explicit pick an
     }
 });
 
-await testCase('/current/count: chat-completion messages are counted by the model\'s tokenizer, which the answer names', async () => {
+await testCase('/current/count: chat completion messages use and return the model tokenizer', async () => {
     const state = { api: 'openai', source: 'openai', model: 'gpt-4o' };
     const counted = await postCurrent('count', { state, messages });
     assert.equal(counted.count, await countChatCompletionMessages(await resolveTokenizer(state), messages));
@@ -399,7 +399,7 @@ await testCase('/current/count: chat-completion messages are counted by the mode
     assert.deepEqual({ id, name, model, basis, key }, { id: tokenizers.OPENAI, name: 'gpt-4o', model: 'gpt-4o', basis: 'local', key: 'openai|openai||gpt-4o|openai' });
 });
 
-await testCase('/current/count: messages_each counts each chat-completion message on its own', async () => {
+await testCase('/current/count: messages_each counts each message separately', async () => {
     const state = { api: 'openai', source: 'openai', model: 'gpt-4o' };
     const each = [{ content: 'Hello there.' }, { content: 'A second, longer message to count.' }];
     const counted = await postCurrent('count', { state, messages_each: each });
@@ -408,7 +408,7 @@ await testCase('/current/count: messages_each counts each chat-completion messag
     assert.deepEqual(counted.counts, [one.count, two.count]);
 });
 
-await testCase('/current/*: the answer carries the server-built `dropped` wording for the browser to fill in', async () => {
+await testCase('/current/*: returns messages.dropped templates', async () => {
     const unmapped = (await postCurrent('tokenizer', { state: unmappedState })).tokenizer;
     assert.deepEqual(unmapped.messages, {
         dropped: {
@@ -426,7 +426,7 @@ await testCase('/current/*: the answer carries the server-built `dropped` wordin
     assert.equal(local.messages.dropped.one, 'Left out {count} entry that need token ids, because the Llama 3 tokenizer failed: {entries}');
 });
 
-await testCase('/current/*: the answer carries the server-built `trim-estimate` and unknown-model wording, the same as a send\'s', async () => {
+await testCase('/current/*: returns trimEstimate and unknownModel messages matching send warnings', async () => {
     const { sendTokenizerWarnings, createTokenizerOutcome } = await import('../tokenizer-resolve.js');
     const unknownModel = 'No tokenizer is known for this model, so token counts are estimates. A tokenizer can be picked in Advanced Formatting → Tokenizer.';
     for (const state of [llama3State, remoteGemmaState]) {
@@ -441,7 +441,7 @@ await testCase('/current/*: the answer carries the server-built `trim-estimate` 
     assert.equal(remote.messages.trimEstimate, 'The backend\'s tokenizer failed, so the prompt was fitted to the context by an estimated token count.');
 });
 
-await testCase('/current/*: a failing llama.cpp /tokenize with a gemma-2 model counts with gemma, basis fallback', async () => {
+await testCase('/current/*: failing llama.cpp /tokenize with gemma-2 uses gemma, basis fallback', async () => {
     fakeTokenizeMode = 'fail';
     fakeTokenizeCalls = 0;
     const gemmaIds = await encodeTextByLocalTokenizerType('gemma', text);
@@ -456,10 +456,10 @@ await testCase('/current/*: a failing llama.cpp /tokenize with a gemma-2 model c
     const encoded = await postCurrent('encode', { state: remoteGemmaState, texts: [text] });
     assert.deepEqual(encoded.ids, [gemmaIds]);
     assert.equal(encoded.tokenizer.basis, 'fallback');
-    assert.equal(fakeTokenizeCalls, 2, 'the remote is tried on every request');
+    assert.equal(fakeTokenizeCalls, 2, 'remote tried on every request');
 });
 
-await testCase('/current/*: an unmapped model gets estimate counts, basis unknown', async () => {
+await testCase('/current/*: unmapped model: estimate counts, basis unknown', async () => {
     const counted = await postCurrent('count', { state: unmappedState, texts: [text] });
     assert.deepEqual(counted.counts, [guesstimate(text)]);
     assert.deepEqual({ id: counted.tokenizer.id, basis: counted.tokenizer.basis }, { id: tokenizers.NONE, basis: 'unknown' });
@@ -480,7 +480,7 @@ await testCase('/current/*: an unmapped model gets estimate counts, basis unknow
     assert.equal(trimmedStart.tokenizer.basis, 'unknown');
 });
 
-await testCase('/current/trim: the same text as encode-slice-decode for a local tokenizer', async () => {
+await testCase('/current/trim: matches encode-slice-decode for a local tokenizer', async () => {
     const ids = await encodeTextByLocalTokenizerType('llama3', text);
     const limit = 4;
     for (const [direction, slice] of [['start', ids.slice(0, limit)], ['end', ids.slice(-limit)]]) {
@@ -496,7 +496,7 @@ await testCase('/current/trim: the same text as encode-slice-decode for a local 
 const ignoreMergesText = 'Ở Việt Nam, việc này có nhiều điều hợp lý; jeho každý характер değişti.';
 const ignoreMergesIds = [5080, 252, 101798, 31074, 11, 100769, 97635, 29876, 100937, 101309, 100827, 101226, 26, 101503, 112357, 105670, 409, 44907, 7370, 10462, 13];
 
-await testCase('llama3.json: /llama3/* and /current/* give the reference ids where ignore_merges matters', async () => {
+await testCase('llama3.json: /llama3/* and /current/* match reference ids with ignore_merges', async () => {
     const legacy = await postTokenizer('/llama3/encode', '', { text: ignoreMergesText });
     assert.deepEqual({ ids: legacy.ids, count: legacy.count }, { ids: ignoreMergesIds, count: ignoreMergesIds.length }, '/llama3/encode');
     assert.equal(legacy.chunks.join(''), ignoreMergesText, '/llama3/encode chunks');
@@ -508,22 +508,22 @@ await testCase('llama3.json: /llama3/* and /current/* give the reference ids whe
     assert.deepEqual(counted.counts, [ignoreMergesIds.length], '/current/count');
 });
 
-await testCase('llama3.json: chat-completion message counts give the reference count where ignore_merges matters', async () => {
+await testCase('llama3.json: chat completion counts match reference with ignore_merges', async () => {
     const llama3Messages = [{ content: ignoreMergesText }];
 
     const state = { api: 'openai', source: 'openrouter', model: 'meta-llama/llama-3-70b-instruct' };
     const current = await postCurrent('count', { state, messages: llama3Messages });
-    assert.deepEqual({ id: current.tokenizer.id, basis: current.tokenizer.basis }, { id: tokenizers.LLAMA3, basis: 'local' }, 'the model maps to llama3');
+    assert.deepEqual({ id: current.tokenizer.id, basis: current.tokenizer.basis }, { id: tokenizers.LLAMA3, basis: 'local' }, 'model maps to llama3');
     assert.equal(current.count, ignoreMergesIds.length);
 });
 
-await testCase('/current/*: a working remote tokenizer with an exact local copy decodes and trims with the copy', async () => {
+await testCase('/current/*: remote tokenizer with exact local copy: decode and trim use the copy', async () => {
     fakeTokenizeMode = 'ok';
     const gemmaIds = await encodeTextByLocalTokenizerType('gemma', text);
     const remoteTokenizer = { id: tokenizers.API_TEXTGENERATIONWEBUI, basis: 'remote' };
 
     const counted = await postCurrent('count', { state: remoteGemmaState, texts: [text] });
-    assert.deepEqual(counted.counts, [text.length], 'counted by the remote');
+    assert.deepEqual(counted.counts, [text.length], 'remote count');
     assert.deepEqual({ id: counted.tokenizer.id, basis: counted.tokenizer.basis }, remoteTokenizer);
 
     const decoded = await postCurrent('decode', { state: remoteGemmaState, ids: gemmaIds });
@@ -537,7 +537,7 @@ await testCase('/current/*: a working remote tokenizer with an exact local copy 
     assert.deepEqual({ id: trimmed.tokenizer.id, basis: trimmed.tokenizer.basis }, remoteTokenizer);
 });
 
-await testCase('/current/*: a working remote tokenizer with no local copy decodes to \'\' and trims by proportion of its count', async () => {
+await testCase('/current/*: remote tokenizer without local copy: decode returns \'\', trim is proportional', async () => {
     fakeTokenizeMode = 'ok';
     const decoded = await postCurrent('decode', { state: remoteUnmappedState, ids: [1, 2, 3] });
     assert.equal(decoded.text, '');
@@ -553,7 +553,7 @@ await testCase('/current/*: a working remote tokenizer with no local copy decode
     assert.deepEqual({ id: tokenizerReply.tokenizer.id, basis: tokenizerReply.tokenizer.basis }, { id: tokenizers.API_TEXTGENERATIONWEBUI, basis: 'remote' });
 });
 
-await testCase('/current/*: a request without state answers 400', async () => {
+await testCase('/current/*: missing state returns 400', async () => {
     for (const route of ['count', 'encode', 'decode', 'trim', 'tokenizer']) {
         const response = await fetch(`${baseUrl}/current/${route}`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' }, body: JSON.stringify({ texts: [text] }),
@@ -584,14 +584,14 @@ writeSecret({ root: dataRoot }, 'api_key_llamacpp', 'textgen-llamacpp-key');
 const tokenizeBodies = () => stepFake.requests.filter(r => r.path === '/tokenize').map(r => r.body);
 const resetStepFake = () => { stepFake.fail = false; stepFake.requests.length = 0; stepFake.props = {}; };
 
-await testCase('/current/count: a single field sent to llama.cpp carries no add_special, as upstream (a guard: passes before)', async () => {
+await testCase('/current/count: single field to llama.cpp has no add_special (regression guard)', async () => {
     resetStepFake();
     const counted = await postCurrent('count', { state: stepTextgenState, texts: [text] });
     assert.deepEqual(counted.counts, [Buffer.byteLength(text)]);
     assert.deepEqual(tokenizeBodies(), [{ model: 'gemma-2-9b-it', content: text }]);
 });
 
-await testCase('/current/count with promptStart: llama.cpp /tokenize gets add_special: true, as a generation tokenizes its prompt', async () => {
+await testCase('/current/count with promptStart: llama.cpp /tokenize gets add_special: true', async () => {
     resetStepFake();
     const counted = await postCurrent('count', { state: stepTextgenState, texts: [text], promptStart: true });
     assert.deepEqual(counted.counts, [Buffer.byteLength(text)]);
@@ -599,7 +599,7 @@ await testCase('/current/count with promptStart: llama.cpp /tokenize gets add_sp
     assert.equal(counted.tokenizer.basis, 'remote');
 });
 
-await testCase('/current/count with promptStart and /tokenize failing: the estimate, basis failed, no local copy', async () => {
+await testCase('/current/count with promptStart, /tokenize failing: estimate, basis failed', async () => {
     resetStepFake();
     stepFake.fail = true;
     const counted = await postCurrent('count', { state: stepTextgenState, texts: [text], promptStart: true });
@@ -608,7 +608,7 @@ await testCase('/current/count with promptStart and /tokenize failing: the estim
     assert.deepEqual(counted.warnings.map(w => w.kind), ['estimate']);
 });
 
-await testCase('/current/*: with /tokenize failing, a single field\'s local-copy ids have no BOS (a guard: passes before)', async () => {
+await testCase('/current/*: /tokenize failing: local-copy ids for a single field have no BOS (regression guard)', async () => {
     resetStepFake();
     stepFake.fail = true;
     const gemmaIds = await encodeTextByLocalTokenizerType('gemma', text);
@@ -616,11 +616,11 @@ await testCase('/current/*: with /tokenize failing, a single field\'s local-copy
     assert.deepEqual(encoded.ids, [gemmaIds]);
     assert.equal(encoded.tokenizer.basis, 'fallback');
     assert.notEqual(encoded.ids[0][0], 2, 'no BOS first');
-    assert.equal(tokenizeBodies().length, 1, 'llama.cpp was tried first');
-    assert.equal('add_special' in tokenizeBodies()[0], false, 'and asked for no BOS');
+    assert.equal(tokenizeBodies().length, 1, 'llama.cpp tried first');
+    assert.equal('add_special' in tokenizeBodies()[0], false, 'no add_special requested');
 });
 
-await testCase('/current/encode on llama.cpp: chunks from its with_pieces answer, byte pieces merged until they decode', async () => {
+await testCase('/current/encode on llama.cpp: chunks from with_pieces, byte pieces merged until decodable', async () => {
     resetStepFake();
     const sample = 'aé東';
     const encoded = await postCurrent('encode', { state: stepTextgenState, texts: [sample, ''] });
@@ -629,10 +629,10 @@ await testCase('/current/encode on llama.cpp: chunks from its with_pieces answer
     assert.equal(tokenizeBodies()[0].with_pieces, true);
     stepFake.fail = true;
     const failed = await postCurrent('encode', { state: stepTextgenState, texts: [sample] });
-    assert.deepEqual(failed.chunks, [null], 'no chunks from the local copy: they come only from the backend');
+    assert.deepEqual(failed.chunks, [null], 'no chunks from the local copy');
 });
 
-await testCase('/current/count, chat completion at a custom URL that is llama.cpp: messages counted by its /tokenize', async () => {
+await testCase('/current/count, chat completion at a custom llama.cpp URL: counts via /tokenize', async () => {
     resetStepFake();
     const counted = await postCurrent('count', { state: stepCustomState, messages });
     assert.equal(counted.count, Buffer.byteLength(`user\n\n${text}`));
@@ -640,7 +640,7 @@ await testCase('/current/count, chat completion at a custom URL that is llama.cp
     assert.equal(counted.tokenizer.key, `openai|custom|${stepUrl}|gemma-2-9b-it|api_textgenerationwebui`, 'keyed like textgen llama.cpp');
 });
 
-await testCase('/current/count, chat completion at a custom llama.cpp URL with no model setting: the name from /props model_alias, no /v1/models', async () => {
+await testCase('/current/count, custom llama.cpp URL without model: uses /props model_alias, no /v1/models', async () => {
     const { clearLlamaCppPropsMemory } = await import('../llamacpp-props.js');
     clearLlamaCppPropsMemory();
     resetStepFake();
@@ -650,11 +650,11 @@ await testCase('/current/count, chat completion at a custom llama.cpp URL with n
     assert.equal(counted.count, Buffer.byteLength(`user\n\n${text}`));
     stepFake.fail = true;
     const fallback = await postCurrent('encode', { state: { ...stepTextgenState, model: '' }, texts: [text] });
-    assert.deepEqual(fallback.ids, [await encodeTextByLocalTokenizerType('gemma', text)], 'textgen too: the gemma copy, from model_alias');
+    assert.deepEqual(fallback.ids, [await encodeTextByLocalTokenizerType('gemma', text)], 'textgen: gemma copy via model_alias');
     assert.equal(stepFake.requests.some(r => r.path === '/v1/models'), false);
 });
 
-await testCase('countChatCompletionMessages: tokenizerSlot names the tokenizer that counted, null for the estimate', async () => {
+await testCase('countChatCompletionMessages: tokenizer is the counting tokenizer, null for estimate', async () => {
     resetStepFake();
     const gpt4 = { id: tokenizers.OPENAI, model: 'gpt-4', name: 'OpenAI' };
     const llamaCpp = { url: stepUrl, model: 'gemma-2-9b-it', headers: {} };
@@ -666,23 +666,23 @@ await testCase('countChatCompletionMessages: tokenizerSlot names the tokenizer t
     };
 
     const local = { kind: 'local', ...gpt4, basis: 'local', localCopy: null };
-    assert.equal((await countWith(local)).tokenizer, local, 'a local resolution');
+    assert.equal((await countWith(local)).tokenizer, local, 'local resolution');
     const counting = await countWith(remote);
-    assert.equal(counting.tokenizer, remote, 'a working remote');
+    assert.equal(counting.tokenizer, remote, 'working remote');
     assert.equal(counting.count, Buffer.byteLength(`user\n\n${text}`));
 
     stepFake.fail = true;
     const byCopy = await countWith(remote);
-    assert.equal(byCopy.tokenizer, gpt4, 'a failing remote answered by its copy');
+    assert.equal(byCopy.tokenizer, gpt4, 'failing remote: local copy');
     assert.equal(byCopy.count, await countChatCompletionMessages(local, messages));
 
     const estimate = { kind: 'estimate', id: tokenizers.NONE, name: 'Estimate', basis: 'unknown', localCopy: null };
-    assert.deepEqual(await countWith(estimate), { count: guesstimate(JSON.stringify(messages)), tokenizer: null }, 'an estimate resolution');
+    assert.deepEqual(await countWith(estimate), { count: guesstimate(JSON.stringify(messages)), tokenizer: null }, 'estimate resolution');
     assert.deepEqual(await countWith({ ...remote, localCopy: null }), { count: guesstimate(JSON.stringify(messages)), tokenizer: null }, 'everything failing');
     resetStepFake();
 });
 
-await testCase('computeLogitBias at a custom llama.cpp URL: with a storedEncoder, a second call after writeBack encodes nothing; without one, every call encodes', async () => {
+await testCase('computeLogitBias, custom llama.cpp URL: storedEncoder skips encoding after writeBack', async () => {
     const { createLlamaCppPropsCheck } = await import('../llamacpp-props.js');
     const { createStoredEncoder, writeBack } = await import('../token-count-store.js');
     resetStepFake();
@@ -704,19 +704,19 @@ await testCase('computeLogitBias at a custom llama.cpp URL: with a storedEncoder
     };
     try {
         const plain = await bias(false);
-        assert.deepEqual(plain, { result: expected, dropped: [], pending: { counts: [], ids: [] }, encoded: ['hi', 'hello'] }, 'without a storedEncoder: as before');
+        assert.deepEqual(plain, { result: expected, dropped: [], pending: { counts: [], ids: [] }, encoded: ['hi', 'hello'] }, 'no storedEncoder: plain result');
         const plainAgain = await bias(false);
-        assert.deepEqual(plainAgain.encoded, ['hi', 'hello'], 'without a storedEncoder: encoded again');
+        assert.deepEqual(plainAgain.encoded, ['hi', 'hello'], 'no storedEncoder: encodes again');
 
         const first = await bias(true);
         assert.deepEqual(first.result, expected);
-        assert.deepEqual(first.encoded, ['hi', 'hello'], 'nothing stored yet: both entries encoded');
-        assert.deepEqual(first.pending.ids.map(row => Array.from(row.ids)), [[0, 1], [0, 1, 2, 3, 4]], 'each encoded entry pending');
+        assert.deepEqual(first.encoded, ['hi', 'hello'], 'empty store: both entries encoded');
+        assert.deepEqual(first.pending.ids.map(row => Array.from(row.ids)), [[0, 1], [0, 1, 2, 3, 4]], 'encoded entries pending');
         await writeBack(directories, first.pending);
 
         const second = await bias(true);
-        assert.deepEqual(second.encoded, [], 'after writeBack: nothing encoded');
-        assert.deepEqual(second.result, first.result, 'the same bias map');
+        assert.deepEqual(second.encoded, [], 'after writeBack: no encoding');
+        assert.deepEqual(second.result, first.result, 'same bias map');
         assert.deepEqual(second.dropped, []);
     } finally {
         resetStepFake();
@@ -743,7 +743,7 @@ await testCase('computeLogitBias at a custom llama.cpp URL: with a storedEncoder
         stepFake.props = { model_path: '/models/current.gguf' };
     };
 
-    await testCase('/current/count on llama.cpp: a miss is stored after its response, without its padding', async () => {
+    await testCase('/current/count on llama.cpp: miss stored after response, without padding', async () => {
         storedState();
         const missed = 'a /current/count miss';
         const hash = tokenKeyHash(TOKEN_KEY_KINDS.TEXT, missed);
@@ -757,7 +757,7 @@ await testCase('computeLogitBias at a custom llama.cpp URL: with a storedEncoder
         assert.equal(await stored(() => readCount(directories, identity, tokenKeyHash(TOKEN_KEY_KINDS.PROMPT, promptText))), Buffer.byteLength(promptText));
     });
 
-    await testCase('/current/encode on llama.cpp: a miss is stored with its chunks after its response', async () => {
+    await testCase('/current/encode on llama.cpp: miss stored with chunks after response', async () => {
         storedState();
         const missed = 'né東';
         const hash = tokenKeyHash(TOKEN_KEY_KINDS.IDS, missed);
@@ -766,7 +766,7 @@ await testCase('computeLogitBias at a custom llama.cpp URL: with a storedEncoder
         assert.deepEqual(await stored(() => readIdsRow(directories, identity, hash)), { ids: encoded.ids[0], chunks: encoded.chunks[0] });
     });
 
-    await testCase('/current/encode on llama.cpp: a row stored without chunks is a miss: /tokenize with pieces, the same answer, and the row gets its chunks', async () => {
+    await testCase('/current/encode on llama.cpp: row without chunks is a miss; refetched and chunks stored', async () => {
         storedState();
         const unchunked = 'oé';
         const hash = tokenKeyHash(TOKEN_KEY_KINDS.IDS, unchunked);
@@ -779,34 +779,34 @@ await testCase('computeLogitBias at a custom llama.cpp URL: with a storedEncoder
         assert.equal(await idsRowsRunning(), rowsBefore, 'no row added');
     });
 
-    await testCase('/current/count on llama.cpp: a text stored under the current identity makes no /tokenize and answers the same count', async () => {
+    await testCase('/current/count on llama.cpp: stored text skips /tokenize, same count', async () => {
         storedState();
         const message = 'a message the per-message counter counts twice';
         const fresh = await postCurrent('count', { state: stepTextgenState, texts: [message], padding: 0 });
         assert.deepEqual(fresh.counts, [Buffer.byteLength(message)]);
-        assert.deepEqual(tokenizeBodies().map(body => body.content), [message], 'the first count asks /tokenize');
+        assert.deepEqual(tokenizeBodies().map(body => body.content), [message], 'first count calls /tokenize');
         assert.equal(await stored(() => readCount(directories, identity, tokenKeyHash(TOKEN_KEY_KINDS.TEXT, message))), Buffer.byteLength(message));
 
         stepFake.requests.length = 0;
         const again = await postCurrent('count', { state: stepTextgenState, texts: [message], padding: 0 });
         assert.deepEqual(tokenizeBodies(), [], 'no /tokenize for the stored text');
-        assert.deepEqual(again.counts, fresh.counts, 'the same count');
-        assert.deepEqual(again.tokenizer, fresh.tokenizer, 'the same tokenizer answer');
+        assert.deepEqual(again.counts, fresh.counts, 'same count');
+        assert.deepEqual(again.tokenizer, fresh.tokenizer, 'same tokenizer');
     });
 
-    await testCase('/current/encode on llama.cpp: a text stored under the current identity makes no /tokenize and answers the same ids and chunks', async () => {
+    await testCase('/current/encode on llama.cpp: stored text skips /tokenize, same ids and chunks', async () => {
         storedState();
         const entry = 'a banned entry é東';
         const fresh = await postCurrent('encode', { state: stepTextgenState, texts: [entry] });
         assert.deepEqual(fresh.ids, [Array.from(Buffer.from(entry), (_, i) => i)]);
-        assert.deepEqual(tokenizeBodies().map(body => body.content), [entry], 'the first encode asks /tokenize');
+        assert.deepEqual(tokenizeBodies().map(body => body.content), [entry], 'first encode calls /tokenize');
         assert.notEqual(await stored(() => readIdsRow(directories, identity, tokenKeyHash(TOKEN_KEY_KINDS.IDS, entry))), null);
 
         stepFake.requests.length = 0;
         const again = await postCurrent('encode', { state: stepTextgenState, texts: [entry] });
         assert.deepEqual(tokenizeBodies(), [], 'no /tokenize for the stored text');
-        assert.deepEqual({ ids: again.ids, chunks: again.chunks }, { ids: fresh.ids, chunks: fresh.chunks }, 'the same ids and chunks');
-        assert.deepEqual(again.tokenizer, fresh.tokenizer, 'the same tokenizer answer');
+        assert.deepEqual({ ids: again.ids, chunks: again.chunks }, { ids: fresh.ids, chunks: fresh.chunks }, 'same ids and chunks');
+        assert.deepEqual(again.tokenizer, fresh.tokenizer, 'same tokenizer');
     });
 
     /**
@@ -824,30 +824,30 @@ await testCase('computeLogitBias at a custom llama.cpp URL: with a storedEncoder
         }
     };
 
-    await testCase('/current/count with the token tables failing to read: the fresh counts, and the request succeeds', async () => {
+    await testCase('/current/count, token table read failure: fresh counts, request succeeds', async () => {
         storedState();
         const texts = ['a count whose read throws', 'another count whose read throws'];
         const hashes = texts.map(t => tokenKeyHash(TOKEN_KEY_KINDS.TEXT, t));
         await writeBack(directories, { counts: [{ identity, hash: hashes[0], count: 999 }] });
         await withFailingTokenReads(async () => {
             const counted = await postCurrent('count', { state: stepTextgenState, texts, padding: 2 });
-            assert.deepEqual(counted.counts, texts.map(t => Buffer.byteLength(t) + 2), 'counted fresh, not the stored 999');
+            assert.deepEqual(counted.counts, texts.map(t => Buffer.byteLength(t) + 2), 'fresh count, not stored 999');
             const prompt = await postCurrent('count', { state: stepTextgenState, texts: [texts[1]], promptStart: true });
             assert.deepEqual(prompt.counts, [Buffer.byteLength(texts[1])]);
             const counted2 = await postCurrent('count', { state: stepCustomState, messages });
             assert.equal(counted2.count, Buffer.byteLength(`user\n\n${text}`));
         });
-        assert.deepEqual(tokenizeBodies().map(body => body.content).sort(), [...texts, texts[1], `user\n\n${text}`].sort(), 'every text went to /tokenize');
+        assert.deepEqual(tokenizeBodies().map(body => body.content).sort(), [...texts, texts[1], `user\n\n${text}`].sort(), 'all texts sent to /tokenize');
     });
 
-    await testCase('/current/encode with the token tables failing to read: the fresh ids and chunks, and the request succeeds', async () => {
+    await testCase('/current/encode, token table read failure: fresh ids and chunks, request succeeds', async () => {
         storedState();
         const sample = 'an encode whose read throws é';
         await writeBack(directories, { ids: [{ identity, hash: tokenKeyHash(TOKEN_KEY_KINDS.IDS, sample), ids: [7], chunks: ['x'] }] });
         const localIds = await encodeTextByLocalTokenizerType('llama3', sample);
         await withFailingTokenReads(async () => {
             const encoded = await postCurrent('encode', { state: stepTextgenState, texts: [sample] });
-            assert.deepEqual(encoded.ids, [Array.from(Buffer.from(sample), (_, i) => i)], 'the fresh ids, not the stored [7]');
+            assert.deepEqual(encoded.ids, [Array.from(Buffer.from(sample), (_, i) => i)], 'fresh ids, not stored [7]');
             assert.equal(encoded.chunks[0].join(''), sample);
             const local = await postCurrent('encode', { state: llama3State, texts: [sample] });
             assert.deepEqual(local.ids, [localIds]);

@@ -12,25 +12,25 @@ const first = writeSecret(directories, SECRET_KEYS.OPENAI, 'sk-first');
 const second = writeSecret(directories, SECRET_KEYS.OPENAI, 'sk-second');
 const proxy = writeSecret(directories, SECRET_KEYS.PROXY, 'proxy-pw', 'P');
 
-test('a connection sends exactly the secret its id names, whatever key holds it', () => {
+test('connectionSecret: returns the secret by id, regardless of key', () => {
     assert.equal(connectionSecret(directories, first), 'sk-first');
     assert.equal(connectionSecret(directories, second), 'sk-second');
-    assert.equal(connectionSecret(directories, proxy), 'proxy-pw', 'a proxy password is a secret like any other');
+    assert.equal(connectionSecret(directories, proxy), 'proxy-pw', 'proxy password by id');
 });
 
-test('no id, or an id naming nothing, sends no key', () => {
+test('connectionSecret: missing or unknown id returns empty', () => {
     assert.equal(connectionSecret(directories, null), '');
     assert.equal(connectionSecret(directories, ''), '');
     assert.equal(connectionSecret(directories, 'no-such-id'), '');
 });
 
-test('what isn\'t a connection\'s reads the key\'s newest value', () => {
+test('readSecret: without id returns the newest value for the key', () => {
     assert.equal(readSecret(directories, SECRET_KEYS.OPENAI), 'sk-second');
     assert.equal(readSecret(directories, SECRET_KEYS.OPENAI, first), 'sk-first');
     assert.equal(getAllSecrets(directories)[SECRET_KEYS.OPENAI], 'sk-second');
 });
 
-test('no secret is active: the state lists none, and writing or deleting one leaves the others as they were', () => {
+test('SecretManager: no active flag; delete keeps other secrets', () => {
     const manager = new SecretManager(directories);
     const state = manager.getSecretState()[SECRET_KEYS.OPENAI];
     assert.deepEqual(state?.map(secret => Object.keys(secret).sort()), [['id', 'label', 'value'], ['id', 'label', 'value']]);
