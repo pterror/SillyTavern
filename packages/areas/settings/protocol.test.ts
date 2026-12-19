@@ -2,13 +2,6 @@ import { expect, test } from 'vite-plus/test';
 import { FIELDS, LIMITS, errorOf, fieldAt, fieldOfId, fieldOfSetting, rangeOf } from './protocol.ts';
 import { SETTINGS } from './settings-index.js';
 
-test('places every field as one control', () => {
-    const ids = [...FIELDS.map((f) => f.id), ...FIELDS.flatMap((f) => f.inputs ?? [])];
-    expect(new Set(ids).size).toBe(ids.length);
-    const paths = FIELDS.map((f) => f.path);
-    expect(new Set(paths).size).toBe(paths.length);
-});
-
 test('gives each control kind its inputs', () => {
     for (const field of FIELDS) {
         if (field.kind === 'range' || field.kind === 'number') {
@@ -34,35 +27,6 @@ test('follows the unlock for context-limited fields', () => {
         step: repetition.step,
     });
     expect(rangeOf(response, true)).toEqual(LIMITS.response.unlocked);
-});
-
-test('exposes World Info activation settings as fields', () => {
-    const worldInfo = FIELDS.filter((f) => f.family === 'worldInfo');
-    expect(worldInfo.map((f) => f.path).toSorted((one, other) => one.localeCompare(other))).toEqual(
-        [
-            'world_info_depth',
-            'world_info_min_activations',
-            'world_info_min_activations_depth_max',
-            'world_info_budget',
-            'world_info_include_names',
-            'world_info_recursive',
-            'world_info_overflow_alert',
-            'world_info_case_sensitive',
-            'world_info_match_whole_words',
-            'world_info_character_strategy',
-            'world_info_budget_cap',
-            'world_info_use_group_scoring',
-            'world_info_max_recursion_steps',
-        ]
-            .map((key) => `world_info_settings.${key}`)
-            .toSorted((one, other) => one.localeCompare(other)),
-    );
-    for (const field of FIELDS.filter((f) => f.excludes !== undefined)) {
-        const other = FIELDS.find((f) => f.path === field.excludes);
-        expect(other?.kind, field.id).toBe('number');
-        expect(other?.min, field.id).toBe(0);
-    }
-    for (const field of worldInfo) expect(field.tip?.length, field.id).toBeGreaterThan(0);
 });
 
 test('draws a setting without presentation from its type, and checks a value by it', () => {

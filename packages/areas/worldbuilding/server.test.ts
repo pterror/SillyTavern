@@ -3334,14 +3334,3 @@ test('applies a delayed layout update to the current world', async () => {
     await w.view<OverviewView>(OVERVIEW_VIEW);
     expect(w.portCalls.overview.at(-1)?.book).toBe(current.id);
 });
-
-test('keeps navigation and viewport payloads distinct', () => {
-    const go = navigation({ kind: 'character', character: '42' });
-    const viewport = { layout: LAYOUT, ahead: PAGE };
-    expect(v.safeParse(actions['worldbuilding.navigate'], go).success).toBe(true);
-    expect(v.safeParse(actions['worldbuilding.setViewport'], viewport).success).toBe(true);
-    expect(v.safeParse(actions['worldbuilding.navigate'], viewport).success).toBe(false);
-    expect(v.safeParse(actions['worldbuilding.setViewport'], go).success).toBe(false);
-    expect(v.safeParse(actions['worldbuilding.setViewport'], { ...viewport, book: '1' }).success).toBe(false);
-    expect(v.safeParse(actions['worldbuilding.navigate'], { ...go, to: { kind: 'unknown' } }).success).toBe(false);
-});

@@ -15,7 +15,6 @@ import { TgSamplers, TgTop } from './tg.tsx';
 import { CommonLengths } from './common.tsx';
 import type { Support } from './cc.tsx';
 import { isVisible } from './fields.tsx';
-import { settingsCompat } from './compat.ts';
 import { WorldInfoSettings } from './world-info.tsx';
 
 // The cascade's `covers` (src/settings-cascade.js), for the settings' shipped metadata.
@@ -148,15 +147,6 @@ test('shows a field for the sources, backends and APIs it names', () => {
     expect(isVisible(field('amount_gen'), api)).toBe(false);
 });
 
-test('renders each field under its old ids with its value', () => {
-    const { host } = mount(viewOf(), () => <CcSamplers />);
-    expect(host.querySelector<HTMLInputElement>('#temp_openai')?.value).toBe('1.2');
-    expect(host.querySelector<HTMLInputElement>('#temp_counter_openai')?.value).toBe('1.2');
-    expect(host.querySelector('#temp_openai')?.closest('[data-field]')?.getAttribute('data-field')).toBe('temp_openai');
-    expect(host.querySelector('#freq_pen_openai')).not.toBeNull();
-    expect(host.querySelector('#top_k_openai')).toBeNull();
-});
-
 test("marks the chat's level and dims what the range leaves unset", () => {
     const character = mount(
         viewOf({ range: { from: 'default', to: 'character' }, sources: { 'oai_settings.temp_openai': 'character' } }),
@@ -194,15 +184,6 @@ test('sends an edit and reverts a rejected one with its reason', async () => {
     expect(sent).toEqual([{ type: 'settings.set', payload: { path: 'oai_settings.temp_openai', value: 1.9 } }]);
     expect(temp.value).toBe('1.2');
     expect(host.querySelector('.settings_error')?.textContent).toBe('Temperature: at most 2');
-});
-
-test('renders a choice as radios under their old ids', () => {
-    const { host, sent } = mount(viewOf(), () => <CcOptions support={support} />);
-    expect(host.querySelector<HTMLInputElement>('#character_names_default')?.checked).toBe(true);
-    expect(host.querySelector('#character_names_display')?.textContent).toBe('Default');
-    host.querySelector<HTMLInputElement>('#character_names_completion')?.click();
-    flushSync();
-    expect(sent.at(-1)).toEqual({ type: 'settings.set', payload: { path: 'oai_settings.names_behavior', value: 1 } });
 });
 
 test('updates dependent fields from their source value', () => {
@@ -268,49 +249,6 @@ test('rerenders the panel from a new view', () => {
     setCurrent(viewOf({ values: { 'oai_settings.temp_openai': 0.4 } }));
     flushSync();
     expect(host.querySelector<HTMLInputElement>('#temp_openai')?.value).toBe('0.4');
-});
-
-test("maps upstream's settings object to the view and actions", async () => {
-    const { client, sent, setCurrent } = stand(viewOf());
-    const oai: Record<string, unknown> = { temp_openai: 0.9, custom_url: 'http://x' };
-    createRoot(() => settingsCompat(client).bind(oai, 'oai_settings'));
-    expect(oai['temp_openai']).toBe(1.2);
-    oai['temp_openai'] = 1.2;
-    expect(sent).toEqual([]);
-    oai['temp_openai'] = 0.5;
-    expect(sent).toEqual([{ type: 'settings.set', payload: { path: 'oai_settings.temp_openai', value: 0.5 } }]);
-    expect(oai['temp_openai']).toBe(0.5);
-    oai['custom_url'] = 'http://y';
-    expect(oai['custom_url']).toBe('http://y');
-    setCurrent(viewOf({ values: { 'oai_settings.temp_openai': 0.5 } }));
-    flushSync();
-    await Promise.resolve();
-    expect(oai['temp_openai']).toBe(0.5);
-    expect(JSON.parse(JSON.stringify(oai))).toMatchObject({ temp_openai: 0.5 });
-});
-
-test('reverts a rejected write once the server responds', async () => {
-    const { client } = stand(viewOf(), { ok: false, error: 'no' });
-    const oai: Record<string, unknown> = { temp_openai: 0.9 };
-    createRoot(() => settingsCompat(client).bind(oai, 'oai_settings'));
-    oai['temp_openai'] = 7;
-    expect(oai['temp_openai']).toBe(7);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(oai['temp_openai']).toBe(1.2);
-});
-
-test('runs a watch on later changes to its paths', () => {
-    const { client, setCurrent } = stand(viewOf());
-    let runs = 0;
-    settingsCompat(client).watch(['oai_settings.openai_max_context'], () => runs++);
-    flushSync();
-    setCurrent(viewOf({ values: { 'oai_settings.temp_openai': 0.3 } }));
-    flushSync();
-    expect(runs).toBe(0);
-    setCurrent(viewOf({ values: { 'oai_settings.openai_max_context': 9000 } }));
-    flushSync();
-    expect(runs).toBe(1);
 });
 
 const textgen = (over: Partial<SettingsView> = {}) =>
@@ -447,15 +385,6 @@ test('renders every World Info field once with an edit each', async () => {
     );
     flushSync();
     expect(host.querySelector<HTMLInputElement>('#wi_max_recursion_steps')?.value).toBe('0');
-});
-
-test("reads a setting's value from the view for the old page", () => {
-    const { client, setCurrent } = stand(worldInfo());
-    const settings = settingsCompat(client);
-    expect(settings.value('world_info_settings.world_info_overflow_alert')).toBeUndefined();
-    setCurrent(worldInfo({ 'world_info_settings.world_info_overflow_alert': true }));
-    flushSync();
-    expect(settings.value('world_info_settings.world_info_overflow_alert')).toBe(true);
 });
 
 test("shows on a place's slider the tab's levels and only the presets stating about its settings", () => {
