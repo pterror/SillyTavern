@@ -17,8 +17,8 @@ const BYTES_PER_TOKEN = 3.35;
 export const TOKENIZER_SUPPORTED_KEY = 'tokenizationSupported';
 
 /**
- * The official tokenizer files'. They have no named route: `getTextTokens` and `decodeTextTokens` send them to
- * `/current/*` as `explicitTokenizer`, which the server honours on every API.
+ * Tokenizers backed by official tokenizer files. They have no named route: `getTextTokens` and `decodeTextTokens`
+ * pass them to `/current/*` as `explicitTokenizer`, which the server honors for every API.
  */
 const OFFICIAL_FILE_TOKENIZERS = {
     QWEN3: 'qwen3',
@@ -258,7 +258,7 @@ async function removeStoredTokenCache() {
     try {
         await localforage.createInstance({ name: 'SillyTavern_ChatCompletions' }).removeItem('tokenCache');
     } catch (e) {
-        console.log('Chat Completions: unable to remove the stored token cache', e);
+        console.log('removeStoredTokenCache: failed to remove tokenCache', e);
     }
 }
 
@@ -386,7 +386,7 @@ function showResponseWarnings(data) {
     try {
         showTokenizerWarnings(data?.warnings);
     } catch (error) {
-        console.error('Could not show the tokenizer warnings', error);
+        console.error('showResponseWarnings: showTokenizerWarnings failed', error);
     }
 }
 
@@ -448,16 +448,13 @@ function getCurrentTokenizerSync() {
     return getRememberedTokenizer() ?? askTokenizerSync(getTokenizerState());
 }
 
-/**
- * @returns {Promise<void>}
- */
 /** @type {string|null} */
 let refreshedKey = null;
 
 /**
- * Asks for the tokenizer as the settings choose it now. When it counts otherwise than the one the shown counts are of,
- * the answer carries the counts of everything shown: the chat's messages, the card's fields and every other text a
- * count is shown of, drafts among them; no count of the tokenizer before stays shown.
+ * Asks the server for the tokenizer the current settings select. If its `counts_key` differs from `refreshedKey`, the
+ * response carries recounts of everything displayed (chat messages, card fields, `shownTexts()` including drafts), and
+ * `countUnder` hides counts from the previous tokenizer.
  */
 async function refreshCurrentTokenizer() {
     const state = getTokenizerState();
@@ -495,7 +492,7 @@ export function showTrimEstimateWarning() {
     }
     const message = tokenizer.messages?.trimEstimate;
     if (typeof message !== 'string') {
-        console.warn('The prompt was fitted to the context by an estimated token count');
+        console.warn('showTrimEstimateWarning: prompt trimmed using an estimated token count');
         return;
     }
     showTokenizerWarnings([{ kind: 'trim-estimate', key: tokenizer.key, message }]);
@@ -552,10 +549,11 @@ export function getTokenizerBestMatch(forApi) {
 }
 
 /**
- * Texts counted by the server as the chosen connection counts them: the one action whose answer is a count.
+ * Counts `texts` on the server with the selected connection's tokenizer, via `/api/tokenizers/count`. Falls back to
+ * `guesstimate` on failure.
  * @param {string[]} texts
- * @returns {Promise<{ counts: number[], tokenizer: CurrentTokenizer|null, key: string|null }>} `key`: the tokenizer that
- *   counted them, as the answer to asking for the tokenizer names it; null for an estimate
+ * @returns {Promise<{ counts: number[], tokenizer: CurrentTokenizer|null, key: string|null }>} `key` is the tokenizer's
+ *   `countingKey` (as in `/current/tokenizer` responses); null for an estimate
  */
 export async function countWithConnection(texts) {
     try {
@@ -571,7 +569,7 @@ export async function countWithConnection(texts) {
         if (tokenizer) rememberTokenizer(JSON.stringify(getTokenizerState()), tokenizer);
         return { counts, tokenizer, key: typeof tokenCounts?.key === 'string' ? tokenCounts.key : null };
     } catch (error) {
-        console.error('Could not count the texts:', error);
+        console.error('countWithConnection: request failed:', error);
         return { counts: texts.map(text => guesstimate(text)), tokenizer: null, key: null };
     }
 }
@@ -611,9 +609,10 @@ function getTextTokensFromServer(endpoint, str) {
 }
 
 /**
- * Encodes a string with the current state's tokenizer through `/current/encode`, and remembers the tokenizer that answered.
+ * Encodes `str` with the current state's tokenizer via `/current/encode` and remembers the tokenizer in the response.
  * @param {string} str String to tokenize.
- * @returns {{ ids: number[], chunks: string[]|null, tokenizer: CurrentTokenizer|null }} Token ids (empty when the tokenizer has none for it), their chunks when given, and the tokenizer named in the response.
+ * @returns {{ ids: number[], chunks: string[]|null, tokenizer: CurrentTokenizer|null }} `ids` is empty when the
+ *   tokenizer can't encode; `chunks` is null when not returned
  */
 export function encodeCurrentTokens(str) {
     const state = getTokenizerState();
@@ -630,9 +629,9 @@ export function encodeCurrentTokens(str) {
 }
 
 /**
- * Encodes a string with the current state's tokenizer through `/current/encode`.
+ * Encodes `str` with the current state's tokenizer via `/current/encode`.
  * @param {string} str String to tokenize.
- * @returns {number[]} Array of token ids; empty when the tokenizer has none for it.
+ * @returns {number[]} Token ids; empty when the tokenizer can't encode.
  */
 function getTextTokensFromCurrent(str) {
     return encodeCurrentTokens(str).ids;
@@ -642,11 +641,11 @@ function getTextTokensFromCurrent(str) {
 const REGISTRY_TOKENIZERS = Object.values(OFFICIAL_FILE_TOKENIZERS);
 
 /**
- * Encodes a string with the tokenizer the caller named, through `/current/encode` as `explicitTokenizer`.
- * The response isn't the on-screen state's tokenizer, so it isn't remembered.
+ * Encodes `str` with `tokenizerType` via `/current/encode` as `explicitTokenizer`. Not remembered, since it isn't
+ * the current state's tokenizer.
  * @param {string} tokenizerType A REGISTRY_TOKENIZERS value.
  * @param {string} str String to tokenize.
- * @returns {number[]} Array of token ids, with their `chunks` when given, like a named route's.
+ * @returns {number[]} Token ids, with a `chunks` property when returned (same shape as the named routes).
  */
 function getTextTokensFromExplicit(tokenizerType, str) {
     const state = getTokenizerState();
@@ -662,8 +661,8 @@ function getTextTokensFromExplicit(tokenizerType, str) {
 }
 
 /**
- * Decodes token ids with the tokenizer the caller named, through `/current/decode` as `explicitTokenizer`.
- * The response isn't the on-screen state's tokenizer, so it isn't remembered.
+ * Decodes `ids` with `tokenizerType` via `/current/decode` as `explicitTokenizer`. Not remembered, since it isn't
+ * the current state's tokenizer.
  * @param {string} tokenizerType A REGISTRY_TOKENIZERS value.
  * @param {number[]} ids Array of token ids
  * @returns {({ text: string, chunks: string[] })} Decoded token text and chunks. Empty on failure.
