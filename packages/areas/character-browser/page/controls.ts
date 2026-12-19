@@ -68,7 +68,7 @@ export type ControlPorts = {
     moreTags(element: HTMLElement, retry: boolean): void;
     removeFolder(this: void, id: string): void;
     saved: SavedPorts;
-    // What the search box is called, for assistive technology; translated here.
+    // Accessible name of the search box; the component translates it.
     searchLabel?: string;
 };
 
@@ -77,7 +77,7 @@ export type GroupFilterPorts = Pick<ControlPorts, 'tagAction' | 'moreTags'> & {
     visible(): void;
 };
 
-/** An element id, with the prefix a list puts before its own when another list may be drawn at once */
+/** `prefix` keeps ids unique when several lists render at once. */
 export function elementId(prefix: string | undefined, name: string): string {
     return prefix === undefined || prefix === '' ? name : `${prefix}-${name}`;
 }

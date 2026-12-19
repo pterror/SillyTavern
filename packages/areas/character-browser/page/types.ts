@@ -1,7 +1,7 @@
 import type { TagChip } from '@st/page/tags';
 import type { Named } from '@st/page/name';
 
-/** A presentation of the repository's latest server answer, never a second character store. */
+/** Snapshot of the repository's latest server answer; not a second character store. */
 export type Row = {
     id: string;
     entity: string;

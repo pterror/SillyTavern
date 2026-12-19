@@ -3,7 +3,7 @@ import { useUi } from '@st/page/context';
 import { TagChips } from '@st/page/tags';
 import type { Controls, ControlPorts } from './controls.ts';
 
-/** Selected folder filters; removing one leaves the other selections intact. */
+/** Removing a folder chip keeps the other selected folders. */
 export function FolderBreadcrumbs(props: { controls: Controls; old: ControlPorts }) {
     const { t } = useUi();
     return (

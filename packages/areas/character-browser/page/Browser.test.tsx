@@ -81,7 +81,7 @@ test('sends intents for row activation and keyboard selection', async () => {
     const first = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
     first.click();
     await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledWith('character', 'a.png', false));
-    // With Ctrl or the middle button, in a permanent tab (docs/design/tabs.md, "Opening").
+    // Ctrl-click and middle-click open a permanent tab (docs/design/tabs.md, "Opening").
     await vi.waitFor(() => expect(s.actions.busy()).toBe(false));
     first.dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true }));
     await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenLastCalledWith('character', 'a.png', true));

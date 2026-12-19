@@ -6,16 +6,16 @@ import { elementId } from './controls.ts';
 import type { Row } from './types.ts';
 
 export type BulkAction = 'favorite' | 'tag' | 'duplicate' | 'persona' | 'delete';
-// An action a list offers on its selection in place of the character list's (BulkAction); `label` is translated here.
+// A list-specific bulk action, replacing the default `BulkAction` set; `BulkControls` translates `label`.
 export type BulkItem = { id: string; label: string; icon: string };
 export type ActionView = { selecting: boolean; selected: string[]; count: number; approximate: boolean; all: boolean };
 export type ActionPorts = {
     mode(selecting: boolean): void;
     all(): void;
     toggle(id: string, position: number, shift: boolean): void;
-    // `permanent`: opened with Ctrl, Alt, Cmd or the middle button, in a permanent tab rather than the preview tab.
+    // `permanent`: Ctrl, Alt, Cmd or middle button; opens a permanent tab instead of the preview tab.
     activate(type: Row['type'], id: string, permanent?: boolean): Promise<void>;
-    // A BulkAction, or the id of one of the list's own (BulkItem).
+    // A `BulkAction`, or a `BulkItem` id.
     bulk(action: string): Promise<void>;
 };
 
@@ -52,7 +52,7 @@ export function createCharacterActions() {
 }
 
 export type CharacterActions = ReturnType<typeof createCharacterActions>;
-// A character row the menu was opened on: its avatar, and `leave` taking back the selection the opening made.
+// Row the context menu opened on; `leave` undoes the selection change made by opening it.
 export type MenuRow = { avatar: string; leave(): void };
 export type RowActions = { state: CharacterActions; old: ActionPorts; menu(anchor: Anchor, row?: MenuRow): void };
 
@@ -65,8 +65,8 @@ const BULK_ACTIONS: readonly { id: BulkAction; label: string }[] = [
 ];
 
 /**
- * A list's bulk actions as commands: `items`, the list's own, or the character list's. Lists offering the same
- * action register the same id; `applies` says whether this list is the one it acts on now.
+ * Commands for `items`, or `BULK_ACTIONS` if absent. Lists sharing an action register the same command id;
+ * `applies` tells whether this list is the current target.
  */
 export function actionMenu(
     state: CharacterActions,

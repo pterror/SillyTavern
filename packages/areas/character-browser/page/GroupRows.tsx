@@ -6,10 +6,9 @@ import type { createBrowser } from './Browser.tsx';
 import type { RowActions } from './Actions.tsx';
 import type { MemberPorts, MemberAction, Row } from './types.ts';
 
-// The group editor's rows: a character with its member actions, chosen by a click while its list is selecting; a
-// folder, opened by a click.
 const BACK_ICON = 'fa-right-from-bracket fa-flip-horizontal';
 
+// Group editor rows: while the list is selecting, a click toggles a character row; a click opens a folder row.
 export function GroupRows(props: {
     browser: ReturnType<typeof createBrowser>;
     actions?: RowActions | undefined;

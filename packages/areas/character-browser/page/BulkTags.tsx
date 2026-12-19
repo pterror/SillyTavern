@@ -23,7 +23,7 @@ export function BulkTags(props: {
     state: ReturnType<typeof createBulkTags>;
     old: BulkTagPorts;
     input: () => JSX.Element;
-    // Put before its elements' ids, as its list's controls' are.
+    // Same as the list controls' `idPrefix`.
     idPrefix?: string | undefined;
 }) {
     const { t } = useUi();
