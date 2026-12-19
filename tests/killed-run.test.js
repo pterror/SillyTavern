@@ -52,9 +52,9 @@ async function eventually(what, done) {
  */
 async function told(name) {
     const file = path.join(out, `${name}.json`);
-    await eventually(`${name} told its run`, () => fs.existsSync(file));
+    await eventually(`${name} wrote its run file`, () => fs.existsSync(file));
     const { runRoot, dir, parent, pids, waitedPidFile } = JSON.parse(fs.readFileSync(file, 'utf8'));
-    await eventually(`${name}'s waited child told its pid`, () => fs.existsSync(waitedPidFile) && fs.readFileSync(waitedPidFile, 'utf8') !== '');
+    await eventually(`${name}'s waited child wrote its pid`, () => fs.existsSync(waitedPidFile) && fs.readFileSync(waitedPidFile, 'utf8') !== '');
     return { runRoot, dir, parent, pids: [...pids, Number(fs.readFileSync(waitedPidFile, 'utf8'))] };
 }
 
@@ -63,16 +63,16 @@ function startNextRun() {
         '-e',
         `import { closeRunRoot, openRunRoot } from ${JSON.stringify(path.join(testsDir, 'util', 'temp-run-root.js'))}; closeRunRoot(openRunRoot('next'));`,
     ], { env: outsideAnyRun(), stdio: 'inherit' });
-    return new Promise((resolve, reject) => next.once('exit', code => (code === 0 ? resolve(undefined) : reject(new Error(`the next run exited ${code}`)))));
+    return new Promise((resolve, reject) => next.once('exit', code => (code === 0 ? resolve(undefined) : reject(new Error(`startNextRun exited ${code}`)))));
 }
 
 /**
  * @param {string[]} args the suite's command line after bun
  * @param {string[]} names the fixtures the suite runs
- * @param {boolean} [startedByCli] whether the command is a CLI that starts the runner, which the fixtures' parent is
+ * @param {boolean} [startedByCli] true when the command is a CLI that spawns the runner, so the fixtures' parent is the runner, not suite.pid
  */
 async function killPartway(args, names, startedByCli = false) {
-    // Its own process group, which the kill takes down whole: every process the suite started, however it was started.
+    // detached puts the suite in its own process group, so process.kill(-pid) reaches every process it started.
     const suite = spawn(process.execPath, args, { cwd: testsDir, env: outsideAnyRun(), stdio: 'ignore', detached: true });
     const exited = new Promise(resolve => suite.once('exit', resolve));
     try {
@@ -88,7 +88,7 @@ async function killPartway(args, names, startedByCli = false) {
         expect(path.basename(runRoot).startsWith(`st-test-run-${runner}-`)).toBe(true);
         process.kill(-(/** @type {number} */ (suite.pid)), 'SIGKILL');
         await exited;
-        await eventually('every process of the killed run died with it', () => !pids.some(running));
+        await eventually('all processes of the killed run exited', () => !pids.some(running));
         expect(fs.existsSync(runRoot)).toBe(true);
 
         await startNextRun();
@@ -102,7 +102,7 @@ async function killPartway(args, names, startedByCli = false) {
     }
 }
 
-(process.platform === 'linux' ? describe : describe.skip)('a suite killed with SIGKILL partway', () => {
+(process.platform === 'linux' ? describe : describe.skip)('temp-run-root: suite killed with SIGKILL partway', () => {
     test('bun test: leaves no directory and no process once the next run starts', async () => {
         await expect(killPartway([
             'test', '--isolate', '--timeout=600000', path.join(fixtures, 'bun.fixture.js'),
@@ -123,7 +123,7 @@ async function killPartway(args, names, startedByCli = false) {
         ], ['vitest-a', 'vitest-b'], true)).resolves.toBeUndefined();
     }, 120_000);
 
-    test('the next run kills a process left of a dead run, and removes its root', async () => {
+    test('openRunRoot: kills a leftover process of a dead run and removes its run root', async () => {
         const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
         await new Promise(resolve => gone.once('exit', resolve));
         const deadRoot = fs.mkdtempSync(path.join(path.dirname(testTmpdir()), `st-test-run-${gone.pid}-1-dead-`));
