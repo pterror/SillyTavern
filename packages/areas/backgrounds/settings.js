@@ -1,9 +1,9 @@
 import { setting } from '../settings/setting.js';
 
-// The Backgrounds page's settings, which its place shows in this order.
+// Backgrounds page settings, in display order.
 
 export const BACKGROUND_NAME = setting('background/name', { page: ['background.name'], subject: 'background' });
-// The Backgrounds page's options; their values are @st/backgrounds' FITTINGS, SORT_ORDERS and TILE_SIZE.
+// Values must match FITTINGS, SORT_ORDERS and TILE_SIZE in @st/backgrounds.
 export const BACKGROUND_FITTING = setting('background/fitting', {
     page: ['background.fitting'],
     subject: 'background',
@@ -41,7 +41,7 @@ export const BACKGROUND_SORT_ORDER = setting('background/sort_order', {
         { value: 'oldest', label: 'Oldest' },
     ],
 });
-// None: the page's own width.
+// Unset: tiles fit the page width.
 export const BACKGROUND_TILE_SIZE = setting('background/tile_size', {
     page: ['background.tileSize'],
     subject: 'background',

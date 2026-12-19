@@ -8,7 +8,7 @@ const user: User = { handle: 'u', directories: { root: '/u' } };
 
 const LEVELS = ['default', 'preset:p1', 'user', 'device', 'world', 'character', 'bookmarks', 'chat', 'tab'];
 
-// Options stated at levels, resolved like the settings cascade: the narrowest level in range that states a field.
+// Per-level options, resolved like the settings cascade: the narrowest level in range that sets a field wins.
 function world(
     files: Partial<SystemFile>[],
     options: StoredOptions = {},

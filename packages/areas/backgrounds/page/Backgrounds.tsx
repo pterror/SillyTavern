@@ -61,8 +61,8 @@ type VideoConverter = (input: { buffer: Uint8Array; name: string }) => Promise<A
 
 type Shelf = 'system' | 'chat';
 
-// The backgrounds page: the background settings as the tab's level range resolves them, picked and set at its top.
-// `levels`: the level slider that states the range.
+// Shows settings resolved within the tab's level range; edits write at the top of that range.
+// `levels`: the level slider element that sets the range.
 export function Backgrounds(props: { options: BackgroundsOptions; levels: JSX.Element }) {
     const { t } = useUi();
     const { id, client } = useTab();
@@ -245,7 +245,7 @@ export function Backgrounds(props: { options: BackgroundsOptions; levels: JSX.El
         return () => resized.disconnect();
     });
 
-    // The tile size that lays out `step` more columns than the page shows now.
+    // Tile size giving `step` more columns than the current layout, or null if out of bounds.
     const steppedSize = (step: number) => {
         const layout = laidOut();
         if (layout === null) return null;
@@ -262,7 +262,7 @@ export function Backgrounds(props: { options: BackgroundsOptions; levels: JSX.El
     const tileSize = () => view()?.options.tileSize ?? null;
     const [scrolled, setScrolled] = createSignal(false);
     let panels: HTMLDivElement | undefined;
-    // Each page's radios are a group of their own.
+    // Per-tab radio group name, so multiple Backgrounds tabs don't share one group.
     const shelfGroup = `bg_shelf_${id}`;
 
     return (

@@ -2,7 +2,7 @@ import { SHOWN_VIEW } from '../protocol.ts';
 import type { ShownView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
 
-// What old code reads of the backgrounds settings, as the tab `client` acts for resolves them.
+// Background settings for legacy code, resolved for `client`'s tab.
 export function backgroundsCompat(client: Client) {
     const shown = client.view<ShownView>(SHOWN_VIEW);
     return {

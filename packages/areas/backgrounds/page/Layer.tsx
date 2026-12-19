@@ -5,7 +5,7 @@ import type { BackgroundsView, ShownView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
 import { useUi } from '@st/page/context';
 
-// Draws on `element` the background the tab `client` acts for shows; until a tab's is read, the one drawn stays.
+// Paints `client`'s tab background on `element`; keeps the previous one until the view loads.
 export function BackgroundLayer(props: { element: HTMLElement; client: Accessor<Client> }) {
     const shown = createMemo(() => props.client().view<ShownView>(SHOWN_VIEW)());
     createEffect(

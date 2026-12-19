@@ -1,17 +1,17 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
 
-// Acts on the chat of the chat tab it acts on (`@st/tabs`): its images, and the background settings as that tab resolves them.
+// Acts on the target chat tab's chat (`@st/tabs`): its images, and background settings as resolved for that tab.
 export const PAGE: PageSpec = { id: 'backgrounds', actsOnChat: true };
 
-// The backgrounds settings as they resolve within the tab's level range.
+// Background settings resolved within the tab's level range.
 export const VIEW = 'backgrounds';
-// The background a tab shows: what it resolves across every level.
+// Background the tab displays, resolved across all levels.
 export const SHOWN_VIEW = 'backgrounds.shown';
 
 export const FITTINGS = ['classic', 'cover', 'contain', 'stretch', 'center'] as const;
 export const SORT_ORDERS = ['az', 'za', 'newest', 'oldest'] as const;
-// The least width a thumbnail is laid out at, in CSS pixels; the page fits as many as its width holds.
+// Thumbnail width bounds in CSS pixels; null `tileSize` fits as many columns as the page width allows.
 export const TILE_SIZE = { min: 60, max: 480 } as const;
 
 export type Fitting = (typeof FITTINGS)[number];
@@ -35,18 +35,18 @@ export type Options = { fitting: Fitting; animatedThumbnails: boolean; sortOrder
 export type BackgroundsView = {
     system: Background[];
     folders: Folder[];
-    // The images the chat keeps; null with no chat open.
+    // Chat background images; null when no chat is open.
     chat: Background[] | null;
-    // What the background setting names: a file of the backgrounds folder, or an image by its path.
+    // `background.name`: a file name in the backgrounds folder, or an image path (contains `/`).
     selected: string;
-    // Whether the range's top level states it, so that it can be taken back there.
+    // True when `range.to` sets `background.name`, so `backgrounds.unset` can clear it.
     selectedAtTop: boolean;
     options: Options;
 };
 
 export type ShownView = { url: string; fitting: Fitting; animatedThumbnails: boolean };
 
-// Each held as the setting `background.<field>`.
+// Stored as setting `background.<field>`.
 export const OPTION_FIELDS = ['name', 'fitting', 'animatedThumbnails', 'sortOrder', 'tileSize'] as const;
 
 const file = v.pipe(v.string(), v.minLength(1));
@@ -59,7 +59,7 @@ export const actions = {
     'backgrounds.delete': v.object({ file, chat: v.boolean(), deleteFile: v.boolean() }),
     'backgrounds.copyToSystem': v.object({ file, name }),
     'backgrounds.pickByTitle': v.object({ reply: v.string() }),
-    // Takes back the statement of the field at the range's top level.
+    // Clears `field` at the top level of the tab's range.
     'backgrounds.unset': v.object({ field: v.picklist(OPTION_FIELDS) }),
     'backgrounds.options': v.partial(
         v.object({

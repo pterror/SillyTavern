@@ -23,7 +23,7 @@ export type StoredOptions = {
     tileSize?: number;
 };
 
-// A range of settings levels, broadest first, as the settings area names them.
+// Settings level range, `from` broadest to `to` narrowest, using the settings area's level names.
 export type Range = { from: string; to: string };
 
 export type Ports = {
@@ -42,7 +42,7 @@ export type Ports = {
         removeFromFolder(user: User, id: string, files: string[]): Promise<void>;
         setFolders(user: User, file: string, ids: string[]): Promise<void>;
     };
-    // The images the tab's chat keeps; null with no chat open.
+    // Chat background images; `list` returns null when no chat is open.
     chat: {
         list(context: ViewContext): Promise<string[] | null>;
         write(context: ViewContext, list: string[]): Promise<void>;
@@ -50,19 +50,18 @@ export type Ports = {
         deleteImage(context: ViewContext, path: string): Promise<void>;
         images(context: ViewContext, paths: string[]): Promise<Record<string, ImageThumbnails>>;
     };
-    // The `background.<field>` settings, held and resolved as every other setting is.
+    // `background.<field>` settings, stored and resolved like any other setting.
     options: {
-        // As the tab resolves them within `range`; with none, across every level. `levels`: the level each stated
-        // field comes from.
+        // Resolved within `range`, or across all levels if null. `levels` maps each set field to its source level.
         read(
             context: ViewContext,
             range: Range | null,
         ): Promise<{ stored: StoredOptions; levels: { [K in keyof StoredOptions]?: string } }>;
-        // States each field where the settings panels write a setting in `range`; an undefined field is taken back.
-        // Answers why nothing was written, or null.
+        // Writes each field where the settings panels would write within `range`; undefined fields are cleared.
+        // Returns the refusal reason, or null on success.
         write(context: ViewContext, range: Range, change: OptionsChange): Promise<string | null>;
     };
-    // The tab's range of settings levels, which its level slider states.
+    // The tab's level range, as set by its level slider.
     range(context: ViewContext): Promise<Range>;
 };
 
@@ -77,7 +76,7 @@ const fileOrDefault = (name: string | undefined) => (name === undefined || name 
 
 const systemUrl = (file: string) => `backgrounds/${encodeURIComponent(file)}`;
 const imageUrl = (path: string) => encodeURI(path);
-// A background setting names a file of the backgrounds folder, whose name holds no `/`, or another image by its path.
+// Names without `/` are backgrounds-folder files; anything else is an image path.
 const urlOf = (name: string) => (name.includes('/') ? imageUrl(name) : systemUrl(name));
 const titleOf = (file: string) => {
     const name = file.split('/').pop() ?? file;
@@ -191,7 +190,7 @@ export function backgroundsArea(ports: Ports) {
     const noChat: ActionResult = { rejected: 'Open a chat first.' };
     const atDefaults: ActionResult = { rejected: 'Defaults can’t be changed.' };
 
-    // States the options at the top of the tab's range, as a setting's edit is.
+    // Writes options at the top of the tab's range, like a settings edit.
     const state = async (context: ActionContext, change: OptionsChange): Promise<ActionResult> => {
         const range = await ports.range(context);
         if (range.to === 'default') return atDefaults;
@@ -200,7 +199,7 @@ export function backgroundsArea(ports: Ports) {
     };
     const pick = (context: ActionContext, file: string) => state(context, { name: file });
 
-    // Removing the background the settings name names the next one of its list instead.
+    // Removing the selected background selects the next one in `list` (else the previous, else the default).
     const pickAfterRemoving = async (
         context: ActionContext,
         before: BackgroundsView,
