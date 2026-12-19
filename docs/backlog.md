@@ -50,7 +50,7 @@
 - Tags on bookmarks, messages, greetings. Favorite tags instead of a binary favorite (prior art: e-hentai). Per-user bans of tags, authors etc.; local vs exported tags.
 - Browse chats by latest message. Chat/bookmark tagging; cross-character chat search. Export from any message.
 - Startup: drop unneeded steps and stop running steps in series; a service worker; remove every reload request beyond the first.
-- Install and update per `docs/design/install-and-update.md`.
+- Install and update with nothing to install first, nothing to build and nothing to run by hand; the app keeps itself current, with a way back. Constraints: `docs/design/install-and-update.md`.
 
 ## Chats, greetings, characters
 
