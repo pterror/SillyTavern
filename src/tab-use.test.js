@@ -25,7 +25,7 @@ function newDirectories() {
     return directories;
 }
 
-test('the tab used last outlasts its store closing, as a server stopping closes it', async () => {
+test('last-used tab survives store close on server stop', async () => {
     const directories = newDirectories();
     const store = await stores.userStore(directories, user);
     useTab(store.lib, A);
@@ -60,7 +60,7 @@ async function reported(directories, session) {
     }
 }
 
-test('a report of the user acting in a tab makes it the one used last', async () => {
+test('reported tab use sets last-used tab', async () => {
     const directories = newDirectories();
     const { lib } = await stores.userStore(directories, user);
     assert.equal(await reported(directories, A), 204);

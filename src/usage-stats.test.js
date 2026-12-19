@@ -80,10 +80,10 @@ async function run() {
             assert.equal(rex.avatar, 'rex.png');
             assert.equal(rex.counts.characterWords, 7);
             const nobody = await showStats(window, { of: 'character', avatar: 'nobody.png' });
-            assert.equal(nobody.counts.userMessages, 0, 'a character with no messages shows zeros');
+            assert.equal(nobody.counts.userMessages, 0, 'character without messages: zeros');
             assert.equal(nobody.counts.firstChat, null);
             const missing = await showStats(window, { of: 'character', avatar: 'missing.png' });
-            assert.equal(missing.counts.characterMessages, 0, 'a character that is not stored shows zeros');
+            assert.equal(missing.counts.characterMessages, 0, 'unstored character: zeros');
         }
 
         {
@@ -100,7 +100,7 @@ async function run() {
             assert.equal(fs.readFileSync(path.join(root, STATS_BACKUP_FILE), 'utf8'), '{"old":1}');
             fs.writeFileSync(path.join(root, 'stats.json'), '{"old":2}');
             keepOldStatsFile(root);
-            assert.equal(fs.readFileSync(path.join(root, STATS_BACKUP_FILE), 'utf8'), '{"old":1}', 'an existing backup is not overwritten');
+            assert.equal(fs.readFileSync(path.join(root, STATS_BACKUP_FILE), 'utf8'), '{"old":1}', 'existing backup not overwritten');
             const view = await showStats(window, { of: 'all' });
             assert.equal(view.oldStatsFile, STATS_BACKUP_FILE);
         }
@@ -110,7 +110,7 @@ async function run() {
             await window.close();
             window = await uiWindow(ui, buildTestApp(), { handle: 'default-user', directories }, SESSION);
             await window.act('view.open', { key: VIEW });
-            assert.equal(window.view(VIEW).avatar, 'rex.png', 'a tab shows what it showed after the server forgot it');
+            assert.equal(window.view(VIEW).avatar, 'rex.png', 'tab shows its last stats after server forgot them');
         }
     } finally {
         await window.close();

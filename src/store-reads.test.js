@@ -47,7 +47,7 @@ function heldWrite(write) {
 let n = 0;
 
 for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: listing openings while one of them is deleted between its reads answers as before the delete`, async () => {
+    test(`${kind}: listing openings during a delete answers as before the delete`, async () => {
         const store = await engine.Store.open(path.join(root, `s${n++}`));
         const chats = await ChatEngine.open(store, /** @type {any} */ (people));
         const t = cara.id;
@@ -71,7 +71,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
             return chatQuery(op, args);
         };
         const during = await reading(list);
-        assert.equal(store.chatQuery, chatQuery, 'the delete landed between two of the listing\'s reads');
+        assert.equal(store.chatQuery, chatQuery, 'delete ran between listing reads');
         assert.deepEqual(during, before);
 
         const later = await list();
@@ -79,7 +79,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         await store.close();
     });
 
-    test(`${kind}: a request's reads all see one state of the store, and its own writes`, async () => {
+    test(`${kind}: request reads see one store snapshot plus own writes`, async () => {
         const store = await engine.Store.open(path.join(root, `s${n++}`));
         await store.commit([{ kind: 'fav', entity: 5n, fav: false }]);
         const elsewhere = heldWrite(() => store.commit([{ kind: 'fav', entity: 5n, fav: true }]));

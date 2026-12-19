@@ -78,7 +78,7 @@ async function tabOverrides(store, session) {
     return singlesOf(places.find(p => p.level === 'tab') ?? {});
 }
 
-test('a window keeps its tabs; a new one shows one empty tab and states what the window used last states', async () => {
+test('window keeps its tabs; new window: one empty tab with last-used window state', async () => {
     const { store, user, tabs, act, list, send } = await newStore();
     const first = await tabs.startWindow(user, { home: null, from: null });
     assert.equal(first.chat, null);
@@ -101,7 +101,7 @@ test('a window keeps its tabs; a new one shows one empty tab and states what the
     assert.equal(await store.lib.entity(TYPE.window, second.home) !== null, true);
 });
 
-test('a duplicated window forks every session in its list', async () => {
+test('duplicated window forks every session', async () => {
     const { store, user, tabs, act, list, send } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
@@ -114,7 +114,7 @@ test('a duplicated window forks every session in its list', async () => {
     assert.deepEqual((await list(copy.home)).tabs.map(tab => tab.id), [chat.id]);
 });
 
-test('closing a chat tab deletes its session, and its places stay in recent history', async () => {
+test('closing chat tab deletes its session; places stay in recent history', async () => {
     const { store, user, tabs, act, list, context, send } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
@@ -128,7 +128,7 @@ test('closing a chat tab deletes its session, and its places stay in recent hist
     assert.deepEqual(await entries(), ['kept']);
 });
 
-test('closing a named chat tab keeps its session', async () => {
+test('closing named chat tab keeps its session', async () => {
     const { store, user, tabs, act, list, send } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
@@ -140,7 +140,7 @@ test('closing a named chat tab keeps its session', async () => {
     assert.notEqual(await store.chats.pointer(chat.session), null);
 });
 
-test('deleting a character\'s tree closes its chat tabs in every window', async () => {
+test('deleting character tree closes its chat tabs in every window', async () => {
     const { store, user, tabs, act, list, tree, send } = await newStore();
     const one = await tabs.startWindow(user, { home: null, from: null });
     await act(one.home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
@@ -156,7 +156,7 @@ test('deleting a character\'s tree closes its chat tabs in every window', async 
     }
 });
 
-test('with no record of use, a new window starts from the newest tab that states anything', async () => {
+test('no tabUse record: new window starts from newest tab with statements', async () => {
     const { store } = await newStore();
     const A = '0190a1b2-0000-7000-8000-00000000000a';
     const B = '0190a1b2-0000-7000-8000-00000000000b';
@@ -166,7 +166,7 @@ test('with no record of use, a new window starts from the newest tab that states
     assert.equal(await startSource(store.lib), B);
 });
 
-test('a page\'s state and aside are kept with its session, copied with its window and deleted with its tab', async () => {
+test('page state and aside: kept with session, copied with window, deleted with tab', async () => {
     const { store, user, tabs, act, list } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.openPage', { page: 'help', from: null });
@@ -189,7 +189,7 @@ test('a page\'s state and aside are kept with its session, copied with its windo
     assert.deepEqual(await readTabStates(store.lib, copied.session), { help: 'hotkeys' });
 });
 
-test('a page whose subject is deleted closes in every window, shown or not, and its state goes with it', async () => {
+test('page with deleted subject closes in every window and drops its state', async () => {
     const { store, user, tabs, act, list } = await newStore();
     /** @type {Promise<void>} */
     let checked = Promise.resolve();
@@ -214,7 +214,7 @@ test('a page whose subject is deleted closes in every window, shown or not, and 
     for (const { session } of [page, copied]) assert.equal(await store.lib.entity(TYPE.tabState, session), null);
 });
 
-test('a change of a window reads it as the change before left it, not as its caller\'s reading saw it', async () => {
+test('window change reads state left by the previous change, not the caller snapshot', async () => {
     const { user, tabs, act, list } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });

@@ -120,7 +120,7 @@ assert.deepEqual(
         name2: 'Char',
         instructPreset: noSequences,
     });
-    assert.deepEqual(result, ['\nUser:'], 'non-impersonate: only userString pushed (charString==userString collapses via dedup... but here they differ)');
+    assert.deepEqual(result, ['\nUser:'], 'non-impersonate: only userString');
 }
 
 {

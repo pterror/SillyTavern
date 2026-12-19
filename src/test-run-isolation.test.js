@@ -8,7 +8,7 @@ import { serverDirectory } from './server-directory.js';
 const runRoot = /** @type {string} */ (process.env.ST_TEST_RUN_ROOT);
 
 test('reads the run config with its data root in the run', () => {
-    assert.ok(runRoot, 'the shared test setup opened a run root');
+    assert.ok(runRoot, 'test setup opened a run root');
     assert.equal(getConfigFilePath(), path.join(runRoot, 'config.yaml'));
     assert.equal(getConfigValue('dataRoot'), path.join(runRoot, 'data'));
     assert.equal(globalThis.DATA_ROOT, path.join(runRoot, 'data'));

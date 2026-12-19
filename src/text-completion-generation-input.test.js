@@ -242,28 +242,28 @@ async function run() {
     assert.equal(input.name1, 'Tester', 'name1 resolves from settings.json top-level username');
     assert.equal(input.name2, 'Rex', 'name2 resolves from the real character card, not guessed');
     assert.equal(input.mainApi, 'textgenerationwebui', 'mainApi defaults to text completion\'s');
-    assert.equal(input.thisMaxContext, 4096 - 250, 'the prompt may take the context less the reply\'s length (upstream\'s getMaxContextSize())');
-    assert.equal(input.maxContext, 4096, 'maxContext is the context size setting, for a backend that takes it');
-    assert.equal(promptTokenBudget('kobold', 16384, 300), 16084, 'any text completion API: the context less the reply');
-    assert.equal(promptTokenBudget('novel', 16384, 300, 'kayra-v1'), 8192 - 300, 'a NovelAI model\'s context is capped first');
-    assert.equal(promptTokenBudget('novel', 16384, 300, 'llama-3-erato-v1'), 8192 - 10 - 300, 'Erato keeps room for its special tokens');
+    assert.equal(input.thisMaxContext, 4096 - 250, 'prompt budget: context minus reply length (upstream getMaxContextSize())');
+    assert.equal(input.maxContext, 4096, 'maxContext is the context size setting');
+    assert.equal(promptTokenBudget('kobold', 16384, 300), 16084, 'any text completion API: context minus reply');
+    assert.equal(promptTokenBudget('novel', 16384, 300, 'kayra-v1'), 8192 - 300, 'NovelAI model context capped first');
+    assert.equal(promptTokenBudget('novel', 16384, 300, 'llama-3-erato-v1'), 8192 - 10 - 300, 'Erato reserves special tokens');
     assert.equal(input.amountGen, 250, 'amountGen falls back to settings.amount_gen when not overridden');
     assert.equal(input.tokenPadding, 8, 'tokenPadding resolves from power_user.token_padding');
     assert.equal(input.requestTokenProbabilities, true);
     assert.equal(input.reasoningAddToPrompts, true, 'reasoning settings resolve from power_user.reasoning.*');
     assert.equal(input.reasoningMaxAdditions, 2);
     assert.equal(input.instructWrap, true);
-    assert.deepEqual(input.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['extension_prompts_before', 'system_prompt', 'world_info_before', 'char_description', 'world_info_after', 'extension_prompts_after'], 'the context template\'s list');
+    assert.deepEqual(input.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['extension_prompts_before', 'system_prompt', 'world_info_before', 'char_description', 'world_info_after', 'extension_prompts_after'], 'context template prompts');
     assert.deepEqual(input.promptOrder, input.prompts.map((/** @type {any} */ prompt) => ({ identifier: prompt.identifier, enabled: true })));
     assert.equal(input.chatStart, '***', 'chatStart is the context template\'s chat_start');
     assert.equal(input.namesAsStopStrings, true, 'namesAsStopStrings resolves from power_user.context.names_as_stop_strings');
     assert.equal(input.customStoppingStringsRaw, '"CUSTOM_STOP"');
     assert.equal(input.noteSettings.default, 'Author note default text.', 'noteSettings passes extension_settings.note through unchanged (same field names)');
     assert.equal(input.globalCfg.guidance_scale, 1, 'globalCfg resolves from extension_settings.cfg.global');
-    assert.equal(input.worldInfoCandidates.length, 1, 'worldInfoCandidates is auto-resolved for real from the on-disk lorebook named in settings.world_info.globalSelect');
+    assert.equal(input.worldInfoCandidates.length, 1, 'worldInfoCandidates resolved from world_info.globalSelect lorebook');
     assert.equal(input.worldInfoCandidates[0].content, 'The ancient tower looms over the village.');
     assert.equal(input.worldInfoCandidates[0].world, 'TestLore');
-    assert.ok(input.worldInfoCandidates[0].hash, 'resolved candidates carry the real getStringHash() hash');
+    assert.ok(input.worldInfoCandidates[0].hash, 'candidates carry getStringHash() hash');
 
     const overriddenWI = await resolveTextCompletionGenerationInput(directories, {
         avatar, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens, worldInfoCandidates: [],
@@ -293,16 +293,16 @@ async function run() {
     const resultWithFile = await buildTextCompletionPrompt(withUserMessageExtra);
     assert.ok(
         resultWithFile.combinedPrompt.includes('The tower key is hidden under the loose stone.'),
-        'a real file-attachment reference forwarded via userMessageExtra is actually inlined into the assembled prompt, via the already-generic file-attachment-inline.js machinery',
+        'file attachment in userMessageExtra inlined into prompt',
     );
 
-    assert.equal(input.worldInfoGlobals.world_info_depth, 3, 'world info settings resolve from the NESTED world_info_settings, not a top-level key');
+    assert.equal(input.worldInfoGlobals.world_info_depth, 3, 'world info settings from world_info_settings');
     assert.equal(input.worldInfoGlobals.world_info_budget, 30);
     assert.equal(input.worldInfoGlobals.world_info_include_names, true);
     assert.equal(input.worldInfoGlobals.world_info_recursive, false);
 
-    assert.equal(input.model, 'test-model-7b', 'model resolves via the real, reused resolveTextGenBackend()');
-    assert.equal(input.settings.type, 'ooba', 'settings forwards the real textgenerationwebui_settings object');
+    assert.equal(input.model, 'test-model-7b', 'model from resolveTextGenBackend()');
+    assert.equal(input.settings.type, 'ooba', 'settings is textgenerationwebui_settings');
     assert.equal(input.settings.temp, 0.9);
 
     assert.equal(input.chat.length, 3, 'chat resolves through the chat engine');
@@ -311,7 +311,7 @@ async function run() {
     assert.equal(input.chat[0].is_user, false);
     assert.equal(input.chat[1].is_user, true);
     assert.equal(input.chat[2].mes, 'Likewise!');
-    assert.ok(input.chat[0].node_id, 'real tree node ids are present, not fabricated');
+    assert.ok(input.chat[0].node_id, 'stored node ids present');
 
     const overridden = await resolveTextCompletionGenerationInput(directories, {
         avatar, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens,
@@ -332,7 +332,7 @@ async function run() {
     const result = await buildTextCompletionPrompt(input);
     assert.equal(typeof result.combinedPrompt, 'string');
     assert.ok(result.combinedPrompt.length > 0, 'combinedPrompt is non-empty end to end');
-    assert.ok(result.combinedPrompt.includes('Hello there, traveler.'), 'the real chat history made it into the final prompt');
+    assert.ok(result.combinedPrompt.includes('Hello there, traveler.'), 'chat history in prompt');
     assert.ok(result.generate_data && typeof result.generate_data === 'object', 'generate_data wire payload is produced');
     assert.equal(result.generate_data.model, 'test-model-7b');
 
@@ -340,11 +340,11 @@ async function run() {
     assert.ok(typeof resultWithUserMessage.combinedPrompt === 'string' && resultWithUserMessage.combinedPrompt.length > 0);
     assert.ok(
         resultWithUserMessage.combinedPrompt.includes('What happens next, Rex?'),
-        'the new user message appended by userMessageText made it into the final assembled prompt',
+        'userMessageText in prompt',
     );
     assert.ok(
         resultWithUserMessage.combinedPrompt.includes('The ancient tower looms over the village.'),
-        'the real, auto-resolved world-info candidate (a constant entry) was activated and made it into the final assembled prompt',
+        'constant world info entry in prompt',
     );
 
     writeAllSettings(directories, buildSettingsFixture('kobold'));
@@ -352,15 +352,15 @@ async function run() {
         avatar, chatContext, nodeId: seeded.at(-1), mainApi: 'kobold', countTokens, encodeTokens,
     });
     assert.equal(koboldInput.mainApi, 'kobold');
-    assert.equal(koboldInput.settings.temp, 0.65, 'settings resolves from the real top-level kai_settings, not textgenerationwebui_settings');
+    assert.equal(koboldInput.settings.temp, 0.65, 'settings from kai_settings');
     assert.equal(koboldInput.settings.rep_pen, 1.05);
-    assert.equal(koboldInput.model, undefined, 'Kobold has no per-request model field - model stays undefined');
-    assert.equal(koboldInput.apiServer, 'http://localhost:5001/api', 'apiServer is KoboldAI\'s API at the connection\'s URL');
+    assert.equal(koboldInput.model, undefined, 'Kobold: no model field');
+    assert.equal(koboldInput.apiServer, 'http://localhost:5001/api', 'apiServer: KoboldAI API at connection URL');
     const koboldResult = await buildTextCompletionPrompt(koboldInput);
-    assert.equal(koboldResult.generate_data.prompt, koboldResult.combinedPrompt, 'kobold dispatch produces createKoboldGenerationData()\'s own shape');
+    assert.equal(koboldResult.generate_data.prompt, koboldResult.combinedPrompt, 'shape of createKoboldGenerationData()');
     assert.equal(koboldResult.generate_data.temperature, 0.65);
     assert.equal(koboldResult.generate_data.api_server, 'http://localhost:5001/api');
-    assert.equal(koboldResult.generate_data.max_new_tokens, undefined, 'textgen-only field must not leak into the kobold payload');
+    assert.equal(koboldResult.generate_data.max_new_tokens, undefined, 'no textgen-only field in kobold payload');
 
     writeAllSettings(directories, buildSettingsFixture('novel'));
     const novelInput = await resolveTextCompletionGenerationInput(directories, {
@@ -368,12 +368,12 @@ async function run() {
         macroExtras: { encodeTokensByType: (_tokenizerType, text) => encodeTokens(text), novelTokenizerType: tokenizers.NERD },
     });
     assert.equal(novelInput.mainApi, 'novel');
-    assert.equal(novelInput.settings.model_novel, 'clio-v1', 'settings resolves from the real top-level nai_settings, not textgenerationwebui_settings');
-    assert.equal(novelInput.model, 'clio-v1', 'model is the connection\'s');
+    assert.equal(novelInput.settings.model_novel, 'clio-v1', 'settings from nai_settings');
+    assert.equal(novelInput.model, 'clio-v1', 'connection model');
     const novelResult = await buildTextCompletionPrompt(novelInput);
-    assert.equal(novelResult.generate_data.input, novelResult.combinedPrompt, 'novel dispatch produces createNovelGenerationData()\'s own shape');
+    assert.equal(novelResult.generate_data.input, novelResult.combinedPrompt, 'shape of createNovelGenerationData()');
     assert.equal(novelResult.generate_data.model, 'clio-v1');
-    assert.equal(novelResult.generate_data.max_new_tokens, undefined, 'textgen-only field must not leak into the novel payload');
+    assert.equal(novelResult.generate_data.max_new_tokens, undefined, 'no textgen-only field in novel payload');
 
     await assert.rejects(
         () => resolveTextCompletionGenerationInput(directories, { avatar, chatContext, nodeId: seeded.at(-1), mainApi: 'koboldhorde', countTokens, encodeTokens }),
@@ -386,23 +386,23 @@ async function run() {
         const viaNodeId = await resolveTextCompletionGenerationInput(directories, {
             avatar, chatContext, nodeId: mainLeafId, countTokens, encodeTokens,
         });
-        assert.deepEqual(viaNodeId.chat, input.chat, 'an explicit node_id resolves the exact same chat history as the chat at it');
-        assert.equal(viaNodeId.resolvedNodeId, mainLeafId, 'resolvedNodeId echoes back the given node_id');
+        assert.deepEqual(viaNodeId.chat, input.chat, 'node_id resolves the chat at it');
+        assert.equal(viaNodeId.resolvedNodeId, mainLeafId, 'resolvedNodeId echoes node_id');
         assert.equal(viaNodeId.chatResolutionAmbiguous, false);
 
         const ambiguous = await resolveTextCompletionGenerationInput(directories, {
             avatar, chatContext, countTokens, encodeTokens,
         });
-        assert.equal(ambiguous.chatResolutionAmbiguous, true, 'no given identifier, away from the start, is reported as ambiguous, not silently resolved');
+        assert.equal(ambiguous.chatResolutionAmbiguous, true, 'no node_id past the start: ambiguous');
         assert.equal(ambiguous.resolvedNodeId, null);
-        assert.deepEqual(ambiguous.chat, [], 'the ambiguous case resolves to an empty chat rather than guessing');
+        assert.deepEqual(ambiguous.chat, [], 'ambiguous: empty chat');
 
         const atStart = newSessionKey();
         await user.store.chats.goTo({ tree: await treeOf(user.store, { avatar }), node_id: null, actor: { user: 'u', session: atStart } });
         const started = await resolveTextCompletionGenerationInput(directories, {
             avatar, chatContext: await chatContextOf(user.store, { avatar }, atStart), countTokens, encodeTokens,
         });
-        assert.equal(started.chatResolutionAmbiguous, false, 'a new chat is not ambiguous');
+        assert.equal(started.chatResolutionAmbiguous, false, 'new chat: not ambiguous');
         assert.equal(started.resolvedNodeId, null);
         assert.deepEqual(started.chat, []);
 
@@ -410,9 +410,9 @@ async function run() {
         const fresh = await resolveTextCompletionGenerationInput(directories, {
             avatar: freshAvatar, chatContext: await chatContextOf(user.store, { avatar: freshAvatar }, newSessionKey()), countTokens, encodeTokens,
         });
-        assert.equal(fresh.chatResolutionAmbiguous, false, 'an empty tree is not ambiguous');
+        assert.equal(fresh.chatResolutionAmbiguous, false, 'empty tree: not ambiguous');
         assert.equal(fresh.resolvedNodeId, null);
-        assert.deepEqual(fresh.chat, [], 'an empty tree resolves to an empty chat, not an error');
+        assert.deepEqual(fresh.chat, [], 'empty tree: empty chat');
     }
 
     {
@@ -428,7 +428,7 @@ async function run() {
             avatar: linker, chatContext: await chatContextOf(user.store, { avatar: linker }, newSessionKey()), countTokens, encodeTokens,
         });
         const worlds = linked.worldInfoCandidates.map(c => c.world).sort();
-        assert.deepEqual(worlds, ['ExtraLore', 'PrimaryLore', 'TestLore'], 'the first link, the extra link and the global selection');
+        assert.deepEqual(worlds, ['ExtraLore', 'PrimaryLore', 'TestLore'], 'first link, extra link, global selection');
 
         const extrasOnly = await writeCharacter('ExtrasOnly.png', {
             name: 'ExtrasOnly',
@@ -438,7 +438,7 @@ async function run() {
         const unlinked = await resolveTextCompletionGenerationInput(directories, {
             avatar: extrasOnly, chatContext: await chatContextOf(user.store, { avatar: extrasOnly }, newSessionKey()), countTokens, encodeTokens,
         });
-        assert.deepEqual(unlinked.worldInfoCandidates.map(c => c.world).sort(), ['ExtraLore', 'TestLore'], 'an extra book with no main world');
+        assert.deepEqual(unlinked.worldInfoCandidates.map(c => c.world).sort(), ['ExtraLore', 'TestLore'], 'extra book without main world');
     }
 
     {
@@ -457,9 +457,9 @@ async function run() {
             avatar: filtered, chatContext: await chatContextOf(user.store, { avatar: filtered }, newSessionKey()), countTokens, encodeTokens, worldInfoCandidates: candidates,
         });
         const prompt = (await buildTextCompletionPrompt(filteredInput)).combinedPrompt;
-        assert.ok(prompt.includes('entry only-me'), 'an entry limited to the speaking character comes in');
-        assert.ok(prompt.includes('entry my-tag'), 'an entry limited to a tag the character has comes in');
-        for (const uid of ['only-other', 'not-me', 'not-my-tag']) assert.ok(!prompt.includes(`entry ${uid}`), `${uid} is kept out by its character filter`);
+        assert.ok(prompt.includes('entry only-me'), 'character filter: speaking character included');
+        assert.ok(prompt.includes('entry my-tag'), 'character filter: character tag included');
+        for (const uid of ['only-other', 'not-me', 'not-my-tag']) assert.ok(!prompt.includes(`entry ${uid}`), `${uid} excluded by character filter`);
     }
 
     console.log('text-completion-generation-input.test.js: all assertions passed');

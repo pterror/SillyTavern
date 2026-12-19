@@ -90,7 +90,7 @@ test('imports groups, books and chats once with every swipe', async () => {
     assert.equal((await store.chats.bookmarks({ tree: await treeOf(store, { avatar: 'nia.png' }), limit: 500 })).rows.length, 1);
 });
 
-test('does not reimport a chat a stop left out of the map', async () => {
+test('does not reimport a chat missing from the map after a stop', async () => {
     const mapPath = path.join(directories.root, MAP_FILE);
     const map = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
     delete map.chats['chats/nia/Nia - 2024-01-01@10h00m00s.jsonl'];
@@ -100,7 +100,7 @@ test('does not reimport a chat a stop left out of the map', async () => {
     assert.ok(run.present.some(p => p.file === 'chats/nia/Nia - 2024-01-01@10h00m00s.jsonl'));
 });
 
-test('lists what cannot be imported and imports the rest', async () => {
+test('lists unimportable items and imports the rest', async () => {
     write('chats/nobody/Nobody - chat.jsonl', jsonl([{ name: 'Nobody', is_user: false, mes: 'x', extra: {} }]));
     write('chats/nia/Broken.jsonl', `${JSON.stringify({ chat_metadata: {} })}\n{not json\n${JSON.stringify({ name: 'Nia', mes: 'ok', extra: {} })}`);
     write('group chats/Orphan.jsonl', jsonl([{ name: 'User', is_user: true, mes: 'x', extra: {} }]));
@@ -143,7 +143,7 @@ test('imports a 10k-message chat in one import', async () => {
     assert.deepEqual((await store.chats.swipes({ node_id: chat[9_998].node_id }))?.swipes.map(a => a.mes), ['reply 9998', 'alt 9998']);
 });
 
-test('imports an old upstream group\'s chat metadata into its chats', async () => {
+test('imports old upstream group chat metadata into its chats', async () => {
     const id = '1700000000001';
     write(`groups/${id}.json`, JSON.stringify({
         id, name: 'Old party', members: ['nia.png'], chat_id: 'Old now', chats: ['Old now', 'Old past', 'Old headed', 'Old gone'],
