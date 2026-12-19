@@ -73,7 +73,7 @@ const fakeCountTokens = async (messages) => JSON.stringify(messages).length;
     assert.deepEqual(msg.tool_calls[1], {
         id: 'call_2', type: 'function', function: { arguments: { y: 1 }, name: 'lookup' },
     });
-    assert.equal(msg.reasoning, 'thinking about it', 'first invocation with non-empty reasoning wins as fallback');
+    assert.equal(msg.reasoning, 'thinking about it', 'first non-empty reasoning is the fallback');
     const expectedPayload = {
         role: 'assistant',
         tool_calls: JSON.stringify(msg.tool_calls),

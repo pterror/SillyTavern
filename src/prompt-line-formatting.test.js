@@ -41,7 +41,7 @@ assert.deepEqual(
     ];
     const result = getBiasStrings({ textareaText: '', type: 'send', chat });
     assert.equal(result.messageBias, '', 'no textarea -> no messageBias');
-    assert.equal(result.promptBias, ' [angry]', 'reads the bias the most recent eligible message writes, not extra.bias');
+    assert.equal(result.promptBias, ' [angry]', 'promptBias from the latest eligible message text, not extra.bias');
     assert.equal(result.isUserPromptBias, false);
 }
 
@@ -89,7 +89,7 @@ assert.equal(plainHistoryLine({ name: 'Alice', mes: 'hello', is_user: true, extr
 assert.equal(
     formatMessageHistoryItem({ name: 'Alice', mes: 'hello there', is_user: true }, undefined, { name1: 'Alice', name2: 'Bob', instructPreset: plain }),
     'Alice: hello there\n',
-    'the Plain template writes a message as its name and text',
+    'Plain template: name and text',
 );
 assert.equal(
     formatMessageHistoryItem({ name: 'Narrator', mes: 'The sun sets.', is_user: false, extra: { type: 'narrator' } }, undefined, { name1: 'Alice', name2: 'Bob', instructPreset: plain }),
@@ -143,9 +143,9 @@ function baseParams(overrides = {}) {
     assert.ok(normalResult.includes('### Response (last):'), normalResult);
 }
 
-assert.equal(modifyLastPromptLine('base\n', baseParams({ instructPreset: plain })), 'base\nBob:', 'the Plain template starts the reply with its name');
+assert.equal(modifyLastPromptLine('base\n', baseParams({ instructPreset: plain })), 'base\nBob:', 'Plain template: reply starts with name');
 assert.equal(modifyLastPromptLine('base\n', baseParams({ instructPreset: plain, isImpersonate: true })), 'base\nAlice:');
-assert.equal(modifyLastPromptLine('base', baseParams({ instructPreset: plain, isContinue: true })), 'base', 'a continued message has its name in the history already');
-assert.equal(modifyLastPromptLine('base\n', baseParams({ instructPreset: plain, promptBias: 'Sure,' })), 'base\nBob: Sure,', 'Start Reply With follows the name as a message\'s text does');
+assert.equal(modifyLastPromptLine('base', baseParams({ instructPreset: plain, isContinue: true })), 'base', 'continue: no name added');
+assert.equal(modifyLastPromptLine('base\n', baseParams({ instructPreset: plain, promptBias: 'Sure,' })), 'base\nBob: Sure,', 'promptBias follows the name');
 
 console.log('All prompt-line-formatting tests passed.');

@@ -16,12 +16,12 @@ test('builds chat completion messages with the system prompt first and prefill l
     ]);
 });
 
-test('builds name-prefixed text completion lines with the prefill last, leaving out the template', () => {
+test('text completion: name-prefixed lines, prefill last, no template', () => {
     const prompt = rawPrompt('textgenerationwebui', { prompt: [{ role: 'user', content: 'Hi.' }, { role: 'assistant', content: 'Hey.' }], prefill: 'So', instruct: false }, context);
     assert.equal(prompt, 'Ann: Hi.\nRex: Hey.\nSo');
 });
 
-test('writes the Plain template\'s lines as upstream wrote them with instruct mode off', () => {
+test('instruct off: Plain template lines match upstream', () => {
     const prompt = rawPrompt('textgenerationwebui', { prompt: [{ role: 'user', content: 'Hi.' }, { role: 'assistant', content: 'Hey.' }], prefill: 'So' }, context);
     assert.equal(prompt, 'Ann: Hi.\nRex: Hey.\nSo');
 });

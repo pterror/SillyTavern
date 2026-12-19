@@ -121,7 +121,7 @@ test('merges a joining text section into the previous message', () => {
     assert.equal(chat({ trimNewline: true }, ''), 'User: hi');
     assert.equal(chat({ spaceBefore: true }, 'Sure'), 'User: hi\nSure');
     assert.equal(chat({ trimNewline: true, spaceBefore: true }, 'Sure'), 'User: hi Sure');
-    assert.equal(text([{ id: 'history' }, { id: 'reply', parent: 'history', text: 'Aria:', joins: { breakBefore: true } }]), '\nAria:', 'with nothing to join it joins an empty one');
+    assert.equal(text([{ id: 'history' }, { id: 'reply', parent: 'history', text: 'Aria:', joins: { breakBefore: true } }]), '\nAria:', 'nothing to join: joins empty text');
 });
 
 test('applies variants to the first, last user and continued messages', () => {
@@ -190,7 +190,7 @@ test('fills history newest first in whole messages within the budget', async () 
         { id: 'note', parent: 'history', at: { fromEnd: 3 }, role: 'system', text: 'NOTE' },
     ], {}, { 'test-history': ['aaaa', 'bb', 'cccccccc', 'dd', 'ee'] });
     const { text: out, excluded } = await budgeted(sections, 5 + 3 + 3 + 9 + 2);
-    assert.deepEqual([...excluded], ['m1', 'm0'], 'cccccccc fit; bb would too but the oldest are dropped together');
+    assert.deepEqual([...excluded], ['m1', 'm0'], 'oldest messages dropped together even if bb fits');
     assert.equal(out, 'NOTE\ncccccccc\ndd\nee\n');
 });
 

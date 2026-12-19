@@ -101,7 +101,7 @@ describe('finishReply', () => {
         });
     });
 
-    test('times a streamed block from the request to the text after it', () => {
+    test('streamed block timed from request to first text after it', () => {
         const p = pending({ generationStop: { startedAt: Date.now() - 5000 } });
         noteReplyText(p, '<think>pl');
         noteReplyText(p, '<think>plan</think>');
@@ -164,7 +164,7 @@ describe('finishReply', () => {
         assert.equal(finished.mes, '<think>x</think>y');
     });
 
-    test('lengthens the message on continue, keeping its reasoning', () => {
+    test('continue appends text, keeps reasoning', () => {
         const anchorContent = { mes: 'Hello', extra: { reasoning: 'old', reasoning_type: 'parsed', reasoning_duration: 1200 } };
         const finished = finishReply(pending({ isContinue: true, anchorContent }), ' world');
         assert.deepEqual(finished, { mes: 'Hello world', extra: { reasoning: 'old', reasoning_duration: 1200, reasoning_signature: null, reasoning_type: 'parsed' } });
@@ -204,7 +204,7 @@ describe('finishUnstoredReply', () => {
 describe('splitImportedReasoning', () => {
     const format = { autoParse: true, prefix: '<think>', suffix: '</think>', trimSpaces: true };
 
-    test('splits character messages, not user messages or those holding reasoning', () => {
+    test('splits character messages only, skipping user and existing reasoning', () => {
         const messages = [
             { name: 'User', is_user: true, mes: '<think>mine</think>Hi.', extra: {} },
             { name: 'Bot', is_user: false, mes: '<think>plan</think>Hello.', extra: { api: 'x' } },
@@ -229,7 +229,7 @@ describe('splitImportedReasoning', () => {
             { send_date: 1, extra: { reasoning: 'a', reasoning_type: 'parsed' } },
             { send_date: 2, extra: { reasoning: 'b', reasoning_type: 'parsed' } },
         ]);
-        assert.deepEqual(split.extra, {}, 'the message\'s own extra, which every swipe without its own entry is read with, is left alone');
+        assert.deepEqual(split.extra, {}, 'message extra unchanged');
     });
 
     test('leaves the messages as they are with auto-parse off', () => {

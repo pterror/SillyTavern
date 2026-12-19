@@ -140,8 +140,8 @@ for (const [name, overrides] of Object.entries(CASES)) {
 test('names the reply per template, forced by a non-user bias, NovelAI or forceName2Override', async () => {
     const build = async (/** @type {Record<string, any>} */ overrides) => (await buildTextCompletionPrompt(input({ instructPreset: { ...plain, name_reply: false }, ...overrides }))).combinedPrompt;
     assert.ok((await build({ instructPreset: plain })).endsWith('Any danger?\nAria:'));
-    assert.ok((await build({})).endsWith('Any danger?'), 'an unnamed reply goes on from the last line');
-    assert.ok((await build({ userPromptBias: 'Well,' })).endsWith('Any danger? Well,'), 'Start Reply With after a space');
+    assert.ok((await build({})).endsWith('Any danger?'), 'unnamed reply continues the last line');
+    assert.ok((await build({ userPromptBias: 'Well,' })).endsWith('Any danger? Well,'), 'userPromptBias appended after a space');
     assert.ok((await build({ forceName2Override: true })).endsWith('Any danger?\nAria:'));
     assert.ok((await build({ textareaText: '{{bias "Hm"}}' })).endsWith('\nAria: Hm'));
 });

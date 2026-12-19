@@ -143,7 +143,7 @@ function resolveMacros(block, name1, name2) {
     const parsed = resolveMacros('<START>\n{{user}}: hi\n{{char}}: hello\n', 'Alice', 'Bob');
     const unparsed = '<START>\nnothing recognizable here\n';
     const blocks = formatInstructModeExampleBlocks([unparsed, parsed], 'Alice', 'Bob', { instructPreset: basePreset });
-    assert.equal(blocks.length, 1, 'a block that parses to no messages is left out when another one parses');
+    assert.equal(blocks.length, 1, 'empty block dropped when another block parses');
 }
 
 {

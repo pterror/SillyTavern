@@ -133,7 +133,7 @@ async function assertGolden(name, context, instructs) {
 }
 
 for (const file of fs.readdirSync(path.join(presets, 'context')).filter(file => file.endsWith('.json')).sort()) {
-    test(`the ${file} context template renders what its story string rendered`, async () => {
+    test(`${file} context template matches its story string golden`, async () => {
         const context = JSON.parse(fs.readFileSync(path.join(presets, 'context', file), 'utf8'));
         const pairedPath = path.join(presets, 'instruct', file);
         const paired = fs.existsSync(pairedPath) ? JSON.parse(fs.readFileSync(pairedPath, 'utf8')) : null;
@@ -150,7 +150,7 @@ const SHAPES = {
 };
 
 for (const [name, storyString] of Object.entries(SHAPES)) {
-    test(`a story string of ${name} renders converted what it rendered`, async () => {
+    test(`converted ${name} story string matches golden`, async () => {
         const chatml = JSON.parse(fs.readFileSync(path.join(presets, 'instruct', 'ChatML.json'), 'utf8'));
         const { context, unconverted } = contextWithStoryPrompts({ story_string: storyString, story_string_position: 0, chat_start: '***', example_separator: '***' });
         assert.deepEqual(unconverted, []);
@@ -161,7 +161,7 @@ for (const [name, storyString] of Object.entries(SHAPES)) {
 const UPSTREAM = JSON.parse(fs.readFileSync(path.join(__dirname, 'story-string-upstream.json'), 'utf8'));
 
 for (const [name, { context: file, instruct }] of Object.entries(UPSTREAM)) {
-    test(`upstream's ${name} context template renders converted what its story string rendered`, async () => {
+    test(`converted upstream ${name} context template matches golden`, async () => {
         const { context, unconverted } = contextWithStoryPrompts(file);
         assert.deepEqual(unconverted, []);
         await assertGolden(name, context, [null, instruct]);

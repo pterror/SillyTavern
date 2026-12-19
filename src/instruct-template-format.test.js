@@ -122,7 +122,7 @@ assert.equal(
         [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }, { role: 'user', content: 'thanks' }],
         forcePreset, { name1: 'Alice', name2: 'Bob', isGroup: false },
     );
-    assert.equal(result.includes('Bob:'), false, 'solo chat with FORCE names_behavior should not prefix the character name');
+    assert.equal(result.includes('Bob:'), false, 'solo chat, names_behavior FORCE: no name prefix');
 }
 
 {
@@ -131,7 +131,7 @@ assert.equal(
         [{ role: 'user', content: 'hi' }, { role: 'assistant', name: 'Carol', content: 'hello' }, { role: 'user', content: 'thanks' }],
         forcePreset, { name1: 'Alice', name2: 'Bob', isGroup: true },
     );
-    assert.equal(result.includes('Carol: hello'), true, 'group chat with FORCE names_behavior must prefix the character name');
+    assert.equal(result.includes('Carol: hello'), true, 'group chat, names_behavior FORCE: name prefix');
 }
 
 {
@@ -152,7 +152,7 @@ assert.equal(
 console.log('instruct-template-format.test.js: all assertions passed');
 
 {
-    // An unset derived sequence falls back to its source; one set to '' stays empty.
+    // Unset derived sequence falls back to its source; '' stays empty.
     const unset = { ...preset };
     delete unset.last_output_sequence;
     const notSet = { ...unset, input_sequence: '[U]', output_sequence: '[A]', names_behavior: 'none' };

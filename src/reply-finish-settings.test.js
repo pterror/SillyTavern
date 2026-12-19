@@ -26,7 +26,7 @@ test('keeps a reply\'s reasoning unless "show thoughts" is off', async () => {
     assert.equal((await chatCompletionSettings({ show_thoughts: false })).showThoughts, false);
 });
 
-test('joins a chat completion continue with its postfix, a space by default', async () => {
+test('chat completion continue: joined with postfix (default space)', async () => {
     assert.equal((await chatCompletionSettings({})).continuePostfix, ' ');
     assert.equal((await chatCompletionSettings({ continue_postfix: '\n' })).continuePostfix, '\n');
     writeAllSettings(user.directories, { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'generic' } });
