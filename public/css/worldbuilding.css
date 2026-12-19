@@ -1,4 +1,4 @@
-/* The worldbuilding page, filling its tab, in the theme's colors and type. */
+/* Worldbuilding page tab. */
 
 .page-tab[data-page="worldbuilding"] {
     overflow: hidden;
@@ -9,7 +9,7 @@
     min-height: 0;
 }
 
-/* Hidden, not undrawn: the pane keeps the size the page asks its cards for. */
+/* visibility, not display: the pane keeps its layout size, which the page uses to size its cards. */
 .wb.wb-going {
     visibility: hidden;
 }
@@ -435,7 +435,7 @@
 
 .wb-grid {
     display: grid;
-    /* auto-fit: a grid with fewer cards than columns fit spreads them across the width, not into its first columns. */
+    /* auto-fit, not auto-fill: fewer cards than columns stretch across the width instead of packing to the left. */
     grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
     gap: 14px;
     align-items: start;
@@ -449,7 +449,8 @@
     grid-column: 1 / -1;
 }
 
-/* Every top-level entry read stays drawn; what is off screen is laid out at its last drawn size and not painted. */
+/* Loaded top-level entries stay in the DOM; content-visibility skips painting off-screen ones at their last
+   rendered size. */
 .wb-top > .wb-top-cell {
     content-visibility: auto;
     contain-intrinsic-size: auto 92px;
@@ -1190,7 +1191,7 @@
     overflow: visible;
 }
 
-/* Until the pointer moves into it, the card lets the pointer through to what is under it. */
+/* Until .wb-hover-entered is set, pointer events pass through the card to what is under it. */
 .wb-hover-at:not(.wb-hover-entered),
 .wb-hover-at:not(.wb-hover-entered) * {
     pointer-events: none;
@@ -1322,7 +1323,7 @@
     margin-top: 4px;
 }
 
-/* The card of a word in the chat, a popover opened from the word. */
+/* Card for a word in the chat, shown as a popover anchored to the word. */
 .wb-chat-card-at {
     inset: auto;
     margin: 0;
@@ -1379,7 +1380,7 @@
     color: var(--SmartThemeUnderlineColor);
 }
 
-/* Arranging: a card's menu, the target search, dragging, and what selected words become. */
+/* Arranging: card menu, target search, dragging, and converting selected words. */
 
 .wb .wb-card-more {
     position: absolute;
@@ -1597,7 +1598,7 @@
     opacity: 0;
 }
 
-/* Views: the tabs across the world's page and the bar of the shown one (the Front and Table boards). */
+/* Views: the tabs across the world page and the active view's bar (Front and Table boards). */
 
 .wb-vtabs {
     flex: none;
@@ -1692,7 +1693,7 @@
     background: var(--hover-background);
 }
 
-/* Rows (the Table board): a column per field the view picked. */
+/* Rows (Table board): one column per field the view selects. */
 
 .wb-landing:has(> .wb-th) {
     min-height: 100%;
@@ -1804,7 +1805,7 @@
     width: 100%;
 }
 
-/* The bulk bar under a selection of rows. */
+/* Bulk actions bar for selected rows. */
 
 .wb-bulk {
     position: absolute;
@@ -1835,7 +1836,7 @@
     color: var(--SmartThemeEmColor);
 }
 
-/* Boards and grids: a view with columns, rows or both. */
+/* Boards and grids: views with columns, rows or both. */
 .wb-landing:has(> .wb-board, > .wb-grid2) {
     padding: 0;
     min-height: 100%;
@@ -2047,7 +2048,7 @@
     margin: 6px 10px;
 }
 
-/* The card of a tapped word, from the bottom (the PhoneChat board), a popover opened from the word. */
+/* Card for a tapped word (PhoneChat board): a bottom sheet in a popover opened from the word. */
 .wb-chat-sheet-at {
     inset: 0 auto auto 0;
     width: 100vw;
@@ -2175,7 +2176,7 @@
     display: none;
 }
 
-/* A phone (mobile-styles.css's breakpoint): the PhoneWorld and PhoneEntry boards. */
+/* Phone layout (mobile-styles.css breakpoint): PhoneWorld and PhoneEntry boards. */
 @media screen and (max-width: 1000px) {
     .wb-wide-only {
         display: none;
@@ -2354,7 +2355,7 @@
         height: 52px;
     }
 
-    /* An entry opens over the world: the world's header gives way to the entry's own bar. */
+    /* An open entry covers the world: hide the world header and tabs in favor of the entry's bar. */
     .wb.wb-entry-open > .wb-head,
     .wb.wb-entry-open > .wb-vtabs,
     .wb.wb-entry-open > .wb-vbar {
@@ -2573,7 +2574,7 @@
     margin-left: 18px;
 }
 
-/* The conflict dialog: what only mine has and what only theirs has, in the theme's colours. */
+/* Conflict dialog: highlights for text only in mine and only in theirs. */
 .wb-diff-mine {
     background-color: color-mix(in srgb, var(--SmartThemeUnderlineColor) 30%, transparent);
     border-radius: 3px;
@@ -2624,7 +2625,7 @@
     padding-inline: 4px;
 }
 
-/* Selecting cards: a checkbox on each, shown while pointed at or while anything is selected. */
+/* Card selection: per-card checkbox, shown on hover or while any card is selected. */
 .wb .wb-card-cb {
     position: absolute;
     left: 6px;
