@@ -120,7 +120,7 @@ function buildSettingsFixture() {
             openai_max_context: 8192,
             openai_max_tokens: 512,
             squash_system_messages: true,
-            wi_format: '{0}',
+            wi_format: '{{worldInfo}}',
             new_chat_prompt: '[Start a new Chat]',
             new_group_chat_prompt: '[Start a new group chat. Group members: {{group}}]',
             new_example_chat_prompt: '[Example Chat]',
@@ -309,7 +309,7 @@ async function run() {
     assert.equal(input.squashSystemMessages, true);
     assert.equal(input.personaDescription, 'A curious {{user}}.', 'personaDescription resolves from power_user.persona_data[persona].description');
     assert.equal(input.personaDescriptionPosition, 1);
-    assert.equal(input.wiFormat, '{0}');
+    assert.equal(input.wiFormat, '{{worldInfo}}');
     const savedIds = buildSettingsFixture().oai_settings.prompts.map(p => p.identifier);
     assert.deepEqual(input.prompts.map(p => p.identifier).slice(0, savedIds.length), savedIds, 'prompts are the saved ones first');
     assert.ok(input.prompts.some(p => p.identifier === 'personaDescription'), 'and every default prompt they lack, as the prompt manager adds it');

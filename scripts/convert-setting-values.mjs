@@ -15,7 +15,8 @@ characters' and groups' settings kept for those not in the library. The tokenize
 numeric codes of names behavior, the world info character strategy, the story string's position and role, the avatar
 style, send on Enter and tag import choices are names, the toast position is its name without toastr's
 class, the connection types makersuite and ooba are google_ai_studio and text_generation_webui, a prompt order is the
-global order alone, and a prompt's injection position is relative or absolute. A store in the format before statement
+global order alone, a prompt's injection position is relative or absolute, and the world info format template's {0}
+is the macro {{worldInfo}}. A store in the format before statement
 lists is left to convert-settings-statements.mjs, which does this too. Running it again changes nothing. Stop the server
 first.`;
 

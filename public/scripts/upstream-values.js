@@ -4,7 +4,7 @@
 // upstream's forms.
 
 import {
-    CHAT_NAMES_BEHAVIOR, CHAT_PROMPTS, CHAT_PROMPT_ORDER, CONTEXT_PROMPT_ORDER, CONTEXT_STORY_STRING_POSITION,
+    CHAT_NAMES_BEHAVIOR, CHAT_PROMPTS, CHAT_WI_FORMAT, CHAT_PROMPT_ORDER, CONTEXT_PROMPT_ORDER, CONTEXT_STORY_STRING_POSITION,
     CONTEXT_STORY_STRING_ROLE, SEND_ON_ENTER, TAG_IMPORT_SETTING, THEME_AVATAR_STYLE, THEME_TOASTR_POSITION, TOKENIZER,
     WORLD_INFO_CHARACTER_STRATEGY,
 } from './settings.js';
@@ -34,6 +34,10 @@ const UPSTREAM_CODES = Object.freeze({
 
 /** Upstream's id of the prompt order its prompt manager reads, the one of its global strategy. */
 const UPSTREAM_PROMPT_ORDER_ID = 100001;
+
+/** Upstream's placeholder of the world info entries' text in `chat/wi_format`, and our macro of it. */
+const UPSTREAM_WORLD_INFO = '{0}';
+const WORLD_INFO_MACRO = '{{worldInfo}}';
 
 /** A prompt's position, upstream's to ours: among the prompts in order, or at a depth in the chat. */
 const UPSTREAM_INJECTION_POSITIONS = Object.freeze({ relative: 0, absolute: 1 });
@@ -75,6 +79,7 @@ export function valueFromUpstream(name, value) {
     if (Object.hasOwn(UPSTREAM_CODES, name)) return codeFromUpstream(UPSTREAM_CODES[name], value);
     if (name === CHAT_PROMPT_ORDER.name || name === CONTEXT_PROMPT_ORDER.name) return orderFromUpstream(value);
     if (name === CHAT_PROMPTS.name) return withPositions(value, position => codeFromUpstream(UPSTREAM_INJECTION_POSITIONS, position));
+    if (name === CHAT_WI_FORMAT.name) return typeof value === 'string' ? value.replaceAll(UPSTREAM_WORLD_INFO, WORLD_INFO_MACRO) : value;
     return value;
 }
 
@@ -93,8 +98,9 @@ export function valueToUpstream(name, value) {
         return Array.isArray(value) ? [{ character_id: UPSTREAM_PROMPT_ORDER_ID, order: structuredClone(value) }] : value;
     }
     if (name === CHAT_PROMPTS.name) return withPositions(value, position => (typeof position === 'string' && Object.hasOwn(UPSTREAM_INJECTION_POSITIONS, position) ? UPSTREAM_INJECTION_POSITIONS[/** @type {'relative' | 'absolute'} */ (position)] : position));
+    if (name === CHAT_WI_FORMAT.name) return typeof value === 'string' ? value.replace(/\{\{\s*worldInfo\s*\}\}/gi, UPSTREAM_WORLD_INFO) : value;
     return value;
 }
 
 /** The settings whose values an import reads from upstream's forms. */
-export const CONVERTED_SETTINGS = Object.freeze([...Object.keys(UPSTREAM_CODES), CHAT_PROMPT_ORDER.name, CONTEXT_PROMPT_ORDER.name, CHAT_PROMPTS.name]);
+export const CONVERTED_SETTINGS = Object.freeze([...Object.keys(UPSTREAM_CODES), CHAT_PROMPT_ORDER.name, CONTEXT_PROMPT_ORDER.name, CHAT_PROMPTS.name, CHAT_WI_FORMAT.name]);

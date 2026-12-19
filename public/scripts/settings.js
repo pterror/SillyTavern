@@ -709,7 +709,7 @@ export const CHAT_WI_FORMAT = setting('chat/wi_format', {
     sections: ['preset.openai'],
     file: 'wi_format',
     family: 'cc',
-    default: '{0}',
+    default: '{{worldInfo}}',
     category: 'prompt',
     label: 'World Info format template',
     kind: 'text',
@@ -717,7 +717,7 @@ export const CHAT_WI_FORMAT = setting('chat/wi_format', {
     group: 'utility_prompts',
     i18n: 'World Info Format Template',
     description:
-        'Wraps activated World Info entries before inserting into the prompt. Use {0} to mark a place where the content is inserted.',
+        'Wraps activated World Info entries before inserting into the prompt. Use {{worldInfo}} to mark a place where the content is inserted.',
     restore: 'wi_format_restore',
 });
 export const CHAT_GROUP_NUDGE_PROMPT = setting('chat/group_nudge_prompt', {

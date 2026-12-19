@@ -161,7 +161,8 @@ Each switch is as the first statement covering the setting has it, so switches s
   and role, the avatar style, send on Enter and tag import are named choices; the toast position
   is named without toastr's class (`top_center`); a prompt order is the one order (upstream keeps one per character id
   and reads only the global one, 100001); a prompt's injection position is `relative` or `absolute`. The connection
-  types `google_ai_studio` and `text_generation_webui` are upstream's `makersuite` and `ooba`.
+  types `google_ai_studio` and `text_generation_webui` are upstream's `makersuite` and `ooba`. The world info format
+  template marks the entries' place with the macro `{{worldInfo}}`, upstream's `{0}`.
 - The connection is settings like any other, under `connection/`, one of each whatever it connects to:
   `connection/type`, the protocol or service (`openai`, `claude`, … the chat completion services; `mancer`, `ollama`,
   `llamacpp`, … the text completion ones; `openrouter` and `openai_compatible`, either, which `connection/mode`,

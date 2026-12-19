@@ -121,7 +121,7 @@ function world() {
         ownerOf: async (_user, chat) => ({ avatar: `${chat.tree}.png` }),
         models: (_user, source) => models[source] ?? [],
         defaults: () => ({
-            oai_settings: { temp_openai: 1, wi_format: '{0}' },
+            oai_settings: { temp_openai: 1, wi_format: '{{worldInfo}}' },
             world_info_settings: { world_info_depth: 2, world_info_min_activations: 0 },
         }),
         ...viewStatePorts(),
@@ -266,15 +266,15 @@ test('rejects a value beyond a named range', async () => {
 
 test("resets to the app default at the range's top", async () => {
     const w = world();
-    w.levels.user['oai_settings.wi_format'] = 'mine {0}';
+    w.levels.user['oai_settings.wi_format'] = 'mine {{worldInfo}}';
     expect(await w.act('settings.reset', { path: 'oai_settings.wi_format' })).toEqual({ changed: ['settings'] });
-    expect(w.writes.at(-1)).toMatchObject({ path: 'oai_settings.wi_format', value: '{0}' });
+    expect(w.writes.at(-1)).toMatchObject({ path: 'oai_settings.wi_format', value: '{{worldInfo}}' });
 });
 
 test('falls back to the app default when no level sets a field', async () => {
     const w = world();
     const view = await w.view();
-    expect(view.values['oai_settings.wi_format']).toBe('{0}');
+    expect(view.values['oai_settings.wi_format']).toBe('{{worldInfo}}');
     expect(view.sources['oai_settings.wi_format']).toBeUndefined();
 });
 

@@ -58,7 +58,7 @@ function input(c) {
         charDescription: 'Aria is a ranger.', charPersonality: 'brave', scenario: 'Dawn.',
         systemPromptOverride: '', jailbreakPromptOverride: '', personaDescription: '', personaDescriptionPosition: 0,
         worldInfoBeforeEntries: c.lore ? lore.before : [], worldInfoAfterEntries: c.lore ? lore.after : [], entries,
-        wiFormat: '{0}', bias: '', type, cyclePrompt: c.cyclePrompt ?? '',
+        wiFormat: '{{worldInfo}}', bias: '', type, cyclePrompt: c.cyclePrompt ?? '',
         messages: buildChatCompletionMessages(chatForMessages, { isGroup, name1: 'User', name2: 'Aria', namesBehavior, currentApi: 'openai', currentModel: 'gpt' }),
         messageExamples: buildChatCompletionMessageExamples(
             exampleBlocks('<START>\nUser: Hi.\nAria: Welcome.\n<START>\nUser: Who?\nAria: Aria.', [], { macroContext }),

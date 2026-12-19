@@ -72,14 +72,8 @@ export function sanitizeChatCompletionName(name) {
     return name.replace(/[^a-zA-Z0-9_]/g, '_').substring(0, 64);
 }
 
-/**
- * @param {string} format
- * @param {...any} args
- * @returns {string}
- */
-function stringFormat(format, ...args) {
-    return format.replace(/{(\d+)}/g, (match, number) => typeof args[number] !== 'undefined' ? args[number] : match);
-}
+/** The macro of the world info format template (`chat/wi_format`) standing for the entries' text. */
+const WORLD_INFO_MACRO = /\{\{\s*worldInfo\s*\}\}/gi;
 
 /**
  * @param {string} value
@@ -89,7 +83,7 @@ function stringFormat(format, ...args) {
 export function formatWorldInfo(value, wiFormat) {
     if (!value) return '';
     const format = wiFormat ?? '';
-    return format.trim() ? stringFormat(format, value) : value;
+    return format.trim() ? format.replace(WORLD_INFO_MACRO, () => value) : value;
 }
 
 /**
