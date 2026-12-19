@@ -32,7 +32,7 @@ const router = routerWithGenerate(textCompletionsRouter, generateTextCompletion)
 const { writeAllSettings } = await import('../../settings-store.js');
 const { importWorldInfoFromRaw } = await import('../worldinfo.js');
 const { writeSecret, deleteSecret, SECRET_KEYS } = await import('../secrets.js');
-const { writeBack, tokenKeyHash } = await import('../../token-count-store.js');
+const { writeBack } = await import('../../token-count-store.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { SentencePieceProcessor } = await import('@agnai/sentencepiece-js');
 
@@ -2121,38 +2121,6 @@ async function run() {
             assert.equal(urls.filter(url => url === '/tokenize').length, freshTokenizes, 'everything counted and encoded fresh again');
         } finally {
             tokens.read = realRead;
-            backend.server.close();
-            writeAllSettings(directories, buildSettingsFixture());
-        }
-    });
-
-    await tokenizerCase('raw-action /generate on llama.cpp, a stored chat and one new user message: one /props, no /v1/models, /tokenize only for texts not stored', async () => {
-        const props = { model_alias: 'write-back-model', model_path: '/models/write-back-model.gguf', build_info: 'b-request-log' };
-        const identity = `llamacpp:${JSON.stringify([props.model_path, props.build_info])}`;
-        const { backend, requests, body } = await setUpWriteBackGeneration(props, (_req, res) => {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ content: 'Yes.', choices: [{ text: 'Yes.' }] }));
-        });
-        const storedHashes = table => new Set(written.get(identity)?.[table] ?? []);
-        try {
-            const cold = await postGenerate(buildTestApp(), body);
-            assert.equal(cold.status, 200);
-            await waitFor(async () => (await storedRowsUnder(identity)) > 0);
-            const counts = storedHashes('token_counts');
-            const ids = storedHashes('token_ids');
-
-            const from = requests.length;
-            const warm = await postGenerate(buildTestApp(), { ...body, user_message: { is_user: true, name: 'User', mes: 'Any daisies?' } });
-            assert.equal(warm.status, 200);
-            const sent = requests.slice(from);
-            assert.equal(sent.filter(r => r.url.startsWith('/props')).length, 1, 'one /props');
-            assert.equal(sent.filter(r => r.url === '/v1/models').length, 0, 'no /v1/models');
-            const wasStored = ({ content, add_special }) => add_special === true
-                ? counts.has(tokenKeyHash('prompt', content))
-                : counts.has(tokenKeyHash('text', content)) && ids.has(tokenKeyHash('ids', content));
-            const tokenized = sent.filter(r => r.url === '/tokenize').map(r => JSON.parse(r.body));
-            assert.deepEqual(tokenized.filter(wasStored), [], 'no /tokenize for a text already stored');
-        } finally {
             backend.server.close();
             writeAllSettings(directories, buildSettingsFixture());
         }

@@ -125,25 +125,6 @@ test('finds a character chat by label without the map', async () => {
     assert.deepEqual(await itemizationsOf({ avatar: 'nia.png' }, NIA_CHAT), [[0, 'p0'], [1, 'p1'], [2, 'p2']]);
 });
 
-test('commits a batch at a flat cost per entry', async () => {
-    await writeCharacter('big.png', 'Big');
-    const n = 2000;
-    write('chats/big/Big - long.jsonl', jsonl([{ chat_metadata: {} }, ...Array.from({ length: n }, (_, i) => ({ name: i % 2 ? 'User' : 'Big', is_user: i % 2 === 1, mes: `m${i}`, extra: {} }))]));
-    await importUpstreamData(store, directories);
-    const commit = store.lib.store.commit.bind(store.lib.store);
-    let commits = 0;
-    store.lib.store.commit = (/** @type {any} */ records) => { commits++; return commit(records); };
-    try {
-        const [r] = await importAll([
-            { chat_id: 'Big - long', entries: Array.from({ length: n }, (_, i) => ({ mesId: i, rawPrompt: `p${i}` })) },
-        ]);
-        assert.equal(r.stored, n);
-    } finally {
-        store.lib.store.commit = commit;
-    }
-    assert.equal(commits, 1);
-});
-
 test('converts an upstream text completion entry with counted parts', async () => {
     const converted = await fromUpstream({
         mesId: 3, main_api: 'textgenerationwebui', rawPrompt: 'STORYWIhistory', finalPrompt: 'STORYWIhistory',

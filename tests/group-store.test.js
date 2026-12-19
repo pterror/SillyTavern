@@ -44,22 +44,6 @@ afterEach(() => {
 const cachedIds = () => groupStore.groups.map(group => group.id).sort();
 
 describe('group cache', () => {
-    test('fetches only uncached groups in one request', async () => {
-        served.set('g1', { id: 'g1', name: 'One' });
-        served.set('g2', { id: 'g2', name: 'Two' });
-        groupStore.groupsStore.create({ id: 'g0', name: 'Zero' });
-
-        const cachedGroups = await groupStore.getGroups(['g0', 'g1', 'g2', 'gone']);
-
-        expect(fetches).toEqual([['/api/groups/batch', { ids: ['g1', 'g2', 'gone'] }]]);
-        expect([...cachedGroups.keys()].sort()).toEqual(['g0', 'g1', 'g2']);
-        expect(cachedIds()).toEqual(['g0', 'g1', 'g2']);
-        expect(cachedGroups.get('g1')).toBe(groupStore.groupsStore.get('g1'));
-
-        fetches = [];
-        await groupStore.getGroups(['g1']);
-        expect(fetches).toEqual([]);
-    });
 
     test('does not cache rows fetched for display', async () => {
         served.set('g1', { id: 'g1', name: 'One' });

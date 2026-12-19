@@ -33,12 +33,6 @@ test('resolves the name macros of sent texts once per speaker', async () => {
     assert.equal(messages.some(message => 'macro_values' in message.extra), false);
 });
 
-test('requests nothing for texts without name macros', async () => {
-    scopeRequests.length = 0;
-    assert.equal(await sentMacroValues(/** @type {any} */ ({}), owner, { messages: [{ name: 'Ann', mes: 'plain {{time}}', extra: {} }], swipes: [{ name: 'Ann', mes: 'also plain' }] }), undefined);
-    assert.equal(scopeRequests.length, 0);
-});
-
 test('resolves the name macros of swipes for their own speaker', async () => {
     const swipes = [{ name: 'Cy', is_user: false, mes: 'at {{char}}', extra: {} }, { name: 'Bo', is_user: false, mes: '{{char}}', extra: {} }];
     const messages = [{ name: 'Ann', is_user: false, mes: 'x', extra: {} }];

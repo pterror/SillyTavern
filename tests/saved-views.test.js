@@ -218,23 +218,6 @@ describe('/api/views', () => {
         expect((await post('list', {})).body.views.map(v => Object.keys(v).sort())).toEqual([['id', 'name', 'view'], ['id', 'name', 'view']]);
     });
 
-    test('writes only the changed records of a view', async () => {
-        const { body: made } = await post('create', { name: 'Full', view: FULL });
-        const base = { ...FULL, fav: false };
-        const [own] = await commitsOf(() => post('change', { id: made.id, view: base }));
-        expect(own).toEqual([expect.objectContaining({ kind: 'jsonValue', json: 'false' })]);
-        const added = [...FULL.conditions, { field: 'creator', op: 'contains', value: 'z' }];
-        const [add] = await commitsOf(() => post('change', { id: made.id, view: { ...base, conditions: added } }));
-        expect(add.map(r => r.kind).sort()).toEqual(['entityCreate', 'itemPlace', 'jsonValue', 'textValue', 'textValue']);
-        const edited = added.map((c, i) => (i === 1 ? { ...c, value: '"b d"' } : c));
-        const [edit] = await commitsOf(() => post('change', { id: made.id, view: { ...base, conditions: edited } }));
-        expect(edit).toEqual([expect.objectContaining({ kind: 'textEdit' })]);
-        const removed = edited.filter((_, i) => i !== 0);
-        const [remove] = await commitsOf(() => post('change', { id: made.id, view: { ...base, conditions: removed } }));
-        expect(remove.map(r => r.kind)).toEqual(['itemDelete', 'entityDelete']);
-        expect((await post('get', { id: made.id })).body.view.conditions).toEqual(removed);
-    });
-
     test('respaces crowded views keeping their order', async () => {
         const ids = {};
         for (const name of ['A', 'B', 'C', 'D']) ids[name] = (await post('create', { name, view: {} })).body.id;

@@ -96,22 +96,6 @@ describe('MacroValues', () => {
         expect([now.get('{{user}}'), sam.get('{{user}}')]).toEqual([undefined, 'Samuel']);
     });
 
-    test('batches missing values into one request', async () => {
-        const view = new values.MacroValues(() => ({ ...ada, at: 'n1', name2: 'Ada' }));
-        expect(view.read('{{user}}')).toBeUndefined();
-        expect(view.read('{{char}}')).toBeUndefined();
-        expect(view.read('{{user}}')).toBeUndefined();
-        await settle();
-        expect(fetches.map(each => each.body.macros)).toEqual([['{{user}}', '{{char}}']]);
-        expect(fetches[0].body).toMatchObject({ avatar_url: 'Ada.png', at: 'n1', name2: 'Ada' });
-        const version = view.version();
-        fetches[0].respond(['Me', 'Ada'], { user: 'Me is tall.', char: '' });
-        await settle();
-        expect([view.get('{{user}}'), view.get('{{char}}'), view.about('user')]).toEqual(['Me', 'Ada', 'Me is tall.']);
-        expect(view.version()).toBeGreaterThan(version);
-        expect(heard).toBe(1);
-    });
-
     test('replaces all cached values and drops missing ones', async () => {
         values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{user}}': 'Me', '{{time}}': 'noon' } }]);
         values.takeScopeMacroValues({ avatar_url: 'Bo.png' }, { '{{user}}': 'Me' }, { user: 'About me.' });

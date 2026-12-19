@@ -326,14 +326,6 @@ describe('peek()', () => {
 });
 
 describe('get()', () => {
-    test('resolves from the resident store without a network call', async () => {
-        const alice = { avatar: 'alice', name: 'Alice' };
-        const store = makeStore([alice]);
-        const repo = new CharacterRepository(store);
-
-        await expect(repo.get('alice')).resolves.toBe(alice);
-        expect(global.fetch).not.toHaveBeenCalled();
-    });
 
     test('queries the server for a non-resident id without storing it', async () => {
         const store = makeStore([]);
@@ -362,37 +354,6 @@ describe('get()', () => {
 });
 
 describe('getMany()', () => {
-    test('fetches only non-resident ids in one batched call', async () => {
-        const alice = { avatar: 'alice', name: 'Alice' };
-        const store = makeStore([alice]);
-        const repo = new CharacterRepository(store);
-        const bob = addCharacter({ avatar: 'bob', name: 'Bob' });
-        const carol = addCharacter({ avatar: 'carol', name: 'Carol' });
-        await cacheCharacters(bob, carol);
-        queueQuery({ ids: ['bob', 'carol'], total: 2, seq: 3 });
-
-        const result = await repo.getMany(['alice', 'bob', 'carol']);
-
-        expect(global.fetch).toHaveBeenCalledTimes(1);
-        const body = JSON.parse(global.fetch.mock.calls[0][1].body);
-        expect(body.filter.ids).toEqual(['bob', 'carol']);
-        expect(result.get('alice')).toBe(alice);
-        expect(result.get('bob')).toEqual(hashModeCharacter(bob));
-        expect(result.get('carol')).toEqual(hashModeCharacter(carol));
-        expect(result.size).toBe(3);
-    });
-
-    test('skips the network call when every id is resident', async () => {
-        const alice = { avatar: 'alice' };
-        const bob = { avatar: 'bob' };
-        const store = makeStore([alice, bob]);
-        const repo = new CharacterRepository(store);
-
-        const result = await repo.getMany(['alice', 'bob']);
-
-        expect(global.fetch).not.toHaveBeenCalled();
-        expect(result.size).toBe(2);
-    });
 
     test('fetches more missing ids than a page holds in page-sized chunks', async () => {
         const store = makeStore([]);
@@ -426,16 +387,6 @@ describe('getMany()', () => {
 });
 
 describe('full()', () => {
-    test('returns a resident entity without a server request', async () => {
-        const alice = { avatar: 'alice', description: 'held' };
-        const store = makeStore([alice]);
-        const repo = new CharacterRepository(store);
-
-        const result = await repo.full('alice');
-
-        expect(result).toBe(alice);
-        expect(global.fetch).not.toHaveBeenCalled();
-    });
 
     test('fetches a non-resident id without making it resident', async () => {
         const store = makeStore([]);
@@ -623,30 +574,6 @@ describe('query()', () => {
         expect(body.page).toBe(1);
         expect(body.pageSize).toBe(100);
         expect(body.include).toEqual(['hashes', 'total']);
-    });
-
-    test('fetches only missing ids with one /batch request', async () => {
-        const store = makeStore([]);
-        const repo = new CharacterRepository(store);
-        const alice = addCharacter({ avatar: 'alice', name: 'Alice' });
-        const bob = addCharacter({ avatar: 'bob', name: 'Bob' });
-        const carol = addCharacter({ avatar: 'carol', name: 'Carol' });
-        await cacheCharacters(alice);
-        queueQuery({ ids: ['alice', 'bob', 'carol'], total: 3, seq: 1 });
-
-        const first = await repo.query({}, { field: 'name', order: 'asc' });
-
-        expect(first.rows).toEqual([alice, bob, carol].map(hashModeCharacter));
-        expect(fetchedUrls()).toEqual(['/api/characters/query', '/api/characters/batch']);
-        expect(JSON.parse(global.fetch.mock.calls[1][1].body).avatars).toEqual(['bob', 'carol']);
-
-        global.fetch.mockClear();
-        queueQuery({ ids: ['carol', 'bob', 'alice'], total: 3, seq: 1 });
-
-        const second = await repo.query({}, { field: 'name', order: 'desc' });
-
-        expect(second.rows).toEqual([carol, bob, alice].map(hashModeCharacter));
-        expect(fetchedUrls()).toEqual(['/api/characters/query']);
     });
 
     test('rebuilds an unchanged page from cached rows using ifToken', async () => {

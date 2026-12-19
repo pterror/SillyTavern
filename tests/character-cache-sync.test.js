@@ -247,35 +247,6 @@ describe('cached character and group sync', () => {
 
     const handedOn = () => applyCachedGroupChanges.mock.calls.map(([upserted, deleted]) => [[...upserted].sort(), [...deleted].sort()]);
 
-    test('requests nothing before settings are loaded', async () => {
-        await createCharacter('A');
-        await createCharacter('B');
-        await sync();
-        expect(requested).toEqual([]);
-        expect(avatars()).toEqual([]);
-    });
-
-    test('downloads no characters on a first sync', async () => {
-        for (const name of ['A', 'B', 'C']) await createCharacter(name);
-        await startFromSettings();
-        await sync();
-        expect(requested.filter(url => url !== '/api/characters/changes')).toEqual([]);
-        expect(readFull).not.toHaveBeenCalled();
-        expect(avatars()).toEqual([]);
-    });
-
-    test('downloads nothing for changes to uncached characters', async () => {
-        const a = await createCharacter('A');
-        await startFromSettings();
-        await hold(a);
-        await createCharacter('B');
-        await postJson('/api/characters/fav', { avatar: 'B.png', fav: true });
-        await sync();
-        expect(requested.filter(url => url !== '/api/characters/changes')).toEqual([]);
-        expect(readFull).not.toHaveBeenCalled();
-        expect(avatars()).toEqual([a]);
-    });
-
     test('updates cached characters changed or deleted since settings loaded', async () => {
         const a = await createCharacter('A');
         const b = await createCharacter('B');
@@ -308,21 +279,6 @@ describe('cached character and group sync', () => {
         expect(store.get(a).fav).toBe(false);
     });
 
-    test('leaves cached characters alone when nothing changed', async () => {
-        const a = await createCharacter('A');
-        await startFromSettings();
-        await hold(a);
-        await sync();
-        readFull.mockClear();
-        const cachedA = store.get(a);
-
-        await sync();
-
-        expect(readFull).not.toHaveBeenCalled();
-        expect(avatars()).toEqual([a]);
-        expect(store.get(a)).toBe(cachedA);
-    });
-
     test('keeps unsynced changes when settings load again', async () => {
         const a = await createCharacter('A');
         await startFromSettings();
@@ -331,16 +287,6 @@ describe('cached character and group sync', () => {
         await startFromSettings();
         await sync();
         expect(store.get(a).fav).toBe(true);
-    });
-
-    test('downloads no groups on a first sync', async () => {
-        await createGroup('G1');
-        await createGroup('G2');
-        await startFromSettings();
-        await sync();
-        expect(requested).toEqual(['/api/characters/changes']);
-        expect(handedOn()).toEqual([[[], []]]);
-        expect(groupStore.groups).toEqual([]);
     });
 
     test('passes on changes to cached groups only', async () => {

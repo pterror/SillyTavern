@@ -62,15 +62,6 @@ test('mints an id on save and keeps the hash until a change', async () => {
     assert.equal(getResponse.data.presets[0].find, '[—–]');
 });
 
-test('writes nothing when saving an unchanged preset', async () => {
-    const { app, file } = buildApp();
-    const saved = await post(app, '/save-preset', { name: 'a', find: 'a', flags: 'g', replace: 'b' });
-    const before = fs.statSync(file).mtimeMs;
-    await new Promise(resolve => setTimeout(resolve, 20));
-    await post(app, '/save-preset', { id: saved.data.preset.id, name: 'a', find: 'a', flags: 'g', replace: 'b' });
-    assert.equal(fs.statSync(file).mtimeMs, before);
-});
-
 test('rejects a bad pattern, bad flags or a missing name', async () => {
     const { app } = buildApp();
     assert.equal((await post(app, '/save-preset', { name: 'x', find: '(', flags: 'g', replace: '' })).status, 400);

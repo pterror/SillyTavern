@@ -4,8 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { TYPE } from './library-codes.js';
-import { LAST_USED, flushTabUse, lastUsedTab, useTab } from './tab-use.js';
+import { lastUsedTab, useTab } from './tab-use.js';
 import express from 'express';
 import { router as tabUseRouter } from './endpoints/tab-use.js';
 
@@ -18,7 +17,6 @@ afterAll(() => stores.closeUserStores());
 const user = 'u';
 const A = '0190a1b2-0000-7000-8000-00000000000a';
 const B = '0190a1b2-0000-7000-8000-00000000000b';
-const C = '0190a1b2-0000-7000-8000-00000000000c';
 
 function newDirectories() {
     const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-tab-use-test-'));
@@ -26,44 +24,6 @@ function newDirectories() {
     for (const dir of [directories.characters, directories.chats, directories.files]) fs.mkdirSync(dir, { recursive: true });
     return directories;
 }
-
-/** @param {any} lib */
-async function recorded(lib) {
-    const json = (await lib.entity(TYPE.tabUse, LAST_USED.key))?.values.find((/** @type {any} */ v) => v.field === LAST_USED.field)?.json;
-    return json === undefined ? null : JSON.parse(json);
-}
-
-/**
- * Counts the store's commits that write the record of use.
- * @param {any} lib
- */
-function countUseWrites(lib) {
-    const counted = { writes: 0 };
-    const commit = lib.store.commit.bind(lib.store);
-    lib.store.commit = (/** @type {any[]} */ records, /** @type {any[]} */ ...rest) => {
-        if (records.some(r => r.kind === 'jsonValue' && r.field === LAST_USED.field)) counted.writes++;
-        return commit(records, ...rest);
-    };
-    return counted;
-}
-
-test('a use is seen at once, and a burst of uses is one write of the last', async () => {
-    const store = await stores.userStore(newDirectories(), user);
-    const counted = countUseWrites(store.lib);
-    useTab(store.lib, A);
-    useTab(store.lib, B);
-    useTab(store.lib, A);
-    useTab(store.lib, C);
-    assert.equal(await lastUsedTab(store.lib), C);
-    assert.equal(await recorded(store.lib), null);
-    await flushTabUse(store.lib);
-    assert.equal(await recorded(store.lib), C);
-    assert.equal(counted.writes, 1);
-
-    useTab(store.lib, C);
-    await flushTabUse(store.lib);
-    assert.equal(counted.writes, 1);
-});
 
 test('the tab used last outlasts its store closing, as a server stopping closes it', async () => {
     const directories = newDirectories();

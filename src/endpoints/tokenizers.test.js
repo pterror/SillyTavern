@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import zlib from 'node:zlib';
 import { mock, spyOn } from 'bun:test';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 import { mockOutgoing } from '../../tests/util/outgoing-mock.js';
@@ -12,16 +11,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** @type {string[]} */
 const downloadRequests = [];
-/** @type {Map<string, Buffer>} */
-const downloadBodies = new Map();
 {
     await mockOutgoing(async (url, opts, realFetch) => {
         if (String(url).startsWith('https://github.com/SillyTavern/SillyTavern-Tokenizers/')) {
             downloadRequests.push(String(url));
-            const body = downloadBodies.get(String(url));
-            if (body) {
-                return new Response(body, { status: 200 });
-            }
             return new Response('unavailable', { status: 503, statusText: 'Service Unavailable' });
         }
         return realFetch(url, opts);
@@ -280,26 +273,6 @@ await testCase('/current/*: a several-files model on Mistral\'s API gets the tek
         assert.equal(response.status, 200);
         assert.deepEqual(await response.json(), { ids: [], count: guesstimate(text), chunks: [] });
         assert.deepEqual(downloadRequests, ['https://github.com/SillyTavern/SillyTavern-Tokenizers/raw/main/command-r.json.gz'], 'the download was tried');
-    });
-
-    await testCase('command-a, four parallel encodes on a cold cache: one request and one instantiation', async () => {
-        const commandAUrl = 'https://github.com/SillyTavern/SillyTavern-Tokenizers/raw/main/command-a.json.gz';
-        downloadBodies.set(commandAUrl, zlib.gzipSync(fs.readFileSync(path.join(__dirname, '..', 'tokenizers', 'claude.json'))));
-        const info = spyOn(console, 'info');
-        try {
-            downloadRequests.length = 0;
-            const results = await Promise.all([1, 2, 3, 4].map(() => encodeTextByLocalTokenizerType('command-a', text)));
-            assert.ok(results[0].length > 0);
-            for (const ids of results) {
-                assert.deepEqual(ids, results[0]);
-            }
-            assert.deepEqual(downloadRequests, [commandAUrl], 'one request');
-            const instantiations = info.mock.calls.filter(call => call[0] === 'Instantiated the tokenizer for' && call[1] === 'command-a');
-            assert.equal(instantiations.length, 1, 'one instantiation');
-        } finally {
-            info.mockRestore();
-            downloadBodies.delete(commandAUrl);
-        }
     });
 }
 

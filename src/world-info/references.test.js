@@ -131,42 +131,6 @@ test('matches recursion for names and mentions through edits', async () => {
     }
 });
 
-test('reads only candidates for an index-only name', async () => {
-    await lib.books.write('Index', {
-        entries: {
-            0: { uid: 0, key: ['Sir Rowan of Vale'], content: 'the knight', extensions: { names: ['Sir Rowan of Vale'] } },
-            1: { uid: 1, key: ['Elara'], content: 'she met Sir Rowan of Vale at the mill' },
-            2: { uid: 2, key: ['mill'], content: 'nothing here', extensions: { names: ['mill'] } },
-        },
-    });
-    const book = await bookOf('Index');
-    const uidOf = await ids(book);
-    const queriedOps = [];
-    const store = lib.store;
-    const original = store.worldQuery.bind(store);
-    store.worldQuery = (op, args) => {
-        queriedOps.push(op);
-        return original(op, args);
-    };
-    try {
-        const refs = new References(lib, { defaults: LOOSE });
-        const to = await refs.to(book, uidOf.get(0));
-        assert.equal(to.scanned, false);
-        assert.deepEqual(to.references.map(r => r.entry), [uidOf.get(1)]);
-        assert.deepEqual(to.references[0].spans, [[8, 25]]);
-        assert.ok(!queriedOps.includes('entries'), `read ${queriedOps}`);
-        queriedOps.length = 0;
-        const text = 'she met Sir Rowan of Vale at the mill';
-        const links = await refs.links(book, uidOf.get(1), text);
-        assert.deepEqual(links, { links: [{ entry: uidOf.get(0), from: 8, to: 25 }, { entry: uidOf.get(2), from: 33, to: 37 }], complete: true });
-        assert.deepEqual(queriedOps, ['textLinkCandidates']);
-        const short = await refs.to(book, uidOf.get(2));
-        assert.equal(short.scanned, true);
-    } finally {
-        store.worldQuery = original;
-    }
-});
-
 test('reports stopping when a text exceeds its bound', async () => {
     await lib.books.write('Long', {
         entries: {

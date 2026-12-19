@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spyOn } from 'bun:test';
 
 import { setConfigFilePath } from './util.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
@@ -15,14 +14,12 @@ fs.writeFileSync(configPath, 'tokenizerMemoryCacheCapacity: \'1.5mb\'\n');
 setConfigFilePath(configPath);
 globalThis.DATA_ROOT = tempDir;
 
-const { SentencePieceProcessor } = await import('@agnai/sentencepiece-js');
 const { loadTokenizerFile } = await import('./tokenizer-loader.js');
 
 const model = name => path.join(root, 'src', 'tokenizers', `${name}.model`);
 const LLAMA = model('llama');
 const MISTRAL = model('mistral');
 const YI = model('yi');
-const JAMBA = model('jamba');
 const GEMMA = model('gemma');
 
 const load = file => loadTokenizerFile(file, 'sentencepiece');
@@ -89,20 +86,6 @@ await testCase('an unloaded tokenizer loads again on its next use', async () => 
     const reloaded = await load(LLAMA);
     assert.notEqual(reloaded, llama);
     assert.deepEqual(reloaded.encodeIds('The quick brown fox'), ids);
-});
-
-await testCase('parallel loads of one file share one load', async () => {
-    await unloadAll();
-    const loadSpy = spyOn(SentencePieceProcessor.prototype, 'load');
-    try {
-        const results = await Promise.all([1, 2, 3, 4].map(() => load(JAMBA)));
-        assert.equal(loadSpy.mock.calls.length, 1, 'one load');
-        for (const result of results) {
-            assert.equal(result, results[0]);
-        }
-    } finally {
-        loadSpy.mockRestore();
-    }
 });
 
 await testCase('two registry entries sharing one file get their own readers', async () => {

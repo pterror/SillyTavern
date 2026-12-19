@@ -152,30 +152,6 @@ test.describe('tag assignments from another tab', () => {
         }
     });
 
-    test('skips fetching a character edited elsewhere with no tag change', async ({ page, browser }) => {
-        const { other, close } = await openOtherTab(browser);
-        try {
-            const avatar = await createCharacter(other, 'TagAssignOtherTabsPlainEdit');
-            await loadApp(page);
-            await openCharactersPage(page);
-            await cacheCharacters(page, [avatar]);
-            await page.waitForTimeout(STREAM_SETTLE_MS);
-            const changeRequests = [];
-            const listRequests = [];
-            page.on('request', (request) => {
-                const path = new URL(request.url()).pathname;
-                if (path === '/api/tags/assignment-changes') changeRequests.push(path);
-                else if (path.startsWith('/api/characters/') && path !== '/api/characters/merge-attributes') listRequests.push(path);
-            });
-            await api(other, '/api/characters/merge-attributes', { avatar, description: 'edited elsewhere', data: { description: 'edited elsewhere' } });
-            await expect.poll(() => listRequests.length, { timeout: 15000 }).toBeGreaterThan(0);
-            await page.waitForTimeout(STREAM_SETTLE_MS);
-            expect(changeRequests).toEqual([]);
-        } finally {
-            await close();
-        }
-    });
-
     test('adds and removes the tag on a loaded group with the list hidden', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {

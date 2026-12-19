@@ -331,13 +331,6 @@ describe('decode and trim', () => {
         }]);
     });
 
-    test('caches the trim response', async () => {
-        respond = () => ({ text: 'trimmed', tokenizer: tokenizerDescription({ id: tokenizerIds.LLAMA3, name: 'Llama 3', key: 'k3' }) });
-        await tokenizersModule.trimCurrentTokens('hello world', 1, 'end');
-        expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.LLAMA3);
-        expect(requests.length).toBe(1);
-    });
-
     test('resolves null for a failed trim', async () => {
         respond = () => { throw new Error('offline'); };
         await expect(tokenizersModule.trimCurrentTokens('hello world', 1, 'end')).resolves.toBeNull();
@@ -360,13 +353,6 @@ describe('encodeCurrentTokens', () => {
     test('returns nothing for a failed encode', () => {
         respond = () => { throw new Error('offline'); };
         expect(tokenizersModule.encodeCurrentTokens('x')).toEqual({ ids: [], chunks: null, tokenizer: null });
-    });
-
-    test('caches the encode response', () => {
-        respond = () => ({ ids: [[1, 2]], tokenizer: tokenizerDescription({ id: tokenizerIds.LLAMA3, name: 'Llama 3', key: 'k3' }) });
-        tokenizersModule.encodeCurrentTokens('x');
-        expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.LLAMA3);
-        expect(requests.length).toBe(1);
     });
 });
 

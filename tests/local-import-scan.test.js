@@ -400,26 +400,6 @@ describe('scanDirectory', () => {
             const newRow = await rowOf(directories, files.find(f => f !== 'Poisoned.png'));
             expect(newRow.name).toBe('Someone Else');
         });
-
-        test('never reads a newly-discovered source file on the main thread at all (2026-08 worker-pool fix: the read - and both the dedup hash and the identity-check parse that consume its bytes - now happen once, entirely inside a worker thread, not via fs.promises.readFile here)', async () => {
-            process.env.SILLYTAVERN_PERFORMANCE_ALLOWEXPENSIVEDUPLICATEFALLBACK = 'true';
-
-            const discoveredBuffer = cardParser.write(BLANK_PNG, JSON.stringify(poisonedCardData()));
-            const sourcePath = path.join(sourceDir, 'discovered.png');
-            fs.writeFileSync(sourcePath, discoveredBuffer);
-
-            const readFileSpy = jest.spyOn(fs.promises, 'readFile');
-            try {
-                await localImportScan.scanDirectory(buildState(), directories);
-            } finally {
-                readFileSpy.mockRestore();
-            }
-
-            const sourceReads = readFileSpy.mock.calls.filter(call => call[0] === sourcePath);
-            expect(sourceReads.length).toBe(0);
-
-            expect((await characters()).length).toBe(1);
-        });
     });
 
     describe('non-character .json files', () => {

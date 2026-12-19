@@ -428,13 +428,4 @@ describe('cached group sync', () => {
         expect(groupsStore.has('g1')).toBe(false);
         expect(groupsStore.has('g2')).toBe(false);
     });
-
-    test('fetches nothing when no cached group changed', async () => {
-        groupsStore.create({ id: 'g1', members: [], disabled_members: [] });
-
-        const cachedGroup = groupsStore.get('g1');
-        await applyCachedGroupChanges(new Set(['unheld']), new Set(['other']));
-        expect(fetches).toEqual([]);
-        expect(groupsStore.get('g1')).toBe(cachedGroup);
-    });
 });

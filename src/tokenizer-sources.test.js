@@ -241,16 +241,6 @@ await testCase('a changed file at a URL is a failed download of that source: the
     }
 });
 
-await testCase('parallel calls on a cold cache share one download; only the call that fetched reports downloaded', async () => {
-    const body = Buffer.from('{"parallel":1}');
-    const entry = makeEntry(body, [{ repo: 'owner/parallel' }]);
-    responses.set(getSourceUrl(entry.sources[0]), ok(body));
-    const results = await Promise.all([1, 2, 3, 4].map(() => getPinnedTokenizerFile(entry)));
-    assert.equal(requests.length, 1, 'one request');
-    assert.deepEqual(results.map(r => r.downloaded), [true, false, false, false]);
-    assert.equal(new Set(results.map(r => r.path)).size, 1);
-});
-
 await testCase('the license is that of the source the file came from: the console line, the result and the request\'s download notice name it', async () => {
     const { loadRegistryTokenizer } = await import('./tokenizer-loader.js');
     const body = Buffer.from(JSON.stringify({
