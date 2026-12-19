@@ -926,9 +926,6 @@ describe('POST /api/characters/query - exclude-only tag filter', () => {
     });
 });
 
-describe('POST /api/characters/query - cursors', () => {
-});
-
 describe('POST /api/characters/exists', () => {
     test('returns true or false for every requested id', async () => {
         await seedCharacter('Real.png');
@@ -961,10 +958,6 @@ describe('POST /api/characters/exists', () => {
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({});
     });
-});
-
-describe('POST /api/characters/changes', () => {
-
 });
 
 describe('/query relevance paging', () => {

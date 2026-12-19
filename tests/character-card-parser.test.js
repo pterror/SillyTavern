@@ -35,10 +35,6 @@ function readTextChunks(buffer) {
     return result;
 }
 
-describe('png/encode.js CRC32', () => {
-
-});
-
 describe('write()', () => {
     test('writes only a chara chunk for a v2 card', () => {
         const data = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', data: { name: 'Ghost' } });

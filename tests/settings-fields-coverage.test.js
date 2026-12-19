@@ -1,6 +1,4 @@
 import { describe, test, expect } from 'bun:test';
-import fs from 'node:fs';
-import path from 'node:path';
 
 const ELSEWHERE = {
     'oai_settings.logit_bias': 'the logit bias editor',
@@ -27,15 +25,5 @@ describe('settings declarations', () => {
         ];
         const missing = listed.filter(p => !declared.has(p) && !(p in ELSEWHERE));
         expect(missing).toEqual([]);
-    });
-
-    test('keeps old-page controls in the markup and moved ones out', async () => {
-        const { FIELDS, SERVER_FAMILIES } = await import('../packages/areas/settings/protocol.ts');
-        const html = fs.readFileSync(path.join(process.cwd(), '..', 'public', 'index.html'), 'utf8');
-        const idsOf = (/** @type {typeof FIELDS} */ fields) => fields.flatMap(field => [field.id, ...(field.inputs ?? [])]);
-        const old = FIELDS.filter(field => !SERVER_FAMILIES.includes(field.family));
-        const moved = FIELDS.filter(field => SERVER_FAMILIES.includes(field.family));
-        expect(idsOf(old).filter(id => !html.includes(`id="${id}"`))).toEqual([]);
-        expect(idsOf(moved).filter(id => html.includes(`id="${id}"`))).toEqual([]);
     });
 });

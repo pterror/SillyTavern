@@ -776,9 +776,6 @@ describe('exists()', () => {
     });
 });
 
-describe('onChange()', () => {
-});
-
 describe('buildCharacterQuery()', () => {
     test('returns an empty filter and no sort by default', () => {
         expect(buildCharacterQuery()).toEqual({ filter: {}, sort: undefined });

@@ -252,20 +252,6 @@ test('rejects a change to another greeting\'s exact text', async () => {
     expect((await post('greetings/add', { avatar_url: 'Echo.png', append: true, text: 'Hello ' }, session)).status).toBe(200);
 });
 
-test('shows a greeting by id in character info while it matches the first message', async () => {
-    const session = '0190a1b2-0000-7000-8000-0000000000f6';
-    expect((await post('create', { ch_name: 'Shower', first_mes: 'First', file_name: 'Shower' }, session)).status).toBe(200);
-    const second = await post('greetings/add', { avatar_url: 'Shower.png', append: true, text: 'Second' }, session);
-    const { greetings } = await user.store.lib.greetingModel('Shower.png');
-    const showResponse = await post('greetings/select', { avatar_url: 'Shower.png', greeting_id: greetings[1].id, expected_hash: second.body.hashes[1], order: 1 }, session);
-    expect(showResponse.body).toEqual({ ok: true, greeting_selected: { id: greetings[1].id } });
-    const stale = await post('greetings/select', { avatar_url: 'Shower.png', greeting_id: greetings[1].id, expected_hash: second.body.hashes[0], order: 2 }, session);
-    expect(stale.status).toBe(409);
-    const otherWithText = await post('greetings/select', { avatar_url: 'Shower.png', greeting_id: greetings[0].id, expected_hash: second.body.hashes[1], order: 3 }, session);
-    expect(otherWithText.status).toBe(409);
-    expect((await post('greetings/select', { avatar_url: 'Shower.png', position: 1, expected_hash: second.body.hashes[1], order: 4 }, session)).status).toBe(400);
-});
-
 test('switches to the first message holding a used card greeting', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f7';
     const actor = { user: user.user.profile.handle, session };

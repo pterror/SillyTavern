@@ -299,7 +299,3 @@ describe('DictEntityStore', () => {
         expect(listener).toHaveBeenCalledTimes(1);
     });
 });
-
-describe('migrated-subsystem store wiring', () => {
-
-});

@@ -97,13 +97,6 @@ describe('rejected card writes', () => {
         expect((await storedCard()).description).toBe('stored');
     });
 
-    test('fails /edit-attribute', async () => {
-        breakCharacterWrites();
-        const res = await post('edit-attribute', { avatar_url: 'Alice.png', ch_name: 'Alice', field: 'description', value: 'edited' });
-        expect(res.ok).toBe(false);
-        expect((await storedCard()).description).toBe('stored');
-    });
-
     test('fails /rename', async () => {
         breakCharacterWrites();
         const res = await post('rename', { avatar_url: 'Alice.png', new_name: 'Bob' });

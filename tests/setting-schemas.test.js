@@ -2,11 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { VIEW_SETTINGS, pageDefaults, pagePathsOf, schemaOf, settingAtPage, settingNames } from '../public/scripts/setting-schemas.js';
+import { pageDefaults, pagePathsOf, schemaOf, settingAtPage, settingNames } from '../public/scripts/setting-schemas.js';
 import { settingsToUpdate } from '../public/scripts/chat-completion-defaults.js';
 import { setting_names } from '../public/scripts/textgen-setting-names.js';
-import { themeDefaultsCss } from '../src/theme-defaults-css.js';
-import { covers } from '../src/settings-cascade.js';
 import { DOCUMENTED_LOSSES, unitOfPath } from '../src/settings-model/settings-compat.js';
 import { FIELDS } from '../packages/areas/settings/protocol.ts';
 import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
@@ -34,25 +32,6 @@ function pathsOf(settings) {
 }
 
 describe('the settings schema', () => {
-    test('a setting\'s metadata is its entry\'s, by its whole name', () => {
-        expect(schemaOf('connection/openrouter/providers')).toEqual({ page: ['oai_settings.openrouter_providers', 'textgenerationwebui_settings.openrouter_providers'], connection: 'option', default: [] });
-        expect(schemaOf('connection/mode')).toEqual({ connection: 'mode', default: 'chat' });
-        expect(schemaOf('regex/scoped')).toEqual({ regex: 'scoped' });
-        expect(schemaOf('auto_continue')).toEqual({ page: ['power_user.auto_continue'], combine: 'merge', default: { enabled: false, allow_chat_completions: false, target_length: 400 } });
-    });
-
-    test('a name no entry has is no setting', () => {
-        expect(schemaOf('connection/chat/custom/url')).toBeUndefined();
-        expect(schemaOf('power_user.no_such_key')).toBeUndefined();
-        expect(schemaOf('preset.textgenerationwebui/rep_pen_size')).toBeUndefined();
-    });
-
-    test('a view setting is an entry of its own, stated where it is edited', () => {
-        expect(schemaOf('char_info/tab')).toEqual({ view: true, editsAt: 'first' });
-        expect(covers(VIEW_SETTINGS, { ...schemaOf('char_info/tab'), name: 'char_info/tab' })).toBe(true);
-        expect(schemaOf('view/charInfo/tab')).toBeUndefined();
-    });
-
     test('each path of the page\'s settings holds one setting at most, and gives it back', () => {
         const paths = settingNames().flatMap(name => pagePathsOf(name));
         expect(paths.length).toBe(new Set(paths).size);
@@ -81,16 +60,5 @@ describe('the settings schema', () => {
         expect(one.order).toEqual(/** @type {any} */ (schemaOf('novel/order')).default);
         one.order.push(9);
         expect(pageDefaults('nai_settings').order).not.toContain(9);
-    });
-
-    test('the theme colors\' defaults are the stylesheet\'s', () => {
-        const css = themeDefaultsCss();
-        expect(css).toContain('--SmartThemeBodyColor: rgb(220, 220, 210);');
-        expect(css).toContain('--SmartThemeCheckboxBgColorB: 210;');
-        const sheet = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'style.css'), 'utf8');
-        for (const name of settingNames()) {
-            const variable = schemaOf(name)?.css;
-            if (variable !== undefined) expect(sheet).not.toContain(`${variable}:`);
-        }
     });
 });

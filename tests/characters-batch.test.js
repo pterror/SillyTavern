@@ -52,9 +52,6 @@ async function seedCharacter(avatar, description = 'd') {
     await user.store.lib.writeCard(user.directories, avatar, JSON.stringify({ name, data: { name, description, extensions: {} } }));
 }
 
-describe('whole-library routes', () => {
-});
-
 describe('POST /api/characters/batch', () => {
     test('returns an empty array for no avatars', async () => {
         const response = await postJson('/api/characters/batch', { avatars: [] });

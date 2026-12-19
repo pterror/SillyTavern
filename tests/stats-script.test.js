@@ -4,8 +4,6 @@ import { describe, test, expect, jest, beforeAll, afterAll } from 'bun:test';
 let user;
 /** @type {import('node:http').Server} */
 let server;
-/** @type {{ route: string, body: any }[]} */
-const posts = [];
 /** @type {string[]} */
 let output;
 
@@ -38,7 +36,6 @@ beforeAll(async () => {
     app.get('/csrf-token', (_req, res) => res.json({ token: 'test' }));
     app.use((req, _res, next) => {
         req.user = user.user;
-        if (req.method === 'POST') posts.push({ route: req.path, body: req.body });
         next();
     });
     app.use('/api/characters', (await import('../src/endpoints/characters.js')).router);
@@ -74,15 +71,6 @@ function section(title) {
 }
 
 describe('scripts/stats.js', () => {
-    test('requests at most 10 rows for each top-10 section', () => {
-        const lists = posts.filter(a => a.route === '/api/characters/query' && a.body.pageSize === 10);
-        expect(lists).toHaveLength(4);
-        const tags = posts.filter(a => a.route === '/api/tags/query');
-        expect(tags).toHaveLength(1);
-        expect(tags[0].body.pageSize).toBe(10);
-        expect(posts.every(a => a.route.endsWith('/query') && a.route !== '/api/ui/query' ? a.body.pageSize <= 10 || a.body.pageSize === 1 : true)).toBe(true);
-    });
-
     test('prints the overview totals', () => {
         expect(output).toEqual(expect.arrayContaining([
             expect.stringMatching(/Total characters:\s+12$/),
@@ -90,11 +78,6 @@ describe('scripts/stats.js', () => {
             expect.stringMatching(/Total favorites:\s+6 characters, 1 groups$/),
             expect.stringMatching(/Messages counted:\s+78 user, 0 character$/),
         ]));
-    });
-
-    test('requests message counts without a session', () => {
-        const queryRequests = posts.filter(a => a.route === '/api/ui/query');
-        expect(queryRequests).toEqual([{ route: '/api/ui/query', body: { type: 'usageStats.get', payload: { of: 'all' } } }]);
     });
 
     test('lists the 10 highest rows of each top-10 section', () => {

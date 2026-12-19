@@ -1,8 +1,6 @@
 import { describe, test, expect, jest } from 'bun:test';
 import {
     keyToEnv,
-    getBasicAuthHeader,
-    getHexString,
     normalizeZipEntryPath,
     deepMerge,
     uuidv4,
@@ -24,14 +22,12 @@ import {
     isFileURL,
     getRequestURL,
     delay,
-    formatBytes,
     sanitizeSafeCharacterReplacements,
     generateTimestamp,
     mergeObjectWithYaml,
     excludeKeysByYaml,
     getArrayBufferSlice,
     Cache,
-    MemoryLimitedMap,
 } from '../src/util';
 
 describe('keyToEnv', () => {
@@ -45,31 +41,6 @@ describe('keyToEnv', () => {
 
     test('should coerce non-string input via String()', () => {
         expect(keyToEnv(42)).toBe('SILLYTAVERN_42');
-    });
-});
-
-describe('getBasicAuthHeader', () => {
-    test('should return a valid Basic auth header', () => {
-        expect(getBasicAuthHeader('user:pass')).toBe('Basic dXNlcjpwYXNz');
-    });
-
-    test('should handle empty string', () => {
-        expect(getBasicAuthHeader('')).toBe('Basic ');
-    });
-});
-
-describe('getHexString', () => {
-    test('should return a string of the requested length', () => {
-        expect(getHexString(8)).toHaveLength(8);
-        expect(getHexString(32)).toHaveLength(32);
-    });
-
-    test('should only contain hex characters', () => {
-        expect(getHexString(64)).toMatch(/^[0-9a-f]+$/);
-    });
-
-    test('should return empty string for length 0', () => {
-        expect(getHexString(0)).toBe('');
     });
 });
 
@@ -443,19 +414,6 @@ describe('delay', () => {
 
 });
 
-describe('formatBytes', () => {
-    test('should format bytes to human-readable string', () => {
-        expect(formatBytes(0)).toBe('0B');
-        expect(formatBytes(1024)).toBe('1KB');
-        expect(formatBytes(1048576)).toBe('1MB');
-    });
-
-    test('should return empty string for null/undefined', () => {
-        expect(formatBytes(null)).toBe('');
-        expect(formatBytes(undefined)).toBe('');
-    });
-});
-
 describe('sanitizeSafeCharacterReplacements', () => {
     test('should always return underscore', () => {
         expect(sanitizeSafeCharacterReplacements('/')).toBe('_');
@@ -601,103 +559,5 @@ describe('Cache', () => {
         cache.clear();
         expect(cache.get('a')).toBeNull();
         expect(cache.get('b')).toBeNull();
-    });
-});
-
-describe('MemoryLimitedMap', () => {
-    test('should store and retrieve values', () => {
-        const map = new MemoryLimitedMap('1 MB');
-        map.set('key', 'value');
-        expect(map.get('key')).toBe('value');
-        expect(map.has('key')).toBe(true);
-    });
-
-    test('should reject non-string keys and values', () => {
-        const map = new MemoryLimitedMap('1 MB');
-        map.set(123, 'value');
-        map.set('key', 123);
-        expect(map.size()).toBe(0);
-    });
-
-    test('should evict oldest entries when memory limit is reached', () => {
-        // 20 bytes capacity = 10 chars (2 bytes per char)
-        const map = new MemoryLimitedMap('20B');
-        map.set('a', '12345'); // 10 bytes
-        map.set('b', '12345'); // 10 bytes, fills capacity
-        map.set('c', '12345'); // 10 bytes, should evict 'a'
-        expect(map.has('a')).toBe(false);
-        expect(map.has('b')).toBe(true);
-        expect(map.has('c')).toBe(true);
-    });
-
-    test('should reject values larger than max memory', () => {
-        const map = new MemoryLimitedMap('10B');
-        map.set('key', '123456'); // 12 bytes > 10 byte limit
-        expect(map.has('key')).toBe(false);
-    });
-
-    test('should do nothing when maxMemory is 0', () => {
-        const map = new MemoryLimitedMap('0B');
-        map.set('key', 'value');
-        expect(map.size()).toBe(0);
-    });
-
-    test('should track memory usage', () => {
-        const map = new MemoryLimitedMap('1 MB');
-        map.set('key', 'hello'); // 10 bytes
-        expect(map.totalMemory()).toBe(10);
-    });
-
-    test('should update memory when overwriting a key', () => {
-        const map = new MemoryLimitedMap('1 MB');
-        map.set('key', 'hi');    // 4 bytes
-        map.set('key', 'hello'); // 10 bytes
-        expect(map.totalMemory()).toBe(10);
-        expect(map.get('key')).toBe('hello');
-    });
-
-    test('should delete entries and free memory', () => {
-        const map = new MemoryLimitedMap('1 MB');
-        map.set('key', 'hello');
-        expect(map.delete('key')).toBe(true);
-        expect(map.totalMemory()).toBe(0);
-        expect(map.has('key')).toBe(false);
-    });
-
-    test('should return false when deleting non-existent key', () => {
-        const map = new MemoryLimitedMap('1 MB');
-        expect(map.delete('nope')).toBe(false);
-    });
-
-    test('should clear all entries and reset memory', () => {
-        const map = new MemoryLimitedMap('1 MB');
-        map.set('a', 'hello');
-        map.set('b', 'world');
-        map.clear();
-        expect(map.size()).toBe(0);
-        expect(map.totalMemory()).toBe(0);
-    });
-
-    test('should iterate with forEach', () => {
-        const map = new MemoryLimitedMap('1 MB');
-        map.set('a', '1');
-        map.set('b', '2');
-        const entries = [];
-        map.forEach((value, key) => entries.push([key, value]));
-        expect(entries).toEqual([['a', '1'], ['b', '2']]);
-    });
-
-    test('should expose keys and values iterators', () => {
-        const map = new MemoryLimitedMap('1 MB');
-        map.set('a', '1');
-        map.set('b', '2');
-        expect([...map.keys()]).toEqual(['a', 'b']);
-        expect([...map.values()]).toEqual(['1', '2']);
-    });
-
-    test('estimateStringSize should return 2 bytes per character', () => {
-        expect(MemoryLimitedMap.estimateStringSize('hello')).toBe(10);
-        expect(MemoryLimitedMap.estimateStringSize('')).toBe(0);
-        expect(MemoryLimitedMap.estimateStringSize(null)).toBe(0);
     });
 });

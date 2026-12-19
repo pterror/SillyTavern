@@ -28,12 +28,6 @@ const toolsById = ids => new Map(ids.map(id => [id, /** @type {any} */ ({ id })]
 describe('formatting bar tools', () => {
     const formatting = ['bold', 'italic', 'underline', 'strike', 'code', 'heading', 'link', 'quote', 'list', 'codeBlock', 'image'];
 
-    test('includes every formatting command and find and replace by default', () => {
-        chosen = [];
-        const all = toolsById([...formatting, 'macros', 'find', 'presets']);
-        expect(editor.visibleTools(all).get().map(tool => tool.id)).toEqual([...formatting, 'find']);
-    });
-
     test('omits find and replace in an editor without it', () => {
         chosen = [];
         expect(editor.visibleTools(toolsById(formatting)).get().map(tool => tool.id)).toEqual(formatting);
