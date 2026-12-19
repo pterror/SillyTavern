@@ -1,8 +1,17 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { Component } from 'solid-js';
-import { useTab, useUi } from '@st/page/context';
-import { CARD_VIEW, EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, TEXT_FIELDS } from '../protocol.ts';
-import type { CardView, EditsView, GreetingsView, Part, StepOutcome, TextField } from '../protocol.ts';
+import { TabProvider, useTab, useUi } from '@st/page/context';
+import type { Client } from '@st/page/client';
+import {
+    CARD_VIEW,
+    EDITS_VIEW,
+    GREETINGS_PART,
+    GREETINGS_VIEW,
+    IMAGE_VIEW,
+    NEW_CHARACTER,
+    TEXT_FIELDS,
+} from '../protocol.ts';
+import type { CardView, EditsView, GreetingsView, ImageView, Part, StepOutcome, TextField } from '../protocol.ts';
 import { fieldWriter } from './writer.ts';
 import type { FieldWriter } from './writer.ts';
 import { FieldBox } from './FieldBox.tsx';
@@ -11,9 +20,21 @@ import { Header } from './Header.tsx';
 import { NoteDepth, Original, Talkativeness } from './Values.tsx';
 import { WorldLink } from './WorldLink.tsx';
 import { cardCounts } from './counts.ts';
+import type { Counts } from './counts.ts';
+import { NewHeader, newWorldActions } from './NewCharacter.tsx';
 import type { OldPage } from './ports.ts';
 
-export type { EditorOptions, FieldEditor, FieldTab, OldPage } from './ports.ts';
+export type { EditorOptions, FieldEditor, FieldTab, MadeCharacter, NewCharacterPorts, OldPage } from './ports.ts';
+
+// The tags of a character, an input and the list, drawn by the app: a made one's by its avatar, a new one's from its
+// ids, which `set` sets.
+export type TagsComponents = {
+    of: Component<{ avatar: string }>;
+    new: Component<{ ids: string[]; set: (ids: string[]) => void }>;
+};
+
+// A new character's counts: the server counts a made character's card only.
+const NO_COUNTS: Counts = { field: () => null, greeting: () => null, totals: () => null };
 
 type TabSpec = { tab: string; label: string } & (
     | { field: TextField; kind: 'notes' | 'literal'; placeholder: string; find?: true }
@@ -98,9 +119,9 @@ const DETAIL_FIELDS: { field: TextField; label: string; placeholder: string }[] 
 // This page's own, before the ids of its edits (`fieldWriter`).
 const PAGE = Math.random().toString(36).slice(2);
 
-// The character editor: the card of the character the tab edits, its text fields written as they are typed.
-// `tags`: the character's tags, an input and the list, drawn by the app.
-export function CharacterEditor(props: { old: OldPage; tags: Component<{ avatar: string }> }) {
+// The character editor: the card of the character the tab edits, its text fields written as they are typed; or of the
+// tab's new character, until it is made.
+export function CharacterEditor(props: { old: OldPage; tags: TagsComponents }) {
     const { t } = useUi();
     const tab = useTab();
     const card = tab.client.view<CardView>(CARD_VIEW);
@@ -117,10 +138,27 @@ export function CharacterEditor(props: { old: OldPage; tags: Component<{ avatar:
     );
 }
 
-function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar: string }> }) {
+function Editing(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
     const { t, commands } = useUi();
     const tab = useTab();
-    const client = tab.client;
+    const isNew = props.avatar === NEW_CHARACTER;
+    // What the page sends and writes, until each settles: a new character is made from what all of them stored.
+    const busy = new Set<Promise<unknown>>();
+    const track = (run: Promise<unknown>) => {
+        busy.add(run);
+        void run.finally(() => busy.delete(run));
+    };
+    const settled = async () => {
+        while (busy.size > 0) await Promise.allSettled([...busy]);
+    };
+    const client: Client = {
+        ...tab.client,
+        send: (type, payload, file) => {
+            const sent = tab.client.send(type, payload, file);
+            track(sent);
+            return sent;
+        },
+    };
     const card = client.view<CardView>(CARD_VIEW);
     const edits = client.view<EditsView>(EDITS_VIEW);
     const greetings = client.view<GreetingsView>(GREETINGS_VIEW);
@@ -145,14 +183,16 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
         fieldTab.set(value);
     };
 
-    onCleanup(props.old.hold(props.avatar));
-    const counts = cardCounts(props.avatar, props.old.cardCounts, () => [
-        card()?.card?.name,
-        ...TEXT_FIELDS.map((field) => card()?.card?.text[field]),
-        greetings()
-            ?.greetings?.list.map((each) => each.text)
-            .join('\u0000'),
-    ]);
+    if (!isNew) onCleanup(props.old.hold(props.avatar));
+    const counts = isNew
+        ? NO_COUNTS
+        : cardCounts(props.avatar, props.old.cardCounts, () => [
+              card()?.card?.name,
+              ...TEXT_FIELDS.map((field) => card()?.card?.text[field]),
+              greetings()
+                  ?.greetings?.list.map((each) => each.text)
+                  .join('\u0000'),
+          ]);
 
     const writers = new Map<TextField, FieldWriter>();
     for (const field of TEXT_FIELDS) {
@@ -166,6 +206,7 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
             failed: (error) => {
                 props.old.failed(error);
             },
+            track,
         });
         writers.set(field, writer);
         createEffect(
@@ -241,132 +282,193 @@ function Editing(props: { avatar: string; old: OldPage; tags: Component<{ avatar
         ]),
     );
 
+    const image = client.view<ImageView>(IMAGE_VIEW);
+    const [creating, setCreating] = createSignal(false);
+    // Makes the character of what the page stored, then the tab edits it and its chat opens.
+    const create = async () => {
+        if (creating()) return;
+        setCreating(true);
+        try {
+            await settled();
+            const now = card()?.card;
+            const list = greetings()?.greetings;
+            if (!now?.new || !list) return;
+            const defaultAt = list.list.findIndex((each) => each.id === list.defaultId);
+            const avatar = await props.old.newCharacter.create({
+                name: now.name,
+                fav: now.fav,
+                world: now.world,
+                text: now.text,
+                values: now.values,
+                greetings: list.list.map((each) => each.text),
+                defaultAt: defaultAt < 0 ? null : defaultAt,
+                image: image()?.image ?? null,
+                ...now.new,
+            });
+            if (avatar === null) return;
+            const opened = await tab.client.send('characterEditor.open', { character: avatar });
+            if (!opened.ok) props.old.failed(opened.error);
+            await props.old.newCharacter.openChat(avatar);
+        } finally {
+            setCreating(false);
+        }
+    };
+    const setTags = (ids: string[]) => {
+        void client.send('characterEditor.newParts', { tags: ids }).then((result) => {
+            if (!result.ok) props.old.failed(result.error);
+        });
+    };
+
     return (
-        <div
-            class="character-editor"
-            ref={(element: HTMLDivElement) => {
-                root = element;
-            }}
-            onFocusIn={(event) => {
-                const now = partOf(event.target instanceof Element ? event.target : null);
-                if (now) setLastIn(now);
-            }}
-        >
-            <Header
-                avatar={props.avatar}
-                actions={props.old.actions}
-                totals={counts.totals()}
-                // As the old character panel warned (`RA_CountCharTokens` of public/scripts/RossAscends-mods.js).
-                warnAt={Math.max(props.old.contextSize() / 2, 1024)}
-                undo={undo}
-                redo={redo}
-                can={can}
-            />
-            <props.tags avatar={props.avatar} />
-            <details class="character-editor-details">
-                <summary>{t('Creator, version and talkativeness')}</summary>
-                <div class="character-editor-details-body">
-                    <For each={DETAIL_FIELDS}>
-                        {(each) => (
-                            <div class="character-editor-detail" data-field={each.field}>
-                                <span class="character-editor-detail-label">{t(each.label)}</span>
-                                <FieldBox
-                                    avatar={props.avatar}
-                                    kind="literal"
-                                    label={t(each.label)}
-                                    placeholder={t(each.placeholder)}
-                                    writer={writers.get(each.field)!}
-                                    old={props.old}
-                                    undo={undo}
-                                    redo={redo}
-                                />
-                            </div>
-                        )}
-                    </For>
-                    <Talkativeness old={props.old} />
-                </div>
-            </details>
-            <WorldLink avatar={props.avatar} actions={props.old.actions} />
-            <div class="character-editor-tabs tab-container" role="tablist" aria-label={t('Fields')}>
-                <For each={TABS}>
-                    {(each) => (
-                        <button
-                            type="button"
-                            role="tab"
-                            class={[
-                                'character-editor-tab tab-title',
-                                {
-                                    dimmed:
-                                        each.field === null
-                                            ? (greetings()?.greetings?.list.length ?? 0) === 0
-                                            : (card()?.card?.text[each.field] ?? '') === '',
-                                },
-                            ]}
-                            data-tab={each.tab}
-                            aria-selected={shown() === each.tab ? 'true' : 'false'}
-                            onClick={() => choose(each.tab)}
-                        >
-                            {t(each.label)}
-                        </button>
-                    )}
-                </For>
-            </div>
-            <For each={TABS}>
-                {(each) => (
-                    <div
-                        class="character-editor-panel"
-                        role="tabpanel"
-                        data-tab={each.tab}
-                        data-field={each.field ?? undefined}
-                        hidden={shown() !== each.tab}
-                    >
-                        {each.field === null ? (
-                            <Show when={visited().has(each.tab)}>
-                                <Greetings
-                                    avatar={props.avatar}
-                                    count={counts.greeting}
-                                    name={card()?.card?.name ?? ''}
-                                    page={PAGE}
-                                    old={props.old}
-                                    reveal={reveal()}
-                                    revealed={() => setReveal(null)}
-                                    undo={undo}
-                                    redo={redo}
-                                />
-                            </Show>
-                        ) : (
-                            <>
-                                <Show
-                                    when={each.field === 'system_prompt' || each.field === 'post_history_instructions'}
-                                >
-                                    <Original field={each.field} old={props.old} />
-                                </Show>
-                                <Show when={counts.field(each.field) !== null}>
-                                    <small class="character-editor-count">
-                                        {t('~${0} tokens').replace('${0}', String(counts.field(each.field)))}
-                                    </small>
-                                </Show>
-                                <Show when={visited().has(each.tab)}>
+        <TabProvider value={{ ...tab, client }}>
+            <div
+                class="character-editor"
+                ref={(element: HTMLDivElement) => {
+                    root = element;
+                }}
+                onFocusIn={(event) => {
+                    const now = partOf(event.target instanceof Element ? event.target : null);
+                    if (now) setLastIn(now);
+                }}
+            >
+                <Show
+                    when={isNew}
+                    fallback={
+                        <Header
+                            avatar={props.avatar}
+                            actions={props.old.actions}
+                            totals={counts.totals()}
+                            // As the old character panel warned (`RA_CountCharTokens` of public/scripts/RossAscends-mods.js).
+                            warnAt={Math.max(props.old.contextSize() / 2, 1024)}
+                            undo={undo}
+                            redo={redo}
+                            can={can}
+                        />
+                    }
+                >
+                    <NewHeader
+                        old={props.old}
+                        undo={undo}
+                        redo={redo}
+                        can={can}
+                        create={() => void create()}
+                        creating={creating()}
+                    />
+                </Show>
+                <Show when={isNew} fallback={<props.tags.of avatar={props.avatar} />}>
+                    <props.tags.new ids={card()?.card?.new?.tags ?? []} set={setTags} />
+                </Show>
+                <details class="character-editor-details">
+                    <summary>{t('Creator, version and talkativeness')}</summary>
+                    <div class="character-editor-details-body">
+                        <For each={DETAIL_FIELDS}>
+                            {(each) => (
+                                <div class="character-editor-detail" data-field={each.field}>
+                                    <span class="character-editor-detail-label">{t(each.label)}</span>
                                     <FieldBox
                                         avatar={props.avatar}
-                                        kind={each.kind}
+                                        kind="literal"
                                         label={t(each.label)}
                                         placeholder={t(each.placeholder)}
-                                        find={each.find === true}
                                         writer={writers.get(each.field)!}
                                         old={props.old}
                                         undo={undo}
                                         redo={redo}
                                     />
-                                    <Show when={each.field === 'depth_prompt'}>
-                                        <NoteDepth old={props.old} />
-                                    </Show>
-                                </Show>
-                            </>
-                        )}
+                                </div>
+                            )}
+                        </For>
+                        <Talkativeness old={props.old} />
                     </div>
-                )}
-            </For>
-        </div>
+                </details>
+                <WorldLink
+                    avatar={props.avatar}
+                    actions={isNew ? newWorldActions(client, props.old) : props.old.actions}
+                />
+                <div class="character-editor-tabs tab-container" role="tablist" aria-label={t('Fields')}>
+                    <For each={TABS}>
+                        {(each) => (
+                            <button
+                                type="button"
+                                role="tab"
+                                class={[
+                                    'character-editor-tab tab-title',
+                                    {
+                                        dimmed:
+                                            each.field === null
+                                                ? (greetings()?.greetings?.list.length ?? 0) === 0
+                                                : (card()?.card?.text[each.field] ?? '') === '',
+                                    },
+                                ]}
+                                data-tab={each.tab}
+                                aria-selected={shown() === each.tab ? 'true' : 'false'}
+                                onClick={() => choose(each.tab)}
+                            >
+                                {t(each.label)}
+                            </button>
+                        )}
+                    </For>
+                </div>
+                <For each={TABS}>
+                    {(each) => (
+                        <div
+                            class="character-editor-panel"
+                            role="tabpanel"
+                            data-tab={each.tab}
+                            data-field={each.field ?? undefined}
+                            hidden={shown() !== each.tab}
+                        >
+                            {each.field === null ? (
+                                <Show when={visited().has(each.tab)}>
+                                    <Greetings
+                                        avatar={props.avatar}
+                                        count={counts.greeting}
+                                        name={card()?.card?.name ?? ''}
+                                        page={PAGE}
+                                        old={props.old}
+                                        reveal={reveal()}
+                                        revealed={() => setReveal(null)}
+                                        undo={undo}
+                                        redo={redo}
+                                        track={track}
+                                    />
+                                </Show>
+                            ) : (
+                                <>
+                                    <Show
+                                        when={
+                                            each.field === 'system_prompt' || each.field === 'post_history_instructions'
+                                        }
+                                    >
+                                        <Original field={each.field} old={props.old} />
+                                    </Show>
+                                    <Show when={counts.field(each.field) !== null}>
+                                        <small class="character-editor-count">
+                                            {t('~${0} tokens').replace('${0}', String(counts.field(each.field)))}
+                                        </small>
+                                    </Show>
+                                    <Show when={visited().has(each.tab)}>
+                                        <FieldBox
+                                            avatar={props.avatar}
+                                            kind={each.kind}
+                                            label={t(each.label)}
+                                            placeholder={t(each.placeholder)}
+                                            find={each.find === true}
+                                            writer={writers.get(each.field)!}
+                                            old={props.old}
+                                            undo={undo}
+                                            redo={redo}
+                                        />
+                                        <Show when={each.field === 'depth_prompt'}>
+                                            <NoteDepth old={props.old} />
+                                        </Show>
+                                    </Show>
+                                </>
+                            )}
+                        </div>
+                    )}
+                </For>
+            </div>
+        </TabProvider>
     );
 }

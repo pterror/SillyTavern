@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
-import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, greetingKey, greetingOfKey } from './protocol.ts';
-import type { CardValue, CardView, DraftChange, EditsView, Field, GreetingsView, Part } from './protocol.ts';
+import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, greetingKey, greetingOfKey } from './protocol.ts';
+import type { CardValue, CardView, DraftChange, EditsView, Field, GreetingsView, ImageView, Part } from './protocol.ts';
 import { TYPING_RUN, characterEditorArea } from './server.ts';
 import type { Ports, Written } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
@@ -48,6 +48,7 @@ function stand() {
     const history: { id: string; avatar: string; field: Part; value: CardValue; session: string | null }[] = [];
     let next = 0;
     const shown = new Map<string, number>();
+    const images = new Map<string, string | null>();
     const valueOf = (avatar: string, field: Part) =>
         cards.get(avatar)?.values[field] ?? (field === 'talkativeness' ? null : '');
     // A write that isn't the editor's, kept without history.
@@ -143,6 +144,39 @@ function stand() {
         },
         baseOf,
         mergeApart,
+        changeGreetingList: (list, change) => {
+            const at = (id: number) => list.greetings.findIndex((each) => each.id === id);
+            if (change.op === 'add') {
+                if (change.text === '') return { ok: false, reason: 'Empty.' };
+                const same = list.greetings.find((each) => each.text === change.text);
+                if (same) return { ok: false, reason: 'Same as another.', sameId: same.id };
+                const id = list.nextId;
+                const greetings = list.greetings.toSpliced(change.position ?? list.greetings.length, 0, {
+                    id,
+                    text: change.text,
+                });
+                const defaultId = list.greetings.length === 0 ? id : list.defaultId;
+                return { ok: true, list: { greetings, defaultId, nextId: id + 1 }, id };
+            }
+            const found = list.greetings[at(change.id)];
+            if (found?.text.length !== change.hash) return { ok: false, reason: 'Changed.' };
+            if (change.op === 'delete') {
+                const greetings = list.greetings.filter((each) => each.id !== change.id);
+                const defaultId = list.defaultId === change.id ? null : list.defaultId;
+                return { ok: true, list: { ...list, greetings, defaultId } };
+            }
+            if (change.op === 'move') {
+                const without = list.greetings.filter((each) => each.id !== change.id);
+                const to = without.findIndex((each) => each.id === change.target) + (change.side === 'after' ? 1 : 0);
+                return { ok: true, list: { ...list, greetings: without.toSpliced(to, 0, found) } };
+            }
+            return { ok: true, list: { ...list, defaultId: change.op === 'default' ? change.id : null } };
+        },
+        hashGreeting: (text) => text.length,
+        readImage: async (_user, session) => images.get(session) ?? null,
+        writeImage: async (_user, session, image) => {
+            images.set(session, image);
+        },
     };
     const editor = characterEditorArea(ports);
     const context = (session: string): ActionContext => ({
@@ -159,7 +193,8 @@ function stand() {
     const edits = async (session: string) => (await editor.area.views[EDITS_VIEW]!(context(session))) as EditsView;
     const greetings = async (session: string) =>
         (await editor.area.views[GREETINGS_VIEW]!(context(session))) as GreetingsView;
-    return { editor, cards, history, overwrite, act, card, edits, greetings };
+    const image = async (session: string) => (await editor.area.views[IMAGE_VIEW]!(context(session))) as ImageView;
+    return { editor, cards, history, overwrite, act, card, edits, greetings, image, images };
 }
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
@@ -479,4 +514,104 @@ test('each tab’s pager shows its own greeting', async () => {
     await act('t1', 'characterEditor.showGreeting', { id: 1, hash: 6, order: 1 });
     expect((await greetings('t1')).shown).toBe(1);
     expect((await greetings('t2')).shown).toBeNull();
+});
+
+test('a new character is the tab’s own: written, undone and redone as a stored one, its subject keyless', async () => {
+    const { editor, act, card, edits, history } = stand();
+    expect(rejected(await act('t1', 'characterEditor.newParts', { name: 'Nobody' }))).not.toBeNull();
+    await act('t1', 'characterEditor.new', {});
+    expect((await card('t1')).card).toMatchObject({
+        avatar: '',
+        name: '',
+        text: { description: '' },
+        values: { talkativeness: null },
+        new: { extraBooks: [], tags: [], crop: null },
+    });
+    expect(await editor.area.subject!(user, 't1')).toEqual({ name: '' });
+    await act('t1', 'characterEditor.newParts', { name: 'Bard', fav: true, tags: ['t'], extraBooks: ['Lore'] });
+    expect((await card('t1')).card).toMatchObject({
+        name: 'Bard',
+        fav: true,
+        new: { tags: ['t'], extraBooks: ['Lore'] },
+    });
+    expect(await editor.area.subject!(user, 't1')).toEqual({ name: 'Bard' });
+
+    expect(outcome(await act('t1', 'characterEditor.write', typed('', 'A bard.', 'e1')))).toEqual({
+        stored: 'A bard.',
+    });
+    expect(outcome(await act('t1', 'characterEditor.write', typed('A bard.', 'A bold bard.', 'e2')))).toEqual({
+        stored: 'A bold bard.',
+    });
+    // A write over a text since changed where it changes it is refused with the text now.
+    expect(outcome(await act('t1', 'characterEditor.write', typed('A bard.', 'A poet.', 'e3')))).toEqual({
+        stale: 'A bold bard.',
+    });
+    await act('t1', 'characterEditor.set', { field: 'talkativeness', value: 0.8, base: null });
+    expect(await edits('t1')).toEqual({
+        includes: { description: 'e2' },
+        undo: ['talkativeness', 'description'],
+        redo: [],
+    });
+    expect(history).toEqual([]);
+
+    await act('t1', 'characterEditor.undo', { field: 'description' });
+    expect((await card('t1')).card?.text.description).toBe('');
+    await act('t1', 'characterEditor.undo', { field: 'talkativeness' });
+    expect((await card('t1')).card?.values.talkativeness).toBeNull();
+    await act('t1', 'characterEditor.redo', { field: 'description' });
+    expect((await card('t1')).card?.text.description).toBe('A bold bard.');
+
+    // Another tab's new character is its own.
+    await act('t2', 'characterEditor.new', {});
+    expect((await card('t2')).card?.text.description).toBe('');
+});
+
+test('a new character’s greetings follow a card’s rules, with the list’s undo and the pager’s greeting', async () => {
+    const { act, greetings, edits } = stand();
+    await act('t1', 'characterEditor.new', {});
+    const list = async () => (await greetings('t1')).greetings?.list.map((each) => each.text);
+    expect(outcome(await act('t1', 'characterEditor.greetingAdd', { text: 'Hi.', change: 'a1' }))).toEqual({
+        stored: 'Hi.',
+        id: 0,
+    });
+    await act('t1', 'characterEditor.greetingAdd', { text: 'Hello.', change: 'a2' });
+    expect((await greetings('t1')).greetings).toMatchObject({ avatar: '', defaultId: 0 });
+    expect(outcome(await act('t1', 'characterEditor.greetingAdd', { text: 'Hi.', change: 'a3' }))).toEqual({ same: 0 });
+    const write = (id: number, from: string, to: string, change: string) => {
+        const { field: _, ...payload } = typed(from, to, change);
+        return act('t1', 'characterEditor.greetingWrite', { id, ...payload });
+    };
+    expect(outcome(await write(1, 'Hello.', 'Hi.', 'w1'))).toEqual({ same: 0 });
+    expect(outcome(await write(1, 'Hello.', '', 'w2'))).toEqual({ blank: true });
+    expect(outcome(await write(1, 'Hello.', 'Hello there.', 'w3'))).toEqual({ stored: 'Hello there.', id: 1 });
+    await act('t1', 'characterEditor.greeting', { op: 'delete', id: 0, hash: 3 });
+    expect(await list()).toEqual(['Hello there.']);
+    expect(await edits('t1')).toMatchObject({ undo: ['greetings', 'greeting:1'] });
+    await act('t1', 'characterEditor.undo', { field: 'greetings' });
+    expect(await list()).toEqual(['Hi.', 'Hello there.']);
+    expect((await greetings('t1')).greetings?.defaultId).toBe(2);
+    await act('t1', 'characterEditor.undo', { field: 'greeting:1' });
+    expect(await list()).toEqual(['Hi.', 'Hello.']);
+
+    expect(rejected(await act('t1', 'characterEditor.showGreeting', { id: 1, hash: 6, order: 2 }))).toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.showGreeting', { id: 2, hash: 3, order: 1 }))).toBeNull();
+    expect((await greetings('t1')).shown).toBe(1);
+    expect(rejected(await act('t1', 'characterEditor.showGreeting', { id: 1, hash: 1, order: 3 }))).not.toBeNull();
+});
+
+test('a new character’s image is kept apart, and goes with it when the tab opens a character', async () => {
+    const { act, card, image, images, editor } = withRogue();
+    await act('t1', 'characterEditor.new', {});
+    expect(await image('t1')).toEqual({ image: null });
+    await act('t1', 'characterEditor.newParts', { crop: { x: 0, y: 0, width: 2, height: 3 } });
+    await act('t1', 'characterEditor.newImage', { image: 'data:image/png;base64,AA==' });
+    expect(await image('t1')).toEqual({ image: 'data:image/png;base64,AA==' });
+    expect((await card('t1')).card?.new?.crop).toBeNull();
+
+    await act('t1', 'characterEditor.open', { character: ROGUE });
+    expect(images.get('t1')).toBeNull();
+    expect(await image('t1')).toEqual({ image: null });
+    expect((await card('t1')).card).toMatchObject({ avatar: ROGUE, new: null });
+    expect(await editor.area.subject!(user, 't1')).toMatchObject({ key: `character:${ROGUE}` });
+    expect(rejected(await act('t1', 'characterEditor.newImage', { image: null }))).not.toBeNull();
 });

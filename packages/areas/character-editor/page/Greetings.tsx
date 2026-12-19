@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createSignal } from 'solid-js';
 import { useTab, useUi } from '@st/page/context';
 import type { Accessor } from 'solid-js';
-import { EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, greetingKey } from '../protocol.ts';
+import { EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, NEW_CHARACTER, greetingKey } from '../protocol.ts';
 import type { EditsView, Greeting, GreetingOutcome, GreetingsView } from '../protocol.ts';
 import { FieldBox } from './FieldBox.tsx';
 import type { OldPage } from './ports.ts';
@@ -15,7 +15,7 @@ type Slot = { id: Accessor<number | null>; held: Accessor<Held>; writer: FieldWr
 // The character's greetings, one at a time: paged through, written as typed, added, deleted and moved. Each greeting
 // shown keeps its editor while it is in the list, so what it has unsaved (a text held back, a write refused as stale
 // and written again) stays with it when the pager moves away and back. `reveal`: a greeting to page to once the list
-// has it, which `revealed` then forgets.
+// has it, which `revealed` then forgets. `track`: is given each greeting's runs of writes (`fieldWriter`).
 export function Greetings(props: {
     avatar: string;
     name: string;
@@ -26,6 +26,7 @@ export function Greetings(props: {
     revealed: () => void;
     undo: () => void;
     redo: () => void;
+    track: (run: Promise<void>) => void;
 }) {
     const { t } = useUi();
     const client = useTab().client;
@@ -110,6 +111,7 @@ export function Greetings(props: {
             },
             failed: (error) => props.old.failed(error),
             held: setHeld,
+            track: (run) => props.track(run),
         });
         const slot: Slot = { id, held, writer };
         if (first !== null) slots.set(first, slot);
@@ -266,14 +268,16 @@ export function Greetings(props: {
                     disabled={!draft() && list().length === 0}
                     onClick={() => void remove()}
                 />
-                <button
-                    type="button"
-                    class="menu_button character-editor-greetings-list"
-                    title={t('Open all greetings')}
-                    onClick={() => props.old.openGreetings(props.avatar, props.name)}
-                >
-                    {t('Greetings')}
-                </button>
+                <Show when={props.avatar !== NEW_CHARACTER}>
+                    <button
+                        type="button"
+                        class="menu_button character-editor-greetings-list"
+                        title={t('Open all greetings')}
+                        onClick={() => props.old.openGreetings(props.avatar, props.name)}
+                    >
+                        {t('Greetings')}
+                    </button>
+                </Show>
             </div>
             <For each={drawn()}>
                 {(slot) => {

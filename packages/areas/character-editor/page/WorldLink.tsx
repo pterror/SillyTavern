@@ -4,8 +4,13 @@ import { CARD_VIEW } from '../protocol.ts';
 import type { CardView } from '../protocol.ts';
 import type { CardActions } from './ports.ts';
 
+export type WorldActions = Pick<
+    CardActions,
+    'worldNames' | 'extraBooks' | 'linkWorld' | 'linkExtraBooks' | 'openWorld' | 'openBook'
+>;
+
 // The worlds the character links: its own (the card's `extensions.world`) and the extra books besides it.
-export function WorldLink(props: { avatar: string; actions: CardActions }) {
+export function WorldLink(props: { avatar: string; actions: WorldActions }) {
     const { t } = useUi();
     const card = useTab().client.view<CardView>(CARD_VIEW);
     const world = () => card()?.card?.world ?? null;

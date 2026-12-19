@@ -84,7 +84,7 @@ import { hostPopoversInModals } from '@st/page/popover';
 import { inlineName, nameElement } from '@st/page/name';
 import { RENDERED_VIEW } from '@st/protocol/name-styles';
 import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
-import { TabProvider, UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider, useTab } from '@st/page/context';
 import type { Tab, Ui } from '@st/page/context';
 import { AnimationOption, BackgroundLayer, Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
 import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
@@ -209,6 +209,13 @@ export type StartOptions = {
             avatar: string,
             show: (view: Parameters<ReturnType<typeof createAssigned>['show']>[0]) => void,
         ): { input: InputPorts; tags: AssignedPorts; stop(): void };
+        // The tags of a new character, its ids as `read` gives them, set by `write`: `show` hears its list now, after
+        // each change of the tags, and on `refresh` (once `read` gives others).
+        newTags(
+            read: () => string[],
+            write: (ids: string[]) => void,
+            show: (view: Parameters<ReturnType<typeof createAssigned>['show']>[0]) => void,
+        ): { input: InputPorts; tags: AssignedPorts; refresh(): void; stop(): void };
     };
     worldbuilding: WorldbuildingOldPage;
     personas: PersonasOldPage;
@@ -333,6 +340,18 @@ export function start(options: StartOptions) {
         fieldTab.set('greeting');
         const paged = await opened.client.send('characterEditor.showGreeting', { ...greeting, order: Date.now() });
         return paged.ok ? null : paged.error;
+    };
+    // Opens a new character's editor from the tab the window shows: in the group's preview tab, or with `permanent` a
+    // tab of its own. Why it couldn't, or null.
+    const newCharacter = async ({ permanent = false }: { permanent?: boolean } = {}): Promise<string | null> => {
+        const opened = await tabs.openPageFromShown(CHARACTER_EDITOR_PAGE.id, {
+            // A subject no tab has, so the open doesn't show the editor tab the user was in last.
+            subject: `new:${crypto.randomUUID()}`,
+            preview: !permanent,
+        });
+        if ('error' in opened) return opened.error;
+        const started = await opened.client.send('characterEditor.new', {});
+        return started.ok ? null : started.error;
     };
     // An open with Ctrl, Alt, Cmd or the middle button, which opens a permanent tab (docs/design/tabs.md, "Opening").
     const heldOpen = (event: Event | undefined) =>
@@ -747,11 +766,42 @@ export function start(options: StartOptions) {
             </div>
         );
     };
+    // A new character's tags on its editor page.
+    const NewCharacterTags = (props: { ids: string[]; set: (ids: string[]) => void }) => {
+        const list = createAssigned();
+        const tab = useTab();
+        const ports = options.characterEditor.newTags(
+            () => props.ids,
+            (ids) => props.set(ids),
+            (view) => list.show(view),
+        );
+        createEffect(
+            () => props.ids,
+            () => ports.refresh(),
+        );
+        onCleanup(() => ports.stop());
+        return (
+            <div class="character-editor-tags">
+                <TagInput
+                    config={{
+                        id: `character-editor-tags-new-${tab.session()}`,
+                        className: 'text_pole textarea_compact tag_input wide100p margin0',
+                        placeholder: 'Search / Create tags',
+                        maxLength: undefined,
+                    }}
+                    old={ports.input}
+                />
+                <AssignedTags list={list} old={ports.tags} />
+            </div>
+        );
+    };
     pages[CHARACTER_EDITOR_PAGE.id] = {
         label: options.t('Character'),
         icon: 'fa-user-pen',
         bySubject: true,
-        body: () => <CharacterEditor old={options.characterEditor} tags={CharacterEditorTags} />,
+        body: () => (
+            <CharacterEditor old={options.characterEditor} tags={{ of: CharacterEditorTags, new: NewCharacterTags }} />
+        ),
     };
 
     pages[HELP_PAGE.id] = { label: options.t('Help'), icon: 'fa-circle-question', body: () => <Help /> };
@@ -954,6 +1004,8 @@ export function start(options: StartOptions) {
             // a middle click, on `greeting` when given; why it couldn't, or null.
             open: (avatar: string, event?: Event, greeting?: { id: number; hash: number }) =>
                 openCharacterEditor(avatar, { permanent: heldOpen(event), ...(greeting ? { greeting } : {}) }),
+            // Opens a new character's editor (`newCharacter`), permanent as `open` is; why it couldn't, or null.
+            create: (event?: Event) => newCharacter({ permanent: heldOpen(event) }),
         },
         personas: personasCompat(client),
         presets,

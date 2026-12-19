@@ -1,7 +1,8 @@
 import { CARD_FIELDS, cardFieldValue } from './library-engine.js';
 import { FIELD, TYPE } from './library-codes.js';
 import { baseOf, mergeApart } from './draft-merge.js';
-import { hashGreetingText } from './greeting-ops.js';
+import { greetingOperation, hashGreetingText } from './greeting-ops.js';
+import { readTabAside, writeTabAside } from './tab-states.js';
 import { greetingOfKey } from '@st/character-editor/protocol';
 
 /**
@@ -23,6 +24,9 @@ import { greetingOfKey } from '@st/character-editor/protocol';
  * @property {(context: import('@st/server-ui').ActionContext, avatar: string, id: number, order: number) =>
  *   Promise<unknown>} show `showEditorGreeting` of src/tab-views.js
  */
+
+// The name the tab's new character's image is kept by, in the tab's aside (`writeTabAside`).
+const NEW_IMAGE = 'characterEditor.image';
 
 /**
  * The character editor's ports (`@st/character-editor/server`) on the user's store.
@@ -81,5 +85,13 @@ export function characterEditorPorts({ libOf, greetings }) {
         changeGreetings: greetings.change,
         baseOf: (text, changes) => baseOf(text, changes),
         mergeApart,
+        changeGreetingList(list, change) {
+            const result = greetingOperation(change)(list);
+            if (!result.ok) return { ok: false, reason: result.reason, ...(Number.isInteger(result.sameId) ? { sameId: result.sameId } : {}) };
+            return { ok: true, list: result.model, ...(Number.isInteger(result.id) ? { id: result.id } : {}) };
+        },
+        hashGreeting: hashGreetingText,
+        readImage: async (user, session) => /** @type {string | null} */ (await readTabAside(await libOf(user), session, NEW_IMAGE)),
+        writeImage: async (user, session, image) => writeTabAside(await libOf(user), session, NEW_IMAGE, image),
     };
 }

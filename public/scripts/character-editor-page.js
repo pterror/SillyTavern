@@ -3,19 +3,20 @@ import { loadChatEditor } from './chat-text/editors.js';
 import { cardTextSetup, ownStyleScope } from './message-text.js';
 import { MacroValues } from './macro-values.js';
 import { withFilledAbout } from './macro-pill.js';
-import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
+import { POPUP_TYPE, Popup, adjustCrop, callGenericPopup } from './popup.js';
 import { newUi } from './new-ui-page.js';
 import {
-    adjustCharacterCrop, characterFieldBaseline, characterThumbnail, deleteCharacter, duplicateCharacter, importCharacterTags,
-    openCharacterSource, removeCharacterAvatar, renameCharacter, replaceCharacter, saveCharacterField, uploadCharacterAvatar,
+    adjustCharacterCrop, characterFieldBaseline, characterThumbnail, createNewCharacter, default_avatar, deleteCharacter,
+    duplicateCharacter, importCharacterTags, openCharacterSource, removeCharacterAvatar, renameCharacter, replaceCharacter,
+    saveCharacterField, selectCharacterByAvatar, uploadCharacterAvatar,
 } from '../script.js';
 import { characterSaved, getCharacterSource, getOneCharacter } from './character-list.js';
 import { cacheCharacter, charactersStore, retainCachedCharacters } from './character-store.js';
 import { convertCharacterToPersona } from './personas.js';
 import { openGlobalStylesPreferenceDialog } from './chats.js';
-import { characterTagsOf } from './tags.js';
+import { characterTagsOf, newCharacterTagsOf } from './tags.js';
 import { extraBooksOf, openCharacterBook, openWorld, sendAuxBooksOp, worldNames } from './world-links.js';
-import { getCharaFilename, isValidUrl } from './utils.js';
+import { getBase64Async, getCharaFilename, isValidUrl } from './utils.js';
 import { main_api, max_context } from './generation-params.js';
 import { oai_settings } from './chat-completion-settings.js';
 import { getTokenizerState } from './tokenizers.js';
@@ -120,6 +121,7 @@ export const characterEditorPage = {
         };
     },
     tags: characterTagsOf,
+    newTags: newCharacterTagsOf,
     contextSize: () => (main_api === 'openai' ? oai_settings.openai_max_context : max_context),
     async cardCounts(avatar) {
         const body = JSON.stringify({ state: getTokenizerState(), displayed_card: avatar });
@@ -210,6 +212,19 @@ export const characterEditorPage = {
             if (thing) openCharacterBook(thing);
         },
         failed: message => toastr.warning(message),
+    },
+    newCharacter: {
+        async pickImage() {
+            const file = await pickImage();
+            return file ? getBase64Async(file) : null;
+        },
+        crop: (image, crop) => adjustCrop(image, crop),
+        // A getter: script.js imports this module, so its exports aren't there yet as this one runs.
+        get defaultImage() { return default_avatar; },
+        create: made => createNewCharacter(made),
+        async openChat(avatar) {
+            await selectCharacterByAvatar(avatar);
+        },
     },
 };
 

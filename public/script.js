@@ -8013,6 +8013,75 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
 }
 
 /**
+ * Opens a new character's editor page.
+ * @param {Event} [event] the input that asked: with Ctrl, Alt, Cmd or the middle button it opens in a tab of its own
+ */
+export async function openNewCharacter(event) {
+    const error = await newUi().characterEditor.create(event);
+    if (error !== null) toastr.warning(error);
+}
+
+/**
+ * Makes a new character from its editor page (`MadeCharacter` of packages/areas/character-editor/page/ports.ts) and
+ * links its extra books, telling of a failure and of tags it couldn't be given.
+ * @param {import('@st/character-editor/page').MadeCharacter} made
+ * @returns {Promise<string | null>} its avatar; null when it wasn't made
+ */
+export async function createNewCharacter(made) {
+    if (!settingsReady) {
+        console.warn('Settings not ready, aborting character creation.');
+        return null;
+    }
+    const name = made.name.trim();
+    if (name.length === 0) {
+        toastr.error(t`Name is required`);
+        return null;
+    }
+    if (is_group_generating || is_send_press) {
+        toastr.error(t`Cannot create characters while generating. Stop the request and try again.`, t`Creation aborted`);
+        return null;
+    }
+    const { firstMes, alternateGreetings, greetingDefaultPosition } = greetingsModelToCardFields({ greetings: made.greetings, defaultIndex: made.defaultAt });
+    const formData = new FormData();
+    formData.set('ch_name', name);
+    for (const [field, value] of Object.entries(made.text)) {
+        formData.set(field === 'depth_prompt' ? 'depth_prompt_prompt' : field, value);
+    }
+    formData.set('first_mes', firstMes);
+    for (const value of alternateGreetings) formData.append('alternate_greetings', value);
+    for (const tagId of made.tags) formData.append('tag_ids', tagId);
+    formData.set('talkativeness', String(made.values.talkativeness ?? talkativeness_default));
+    formData.set('depth_prompt_depth', String(made.values.depth_prompt_depth ?? depth_prompt_depth_default));
+    formData.set('depth_prompt_role', String(made.values.depth_prompt_role ?? depth_prompt_role_default));
+    formData.set('world', made.world ?? '');
+    formData.set('fav', String(made.fav));
+    formData.set('extensions', JSON.stringify(greetingDefaultPosition === null ? {} : { [GREETING_DEFAULT_POSITION_KEY]: greetingDefaultPosition }));
+    if (made.image !== null) {
+        const blob = await (await fetch(made.image)).blob();
+        const file = new File([blob], `avatar.${blob.type.split('/')[1] || 'png'}`, { type: blob.type });
+        formData.set('avatar', await ensureImageFormatSupported(file));
+    }
+    const crop = made.image !== null && made.crop ? `?crop=${encodeURIComponent(JSON.stringify(made.crop))}` : '';
+    try {
+        const response = await fetch(`/api/characters/create${crop}`, {
+            method: 'POST',
+            headers: getRequestHeaders({ omitContentType: true }),
+            body: formData,
+            cache: 'no-cache',
+        });
+        if (!response.ok) throw new Error(`The server answered ${response.status}`);
+        const avatar = await response.text();
+        if (made.extraBooks.length > 0) await sendAuxBooksOp(getCharaFilename(avatar), 'set', made.extraBooks);
+        warnUnassignedCreateTags(response.headers.get('X-Unassigned-Tag-Ids'));
+        return avatar;
+    } catch (error) {
+        console.error('Error creating character', error);
+        toastr.error(t`Failed to create character`);
+        return null;
+    }
+}
+
+/**
  * @param {string} avatar
  * @param {File} file
  * @returns {Promise<boolean>}
@@ -8850,16 +8919,17 @@ export async function doNavbarIconClick() {
     const drawerWasOpenAlready = $(this).parent().find('.drawer-content').hasClass('openDrawer');
     const targetDrawerID = $(this).parent().find('.drawer-content').attr('id');
     if (!drawerWasOpenAlready) {
+        // Character info without a character is a new one's, which its editor page holds.
+        if (targetDrawerID === 'char-info-panel' && getSelectionState().type === 'none') {
+            await openNewCharacter();
+            return;
+        }
         const closedCount = closeUnpinnedDrawersFor(drawer[0]);
         if (closedCount && animation_duration) {
             await delay(animation_duration);
         }
         icon.toggleClass('openIcon closedIcon');
         drawer.toggleClass('openDrawer closedDrawer');
-
-        if (targetDrawerID === 'char-info-panel' && getSelectionState().type === 'none') {
-            select_rm_create();
-        }
 
         frontDrawer(targetDrawerID);
     } else if (drawerWasOpenAlready) {
@@ -10164,12 +10234,7 @@ jQuery(async function () {
     $(document).on('click', '.external_import_button', importFromExternalUrls);
 
     setCharactersPageActions({
-        create() {
-            if (blockWhileFieldEditing()) return;
-            $('#rm_button_selected_ch').children('h2').text('');
-            selected_button = 'create';
-            select_rm_create();
-        },
+        create: event => openNewCharacter(event),
         import: () => $('#character_import_file').trigger('click'),
         externalImport: importFromExternalUrls,
         newGroup() {

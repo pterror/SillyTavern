@@ -12,7 +12,7 @@ import { singlesOf } from './settings-cascade.js';
 import { startSource } from './tab-start.js';
 import { tabPorts } from './tab-ports.js';
 import { recentHistoryPorts } from './recent-history-ports.js';
-import { readTabStates, writeTabState } from './tab-states.js';
+import { readTabAside, readTabStates, writeTabAside, writeTabState } from './tab-states.js';
 import { tabsArea } from '@st/tabs/server';
 import { openReading } from '../engine/reads.js';
 import { VIEW } from '@st/tabs/protocol';
@@ -166,22 +166,26 @@ test('with no record of use, a new window starts from the newest tab that states
     assert.equal(await startSource(store.lib), B);
 });
 
-test('a page\'s state is kept with its session, copied with its window and deleted with its tab', async () => {
+test('a page\'s state and aside are kept with its session, copied with its window and deleted with its tab', async () => {
     const { store, user, tabs, act, list } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.openPage', { page: 'help', from: null });
     const page = (await list(home)).tabs[1];
     await writeTabState(store.lib, page.session, 'help', 'hotkeys');
+    await writeTabAside(store.lib, page.session, 'image', 'data:image/png;base64,AA==');
     assert.deepEqual(await readTabStates(store.lib, page.session), { help: 'hotkeys' });
+    assert.equal(await readTabAside(store.lib, page.session, 'image'), 'data:image/png;base64,AA==');
 
     const copy = await tabs.startWindow(user, { home: null, from: home });
     const copied = (await list(copy.home)).tabs[1];
     assert.notEqual(copied.session, page.session);
     assert.deepEqual(await readTabStates(store.lib, copied.session), { help: 'hotkeys' });
+    assert.equal(await readTabAside(store.lib, copied.session, 'image'), 'data:image/png;base64,AA==');
 
     assert.equal('rejected' in await act(home, 'tabs.close', { id: page.id }), false);
     assert.deepEqual(await readTabStates(store.lib, page.session), {});
     assert.equal(await store.lib.entity(TYPE.tabState, page.session), null);
+    assert.equal(await readTabAside(store.lib, page.session, 'image'), null);
     assert.deepEqual(await readTabStates(store.lib, copied.session), { help: 'hotkeys' });
 });
 

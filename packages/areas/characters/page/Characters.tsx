@@ -29,8 +29,9 @@ export type OldPage = {
         hosts: Hosts,
         where: { session: string; tab: string; root: HTMLElement; grid: (grid: boolean) => void },
     ): Mounted;
-    // Runs a header button's action for the tab whose session is `session`; what it makes is revealed there.
-    run(action: Action, session: string): void;
+    // Runs a header button's action for the tab whose session is `session`; what it makes is revealed there. `event`:
+    // the input that ran it, whose modifiers say how what it opens opens.
+    run(action: Action, session: string, event?: Event): void;
 };
 
 const ACTIONS: { action: Action; icon: string; label: string }[] = [
@@ -65,8 +66,8 @@ export function Characters(props: { old: OldPage }) {
     createEffect(tab.active, (shown) => {
         if (shown) mounted?.shown();
     });
-    const run = (action: Action) => {
-        props.old.run(action, tab.session());
+    const run = (action: Action, event?: Event) => {
+        props.old.run(action, tab.session(), event);
     };
     const toggleSearch = () => {
         hosts.searchButton.click();
@@ -82,7 +83,7 @@ export function Characters(props: { old: OldPage }) {
                 category: t('Characters'),
                 icon,
                 when: tab.active,
-                run: () => run(action),
+                run: (event: Event) => run(action, event),
             })),
             {
                 id: 'characters.search',
@@ -124,7 +125,7 @@ export function Characters(props: { old: OldPage }) {
                                 data-action={action}
                                 title={t(label)}
                                 aria-label={t(label)}
-                                onClick={() => run(action)}
+                                onClick={(event) => run(action, event)}
                             />
                         )}
                     </For>

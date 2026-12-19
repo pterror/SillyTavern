@@ -25,12 +25,14 @@ const editorText = (text: string) => text.replace(/\r\n?/g, '\n');
 // the field's text now in the card view, under which the editor lays what it shows, and the writer writes again.
 // `page`: this page's own, before its edits' ids, so an id an earlier page of the tab gave is never taken for one of its
 // own. `read`: the field's text as the card view has it, and the change of the page's its edits view says it includes.
+// `track`: is given each run of writes, which settles once the editor's edits are written or the writer gave up.
 export function fieldWriter(options: {
     page: string;
     read(): { text: string; includes: string | undefined } | null;
     send(payload: WritePayload): Promise<ActionResult>;
     failed(error: string): void;
     held?(held: Held): void;
+    track?(run: Promise<void>): void;
 }) {
     const own = `${options.page}/`;
     const listeners = new Set<() => void>();
@@ -109,13 +111,14 @@ export function fieldWriter(options: {
                 return;
             }
             running = true;
-            void (async () => {
+            const run = (async () => {
                 do {
                     again = false;
                     await write();
                 } while (more());
                 running = false;
             })();
+            options.track?.(run);
         },
     };
 }

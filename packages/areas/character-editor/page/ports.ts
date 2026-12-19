@@ -1,3 +1,4 @@
+import type { CardValue, Crop, NewParts, TextField, ValueField } from '../protocol.ts';
 import type { Edited, TextPort } from './writer.ts';
 
 // The field's tab shown: the setting `char_info/tab`, the tab's own (`watch` hears another value it resolves to).
@@ -38,6 +39,35 @@ export type OldPage = {
     // The context size of the API the old page uses now, in tokens.
     contextSize(): number;
     actions: CardActions;
+    newCharacter: NewCharacterPorts;
+};
+
+// A new character as it is made: `greetings` in the card's order, `defaultAt` the default's place among them (null for
+// none); `image`: a data URL, null for none.
+export type MadeCharacter = {
+    name: string;
+    fav: boolean;
+    world: string | null;
+    text: Record<TextField, string>;
+    values: Record<ValueField, CardValue>;
+    greetings: string[];
+    defaultAt: number | null;
+    image: string | null;
+} & NewParts;
+
+// What the page asks of the old page for a new character.
+export type NewCharacterPorts = {
+    // Asks for an image file; it as a data URL, null when none was chosen.
+    pickImage(): Promise<string | null>;
+    // Asks how to crop `image` (the crop dialog), from `crop`; the crop chosen (null: none), or null when cancelled.
+    crop(image: string, crop: Crop | null): Promise<{ crop: Crop | null } | null>;
+    // The image a character without one shows.
+    defaultImage: string;
+    // Makes the character (`/api/characters/create`) and links its extra books, telling of a failure, and of tags it
+    // couldn't be given; its avatar, or null when it wasn't made.
+    create(character: MadeCharacter): Promise<string | null>;
+    // Opens the character's chat, as choosing it in the list does.
+    openChat(avatar: string): Promise<void>;
 };
 
 // What the page does to the character `avatar` through the rest of the app. Each runs its own dialogs (confirms,

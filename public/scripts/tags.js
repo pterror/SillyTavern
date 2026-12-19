@@ -2721,16 +2721,7 @@ export function characterTagsUi() {
 export function characterTagsOf(avatar, show) {
     let expanded = false;
     const ids = () => (resolveTagIdsArray(avatar) ?? []).slice();
-    const publish = () => {
-        const all = cachedTagsForIds(ids()).sort(compareTagsForSort);
-        const visible = expanded ? all : all.slice(0, 50);
-        show({
-            tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
-                className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
-                removable: true, inactive: false, actionable: false,
-            })), skipped: all.length - visible.length, expandable: true,
-        });
-    };
+    const publish = () => showTagList(ids(), expanded, show);
     characterTagLists.add(publish);
     publish();
     return {
@@ -2754,6 +2745,54 @@ export function characterTagsOf(avatar, show) {
             expand() { expanded = true; publish(); },
             activate() {},
         },
+        stop: () => { characterTagLists.delete(publish); },
+    };
+}
+
+/**
+ * Shows the tags `ids`, the first 50 unless `expanded`, as a character's list (`characterTagsOf`).
+ * @param {string[]} ids
+ * @param {boolean} expanded
+ * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
+ */
+function showTagList(ids, expanded, show) {
+    const all = cachedTagsForIds(ids).sort(compareTagsForSort);
+    const visible = expanded ? all : all.slice(0, 50);
+    show({
+        tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
+            className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
+            removable: true, inactive: false, actionable: false,
+        })), skipped: all.length - visible.length, expandable: true,
+    });
+}
+
+/**
+ * The tags of a new character, as `characterTagsOf` gives a character's: its ids are `read`'s, and a choice or a
+ * removal `write`s them; `refresh` shows them again once `read` gives others.
+ * @param {() => string[]} read
+ * @param {(ids: string[]) => void} write
+ * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
+ */
+export function newCharacterTagsOf(read, write, show) {
+    let expanded = false;
+    const publish = () => showTagList(read(), expanded, show);
+    characterTagLists.add(publish);
+    publish();
+    return {
+        input: {
+            search: term => findTagSuggestions(term, read()),
+            async choose(name) {
+                const [tag] = await createNewTags([name]);
+                if (tag && !read().includes(tag.id)) write([...read(), tag.id]);
+            },
+            manage: () => onViewTagsListClick(),
+        },
+        tags: {
+            remove: id => write(read().filter(each => each !== id)),
+            expand() { expanded = true; publish(); },
+            activate() {},
+        },
+        refresh: publish,
         stop: () => { characterTagLists.delete(publish); },
     };
 }

@@ -8,6 +8,8 @@ export const CARD_VIEW = 'characterEditor.card';
 export const EDITS_VIEW = 'characterEditor.edits';
 // The character's greetings, and the one its pager shows (`GreetingsView`).
 export const GREETINGS_VIEW = 'characterEditor.greetings';
+// A new character's image (`ImageView`).
+export const IMAGE_VIEW = 'characterEditor.image';
 
 // Text written as typed, with the write protocol (`characterEditor.write`). `depth_prompt`: the character's note.
 export const TEXT_FIELDS = [
@@ -48,12 +50,22 @@ export type CardValue = string | number | boolean | null;
 
 // The tab's subject: a character, by its avatar, which a rename keeps.
 export type Subject = { character: string };
+// The avatar a new character's card is shown under: it has none until it is made.
+export const NEW_CHARACTER = '';
 // The key the tabs find the tab editing the character by (`tabs.openPage`'s `subject`).
 export const subjectKey = (avatar: string) => `character:${avatar}`;
 
-// `avatar`, `name`: the character's. `text`: each text field's ('' for one the card lacks); `values`: each value
-// field's. `fav`: whether it is a favorite. `world`: the name of the world its card links, null for none; `book`:
-// whether the card has a book of its own (embedded lore).
+// The part of the avatar image a card shows (`CropRect` of public/scripts/popup.js), in the image's pixels.
+export type Crop = { x: number; y: number; width: number; height: number };
+
+// What a new character has that a made one keeps outside its card: the books it links besides its world, its tags'
+// ids, and the crop of its image.
+export type NewParts = { extraBooks: string[]; tags: string[]; crop: Crop | null };
+
+// `avatar`, `name`: the character's (`NEW_CHARACTER` for a new one). `text`: each text field's ('' for one the card
+// lacks); `values`: each value field's. `fav`: whether it is a favorite. `world`: the name of the world its card links,
+// null for none; `book`: whether the card has a book of its own (embedded lore). `new`: a new character's own parts;
+// null for a made one.
 export type Card = {
     avatar: string;
     name: string;
@@ -62,6 +74,7 @@ export type Card = {
     book: boolean;
     text: Record<TextField, string>;
     values: Record<ValueField, CardValue>;
+    new: NewParts | null;
 };
 
 // `card`: null while the tab edits nothing.
@@ -80,6 +93,9 @@ export type GreetingsView = {
     shown: number | null;
 };
 
+// A new character's image, a data URL; null for none, and for a made character.
+export type ImageView = { image: string | null };
+
 // A write's outcome: the field's text as stored, which holds the write; or, refused, the text it holds now, over which
 // the page rebases what it wrote and writes again.
 export type WriteOutcome = { stored: string } | { stale: string };
@@ -96,6 +112,7 @@ const id = v.pipe(v.string(), v.minLength(1));
 const cardValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
 const greetingId = v.pipe(v.number(), v.integer(), v.minValue(0));
 const hash = v.pipe(v.number(), v.finite());
+export const crop = v.object({ x: v.number(), y: v.number(), width: v.number(), height: v.number() });
 const part = v.union([v.picklist(FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/)), v.literal(GREETINGS_PART)]);
 
 // One replacement, in the positions of the text it applies to, with the text it removes (`src/draft-merge.js`).
@@ -125,6 +142,20 @@ export type GreetingOp = v.InferOutput<typeof greetingOp>;
 export const actions = {
     // The tab edits the character; a tab that edited it already keeps its undo and redo.
     'characterEditor.open': v.object({ character: id }),
+    // The tab edits a new character, the tab's own: kept with it (through a reload) until the character is made, the
+    // tab opens another, or it closes. Its fields are written, undone and redone as a made character's are.
+    'characterEditor.new': v.object({}),
+    // Sets the parts given of the tab's new character (a made one's are set through the rest of the app).
+    'characterEditor.newParts': v.object({
+        name: v.optional(v.string()),
+        fav: v.optional(v.boolean()),
+        world: v.optional(v.nullable(v.string())),
+        extraBooks: v.optional(v.array(v.string())),
+        tags: v.optional(v.array(v.string())),
+        crop: v.optional(v.nullable(crop)),
+    }),
+    // The tab's new character's image, a data URL (null: none); a crop of the image before it is forgotten.
+    'characterEditor.newImage': v.object({ image: v.nullable(v.pipe(v.string(), v.startsWith('data:image/'))) }),
     // The field is to be `text`, written over the text `changes` undone on it give (its base): stored if the field is
     // that base still, laid over the field's text if the two changed different text, else refused (`WriteOutcome`).
     // `change`: the page's id for the newest of its edits the write holds, named by `EditsView.includes` once stored.

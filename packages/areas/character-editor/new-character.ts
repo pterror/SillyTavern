@@ -1,0 +1,133 @@
+import * as v from 'valibot';
+import { crop, greetingOfKey } from './protocol.ts';
+import type { CardValue, Part, TextField, ValueField } from './protocol.ts';
+import type { CharacterPorts, GreetingList, Ports } from './server.ts';
+
+const cardValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
+
+// A new character, the tab's own until it is made. `values`: its fields', by name, a field it lacks being the card's
+// default. `greetings`, `defaultId`, `nextId`: its greetings as a card's (docs/design/greeting-ids.md); `shown`: the
+// one its pager shows, null for the first, as moved by the move `shownOrder` names (`characterEditor.showGreeting`).
+// `changes`: how many changes its fields and greetings' texts had, the last one's id; `last`: by part, its last
+// change's id.
+export const newCharacter = v.object({
+    name: v.string(),
+    values: v.record(v.string(), cardValue),
+    fav: v.boolean(),
+    world: v.nullable(v.string()),
+    extraBooks: v.array(v.string()),
+    tags: v.array(v.string()),
+    crop: v.nullable(crop),
+    greetings: v.array(v.object({ id: v.number(), text: v.string() })),
+    defaultId: v.nullable(v.number()),
+    nextId: v.number(),
+    shown: v.nullable(v.number()),
+    shownOrder: v.number(),
+    changes: v.number(),
+    last: v.record(v.string(), v.string()),
+});
+export type NewCharacter = v.InferOutput<typeof newCharacter>;
+
+export const emptyCharacter = (): NewCharacter => ({
+    name: '',
+    values: {},
+    fav: false,
+    world: null,
+    extraBooks: [],
+    tags: [],
+    crop: null,
+    greetings: [],
+    defaultId: null,
+    nextId: 0,
+    shown: null,
+    shownOrder: 0,
+    changes: 0,
+    last: {},
+});
+
+// A field's value, as the card's default ('' for a text, null for a value) when it has none.
+export const valueOf = (character: NewCharacter, field: TextField | ValueField): CardValue =>
+    character.values[field] ?? (field.startsWith('depth_prompt_') || field === 'talkativeness' ? null : '');
+
+const same = (a: CardValue, b: CardValue) => JSON.stringify(a) === JSON.stringify(b);
+
+// The new character `get` gives, `set` keeps, as the store's characters are read and written. A change is its own
+// history's: `edit` gives each one the value it changed (`Written.before`), and only the tab writes the character,
+// so a part's value is the one its tab's newest step of it left (`around`'s `after`).
+export function newCharacterPorts(
+    ports: Pick<Ports, 'changeGreetingList' | 'hashGreeting'>,
+    get: () => NewCharacter,
+    set: (character: NewCharacter) => void,
+): CharacterPorts {
+    const listOf = (now: NewCharacter): GreetingList => ({
+        greetings: now.greetings,
+        defaultId: now.defaultId,
+        nextId: now.nextId,
+    });
+    // The part's value; undefined for a greeting that is gone.
+    const partOf = (now: NewCharacter, part: Part): CardValue | undefined => {
+        const id = greetingOfKey(part);
+        if (id === null) return valueOf(now, part as TextField | ValueField);
+        return now.greetings.find((each) => each.id === id)?.text;
+    };
+    return {
+        readCard: async () => {
+            const now = get();
+            return { name: now.name, values: now.values as never, fav: now.fav, world: now.world, book: false };
+        },
+        edit: async (_who, _avatar, part, decide) => {
+            const now = get();
+            const current = partOf(now, part);
+            if (current === undefined) return 'gone';
+            const decided = decide(current);
+            if ('refused' in decided) return decided;
+            const { value } = decided;
+            const previous = now.last[part] ?? null;
+            if (same(value, current)) return { change: null, previous, value: current };
+            const id = greetingOfKey(part);
+            if (id !== null) {
+                if (value === '') return { blank: true };
+                const other = now.greetings.find((each) => each.id !== id && each.text === value);
+                if (other) return { same: other.id };
+            }
+            const change = String(now.changes + 1);
+            const greetings =
+                id === null
+                    ? now.greetings
+                    : now.greetings.map((each) => (each.id === id ? { id, text: String(value) } : each));
+            const values = id === null ? { ...now.values, [part]: value } : now.values;
+            set({ ...now, values, greetings, changes: now.changes + 1, last: { ...now.last, [part]: change } });
+            return { change, previous, value, before: current };
+        },
+        around: async (_user, _avatar, part) => {
+            const after = partOf(get(), part);
+            return after === undefined ? null : { before: null, after };
+        },
+        readGreetings: async () => {
+            const now = get();
+            const list = now.greetings.map((each) => ({ ...each, hash: ports.hashGreeting(each.text) }));
+            return { list, defaultId: now.defaultId };
+        },
+        shownGreeting: async () => get().shown,
+        showGreeting: async (_context, _avatar, id, hash, order) => {
+            const now = get();
+            const greeting = now.greetings.find((each) => each.id === id);
+            if (!greeting || ports.hashGreeting(greeting.text) !== hash) return false;
+            if (order >= now.shownOrder) set({ ...now, shown: id, shownOrder: order });
+            return true;
+        },
+        changeGreetings: async (_context, _avatar, change) => {
+            const now = get();
+            const changed = ports.changeGreetingList(listOf(now), change);
+            if (!changed.ok) {
+                return {
+                    ok: false,
+                    reason: changed.reason,
+                    ...(changed.sameId === undefined ? {} : { same: changed.sameId }),
+                };
+            }
+            set({ ...now, ...changed.list });
+            return changed.id === undefined ? { ok: true } : { ok: true, id: changed.id };
+        },
+    };
+}

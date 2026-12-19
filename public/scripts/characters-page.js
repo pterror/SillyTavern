@@ -12,12 +12,12 @@ import { t } from './i18n.js';
 /** @typedef {Parameters<CharactersOldPage['run']>[0]} Action */
 /** @typedef {import('./character-list.js').CharacterList} CharacterList */
 
-/** @type {Partial<Record<Action, () => unknown>>} what each header button runs, as the old page gives it */
+/** @type {Partial<Record<Action, (event?: Event) => unknown>>} what each header button runs, as the old page gives it */
 const actions = {};
 
 /**
  * Takes what the header buttons run: they live in modules that import this one.
- * @param {Record<Action, () => unknown>} given
+ * @param {Record<Action, (event?: Event) => unknown>} given
  */
 export function setCharactersPageActions(given) {
     Object.assign(actions, given);
@@ -104,10 +104,11 @@ export const charactersPage = {
             },
         };
     },
-    run(action, session) {
+    run(action, session, event) {
         usedLast = session;
-        if (action !== 'tags') startedFrom = session;
-        void actions[action]?.();
+        // A new character opens in its editor's tab, not revealed in the list.
+        if (action !== 'tags' && action !== 'create') startedFrom = session;
+        void actions[action]?.(event);
     },
 };
 
