@@ -76,7 +76,7 @@ async function waitForCachedPage(page, term) {
     }, term)).toBe(true);
 }
 
-test.describe('cached character list pages', () => {
+test.describe('query-result-cache characters page', () => {
     test.setTimeout(120000);
 
     test.beforeEach(async ({ page }) => {
@@ -84,7 +84,7 @@ test.describe('cached character list pages', () => {
         await openCharactersPage(page);
     });
 
-    test('rerenders a cached page that changed on the server', async ({ page }) => {
+    test('shows the cached page, then rerenders when /api/characters/query returns a changed one', async ({ page }) => {
         const first = await createCharacter(page, 'Swap First');
         await setSearchTerm(page, 'Swap');
         await expect(rowName(page, first)).toHaveText('Swap First');

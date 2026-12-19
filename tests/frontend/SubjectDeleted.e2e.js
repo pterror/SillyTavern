@@ -4,7 +4,7 @@ import { deleteWorld, makeWorld, openWorld } from './worlds.js';
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} label the page's
+ * @param {string} label tab title prefix
  */
 const pageTabs = (page, label) => page.locator(`#tab_strip .tab-strip-tab[title^="${label}"]`);
 
@@ -14,7 +14,7 @@ const homeTab = page => page.locator('#tab_strip .tab-strip-tab').first();
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
- * @returns {Promise<string>} its avatar
+ * @returns {Promise<string>} avatar file name
  */
 async function createCharacter(page, name) {
     return page.evaluate(async (name) => {
@@ -30,7 +30,7 @@ async function createCharacter(page, name) {
 }
 
 /**
- * Opens the character's chat, then the Look tab on it from the chat's name style button.
+ * Selects the character, then opens its Look tab through #character_name_style_inline.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  * @param {string} name
@@ -46,10 +46,10 @@ async function openLook(page, avatar, name) {
     await expect(pageTabs(page, 'Look')).toHaveAttribute('title', `Look · ${name}`);
 }
 
-test.describe('A page tab whose subject is deleted', () => {
+test.describe('#tab_strip page tab of a deleted subject', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('closes on the deleted character in every window, shown or not', async ({ page }) => {
+    test('deleteCharacter closes the Look tab in every window, selected or not', async ({ page }) => {
         const name = 'Fleeting';
         const avatar = await createCharacter(page, name);
         await openLook(page, avatar, name);
@@ -69,7 +69,7 @@ test.describe('A page tab whose subject is deleted', () => {
         await other.close();
     });
 
-    test('closes on the deleted world in every window, shown or not', async ({ page }) => {
+    test('deleteWorld closes the Worlds tab in every window, selected or not', async ({ page }) => {
         const name = 'Ephemera';
         await makeWorld(page, name);
         await expect(pageTabs(page, 'Worlds')).toHaveAttribute('title', `Worlds · ${name}`);

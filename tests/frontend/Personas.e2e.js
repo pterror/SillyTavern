@@ -34,7 +34,7 @@ const row = (page, avatar) => personasPage(page).locator(`.persona-row[data-avat
 const editor = page => personasPage(page).locator('.persona-editor');
 
 /**
- * Opens the persona, then uses it at the top of the page's level range.
+ * Opens the persona row, then clicks .persona-use, which sets it at the top level of the range.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
@@ -46,13 +46,13 @@ async function use(page, avatar) {
 }
 
 /**
- * The name the chat tab's messages are sent as.
+ * name1: the user name the chat tab sends as.
  * @param {import('@playwright/test').Page} page
  */
 const sentAs = page => page.evaluate(async () => (await import('/scripts/app-selection-state.js')).name1);
 
 /**
- * Moves the page's top level handle to a level its slider offers.
+ * Moves .settings_level_to to `level`, which must be one of the slider's .settings_level_label.
  * @param {import('@playwright/test').Page} page
  * @param {string} level
  */
@@ -67,10 +67,10 @@ async function topHandleAt(page, level) {
     await expect(personasPage(page).locator(`.settings_level_label[data-level="${level}"]`)).toHaveClass(/settings_level_in_range/);
 }
 
-test.describe('personas', () => {
+test.describe('personas page', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('opens a clicked persona without using it, and puts it in use for the chat tab\'s messages', async ({ page }) => {
+    test('row click opens a persona without using it; .persona-use sets name1', async ({ page }) => {
         await openSeraphina(page);
         const ann = await createPersona(page, 'Ann');
         await openPersonas(page);
@@ -85,7 +85,7 @@ test.describe('personas', () => {
         await expect.poll(() => sentAs(page)).toBe('Ann');
     });
 
-    test('states the persona at the top of the level range, and takes it back there', async ({ page }) => {
+    test('.persona-use sets the persona at the top level; .personas-unset reverts to the level below', async ({ page }) => {
         await openSeraphina(page);
         const bo = await createPersona(page, 'Bo');
         const cy = await createPersona(page, 'Cy');
@@ -102,7 +102,7 @@ test.describe('personas', () => {
         await expect.poll(() => sentAs(page)).toBe('Bo');
     });
 
-    test('keeps an edited description and the page across a reload', async ({ page }) => {
+    test('keeps an edited description and the open page across reload', async ({ page }) => {
         const di = await createPersona(page, 'Di');
         await openPersonas(page);
         await use(page, di);
@@ -131,7 +131,7 @@ test.describe('personas', () => {
         await editor(page).locator('button[title="Duplicate the persona"]').click();
         await dialog(page).locator('.popup-button-ok').click();
         await expect(personasPage(page).locator('.persona-row', { hasText: 'Edda' })).toHaveCount(2);
-        // The copy is opened.
+        // Duplicate opens the copy.
         await expect(editor(page)).not.toHaveAttribute('data-avatar', ed);
         await expect(editor(page).locator('.persona-name')).toHaveText('Edda');
 

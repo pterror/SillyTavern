@@ -53,10 +53,10 @@ async function openSearchBar(page) {
  */
 const row = (page, avatar) => page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
 
-test.describe('saved view pinning', () => {
+test.describe('saved view query cache pin', () => {
     test.setTimeout(120000);
 
-    test('pins the first page of an opened saved view until it is deleted', async ({ page }) => {
+    test('pinnedQueryCacheKeys holds the opened view\'s first page until the view is deleted', async ({ page }) => {
         await loadApp(page);
         await openCharactersPage(page);
         const avatar = await createCharacter(page, 'Pinned');

@@ -90,7 +90,7 @@ test.describe('saved views', () => {
         await expect.poll(async () => (await readView(page)).text).toBe('castle');
     });
 
-    test('keeps a pending rename or delete when the picker changes elsewhere', async ({ page }) => {
+    test('keeps a pending rename or delete across onSavedViewsChanged', async ({ page }) => {
         for (const name of ['One', 'Two']) {
             await setView(page, { text: name.toLowerCase() });
             await saveAs(page, name);
@@ -198,7 +198,7 @@ test.describe('saved views', () => {
         await expect.poll(async () => (await readView(page)).text).toBe('quick');
     });
 
-    test('updates an unchanged view when another tab changes it', async ({ page, context }) => {
+    test('updates an unchanged view on /api/views/change from another tab', async ({ page, context }) => {
         await setView(page, { text: 'dragon' });
         await saveAs(page, 'Dragons');
         const id = await page.locator('.characters-page [id$=-character_view_picker]').getAttribute('data-view-id');

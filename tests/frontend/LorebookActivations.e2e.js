@@ -88,7 +88,7 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
 }
 
-test('marks a reply with its activated lorebook entries across reload', async ({ page }) => {
+test('.mes_lore: lists the reply\'s activated entries and opens one, across reload', async ({ page }) => {
     test.setTimeout(120000);
     const book = 'Lore';
     const mock = await startLlamaCpp();
@@ -134,7 +134,7 @@ test('marks a reply with its activated lorebook entries across reload', async ({
     }
 });
 
-test('marks trigger words with a hover card that opens the entry', async ({ page }) => {
+test('.trigger-mark: hover shows .wb-chat-card; click opens the entry through worldbuilding.navigate', async ({ page }) => {
     test.setTimeout(120000);
     const book = 'Marks';
     const mock = await startLlamaCpp();
@@ -169,7 +169,7 @@ test('marks trigger words with a hover card that opens the entry', async ({ page
         await page.mouse.move(0, 0);
         await expect(card).toBeHidden();
 
-        // Open the entry before the worldbuilding pane has mounted in this page session.
+        // Reload so the click runs before the worldbuilding pane has mounted.
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
@@ -194,7 +194,7 @@ test('marks trigger words with a hover card that opens the entry', async ({ page
     }
 });
 
-test('keeps names and marks rendered across theme and display changes', async ({ page }) => {
+test('.trigger-mark and .chat-name: survive a theme switch, a chat_display change and reload', async ({ page }) => {
     test.setTimeout(120000);
     const book = 'Restyled';
     const mock = await startLlamaCpp();
@@ -240,7 +240,7 @@ test('keeps names and marks rendered across theme and display changes', async ({
     }
 });
 
-test('previews and opens the entry of an embedded trigger', async ({ page }) => {
+test('character_book entry: opens from View/Edit Embedded Lore, .trigger-mark and .mes_lore', async ({ page }) => {
     test.setTimeout(120000);
     const mock = await startLlamaCpp();
     try {
@@ -266,7 +266,7 @@ test('previews and opens the entry of an embedded trigger', async ({ page }) => 
         await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
         await expect(worldsPane(page)).toBeVisible();
         await expect(worldsPane(page).locator('.wb-card-name')).toContainText('Embedded lantern');
-        // Leave a different book in the page's tab before requesting embedded lore again.
+        // Open another book in the worldbuilding tab, which a stale view would keep showing.
         await makeWorld(page, 'Previous', { 0: { ...LANTERN, comment: 'Wrong lorebook entry' } });
         await openCharacter(page, avatar);
         let releaseOpening = () => {};
@@ -285,7 +285,7 @@ test('previews and opens the entry of an embedded trigger', async ({ page }) => 
         try {
             await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
             await requested;
-            // Even with a delayed response, the old book must stay out of view.
+            // While the navigate response is held, the previous book must stay hidden.
             await expect(worldsPane(page)).toBeAttached();
             await expect(worldsPane(page).locator('.wb-card-name', { hasText: 'Wrong lorebook entry' })).toBeHidden();
             releaseOpening();

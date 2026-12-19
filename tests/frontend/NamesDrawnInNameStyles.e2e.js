@@ -32,7 +32,7 @@ const setRest = (page, thing, set, reset) => page.evaluate(async ({ thing, set, 
 /** @param {import('@playwright/test').Locator} locator */
 const colorOf = locator => locator.evaluate(element => getComputedStyle(element).color);
 
-test('shows an edited character style in its message name and list row', async ({ page }) => {
+test('nameStyles.setDeclarations: applies a character color to its .mes name and list row', async ({ page }) => {
     test.setTimeout(120_000);
     await testSetup.awaitST({ page });
     const name = 'Looked';
@@ -73,7 +73,7 @@ test('shows an edited character style in its message name and list row', async (
     await expect.poll(() => colorOf(nameLine)).not.toBe('rgb(1, 2, 3)');
 });
 
-test('a look edited in the Look tab is drawn in the chat', async ({ page }) => {
+test('Look tab: a color edit applies to the chat name, and nameStyles.open reuses the tab', async ({ page }) => {
     test.setTimeout(120_000);
     await testSetup.awaitST({ page });
     const name = 'Edited';

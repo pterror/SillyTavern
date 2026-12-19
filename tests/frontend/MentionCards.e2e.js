@@ -28,7 +28,7 @@ function createCharacter(page, name, fields) {
 }
 
 /**
- * What a mention's card says when its pill is hovered
+ * Hovers `pill` and returns its tooltip card's .macro-person-about text.
  * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').Locator} pill
  */
@@ -42,7 +42,7 @@ async function cardAbout(page, pill) {
 
 const GREETING = 'I am {{char}}, hello {{user}}.';
 
-test('shows a character\'s creator notes on its mention\'s card, or its description when it has none', async ({ page }) => {
+test('{{char}} card: shows creator_notes, or description when creator_notes is empty', async ({ page }) => {
     const ann = await createCharacter(page, 'Ann', { first_mes: GREETING, description: 'Ann is tall. ' + GREETING, creator_notes: 'Notes about {{char}}.' });
     const bo = await createCharacter(page, 'Bo', { first_mes: GREETING, description: 'Bo is short, says {{char}}.' });
 
@@ -68,7 +68,7 @@ test('shows a character\'s creator notes on its mention\'s card, or its descript
     await expect.poll(() => cardAbout(page, greeting.locator('[data-macro-name="char"]'))).toBe(speaker === 'Ann' ? 'Notes about Ann.' : 'Bo is short, says Bo.');
 });
 
-test('shows each member\'s card on the {{group}} pill, in a grid', async ({ page }) => {
+test('{{group}} card: shows a .macro-person-card per member in a 2-column grid', async ({ page }) => {
     const ann = await createCharacter(page, 'Ann', { first_mes: 'We are {{group}}.', creator_notes: 'Notes about {{char}}.' });
     const bo = await createCharacter(page, 'Bo', { first_mes: 'We are {{group}}.', description: 'Bo is short, says {{char}}.' });
     const tiles = page.locator('.macro-tooltip:popover-open .macro-people .macro-person-card');
@@ -106,7 +106,7 @@ test('shows each member\'s card on the {{group}} pill, in a grid', async ({ page
     await expect(tiles).toHaveCount(2);
 });
 
-test('shows the members\' cards on {{char}} where a person\'s text in a group chat names the group', async ({ page }) => {
+test('{{char}} in user text in a group chat: shows every member\'s card', async ({ page }) => {
     const ann = await createCharacter(page, 'Ann', { first_mes: 'I am {{char}}.', creator_notes: 'Notes about {{char}}.' });
     const bo = await createCharacter(page, 'Bo', { first_mes: 'I am {{char}}.', description: 'Bo is short, says {{char}}.' });
     await page.evaluate(async (members) => {

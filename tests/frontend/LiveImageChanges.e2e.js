@@ -76,10 +76,10 @@ async function anotherTab(page) {
     return other;
 }
 
-test.describe('changes reach every tab', () => {
+test.describe('cross-tab sync', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a group avatar\'s new crop', async ({ page }) => {
+    test('syncs a cropped group avatar_thumbnail to another tab', async ({ page }) => {
         const id = await createGroup(page, [MEMBER]);
         await openGroup(page, id);
         await showGroupEditor(page);
@@ -97,7 +97,7 @@ test.describe('changes reach every tab', () => {
         await other.close();
     });
 
-    test('a member\'s new crop in the collage, in the tab that made it too', async ({ page }) => {
+    test('syncs a member crop to member_thumbnails in both tabs', async ({ page }) => {
         const id = await createGroup(page, [MEMBER]);
         await openGroup(page, id);
         const other = await anotherTab(page);
@@ -120,7 +120,7 @@ test.describe('changes reach every tab', () => {
         await other.close();
     });
 
-    test('a persona\'s edited record', async ({ page }) => {
+    test('syncs an edited persona description to another tab', async ({ page }) => {
         const avatar = await createPersona(page, 'Recorded');
         const other = await anotherTab(page);
         await inPersonasPage(page, async (personas) => {
