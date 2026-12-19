@@ -5,12 +5,12 @@
 /** @type {Map<string, (owner: ChatOwner) => unknown>} */
 const askers = new Map();
 
-/** The parts the latest chat open answered. */
+/** Parts from the latest chat open response. */
 let opened = new Map();
 
 /**
- * @param {string} name A part src/chat-open-parts.js answers
- * @param {(owner: ChatOwner) => unknown} ask undefined: this open doesn't need the part
+ * @param {string} name a part defined in src/chat-open-parts.js
+ * @param {(owner: ChatOwner) => unknown} ask returns the part's query, or undefined to skip the part
  */
 export function askOnChatOpen(name, ask) {
     askers.set(name, ask);

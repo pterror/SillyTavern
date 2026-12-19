@@ -3,8 +3,8 @@ import { view as cmView } from '../../live-editor-lib.js';
 const { EditorView } = cmView;
 
 /**
- * The caret and selection drawn in the text's own colour, so they follow the theme. CodeMirror's base theme draws a
- * black caret.
+ * Draws the caret and selection in the text color so they follow the theme. CodeMirror's base theme uses a black
+ * caret.
  * @returns {import('@codemirror/state').Extension}
  */
 export function caretInTextColor() {

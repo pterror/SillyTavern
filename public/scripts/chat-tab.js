@@ -1,11 +1,11 @@
 import { newUi, newUiStarted } from './new-ui-page.js';
 
 /**
- * The old page is the body of the window's one chat tab (docs/design/tabs.md, stage 1): a chat opens in that tab,
- * which the server makes when the window has none, and the tab is shown.
+ * Opens `chat` in the window's chat tab, which hosts the legacy page (docs/design/tabs.md, stage 1). The server
+ * creates the tab if the window has none.
  * @param {{ avatar: string } | { group: string }} chat
- * @param {{ preview?: boolean }} [how] `preview`: true for a plain click, false for one with a modifier (`tabs.open`)
- * @returns {Promise<boolean>} false when the server refused, which is told
+ * @param {{ preview?: boolean }} [how] `preview`: true for a plain click, false with a modifier key (`tabs.open`)
+ * @returns {Promise<boolean>} false if the server rejected the open; the reason is shown as a toast
  */
 export async function openInChatTab(chat, how = {}) {
     if (!newUiStarted()) return true;

@@ -1,7 +1,7 @@
 import { byPlatform } from '../../live-editor-lib.js';
 
 /**
- * The formatting commands' keys and names, which the page binds before any editor is loaded
+ * Formatting command keys and labels. Kept out of editor.js so the page can bind them before an editor loads.
  * @type {readonly Readonly<{ id: string, keys: string, label: (t: import('../macro-pill.js').Translate) => string, hotkeys: boolean }>[]}
  */
 export const FORMAT_KEYS = [
@@ -13,12 +13,10 @@ export const FORMAT_KEYS = [
     { id: 'macros', keys: '$mod+shift+m', label: t => t`Show name macros as written`, hotkeys: false },
 ];
 
-/** The id of the page's command for an editor's formatting tool */
 export const formatCommandId = (/** @type {string} */ id) => `format.${id}`;
 
 /**
- * The editor's other actions, bound by the page like the formatting ones: each is the tool of that id, run on the
- * editor that has focus
+ * Non-formatting editor commands. Each runs the tool `id` on the focused editor.
  * @type {readonly Readonly<{ id: string, command: string, keys: readonly string[], label: (t: import('../macro-pill.js').Translate) => string }>[]}
  */
 export const EDITOR_KEYS = [
@@ -34,5 +32,5 @@ export const EDITOR_KEYS = [
     { id: 'pasteMode', command: 'editor.pasteMode', keys: ['$mod+alt+v'], label: t => t`Change how the paste is kept` },
 ];
 
-/** @param {string} id a tool's id @returns {string} the id of the page's command for it */
+/** @param {string} id tool id @returns {string} command id */
 export const commandIdOfTool = id => EDITOR_KEYS.find(key => key.id === id)?.command ?? formatCommandId(id);

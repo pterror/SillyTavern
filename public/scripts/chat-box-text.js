@@ -1,29 +1,27 @@
 /**
- * A replacement in the positions of the text it applies to, with the text it removes
+ * `from`/`to` are offsets in the text before the change; `deleted` is the replaced text.
  * @typedef {{ from: number, to: number, insert: string, deleted: string }} BoxChange
  */
 
 /**
- * The chat box's text: the editor's edits are its edits; from outside it is replaced whole (`replace`, the editor's
- * edits so far dropped), or the server's draft is heard (`heard`), which the editor shows with the edits the draft
- * doesn't include laid over it
+ * Chat box text model. `replace` sets the text and drops pending editor edits. `heard` takes the server draft; the
+ * editor rebases its edits newer than `includes` onto it.
  * @typedef {object} BoxText
  * @property {import('@pterror/interact-editor/text-editor').Text} port
- * @property {import('@pterror/interact-editor/text-editor').Edit} edited hears each of the editor's edits
- * @property {() => string} text the text as the editor shows it, or as last set while no editor is bound or one is still
- *   to show a replaced text
- * @property {() => string | undefined} latest the id of the editor's latest edit
+ * @property {import('@pterror/interact-editor/text-editor').Edit} edited called for each editor edit
+ * @property {() => string} text the editor's text; the stored text while no editor is bound or a `replace` is pending
+ * @property {() => string | undefined} latest id of the latest editor edit
  * @property {(text: string) => void} replace
- * @property {(text: string, includes: string | undefined) => void} heard the draft as the server has it, and the latest
- *   of the editor's edits it includes
- * @property {(text: string, id: string | undefined) => void} rebased the draft is `text` now, and the editor keeps
- *   what it shows as its edit `id` over it
- * @property {(read: () => string) => void} bind reads the text from the editor that shows it
+ * @property {(text: string, includes: string | undefined) => void} heard server draft, and the id of the latest editor
+ *   edit it includes
+ * @property {(text: string, id: string | undefined) => void} rebased server draft is now `text`; the editor's text
+ *   counts as edit `id` on top of it
+ * @property {(read: () => string) => void} bind
  */
 
 /**
  * @param {string} [initial]
- * @param {() => void} [changed] hears each of the editor's edits, after the text has it
+ * @param {() => void} [changed] called after each editor edit is applied
  * @returns {BoxText}
  */
 export function boxText(initial = '', changed = () => {}) {

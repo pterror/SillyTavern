@@ -3,11 +3,12 @@
  * @typedef {import('@pterror/interact-editor/reader').Range} Range
  */
 
+/** ms */
 const DURATION = 300;
 
 /**
- * Text added to a streamed reply fading in: each addition is a range that animates for its duration. A redrawn range
- * starts its animation where the time since its addition has it, so redrawing a block doesn't fade its text again.
+ * Fades in text appended to a streamed reply. A negative `animation-delay` resumes the animation at the elapsed time,
+ * so redrawing a block doesn't restart the fade.
  * @returns {Overlay & { added: (from: number, to: number) => void }}
  */
 export function fadeIn() {

@@ -1,5 +1,5 @@
 /**
- * Editors are loaded when one is first opened, with the editor library, so the page loads without CodeMirror.
+ * Lazy loader for ./editor.js, so CodeMirror isn't loaded until the first editor opens.
  */
 
 /** @type {import('./editor.js').EditorPage | undefined} */
@@ -12,14 +12,14 @@ let loading;
 let loaded;
 
 /**
- * @param {import('./editor.js').EditorPage} dependencies what editors read from the page
+ * @param {import('./editor.js').EditorPage} dependencies
  */
 export function initChatEditors(dependencies) {
     page = dependencies;
 }
 
 /**
- * @returns {Promise<typeof import('./editor.js')>} the editor module, ready to make editors
+ * @returns {Promise<typeof import('./editor.js')>} initialized with the dependencies from `initChatEditors`
  */
 export function loadChatEditor() {
     loading ??= import('./editor.js').then((module) => {
@@ -30,7 +30,7 @@ export function loadChatEditor() {
     return loading;
 }
 
-/** @returns {typeof import('./editor.js') | undefined} the editor module, once an editor has loaded it */
+/** @returns {typeof import('./editor.js') | undefined} undefined until `loadChatEditor` resolves */
 export function loadedChatEditor() {
     return loaded;
 }

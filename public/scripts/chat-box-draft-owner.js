@@ -1,16 +1,14 @@
 import { cardGreetingOf, isStoredNodeId } from './node-identity.js';
 
 /**
- * The message a draft responds to, as the server names it (`src/chat-drafts.js`)
+ * The message a draft replies to. Same shape as in `src/chat-drafts.js`.
  * @typedef {{ message: string } | { greeting: number, avatar: string } | { root: true }} DraftOwner
  */
 
 /**
- * What text written in a chat now responds to: its last stored message; before anything is stored, the last opening
- * shown, a card greeting by its id; with nothing shown, the chat's root
- * @param {readonly { node_id?: unknown, original_avatar?: unknown, extra?: object }[]} messages the chat as shown,
- *   oldest first
- * @param {string | null} avatar the chat's character, whose greetings a 1:1 chat's openings are; null for a group
+ * Owner for a new draft: the last stored message, else the last card greeting shown, else the chat root.
+ * @param {readonly { node_id?: unknown, original_avatar?: unknown, extra?: object }[]} messages oldest first
+ * @param {string | null} avatar character whose greetings to match; null for a group chat
  * @returns {DraftOwner}
  */
 export function endOwnerOf(messages, avatar) {
@@ -27,7 +25,7 @@ export function endOwnerOf(messages, avatar) {
 /**
  * @param {DraftOwner | null | undefined} a
  * @param {DraftOwner | null | undefined} b
- * @returns {boolean} whether both name the same message
+ * @returns {boolean}
  */
 export function sameOwner(a, b) {
     if (!a || !b) return false;

@@ -9,16 +9,15 @@ import { CHAT_LINKS_NAME_STYLES } from './name-scopes.js';
  * @typedef {{ messages: Record<string, MessageLinks>, entries: Record<string, LinkedEntry>, nameStyles: import('@st/protocol/name-styles').NameStyles }} ChatLinks
  */
 
-/** @type {Map<string, MessageLinks>} the links the server last sent for each message the tab shows, by node id */
+/** @type {Map<string, MessageLinks>} by node id */
 const linksByNode = new Map();
 /** @type {Map<string, LinkedEntry>} */
 const linked = new Map();
-/** @type {Map<() => void, Element>} each listener of a message's links, and the element its text is shown in */
+/** @type {Map<() => void, Element>} listener to the element it renders into; dropped once the element is detached */
 const listeners = new Map();
 
 /**
- * Takes the links an answer carries. A chat's open and a push replace every link held (they are what the tab shows);
- * every other answer adds to them.
+ * Pass `replace` for a chat open or push, which carry the full set; other responses add to the held links.
  * @param {ChatLinks | null | undefined} links
  * @param {{ replace?: boolean }} [o]
  */
@@ -40,16 +39,16 @@ export function takeChatLinks(links, { replace = false } = {}) {
 }
 
 /**
- * @param {string} thing an entry's entity id
+ * @param {string} thing entity id
  * @returns {LinkedEntry | null}
  */
 export const linkedEntry = thing => linked.get(thing) ?? null;
 
 /**
- * Where a message's text writes names of entries, each wrapped in its entry's look and linked, while the text is the
- * one the server looked through. It stops hearing changes once the element the text is shown in is taken off the page.
- * @param {Element} displayedIn where the message's text is shown
- * @param {() => Record<string, any> | undefined} message the message the text is
+ * Overlay that styles and links entry names in a message. Applies only while the text's hash equals
+ * `MessageLinks.of`. The listener is dropped once `displayedIn` is detached.
+ * @param {Element} displayedIn
+ * @param {() => Record<string, any> | undefined} message
  * @returns {import('@pterror/interact-editor/reader').Overlay}
  */
 export function chatLinkOverlay(displayedIn, message) {

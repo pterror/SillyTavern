@@ -5,8 +5,8 @@ const { Prec } = cmState;
 const { keymap } = cmView;
 
 /**
- * Escape is the page's while suggestions are only being asked for, none shown: CodeMirror would take it to stop the
- * asking, so an Escape right after typing would do nothing the person can see
+ * Lets Escape through to the page while completions are pending but not shown. CodeMirror would otherwise consume it
+ * to cancel the request, so Escape right after typing would appear to do nothing.
  * @returns {import('@codemirror/state').Extension}
  */
 export function escapePastPendingSuggestions() {

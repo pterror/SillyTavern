@@ -8,7 +8,7 @@ import { applyChanges } from './state-sync.js';
  * @typedef {'before' | 'after' | 'chat' | 'none'} InjectionPosition
  * @typedef {'system' | 'user' | 'assistant'} InjectionRole
  * @typedef {{ text: string, position: InjectionPosition, depth: number, role: InjectionRole, scan: boolean, filter: string | null }} ChatInjection
- *   `filter`: the STscript closure an injection stored by `/inject` had; one with a filter goes into no prompt
+ *   `filter`: STscript closure from `/inject`; injections with a filter are left out of prompts
  * @typedef {'sticky' | 'cooldown'} TimedEffect
  */
 
@@ -19,7 +19,7 @@ import { applyChanges } from './state-sync.js';
  */
 async function postForOpenChat(path, body) {
     const owner = currentChatOwner();
-    if (!owner) throw new Error('no character or group is selected');
+    if (!owner) throw new Error('postForOpenChat: no character or group selected');
     const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ...owner, ...body }) });
     const answer = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`${path} responded ${response.status}: ${answer?.error ?? answer?.reason ?? ''}`);
@@ -27,8 +27,8 @@ async function postForOpenChat(path, body) {
 }
 
 /**
- * The open chat's metadata holds `key` as the server stored it, unless another chat is open by now.
- * @param {{ avatar_url: string } | { group_id: string }} owner the chat it was stored in
+ * Applies the server's stored `key` to `chat_metadata`. No-op if a different chat has been opened since.
+ * @param {{ avatar_url: string } | { group_id: string }} owner
  * @param {string} key
  * @param {unknown} value
  */
@@ -40,11 +40,11 @@ function takeStored(owner, key, value) {
 }
 
 /**
- * Sets the open chat's injection `id`, a text its prompts carry.
+ * Sets prompt injection `id` on the open chat.
  * @param {string} id
  * @param {{ text: string, position?: InjectionPosition, depth?: number, role?: InjectionRole, scan?: boolean }} injection
- *   position: before or after the story string, in the chat at `depth` messages from its end, or nowhere (default
- *   'after'); depth default 4; role default 'system'
+ *   `position` defaults to 'after' (the story string); 'chat' inserts `depth` messages from the end (default 4);
+ *   `role` defaults to 'system'
  */
 export async function setChatInjection(id, { text, position, depth, role, scan }) {
     const { owner, answer } = await postForOpenChat('/api/chats/injections/set', { id, text, position, depth, role, scan });
@@ -52,9 +52,9 @@ export async function setChatInjection(id, { text, position, depth, role, scan }
 }
 
 /**
- * Removes the open chat's injection `id`, or with `all` every one.
+ * Removes injection `id` from the open chat, or all of them.
  * @param {{ id: string } | { all: true }} which
- * @returns {Promise<string[]>} the ids removed
+ * @returns {Promise<string[]>} removed ids
  */
 export async function removeChatInjections(which) {
     const { owner, answer } = await postForOpenChat('/api/chats/injections/remove', which);
@@ -63,14 +63,14 @@ export async function removeChatInjections(which) {
 }
 
 /**
- * @returns {Promise<Record<string, ChatInjection>>} the open chat's injections, by id
+ * @returns {Promise<Record<string, ChatInjection>>} by id
  */
 export async function listChatInjections() {
     return (await postForOpenChat('/api/chats/injections/list', {})).answer.injections ?? {};
 }
 
 /**
- * Starts or ends a timed effect of a lorebook entry in the open chat. The entry has to have the effect.
+ * Turns a lorebook entry's timed effect on or off in the open chat. The entry must define that effect.
  * @param {{ book: string, uid: number, effect: TimedEffect, active: boolean }} effect
  */
 export async function setTimedEffect({ book, uid, effect, active }) {
@@ -80,8 +80,7 @@ export async function setTimedEffect({ book, uid, effect, active }) {
 
 /**
  * @param {{ book: string, uid: number, effect: TimedEffect }} effect
- * @returns {Promise<{ active: boolean, remaining: number }>} whether a lorebook entry's timed effect is on in the open
- *   chat, and for how many more messages
+ * @returns {Promise<{ active: boolean, remaining: number }>} `remaining` is in messages
  */
 export async function getTimedEffect({ book, uid, effect }) {
     return (await postForOpenChat('/api/chats/timed-effect/get', { book, uid, effect })).answer;
