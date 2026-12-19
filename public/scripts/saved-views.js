@@ -1,7 +1,7 @@
 import { contentHashOf } from './hash-utils.js';
 
-// The keys of a list's view settings keeping the saved view in use: its id and name, the changes made to it unsaved
-// (`{ id, view }`) and the view as last applied (`{ id, name, view }`).
+// View-settings keys for the current saved view. DRAFT_KEY holds unsaved edits as `{ id, view }`;
+// APPLIED_VIEW_KEY holds the last applied view as `{ id, name, view }`.
 const CURRENT_ID_KEY = 'view_id';
 const CURRENT_NAME_KEY = 'view_name';
 const DRAFT_KEY = 'view_draft';
@@ -17,7 +17,7 @@ const PAGE_SIZE = 50;
  */
 
 /**
- * @typedef {{ id: string, name: string, thing?: string }} OpenFolder `thing`: its tag's, which its look is drawn by
+ * @typedef {{ id: string, name: string, thing?: string }} OpenFolder `thing`: the folder tag's `thing`, used to style it
  */
 
 /**
@@ -26,11 +26,11 @@ const PAGE_SIZE = 50;
  * @property {(view: import('./character-view.js').CharacterView) => void} setView
  * @property {(a: any, b: any) => boolean} sameView
  * @property {() => Record<string, string>} headers
- * @property {import('./view-state.js').ViewStore} storage the list's view settings, by key
+ * @property {import('./view-state.js').ViewStore} storage
  * @property {(strings: TemplateStringsArray, ...values: any[]) => string} translate
  * @property {FolderQueries} folders
  * @property {(id: string, view: import('./character-view.js').CharacterView | null) => void} pinView
- * @property {(state: object) => void} publish draws the picker's state, once the list's controls are drawn
+ * @property {(state: object) => void} publish renders the picker state
  */
 
 const FOLDER_VIEW_PREFIX = 'folder:';
@@ -40,13 +40,10 @@ function isFolderViewId(id) {
     return typeof id === 'string' && id.startsWith(FOLDER_VIEW_PREFIX);
 }
 
-/** @type {Set<{ changed: () => Promise<void> }>} each list's saved views */
+/** @type {Set<{ changed: () => Promise<void> }>} one entry per live createSavedViews instance */
 const pickers = new Set();
 
-/**
- * A list's saved views: the one in use, its unsaved changes and the picker.
- * @param {SavedViewsDeps} deps
- */
+/** @param {SavedViewsDeps} deps */
 export function createSavedViews(deps) {
     const t = deps.translate;
 
@@ -95,7 +92,7 @@ export function createSavedViews(deps) {
 
     /**
      * @param {string} key
-     * @returns {any} null when nothing states it
+     * @returns {any} null when unset
      */
     function safeGet(key) {
         return deps.storage.get(key) ?? null;
@@ -103,7 +100,7 @@ export function createSavedViews(deps) {
 
     /**
      * @param {string} key
-     * @param {unknown} value null takes the statement back
+     * @param {unknown} value null unsets the key
      */
     function safeSet(key, value) {
         deps.storage.set(key, value === null ? undefined : value);
@@ -331,7 +328,7 @@ export function createSavedViews(deps) {
         },
     };
 
-    /** The saved views changed elsewhere: the picker and the view in use are read again. */
+    /** Rereads the picker and the current view after another tab changed saved views. */
     async function changed() {
         if (popover) await refreshPopover();
         if (!currentId || isFolderViewId(currentId)) return;
@@ -357,7 +354,7 @@ export function createSavedViews(deps) {
         refreshSavedViewState();
     }
 
-    /** Applies the view in use as the view settings keep it, and its unsaved changes, before the server is asked. */
+    /** Applies the stored current view and draft synchronously, before restore() asks the server. */
     function apply() {
         currentId = safeGet(CURRENT_ID_KEY);
         draftAtLoad = readDraft();
@@ -380,7 +377,7 @@ export function createSavedViews(deps) {
         return kept && typeof kept.id === 'string' && kept.view && typeof kept.view === 'object' ? kept : null;
     }
 
-    /** Reads the view in use from the server, applying it again (and its unsaved changes) where it changed. */
+    /** Fetches the current view and reapplies it, with the draft, if it differs from what apply() showed. */
     async function restore() {
         const draft = savedApplied || draftAppliedAtLoad ? draftAtLoad : readDraft();
         const showing = savedApplied;
@@ -434,7 +431,7 @@ export function createSavedViews(deps) {
 
     return {
         ports,
-        /** Draws the picker again and keeps the unsaved changes, after the list's view changed */
+        /** Call after the list's view changes; stores the draft and rerenders the picker. */
         refresh: refreshSavedViewState,
         apply,
         restore,
@@ -446,7 +443,7 @@ export function createSavedViews(deps) {
     };
 }
 
-/** The saved views changed elsewhere: each list reads them again. */
+/** Notifies every createSavedViews instance that saved views changed in another tab. */
 export async function onSavedViewsChanged() {
     await Promise.all([...pickers].map(picker => picker.changed()));
 }

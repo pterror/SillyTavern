@@ -2,8 +2,8 @@ import { getRequestHeaders } from './request-headers.js';
 
 /**
  * @typedef {{ keys: Record<string, any>, expectedHashes: Record<string, number> }} SettingsChanges
- * @typedef {object} SettingsCarrier the page's settings changes the server hasn't been sent, which a request the server
- *   answers from the settings carries, so it is answered from the settings as the page has them
+ * @typedef {object} SettingsCarrier unsent settings changes, attached to requests the server answers from settings so
+ *   it answers from the page's current values
  * @property {() => SettingsChanges | undefined} take
  * @property {(saved: any, sent: Record<string, any>) => Promise<void>} saved
  * @property {(conflictingKeys?: string[]) => Promise<void>} conflicted
@@ -29,7 +29,7 @@ export function settingsCarrier() {
 
 /**
  * @param {Response} response
- * @returns {any} the answer to the settings changes a request carried, which the server names in a header
+ * @returns {any} the parsed `X-ST-Settings-Saved` header, or null if absent or malformed
  */
 export function settingsSavedOf(response) {
     const header = response.headers.get('X-ST-Settings-Saved');
@@ -42,8 +42,8 @@ export function settingsSavedOf(response) {
 }
 
 /**
- * Posts to an endpoint that reads the settings (the connection's, for a status check), carrying the settings changes
- * the server hasn't been sent, which it applies first.
+ * POSTs to an endpoint that reads settings (e.g. a connection status check), sending unsent changes as
+ * `settings_changes`; the server applies them before answering.
  * @param {string} url
  * @param {object} [body]
  * @param {{ signal?: AbortSignal, cache?: RequestCache }} [init]

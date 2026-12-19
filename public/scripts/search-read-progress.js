@@ -1,6 +1,6 @@
-/** Read result identities rather than offsets, which can change after a refetch. */
+/** Tracks read results by id, not offset, since offsets shift after a refetch. */
 export class SearchReadProgress {
-    /** @param {Iterable<[string, number]>} [entries] each read result's id and the position it was read at */
+    /** @param {Iterable<[string, number]>} [entries] [resultId, position] pairs */
     constructor(entries = []) {
         this.seen = new Map(entries);
     }
@@ -17,7 +17,7 @@ export class SearchReadProgress {
         if (this.seen.size > 5000) this.seen.delete(this.seen.keys().next().value);
     }
 
-    /** Newest results come first: the unread side extends up through the clicked card.
+    /** Marks results from the top through `index` unread; newest results come first.
      * @param {string[]} ids @param {number} index @param {number} offset
      */
     unreadThrough(ids, index, offset) {
@@ -34,7 +34,7 @@ export class SearchReadProgress {
     }
 }
 
-/** Geometry in viewport coordinates; the overlay itself does not affect card layout.
+/** Returns divider polyline points in viewport coordinates; the overlay does not affect card layout.
  * @param {{left: number, right: number, top: number, bottom: number}[]} boxes
  * @param {number} index
  * @param {number} left
@@ -60,7 +60,7 @@ export function unreadDividerPoints(boxes, index, left, right) {
     return [[left, bottom], [split, bottom], [split, top], [right, top]];
 }
 
-/** Cut a real gap around the caption, including a nearby vertical step.
+/** Splits the polyline into segments leaving a gap around the caption, including on a vertical step.
  * @param {number[][]} points
  * @param {{left: number, right: number, top: number, bottom: number}} gap
  * @returns {number[][][]}
@@ -89,15 +89,15 @@ export function unreadDividerSegments(points, gap) {
     return result;
 }
 
-/** The key of a list's view settings keeping how far each search was read: a list of [search, progress]. */
+/** View-settings key; the value is an array of [searchKey, progressEntries], at most 30. */
 const READ_PROGRESS = 'search_read_progress';
 
 /**
- * @param {import('./view-state.js').ViewStore} store the list's view settings, by key
+ * @param {import('./view-state.js').ViewStore} store
  * @param {() => boolean} showing
  * @param {() => string} label
- * @returns {((list: HTMLElement, key: string, offset: number) => void) & { dispose(): void }} draws the divider in
- *   the list for the page of a search; `dispose` stops watching the list and the page
+ * @returns {((list: HTMLElement, key: string, offset: number) => void) & { dispose(): void }} call after rendering
+ *   each search page; `dispose` removes all listeners
  */
 export function searchReadDivider(store, showing, label) {
     const saved = store.get(READ_PROGRESS);

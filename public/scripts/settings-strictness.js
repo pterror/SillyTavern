@@ -1,4 +1,3 @@
-// Whether reading a setting nothing declares throws (strict-settings.js): on where the environment variable
-// ST_STRICT_SETTINGS is 1, as the test harness sets it. The server serves the page this module's answer for its own
-// environment.
+// When true, reading an undeclared setting throws (strict-settings.js). Enabled by ST_STRICT_SETTINGS=1, which the
+// test harness sets. The server serves the page its own value of this module.
 export const STRICT = globalThis.process?.env?.ST_STRICT_SETTINGS === '1';

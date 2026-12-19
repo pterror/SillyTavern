@@ -2,8 +2,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { isValidUrl } from './utils.js';
 
 /**
- * The server history as the server last answered it (/api/settings/servers): each server connected to, by the kind of
- * connection (`label`), with when it last was.
+ * Cached response of /api/settings/servers; null until first fetched or after a failed request.
  * @type {Promise<{ label: string, url: string, lastConnection: number }[]> | null}
  */
 let servers = null;
@@ -14,13 +13,13 @@ let servers = null;
  */
 async function serversFrom(path, body = {}) {
     const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
-    if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+    if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
     return (await response.json()).servers;
 }
 
 function serverHistory() {
     servers ??= serversFrom('/api/settings/servers').catch((error) => {
-        console.error('Could not read the server history', error);
+        console.error('serverHistory: fetch failed', error);
         servers = null;
         return [];
     });
@@ -86,7 +85,7 @@ function onServerConnectClick() {
         }
 
         servers = serversFrom('/api/settings/servers/connected', { label: serverLabel, url: value }).catch((error) => {
-            console.error('Could not record the server connected to', error);
+            console.error('serverHistory: recording connection failed', error);
             servers = null;
             return [];
         });
