@@ -52,7 +52,8 @@ export const testSetup = {
     },
 
     /**
-     * On a fresh account: answers the first-run dialog, then waits as awaitST does.
+     * For `freshAccount`: clicks OK on the `.onboarding` dialog, waits for `firstRun: false` to be stored, then runs
+     * awaitST.
      * @param {Object} params
      * @param {import('@playwright/test').Page} params.page
      */
@@ -92,7 +93,7 @@ export async function awaitLoaderGone(page) {
 }
 
 /**
- * The Characters page tab shown.
+ * The visible Characters page: `.characters-page` in the unhidden `.page-tab`.
  * @param {import('@playwright/test').Page} page
  */
 export function charactersPage(page) {
@@ -100,7 +101,8 @@ export function charactersPage(page) {
 }
 
 /**
- * The shown Characters tab's header button for `action` (create, import, externalImport, newGroup, tags, search, grid).
+ * The visible Characters page's `[data-action]` header button (create, import, externalImport, newGroup, tags, search,
+ * grid).
  * @param {import('@playwright/test').Page} page
  * @param {string} action
  */
@@ -109,7 +111,7 @@ export function charactersButton(page, action) {
 }
 
 /**
- * The rows of the shown Characters tab's list.
+ * The visible Characters page's `.characters-page-rows`.
  * @param {import('@playwright/test').Page} page
  */
 export function characterRows(page) {
@@ -117,7 +119,7 @@ export function characterRows(page) {
 }
 
 /**
- * The search box of the shown Characters tab's list, shown.
+ * The visible Characters page's search bar; clicks the search button first if the bar is hidden.
  * @param {import('@playwright/test').Page} page
  */
 export async function characterSearchBar(page) {
@@ -128,8 +130,8 @@ export async function characterSearchBar(page) {
 }
 
 /**
- * The id prefix of the shown Characters tab's list: `characterLists().find(list => list.idPrefix === prefix)` in the
- * page finds it.
+ * The `idPrefix` of the visible Characters page's list, for `characterLists().find(list => list.idPrefix === prefix)`
+ * in the page.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<string>}
  */
@@ -139,7 +141,7 @@ export async function characterListPrefix(page) {
 }
 
 /**
- * Shows a Characters tab, opening one from the rail unless one is shown, and waits for its list to have started.
+ * Opens the Characters page from the rail unless it is visible, then awaits `showCharactersPage()`.
  * @param {import('@playwright/test').Page} page
  */
 export async function openCharactersPage(page) {
@@ -154,7 +156,7 @@ export async function openCharactersPage(page) {
 }
 
 /**
- * Opens a character's chat from a Characters tab, and waits for character info to open.
+ * Clicks the character `name` in the Characters page list and waits for `#char-info-panel` to open.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
@@ -173,9 +175,9 @@ export async function openInfoTab(page, tab) {
 }
 
 /**
- * The page reads these only on its next load.
+ * Stores view settings with `stateSetting`; the page reads them only on its next load.
  * @param {import('@playwright/test').Page} page
- * @param {Record<string, unknown>} entries view settings and their values
+ * @param {Record<string, unknown>} entries values by setting name
  */
 export async function stateViewSettings(page, entries) {
     await page.evaluate(async (entries) => {
@@ -185,9 +187,10 @@ export async function stateViewSettings(page, entries) {
 }
 
 /**
- * States settings of the shown Characters tab's list (`character_list/${key}`) in its session, as a reload reads them.
+ * Stores `character_list/${key}` settings in the session of the visible Characters page's list; the page reads them on
+ * reload.
  * @param {import('@playwright/test').Page} page
- * @param {Record<string, unknown>} entries by key
+ * @param {Record<string, unknown>} entries values by key
  */
 export async function stateCharacterListSettings(page, entries) {
     await openCharactersPage(page);
@@ -380,7 +383,7 @@ export function stackMismatches(page, {
 }
 
 /**
- * The text of the editor open on a card field
+ * The `.cm-content` of the editor open on the card field with textarea `#id`.
  * @param {import('@playwright/test').Page} page
  * @param {string} id the field's textarea id
  */
@@ -389,9 +392,9 @@ export function cardFieldEditor(page, id) {
 }
 
 /**
- * Pastes clipboard data into the editor under a locator
+ * Dispatches a `paste` ClipboardEvent carrying `data` on `content`.
  * @param {import('@playwright/test').Locator} content the editor's `.cm-content`
- * @param {Record<string, string>} data the clipboard's formats
+ * @param {Record<string, string>} data clipboard values by MIME type
  */
 export async function pasteInto(content, data) {
     await content.evaluate((element, data) => {
@@ -402,14 +405,14 @@ export async function pasteInto(content, data) {
 }
 
 /**
- * The Personas page the window shows.
+ * The visible Personas page.
  * @param {import('@playwright/test').Page} page
  */
 export const personasPage = page => page.locator('.page-tab[data-page="personas"]:not([hidden]) .personas-page');
 
 /**
- * Runs `act` in the Personas page, opened from the tab the window shows, then shows that tab again; opened from an
- * empty tab, the page takes its place, and a new empty tab is shown.
+ * Opens the Personas page from the rail, runs `act`, then reselects the previously selected tab. If that tab was an
+ * empty "New tab", the Personas page replaced it, so this opens a new empty tab instead.
  * @template T
  * @param {import('@playwright/test').Page} page
  * @param {(personas: import('@playwright/test').Locator) => Promise<T>} act
@@ -433,10 +436,10 @@ export async function inPersonasPage(page, act) {
 }
 
 /**
- * Creates a persona with the Personas page's Create button, without putting it in use
+ * Creates a persona with the Personas page's Create button; does not put it in use.
  * @param {import('@playwright/test').Page} page
- * @param {string} name a name no other persona has
- * @returns {Promise<string>} its avatar
+ * @param {string} name unique among personas
+ * @returns {Promise<string>} the persona's avatar
  */
 export async function createPersona(page, name) {
     return inPersonasPage(page, async (personas) => {
@@ -450,7 +453,7 @@ export async function createPersona(page, name) {
 }
 
 /**
- * Puts a persona in use where the Personas page's level range says.
+ * Puts the persona in use with `.persona-use`, at the level the Personas page's level range selects.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
@@ -466,7 +469,7 @@ export async function usePersona(page, avatar) {
 }
 
 /**
- * The personas' names and descriptions as the Personas page shows them; null for one that isn't there.
+ * The name and description in each avatar's `.persona-row`, in `avatars` order; null for an avatar without a row.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} avatars
  * @returns {Promise<({ name: string, description: string } | null)[]>}
@@ -483,10 +486,11 @@ export async function personaRows(page, avatars) {
 }
 
 /**
- * Makes a character through the API, selects it, and leaves its character info open.
+ * Creates a character with `/api/characters/create`, selects it with `selectCharacterByAvatar`, and opens
+ * `#char-info-panel`.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
- * @returns {Promise<string>} its avatar
+ * @returns {Promise<string>} the character's avatar
  */
 export async function createCharacterWithInfoOpen(page, name) {
     const avatar = await page.evaluate(async (name) => {

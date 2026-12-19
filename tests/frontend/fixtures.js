@@ -26,16 +26,16 @@ function awaitTestContextOnNavigation(page) {
 const installedContexts = new WeakSet();
 
 /**
- * The running test's account, which every context made in the test is logged into, and the contexts made for it
+ * The running test's account: the login `storageState` every context created during the test uses, and those contexts
  * @type {{ storageState: { cookies: any[], origins: [] }, contexts: Set<import('@playwright/test').BrowserContext> } | null}
  */
 let testAccount = null;
 
-/** @type {string[]} what a page of this worker's test asked for past loopback, which the browser's proxy refused */
+/** @type {string[]} non-loopback URLs requested by this worker's pages; the browser proxy refuses them */
 const rejectedByPages = [];
 
 /**
- * Ends the test's route handlers before its context closes, so none is left fetching through a closing context.
+ * Unroutes the context and its pages before close, so no route handler fetches through a closing context.
  * @param {import('@playwright/test').BrowserContext} context
  */
 async function endRoutes(context) {
@@ -44,7 +44,7 @@ async function endRoutes(context) {
 }
 
 /**
- * The proxy the browser sends everything but loopback to: it ends each connection unanswered
+ * Browser proxy for all non-loopback traffic; destroys each connection without a response
  * @returns {Promise<{ port: number, close: () => Promise<void> }>}
  */
 function rejectingProxy() {
@@ -90,16 +90,16 @@ function installInBrowser(browser) {
 }
 
 /**
- * @typedef {object} PastLoopback what the test's page and server asked for past loopback, all of it refused; a test
- *   ends failed when any is left untaken
- * @property {() => string[]} take what was asked since the last take
+ * @typedef {object} PastLoopback non-loopback requests from the test's pages and server, all refused; the test fails
+ *   if any are left untaken
+ * @property {() => string[]} take returns the requests since the last `take`
  */
 
 /**
- * @typedef {object} Account the test's own account, made from the seed's (or empty, with `freshAccount`) for it alone,
- *   and removed after it; the next test's account on the worker is made anew under the same handle
+ * @typedef {object} Account per-test account: a copy of the seed account (empty with `freshAccount`), deleted after
+ *   the test; every test on a worker gets a new account under the same handle
  * @property {string} handle
- * @property {string} root its folder
+ * @property {string} root the account's data folder
  */
 
 export const test = base.extend({
@@ -122,7 +122,7 @@ export const test = base.extend({
         fs.writeFileSync(path.join(dataRoot, WORKER_DONE_MARKER), '');
     }, { scope: 'worker', auto: true, timeout: 180000 }],
 
-    /** The server's admin, which makes and removes the tests' accounts */
+    /** API client logged in as `default-user`; creates and deletes the test accounts */
     admin: [async ({ playwright, stServer }, use) => {
         const api = await playwright.request.newContext({ baseURL: stServer.baseURL });
         try {
@@ -137,11 +137,11 @@ export const test = base.extend({
     account: [async ({ playwright, stServer, admin, freshAccount, upstreamFiles }, use) => {
         const handle = ACCOUNT_HANDLE;
         const root = path.join(stServer.dataRoot, handle);
-        if (fs.existsSync(root)) throw new Error(`the folder of a removed account ${handle} is still there: ${root}`);
+        if (fs.existsSync(root)) throw new Error(`folder of deleted account ${handle} still exists: ${root}`);
         if (freshAccount) {
             fs.mkdirSync(root);
         } else {
-            if (upstreamFiles) throw new Error('upstreamFiles are imported only by a store made at the start: use them with freshAccount');
+            if (upstreamFiles) throw new Error('upstreamFiles requires freshAccount: only a new store imports them');
             fs.cpSync(stServer.seedAccount, root, { recursive: true, preserveTimestamps: true });
         }
         for (const [file, content] of Object.entries(upstreamFiles ?? {})) {
@@ -173,10 +173,10 @@ export const test = base.extend({
         } finally {
             await admin.post('/api/users/delete', { handle, purge: true });
         }
-        if (fs.existsSync(root)) throw new Error(`the account ${handle} was deleted, but its folder ${root} is left`);
+        if (fs.existsSync(root)) throw new Error(`account ${handle} was deleted but its folder remains: ${root}`);
     }, { auto: true }],
 
-    // Logs the test's default context into its account, so the context ends before the account does.
+    // Depends on `account` so the default context logs into it and closes before the account is deleted.
     storageState: async ({ account: _account }, use) => {
         await use(/** @type {any} */ (testAccount?.storageState));
     },
@@ -207,7 +207,7 @@ export const test = base.extend({
         };
         await use({ take });
         const left = take();
-        if (left.length) throw new Error(`The test reached past loopback, which the e2e harness refuses (\`e2e-loopback-only.js\`): ${left.join('; ')}`);
+        if (left.length) throw new Error(`Test requested non-loopback addresses, which the e2e harness refuses (\`e2e-loopback-only.js\`): ${left.join('; ')}`);
     }, { auto: true }],
 
     failureMarker: [async ({ stServer }, use, testInfo) => {
