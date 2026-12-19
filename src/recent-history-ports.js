@@ -29,7 +29,7 @@ const historyMessageOf = m => ({
 });
 
 /**
- * The name of the first bookmark at each message that has one.
+ * First bookmark name per message, for messages that have one.
  * @param {import('./chat-engine.js').ChatEngine} chats
  * @param {string[]} nodeIds
  * @returns {Promise<Map<string, string>>}

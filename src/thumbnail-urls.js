@@ -47,7 +47,7 @@ const THUMBNAIL_ROUTE = '/thumbnail/';
  * @param {string} hex
  * @param {ThumbnailKind} kind
  * @param {Crop | null} crop
- * @param {string} [route] the path a thumbnail name is appended to; the default serves the requesting account's images
+ * @param {string} [route] base path; the default serves the requesting account's images
  */
 function url(which, hex, kind, crop, route = THUMBNAIL_ROUTE) {
     return `${route}${which}${hex}.${THUMBNAIL_SPECS[kind].name}.${cropToken(crop)}.webp`;

@@ -33,7 +33,7 @@ async function newStore() {
     const context = (/** @type {string} */ session) => ({ user, session, actsFor: session, device: null, chat: null });
     const [tree] = await store.people.trees([{ avatar }]);
     const treeSpeaker = (await store.people.byAvatar([avatar])).get(avatar) ?? null;
-    /** Sends `texts` in the session's chat, each after the last. */
+    /** Sends `texts` in order to the session's chat. */
     const send = async (/** @type {string} */ session, /** @type {string[]} */ texts) => {
         const done = await store.chats.appendMessages({ tree, treeSpeaker, after: (await store.chats.pointer(session))?.at ?? null, contents: texts.map(mes => ({ name: 'User', is_user: true, mes })), actor: { user: handle, session } });
         assert.ok(done.ok);

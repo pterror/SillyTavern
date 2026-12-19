@@ -1,17 +1,17 @@
 import { TYPE } from './library-codes.js';
 import { entitiesOf, readJson, writeJson } from './json-entities.js';
 
-/** The field holding a pin's `{ owner, pinned }`, on its entity keyed by the pinned message's node id. */
+/** Field holding `{ owner, pinned }` on the pin entity, keyed by the message's node id. */
 const PIN_FIELD = 'pin';
 
 /**
  * @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine
  * @typedef {import('@st/protocol').ChatOwner} ChatOwner
- * @typedef {{ nodeId: string, owner: ChatOwner, pinned: number }} Pin `pinned`: when, in ms since the epoch
+ * @typedef {{ nodeId: string, owner: ChatOwner, pinned: number }} Pin `pinned`: epoch ms
  */
 
 /**
- * The account's pins, the latest pinned first.
+ * Newest first.
  * @param {LibraryEngine} lib
  * @returns {Promise<Pin[]>}
  */
@@ -29,7 +29,7 @@ export async function pins(lib) {
 }
 
 /**
- * Pins a message; one pinned already keeps when it was.
+ * Re-pinning keeps the original `pinned` time.
  * @param {LibraryEngine} lib
  * @param {string} nodeId
  * @param {ChatOwner} owner

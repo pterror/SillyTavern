@@ -7,7 +7,7 @@ import { FIELD, TYPE } from './library-codes.js';
 import { userStore } from './user-stores.js';
 import { placeEntries } from './world-info-engine.js';
 
-/** 'changed' gives the handle of the account whose saved views a write changed, as its store (`UserStore.handle`) has it. */
+/** 'changed' (handle): `UserStore.handle` of the account whose saved views changed. */
 export const savedViewsEvents = new EventEmitter();
 savedViewsEvents.setMaxListeners(0);
 
@@ -475,7 +475,7 @@ function viewRecords(lib, id, key, s, name, view) {
 /**
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {bigint} view
- * @param {import('./entity-values.js').StoredEntity | null} viewEntity the view as read, which its places are based on
+ * @param {import('./entity-values.js').StoredEntity | null} viewEntity view as read; positions are relative to it
  * @param {string} key
  * @param {StoredView['conditions']} before
  * @param {Record<string, unknown>[]} incoming
@@ -520,7 +520,7 @@ function assembleCondition(e) {
 /**
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {bigint} view
- * @param {import('./entity-values.js').StoredEntity | null} viewEntity the view as read, which its places are based on
+ * @param {import('./entity-values.js').StoredEntity | null} viewEntity view as read; positions are relative to it
  * @param {string} key
  * @param {StoredView['ranges']} before
  * @param {Record<string, Record<string, unknown>>} incoming

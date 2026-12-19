@@ -1,23 +1,23 @@
 import { isRejection, sanitizeDeclaration, storedNameStyle } from '@st/name-styles/name-style';
 import { NAME_STYLE_FIELD, TAG_KEY_PREFIX } from './library-codes.js';
 
-// Upstream's formatting of a tag: `color` paints its chip, `color2` its text.
+// Upstream tag colors: `color` is the chip background, `color2` the text.
 const COLOR_PROPERTIES = Object.freeze({ color: 'background-color', color2: 'color' });
 
 export const TAG_COLOR_KEYS = Object.freeze(Object.keys(COLOR_PROPERTIES));
 
-// The fields upstream's colors were stored in before a tag's look held them.
+// Legacy fields holding upstream colors before they moved into the tag's name style.
 export const TAG_COLOR_FIELDS = Object.freeze(TAG_COLOR_KEYS.map(key => `${TAG_KEY_PREFIX}${key}`));
 
 /**
- * A tag's look with upstream's colors in its rest layer: each of `color` and `color2` that is a non-empty text becomes
- * a declaration; `over` says whether it replaces one the look sets (a value written now) or only fills a property the
- * look leaves unset (a value stored before the look was). A tag has no world, so only the app's fonts are allowed.
- * @param {unknown} stored the tag's look as stored
- * @param {Record<string, unknown>} colors holding `color` and `color2`, either or both
+ * Writes non-empty `color`/`color2` into the rest layer of the tag's name style. `over`: true replaces existing
+ * declarations (a new write); false only fills unset properties (legacy values). Tags have no world, so only app fonts
+ * are allowed.
+ * @param {unknown} stored stored name style
+ * @param {Record<string, unknown>} colors `color` and/or `color2`
  * @param {{ over: boolean }} how
- * @returns {{ nameStyle: unknown, rejected: number }} `nameStyle`: `stored` itself when no declaration changes it; `rejected`: the
- * declarations the sanitizer didn't let in
+ * @returns {{ nameStyle: unknown, rejected: number }} `nameStyle` is `stored` itself if unchanged; `rejected`: count of
+ * declarations the sanitizer dropped
  */
 export function tagColorsIntoNameStyle(stored, colors, { over }) {
     const nameStyle = storedNameStyle(stored, new Set()).nameStyle ?? {};
@@ -42,11 +42,10 @@ export function tagColorsIntoNameStyle(stored, colors, { over }) {
 }
 
 /**
- * The look a write of `tag` leaves the stored tag with: the colors still in its old fields go under its look, then the
- * colors `tag` carries over it.
+ * Name style after writing `tag`: legacy stored colors fill in first, then `tag`'s colors override.
  * @param {import('./entity-values.js').StoredEntity | null} stored
  * @param {Record<string, unknown>} tag
- * @returns {{ nameStyle: unknown, changed: boolean, rejected: number }} `changed`: the look isn't the one stored
+ * @returns {{ nameStyle: unknown, changed: boolean, rejected: number }} `changed`: differs from stored
  */
 export function tagNameStyleForWrite(stored, tag) {
     const valueOf = (/** @type {string} */ field) => {
@@ -61,7 +60,7 @@ export function tagNameStyleForWrite(stored, tag) {
 
 /**
  * @param {Record<string, unknown>} tag
- * @returns {Record<string, unknown>} its fields but upstream's colors
+ * @returns {Record<string, unknown>} `tag` without `color`/`color2`
  */
 export function withoutTagColors(tag) {
     const rest = { ...tag };

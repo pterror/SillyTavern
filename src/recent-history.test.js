@@ -35,8 +35,8 @@ let shown = null;
 /**
  * @param {string} type
  * @param {unknown} payload
- * @param {string} [session] the tab acting: the page, or its chat tab
- * @returns {Promise<any>} recent history as the page shows it once the action is answered
+ * @param {string} [session] acting tab: the page or its chat tab
+ * @returns {Promise<any>} recent history as shown after the action
  */
 async function act(type, payload, session = PAGE) {
     shown ??= await uiWindow(ui, app, { handle: 'default-user', directories }, SESSION, { [PAGE]: SESSION });

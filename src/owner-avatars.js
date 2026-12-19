@@ -7,7 +7,7 @@ import { thumbnailsOf } from './thumbnail-urls.js';
  * @typedef {import('@st/protocol').Thumbnail} Thumbnail
  */
 
-// The image of a character that has none, as the page names it (`default_avatar`, `public/script.js`).
+// `default_avatar` in public/script.js.
 const DEFAULT_AVATAR = 'img/ai4.png';
 
 const CROP = 'ext:avatar_crop';
@@ -23,13 +23,13 @@ const NONE = { images: [], collage: false };
 const thumbnail = (url, still) => ({ url: url ?? DEFAULT_AVATAR, still: url ? still ?? null : null });
 
 /**
- * A group's own image is one the account stored (`isValidImageUrl`, `public/scripts/group-chats.js`).
+ * Same test as `isValidImageUrl` in public/scripts/group-chats.js.
  * @param {unknown} url
  */
 const ownImage = url => typeof url === 'string' && (url.startsWith('data:') || url.startsWith('user') || url.startsWith('/user'));
 
 /**
- * @param {Record<string, any>} group as `LibraryEngine.groups` reads it
+ * @param {Record<string, any>} group row from `LibraryEngine.groups`
  * @returns {Avatar}
  */
 function groupAvatar(group) {
@@ -46,10 +46,9 @@ function groupAvatar(group) {
 }
 
 /**
- * What each owner is drawn with, as the character list draws it (`characterThumbnail` and `getGroupAvatarView` in
- * the page): a character's thumbnail, else the default image; a group's own image, else its first members' collage;
- * a group no longer stored, no image. The images and crops are read from the store, so a reading that calls this is
- * read again when one changes.
+ * Matches the page's `characterThumbnail` and `getGroupAvatarView`: character thumbnail or `DEFAULT_AVATAR`; group
+ * image or a collage of its first members; no image for a deleted group. Reads images and crops from the store, so a
+ * reading that calls this reruns when they change.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {ChatOwner[]} owners
  * @returns {Promise<Avatar[]>} in the order of `owners`

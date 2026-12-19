@@ -1,8 +1,8 @@
 import { SETTINGS } from '../packages/areas/settings/settings-index.js';
 
 /**
- * The stylesheet's variables the theme colors set (their `css`), at the colors' defaults; the main color's channels too,
- * which the checkboxes' tick color is reckoned from, as the page sets them when the color changes.
+ * CSS variables (`css` of each theme color) at their defaults, plus the main color's channel variables that the
+ * checkbox tick color derives from, matching what the page sets on color change.
  * @returns {string}
  */
 export function themeDefaultsCss() {
