@@ -110,9 +110,9 @@ async function readOrMiss(read) {
  * @property {(messages: object[]) => Promise<number>} countChatMessage
  * @property {(text: string) => Promise<ArrayLike<number> | null>} encodeText
  * @property {(text: string) => Promise<{ ids: ArrayLike<number> | null, chunks?: string[] | null }>} encodeTextWithChunks
- * @property {(text: string) => Promise<number | null>} knownText the count of a text known without waiting: its stored
- *   count, or its count when the tokenizer is counted in place; null when only counting it would tell
- * @property {(messages: object[]) => Promise<number | null>} knownChatMessage as `knownText`, for chat messages
+ * @property {(text: string) => Promise<number | null>} knownText count available without tokenizing: stored, or
+ *   computed inline for in-process tokenizers; null otherwise
+ * @property {(messages: object[]) => Promise<number | null>} knownChatMessage `knownText` for chat messages
  * @property {PendingTokenRows} pending
  */
 

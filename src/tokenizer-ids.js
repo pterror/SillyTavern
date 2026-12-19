@@ -1,7 +1,7 @@
 /**
- * Each tokenizer's id, its key lowercased: the setting `tokenizer`'s value, and what requests and answers name it by.
- * Upstream's numeric ids are mapped only at its import and export (public/scripts/upstream-values.js). The page's
- * public/scripts/tokenizers.js keeps the same list.
+ * Tokenizer ids (lowercased keys), used as the `tokenizer` setting value and in requests and responses. Upstream's
+ * numeric ids are mapped only on import/export (public/scripts/upstream-values.js). Keep in sync with
+ * public/scripts/tokenizers.js.
  */
 export const tokenizers = {
     NONE: 'none',
@@ -220,7 +220,7 @@ export const TOKENIZER_TYPE_KEYS = {
 };
 
 /**
- * The tokenizer a value names, when it is one of `tokenizers`: the setting `tokenizer`, or a request's.
+ * `value` if it is a known tokenizer id, else undefined.
  * @param {unknown} value
  * @returns {string | undefined}
  */

@@ -199,14 +199,14 @@ function splitCodePointChunks(text, maxChars) {
  */
 async function readTiktoken(filePath, config) {
     if (!config) {
-        throw new Error('A tiktoken file needs its entry\'s tiktoken config');
+        throw new Error('tiktoken file requires the registry entry\'s tiktoken config');
     }
     const contents = await fs.promises.readFile(filePath, 'utf8');
     const lines = contents.split(/\r\n|\n|\r/).filter(line => line.length > 0);
     const numBaseTokens = lines.length;
     const { start, count, name } = config.reservedSpecialTokens;
     if (start !== numBaseTokens) {
-        throw new Error(`The file has ${numBaseTokens} tokens, the special ids start at ${start}`);
+        throw new Error(`file has ${numBaseTokens} tokens but special ids start at ${start}`);
     }
     /** @type {Map<number, string>} */
     const namedById = new Map(Object.entries(config.specialTokens).map(([token, id]) => [id, token]));

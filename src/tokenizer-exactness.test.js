@@ -62,7 +62,7 @@ for (const name of fixtureFiles) {
         if (`${identity}.json` !== name) {
             summary.failed++;
             failures.push(descriptor);
-            console.log(`not ok - ${descriptor}: the fixture is ${name}, the entry's identity is ${identity}`);
+            console.log(`not ok - ${descriptor}: fixture ${name} != entry identity ${identity}`);
             continue;
         }
     }
@@ -88,7 +88,7 @@ for (const name of fixtureFiles) {
     const sha256 = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
     if (sha256 !== tokenizerFixture.sha256) {
         summary.notRun++;
-        console.log(`not run: ${descriptor} (${filePath} has sha256 ${sha256}, the fixture is for ${tokenizerFixture.sha256})`);
+        console.log(`not run: ${descriptor} (${filePath} sha256 ${sha256}, fixture expects ${tokenizerFixture.sha256})`);
         continue;
     }
 

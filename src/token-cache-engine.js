@@ -77,7 +77,7 @@ export class TokenCache {
     }
 
     /**
-     * Reads asked for in the same turn of the event loop go to the store as one read per table and tokenizer.
+     * Batches reads from the same event loop tick into one store read per table and tokenizer.
      * @param {number} table
      * @param {string} identity
      * @param {string} hash

@@ -4,15 +4,15 @@ import { countWithConnection } from './connection-counts.js';
 import { textCountKey } from '../public/scripts/text-count-key.js';
 
 /**
- * Counts of texts by their `textCountKey`, as the chosen connection counts them.
+ * Token counts by `textCountKey`, using the selected connection's tokenizer.
  * @typedef {object} TextCounts
  * @property {Record<string, number>} counts
  * @property {object|null} tokenizer
- * @property {string} key the `countingKey` of the tokenizer that counted them
+ * @property {string} key tokenizer `countingKey`
  * @property {object[]} [warnings]
  */
 
-/** The settings holding texts the page shows in its text boxes: every text under them is counted */
+/** Settings roots whose texts appear in page text boxes; every string under them is counted. */
 const SETTINGS_TEXT_ROOTS = Object.freeze([
     'power_user.context',
     'power_user.instruct',
@@ -24,7 +24,7 @@ const SETTINGS_TEXT_ROOTS = Object.freeze([
     'extension_settings.cfg',
 ]);
 
-/** The chat's own texts the page shows in text boxes, by their metadata keys */
+/** Chat metadata keys shown in text boxes. */
 const CHAT_TEXT_KEYS = Object.freeze([
     'note_prompt',
     'cfg_negative_prompt',
@@ -34,7 +34,7 @@ const CHAT_TEXT_KEYS = Object.freeze([
     'system_prompt',
 ]);
 
-/** A group's texts the page shows in text boxes */
+/** Group fields shown in text boxes. */
 const GROUP_TEXT_FIELDS = Object.freeze(['generation_mode_join_prefix', 'generation_mode_join_suffix']);
 
 /**
@@ -50,9 +50,9 @@ function textsIn(value, into = []) {
 }
 
 /**
- * The texts of settings the page shows in its text boxes, and the description of the persona in use
+ * Text-box settings texts plus the active persona's description.
  * @param {Record<string, any>} settings as stored
- * @param {Readonly<Record<string, { description?: unknown }>>} personas the person's, by avatar (`personaRecordsOf`)
+ * @param {Readonly<Record<string, { description?: unknown }>>} personas by avatar (`personaRecordsOf`)
  * @returns {string[]}
  */
 export function settingsTexts(settings, personas) {
@@ -63,7 +63,6 @@ export function settingsTexts(settings, personas) {
 }
 
 /**
- * The texts of a chat's metadata the page shows in its text boxes
  * @param {Record<string, any> | null | undefined} metadata
  * @returns {string[]}
  */
@@ -72,7 +71,6 @@ export function chatTexts(metadata) {
 }
 
 /**
- * The texts of a group the page shows in its text boxes
  * @param {Record<string, any> | null | undefined} group
  * @returns {string[]}
  */
@@ -81,11 +79,11 @@ export function groupTexts(group) {
 }
 
 /**
- * Counts texts as the chosen connection counts them, by their keys; an empty text needs no count.
+ * Counts `texts` with the selected connection's tokenizer, keyed by `textCountKey`; empty strings are skipped.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
  * @param {string[]} texts
- * @returns {Promise<TextCounts|null>} null when there is nothing to count or no connection to count with
+ * @returns {Promise<TextCounts|null>} null if nothing to count or no connection
  */
 export async function textCounts(directories, settingsContext, texts) {
     const counted = [...new Set(texts.filter(text => text !== ''))];
@@ -101,10 +99,10 @@ export async function textCounts(directories, settingsContext, texts) {
 }
 
 /**
- * Counts of the settings texts the page shows, as the settings stored in a context make them
+ * `textCounts` of `settingsTexts` for the context, plus `more`.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
- * @param {string[]} [more] other texts shown with them, as an open chat's
+ * @param {string[]} [more] e.g. the open chat's texts
  * @returns {Promise<TextCounts|null>}
  */
 export async function shownTextCounts(directories, settingsContext, more = []) {
