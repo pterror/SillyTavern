@@ -38,11 +38,11 @@ import { WorldChoice } from './WorldChoice.tsx';
 import { fill } from './format.ts';
 import { PHONE } from './layout.ts';
 
-// A swipe this far to the right, more across than down, goes back to the world.
+// Rightward swipe distance (px), more horizontal than vertical, that goes back to the world.
 const SWIPE_BACK = 80;
 const isPhone = () => window.matchMedia(PHONE).matches;
 
-// Shows the thing's look in the Look page, opened from the tab this is drawn in; a refusal is said on the page.
+// Opens the name styles page from this tab at `thing`; refusals are shown on the page.
 async function showLook(tab: Tab, wb: Wb, thing: string): Promise<void> {
     const opened = await tab.openPage(NAME_STYLES_PAGE.id);
     if ('error' in opened) {
@@ -304,8 +304,8 @@ export function EntryPage(props: {
     );
 }
 
-// The browser's copies of the entry's text and title, of any tab, each sent once when the entry is shown: what the
-// server hasn't got of them merges in, or asks which side to keep.
+// Resends every tab's local copies of the entry's text and title once when the entry is shown; changes the server
+// lacks merge in or raise a conflict dialog.
 function carryLocalDrafts(entry: () => OpenEntryView) {
     const wb = useWb();
     createEffect(
@@ -457,7 +457,7 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
     let box: HTMLDivElement | undefined;
     dismissOn(() => box, props.onClose, props.opener, { align: 'end' });
     const at = () => ({ book: props.entry.book, entry: props.entry.entry });
-    // The action starts before the menu closes, so what it reads of the menu's props is read while they are there.
+    // Start the action before closing the menu so it reads the menu's props while they still exist.
     const run = (action: () => Promise<unknown>) => {
         const started = action();
         props.onClose();

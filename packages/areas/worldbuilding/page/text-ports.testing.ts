@@ -1,7 +1,7 @@
 import type { TextBoxPorts } from '@st/page/text-box';
 import type { TextPorts } from './Text.tsx';
 
-// The app's reader and editor as a test page has them: the text as written, edited in a textarea.
+// Test stand-in for the app's text reader/editor: plain text, edited in a textarea.
 export const testTextPorts: TextPorts = (): TextBoxPorts => ({
     changed: () => {},
     editAt: () => 0,

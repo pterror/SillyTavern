@@ -1,8 +1,8 @@
 import { float } from '@st/page/popover';
 import type { Align } from '@st/page/popover';
 
-// Floats `inside()` against the button that opened it (else against the element holding it) and calls `close` on a
-// press outside both or on Escape.
+// Positions `inside()` against its opening button (else its container) and calls `close` on Escape or a press outside
+// both.
 export function dismissOn(
     inside: () => HTMLElement | undefined,
     close: () => void,

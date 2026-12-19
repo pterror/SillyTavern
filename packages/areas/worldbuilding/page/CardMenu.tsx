@@ -9,10 +9,9 @@ import { TargetPicker } from './Picker.tsx';
 import { WorldChoice } from './WorldChoice.tsx';
 import { fill } from './format.ts';
 
-// The relation kind a list of cards is grouped by, in the world it shows.
 export type Grouping = { book: string; kind: string; kindName: string };
 
-// The region a card is drawn in: the entry its relation of the grouping kind targets; null at the top of a list.
+// The card's region: the target of its relation of the grouping kind; null at the top level.
 export type Membership = { entry: string; label: Named } | null;
 
 type MoveMode = 'move' | 'also' | 'copyToWorld' | 'moveToWorld' | null;

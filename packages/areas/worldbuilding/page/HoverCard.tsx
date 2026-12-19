@@ -22,18 +22,18 @@ const sameRequest = (one: CardRequest | null, other: CardRequest): boolean =>
         return theirs !== undefined && at.book === theirs.book && at.entry === theirs.entry;
     });
 
-// The cards the view holds for `cardRequest`, or null while it holds another request's.
+// Null while the view holds another request's cards.
 export const cardsFor = (view: CardView | undefined, cardRequest: CardRequest): HoverCard[] | null =>
     view !== undefined && sameRequest(view.cardRequest, cardRequest) ? view.cards : null;
 
-// “Ilse”, “Ilse” and “ledger”, “a”, “b” and “c”.
+// e.g. “Ilse”; “Ilse” and “ledger”; “a”, “b” and “c”.
 export function quotedList(keys: string[], and: string): string {
     const quoted = keys.map((key) => `“${key}”`);
     if (quoted.length < 2) return quoted.join('');
     return `${quoted.slice(0, -1).join(', ')} ${and} ${quoted.at(-1) ?? ''}`;
 }
 
-// What brought the card's entry into the reply it was asked about, as a sentence; null when it wasn't asked or nothing did.
+// Sentence naming the keys that activated the entry for the requested reply; null if no reply or no keys.
 export function triggeredBySentence(
     card: HoverCard,
     reply: 'latest' | 'other',
@@ -46,7 +46,7 @@ export function triggeredBySentence(
     return fill(sentence, quotedList(keys, t('and')));
 }
 
-// "kind: target · kind: target".
+// Renders "kind: target · kind: target".
 export function RelationsPath(props: { card: HoverCard; class: string }) {
     return (
         <Show when={props.card.relations.length > 0}>
@@ -64,8 +64,7 @@ export function RelationsPath(props: { card: HoverCard; class: string }) {
     );
 }
 
-// One entry's shared presentation and, when the card
-// was asked about a reply, what brought it into that reply.
+// Shared entry presentation, plus the triggering keys when a reply was requested.
 export function HoverItem(props: { card: HoverCard; reply: 'latest' | 'other' }) {
     const { t } = useUi();
     return (
@@ -86,10 +85,10 @@ export function HoverItem(props: { card: HoverCard; reply: 'latest' | 'other' })
     );
 }
 
-// What a pointed-at element shows the card of: an entry's `card`, or a `word` naming it in a text.
+// The entry a hovered element shows: from an entry `card`, or a `word` naming it in a text.
 export type Pointed = { book: string; entry: string; element: HTMLElement; from: 'word' | 'card' };
 
-// `side`: where the card is from the element it is of: beside a card, under or over a word.
+// `side`: card position relative to its element: beside a card, below or above a word.
 type Hovered = {
     pointed: Pointed;
     cardRequest: CardRequest;
@@ -100,11 +99,11 @@ type Hovered = {
     height: number;
 };
 
-// The gap the card's box bridges between the element and the card, so the pointer can move from one to the other.
+// Gap (px) the card's box bridges to its element, so the pointer can cross between them.
 const BRIDGE = 8;
 const EDGE = 16;
 
-// What the pointer can do something with, so it doesn't count as moving into a card over it.
+// Interactive elements; hovering one doesn't count as moving into a card over it.
 const ACTIONABLE =
     'a[href], button, input, select, textarea, summary, label, [role="button"], [role="link"], [role="checkbox"], [contenteditable], [tabindex]:not([tabindex="-1"])';
 
@@ -127,13 +126,12 @@ function placed(pointed: Pointed): Omit<Hovered, 'pointed' | 'cardRequest'> {
     return { side, left, top: side === 'above' ? at.top : at.bottom, width, height };
 }
 
-// The card of what the pointer rests on: an entry's card or a name in a text, each watched element saying what it is
-// of. It opens once the pointer rests (the app's hover intent), beside a card or under a word, never over it. Until
-// the pointer moves into it from what it is of, it lets the pointer through: moving onto another card or anything
-// actionable closes it (and that one's own wait starts), and a click goes to what is under it. Moved into, it stays
-// open while the pointer is in it, so its preview can be scrolled, and closes as the pointer leaves it.
-// Pointing shows no card on a phone, where a tap opens instead, nor while a card is dragged, where it would cover what
-// the drag points at; a card pointed at before either goes with the change.
+// Hover cards for entry cards and names in text; each watched element's `find` says which entry it shows. Opens after
+// the app's hover intent delay, beside a card or below a word, never over it. Until the pointer enters it, the card is
+// pointer-transparent: hovering another card or ACTIONABLE element closes it (starting that one's delay), and clicks go
+// through. Once entered, it stays open while hovered (so the preview scrolls) and closes on leave.
+// Disabled on phones (tap opens instead) and during drags (it would cover the drop target); an open card closes when
+// either starts.
 export function hoverCards() {
     const { client } = useTab();
     const wb = useWb();
@@ -245,7 +243,7 @@ export function hoverCards() {
         </Show>
     );
     return {
-        // Shows the card of what `find` says the pointer rests on in `element`, until the returned stop.
+        // Watches `element` until the returned stop is called; `find` maps a hovered target to its entry.
         watch: (element: HTMLElement, find: (target: Element) => Pointed | null): (() => void) => {
             watched.set(element, find);
             return () => {

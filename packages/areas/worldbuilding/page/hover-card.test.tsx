@@ -32,8 +32,8 @@ const point = (target: Element) => {
     flush();
 };
 
-// Points at a card and rests, with a client whose card view arrives only after the action that asks for it has been
-// answered, as a server's does. Two cards are watched; `other` is the second, and `button` is something to click.
+// Hovers a card until the intent delay passes. The fake client delivers the card view only after the showCard action
+// resolves, as the server does. Two cards are watched; `other` is the second; `button` is a click target.
 function hovered(label: HoverCard['label']) {
     vi.useFakeTimers();
     const [version, setVersion] = createSignal(0);

@@ -11,13 +11,13 @@ import type { TextPorts } from './Text.tsx';
 
 const CARD_HEIGHT_GUESS = 480;
 const EDGE = 16;
-// A pull on the sheet's grab this far down closes it.
+// Pull distance (px) on the sheet's grab handle that closes it.
 const SHEET_PULL_CLOSES = 60;
 
-// `latest`: the reply is the chat's last, which is what its card says brought the entries up.
+// `latest`: `reply` is the chat's last message; the card then says which keys activated the entries.
 export type Peek = { entries: EntryAt[]; reply: string | null; latest: boolean };
 
-// `sheet`: tapped on a phone, drawn from the bottom until closed; otherwise pointed at, drawn by the word.
+// `sheet`: tapped on a phone, shown as a bottom sheet until closed; otherwise hovered, positioned by the word.
 type ActiveCard = Peek & {
     word: HTMLElement;
     left: number;
@@ -29,9 +29,9 @@ type ActiveCard = Peek & {
 
 const TAPPED_CLASS = 'wb-tapped';
 
-// The card of what a word in the chat names or brought up. Pointed at, it shows while the word or the card is; tapped
-// on a phone, it comes up from the bottom with Open. Each word asks for its card in one action; the pointed card's box
-// reaches the word, so moving between them keeps it.
+// Hover cards for chat words that name or activated entries. On hover it stays while the word or card is hovered; on a
+// phone tap it opens as a bottom sheet with Open. One showCard action per word; the hovered card's box extends to the
+// word, so moving the pointer between them keeps it open.
 export function chatCards(client: Client, text: TextPorts, open: (at: EntryAt) => void) {
     const view = loadedView<CardView>(client, CARD_VIEW);
     const [activeCard, setActiveCard] = createSignal<ActiveCard | null>(null);
@@ -146,7 +146,7 @@ function Sheet(props: {
 }) {
     const { commands, t } = useUi();
     let pulledFrom: number | null = null;
-    // Wherever focus is, before a field's own Escape and the old page's drawers.
+    // Global, and ahead of a field's own Escape and the legacy page's drawers.
     onSettled(() =>
         commands.register(
             [

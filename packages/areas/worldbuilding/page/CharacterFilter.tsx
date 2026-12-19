@@ -111,7 +111,7 @@ export function CharacterFilterSentence(props: {
     );
 }
 
-// "Tag: " and the tag's name as the name renderer draws it, or its key when this user has no such tag.
+// "Tag: " plus the rendered tag name, or `fallback` (the key) when this user has no such tag.
 function TagName(props: { named: Named | null; fallback: string }) {
     const { t } = useUi();
     const [before, after] = t('Tag: ${0}').split('${0}');

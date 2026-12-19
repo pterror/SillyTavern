@@ -31,10 +31,10 @@ export function WorldPage(props: {
     onGroupBy: (kind: string | null) => void;
     onMore: (from: number) => void;
     onMoreResults: (pages: number) => void;
-    // Set when the world has saved views: the bar under the tabs, not the header, chooses the grouping.
+    // The world has saved views, so the bar under the tabs chooses the grouping instead of the header.
     viewed: boolean;
     rows: RowsContext | null;
-    // Set when the view draws a board or grid, which stands in for the world's header and its list.
+    // Set when the view is a board or grid, which replaces the world's header and list.
     axes: Extract<AxesView, { book: string }> | null;
     onAxes: AxesChange;
 }) {

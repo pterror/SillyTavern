@@ -5,24 +5,23 @@ import type { NavigationTarget, World, WorldsView } from '../protocol.ts';
 import { chatCards } from './ChatCard.tsx';
 import type { TextPorts } from './Text.tsx';
 
-// What the old page asks the worldbuilding page to show. `character` is the character's entity id.
+// What the legacy page asks the worldbuilding page to show. `character` is an entity id.
 export type Target = NavigationTarget | { import: File };
 
-// What a page tab is asked to show: `target`; 'wait', nothing yet, while an open that may have made the tab is
-// unanswered; null, nothing.
+// 'wait': an open that may have created the tab is still pending; null: nothing asked.
 export type Asked = { target: Target } | 'wait' | null;
 
-// `notify`: the app's toast; with `action`, a button on it that runs `run`. `text`: the app's reader and editor.
+// `notify`: the app's toast; `action` adds a button that calls `run`. `text`: the app's text reader/editor.
 export type OldPage = {
     notify(notice: string, action?: { label: string; run: () => void }): void;
     text: TextPorts;
 };
 
-// Opens a page's tab: the client of its session, or why it couldn't.
+// Opens a page's tab; resolves to its session's client, or an error.
 export type OpenPage = (page: string) => Promise<{ client: Client } | { error: string }>;
 
-// `client`: the old page's, which the chat's cards and the world list old code reads are drawn from. `openPage` opens the
-// page's tab for what the old page asks.
+// `client`: the legacy page's client, which backs chat hover cards and the world list legacy code reads. `openPage`
+// opens the page's tab for legacy navigation requests.
 export function worldbuildingCompat(client: Client, openPage: OpenPage, old: OldPage) {
     const [opening, setOpening] = createSignal(0);
     const [asked, setAsked] = createSignal<ReadonlyMap<Client, { target: Target }>>(new Map());
@@ -39,9 +38,8 @@ export function worldbuildingCompat(client: Client, openPage: OpenPage, old: Old
     const worlds = (): World[] | null => worldsView()?.worlds ?? null;
     const cards = chatCards(client, old.text, (at) => void open({ kind: 'at', ...at }));
     return {
-        // What the page in the tab of `tab` (its session's client) is asked to show.
         asked: (tab: Client): Asked => asked().get(tab) ?? (opening() > 0 ? 'wait' : null),
-        // The page in the tab of `tab` took what it was asked.
+        // The page in `tab` consumed its request.
         took: (tab: Client) => {
             setAsked((now) => {
                 const next = new Map(now);
@@ -50,18 +48,17 @@ export function worldbuildingCompat(client: Client, openPage: OpenPage, old: Old
             });
         },
         openWorld: (world: string) => open({ kind: 'named', world, uid: null }),
-        // An entry by its world's and its own ids.
         openEntryAt: (book: string, entry: string) => open({ kind: 'at', book, entry }),
         openCharacterBook: (character: string) => open({ kind: 'character', character }),
         importWorld: (file: File) => open({ import: file }),
         peek: cards.peek,
-        // On a phone: the card comes up from the bottom, with Open.
+        // Phone: opens the card as a bottom sheet with Open.
         tap: cards.tap,
         unpeek: cards.unpeek,
         ChatCard: cards.Card,
-        // Null until the server's first answer is here.
+        // Null until the server's first answer.
         worlds,
-        // Runs `run` whenever a world is made, renamed, deleted or its use in every chat changes.
+        // Calls `run` when a world is created, renamed, deleted or its global flag changes.
         watchWorlds(run: () => void) {
             createRoot(() => {
                 const key = createMemo(() =>
@@ -70,7 +67,7 @@ export function worldbuildingCompat(client: Client, openPage: OpenPage, old: Old
                 createEffect(key, () => run(), { defer: true });
             });
         },
-        // `changes` are written together; null when they were, else why not.
+        // Atomic; resolves to null on success, else the refusal.
         async setGlobal(changes: { book: string; isGlobal: boolean }[]): Promise<string | null> {
             const globalWorldsChange = await client.send('worldbuilding.setGlobal', { changes });
             return globalWorldsChange.ok ? null : globalWorldsChange.error;

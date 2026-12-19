@@ -22,26 +22,24 @@ import type { SelectionModel } from './select.ts';
 export type CardActions = {
     open(entry: string): void;
     searchIn(entry: string, label: string): void;
-    // The kind the cards are grouped by: what their menus and drags change. Null: grouped by nothing.
+    // The relation kind menus and drags change; null when ungrouped.
     grouping(): Grouping | null;
-    // The world the cards are in.
     book(): string | null;
-    // The list is drawn in the world's own order: a top-level card can be dragged to another place in it.
+    // Drawn in the world's own order, so top-level cards can be dragged to reorder.
     worldOrder?(): boolean;
-    // Resting the pointer on a card shows its hover card: `watch` follows a card's element, which shows the card of
-    // the entry `entry` gives, none while it gives null, until the returned stop.
+    // `watch` shows the hover card of `entry()` (none while null) when the pointer rests on `element`, until the
+    // returned stop is called.
     hover?: { watch(element: HTMLElement, entry: () => string | null): () => void; hide(): void };
-    // The cards can be selected, as the world's rows are.
     pick?: SelectionModel;
 };
 
-// Moving a card one place back or on among the cards of its region, which it can't be when they aren't grouped.
+// Moves a card one place back or forward within its region; `applies` is false when ungrouped.
 type Mover = { applies: () => boolean; move: (back: boolean) => void };
 
 const movers = new WeakMap<Element, Mover>();
 const focusedMover = () => (document.activeElement ? movers.get(document.activeElement) : undefined);
 
-// Alt+arrows on a card's button, registered once for all cards: each button gives its own Mover.
+// Alt+arrow commands, registered once for all cards; each card button supplies its Mover via `movers`.
 export function cardMoveCommands(t: (text: string) => string): Command[] {
     const moving = (id: string, label: string, keys: string[], back: boolean): Command => ({
         id,
@@ -57,7 +55,7 @@ export function cardMoveCommands(t: (text: string) => string): Command[] {
     ];
 }
 
-// A card's menu, its drag and Alt+arrows, which move it among the cards of its region.
+// A card's menu, drag, and Alt+arrow moves within its region.
 function arranging(props: { entry: string; label: Named; region: Membership; actions: CardActions }) {
     const wb = useWb();
     const [menu, setMenu] = createSignal(false);
@@ -154,7 +152,7 @@ function arranging(props: { entry: string; label: Named; region: Membership; act
     };
 }
 
-// A card's checkbox, shown while it is pointed at or anything is selected.
+// Shown on hover or while anything is selected.
 function PickBox(props: { entry: string; label: Named; pick: SelectionModel }) {
     const { t } = useUi();
     return (
@@ -171,7 +169,7 @@ function PickBox(props: { entry: string; label: Named; pick: SelectionModel }) {
 
 const picked = (actions: CardActions, entry: string) => actions.pick?.isSelected(entry) === true;
 
-// What a card says under the name: the text's first paragraph, or nothing when the name already is the opening.
+// First non-empty line of the text, or '' when the label is already an excerpt of it.
 export const gistOf = (cell: Pick<EntryCell, 'label' | 'text'>): string =>
     cell.label.labelKind === 'excerpt' ? '' : (cell.text.split(/\n/u).find((line) => line.trim() !== '') ?? '');
 
@@ -230,7 +228,7 @@ export function Card(props: { cell: EntryCell; region: Membership; actions: Card
     );
 }
 
-// How the entry comes into the prompt, at a glance: on or off, what brings it up, and where it goes.
+// Activation summary: enabled, triggers, and position.
 function Facts(props: { cell: EntryCell; actions: CardActions }) {
     const { t } = useUi();
     return (

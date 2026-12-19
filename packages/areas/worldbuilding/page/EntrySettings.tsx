@@ -9,7 +9,7 @@ import { dismissOn } from './dismiss.ts';
 import { count, fill } from './format.ts';
 import { StatusLegend } from './Status.tsx';
 
-// Where an entry goes, in the order the sentence offers them, with upstream's `position` for each.
+// Insertion positions in menu order, with upstream's `position` value for each.
 export const WHERES: { position: EntrySettings['position']; label: string }[] = [
     { position: 0, label: 'Before character' },
     { position: 1, label: 'After character' },
@@ -84,8 +84,8 @@ type TextField = 'group' | 'automationId';
 type FlagField = 'excludeRecursion' | 'preventRecursion' | 'ignoreBudget' | 'groupOverride';
 type ChoiceField = 'caseSensitive' | 'matchWholeWords' | 'useGroupScoring';
 
-// A sentence of the popover past its first three: shown while its field differs from upstream's default, offered under
-// "+ More" otherwise.
+// Popover settings past the first three: shown while the field differs from upstream's default, else offered under
+// "+ More".
 type Extra =
     | { kind: 'number'; field: NumberField; menuLabel: string; before: string; after: string }
     | { kind: 'text'; field: TextField; menuLabel: string; before: string; after: string }
@@ -227,7 +227,7 @@ const EXTRAS: Extra[] = [
 const sourcesOf = (settings: EntrySettings): Source[] =>
     SOURCES.filter((source) => settings[source.field]).map((source) => source.field);
 
-// The extra's value as its sentence shows it, or null when it is at upstream's default and so isn't shown.
+// Display value, or null when at upstream's default (hidden).
 const extraValue = (settings: EntrySettings, extra: Extra): string | null => {
     switch (extra.kind) {
         case 'number': {
@@ -254,7 +254,7 @@ const extraValue = (settings: EntrySettings, extra: Extra): string | null => {
     }
 };
 
-// What setting the extra to upstream's default writes: the sentence's ×.
+// Change resetting the extra to upstream's default (the × button).
 const extraCleared = (extra: Extra): Partial<Omit<EntrySettings, 'characterFilter'>> => {
     switch (extra.kind) {
         case 'number':
@@ -274,7 +274,7 @@ const extraCleared = (extra: Extra): Partial<Omit<EntrySettings, 'characterFilte
     }
 };
 
-// The change that sets a typed extra from what was typed; an empty answer takes it away.
+// Change from typed input; empty input clears the extra.
 const typedChange = (
     extra: Extract<Extra, { kind: 'number' | 'text' }>,
     typed: string,
@@ -386,7 +386,7 @@ function Remove(props: { label: string; onRemove: () => void }) {
     );
 }
 
-// Picks any number of `items`; each click is one change.
+// Multi-select; one change per click.
 function Several<T>(props: {
     label: string;
     items: { value: T; label: string }[];

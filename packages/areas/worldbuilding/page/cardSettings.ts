@@ -13,10 +13,10 @@ export const positionLabel = (
     return where ? t(where.label) : t('Outlet');
 };
 
-// The keys that only bring the entry up: those that are not its names.
+// Keys that are not names.
 export const triggersOf = (keys: string[], names: string[]): string[] => keys.filter((key) => !names.includes(key));
 
-// The words that bring the entry up, as its card shows them: its keys, then its secondary keys with their logic.
+// Card label: trigger keys, then secondary keys with their logic.
 export const triggersLabel = (keys: string[], cardSettings: CardSettings, t: (text: string) => string): string => {
     if (cardSettings.status === 'always') return t('Constant');
     const first = keys.length === 0 ? t('No keys') : keys.join(', ');
@@ -25,7 +25,7 @@ export const triggersLabel = (keys: string[], cardSettings: CardSettings, t: (te
     return `${first} + ${t(logic).toLowerCase()} ${cardSettings.keysecondary.join(', ')}`;
 };
 
-// The change that switches the entry on or off: off is upstream's `disable`.
+// Toggles on/off; off is upstream's `disable`.
 export const switched = (cardSettings: CardSettings): Partial<EntrySettings> => ({
     disable: cardSettings.status !== 'never',
 });

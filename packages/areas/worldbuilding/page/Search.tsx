@@ -9,7 +9,7 @@ import { EntryRows } from './Rows.tsx';
 import type { RowsContext } from './Rows.tsx';
 import { fill } from './format.ts';
 
-// What is typed in the search box and the region it is scoped to: the box's own input, sent whole with each change.
+// Search box state: query and region scope, sent whole on each change.
 export type Typed = { query: string; scope: { chip: Chip; label: string } | null };
 
 export const NOTHING_TYPED: Typed = { query: '', scope: null };

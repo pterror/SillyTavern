@@ -42,11 +42,10 @@ function Kind(props: { header: AxisHeader }) {
 
 const anyDepth = (item: AxisItem) => typeof item.is === 'object' && item.is.depth === 'anyDepth';
 
-// An entry with members is drawn as its region, headed by its own card when it is in the cell and by a small head when
-// it is drawn only for where its members are.
-// What every card of the cells shares: the world, the drag that moves them between cells, and their hover card.
+// Shared by every card in the cells; `drag` moves cards between cells.
 type CardsAt = { book: string; drag: CellsDrag | null; hover: CardActions['hover'] };
 
+// An entry with members draws as its region: headed by its own card when it is `inCell`, else by a small head.
 function CellCards(props: { cards: CellCard[]; cell: AxisCell; at: CardsAt }) {
     return <For each={props.cards}>{(card) => <CellEntry card={card} cell={props.cell} at={props.at} />}</For>;
 }

@@ -7,7 +7,7 @@ import { useWb } from './context.ts';
 import { Icon } from './icons.tsx';
 import { loadedView } from './views.ts';
 
-// Where a found entry sits under the grouping kind: "in Saltmarrow", its first live relation of that kind.
+// e.g. "in Saltmarrow": the target of the entry's first live relation of `kind`.
 export function whereItSits(found: FoundEntry, kind: string | null): string {
     if (kind === null) return '';
     const relation = found.relations.find((one) => one.kind === kind && !one.targetDeleted && one.target !== null);

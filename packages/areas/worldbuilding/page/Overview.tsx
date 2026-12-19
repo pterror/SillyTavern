@@ -6,7 +6,7 @@ import type { CardActions } from './Cards.tsx';
 
 import { SCREENS_AHEAD } from './layout.ts';
 
-// The top-level entries of every page read so far, from the first; a page not in yet ends them.
+// Concatenates pages from the first, stopping at the first page not yet received.
 export function renderedEntries(view: OverviewView): OverviewCell[] {
     const all: OverviewCell[] = [];
     for (let at = 0; at < view.pageCount; at++) {
@@ -20,15 +20,14 @@ export function renderedEntries(view: OverviewView): OverviewCell[] {
 const entryOf = (cell: OverviewCell) => (cell.cell === 'entry' ? cell.entry : undefined);
 const nameOf = (cell: OverviewCell) => (cell.cell === 'entry' ? cell.label.text : undefined);
 
-// Every top-level entry read is drawn and stays. While less than SCREENS_AHEAD screens of them are below what is on
-// screen, the page asks for as many more as fill that many screens, as far as it has drawn tells it; past that it waits
-// until the person scrolls on.
+// Every top-level entry read is drawn and kept. While fewer than SCREENS_AHEAD screens of entries lie below the
+// viewport, requests enough to fill that many screens, estimated from what is drawn; otherwise waits for scrolling.
 export function TopLevel(props: {
     view: OverviewView;
     pane: HTMLElement;
     actions: CardActions;
     onMore: (to: number) => void;
-    // Draws each top-level entry, its region with it, in place of its card; one column of them.
+    // Renders each top-level entry (with its region) instead of its card, in a single column.
     rows?: (cell: OverviewCell) => JSX.Element;
 }) {
     const entries = createMemo(() => renderedEntries(props.view));
@@ -38,7 +37,7 @@ export function TopLevel(props: {
     };
     const hasMore = () => allIn() && entries().length < props.view.topLevelCount;
     let list: HTMLDivElement | undefined;
-    // What the last ask asked for, and how many were drawn then: fewer drawn now, or another overview, asks afresh.
+    // The last request's target and the drawn count at the time; a lower drawn count or another overview re-requests.
     let lastRequest = { to: 0, renderedCount: 0 };
     const askIfNear = () => {
         if (!list || !hasMore()) return;

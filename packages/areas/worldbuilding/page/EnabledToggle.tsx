@@ -4,7 +4,7 @@ import { useWb } from './context.ts';
 import { switched } from './cardSettings.ts';
 import { fill } from './format.ts';
 
-// Switches an entry on or off in one action; off never comes into the prompt.
+// One action per toggle; a disabled entry never enters the prompt.
 export function EnabledToggle(props: { book: string; entry: string; name: string; cardSettings: CardSettings }) {
     const { t } = useUi();
     const wb = useWb();

@@ -106,16 +106,15 @@ async function resolve(conflict: EntryConflict, t: (text: string) => string, edi
 
 export type EntryEditPayload = { book: string; entry: string; version: EntryVersion | null } & Record<string, unknown>;
 
-// How an edit ended: saved (with the text sent last, for a text field), or the other side kept, as the conflict had it.
+// `saved`: `text` is the last text sent, for a text field. `theirs`: the other side was kept.
 export type Edited =
     | { done: 'saved'; text: string | null }
     | { done: 'theirs'; conflict: EntryConflict }
     | { done: 'rejected' };
 
-// Sends an entry edit; when another tab changed the same thing since the edit's version, asks which side to keep and
-// sends again against the version the refusal named. For a text field (`text`, the payload's key for it), the text is
-// kept in the browser's copy until the server has it or the person keeps the other side; dismissing the question keeps
-// the copy apart, for the entry's next opening to carry.
+// On a conflict with another tab's change since the edit's version, asks which side to keep and resends against the
+// version the refusal named. For a text field (`text`: its payload key), the text stays in localDrafts until the server
+// has it or the user keeps theirs; dismissing the dialog sets the copy apart for the entry's next open to resend.
 export async function editEntry(
     wb: { act: (type: string, payload: unknown) => Promise<ActionResult>; text: TextPorts },
     t: (text: string) => string,

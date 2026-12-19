@@ -6,7 +6,7 @@ import { KeyChips } from './KeyChips.tsx';
 import { LOGICS, LogicToken } from './EntrySettings.tsx';
 import { count, fill } from './format.ts';
 
-// The words that are the entry's name: what it is called, linked and drawn in its look where they are written.
+// Name keys: linked and drawn in the entry's name style wherever they appear in text.
 export function Names(props: { entry: OpenEntryView }) {
     const { t } = useUi();
     return (
@@ -24,7 +24,7 @@ export function Names(props: { entry: OpenEntryView }) {
     );
 }
 
-// What brings the entry up besides its names: its keys, then its secondary keys with their logic; or that it is constant.
+// Non-name trigger keys, then secondary keys with their logic; or "constant".
 export function Triggers(props: { entry: OpenEntryView }) {
     const { t } = useUi();
     const wb = useWb();
@@ -82,8 +82,8 @@ export function Triggers(props: { entry: OpenEntryView }) {
     );
 }
 
-// The keys of an entry that bring it up, as a card or a row draws them: its trigger keys, then its secondary keys with
-// their logic; a constant entry's card says that instead. The names are not among them.
+// Card/row trigger line: trigger keys, then secondary keys with their logic, excluding names; constant entries say so
+// instead.
 export function TriggerLine(props: {
     book: string;
     entry: string;

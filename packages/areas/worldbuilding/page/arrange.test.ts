@@ -6,7 +6,7 @@ import { collapseWhitespace } from './Selection.tsx';
 
 const rect = (left: number, top: number) => new DOMRect(left, top, 100, 50);
 
-// Two rows of two cards: a, b over c, d.
+// 2×2 grid: a, b on top; c, d below.
 const cells = [
     { entry: 'a', rect: rect(0, 0) },
     { entry: 'b', rect: rect(110, 0) },

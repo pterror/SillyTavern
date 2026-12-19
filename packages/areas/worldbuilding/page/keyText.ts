@@ -1,4 +1,4 @@
-// A key written as a pattern: /…/ with flags, as the engine matches keys (`parseRegexFromString`).
+// Whether `key` is a /…/flags regex, as the engine parses keys (`parseRegexFromString`).
 export const isPattern = (key: string): boolean => {
     const match = /^\/([\w\W]+?)\/([gimsuy]*)$/.exec(key);
     if (!match || /(^|[^\\])\//.test(match[1] ?? '')) return false;
@@ -12,8 +12,8 @@ export const isPattern = (key: string): boolean => {
 
 const CLOSED = /^\/[\w\W]*[^\\]\/[gimsuy]*$/;
 
-// The keys written in `text`: separated by commas or lines, trimmed, none empty or repeated. A comma inside a pattern
-// does not separate; a word starting with a slash that is no pattern is split at its commas as any other.
+// Splits on commas and newlines; trims, drops empties and duplicates. Commas inside a regex don't split; a word starting
+// with a slash that isn't a regex splits at commas as usual.
 export function splitKeys(text: string): string[] {
     const keys: string[] = [];
     for (const line of text.split(/\r?\n/)) {
@@ -39,7 +39,7 @@ export function splitKeys(text: string): string[] {
     return [...new Set(keys)].flatMap((key) => (isPattern(key) || !key.startsWith('/') ? [key] : splitUnclosed(key)));
 }
 
-// A word that opens a pattern and never closes it is only words with commas.
+// An unclosed regex is treated as plain comma-separated words.
 function splitUnclosed(word: string): string[] {
     return word
         .split(',')

@@ -1,9 +1,8 @@
 import type { EntryVersion } from '../protocol.ts';
 
-// An entry's text as the browser keeps it until the server has it: written before each save and while a conflict over
-// it is open, with the version it was written against, so a copy is a save that can be sent again. Each tab writes
-// only its own copies, under the tab's token; a tab that is gone never confirms its copies, so whichever tab opens the
-// entry next carries every copy of it there is.
+// Local copies of an entry's text until the server confirms it: written before each save and while a conflict is open,
+// with the version they were written against, so a copy can be resent as a save. Each tab writes only copies under its
+// own token; a closed tab never confirms its copies, so the next tab to open the entry resends all copies of it.
 
 export type TextField = 'text' | 'title';
 export type CopyOf = { book: string; entry: string; field: TextField };
@@ -33,7 +32,7 @@ const write = (key: string, value: string): void => {
     try {
         local()?.setItem(key, value);
     } catch {
-        // Not kept: the page still holds the text.
+        // Storage unavailable or full; the page still holds the text.
     }
 };
 
@@ -41,19 +40,19 @@ const remove = (key: string): void => {
     try {
         local()?.removeItem(key);
     } catch {
-        // Nothing to remove.
+        // Best effort.
     }
 };
 
-// `crypto.randomUUID` exists only in secure contexts; a page over plain HTTP on a LAN address lacks it.
+// `crypto.randomUUID` exists only in secure contexts; plain HTTP on a LAN address lacks it.
 function randomId(): string {
     const b = new Uint8Array(16);
     crypto.getRandomValues(b);
     return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-// A token kept in sessionStorage, so it outlives a reload; a duplicated tab copies it, which only shares copies both
-// would carry anyway.
+// Kept in sessionStorage so it survives a reload. A duplicated tab inherits it, which only shares copies both would
+// resend anyway.
 function tabToken(): string {
     try {
         const kept = window.sessionStorage.getItem(TAB);
@@ -85,12 +84,12 @@ export const localDrafts = {
     keep(of: CopyOf, copy: Copy): void {
         write(keyOf(of, tabToken()), JSON.stringify(copy));
     },
-    // The server has `text`: this tab's copy of just that is gone; one written since stays.
+    // The server has `text`: drops this tab's copy only if it is still exactly `text`.
     confirm(of: CopyOf, text: string): void {
         const key = keyOf(of, tabToken());
         if (parsed(key)?.text === text) remove(key);
     },
-    // Keeps this tab's copy apart from the one it writes next, to be carried as it is.
+    // Detaches this tab's current copy so the next write doesn't overwrite it; it is resent as is.
     setApart(of: CopyOf): void {
         const key = keyOf(of, tabToken());
         const kept = read(key);

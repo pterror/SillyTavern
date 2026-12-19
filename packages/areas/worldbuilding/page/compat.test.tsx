@@ -22,7 +22,7 @@ const clientOf = (send: Client['send'], views: Record<string, unknown> = {}): Cl
 
 const oldClient = clientOf(async () => ({ ok: true }));
 
-// Draws the page in a tab of `tab`'s session, as the window's tabs do once the tab is in their list.
+// Mounts the page for `tab`'s session, as the window's tab list does.
 function drawTab(compat: ReturnType<typeof worldbuildingCompat>, tab: Client, active: () => boolean = () => true) {
     const host = document.createElement('div');
     document.body.append(host);

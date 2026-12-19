@@ -28,7 +28,7 @@ const SHAPES: Record<ViewShape, string> = {
     grid: 'M4 4h16v16H4zM4 12h16M12 4v16',
 };
 
-// The sorts the Order control offers, upstream's names; a field's sort reads the world ungrouped.
+// Order control options, with upstream's labels; field sorts read the world ungrouped.
 const SORT_CHOICES: { sort: ViewSort; label: string }[] = [
     { sort: WORLD_SORT, label: 'World order' },
     { sort: { by: 'title', descending: false }, label: 'Title A-Z' },
@@ -76,7 +76,7 @@ export function ViewTabs(props: {
     onAdd: () => void;
     onRename: (view: string, name: string) => void;
     onDelete: (view: string) => void;
-    // Whether the world's entries are drawn as cards or rows, which a tap selects in select mode.
+    // Entries are drawn as cards or rows, so select mode applies.
     selectable: boolean;
     selecting: boolean;
     onSelecting: (on: boolean) => void;
@@ -450,7 +450,7 @@ function FieldsMenu(props: {
     );
 }
 
-// The views a world shows: none until the server says which, so the tabs and bar never appear and then move.
+// Null until the server answers for `book`, so the tabs and bar don't appear and then shift.
 export const viewsOf = (view: ViewsView | undefined, book: string | null): OpenViews | null =>
     view && view.book !== null && view.book === book ? view : null;
 

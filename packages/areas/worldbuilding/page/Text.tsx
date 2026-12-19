@@ -12,17 +12,17 @@ import type { CopyOf } from './local-drafts.ts';
 import { collapseWhitespace } from './Selection.tsx';
 import type { Selected } from './Selection.tsx';
 
-// A range of a text drawn with a class and attributes, in the text's positions.
+// `from`/`to` are positions in the text.
 export type TextRange = { from: number; to: number; class: string; attributes?: Record<string, string> };
 
-// Ranges drawn over a text without changing it, as the app's reader and editor draw them: `ranges` answers for the part
-// of the text from `from` to `to`; `watch` hears that the ranges changed.
+// Decorations over a text, drawn by the app's reader/editor. `ranges` returns those within `from`..`to`; `watch` is
+// notified when they change.
 export type TextOverlay = {
     ranges(from: number, to: number, text: { read(from: number, to: number): string }): readonly TextRange[];
     watch(listener: () => void): () => void;
 };
 
-// The app's reader and editor for a text a person wrote, as a field named `label`, with `overlays` drawn over it.
+// The app's text reader/editor for a field named `label`, with `overlays` drawn over it.
 export type TextPorts = (overlays: TextOverlay[], label: string) => TextBoxPorts;
 
 const TextPortsContext = createContext<TextPorts>();
@@ -36,7 +36,7 @@ export function useTextPorts(): TextPorts {
 const LINK_CLASS = 'wb-link';
 const LINK_ENTRY = 'data-entry';
 
-// The change from one text to another as one replacement, from where they first differ to where they last do.
+// Single replacement spanning the first to the last differing position; null if equal.
 function oneChange(from: string, to: string): { from: number; to: number; insert: string } | null {
     if (from === to) return null;
     let start = 0;
@@ -46,9 +46,8 @@ function oneChange(from: string, to: string): { from: number; to: number; insert
     return { from: start, to: from.length - end, insert: to.slice(start, to.length - end) };
 }
 
-// The names linked in a text, each drawn in its entry's look. `links` are positions in `linked`; drawn over another
-// text (the text as typed since), each moves with the change from `linked` to it, and one the change reaches isn't
-// drawn, until the links of the text as it is now replace them.
+// Draws linked names in their entries' name styles. `links` are positions in `linked`; over a newer `drawn` text they
+// shift by the change from `linked`, and links the change touches are hidden until links for the current text arrive.
 export function linkOverlay() {
     let linked = '';
     let links: TextLink[] = [];
@@ -88,13 +87,13 @@ export function linkOverlay() {
     };
     return {
         overlay,
-        // The links of `text`, as the server found them.
+        // Links the server found in `text`.
         set(text: string, next: TextLink[]) {
             linked = text;
             links = next;
             changed();
         },
-        // The text the links are drawn over now.
+        // The text currently displayed.
         drawing(text: string) {
             if (text === drawn) return;
             drawn = text;
@@ -105,7 +104,7 @@ export function linkOverlay() {
 
 type Links = ReturnType<typeof linkOverlay>;
 
-// The words selected in `within`, where they are on the screen; null when none are.
+// The selection inside `within` and its screen position; null when empty.
 function selectedIn(within: HTMLElement): Selected | null {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
@@ -120,7 +119,6 @@ function selectedIn(within: HTMLElement): Selected | null {
 const linkAt = (target: EventTarget | null): HTMLElement | null =>
     target instanceof Element ? target.closest<HTMLElement>(`.${LINK_CLASS}[${LINK_ENTRY}]`) : null;
 
-// `text` drawn by the app's reader.
 function Reader(props: { text: string; ports: TextBoxPorts; class?: string }) {
     const host = (<div class={props.class} />) as HTMLDivElement;
     const reader = props.ports.reader(host);
@@ -134,7 +132,7 @@ function Reader(props: { text: string; ports: TextBoxPorts; class?: string }) {
     return host;
 }
 
-// A text read in the app's reader, with no names linked: a preview of an entry's text.
+// Read-only preview of an entry's text, without name links.
 export function ReadText(props: { text: string; class: string; label: string }) {
     const ports = useTextPorts()([], props.label);
     return <Reader text={props.text} ports={ports} class={props.class} />;
@@ -142,14 +140,14 @@ export function ReadText(props: { text: string; class: string; label: string }) 
 
 export function EntryText(props: {
     text: string;
-    // The count of `text` and the tokenizer that counted it, as the entry's view carries them.
+    // Token count of `text` and the key of the tokenizer that counted it.
     tokens: number | null;
     tokensKey: string | null;
     version: EntryVersion;
     copyOf: CopyOf;
     links: TextLink[];
     onSave: (text: string, version: EntryVersion) => Promise<Edited>;
-    // Has the names linked in `element` show their cards: `linkAt` is the link a target is in, until the returned stop.
+    // Shows hover cards for links in `element` until the returned stop; `linkAt` maps a target to its link.
     onHover: (
         element: HTMLElement,
         linkAt: (target: Element) => { entry: string; element: HTMLElement } | null,
@@ -160,9 +158,8 @@ export function EntryText(props: {
     const { focusActions, t } = useUi();
     const links = linkOverlay();
     const ports = useTextPorts()([links.overlay], t('Content'));
-    // Where in the text the edit starts; null while it is read.
+    // Caret offset where editing starts; null when not editing.
     const [editing, setEditing] = createSignal<number | null>(null);
-    // The text as the editor shows it, while it is edited.
     const [typed, setTyped] = createSignal<string | null>(null);
     const edit = (event: MouseEvent) => {
         const text = event.currentTarget as HTMLElement;
@@ -201,7 +198,7 @@ export function EntryText(props: {
                         tabindex={0}
                         aria-label={t('Content')}
                         onMouseUp={(event) => {
-                            // A double click is the gesture that edits, not a selection of words.
+                            // Double click edits, so don't treat it as a word selection.
                             if (event.detail < 2) select(event.currentTarget);
                         }}
                         onClick={edit}
@@ -272,13 +269,13 @@ function Editor(props: {
     onDone: () => void;
 }) {
     let editor: { update(text: string): void; stop(): void } | undefined;
-    // The text as the server has it at `base.version`, which what is typed is written over. Saves go one at a time:
-    // `sent` is the one on its way, `typedSince` what was typed after it.
+    // `base`: the server's text at `base.version`, which typing applies over. One save in flight at a time: `sent` is
+    // in flight, `typedSince` holds edits made after it.
     let base = { text: props.text, version: props.version };
     let sent: string | null = null;
     let typedSince: ChangeSet | null = null;
     let flight: Promise<void> = Promise.resolve();
-    // The editor's text as it last said it; `taking` while the server's change is put into it.
+    // The editor's last reported text; `taking` is true while applying a server change.
     let shown = '';
     let taking = false;
     const show = (text: string) => {
@@ -286,7 +283,7 @@ function Editor(props: {
         props.overlay.drawing(text);
         props.onShown(text);
     };
-    // Takes what the server changed, from `from` to `to`, into the text, past what was typed since `from`.
+    // Applies the server's change from `from` to `to`, rebased past `past` (edits typed since `from`).
     const take = (from: string, to: string, past: ChangeSet | null) => {
         const change = oneChange(from, to);
         if (!editor || !change) return;
@@ -387,9 +384,8 @@ function Editor(props: {
     );
 }
 
-// A text a person wrote, read in the app's reader and edited in place in its editor: leaving the editor keeps what was
-// typed, Escape doesn't.
-// `tokens`: the count of `value`, and `tokensKey` the tokenizer that counted it, as its view carries them.
+// Read in the app's reader, edited in place in its editor: blur commits, Escape cancels. `tokens`: token count of
+// `value`; `tokensKey`: the tokenizer that counted it.
 export function EditableText(props: {
     value: string;
     tokens: number | null;
@@ -460,7 +456,7 @@ export function EditableText(props: {
     );
 }
 
-// `onDone`: the text as typed, or null when the edit is cancelled.
+// `onDone`: the typed text, or null when cancelled.
 function TextEditing(props: {
     value: string;
     class: string;

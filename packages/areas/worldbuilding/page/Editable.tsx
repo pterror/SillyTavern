@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { useUi } from '@st/page/context';
 import { elementSetup } from '@st/page/element';
 
-// A line drawn as it reads, edited in place when clicked: Enter or leaving the field keeps it, Escape doesn't.
+// Single line, edited in place on click: Enter or blur commits, Escape cancels.
 export function Editable(props: {
     value: string;
     label: string;

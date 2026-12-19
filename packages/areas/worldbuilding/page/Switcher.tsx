@@ -16,8 +16,8 @@ export type CurrentWorld = {
     name: string;
     picture: string | null;
     isGlobal: boolean;
-    // The character whose own lorebook this is: it can't be renamed, duplicated or exported as a world, and deleting
-    // it takes it off the character.
+    // Set for a character's embedded lorebook: it can't be renamed, duplicated or exported as a world, and deleting it
+    // removes it from the character.
     ownBookOf: string | null;
 };
 
@@ -132,7 +132,7 @@ function WorldsMenu(props: {
     let menu: HTMLDivElement | undefined;
     dismissOn(() => menu, props.onClose, props.opener);
     const overview = () => wb.overviewWindow();
-    // The action starts before the menu closes, so what it reads of the menu's props is read while they are there.
+    // Start the action before closing the menu so it reads the menu's props while they still exist.
     const run = (action: () => Promise<unknown>) => {
         const started = action();
         props.onClose();

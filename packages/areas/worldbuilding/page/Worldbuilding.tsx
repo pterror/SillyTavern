@@ -55,10 +55,9 @@ import type { TextPorts } from './Text.tsx';
 
 const BACKLINKS_VISIBLE = 12;
 
-// `asked`: what the page in the tab of a session's client is asked to show; `took`: it took that. `notify`: the app's
-// toast, for what the server refused; with `action`, a button on it. `activationSettings`: how lorebook entries are
-// brought into replies, for every world; another area draws it. `text`: the app's reader and editor, for every text
-// field.
+// `asked`/`took`: the pending navigation request for a session's client, and its acknowledgment. `notify`: the app's
+// toast for server refusals; `action` adds a button. `activationSettings`: global lorebook activation settings,
+// rendered by another area. `text`: the app's text reader/editor for every text field.
 type Props = {
     asked: (tab: Client) => Asked;
     took: (tab: Client) => void;
@@ -67,7 +66,6 @@ type Props = {
     text: TextPorts;
 };
 
-// The page, drawn in its tab.
 export function Worldbuilding(props: Props) {
     const { commands, t } = useUi();
     const { client, active } = useTab();
@@ -165,7 +163,7 @@ export function Worldbuilding(props: Props) {
             ? axesView
             : null;
     };
-    // The world's entries are drawn as cards or rows, which can be selected.
+    // The world's card/row list is showing, so selection applies.
     const listed = () => active() && Boolean(currentWorld()) && !currentEntry() && !currentAxes();
     const [root, setRoot] = createSignal<HTMLDivElement>();
     const pick = picking(
@@ -245,8 +243,8 @@ export function Worldbuilding(props: Props) {
             watch.disconnect();
         };
     });
-    // Until it is asked for something else, the page shows what its tab's session shows, or the reader's last world.
-    // While it goes to what it was asked, it shows nothing rather than what it showed before.
+    // Until asked for something else, shows what the tab's session shows, or the reader's last world. While navigating
+    // to a request, shows nothing rather than the previous content.
     let shown = false;
     const [going, setGoing] = createSignal(false);
     createEffect(

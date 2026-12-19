@@ -1,27 +1,27 @@
 import type { OverviewLayout, RegionLayout } from '../protocol.ts';
 
-// public/css/mobile-styles.css's breakpoint, where the page is laid out for a phone.
+// Phone breakpoint; must match public/css/mobile-styles.css.
 export const PHONE = 'screen and (max-width: 1000px)';
 
-// Kept equal to public/css/worldbuilding.css.
+// Must match public/css/worldbuilding.css.
 const PAGE_INSET = 40;
 const REGION_INSET = 17;
 const CARD_MIN_WIDTH = 320;
 const GAP = 14;
 const ROWS_PER_REGION = 2;
-// A region in a narrow column still shows a few of its members before its "+N more".
+// Minimum members a region shows before "+N more", even in a narrow column.
 const CELLS_PER_REGION_AT_LEAST = 4;
-// Region members are drawn at the top level and inside a region nested in it; deeper regions are drawn as their cards.
+// Regions expand at the top level and one level down; deeper regions draw as plain cards.
 const NESTING_LEVELS = 2;
-// A region head's text runs two lines of at most 80 characters; more is read so the clamp, not the cut, ends it.
+// Region head text is clamped to two lines of ≤80 characters; read more so the CSS clamp, not the cut, truncates it.
 const CARD_TEXT_CHARACTERS = 240;
 export const PLAIN_ROWS_PER_SCREEN = 8;
-// How many screens of top-level entries are read ahead of what is on screen.
+// Screens of top-level entries read ahead of the viewport.
 export const SCREENS_AHEAD = 10;
-// Kept equal to the cards' contain-intrinsic-size in public/css/worldbuilding.css: a card's height before it is drawn.
+// Card height (px) before it is drawn; must match contain-intrinsic-size in public/css/worldbuilding.css.
 export const ESTIMATED_CARD_HEIGHT = 92;
 
-// How many top-level entries fill SCREENS_AHEAD screens of a pane `height` tall before any is drawn.
+// Top-level entries that fill SCREENS_AHEAD screens of a pane `height` px tall, using ESTIMATED_CARD_HEIGHT.
 export const aheadIn = (height: number, columns: number): number =>
     columns * Math.max(1, Math.ceil((SCREENS_AHEAD * height) / ESTIMATED_CARD_HEIGHT));
 

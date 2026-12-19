@@ -62,7 +62,7 @@ export type RowsContext = {
     fields: RowField[];
     selection: Selected | null;
     pick: SelectionModel;
-    // The world whose own order the rows are drawn in: each top-level row has a grip that moves it there.
+    // Set when rows are drawn in this world's order; top-level rows then get a reorder grip.
     reorders: string | null;
     open: (entry: string) => void;
 };
@@ -80,7 +80,7 @@ export function RowsHead(props: { fields: RowField[]; selection: Selected | null
                     checked={all()}
                     aria-label={t('Select all matching')}
                     onClick={(event) => {
-                        // The server's selection decides whether it is checked.
+                        // Checked state follows the server's selection.
                         event.preventDefault();
                         void wb.act(all() ? 'worldbuilding.selectNone' : 'worldbuilding.selectAllMatching', {
                             book: props.book,
@@ -419,7 +419,6 @@ export function selectionText(selection: Selected, t: (text: string) => string):
         : fill(t('All ${0} matching except ${1}'), all, count(selection.except.length));
 }
 
-// How many entries the selection is, in words, and whether it is one.
 const selectedCount = (selection: Selected): { countText: string; one: boolean } => {
     if (selection.base === 'matching' && isCapped(selection))
         return { countText: `${count(SELECTION_COUNT_LIMIT)}+`, one: false };
@@ -449,7 +448,7 @@ export function BulkBar(props: { selection: Selected; kinds: RelationKind[]; gro
     const kind = () => props.groupBy ?? props.kinds[0]?.id ?? null;
     const run = async (action: BulkAction) => {
         setMenu(null);
-        // Worded before the action clears the selection.
+        // Build the notice before the action clears the selection.
         const many = deletedNotice(props.selection, t);
         const done = await wb.act('worldbuilding.bulk', {
             book: props.selection.book,

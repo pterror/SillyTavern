@@ -8,17 +8,17 @@ type Selected = Extract<SelectionView, { book: string }>;
 
 export type SelectionModel = {
     isSelected(entry: string): boolean;
-    // Whether the checkboxes stay shown: something is selected, or taps select.
+    // Checkboxes stay visible: something is selected, or select mode is on.
     showing(): boolean;
-    // Select mode: a tap on an entry selects it instead of opening it.
+    // Select mode: tapping an entry selects it instead of opening it.
     selecting(): boolean;
     setSelecting(on: boolean): void;
-    // Pressing an entry's checkbox: Shift picks the run from the last one picked; else dragging over other boxes
-    // picks the run dragged over, as the first box goes.
+    // Checkbox press: Shift selects the range from the last pick; otherwise dragging over other boxes sets them to the
+    // first box's new state.
     press(entry: string, event: PointerEvent): void;
     enter(entry: string): void;
-    // A click on an entry: with Shift picks the run from the last one picked, with Ctrl/Cmd or in select mode toggles
-    // it. True when it picked, and the entry isn't to open.
+    // Entry click: Shift selects the range from the last pick; Ctrl/Cmd or select mode toggles it. Returns true when it
+    // selected, so the entry shouldn't open.
     click(entry: string, event: MouseEvent): boolean;
 };
 
@@ -28,9 +28,9 @@ const editable = (target: EventTarget | null): boolean =>
         'input:not([type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable="true"], .cm-editor',
     ) !== null;
 
-// Picks entries, rows or cards alike, in the order they are drawn (each drawn entry is a `[data-pick]` element in
-// `list`): each gesture is one action. While `active`, Ctrl/Cmd+A selects all the matching entries, and Escape with
-// focus in `page` (not in a field) clears: its Cancel, after a menu's or a field's in it.
+// Selection over rows or cards in draw order (each a `[data-pick]` element in `list`); one action per gesture. While
+// `active`, Ctrl/Cmd+A selects all matching entries, and Escape with focus in `page` outside a field clears the
+// selection, after any menu's or field's own Escape.
 export function picking(
     wb: Wb,
     book: () => string,
@@ -76,7 +76,7 @@ export function picking(
         mark();
         send(between(from, to), selected);
     };
-    // A checkbox or a button input isn't a field here, though keybinds counts every input as one.
+    // Checkboxes and button inputs aren't fields here, though keybinds treats every input as one.
     const outsideFields = () => active() && !editable(document.activeElement);
     onSettled(() => {
         window.addEventListener('pointerup', release);

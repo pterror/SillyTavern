@@ -1,4 +1,4 @@
-// A translated sentence with its `${0}`, `${1}`… filled in.
+// Fills `${0}`, `${1}`… placeholders in a translated string.
 export const fill = (text: string, ...values: string[]): string =>
     values.reduce((filled, value, at) => filled.replaceAll(`\${${at}}`, value), text);
 

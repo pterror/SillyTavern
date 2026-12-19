@@ -7,8 +7,8 @@ import type { ActionResult } from '@st/page/client';
 import type { Grouping, Membership } from './CardMenu.tsx';
 import { fill } from './format.ts';
 
-// The drag finds where it is from the elements under the pointer: a region's own element carries these, and each cell
-// of its grid `data-entry`.
+// Hit-testing reads these from elements under the pointer: on a region's element, plus `data-entry` on each cell of
+// its grid.
 export const REGION_ATTRIBUTES = (entry: string, name: string, kind: string | null) => ({
     'data-region': entry,
     'data-region-name': name,
@@ -19,8 +19,7 @@ export type Slot = { after: string | null; before: string | null };
 
 export type CellAt = { column: number | null; row: number | null };
 
-// A card of a board's or grid's cell: what a drop into another cell is said as (null: that cell takes no drop), and
-// the drop.
+// Drag from a board or grid cell. `label`: how a drop into `to` is described; null if that cell takes no drop.
 export type CellsDrag = {
     from: CellAt;
     label(from: CellAt, to: CellAt, alt: boolean): { kind: string; change: string; keepBoth: boolean } | null;
@@ -30,16 +29,16 @@ export type CellsDrag = {
 export type Dragged = {
     entry: string;
     name: string;
-    // Null for a card of a cell, which `cells` moves.
+    // Null for a cell card; `cells` moves those.
     grouping: Grouping | null;
     region: Membership;
     element: HTMLElement;
     cells?: CellsDrag;
-    // The world whose own order a top-level card or row moves in, when the list is drawn in that order.
+    // Set when the list is drawn in world order: the world whose order a top-level card or row moves in.
     reorders?: string;
 };
 
-// `top`: a place among the top-level cards or rows, in the world's own order; `name` is then the one it goes before.
+// `top`: a slot among top-level cards or rows in world order; `name` is the one it goes before.
 type Over = { entry: string; name: string; element: HTMLElement; slot: Slot; cell: CellAt | null; top?: boolean };
 
 type DragState = {
@@ -54,9 +53,9 @@ type DragState = {
 const STARTS_AFTER_PX = 6;
 const GHOST_WIDTH_PX = 330;
 
-// Where among a region's own cells (not its nested regions' cells) a drop at (x, y) lands, leaving out the dragged
-// entry: the cells read in their order, the drop going before the first one the point is above or left of the middle of.
-// Rows (`rows`) are read top to bottom only: a drop goes before the first row the point is above the middle of.
+// Drop slot at (x, y) among a region's own cells (not nested regions'), excluding the dragged entry: before the first
+// cell, in order, whose center the point is above or left of. With `rows`, only vertical: before the first row whose
+// center the point is above.
 export function slotAt(
     cells: { entry: string; rect: DOMRect }[],
     x: number,
@@ -89,7 +88,7 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
     const { commands, t } = useUi();
     const [activeDrag, setActiveDrag] = createSignal<DragState | null>(null);
     let pressed: { dragged: Dragged; x: number; y: number; grabX: number; grabY: number } | null = null;
-    // The card's click that follows a drop's release isn't an open.
+    // Suppresses the click that follows a drop's release, so it doesn't open the card.
     let dropped = false;
 
     const cellOver = (under: Element | null, x: number, y: number, dragged: Dragged, cells: CellsDrag): Over | null => {
@@ -212,7 +211,7 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
             show({ ...drag, alt: event.type === 'keydown' });
         }
     };
-    // From the press wherever focus is: before a field's own Escape and the old page's drawers.
+    // Global from the press on, ahead of a field's own Escape and the legacy page's drawers.
     onSettled(() =>
         commands.register(
             [

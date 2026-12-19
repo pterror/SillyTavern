@@ -10,7 +10,7 @@ import { isPattern, splitKeys } from './keyText.ts';
 import { loadedView } from './views.ts';
 import { count, fill } from './format.ts';
 
-// What the chips are: the entry's names, its keys that only bring it up, or its secondary keys.
+// `name`: name keys; `trigger`: keys that aren't names; `secondary`: secondary keys.
 export type KeyKind = 'name' | 'trigger' | 'secondary';
 export type KeyChip = { text: string; alsoBringsUp?: number };
 
@@ -20,27 +20,28 @@ const KEY_KIND_LABELS: Record<KeyKind, { chip: string; add: string; field: strin
     secondary: { chip: '“${0}”, secondary trigger', add: 'Add secondary trigger', field: 'Secondary trigger' },
 };
 
-// The words after the last separator: the key being typed.
+// Splits off the key being typed: the text after the last comma or newline.
 const lastWord = (text: string): { before: string; word: string } => {
     const at = Math.max(text.lastIndexOf(','), text.lastIndexOf('\n')) + 1;
     return { before: text.slice(0, at), word: text.slice(at).trimStart() };
 };
 
-// An entry's keys of one kind as chips: click one to edit its words in place (Enter keeps them, Escape doesn't), move
-// it between names and triggers or remove it; "+" adds keys, several at once when separated by commas or lines.
-// `chips` is every key of the kind the entry has; each change is one action.
+// Chips for one `kind` of an entry's keys: click to edit in place (Enter commits, Escape cancels), move between names
+// and triggers, or remove; "+" adds keys, several when separated by commas or newlines. `chips` must be every key of
+// that kind; one action per change.
 export function KeyChips(props: {
     book: string;
     entry: string;
-    // The entry's version the chips show; null for chips not read with one.
+    // Entry version the chips were read at; null if unknown.
     version: EntryVersion | null;
     kind: KeyKind;
     chips: KeyChip[];
-    // The open entry's page: a key says which other entries it brings up, and asks who they are when opened.
+    // On the open entry's page: each key shows how many other entries it activates and lists them on open
+    // (showKeyEntries).
     showsKeyEntries?: boolean;
     compact?: boolean;
     addLabel?: string | undefined;
-    // Whether a "+" adds keys; default yes.
+    // Default true.
     canAdd?: boolean;
 }) {
     const { t } = useUi();

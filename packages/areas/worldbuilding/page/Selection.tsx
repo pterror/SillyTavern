@@ -10,7 +10,6 @@ export type Selected = { keyText: string; left: number; top: number; bottom: num
 
 const MENU_WIDTH_PX = 300;
 
-// The words a selection holds as a key would be written: white space runs as one space, none around them.
 export const collapseWhitespace = (text: string): string => text.replace(/\s+/gu, ' ').trim();
 
 export function SelectionMenu(props: {
