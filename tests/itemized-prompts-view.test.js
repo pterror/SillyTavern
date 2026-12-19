@@ -105,8 +105,8 @@ beforeEach(() => {
     window.document.body.innerHTML = '';
 });
 
-describe('itemized prompt view', () => {
-    test('lists the stored parts in order with counts and shares', async () => {
+describe('itemized-prompts.js', () => {
+    test('itemizedParams: lists the stored parts in order with tokens, counts and percents', async () => {
         const params = await itemizedParams([textSet()], 0, 0);
         expect(params.parts.map(p => [p.label, p.tokens, p.count, p.percent])).toEqual([
             ['Story string', 20, undefined, '20.00'], ['System prompt', 4, undefined, '4.00'], ['Description', 10, undefined, '10.00'],
@@ -118,19 +118,19 @@ describe('itemized prompt view', () => {
         });
     });
 
-    test('shows only each API\'s own parts', async () => {
+    test('itemizedParams: lists only the parts of the set\'s API', async () => {
         const params = await itemizedParams([chatSet()], 0, 0);
         expect(params.parts.map(p => p.label)).toEqual(['Main prompt', 'Description', 'Chat history', 'Author\'s Note', 'Post-history instructions']);
         expect(params.presetName).toBe('(Unknown)');
     });
 
-    test('never shows an empty part as a row', async () => {
+    test('itemizedParams: skips parts with 0 tokens', async () => {
         const set = { ...textSet(), parts: [{ part: 'bias', tokens: 0 }, { part: 'chat_history', tokens: 5 }] };
         expect((await itemizedParams([set], 0, 0)).parts.map(p => p.label)).toEqual(['Chat history']);
         expect((await itemizedParams([{ mesId: 0, api: 'textgenerationwebui', rawPrompt: 'p' }], 0, 0))).toMatchObject({ parts: [], total: 0, describeTokenizer: null });
     });
 
-    test('renders every API\'s parts and padding only when present', async () => {
+    test('promptItemize: renders each API\'s parts, and Padding only when set', async () => {
         await promptItemize([textSet()], 0);
         const text = view('body').text().replace(/\s+/g, ' ');
         expect(text).toContain('Post-history instructions 8');
@@ -148,10 +148,10 @@ describe('itemized prompt view', () => {
     });
 });
 
-describe('itemized prompt view counter basis', () => {
+describe('promptItemize: #itemizationTokenizerName', () => {
     const nameSpan = () => view('#itemizationTokenizerName');
 
-    test('marks an unknown basis without changing the name', async () => {
+    test('marks basis unknown with ~ and .token_count_basis, keeping the name', async () => {
         await promptItemize([textSet(tokenizerDescription('API (llama.cpp)', 'unknown'))], 0);
 
         const name = nameSpan();
