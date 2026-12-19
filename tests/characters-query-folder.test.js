@@ -100,7 +100,7 @@ async function query(body) {
 }
 
 /**
- * Every row of the list, read a page at a time, by cursor or by page number.
+ * Reads the whole list `pageSize` rows at a time, following `cursor` or incrementing `page`.
  * @param {object} filter
  * @param {number} pageSize
  * @param {'cursor'|'page'} by
@@ -137,7 +137,7 @@ describe('/query filter.folder', () => {
         expect(body.total).toBe(2 + 4);
     });
 
-    test('leads a closed folder with the way back to "none"', async () => {
+    test('starts a closed folder with a "none" folder row', async () => {
         await seed();
         const body = await query({ filter: { folder: 'closedA' }, pageSize: 100 });
         expect(body.rows[0]).toEqual({ type: 'folder', item: { id: 'none' } });

@@ -39,7 +39,7 @@ describe('cacheCharacter', () => {
     });
 });
 
-describe('character cache retention', () => {
+describe('charactersStore retention', () => {
     test('keeps the open character and group members and releases the rest', () => {
         jest.useFakeTimers();
         try {
@@ -56,7 +56,7 @@ describe('character cache retention', () => {
         }
     });
 
-    test('keeps the characters a keeper names', () => {
+    test('keeps the avatars a retainCachedCharacters() callback returns', () => {
         jest.useFakeTimers();
         const stop = retainCachedCharacters(() => ['gamma.png']);
         try {

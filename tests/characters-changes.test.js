@@ -233,7 +233,7 @@ describe('POST /api/characters/changes', () => {
     });
 });
 
-describe('records that display a changed record', () => {
+describe('POST /api/characters/changes for dependent avatars', () => {
     /** @type {Buffer} */
     let png;
 
@@ -245,7 +245,7 @@ describe('records that display a changed record', () => {
     const end = async () => (await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json()).seq;
     const since = async (/** @type {number} */ seq) => (await (await postJson('/api/characters/changes', { sinceSeq: seq })).json()).changes;
 
-    test('reports a group when the crop of its own image changes', async () => {
+    test('upserts a group after /api/images/crop on its avatar_url', async () => {
         const saved = await (await postJson('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: '100', filename: 'avatar' })).json();
         await user.store.lib.writeGroup({ id: '100', name: 'Party', members: [], avatar_url: saved.path });
         await user.store.lib.writeGroup({ id: '200', name: 'Other', members: [] });
@@ -254,7 +254,7 @@ describe('records that display a changed record', () => {
         expect(await since(seq)).toEqual([{ id: '100', op: 'upsert', type: 'group' }]);
     });
 
-    test('reports the groups whose collage shows a character whose crop changes', async () => {
+    test('upserts groups whose collage includes a character after /crop', async () => {
         fs.writeFileSync(path.join(directories.characters, 'Alice.png'), cardParser.write(png, JSON.stringify({ name: 'Alice', data: { name: 'Alice', extensions: {} } })));
         await seedCharacter('Alice.png');
         for (const avatar of ['B.png', 'C.png', 'D.png', 'E.png']) await seedCharacter(avatar);
@@ -266,7 +266,7 @@ describe('records that display a changed record', () => {
         expect((await since(seq)).map(c => [c.id, c.op, c.type])).toEqual([['Alice.png', 'upsert', undefined], ['100', 'upsert', 'group']]);
     });
 
-    test('reports the groups whose collage shows a character whose avatar is removed', async () => {
+    test('upserts groups whose collage includes a character after /remove-avatar', async () => {
         const { stillHash, animatedHash } = await import('../src/image-identity.js');
         fs.writeFileSync(path.join(directories.characters, 'Alice.png'), png);
         await user.store.lib.writeCard(directories, 'Alice.png', JSON.stringify({ name: 'Alice', data: { name: 'Alice', extensions: {} } }), { avatarIdentityHash: stillHash(png), animatedHash: animatedHash(png) });
@@ -278,7 +278,7 @@ describe('records that display a changed record', () => {
         expect((await since(seq)).map(c => [c.id, c.op, c.type])).toEqual([['Alice.png', 'upsert', undefined], ['100', 'upsert', 'group']]);
     });
 
-    test('reports a persona when its record or its image changes', async () => {
+    test('upserts a persona on a field edit or setImageCrop() and deletes it on deleteEntity()', async () => {
         const { writePersonaImage } = await import('../src/image-entities.js');
         fs.writeFileSync(path.join(directories.avatars, 'face.png'), png);
         await writePersonaImage(user.store.lib, 'face.png', png);

@@ -20,7 +20,7 @@ function createFakeLocalforageInstance() {
 }
 
 const powerUser = { fuzzy_search: false };
-/** The view settings the list reads, by whole name. */
+/** view-state.js values by full name, e.g. 'character_list/sort_field'. */
 const viewSettings = new Map();
 const sortView = { set sort_field(value) { viewSettings.set('character_list/sort_field', value); }, set sort_order(value) { viewSettings.set('character_list/sort_order', value); } };
 
@@ -40,8 +40,8 @@ mock.module('../public/scripts/character-store.js', () => ({
 mock.module('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges: async () => {}, openGroupById: async () => {}, selected_group: null }));
 mock.module('../public/scripts/power-user.js', () => ({
     power_user: powerUser,
-    fuzzySearchCharacters: () => { throw new Error('the list is never searched in the browser'); },
-    fuzzySearchGroups: () => { throw new Error('the list is never searched in the browser'); },
+    fuzzySearchCharacters: () => { throw new Error('fuzzySearchCharacters() called: /query searches on the server'); },
+    fuzzySearchGroups: () => { throw new Error('fuzzySearchGroups() called: /query searches on the server'); },
     fuzzySearchWorldInfo: () => [],
     fuzzySearchTags: () => [],
     showsAvatarFilenames: () => false,
@@ -73,7 +73,7 @@ mock.module('../public/scripts/tags.js', () => ({
     applyTagsOnGroupSelect: noop,
     tagsStore: {},
     cachedTagsForIds: () => [],
-    isTagAssignedToKey: () => { throw new Error('the list never reads tag assignments in the browser'); },
+    isTagAssignedToKey: () => { throw new Error('isTagAssignedToKey() called: /query filters tags on the server'); },
 }));
 mock.module('../public/scripts/view-state.js', () => {
     const get = (name, fallback) => (viewSettings.has(name) ? viewSettings.get(name) : fallback);
@@ -314,7 +314,7 @@ describe('queryWithSortFallback', () => {
     }, 30000);
 });
 
-describe('a list\'s findPage', () => {
+describe('createCharacterList().findPage', () => {
     const byAvatar = avatar => entity => entity.type === 'character' && entity.item.avatar === avatar;
 
     test('returns the page of an entity in list order, or -1', async () => {

@@ -64,8 +64,8 @@ afterEach(() => {
     restore = () => {};
 });
 
-describe('visible row cache', () => {
-    test('keeps rows in memory within a fixed budget without a storage quota', async () => {
+describe('character-cache.js keepRows/readRows', () => {
+    test('keeps rows in memory within MEMORY_ROW_CACHE_BYTES without a storage quota', async () => {
         await freshSession(undefined);
         const mib = 1024 * 1024;
         const rowsInBudget = Math.floor(cache.MEMORY_ROW_CACHE_BYTES / mib);
@@ -88,7 +88,7 @@ describe('visible row cache', () => {
         expect(kept.size).toBeLessThan(rowsInBudget + 4);
     });
 
-    test('returns a cached row by its content key', async () => {
+    test('reads a row by characterRowKey()', async () => {
         await freshSession(1e9);
         await cache.keepRows([entry(1)]);
         expect((await cache.readRows([entry(1).key])).get(entry(1).key)?.name).toBe('c1');
@@ -98,7 +98,7 @@ describe('visible row cache', () => {
         expect(cache.groupRowKey({ id: 'g', favHash: 1, tagIdsHash: 2, contentHash: 3 })).not.toBe(cache.groupRowKey({ id: 'g', favHash: 1, tagIdsHash: 2, contentHash: 4 }));
     });
 
-    test('stays within its share of the quota by evicting least recently used rows', async () => {
+    test('stays within ROW_CACHE_QUOTA_SHARE of the quota by evicting least recently used rows', async () => {
         const quota = 5000;
         const tick = () => new Promise(resolve => setTimeout(resolve, 3));
         await freshSession(quota);
@@ -125,7 +125,7 @@ describe('visible row cache', () => {
         expect(rowsStore().has(entry(39).key)).toBe(true);
     });
 
-    test('sizes its share by the quota, not the row count', async () => {
+    test('sizes its budget by the quota, not the row count', async () => {
         await freshSession(1e9);
         for (let i = 0; i < 200; i++) await cache.keepRows([entry(i)]);
         expect(rowsStore().size).toBe(200);

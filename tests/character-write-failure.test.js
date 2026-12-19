@@ -89,7 +89,7 @@ async function storedCard() {
     return await res.json();
 }
 
-describe('rejected card writes', () => {
+describe('/api/characters with store.commit failing', () => {
     test('fails /merge-attributes', async () => {
         breakCharacterWrites();
         const res = await post('merge-attributes', { avatar: 'Alice.png', description: 'edited', data: { description: 'edited' } });
@@ -104,7 +104,7 @@ describe('rejected card writes', () => {
         expect((await storedCard()).name).toBe('Alice');
     });
 
-    test('fails a greeting operation', async () => {
+    test('fails /greetings/add', async () => {
         breakCharacterWrites();
         const res = await post('greetings/add', { avatar_url: 'Alice.png', text: 'a new greeting', append: true });
         expect(res.ok).toBe(false);

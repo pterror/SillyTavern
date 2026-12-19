@@ -15,7 +15,7 @@ function view(overrides = {}) {
     };
 }
 
-describe('character view', () => {
+describe('character-view.js', () => {
     test('maps aliases to their canonical field', () => {
         expect(canonicalSearchField('by')).toBe('creator');
         expect(canonicalSearchField('Author')).toBe('creator');

@@ -51,7 +51,7 @@ const v2Card = {
     },
 };
 
-describe('character card storage', () => {
+describe('splitCard()/assembleCard()', () => {
     test('round-trips a full v2 card exactly', () => {
         expectLossless(v2Card);
     });

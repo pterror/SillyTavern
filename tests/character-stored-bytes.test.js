@@ -65,8 +65,8 @@ async function storedFile(avatar) {
     return fs.readFileSync(/** @type {string} */ (await avatars.avatarPathOf(user.store.lib, user.directories, avatar)));
 }
 
-describe('stored character image', () => {
-    test('keeps the bytes of an uploaded PNG card', async () => {
+describe('stored avatar bytes', () => {
+    test('/create keeps the bytes of an uploaded PNG card', async () => {
         const uploaded = cardParser.write(BLANK_PNG, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Other', data: { name: 'Other' } }));
         const form = new FormData();
         form.set('ch_name', 'Made');
@@ -78,7 +78,7 @@ describe('stored character image', () => {
         expect((await user.store.lib.cards([avatar]))[0].name).toBe('Made');
     });
 
-    test('keeps the bytes of bundled content', async () => {
+    test('checkForNewContent() keeps the bytes of bundled content', async () => {
         const bundled = cardParser.write(BLANK_PNG, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Bundled', data: { name: 'Bundled' } }));
         const contentDir = path.join(fixtureRoot, 'default', 'content');
         fs.mkdirSync(contentDir, { recursive: true });

@@ -125,7 +125,7 @@ globalThis.toastr = { error: toastrError, warning: noop, info: noop, success: no
 
 const realFetch = globalThis.fetch;
 
-describe('cached character and group sync', () => {
+describe('getCharacters() sync of cached characters and groups', () => {
     let fixture;
     /** @type {typeof import('../public/scripts/group-store.js')} */
     let groupStore;
@@ -198,7 +198,7 @@ describe('cached character and group sync', () => {
         await user.close();
     });
 
-    // The session of the page's tab the requests stand in for.
+    // X-ST-Session of the simulated page tab, sent with every request.
     const tab = crypto.randomUUID();
 
     async function postJson(urlPath, body) {
@@ -247,7 +247,7 @@ describe('cached character and group sync', () => {
 
     const handedOn = () => applyCachedGroupChanges.mock.calls.map(([upserted, deleted]) => [[...upserted].sort(), [...deleted].sort()]);
 
-    test('updates cached characters changed or deleted since settings loaded', async () => {
+    test('refetches cached characters changed since libraryChangesSeq and drops deleted ones', async () => {
         const a = await createCharacter('A');
         const b = await createCharacter('B');
         const c = await createCharacter('C');
@@ -279,7 +279,7 @@ describe('cached character and group sync', () => {
         expect(store.get(a).fav).toBe(false);
     });
 
-    test('keeps unsynced changes when settings load again', async () => {
+    test('keeps unsynced changes across a second startLibraryChangesAt()', async () => {
         const a = await createCharacter('A');
         await startFromSettings();
         await hold(a);
@@ -289,7 +289,7 @@ describe('cached character and group sync', () => {
         expect(store.get(a).fav).toBe(true);
     });
 
-    test('passes on changes to cached groups only', async () => {
+    test('passes only cached groups to applyCachedGroupChanges()', async () => {
         const g1 = await createGroup('G1');
         const g2 = await createGroup('G2');
         const g3 = await createGroup('G3');
@@ -307,7 +307,7 @@ describe('cached character and group sync', () => {
         expect(handedOn()).toEqual([[[g1], [g2]]]);
     });
 
-    test('updates the owner of a chat saved in another tab', async () => {
+    test('updates the owner of a chat bookmarked in another session', async () => {
         const a = await createCharacter('A');
         const g1 = await createGroup('G1');
         await startFromSettings();
@@ -325,7 +325,7 @@ describe('cached character and group sync', () => {
         expect(handedOn()).toEqual([[[g1], []]]);
     });
 
-    test('returns full cards from /batch up to a limit', async () => {
+    test('POST /api/characters/batch returns full cards and rejects 201 avatars', async () => {
         const a = await createCharacter('A');
         const [record] = await (await postJson('/api/characters/batch', { avatars: [a], full: true })).json();
         expect(record.avatar).toBe(a);

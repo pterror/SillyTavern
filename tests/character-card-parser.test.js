@@ -159,7 +159,7 @@ describe('computeAvatarIdentityHashFromChunks()', () => {
     });
 });
 
-describe('embedded image cards', () => {
+describe('read() on WebP and JPEG cards', () => {
     const text = Buffer.from('chara\0' + Buffer.from('{"name":"Test"}').toString('base64'));
 
     test('reads a PNG text chunk from a WebP PNGC chunk after an odd-length RIFF chunk', () => {
