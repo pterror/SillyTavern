@@ -17,7 +17,7 @@ async function act(page, type, payload) {
 }
 
 /**
- * The settings view as the page's window holds it; the server pushes it on the window's stream.
+ * newUi.settings.shown(): the settings view the server pushed on this window's stream, or null.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<any>}
  */
@@ -30,7 +30,7 @@ const shownSettings = page => page.evaluate(() => {
 test.describe('settings actions', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('offers the levels the tab has, and refuses a range naming another', async ({ page }) => {
+    test('lists default, user, tab and preset:* levels; settings.range rejects character', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
         await expect.poll(async () => (await shownSettings(page))?.levels.map(({ level }) => level)).toEqual(expect.arrayContaining(['default', 'user', 'tab']));
         const levels = (await shownSettings(page)).levels.map(({ level }) => level);
@@ -42,7 +42,7 @@ test.describe('settings actions', () => {
         await expect.poll(async () => (await shownSettings(page))?.range).toEqual({ from: 'default', to: 'user' });
     });
 
-    test('writes at the tab level, and takes the statement back there', async ({ page }) => {
+    test('settings.set writes at the tab level; settings.unset reverts it', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
         expect((await act(page, 'settings.range', { from: 'default', to: 'tab' })).ok).toBe(true);
         await expect.poll(async () => (await shownSettings(page))?.range).toEqual({ from: 'default', to: 'tab' });
@@ -56,7 +56,7 @@ test.describe('settings actions', () => {
         await expect.poll(async () => (await shownSettings(page))?.values['oai_settings.top_p_openai']).toBe(before);
     });
 
-    test('takes model limits from the source model list', async ({ page }) => {
+    test('caps openai_max_context at the source model list max_context_length', async ({ page }) => {
         const mock = await startOpenAICompat({ models: [{ id: 'mock-m', max_context_length: 20000 }] });
         try {
             await page.evaluate(async () => {
@@ -64,17 +64,17 @@ test.describe('settings actions', () => {
                 const headers = stTest.context().getRequestHeaders();
                 const keys = { main_api: 'openai', 'oai_settings.chat_completion_source': 'mistralai', 'oai_settings.mistralai_model': 'mock-m' };
                 const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
-                if (!response.ok) throw new Error(`seeding the source failed: ${response.status}`);
+                if (!response.ok) throw new Error(`save-partial (source) failed: ${response.status}`);
             });
             await act(page, 'view.open', { key: 'settings' });
             await expect.poll(async () => (await shownSettings(page))?.ranges.openai_max_context.max).toBe(32767);
-            // The status check reads the connection from the settings: the source, and the proxy it is checked through.
+            // chat-completions/status reads the source and oai_settings.reverse_proxy from the saved settings.
             await page.evaluate(async (url) => {
                 // @ts-ignore
                 const headers = stTest.context().getRequestHeaders();
                 const keys = { 'oai_settings.reverse_proxy': url };
                 const saved = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
-                if (!saved.ok) throw new Error(`pointing the source at the mock failed: ${saved.status}`);
+                if (!saved.ok) throw new Error(`save-partial (reverse_proxy) failed: ${saved.status}`);
                 const response = await fetch('/api/backends/chat-completions/status', { method: 'POST', headers, body: '{}' });
                 if (!response.ok) throw new Error(`status failed: ${response.status}`);
             }, mock.url);
@@ -86,7 +86,7 @@ test.describe('settings actions', () => {
         }
     });
 
-    test('shows the prompts, their order and logit bias as a preset is switched off and on', async ({ page }) => {
+    test('settings.switch applies a preset\'s prompts, prompt_order and logit_bias on, reverts them off', async ({ page }) => {
         const shown = () => page.evaluate(() => {
             // @ts-ignore
             const { chatCompletionSettings, textCompletionSettings } = stTest.context();
@@ -100,12 +100,12 @@ test.describe('settings actions', () => {
                 biasShown: [...document.querySelectorAll('#textgenerationwebui_api-settings .logit_bias_list input.logit_bias_text')].map(input => /** @type {HTMLInputElement} */ (input).value),
             };
         });
-        // The prompt manager lists the prompts with chat completion chosen and its panel open.
+        // #completion_prompt_manager_list renders only with main_api openai and the AI config drawer open.
         await page.evaluate(async () => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
             const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys: { main_api: 'openai' } }) });
-            if (!response.ok) throw new Error(`choosing the API failed: ${response.status}`);
+            if (!response.ok) throw new Error(`save-partial (main_api) failed: ${response.status}`);
         });
         await page.reload();
         await testSetup.awaitST({ page });
@@ -125,7 +125,7 @@ test.describe('settings actions', () => {
                     [settingAtPage('oai_settings.prompts')]: prompts,
                     [settingAtPage('oai_settings.prompt_order')]: promptOrder,
                     [settingAtPage('textgenerationwebui_settings.logit_bias')]: logitBias,
-                    // The main prompt's quick edit is the system prompt both modes read.
+                    // #main_prompt_quick_edit_textarea edits sysprompt.content, which both modes read.
                     'sysprompt/content': 'From the preset.',
                 },
                 keys: { 'oai_settings.prompts': prompts, 'oai_settings.prompt_order': promptOrder, 'textgenerationwebui_settings.logit_bias': logitBias, 'power_user.sysprompt.content': 'From the preset.' },
@@ -133,13 +133,13 @@ test.describe('settings actions', () => {
         });
         expect((await act(page, 'presets.all.import', { name: 'Prompts', settings, overwrite: false })).ok).toBe(true);
         expect((await act(page, 'presets.all.switchOn', { name: 'Prompts' })).ok).toBe(true);
-        // The user's level states these settings itself, so switching the preset on doesn't show it; the user's
-        // statements of what the preset now gives are taken back by a save of the same values, sent past the page.
+        // The user level also sets these keys and overrides the preset. A save-partial of values equal to the preset's,
+        // bypassing the page, drops those user-level overrides.
         await page.evaluate(async (keys) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
             const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
-            if (!response.ok) throw new Error(`saving failed: ${response.status}`);
+            if (!response.ok) throw new Error(`save-partial failed: ${response.status}`);
         }, keys);
         const fromPreset = {
             main: 'From the preset.',

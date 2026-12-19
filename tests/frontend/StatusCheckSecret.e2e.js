@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
-test('checks the connection with the key chosen, not the key\'s newest', async ({ page }) => {
+test('connection check: sends the api_key_custom secret selected by oai_settings.secret_id, not the newest', async ({ page }) => {
     const mock = await startOpenAICompat();
     try {
         await testSetup.awaitST({ page });

@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 
-test('a one-line context template stops the reply at a newline, and switched off no longer does', async ({ page }) => {
+test('context_single_line: adds "\\n" to the /completion stop strings only when checked', async ({ page }) => {
     const model = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });
@@ -12,7 +12,7 @@ test('a one-line context template stops the reply at a newline, and switched off
         });
         await connectLlamaCpp(page, model.url);
         const stopsSent = async (/** @type {boolean} */ oneLine) => {
-            // The template's control sits in the closed Advanced Formatting drawer.
+            // #context_single_line is in the closed Advanced Formatting drawer, so set it through jQuery.
             await page.evaluate((on) => window['$']('#context_single_line').prop('checked', on).trigger('input').trigger('change'), oneLine);
             const before = model.log.length;
             await page.evaluate(async () => {

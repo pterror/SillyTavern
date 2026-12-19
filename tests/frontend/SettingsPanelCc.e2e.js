@@ -14,7 +14,8 @@ async function stored(page) {
 }
 
 /**
- * Makes the connection a chat completion one of a source: the panel shows the fields of the connection in use only.
+ * Saves `main_api: 'openai'` with `source` as the chat completion source; the panel renders only the active
+ * connection's fields.
  * @param {import('@playwright/test').Page} page
  * @param {string} source
  */
@@ -31,13 +32,13 @@ async function connectChat(page, source) {
 test.describe('chat completion settings panel', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('shows no chat completion source fields for a connection that is not chat completion', async ({ page }) => {
+    test('renders #temp_counter_openai only once main_api is openai', async ({ page }) => {
         await expect(page.locator('#temp_counter_openai')).not.toBeAttached();
         await connectChat(page, 'openai');
         await expect(page.locator('#temp_counter_openai')).toBeAttached();
     });
 
-    test('ignores old page saves to server-owned fields', async ({ page }) => {
+    test('ignores save-partial writes to server-owned oai_settings.top_p_openai', async ({ page }) => {
         await connectChat(page, 'openai');
         await expect(page.locator('#temp_counter_openai')).toBeAttached();
         const before = (await stored(page)).oai_settings.top_p_openai;
@@ -50,7 +51,7 @@ test.describe('chat completion settings panel', () => {
         expect((await stored(page)).oai_settings.top_p_openai).toBe(before);
     });
 
-    test('commits a field from its maximized editor on close', async ({ page }) => {
+    test('commits #claude_assistant_impersonation from .expanded_editor on Escape', async ({ page }) => {
         await connectChat(page, 'claude');
         await expect(page.locator('#claude_assistant_impersonation')).toBeAttached();
         await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('.editor_maximize[data-for="claude_assistant_impersonation"]')).click());

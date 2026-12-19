@@ -21,7 +21,7 @@ async function openTextCompletion(page) {
 test.describe('server history', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('records a server connected to, and offers it again after a reload', async ({ page }) => {
+    test('records the connected URL in /api/settings/servers and offers it in the autocomplete after reload', async ({ page }) => {
         const url = 'http://127.0.0.1:9/history-check';
         await openTextCompletion(page);
         await page.locator('#textgenerationwebui_api_url_text').fill(url);

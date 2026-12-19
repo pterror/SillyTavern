@@ -25,7 +25,7 @@ function recordSaves(page) {
     return saves;
 }
 
-test('saves settings on a change but not on page load', async ({ page }) => {
+test('saveSettingsDebounced: saves on a change, not on page load', async ({ page }) => {
     const saves = recordSaves(page);
     await testSetup.awaitST({ page });
     await page.waitForTimeout(3000);
@@ -41,7 +41,7 @@ test('saves settings on a change but not on page load', async ({ page }) => {
     expect(saves[0]).toContain('main_text_color');
 });
 
-test('shows a theme switched on, and after a reload', async ({ page }) => {
+test('presets.all.switchOn: applies the Azure theme, also after reload', async ({ page }) => {
     await testSetup.awaitST({ page });
     const shownTheme = () => page.evaluate(() => {
         // @ts-ignore
@@ -56,7 +56,7 @@ test('shows a theme switched on, and after a reload', async ({ page }) => {
     expect(await shownTheme()).toEqual(azure);
 });
 
-test('shows stored colors after a reload', async ({ page }) => {
+test('main_text_color: sets --SmartThemeBodyColor after reload', async ({ page }) => {
     await testSetup.awaitST({ page });
     const color = 'rgba(12, 34, 56, 1)';
     await page.evaluate((color) => {
@@ -71,7 +71,7 @@ test('shows stored colors after a reload', async ({ page }) => {
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--SmartThemeBodyColor'))).toBe(color);
 });
 
-test('imports a theme file, and exports the theme under the name given', async ({ page }) => {
+test('#ui_preset_import_file imports a theme; #ui_preset_export_button exports it under the given name', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.locator('#user-settings-button .drawer-toggle').click();
     const theme = { name: 'E2E Theme', main_text_color: 'rgba(9, 8, 7, 1)', shadow_width: 3 };
@@ -92,11 +92,11 @@ test('imports a theme file, and exports the theme under the name given', async (
     expect(file).toMatchObject({ name: 'Renamed', main_text_color: theme.main_text_color, shadow_width: 3 });
 });
 
-test('exports the formatting files under the names given', async ({ page }) => {
+test('#af_master_export: exports only the checked formatting files under the given names', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(() => { window['$']('#af_master_export').trigger('click'); });
     const instruct = page.locator('dialog[open] input[data-name-for="instruct"]');
-    // The seeded store has instruct mode off, which the Plain template is.
+    // The seeded store has instruct mode off, so the instruct template is Plain.
     await expect(instruct).toHaveValue('Plain');
     await page.locator('dialog[open] input[type="checkbox"][value="context"]').uncheck();
     await page.locator('dialog[open] input[type="checkbox"][value="sysprompt"]').uncheck();

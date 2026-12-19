@@ -36,10 +36,10 @@ const levelsOn = slider => slider.locator('.settings_level_label').evaluateAll(l
 
 const drawerSlider = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#settings_levels');
 
-test.describe('the settings interface built from places', () => {
+test.describe('settings places', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('lists on a place\'s slider only the presets that state something about its settings', async ({ page }) => {
+    test('lists a preset on a place\'s slider only when it sets that place\'s settings', async ({ page }) => {
         expect((await act(page, 'presets.all.import', { name: 'Room', settings: {}, overwrite: false })).ok).toBe(true);
         await act(page, 'view.open', { key: 'settings' });
         await expect.poll(async () => (await shownSettings(page))?.levels.map(({ name }) => name)).toContain('Room');
@@ -47,7 +47,7 @@ test.describe('the settings interface built from places', () => {
         expect((await act(page, 'settings.range', { from: 'default', to: room })).ok).toBe(true);
         const statement = { set: { key: 'name', equals: 'background/name' }, aspect: 'value', value: 'tavern.jpg' };
         expect(await act(page, 'settings.statements.add', { statement })).toMatchObject({ ok: true });
-        // An import fills in what the file leaves out; the preset is to state the background alone.
+        // presets.all.import adds statements for keys the file omits; remove all but the background/name one.
         await expect.poll(async () => (await shownSettings(page))?.statements[0]).toEqual(statement);
         for (let shown = (await shownSettings(page)).statements; shown.length > 1; shown = (await shownSettings(page)).statements) {
             expect(await act(page, 'settings.statements.remove', { at: 1, saw: shown[1] })).toMatchObject({ ok: true });
@@ -57,8 +57,8 @@ test.describe('the settings interface built from places', () => {
         await openDrawer(page);
         const drawer = await levelsOn(drawerSlider(page));
         expect(drawer).toEqual(expect.arrayContaining(['default', 'user', 'tab']));
-        expect(drawer, 'a preset stating only a background is not on the AI response slider').not.toContain(room);
-        expect(drawer.some(level => level?.startsWith('preset:')), 'the shipped presets state samplers').toBe(true);
+        expect(drawer, 'background-only preset absent from #settings_levels').not.toContain(room);
+        expect(drawer.some(level => level?.startsWith('preset:')), 'shipped sampler presets on #settings_levels').toBe(true);
 
         await page.locator('#rail [data-command="page.open.backgrounds"]').click();
         const backgrounds = page.locator('.page-tab[data-page="backgrounds"]:not([hidden]) .backgrounds-page .settings_level_range');
@@ -66,7 +66,7 @@ test.describe('the settings interface built from places', () => {
         await expect.poll(async () => (await levelsOn(backgrounds)).filter(level => level?.startsWith('preset:'))).toEqual([room]);
     });
 
-    test('edits the statements of the range\'s top level from the slider', async ({ page }) => {
+    test('edits the top level\'s statements from .settings_statements', async ({ page }) => {
         await openDrawer(page);
         const statements = drawerSlider(page).locator('.settings_statements');
         await statements.locator('.settings_statements_toggle').click();
@@ -96,12 +96,12 @@ test.describe('the settings interface built from places', () => {
         await expect(rows).toHaveCount(before - 1);
         await expect.poll(async () => (await shownSettings(page))?.values['oai_settings.top_p_openai']).not.toBe(0.42);
 
-        // A move naming the statement as it no longer is, as from a tab showing an older list, is refused.
+        // settings.statements.move with a stale `saw`, as from a tab showing an older list, is rejected.
         const shown = (await shownSettings(page)).statements;
         expect(await act(page, 'settings.statements.move', { from: 0, to: 1, saw: { ...shown[0], value: 'stale' } })).toMatchObject({ ok: false });
     });
 
-    test('states a value, switches a level and sets metadata for the settings selected in a panel', async ({ page }) => {
+    test('adds value, meta and on:<level> statements for the settings picked in a .settings_place', async ({ page }) => {
         await page.evaluate(async () => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
@@ -134,7 +134,7 @@ test.describe('the settings interface built from places', () => {
         await panel.locator('.settings_state').click();
         await expect(panel.locator('.settings_select_bar .settings_error')).toBeVisible();
 
-        // All shown: the panel's own predicate, which covers its streaming checkbox too, so a number is refused there.
+        // .settings_pick_all uses the panel's own predicate, which includes its streaming checkbox, so a number is rejected.
         await panel.locator('.settings_pick_all').check();
         await panel.locator('.settings_state_value').fill('0.5');
         await panel.locator('.settings_state').click();
@@ -148,7 +148,7 @@ test.describe('the settings interface built from places', () => {
             value: 'mine',
         });
 
-        // Temperature made a seed moves to the panel showing seeds.
+        // meta:category seed moves chat/temperature to the ccUtility place.
         await panel.locator('.settings_pick_all').uncheck();
         await panel.locator('[data-pick="chat/temperature"]').check();
         await panel.locator('.settings_meta_key').fill('category');
@@ -172,7 +172,7 @@ test.describe('the settings interface built from places', () => {
         });
     });
 
-    test('draws a setting a statement of metadata moves into a panel from its type', async ({ page }) => {
+    test('renders a setting moved into ccOptions by meta statements as a control of its type', async ({ page }) => {
         const gui = { key: 'name', equals: 'kobold/gui_settings' };
         for (const [aspect, value] of [['meta:family', 'cc'], ['meta:category', 'request']]) {
             expect(await act(page, 'settings.statements.add', { statement: { set: gui, aspect, value } })).toMatchObject({ ok: true });
@@ -185,7 +185,7 @@ test.describe('the settings interface built from places', () => {
         await expect.poll(async () => (await shownSettings(page))?.values['kai_settings.gui_settings']).toBe(!before);
     });
 
-    test('names the statements that keep a setting from settling on an order', async ({ page }) => {
+    test('lists cyclic order statements in cycles and .settings_cycle', async ({ page }) => {
         const topP = { key: 'name', equals: 'chat/top_p' };
         await act(page, 'view.open', { key: 'settings' });
         expect((await act(page, 'settings.range', { from: 'default', to: 'tab' })).ok).toBe(true);
@@ -205,7 +205,7 @@ test.describe('the settings interface built from places', () => {
         await expect(shown.locator('.settings_cycle_statement')).toHaveCount(2);
     });
 
-    test('states a Backgrounds or Personas option at any level, in its page\'s place', async ({ page }) => {
+    test('backgrounds.options and personas.options add statements at the range\'s top level', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
         expect((await act(page, 'settings.range', { from: 'default', to: 'tab' })).ok).toBe(true);
         expect(await act(page, 'backgrounds.options', { fitting: 'cover' })).toMatchObject({ ok: true });
@@ -215,6 +215,6 @@ test.describe('the settings interface built from places', () => {
         await expect.poll(async () => (await shownSettings(page))?.touches.tab).toEqual(expect.arrayContaining(['backgrounds', 'personas']));
         const shown = await shownSettings(page);
         expect(shown.places.backgrounds).toEqual(expect.arrayContaining(['background/fitting', 'background/sort_order', 'background/tile_size']));
-        expect(shown.values['background.fitting'], 'the user level states none').toBe('classic');
+        expect(shown.values['background.fitting'], 'no user-level statement').toBe('classic');
     });
 });

@@ -1,8 +1,8 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-// Chat completion's quick edits of the main and post-history prompts are views of the system prompt's content and
-// post-history instructions, which both modes read.
+// In chat completion, #main_prompt_quick_edit_textarea and #jailbreak_prompt_quick_edit_textarea edit
+// power_user.sysprompt.content and .post_history, which text completion reads too.
 async function setup(page) {
     await testSetup.awaitST({ page });
     await page.locator('#leftNavDrawerIcon').click();
@@ -21,7 +21,7 @@ const savedSysprompt = page => page.evaluate(async () => {
     return JSON.parse(settingsReply.settings).power_user.sysprompt;
 });
 
-test('the main prompt\'s quick edit writes the system prompt', async ({ page }) => {
+test('main prompt quick edit: writes and saves sysprompt.content', async ({ page }) => {
     const area = await setup(page);
     const value = `${await area.inputValue()} quick edit`;
     await type(area, value);
@@ -29,7 +29,7 @@ test('the main prompt\'s quick edit writes the system prompt', async ({ page }) 
     await expect.poll(async () => (await savedSysprompt(page)).content).toBe(value);
 });
 
-test('the main prompt\'s quick edit leaves the post-history instructions alone', async ({ page }) => {
+test('main prompt quick edit: leaves sysprompt.post_history unchanged', async ({ page }) => {
     const area = await setup(page);
     const postHistory = page.locator('#jailbreak_prompt_quick_edit_textarea');
     const original = await postHistory.inputValue();

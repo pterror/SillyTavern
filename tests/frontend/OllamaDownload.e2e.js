@@ -3,7 +3,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
 /**
- * An Ollama server listing one model and recording the pulls asked of it.
+ * Mock Ollama server: `/api/tags` lists one model; `/api/pull` bodies are recorded in `pulls`.
  * @returns {Promise<{ url: string, pulls: unknown[], close: () => Promise<void> }>}
  */
 function startOllama() {
@@ -31,7 +31,7 @@ function startOllama() {
     });
 }
 
-test('downloads a model to the Ollama server as just edited, before its save', async ({ page }) => {
+test('ollama/download: pulls from the edited #ollama_api_url_text before it is saved', async ({ page }) => {
     const ollama = await startOllama();
     try {
         await testSetup.awaitST({ page });

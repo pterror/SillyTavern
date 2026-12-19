@@ -15,7 +15,7 @@ async function act(page, type, payload) {
     }, { type, payload });
 }
 
-/** What the chat completion logit bias editor shows, and the presets and the logit bias as the page holds them. */
+/** #openai_logit_bias_preset options and entries, page logit_bias, stored presets' chat/logit_bias, and levels on. */
 const shown = (/** @type {import('@playwright/test').Page} */ page) => page.evaluate(() => {
     // @ts-ignore
     const { newUi, chatCompletionSettings } = stTest.context();
@@ -30,10 +30,10 @@ const shown = (/** @type {import('@playwright/test').Page} */ page) => page.eval
     };
 });
 
-test.describe('logit bias presets', () => {
+test.describe('#openai_logit_bias_preset', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('lists the presets stating the logit bias, switches one on, and stores its edits into it', async ({ page }) => {
+    test('lists presets with chat/logit_bias, switches one on, saves edits into it and deletes it', async ({ page }) => {
         await act(page, 'view.open', { key: 'presets' });
         await act(page, 'view.open', { key: 'settings' });
         const lantern = [{ id: 'b1', text: 'lantern', value: -5 }];

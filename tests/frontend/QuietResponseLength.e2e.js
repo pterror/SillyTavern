@@ -3,7 +3,7 @@ import { testSetup } from './frontent-test-utils.js';
 import { connectLlamaCpp, createCharacter, openCharacter, startLlamaCpp } from './llamacpp-mock.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
-test('requests the response length and leaves the setting alone', async ({ page }) => {
+test('generateQuietPrompt: sends responseLength as n_predict without changing amount_gen', async ({ page }) => {
     const llama = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });
@@ -24,7 +24,7 @@ test('requests the response length and leaves the setting alone', async ({ page 
     }
 });
 
-test('sets max_tokens from the quiet prompt over chat completion', async ({ page }) => {
+test('generateQuietPrompt: sends responseLength as max_tokens without changing openai_max_tokens', async ({ page }) => {
     const mock = await startOpenAICompat();
     try {
         await testSetup.awaitST({ page });
@@ -47,7 +47,7 @@ test('sets max_tokens from the quiet prompt over chat completion', async ({ page
     }
 });
 
-test('flags skipped world info and author\'s note', async ({ page }) => {
+test('generateQuietPrompt: sends skip_wian for skipWIAN', async ({ page }) => {
     const llama = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });

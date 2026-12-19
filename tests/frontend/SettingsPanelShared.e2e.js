@@ -48,7 +48,7 @@ const pageLengths = page => page.evaluate(async () => {
 test.describe('shared settings panel fields', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('stores a response length edit and updates amount_gen', async ({ page }) => {
+    test('#amount_gen_counter: saves amount_gen and updates generation-params', async ({ page }) => {
         await savePartial(page, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'llamacpp' });
         await expect(page.locator('#amount_gen_counter')).toBeAttached();
         await edit(page, '#amount_gen_counter', '333');

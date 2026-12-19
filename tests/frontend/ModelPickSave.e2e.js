@@ -51,10 +51,10 @@ async function connectTextgen(page, type) {
 
 const SETTLE_MS = 2500;
 
-test.describe('model selection save', () => {
+test.describe('text completion model select', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('saves a picked llama.cpp model', async ({ page }) => {
+    test('saves the #llamacpp_model pick to textgenerationwebui_settings', async ({ page }) => {
         const list = { models: [{ id: 'model-a' }, { id: 'model-b' }] };
         await routeStatus(page, list);
         await connectTextgen(page, 'llamacpp');
@@ -70,7 +70,7 @@ test.describe('model selection save', () => {
         ).toBe(true);
     });
 
-    test('saves the list default when the saved model is missing', async ({ page }) => {
+    test('saves the first #ollama_model option when the saved model left the list', async ({ page }) => {
         const list = { models: [{ id: 'model-a' }, { id: 'model-b' }] };
         await routeStatus(page, list);
         await connectTextgen(page, 'ollama');

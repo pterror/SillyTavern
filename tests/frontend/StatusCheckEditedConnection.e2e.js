@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
-test('checks the connection as just edited, before its save', async ({ page }) => {
+test('chat-completions/status: checks the edited #custom_api_url_text before it is saved', async ({ page }) => {
     const first = await startOpenAICompat();
     const second = await startOpenAICompat();
     try {
@@ -17,8 +17,8 @@ test('checks the connection as just edited, before its save', async ({ page }) =
         await page.locator('#api_button_openai').click();
         const response = await checked;
         expect(response.ok()).toBe(true);
-        expect(JSON.parse(response.request().postData() ?? '{}').settings_changes?.keys, 'the edit the check carried').toBeTruthy();
-        expect(second.log.filter(entry => entry.url.includes('/models')).length, 'the edited URL is the one checked').toBeGreaterThan(0);
+        expect(JSON.parse(response.request().postData() ?? '{}').settings_changes?.keys, 'status request carries settings_changes').toBeTruthy();
+        expect(second.log.filter(entry => entry.url.includes('/models')).length, 'second (edited) URL received /models').toBeGreaterThan(0);
         // @ts-ignore
         await expect.poll(() => page.evaluate(() => stTest.context().onlineStatus)).not.toBe('no_connection');
     } finally {

@@ -37,7 +37,7 @@ async function useBackend(page, backend) {
 test.describe('text generation settings panel', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('shows prioritized samplers from the sampler select across reloads', async ({ page }) => {
+    test('#prioritizeManuallySelectedSamplers: renders only checked samplers and saves power_user.sampler_select', async ({ page }) => {
         await useBackend(page, 'llamacpp');
         await expect(page.locator('#top_p_textgenerationwebui')).toBeAttached();
         await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#samplerSelectButton')).click());
@@ -58,7 +58,7 @@ test.describe('text generation settings panel', () => {
         expect((await stored(page)).power_user.sampler_select.llamacpp).toEqual({ manual: true, visible: ['temp'] });
     });
 
-    test('migrates the browser-stored sampler select to the server once', async ({ page }) => {
+    test('migrates localforage selectedSamplers to power_user.sampler_select and removes it', async ({ page }) => {
         await useBackend(page, 'tabby');
         await page.evaluate(async () => {
             const { localforage } = await import('/lib.js');

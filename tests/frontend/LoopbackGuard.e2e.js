@@ -3,13 +3,13 @@ import { testSetup } from './frontent-test-utils.js';
 import { HORDE_MODEL } from '../e2e-loopback-only.js';
 
 test.describe('loopback guard', () => {
-    test('rejects and reports a request from the page', async ({ page, pastLoopback }) => {
+    test('rejects and reports a page fetch to a non-loopback host', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
         expect(await page.evaluate(() => fetch('https://example.com/').then(() => 'answered', () => 'refused'))).toBe('refused');
         expect(pastLoopback.take()).toEqual(['the page asked for https://example.com/']);
     });
 
-    test('rejects and reports a server request made for the page', async ({ page, pastLoopback }) => {
+    test('rejects and reports a server fetch made by /api/content/importURL', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
         const status = await page.evaluate(async () => {
             // @ts-ignore
@@ -21,7 +21,7 @@ test.describe('loopback guard', () => {
         expect(pastLoopback.take()).toEqual(['the server asked for https://api.chub.ai']);
     });
 
-    test('answers the default API as a working Horde without reporting', async ({ page, pastLoopback }) => {
+    test('answers /api/horde/status and /api/horde/text-models as a working Horde without reporting', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
         const answered = await page.evaluate(async () => {
             // @ts-ignore

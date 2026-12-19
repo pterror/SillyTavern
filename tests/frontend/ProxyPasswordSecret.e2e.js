@@ -2,18 +2,18 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { startOpenAICompat } from './openai-mock-server.js';
 
-test.describe('a reverse proxy\'s password', () => {
+test.describe('#openai_proxy_access_key', () => {
     /** @type {Awaited<ReturnType<typeof startOpenAICompat>>} */
     let mock;
     test.beforeAll(async () => { mock = await startOpenAICompat(); });
     test.afterAll(async () => { await mock.close(); });
 
-    test('is stored as a secret, chosen for the connection and sent to the proxy, not the source\'s key', async ({ page }) => {
+    test('is stored as a secret, set as oai_settings.secret_id and sent to the proxy instead of api_key_openai', async ({ page }) => {
         await testSetup.awaitST({ page });
         await page.locator('#API-status-top').click();
         await page.locator('#main_api').selectOption('openai');
         await page.locator('#chat_completion_source').selectOption('openai');
-        // The proxy's fields sit in a closed drawer. The source's key is stored, not chosen.
+        // The proxy fields are in a closed drawer, so set them through jQuery. api_key_openai is written but not selected.
         await page.evaluate(async (url) => {
             const headers = window['stTest'].context().getRequestHeaders();
             await fetch('/api/secrets/write', { method: 'POST', headers, body: JSON.stringify({ key: 'api_key_openai', value: 'sk-source-key' }) });
@@ -23,7 +23,7 @@ test.describe('a reverse proxy\'s password', () => {
         }, mock.url);
         await expect(page.locator('#openai_proxy_access_key')).toHaveValue('');
         await page.locator('#api_button_openai').click();
-        // Connecting to a proxy asks first.
+        // Connecting through a proxy opens a confirmation popup.
         await page.locator('dialog[open] .popup-button-ok').click();
         await expect.poll(() => mock.log.filter(entry => entry.url.endsWith('/models')).map(entry => entry.authorization)).toContain('Bearer proxy-pw');
         expect(mock.log.map(entry => entry.authorization)).not.toContain('Bearer sk-source-key');

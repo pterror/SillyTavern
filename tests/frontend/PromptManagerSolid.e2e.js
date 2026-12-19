@@ -14,7 +14,7 @@ async function editText(page, text) {
     await box.getByRole('button', { name: 'Confirm', exact: true }).click();
 }
 
-test('persists new prompt fields and trigger choices', async ({ page }) => {
+test('promptManager.handleNewPrompt: saves role, injection position, depth, order and trigger', async ({ page }) => {
     await setup(page);
     await page.evaluate(async () => (await import('/scripts/chat-completion-settings.js')).promptManager.handleNewPrompt());
     const dialog = page.getByRole('dialog', { name: 'Edit Prompt', exact: true });
@@ -37,7 +37,7 @@ test('persists new prompt fields and trigger choices', async ({ page }) => {
     })).toMatchObject({ content: 'Solid prompt {{user}}', role: 'user', injection_position: 'absolute', injection_depth: 7, injection_order: 40, injection_trigger: ['quiet'] });
 });
 
-test('ignores a late inspection response for an older editor', async ({ page }) => {
+test('promptManager.handleInspect: ignores a late response after another editor opened', async ({ page }) => {
     await setup(page);
     await page.evaluate(async () => {
         const { promptManager: pm } = await import('/scripts/chat-completion-settings.js');

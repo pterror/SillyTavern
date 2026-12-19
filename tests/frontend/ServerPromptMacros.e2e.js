@@ -18,7 +18,7 @@ test.afterEach(async () => {
     await llama.close();
 });
 
-test('fills the names into a server-built prompt and leaves other macros as written', async ({ page }) => {
+test('server-built prompt: substitutes {{char}}, {{user}} and {{group}} and leaves other macros as written', async ({ page }) => {
     await connectLlamaCpp(page, llama.url);
     const description = 'I am {{char}}, talking to {{ USER }} in {{group}}; mood {{reverse::ynnus}}{{#if a}}.{{/if}}';
     const avatar = await page.evaluate(async (description) => {
