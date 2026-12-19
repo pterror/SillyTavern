@@ -26,10 +26,10 @@ import { defineArea, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 import type { NameStyles } from '@st/protocol/name-styles';
 
-// A range of settings levels, broadest first, as the settings area names them.
+// Settings level range, broadest first, using the settings area's level names.
 export type Range = { from: string; to: string };
 
-// A persona as it is kept: its fields, and whatever else an import brought, kept as it came.
+// Stored persona fields; unknown fields from imports are preserved as-is.
 export type PersonaRecord = {
     name: string;
     title: string;
@@ -41,50 +41,49 @@ export type PersonaRecord = {
     [field: string]: unknown;
 };
 
-// `thing`: the entity its name's look is kept for.
+// `thing`: entity id its name style is stored under.
 export type StoredPersona = { avatar: string; record: PersonaRecord; thing: string };
 
 export type Image = { url: string; thumbnail: string; crop: Crop | null };
 
 export type Ports = {
     personas(user: User): Promise<StoredPersona[]>;
-    // Sets each record given, by its avatar, and deletes the personas named.
+    // Upserts `set` records by avatar and deletes the `delete` avatars.
     write(
         context: ViewContext,
         change: { set?: { avatar: string; record: PersonaRecord }[]; delete?: string[] },
     ): Promise<void>;
     images: {
         list(user: User): Promise<{ [avatar: string]: Image }>;
-        // Saves the upload as the image of `avatar`, else of a new avatar; answers the avatar.
+        // Saves the upload as `avatar`'s image, or under a new avatar if null. Returns the avatar.
         save(user: User, upload: Upload, avatar: string | null): Promise<string>;
-        // Copies the image of `from`, else the default image, to `to`, else to a new avatar; answers the avatar.
+        // Copies `from`'s image (null: the default image) to `to` (null: a new avatar). Returns the avatar.
         copy(user: User, from: string | null, to: string | null): Promise<string>;
-        // Copies the character's image to `to`; false when the character has none.
+        // Copies the character's image to `to`; false if the character has none.
         fromCharacter(user: User, character: string, to: string): Promise<boolean>;
         remove(user: User, avatar: string): Promise<void>;
         crop(user: User, avatar: string, crop: Crop | null): Promise<boolean>;
     };
     characterName(user: User, character: string): Promise<string | null>;
-    // The setting `persona` as the tab resolves it within `range`, else across every level, with the level stating it.
+    // The `persona` setting resolved for the tab within `range` (null: all levels), with the level that sets it.
     inUse: {
         read(context: ViewContext, range: Range | null): Promise<{ avatar: string | null; level: string | null }>;
-        // States it where the settings panels write a setting in `range`; undefined takes it back. Answers why nothing
-        // was written, or null.
+        // Writes where the settings panels would write within `range`; undefined unsets. Returns a refusal reason, or
+        // null on success.
         write(context: ViewContext, range: Range, avatar: string | undefined): Promise<string | null>;
     };
-    // The `personas.<field>` settings, held and resolved as every other setting is.
+    // The `personas.<field>` settings, stored and resolved like any other setting.
     options: {
-        // As the tab resolves them within `range`.
         read(context: ViewContext, range: Range): Promise<StoredOptions>;
-        // States each field where the settings panels write a setting in `range`; an undefined field is taken back.
-        // Answers why nothing was written, or null.
+        // Writes each field where the settings panels would write within `range`; undefined fields are unset. Returns
+        // a refusal reason, or null on success.
         write(context: ViewContext, range: Range, change: StoredOptions): Promise<string | null>;
     };
-    // Each text with its name macros filled in as the tab reads them, `{{user}}` being its persona.
+    // Each `text` with name macros expanded for the tab, `{{user}}` being its `persona`.
     filledNames(context: ViewContext, texts: { persona: string; text: string }[]): Promise<string[]>;
-    // The user's name, for a persona in use that has none.
+    // Fallback name when the persona in use has none.
     username(user: User): Promise<string | null>;
-    // The tab's range of settings levels, which its level slider states.
+    // The tab's settings level range, as set by its level slider.
     range(context: ViewContext): Promise<Range>;
     nameStylesOf(context: ViewContext, view: string, things: string[]): Promise<NameStyles>;
 };
@@ -96,7 +95,7 @@ OPTION_FIELDS satisfies readonly (keyof StoredOptions)[];
 
 const USER_RANGE: Range = { from: 'default', to: 'user' };
 
-// `open`: the persona the page shows, by its avatar; null: the one in use.
+// `open`: avatar of the persona shown; null shows the one in use.
 const viewState = v.object({ open: v.optional(v.nullable(v.string()), null) });
 
 function optionsOf(stored: StoredOptions): Options {
@@ -111,7 +110,7 @@ function optionsOf(stored: StoredOptions): Options {
     };
 }
 
-// What `fields` states, over `record`.
+// `record` with the defined values of `fields` applied.
 const withFields = <T extends object>(record: T, fields: object): T => ({
     ...record,
     ...Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)),
@@ -135,7 +134,7 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
 const number = (value: unknown, fallback: number) =>
     typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
-// A persona of a backup: upstream keeps a record's name apart from its other fields.
+// Upstream backups store a persona's name separately from its other fields.
 const backupRecord = (name: string, described: unknown): PersonaRecord => {
     const d = (typeof described === 'object' && described !== null ? described : {}) as { [field: string]: unknown };
     return recordOf(name, {
@@ -226,7 +225,7 @@ export function personasArea(ports: Ports) {
     const find = async (user: User, avatar: string) =>
         (await ports.personas(user)).find((p) => p.avatar === avatar) ?? null;
 
-    // Writes at the top of the tab's range, as a setting's edit is.
+    // Writes at the top of the tab's range, like a setting edit.
     const atTop = async (
         context: ActionContext,
         write: (range: Range) => Promise<string | null>,
@@ -244,7 +243,7 @@ export function personasArea(ports: Ports) {
         await ports.write(context, { set: [{ avatar, record }] });
         return changed;
     };
-    // A persona made: the page shows it.
+    // Saves a new persona and opens it on the page.
     const made = async (context: ActionContext, avatar: string, record: PersonaRecord) => {
         await ports.write(context, { set: [{ avatar, record }] });
         shown.set(context.session, { ...stateOf(context.session), open: avatar });

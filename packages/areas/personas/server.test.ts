@@ -8,7 +8,8 @@ const user: User = { handle: 'u', directories: { root: '/u' } };
 
 const LEVELS = ['default', 'preset:p1', 'user', 'device', 'world', 'character', 'bookmarks', 'chat', 'tab'];
 
-// Personas, and the persona in use stated at levels, resolved like the settings cascade: the narrowest level in range.
+// Fake ports over `personas` and per-level `persona` settings. The narrowest level in range wins, as in the settings
+// cascade.
 function world(personas: Record<string, PersonaRecord>, levels: Record<string, string> = {}) {
     const state = {
         personas: { ...personas },

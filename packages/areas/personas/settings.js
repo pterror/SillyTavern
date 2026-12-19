@@ -1,9 +1,9 @@
 import { setting } from '../settings/setting.js';
 
-// The persona and the Personas page's settings, which its place shows in this order.
+// Persona settings, in display order.
 
 export const PERSONA = setting('persona', { page: ['persona'], subject: 'persona' });
-// The Personas page's options; their values are @st/personas' SORT_ORDERS and TILE_SIZE.
+// Personas page options; values follow @st/personas' SORT_ORDERS and TILE_SIZE.
 export const PERSONA_SORT_ORDER = setting('persona/sort_order', {
     page: ['personas.sortOrder'],
     subject: 'persona',
@@ -16,7 +16,7 @@ export const PERSONA_SORT_ORDER = setting('persona/sort_order', {
         { value: 'za', label: 'Z-A' },
     ],
 });
-// None: one column.
+// Unset: one column.
 export const PERSONA_TILE_SIZE = setting('persona/tile_size', {
     page: ['personas.tileSize'],
     subject: 'persona',

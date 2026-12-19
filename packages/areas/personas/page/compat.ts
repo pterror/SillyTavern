@@ -3,17 +3,17 @@ import { IN_USE_VIEW, KNOWN_VIEW } from '../protocol.ts';
 import type { InUseView, KnownView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
 
-// What old code reads of the persona in use, as the tab `client` acts for resolves it, and asks of the personas.
+// Legacy-code access to the persona in use (as resolved for the tab `client` acts for) and persona actions.
 export function personasCompat(client: Client) {
     const view = client.view<InUseView>(IN_USE_VIEW);
     const known = client.view<KnownView>(KNOWN_VIEW);
-    // A copy of the view's fields: the view keeps its object as its fields change.
+    // Copies the fields: the view mutates its object in place, so the effect needs a new value to see a change.
     const inUse = (): InUseView | undefined => {
         const current = view();
         return current === undefined ? undefined : { avatar: current.avatar, name: current.name };
     };
     return {
-        // Runs `take` with the persona in use, and again whenever it changes.
+        // Calls `take` with the persona in use now and on every change.
         followInUse(take: (inUse: InUseView) => void) {
             createRoot(() => {
                 createEffect(inUse, (current) => {
@@ -21,11 +21,10 @@ export function personasCompat(client: Client) {
                 });
             });
         },
-        // Whether `avatar` is a persona's.
         isPersona: (avatar: string) => known()?.avatars.includes(avatar) ?? false,
         fromCharacter: async (character: string, description: string) =>
             client.send('personas.fromCharacter', { character, description }),
-        // Names the persona in use, once it is read, making its image a persona if it isn't one.
+        // Renames the persona in use once `inUse` has loaded; makes its image a persona if it isn't one.
         nameInUse: async (name: string) => {
             const avatar = await new Promise<string | null>((resolve) => {
                 createRoot((dispose) => {

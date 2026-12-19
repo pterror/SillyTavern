@@ -14,15 +14,15 @@ import type { TextBoxPorts } from '@st/page/text-box';
 
 type Actions = typeof actions;
 
-// What the page asks of the old page: its image cropper (`crop`, null when cancelled), its conversion of an image the
-// browser can't draw, its attribution of the chat's user messages to the persona in use, and its text box's reader,
-// editor and count for the description of the persona `persona` names, whose macros are filled in with it as `{{user}}`.
+// Services from the old page. `crop`: image cropper, null if cancelled. `imageFile`: converts images the browser can't
+// draw. `attributeMessages`: attributes the chat's user messages to the persona in use. `textPorts`: reader, editor
+// and token count for the description of persona `persona()`, with macros expanded using it as `{{user}}`.
 export type OldPage = {
     crop(image: string, crop: Crop | null): Promise<{ crop: Crop | null } | null>;
     imageFile(file: File): Promise<File>;
     attributeMessages(): Promise<void>;
     textPorts(persona: () => string): Omit<TextBoxPorts, 'changed'>;
-    // Opens the text box's text in the expanded editor, which shows each change in it and `changed`.
+    // Opens the text in the expanded editor, which mirrors edits into `state` and reports them via `changed`.
     expand(state: ReturnType<typeof createTextBox>, changed: (text: string) => void, persona: string): void;
 };
 
@@ -51,8 +51,8 @@ const layoutOf = (grid: HTMLElement): GridLayout => {
     };
 };
 
-// The tile size within `TILE_SIZE` at which `layout`'s width holds `columns` tiles: null for one column, the list's
-// own layout; undefined when no size does.
+// Tile size within `TILE_SIZE` that fits exactly `columns` tiles in `layout.width`. null for one column (the list's own
+// layout); undefined if no size fits.
 function tileSizeFor(layout: GridLayout, columns: number): number | null | undefined {
     if (columns < 1) return undefined;
     if (columns === 1) return null;
@@ -69,11 +69,11 @@ function download({ fileName, json }: Backup) {
     URL.revokeObjectURL(link.href);
 }
 
-// The personas page: the personas, one of them open to edit (the one in use until another is opened), and the one in use
-// as the tab's level range resolves it, picked at its top.
-// `levels`: the level slider that states the range. `worlds`: the names of the user's worlds, a persona's lore;
-// `openWorld` opens one in the Worlds page. `openUsageStats`: opens the usage stats of every chat with `open`, answering
-// why it couldn't, or null.
+// Lists personas with one open for editing (the one in use until another is opened). The persona in use is resolved
+// within the tab's level range and set at its top.
+// `levels`: the level slider element. `worlds`: names of the user's worlds, for a persona's lorebook; `openWorld` opens
+// one in the Worlds page. `openUsageStats`: opens usage stats of every chat with `open`; returns a failure reason, or
+// null.
 export function Personas(props: {
     old: OldPage;
     levels: JSX.Element;
@@ -188,12 +188,12 @@ export function Personas(props: {
         if (list) resized.observe(list);
         return () => resized.disconnect();
     });
-    // A new tile size changes the columns, not the list's size.
+    // A tile size change alters the column count without resizing the list, so ResizeObserver doesn't fire.
     createEffect(
         () => view()?.options.tileSize,
         () => void measure(),
     );
-    // The tile size that lays out `step` more columns than the list shows now; undefined when none does.
+    // Tile size giving `step` more columns than now; undefined if none fits.
     const steppedSize = (step: number) => {
         const layout = laidOut();
         return layout === null ? undefined : tileSizeFor(layout, layout.columns + step);
@@ -238,7 +238,7 @@ export function Personas(props: {
 
     const Editor = (editor: { persona: Persona }) => {
         const persona = () => editor.persona;
-        // The description as the server holds it, shown again as it changes there; what is typed is written through.
+        // Mirrors the server's description; typed text is written through.
         const description = createTextBox(persona().description);
         createEffect(
             () => persona().description,
