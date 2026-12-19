@@ -133,8 +133,8 @@ async function seedLibrary() {
 
 const NAME_ASC = { field: 'name', order: 'asc' };
 
-describe('/query want: hidden', () => {
-    test('counts every entity minus the page rows in JSON', async () => {
+describe('POST /api/characters/query include: [\'hidden\']', () => {
+    test('counts all entities minus the page rows in JSON', async () => {
         await seedLibrary();
         for (const [page, rows, hidden] of [[1, 2, 5], [2, 1, 6], [3, 0, 7]]) {
             const withGroups = await queryJson({ filter: { fav: true, includeGroups: true }, sort: NAME_ASC, page, pageSize: 2, include: ['rows', 'hidden'] });
@@ -155,7 +155,7 @@ describe('/query want: hidden', () => {
         expect(without).not.toHaveProperty('hidden');
     }, 30000);
 
-    test('counts hidden rows in hash mode from the client cache', async () => {
+    test('CharacterRepository.query counts hidden in hash mode', async () => {
         await seedLibrary();
         const repository = new repositoryModule.CharacterRepository(/** @type {any} */ ({ get: () => undefined, has: () => false, onChange: () => noop }));
         const filter = { fav: false, includeGroups: true };
@@ -173,7 +173,7 @@ describe('/query want: hidden', () => {
         expect(without.rows).toHaveLength(2);
     }, 30000);
 
-    test('stays exact on a relevance page past its listed rows', async () => {
+    test('is exact on a search-sorted page', async () => {
         for (let i = 0; i < 20; i++) {
             await seedCharacter(`v${String(i).padStart(2, '0')}.png`, { name: `Vampire ${i}`, file: true });
         }

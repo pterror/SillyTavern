@@ -84,7 +84,7 @@ describe('/api/views', () => {
         expect(await listNames({ contains: 'CAFE' })).toEqual(['Café crowd']);
     });
 
-    test('answers unchanged for a known first page until a write', async () => {
+    test('list returns { unchanged: true } for the known hash until a write', async () => {
         const { contentHashOf } = await import('../public/scripts/hash-utils.js');
         const known = async () => contentHashOf((await post('list', {})).body.views);
         let hash = await known();
@@ -106,7 +106,7 @@ describe('/api/views', () => {
         expect((await post('list', { known: hash })).body.unchanged).toBeUndefined();
     });
 
-    test('renames or replaces a view', async () => {
+    test('change renames or replaces a view, skips the commit for no change, 404s an unknown id', async () => {
         const { body: made } = await post('create', { name: 'A', view: { fav: true } });
         const commit = jest.spyOn(user.store.lib.store, 'commit');
         try {
@@ -166,7 +166,7 @@ describe('/api/views', () => {
         expect(await listNames()).toEqual(['Mine']);
     });
 
-    test('reports each write to the change stream once', async () => {
+    test('emits savedViewsEvents \'changed\' once per effective write', async () => {
         const handles = [];
         const listener = handle => handles.push(handle);
         savedViews.savedViewsEvents.on('changed', listener);
@@ -218,7 +218,7 @@ describe('/api/views', () => {
         expect((await post('list', {})).body.views.map(v => Object.keys(v).sort())).toEqual([['id', 'name', 'view'], ['id', 'name', 'view']]);
     });
 
-    test('respaces crowded views keeping their order', async () => {
+    test('move respaces crowded positions and keeps the order', async () => {
         const ids = {};
         for (const name of ['A', 'B', 'C', 'D']) ids[name] = (await post('create', { name, view: {} })).body.id;
         /** @type {string[]} */
@@ -239,7 +239,7 @@ describe('/api/views', () => {
         }
     });
 
-    test('leaves no records behind after a delete', async () => {
+    test('delete removes the view, its conditions, ranges and entries', async () => {
         const { body: made } = await post('create', { name: 'Full', view: FULL });
         const { TYPE } = await import('../src/library-codes.js');
         const lib = user.store.lib;
@@ -262,7 +262,7 @@ describe('/api/views', () => {
         expect((await post('list', {})).body.views[0].view.tags.include).toEqual(['new', 'other']);
     });
 
-    test('rejects an invalid view with its location and reason', async () => {
+    test('rejects an invalid view with reason \'invalid-view\' and its path in detail', async () => {
         const rejected = async (/** @type {object} */ view) => {
             const { status, body } = await post('create', { name: 'X', view });
             expect(status).toBe(400);

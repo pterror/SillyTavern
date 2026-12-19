@@ -9,7 +9,7 @@ describe('SearchReadProgress', () => {
         expect(progress.boundary(['old'])).toBe(-1);
     });
 
-    test('marks the clicked card and newer ones unread on Alt-click', () => {
+    test('unreadThrough marks the given card and newer ones unread', () => {
         const progress = new SearchReadProgress([['newer-page', 0], ['older-page', 50]]);
         progress.unreadThrough(['a', 'b', 'c'], 1, 10);
         expect([...progress.seen.keys()]).toEqual(['older-page', 'c']);
@@ -21,7 +21,7 @@ describe('SearchReadProgress', () => {
     });
 });
 
-test('keeps the divider across a refetch', () => {
+test('searchReadDivider: keeps .search_unread_divider across a re-render', () => {
     const browser = new Window();
     const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, IntersectionObserver: globalThis.IntersectionObserver };
     Object.assign(globalThis, {
@@ -57,7 +57,7 @@ test('keeps the divider across a refetch', () => {
 });
 
 
-test('keeps the divider until navigation after catching up', () => {
+test('searchReadDivider: keeps .search_unread_divider after scrolling back until the query clears', () => {
     const browser = new Window();
     const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, IntersectionObserver: globalThis.IntersectionObserver };
     let intersect;
@@ -117,7 +117,7 @@ test('keeps the divider until navigation after catching up', () => {
 });
 
 
-describe('stepped unread divider geometry', () => {
+describe('unreadDividerPoints', () => {
     const boxes = [
         { left: 10, right: 100, top: 10, bottom: 90 },
         { left: 110, right: 200, top: 10, bottom: 100 },
@@ -143,7 +143,7 @@ describe('stepped unread divider geometry', () => {
 });
 
 
-test('cuts both lines at a caption gap', () => {
+test('unreadDividerSegments: cuts the lines around the caption box', () => {
     expect(unreadDividerSegments([[0, 100], [100, 100], [100, 0], [300, 0]], {
         left: 80, right: 120, top: -10, bottom: 10,
     })).toEqual([
