@@ -909,7 +909,7 @@ function _reportChatOpFailure() {
  */
 async function _chatOpPost(path, body, silent = false) {
     const owner = _currentOwner();
-    if (!owner) throw new Error('_chatOpPost: no character or group selected');
+    if (!owner) throw new Error('No character or group is selected.');
     /** @type {any} */
     let chatWrite;
     try {
@@ -947,7 +947,7 @@ async function _chatOpPost(path, body, silent = false) {
  */
 async function _chatOpPostAccepting(path, body, acceptedStatuses) {
     const owner = _currentOwner();
-    if (!owner) throw new Error('_chatOpPostAccepting: no character or group selected');
+    if (!owner) throw new Error('No character or group is selected.');
     /** @type {any} */
     let chatWrite;
     try {
@@ -1416,7 +1416,7 @@ export async function chatOpAddSwipe(mesId, text, { version = false, typed = fal
  */
 async function _chatOpSendMade(route, fields, { after, before }) {
     const owner = _currentOwner();
-    if (!owner) throw new Error('_chatOpSendMade: no character or group selected');
+    if (!owner) throw new Error('No character or group is selected.');
     const target = after ?? appendTarget(chat.length);
     const result = await _chatOpPost(`/api/chats/message/${route}`, {
         ...fields,

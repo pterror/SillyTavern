@@ -19,7 +19,7 @@ import { applyChanges } from './state-sync.js';
  */
 async function postForOpenChat(path, body) {
     const owner = currentChatOwner();
-    if (!owner) throw new Error('postForOpenChat: no character or group selected');
+    if (!owner) throw new Error('No character or group is selected.');
     const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ...owner, ...body }) });
     const answer = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`${path} responded ${response.status}: ${answer?.error ?? answer?.reason ?? ''}`);
