@@ -4,23 +4,23 @@ import type { ChatOwner } from '@st/protocol';
 import { actions, VIEW } from './protocol.ts';
 import type { AnyPreset, PresetsView, UpstreamKind } from './protocol.ts';
 
-// Where a tab reads and writes presets: the tab, the owner of its chat and its range of settings levels, as the
-// settings area resolves them, so a preset is applied at the level the tab's settings are written at.
+// A tab's chat owner and settings-level range, as the settings area resolves them, so a preset applies at the level
+// the tab's settings are written to.
 export type Scope = ViewContext & { owner: ChatOwner | null; range: { from: string; to: string } };
 
-// Each write answers why nothing was written, or null.
+// Writes resolve to a refusal message, or null on success.
 export type Ports = {
     scopeOf(context: ViewContext): Promise<Scope>;
     all(scope: Scope): Promise<AnyPreset[]>;
     create(scope: Scope, name: string, from: string | null): Promise<string | null>;
     renamePreset(user: User, name: string, to: string): Promise<string | null>;
     removePreset(user: User, name: string): Promise<string | null>;
-    // Stores the preset's statements, replacing those of the one with the name.
+    // Replaces preset `name`'s statements with `settings`.
     putPreset(user: User, name: string, settings: Record<string, unknown>): Promise<string | null>;
-    // Switches the preset on at the top of the range, first; `show`: and takes back that level's own statements of
-    // the settings the preset states, so its values show.
+    // Switches the preset on first at the top of the range. `show` also removes that level's statements of the
+    // preset's settings, so the preset's values take effect.
     applyPreset(scope: Scope, name: string, show: boolean): Promise<string | null>;
-    // Writes the file's values into the preset with the name; `warnings`: what of it couldn't be imported.
+    // Writes `file`'s values into preset `name`. `warnings`: parts that couldn't be imported.
     importUpstream(
         user: User,
         kind: UpstreamKind,

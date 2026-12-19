@@ -5,7 +5,7 @@ import { levelName } from '@st/protocol/levels';
 import { VIEW } from '../protocol.ts';
 import type { AnyPreset, PresetFile, PresetsView } from '../protocol.ts';
 
-// The settings area's view, as far as the list reads it: the slider's levels, a new preset's possible sources.
+// The part of the settings view read here: the slider's levels, which are also the sources a new preset can copy.
 type LevelsView = { levels: { level: string; name: string | null }[] };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -13,8 +13,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isFile = (value: unknown): value is PresetFile =>
     isRecord(value) && typeof value['name'] === 'string' && isRecord(value['settings']);
 
-// Every preset: each renamed, exported or deleted; a new one empty or copying what a level of the slider states, or
-// imported from a file the list exported. A preset is switched on or off on its row of the slider.
+// Lists presets for rename, export and delete; creates one empty, copied from a slider level, or imported from an
+// exported file. Switching a preset on or off happens on the settings slider, not here.
 export function PresetList() {
     const { client, t } = useUi();
     const view = client.view<PresetsView>(VIEW);

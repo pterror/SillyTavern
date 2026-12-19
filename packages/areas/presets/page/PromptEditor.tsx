@@ -64,7 +64,7 @@ export function PromptEditor(props: {
     const set = <K extends keyof PromptDraft>(key: K, value: PromptDraft[K]) =>
         props.state.setDraft((current) => ({ ...current, [key]: value }));
     let alive = true;
-    // Closing the native dialog disposes its widgets; a pending save may not paint a later editor.
+    // Closing the dialog disposes this editor; `alive` keeps a pending save from touching a later one.
     onCleanup(() => {
         alive = false;
     });

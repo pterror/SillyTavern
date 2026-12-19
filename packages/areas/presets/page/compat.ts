@@ -3,7 +3,7 @@ import type { Client } from '@st/page/client';
 import { VIEW, exportedFiles, importWarnings } from '../protocol.ts';
 import type { AnyPreset, PresetsView, UpstreamKind } from '../protocol.ts';
 
-/** What the old page asks of presets: the list of every preset and its changes, and upstream's files in and out. */
+/** Preset access for old code: the preset list, its changes, and upstream file import/export. */
 export function presetsCompat(client: Client) {
     const view = client.view<PresetsView>(VIEW);
     const send = async (type: string, payload: Record<string, unknown>) => {
@@ -12,9 +12,9 @@ export function presetsCompat(client: Client) {
         return result.outcome;
     };
     return {
-        /** Every preset, by name; none until the list is read. */
+        /** [] until the view loads. */
         all: (): AnyPreset[] => view()?.all ?? [],
-        /** Runs `run` each time the list changes, after it is first read. */
+        /** Calls `run` on first load and on each change of the list. */
         watch(run: () => void) {
             createRoot(() => {
                 const list = createMemo(() => {
@@ -26,7 +26,7 @@ export function presetsCompat(client: Client) {
                 });
             });
         },
-        /** Stores the preset's statements of settings, a new preset if none has the name. */
+        /** Writes preset `name`'s settings, creating it if missing. */
         put: async (name: string, settings: Record<string, unknown>, overwrite: boolean) => {
             await send('presets.all.import', { name, settings, overwrite });
         },
@@ -36,7 +36,7 @@ export function presetsCompat(client: Client) {
         switchOn: async (name: string, { show = false }: { show?: boolean } = {}) => {
             await send('presets.all.switchOn', { name, show });
         },
-        /** Answers what of the file couldn't be imported. */
+        /** Resolves to warnings for parts that couldn't be imported. */
         importUpstream: async (kind: UpstreamKind, name: string, file: Record<string, unknown>) =>
             importWarnings(await send('presets.upstream.import', { kind, name, file })),
         exportUpstream: async (kinds: UpstreamKind[]) =>
