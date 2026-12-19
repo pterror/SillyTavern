@@ -4,8 +4,8 @@ import { world_info_position } from './result-bucketing.js';
 const fallback = (/** @type {string} */ field) => newWorldInfoEntryDefinition[field].default;
 
 /**
- * A card book entry's own field for each field of a world's entry, in the order upstream reads a card's book into a
- * world's entries, and the value read when the card entry doesn't have it. `disable` is the card's `enabled`, negated.
+ * World entry field -> card book entry path and fallback, in upstream's card-book import
+ * order. `disable` is `!enabled`.
  * @type {ReadonlyMap<string, { path: string[], fallback: (card: Record<string, any>) => unknown }>}
  */
 const CARD_FIELDS = new Map(Object.entries({
@@ -75,7 +75,7 @@ function at(card, path) {
 }
 
 /**
- * A card book's entry read as a world's entry, as upstream reads a card's book; `index` is its place in the book.
+ * Converts a card book entry to a world entry the way upstream imports a card's book.
  * @param {Record<string, any>} card
  * @param {number} index
  * @returns {Record<string, any>}
@@ -100,7 +100,7 @@ export function cardEntryAsWorld(card, index) {
 export const NOT_IN_CARD_BOOKS = field => `A character's own lorebook has no ${field} for its entries.`;
 
 /**
- * The refusal of a change to `fields` of a card book's entries when one of them is a field they don't have, else null.
+ * The rejection message for the first of `fields` a card book entry can't hold, else null.
  * @param {string[]} fields
  * @returns {string | null}
  */
@@ -110,8 +110,8 @@ export function cardBookError(fields) {
 }
 
 /**
- * The card book entry `card` with the changes from `before` to `after`, two readings of it as a world's entry, written
- * to its own fields; refused when a changed field is one a card book's entry doesn't have.
+ * Applies the diff between `before` and `after` (world-entry views of `card`) to a copy of `card`. Rejects a changed
+ * field not in CARD_FIELDS.
  * @param {Record<string, any>} card
  * @param {Record<string, any>} before
  * @param {Record<string, any>} after
@@ -147,7 +147,6 @@ export function cardEntryToStore(card, before, after) {
 }
 
 /**
- * A new card book entry numbered `id` with the fields of the world's entry `entry` that differ from an empty one.
  * @param {number} id
  * @param {Record<string, any>} entry
  * @returns {Record<string, any> | { rejected: string }}

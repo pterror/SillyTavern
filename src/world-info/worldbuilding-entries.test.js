@@ -17,7 +17,7 @@ const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', direc
 const tab = { user: uiUser, session: 's', actsFor: 's', device: null, chat: null };
 const who = { user: uiUser, session: 's' };
 /**
- * An edit made against the entry as it is now
+ * Applies `change` against the entry's current version.
  * @param {string} book
  * @param {string} entry
  * @param {import('@st/worldbuilding/server').EntryEdit} change

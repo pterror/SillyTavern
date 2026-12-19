@@ -8,11 +8,10 @@ import { entryObject, SLOT } from '../world-info-engine.js';
  */
 
 /**
- * The compatibility boundary for persisted activation references. Consumers receive only exact entry targets or null
- * for unavailable entries; card IDs and storage IDs are deliberately resolved here, never by individual UI paths.
+ * The only place persisted activation refs (card uids, store ids) are resolved; callers get an entry target or null.
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {import('./activation-record.js').EntryRef[]} refs
- * @param {string | null} avatar the reply's character, including original_avatar in group chats
+ * @param {string | null} avatar the reply's character (`original_avatar` in group chats)
  * @returns {Promise<(EntryTarget | null)[]>}
  */
 export async function resolveActivationReferences(lib, refs, avatar) {
@@ -26,7 +25,7 @@ export async function resolveActivationReferences(lib, refs, avatar) {
             stored.forEach(({ entity }, index) => {
                 const entry = entryObject(entity, true);
                 const uid = String(entry.id ?? index);
-                // The card reader takes the first matching ID as well.
+                // First match wins, as in the card reader.
                 if (!embedded.has(uid)) embedded.set(uid, { book: String(book), entry: String(entity.id) });
             });
         }
@@ -40,8 +39,8 @@ export async function resolveActivationReferences(lib, refs, avatar) {
 }
 
 /**
- * Reads a reply's record with every reference resolved through the same compatibility boundary. The saved record is
- * left intact, and missing entries keep their indices so provenance and marked ranges still refer to the right row.
+ * Resolves the refs of `message`'s stored record via resolveActivationReferences without rewriting it. Unresolved
+ * entries keep their index (ref null) so `via` and marked ranges stay aligned.
  * @param {Awaited<ReturnType<typeof import('../user-stores.js').userStore>>} store
  * @param {string} message
  * @returns {Promise<ResolvedActivationRecord | null>}

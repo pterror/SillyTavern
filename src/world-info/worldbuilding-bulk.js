@@ -11,7 +11,6 @@ export function bulkSelection(selection) {
 }
 
 /**
- * The selection's count and the bulk actions of the worldbuilding area, over the store.
  * @param {{ libOf: (user: import('@st/server-ui').User) => Promise<import('../library-engine.js').LibraryEngine> }} wiring
  * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readSelection' | 'startBulk' | 'readBulkJobs' | 'restoreDeleted'>}
  */

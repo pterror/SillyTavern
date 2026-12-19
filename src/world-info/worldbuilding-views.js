@@ -2,7 +2,7 @@ import { ROW_FIELDS, SORTS, WORLD_SORT } from '@st/worldbuilding/protocol';
 import { TYPE } from '../library-codes.js';
 import { USER_VIEWS_FIELD } from '../world-info-engine.js';
 
-// The author's views: a field of the book, carried by a world file as `views`, each target named by its entry's key.
+// Book field for author views; world files carry it as `views`, targets named by entry key.
 export const WORLD_VIEWS_FIELD = 'views';
 
 const VIEW_ID = /^[a-z0-9-]{1,40}$/;
@@ -15,8 +15,8 @@ const kindOf = (/** @type {unknown} */ kind) => (Number.isSafeInteger(kind) && /
 const targetOf = (/** @type {unknown} */ target) => (Number.isSafeInteger(target) && /** @type {number} */ (target) >= 0 ? String(target) : typeof target === 'string' && /^\d+$/.test(target) ? target : null);
 
 /**
- * A stored view as the protocol has it, its targets as stored (keys in a world file, entity ids in the reader's layer);
- * null for anything that isn't one, so a world file's malformed view is left out rather than refused.
+ * Validates a stored view; targets are left as stored (entry keys in world files, entity ids otherwise). Returns null
+ * for malformed input so a bad view in a world file is skipped, not rejected.
  * @param {unknown} value
  * @returns {import('@st/worldbuilding/protocol').SavedView | null}
  */
@@ -120,7 +120,7 @@ function userViewsOf(text) {
 }
 
 /**
- * The world's views as the book stores them, each target its entry's key.
+ * The book's stored views, targets as entry keys.
  * @param {any} entity
  * @returns {unknown[]}
  */

@@ -2,10 +2,10 @@ import { TYPE } from '../library-codes.js';
 import { userStore } from '../user-stores.js';
 
 /**
- * What an entry's trigger and character filters are checked against for one generation: upstream's filter names a
- * character by its avatar file's name without the extension, and a tag by its key.
+ * Context for entry trigger/character filters. Upstream filters name a character by its avatar file name without the
+ * extension, and a tag by its key.
  * @param {import('../users.js').UserDirectoryList | undefined} directories
- * @param {string | null | undefined} avatar the speaking character's
+ * @param {string | null | undefined} avatar the speaking character
  * @param {string} trigger
  * @returns {Promise<{ trigger: string, characterFilename?: string, characterTags?: string[] }>}
  */

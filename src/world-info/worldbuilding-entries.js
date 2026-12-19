@@ -37,7 +37,8 @@ function sameValue(one, other) {
 }
 
 /**
- * The entry's settings fields as stored, each missing one at upstream's default.
+ * ENTRY_SETTINGS_DEFAULTS fields of `entry`, missing ones filled with upstream's default; `differs` if any isn't the
+ * default.
  * @param {Record<string, unknown>} entry
  * @returns {{ settings: Record<string, unknown>, differs: boolean }}
  */
@@ -78,8 +79,7 @@ const firstCharacters = (text, side) => {
 };
 
 /**
- * The sentence a mention stands in: from the sentence's start to the mention, the mention, and from the mention to the
- * sentence's end, each side at most SENTENCE_SIDE_CHARACTERS, cut at a word.
+ * Splits the sentence containing `span` around it; each side is capped at SENTENCE_SIDE_CHARACTERS, cut at a word.
  * @param {string} text
  * @param {[number, number] | undefined} span
  * @returns {{ before: string, mention: string, after: string }}
@@ -135,7 +135,7 @@ const KEY_TAKEN = 'That entry already has that key.';
 const isPattern = key => parseRegexFromString(key) !== null;
 
 /**
- * The key stays where it is in the list and stays a name if it was one; other entries' keys are not touched.
+ * Renames `key` in place; a key listed in `extensions.names` stays listed.
  * @param {Record<string, unknown>} entry
  * @param {string[]} keys
  * @param {string} key
@@ -220,8 +220,8 @@ function changedFilter(filter, change) {
 }
 
 /**
- * Upstream names a character in a filter by its avatar file's name without the extension; this store keys a
- * character by its avatar file, which a card always has as a PNG.
+ * Upstream filters name a character by avatar file name without extension; the store keys by the full file name, and
+ * cards are always PNG.
  * @param {string} key
  */
 const avatarOfFilterKey = key => `${key}.png`;
@@ -246,7 +246,7 @@ async function characterFilterView(lib, entry) {
 }
 
 /**
- * A tag merged into another is named by the one it went into.
+ * A merged tag resolves to the name of the tag it was merged into.
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {string[]} keys
  * @returns {Promise<Map<string, import('@st/protocol/name-styles').Named>>}
@@ -265,7 +265,7 @@ async function tagNamesOf(lib, keys) {
 }
 
 /**
- * @param {Record<string, unknown>} tag a tag's definition
+ * @param {Record<string, unknown>} tag
  * @returns {import('@st/protocol/name-styles').Named | null}
  */
 function tagNamed(tag) {
@@ -289,12 +289,12 @@ function characterLabel(entity) {
  * @typedef {object} EntryPortsWiring
  * @property {(user: import('@st/server-ui').User) => Promise<import('../library-engine.js').LibraryEngine>} libOf
  * @property {(context: import('@st/server-ui').ViewContext, book: bigint) => Promise<import('./references.js').References>} referencesOf
- *   matches with the settings as they resolve for the tab and the book
+ *   uses the match settings resolved for the tab and book
  * @property {(user: import('@st/server-ui').User, texts: string[]) => Promise<{ counts: number[], key: string } | null>} countTokens
  */
 
 /**
- * The pictures' URLs of entries of the book, in their order; null for one with no picture or not in the book.
+ * Picture URL per entry, in order; null when the entry has no picture or isn't in `book`.
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {bigint} book
  * @param {bigint[]} entries
@@ -318,7 +318,6 @@ async function worldKey(lib, book) {
 }
 
 /**
- * The entry actions and the entry view of the worldbuilding area, over the store.
  * @param {EntryPortsWiring} wiring
  * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readEntry' | 'readCardSettings' | 'findCharacters' | 'readKeyEntries' | 'readKeySuggestions' | 'editEntry' | 'createEntry' | 'deleteEntry' | 'restoreEntry' | 'moveEntryToWorld' | 'copyEntryToWorld' | 'duplicateEntry' | 'applySortAsOrder' | 'placeInWorldOrder'>}
  */
@@ -326,8 +325,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
     const actorOf = (/** @type {import('@st/worldbuilding/server').Who} */ who) => ({ user: who.user.handle, session: who.session });
 
     /**
-     * The run of pages of what mentions the entry: the page at `from`, then each page after the one before, looking
-     * through at most `checks` entries in all; the run ends at the page that reaches it.
+     * Reads mention pages from `from` onward until `checks` entries have been checked in total.
      * @param {import('@st/server-ui').ViewContext} context
      * @param {bigint} book
      * @param {bigint} entry
@@ -377,7 +375,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
      * @param {string} book
      * @param {string} entry
      * @param {string} toBook
-     * @param {boolean} keep the entry stays where it is and a copy is made
+     * @param {boolean} keep copy instead of move
      */
     const transferEntry = async (who, book, entry, toBook, keep) => {
         const lib = await libOf(who.user);

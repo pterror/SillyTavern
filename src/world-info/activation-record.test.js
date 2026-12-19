@@ -129,7 +129,7 @@ const books = {
     assert.deepEqual(merged.cut.map(c => c.ref.entry), ['3']);
 }
 
-// The keys that brought each entry into a reply are its own, once each, and none for an entry that did not come up.
+// triggeringKeys: deduplicated per entry; null for an entry not in the record.
 {
     const record = {
         entries: [

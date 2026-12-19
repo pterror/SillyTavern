@@ -1,17 +1,17 @@
 import { mergeApart, mergeDraft } from '../draft-merge.js';
 
 /**
- * An edit made against an older version of an entry, laid over what others changed since: per field, whichever side
- * changed it wins; text both changed merges when the changes are apart; a list of names both changed takes both sides'
- * additions and removals. What can't merge is a conflict, with both sides' values.
+ * Three-way merge of an entry edit made against an older version. Per field: the changed side wins; text changed on
+ * both sides merges when the hunks don't overlap; string lists take both sides' additions and removals. Anything else
+ * is a FieldConflict.
  */
 
-/** The fields whose values are text a person writes, merged where the two changed different places */
+/** Free-text fields, merged hunk-wise. */
 export const TEXT_FIELDS = new Set(['content', 'comment']);
 
 /**
  * @typedef {{ field: string, base: unknown, mine: unknown, theirs: unknown, merged: string | null }} FieldConflict
- * `merged`: for a text field, both texts laid together, a start for merging by hand; else null
+ * `merged`: for text fields, both sides combined as a starting point for a manual merge; else null
  */
 
 const isPlainObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -33,7 +33,7 @@ export function sameValue(one, other) {
 const isNames = (/** @type {unknown} */ v) => Array.isArray(v) && v.every(x => typeof x === 'string') && new Set(v).size === v.length;
 
 /**
- * Both sides' additions and removals, mine placed before what follows them in mine
+ * Applies both sides' additions and removals; an item added in `mine` goes before its next surviving neighbor in `mine`.
  * @param {string[]} base
  * @param {string[]} mine
  * @param {string[]} theirs
@@ -51,11 +51,11 @@ function mergedNames(base, mine, theirs) {
 }
 
 /**
- * @param {string} field the field's path, its names joined with dots
+ * @param {string} field dotted path
  * @param {unknown} base
  * @param {unknown} mine
  * @param {unknown} theirs
- * @param {FieldConflict[]} conflicts gets each field that can't merge
+ * @param {FieldConflict[]} conflicts out: unmergeable fields
  * @returns {unknown}
  */
 function mergedValue(field, base, mine, theirs, conflicts) {
@@ -87,9 +87,9 @@ function mergedValue(field, base, mine, theirs, conflicts) {
 }
 
 /**
- * @param {Record<string, unknown>} base the entry as the edit's version had it
- * @param {Record<string, unknown>} mine the edit applied to that
- * @param {Record<string, unknown>} theirs the entry as it is
+ * @param {Record<string, unknown>} base the entry at the edit's version
+ * @param {Record<string, unknown>} mine `base` with the edit applied
+ * @param {Record<string, unknown>} theirs the current entry
  * @returns {{ merged: Record<string, unknown> } | { conflicts: FieldConflict[] }}
  */
 export function mergeEntry(base, mine, theirs) {
@@ -105,9 +105,9 @@ export function mergeEntry(base, mine, theirs) {
 }
 
 /**
- * With no base to tell what each side changed, every field the edit makes other than it is is a conflict
- * @param {Record<string, unknown>} mine the edit applied to the entry as it is
- * @param {Record<string, unknown>} theirs the entry as it is
+ * Without a base, every field where `mine` differs from `theirs` is a conflict.
+ * @param {Record<string, unknown>} mine the edit applied to the current entry
+ * @param {Record<string, unknown>} theirs the current entry
  * @returns {FieldConflict[]}
  */
 export function unmerged(mine, theirs) {
@@ -121,10 +121,10 @@ export function unmerged(mine, theirs) {
  */
 
 /**
- * The stored entity as of an earlier version, from the entity now and what changed each field and place since
+ * Reconstructs `entity` at an earlier version by undoing the slot changes in `since`.
  * @param {import('../entity-values.js').StoredEntity} entity
  * @param {SlotSince[]} since
- * @returns {import('../entity-values.js').StoredEntity | null} null when the history no longer holds a value it had
+ * @returns {import('../entity-values.js').StoredEntity | null} null when `since` lacks a needed old value
  */
 export function entityAsOf(entity, since) {
     if (since.some(slot => slot.unknown)) return null;

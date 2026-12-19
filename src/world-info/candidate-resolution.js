@@ -107,7 +107,7 @@ async function loadWorldEntries(directories, worldName) {
 const inWorld = (worldName, { uid, ...rest }) => ({ uid, world: worldName, ...rest });
 
 /**
- * An entry as activation reads it: its decorators parsed out of its text, and the hash its timed effects are kept by.
+ * Parses decorators out of `entry.content` and adds `hash`, the key timed effects are stored under.
  * @param {Record<string, any>} entry
  */
 function candidate(entry) {
@@ -117,9 +117,9 @@ function candidate(entry) {
 }
 
 /**
- * The hash a timed effect on `entry` of the world `worldName` is kept by, as activation reads that entry.
+ * The timed-effect key for `entry` of `worldName`, as candidate() computes it during activation.
  * @param {string} worldName
- * @param {Record<string, any>} entry the entry as its world file has it
+ * @param {Record<string, any>} entry as stored in the world file
  * @returns {number}
  */
 export const timedEffectHash = (worldName, entry) => candidate(inWorld(worldName, entry)).hash;

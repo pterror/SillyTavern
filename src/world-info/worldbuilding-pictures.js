@@ -1,7 +1,7 @@
 import { storedImageUrl } from '@st/name-styles/name-style';
 
 /**
- * Every entry card in `read` with its picture's id as the picture's URL.
+ * Replaces each entry card's picture id in `root` with its URL.
  * @template T
  * @param {T} root
  * @returns {T}

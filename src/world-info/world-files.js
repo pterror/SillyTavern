@@ -46,8 +46,8 @@ function fromNovel(book) {
 }
 
 /**
- * An Agnai memory book: `kind: 'memory'`, `entries` of `{ name, entry, keywords, weight, enabled }`; a higher weight is
- * placed later.
+ * An Agnai memory book: `kind: 'memory'`, `entries` of `{ name, entry, keywords, weight, enabled }`; higher weight sorts
+ * later.
  * @param {Record<string, any>} book
  */
 function fromAgnai(book) {
@@ -73,8 +73,8 @@ function risuKeys(keys, regex) {
 
 /**
  * A Risu lorebook: `type: 'risu'`, `data` of `{ key, secondkey, comment, content, alwaysActive, selective, useRegex,
- * insertorder, activationPercent, mode }`; keys are one comma-separated text, or one regular expression with
- * `useRegex`; an entry of mode `folder` groups others and holds no lore.
+ * insertorder, activationPercent, mode }`; `key` is comma-separated, or a single regex when
+ * `useRegex`; `mode: 'folder'` entries are groups with no content.
  * @param {Record<string, any>} book
  */
 function fromRisu(book) {
@@ -117,7 +117,7 @@ function worldInPng(bytes) {
 }
 
 /**
- * The world a file holds: upstream's world file, upstream's PNG with a world in it, or a NovelAI, Agnai or Risu book.
+ * Parses upstream world JSON, an upstream PNG with an embedded world, or a NovelAI, Agnai or Risu book.
  * @param {Buffer} bytes
  * @returns {{ world: Record<string, unknown> } | { rejected: string }}
  */

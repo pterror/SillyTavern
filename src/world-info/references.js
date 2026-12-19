@@ -18,8 +18,7 @@ const LOOSE = { caseSensitive: false, matchWholeWords: false };
  */
 
 /**
- * A cursor: after an entity id (`i`) or a place in the world's order (`p`), and how many entries the reads before it
- * looked through (`n`).
+ * Cursor format: `i<entity id>` or `p<position in world order>`, then optional `n<entries already checked>`.
  * @param {string | undefined} cursor
  * @returns {{ id?: bigint, position?: number, looked: number }}
  */
@@ -90,7 +89,7 @@ export function mention(text, name, target, defaults) {
 }
 
 /**
- * Of overlapping spans the one that starts first is kept, and of those starting together the longest.
+ * Drops overlapping spans: the earliest start wins, ties go to the longest.
  * @param {Link[]} spans
  * @returns {Link[]}
  */
@@ -138,12 +137,10 @@ export class References {
     }
 
     /**
-     * Where `text` writes a name of an entry of `book` other than `entry`: every span of every name, overlapping or not.
-     * The store names the entries whose names the text may write (`textLinkCandidates`) in at most `maxReads` reads,
-     * and the matcher checks each; `complete` is false when the store stopped at that bound, so a name it hadn't
-     * reached may be missing. `reads` is what the store read.
+     * All spans (overlaps included) in `text` naming an entry of `book` other than `entry`. Candidates come from
+     * `textLinkCandidates`, capped at `maxReads` reads; `complete` is false when the cap was hit, so names may be missing.
      * @param {bigint} book
-     * @param {bigint} entry `0n` for a text no entry holds (entity ids start at 1)
+     * @param {bigint} entry `0n` for text not in any entry (entity ids start at 1)
      * @param {string} text
      * @param {{ maxReads?: number }} [bound]
      * @returns {Promise<{ spans: Link[], complete: boolean, reads: number } | null>}
@@ -166,8 +163,7 @@ export class References {
     }
 
     /**
-     * Where `text`, the text of `entry`, writes a name of another entry: the spans of `spans`, of overlapping ones the
-     * one that starts first and of those starting together the longest (`linksAmong`).
+     * spans() reduced to non-overlapping links by linksAmong().
      * @param {bigint} book
      * @param {bigint} entry
      * @param {string} text
@@ -180,12 +176,12 @@ export class References {
     }
 
     /**
-     * What mentions an entry, a page at a time. The index names the texts that can mention it when it can look every
-     * name up (`scanned` false); else the read walks the world in its order. Either way it checks at most
-     * `checksAtMost` entries: `stoppedForBound` says it stopped there with more to look through, from `next`.
+     * One page of entries mentioning `entry`. Uses the name index when every name can be looked up (`scanned` false),
+     * else scans the world in order. Checks at most `checksAtMost` entries; `stoppedForBound` means it hit that cap with
+     * more left, resumable from `next`.
      * @param {bigint} book
      * @param {bigint} entry
-     * @param {{ cursor?: string, limit?: number, withText?: boolean, checksAtMost?: number }} [page] withText: each reference also carries its source's text.
+     * @param {{ cursor?: string, limit?: number, withText?: boolean, checksAtMost?: number }} [page] withText: include the source entry's text in each reference
      * @returns {Promise<{ references: (Reference & { text?: string })[], unlinked: { entry: bigint, name: string }[], scanned: boolean, unresolved: string[], next: string | null, checked: number, lookedThrough: number, stoppedForBound: boolean } | null>}
      */
     async to(book, entry, { cursor, limit = 100, withText = false, checksAtMost = MENTION_CHECKS_PER_REQUEST } = {}) {
@@ -246,11 +242,11 @@ export class References {
             }
         };
         /**
-         * Checks `ids` in order until the page is full or the bound is reached: the cursor after the last checked then,
-         * else undefined to go on.
+         * Checks `ids` in order. Returns the cursor after the last checked id when the page fills or `checksAtMost` is
+         * reached, null when nothing follows, else undefined to continue.
          * @param {bigint[]} ids
          * @param {(at: number) => string} cursorAt
-         * @param {boolean} more whether entries follow `ids`
+         * @param {boolean} more entries follow `ids`
          * @returns {Promise<string | null | undefined>}
          */
         const checkEach = async (ids, cursorAt, more) => {

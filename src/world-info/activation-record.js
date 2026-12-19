@@ -47,8 +47,8 @@ const numberOrNull = value => (typeof value === 'number' && Number.isFinite(valu
 /**
  * @param {import('./activation.js').ActivationTrace} trace
  * @param {object} context
- * @param {{ nodeId: string | null, text: string }[]} context.messages the scanned messages, newest first (depth 0 is the last)
- * @param {string[]} context.injects what each scan inject was, in the order they were added
+ * @param {{ nodeId: string | null, text: string }[]} context.messages newest first (index = depth)
+ * @param {string[]} context.injects in insertion order
  * @param {{ entryRefs: (entries: { world: string, uid: string | number }[]) => Promise<({ book: bigint, entry: bigint } | null)[]> }} context.books
  * @returns {Promise<ActivationRecord | null>}
  */
@@ -139,9 +139,8 @@ export function mergeRecords(before, after) {
 }
 
 /**
- * For each entry, the keys that brought it into the reply `record` belongs to, once each in the order activation found
- * them; null where it didn't come up for it.
- * @param {import('./activation-references.js').ResolvedActivationRecord | null | undefined} record a reply's resolved record
+ * Deduplicated matched keys per entry, in activation order; null for an entry not in `record`.
+ * @param {import('./activation-references.js').ResolvedActivationRecord | null | undefined} record
  * @param {{ book: string, entry: string }[]} entries
  * @returns {(string[] | null)[]}
  */

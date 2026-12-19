@@ -62,7 +62,7 @@ export class WorldbuildingJobs {
             try {
                 step = await this.books.worldbuildingJobStep();
             } catch (error) {
-                console.error('A worldbuilding job step failed; it is tried again when the store next opens.', error);
+                console.error('worldbuilding job step failed; retrying on next store open:', error);
                 return;
             }
             if (!step) {

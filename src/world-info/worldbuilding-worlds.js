@@ -19,7 +19,7 @@ const MAX_NAME_BYTES = 250;
 export const EMBEDDED_NAME_ERROR = `"${EMBEDDED_WORLD_NAME}" is kept for the lorebooks embedded in characters.`;
 const CARD_COPY_ERROR = 'This is a copy of a character\'s embedded lorebook; the character keeps its own.';
 export const CARD_BOOK_ERROR = 'A character\'s own lorebook stays with its character: it isn\'t renamed, copied, exported or used in every chat.';
-// The world's description: a field of the book, carried by a world file and by a card's book as `description`.
+// Book field; world files and card books carry it as `description`.
 const DESCRIPTION_FIELD = 'description';
 
 /**
@@ -42,8 +42,7 @@ const takenError = (/** @type {string} */ name) => `A world named "${name}" alre
 /**
  * @typedef {object} WorldPortsWiring
  * @property {(user: import('@st/server-ui').User) => Promise<import('../library-engine.js').LibraryEngine>} libOf
- * @property {(user: import('@st/server-ui').User, name: string) => Promise<unknown>} userSetting a setting as the user's
- *   level resolves it
+ * @property {(user: import('@st/server-ui').User, name: string) => Promise<unknown>} userSetting resolved at user level
  * @property {(user: import('@st/server-ui').User, name: string, value: unknown) => Promise<void>} stateUserSetting
  * @property {BooksChanged} booksChanged
  * @property {(user: import('@st/server-ui').User, texts: string[]) => Promise<{ counts: number[], key: string } | null>} countTokens
@@ -77,7 +76,7 @@ async function worldKey(lib, book) {
 }
 
 /**
- * The character whose own book `book` is, with its name and the book's, else null.
+ * The character owning card book `entity`, else null.
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {import('../entity-values.js').StoredEntity | null} entity the book
  * @returns {Promise<{ character: bigint, characterName: string, bookName: string } | null>}
@@ -110,7 +109,7 @@ function descriptionOf(book) {
 }
 
 /**
- * A world file's entries without their pictures: an image's id names it only in this user's image store.
+ * Strips entry pictures from a world file on import/export: image ids are only valid in one user's image store.
  * @param {Record<string, unknown>} world
  * @returns {Record<string, unknown>}
  */
@@ -199,7 +198,6 @@ async function withFonts(lib, book, fonts) {
 }
 
 /**
- * The world actions and the worlds views of the worldbuilding area, over the store.
  * @param {WorldPortsWiring} wiring
  * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readWorlds' | 'readWorld' | 'worldName' | 'characterBook' | 'worldNamed' | 'entryOfUid' | 'setWorldDescription' | 'setPicture' | 'openWorld' | 'createWorld' | 'renameWorld' | 'duplicateWorld' | 'deleteWorld' | 'importWorld' | 'exportWorld' | 'setGlobal' | 'markTitleKeysAsNames' | 'declineNameSuggestion' | 'undoMarkTitleKeysAsNames'>}
  */
@@ -431,7 +429,7 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
                 usesByBook.set(id, { key, isGlobal });
             }
             const owner = await ownerOf(lib, user.handle);
-            if (owner === null) throw new Error(`${user.handle} has no settings to choose worlds in`);
+            if (owner === null) throw new Error(`no settings owner for user ${user.handle}`);
             await booksChanged(user, async () => {
                 const before = await chosen(lib, owner, CHOICE.selected);
                 const kept = before.filter(b => usesByBook.get(b.id)?.isGlobal !== false).map(b => b.key);

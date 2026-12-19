@@ -151,7 +151,7 @@ test('reports stopping when a text exceeds its bound', async () => {
 });
 
 /**
- * Counts the entries each read hands back the text of.
+ * Records each worldQuery op, and the entry count of each `entryTexts` read.
  * @param {(texts: number[], ops: string[]) => Promise<void>} body
  */
 async function counting(body) {
@@ -174,7 +174,7 @@ async function counting(body) {
 }
 
 /**
- * Every page from the first, each read at the cursor the one before ends at.
+ * Reads all pages, following `next` cursors.
  * @param {(cursor: string | undefined) => Promise<any>} read
  */
 async function pages(read) {
