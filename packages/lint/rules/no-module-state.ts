@@ -3,7 +3,7 @@ import type { CreateRule } from 'vite-plus/lint/plugins';
 const rule: CreateRule = {
     meta: {
         type: 'problem',
-        messages: { state: "No mutable state at module level: it belongs in the server's view." },
+        messages: { state: "No module-level `let`/`var`; keep state in the server's view." },
     },
     create(context) {
         return {

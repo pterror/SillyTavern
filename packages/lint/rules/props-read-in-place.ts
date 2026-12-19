@@ -4,7 +4,7 @@ const rule: CreateRule = {
     meta: {
         type: 'problem',
         messages: {
-            props: 'Read props where they are used (`props.x`): taken out here, it is read once and never follows.',
+            props: 'Read props in place (`props.x`); a prop copied to a variable is read once and stops tracking.',
         },
     },
     create(context) {

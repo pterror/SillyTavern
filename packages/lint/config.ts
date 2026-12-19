@@ -2,16 +2,16 @@ import path from 'node:path';
 import type { OxlintConfig } from 'vite-plus/lint';
 
 const PAGE_BANNED_GLOBALS = [
-    { name: '$', message: 'No jQuery in the new code.' },
-    { name: 'jQuery', message: 'No jQuery in the new code.' },
-    { name: 'fetch', message: 'Only the client talks to the server: send an action.' },
+    { name: '$', message: 'No jQuery in packages/.' },
+    { name: 'jQuery', message: 'No jQuery in packages/.' },
+    { name: 'fetch', message: 'Only the client talks to the server; send an action.' },
     { name: 'EventSource', message: 'Only the client talks to the server.' },
     { name: 'XMLHttpRequest', message: 'Only the client talks to the server.' },
     { name: 'WebSocket', message: 'Only the client talks to the server.' },
-    { name: 'setTimeout', message: 'Correctness never waits: the server answers or pushes the view.' },
-    { name: 'setInterval', message: 'Correctness never waits: the server answers or pushes the view.' },
-    { name: 'localStorage', message: 'State lives on the server (device state too).' },
-    { name: 'sessionStorage', message: 'State lives on the server.' },
+    { name: 'setTimeout', message: "No timers; wait for the server's answer or push." },
+    { name: 'setInterval', message: "No timers; wait for the server's answer or push." },
+    { name: 'localStorage', message: 'Keep state on the server, device state included.' },
+    { name: 'sessionStorage', message: 'Keep state on the server.' },
 ];
 
 const STORAGE_AND_JQUERY = new Set(['$', 'jQuery', 'localStorage', 'sessionStorage']);
@@ -51,9 +51,8 @@ export const lintConfig = {
             files: ['packages/ui/test/**', 'packages/page/test/**', 'packages/areas/*/page/**/*.test.{ts,tsx}'],
             rules: { 'no-restricted-globals': 'off' },
         },
-        // The settings' declaration modules and their generated index, which the page loads as served, by their paths in
-        // the repository: the index imports every declaration module, a declaration module only setting.js
-        // (scripts/settings-index.mjs checks it).
+        // The page loads these unbundled, by repository path. settings-index.js imports every `settings.js`; each
+        // `settings.js` imports only setting.js (checked by scripts/settings-index.mjs).
         {
             files: ['packages/areas/settings/settings-index.js', 'packages/areas/*/settings.js'],
             rules: { 'st/declared-imports': 'off' },

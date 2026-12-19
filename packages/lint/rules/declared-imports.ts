@@ -37,9 +37,9 @@ const rule: CreateRule = {
     meta: {
         type: 'problem',
         messages: {
-            outside: 'This leaves the package. Import another package by its name, and declare it in package.json.',
+            outside: 'Import leaves the package; import the other package by name and declare it in package.json.',
             undeclared: "`{{name}}` is not in this package's package.json.",
-            noPackage: 'This file is in no package.',
+            noPackage: 'No package.json above this file.',
         },
     },
     create(context) {
