@@ -45,8 +45,7 @@ export function getCharacterWorldLink(directories, character) {
 
 
 /**
- * Reads a World Info file and returns its contents (upstream's export, on this thread: the book is read from one
- * state of the user's store, opened here when no read has opened it yet).
+ * Reads a World Info file (upstream export). Synchronous: reads this thread's store state, opening it if needed.
  * @param {import('./users.js').UserDirectoryList} directories User directories
  * @param {string} worldInfoName Name of the World Info file
  * @param {boolean} allowDummy If true, returns an empty object if the file doesn't exist

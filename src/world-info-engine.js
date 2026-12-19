@@ -79,7 +79,7 @@ export const nameSuggestionVisible = nameSuggestion => nameSuggestion.state === 
 /**
  * @typedef {{ delete: true } | { set: Record<string, unknown> } | { moveTo: { kind: string, target: string } } | { alsoPutIn: { kind: string, target: string } } | { moveToWorld: string } | { copyToWorld: string } | { fillTitles: true }} BulkAction
  * @typedef {{ entries: string[] } | { world: true } | { query: string, chips: { kind: string, target: string, depth: 'directly' | 'anyDepth' }[] }} BulkSelected
- * `set`: a delete's own id, which its deletions are kept under for undoing (`restoreSet`), the same in every step.
+ * `set`: the delete's id; its deletions are stored under it for `restoreSet`. Constant across steps.
  * @typedef {{ action: BulkAction | { restoreSet: string }, selected: BulkSelected, except: string[], actor: Actor | null, set?: string }} BulkJob
  */
 
@@ -107,13 +107,13 @@ export const SLOT = Object.freeze({ characterBook: 'c', originalData: 'o' });
 /** @typedef {'world' | 'card'} BookForm */
 
 /**
- * An edit that can't merge with what was changed since its version: the version it now is, and each field both
- * changed, as a world's entry has it
+ * An edit that conflicts with changes since its base version: the current version, and each field changed on both
+ * sides (world entry form).
  * @typedef {{ version: bigint, fields: import('./world-info/entry-merge.js').FieldConflict[] }} EntryConflict
  */
 
 /**
- * The character whose own book `book` is, else null.
+ * Returns the owning character's id if `book` is a character's own book, else null.
  * @param {{ type: number, key: string }} book
  * @returns {bigint | null}
  */
@@ -142,7 +142,7 @@ export function isCardBookCopy(book) {
 }
 
 /**
- * Books in the order of the files their names would have had.
+ * Compares book names by their file names (`bookKey`).
  * @param {string} a
  * @param {string} b
  */
@@ -203,14 +203,14 @@ const CARD_ENTRY_STAYS_ERROR = 'An entry doesn\'t move into or out of a characte
 const TRANSFER_TARGET_MISSING = 'That world no longer exists.';
 
 /**
- * The world a bulk action copies or moves the selected entries to, or null when it doesn't.
+ * Target world id of a `moveToWorld`/`copyToWorld` bulk action, else null.
  * @param {BulkAction} action
  * @returns {bigint | null}
  */
 const TITLE_FROM_KEYS_AT_MOST = 100;
 
 /**
- * An entry with no title takes its keys, joined, as its title; one with a title, or with no keys, is left as it is.
+ * For an untitled entry with keys, returns `comment` set to its joined keys; otherwise `{}`.
  * @param {Record<string, unknown>} entry
  * @returns {{ comment?: string }}
  */
@@ -221,9 +221,9 @@ const titleFromKeys = entry => {
 };
 
 const transferTargetOf = action => ('moveToWorld' in action ? BigInt(action.moveToWorld) : 'copyToWorld' in action ? BigInt(action.copyToWorld) : null);
-// The world's picture: the id of an image in the user's image store. Not part of a world file.
+// Image id in the user's image store. Not exported in world files.
 export const WORLD_PICTURE_FIELD = `${EXTENSION_MARK}picture`;
-// The reader's layer over the world's views: never part of a world file.
+// Per-user view settings. Never exported in world files.
 export const USER_VIEWS_FIELD = `${EXTENSION_MARK}views`;
 const BULK_JOB_FIELD = `${EXTENSION_MARK}bulkJob:`;
 const BULK_JOB_CURSOR_FIELD = `${EXTENSION_MARK}bulkJobCursor:`;
@@ -239,7 +239,7 @@ export const FONT_FIELD = `${EXTENSION_MARK}font:`;
 const isFontField = (/** @type {unknown} */ field) => typeof field === 'string' && field.startsWith(FONT_FIELD);
 
 /**
- * A look as it is stored: what passes the sanitizer; a value of another shape is kept as written and holds no look.
+ * Sanitized name style to store; values the sanitizer rejects are stored as given and have no effect.
  * @param {unknown} value
  */
 export const nameStyleToStore = value => storedNameStyle(value, 'any').nameStyle ?? value;
@@ -281,7 +281,7 @@ export function sharedNameStylesOfFields(values) {
 
 /**
  * @param {unknown} value
- * @returns {boolean} whether it is a world file's fonts, which only an export and an import carry
+ * @returns {boolean} whether `value` is a world file font list (only present in exports and imports)
  */
 export function isFontList(value) {
     return Array.isArray(value) && value.every(font => isPlainObject(font) && typeof font.id === 'string' && typeof font.name === 'string');
@@ -614,7 +614,7 @@ export function entryObject(e, owned, keyOfEntity) {
 }
 
 /**
- * The entry as a world's entry: a character's own book's entry is read from its card fields.
+ * Reads `e` in world entry form; a character book's entry is converted from its card fields.
  * @param {import('./entity-values.js').StoredEntity} e
  * @param {BookForm} form
  * @returns {Record<string, any>}
@@ -626,7 +626,7 @@ export function entryAsWorld(e, form) {
 }
 
 /**
- * What to store for the entry `e` changed from `current`, `entryAsWorld`'s reading of it, to `next`.
+ * Values to store for `e` when it changes from `current` (as read by `entryAsWorld`) to `next`.
  * @param {import('./entity-values.js').StoredEntity} e
  * @param {BookForm} form
  * @param {Record<string, any>} current
@@ -862,8 +862,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * A character's own book as a world file reads it: each entry in a world's fields, its relations naming their
-     * targets by key.
+     * A character's own book in world file form, with relation targets named by key.
      * @param {bigint} book
      * @returns {Promise<{ entries: Record<string, unknown> }>}
      */
@@ -1028,7 +1027,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Refused when a book of that name exists, checked in the write's own lane.
+     * Returns 'taken' if a book with `name` exists (checked inside the write lane).
      * @param {string} name
      * @param {Record<string, unknown>} data
      * @param {Actor | null} [actor]
@@ -1132,8 +1131,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Characters, chats, personas and the worlds used in every chat name a world by its id, so a rename changes only its
-     * name; the characters' identity hashes, which cover the name their card carries, are written again with it.
+     * References to a world are by id, so a rename only changes its name. Characters' identity hashes include the
+     * name on their card, so they are rewritten too.
      * @param {string} name
      * @param {string} newName
      * @returns {Promise<'ok' | 'missing' | 'taken'>}
@@ -1152,8 +1151,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * `there`: the placeholder a card naming a world that didn't exist made under the new name, whose links the renamed
-     * world takes over.
+     * `there`: a placeholder under the new name (from a card linking a missing world); the renamed world takes over
+     * its links.
      * @param {bigint} id
      * @param {{ id: bigint } | null} there
      * @param {string} from
@@ -1221,7 +1220,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs in the book's lane. `also` is committed with the changes, even when they change nothing.
+     * Must run in the book's lane. `also` is committed with the changes even if they are no-ops.
      * @param {bigint} book
      * @param {{ uid: string | number, base_hash?: number | null, data?: object | null }[]} entryChanges
      * @param {{ key: string, base_hash?: number | null, value?: unknown }[]} fieldChanges
@@ -1441,9 +1440,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Changes one entry of a world, named by entity ids, as `edit` says. With `baseVersion`, the edit was made against that
-     * version of the entry: it applies to the entry as that version had it, and is laid over what other sessions than
-     * the actor's changed since, or refused with both sides of each field that can't merge.
+     * Applies `edit` to an entry by entity ids. With `baseVersion`, `edit` runs on the entry at that version and is
+     * merged with other sessions' changes since; unmergeable fields return a conflict.
      * @param {bigint} book
      * @param {bigint} entry
      * @param {(current: Record<string, unknown>) => Record<string, unknown> | { rejected: string }} edit
@@ -1481,7 +1479,7 @@ export class WorldInfoEngine {
     /**
      * @param {import('./entity-values.js').StoredEntity} e
      * @param {BookForm} form
-     * @param {Record<string, unknown>} current the entry as it is, as a world's entry
+     * @param {Record<string, unknown>} current the current entry, world entry form
      * @param {(current: Record<string, unknown>) => Record<string, unknown> | { rejected: string }} edit
      * @param {Actor | null} actor
      * @param {bigint} baseVersion
@@ -1504,8 +1502,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Moves an entry in the world's order to right after `after`, or first when `after` is null, in one commit; entries
-     * that share `after`'s place and come after it move to make room.
+     * Moves `entry` to right after `after` (first if null) in one commit, shifting entries that tie with `after` and
+     * follow it.
      * @param {bigint} book
      * @param {bigint} entry
      * @param {bigint | null} after
@@ -1530,9 +1528,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Renumbers every entry's order by its place in `sort`: the first gets `start`, each next one `step` less (to no
-     * less than 0), or more when `ascending`. The order is read whole first, then written a chunk a commit, all in the
-     * world's lane, so nothing else writes the world between the read and the last chunk.
+     * Renumbers every entry's `order` by `sort`: the first gets `start`, each next `step` less (min 0), or more when
+     * `ascending`. Reads all, then commits in chunks, inside the world's lane so no other write interleaves.
      * @param {bigint} book
      * @param {{ by: string, descending: boolean }} sort
      * @param {{ start: number, step: number, ascending: boolean }} numbering
@@ -1577,8 +1574,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Makes an entry right after `after` in the world's order (last without one), with `relation` if given, in one
-     * commit. Entries that share `after`'s place in the order and come after it move to make room.
+     * Creates an entry right after `after` (last if null), with optional `relation`, in one commit, shifting entries
+     * that tie with `after` and follow it.
      * @param {bigint} book
      * @param {{ after: bigint | null, entry: Record<string, unknown>, relation: { kind: number, target: bigint } | null }} made
      * @param {number} loopCheckLimit
@@ -1590,7 +1587,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Copies an entry of a world, the copy placed right after it with its fields, keys and relations.
+     * Duplicates `entry` (fields, keys, relations) right after the original.
      * @param {bigint} book
      * @param {bigint} entry
      * @param {number} loopCheckLimit
@@ -1609,7 +1606,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs in the book's lane: `createEntryIn`'s write.
+     * Write step of `createEntryIn`; must run in the book's lane.
      * @param {bigint} book
      * @param {BookForm} form
      * @param {(records: object[]) => Promise<unknown>} commit
@@ -1675,11 +1672,11 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Deletes one entry of a world, named by entity ids, as it is stored now (apply's delete).
+     * Deletes an entry by entity ids, at its current version (the delete path of `apply`).
      * @param {bigint} book
      * @param {bigint} entry
      * @param {Actor | null} [actor]
-     * @param {bigint | null} [deleteSet] the delete's own id, which the entry is kept under
+     * @param {bigint | null} [deleteSet] delete id the entry is stored under for undo
      * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | { rejected: string } | 'missing' | 'no entry'>}
      */
     async deleteEntryById(book, entry, actor = null, deleteSet = null) {
@@ -1769,7 +1766,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * An entry of a world named by its file name, as a world file writes it: its relations name their targets by key.
+     * Reads an entry of world `name` in world file form, with relation targets named by key.
      * @param {string} name
      * @param {string | number} uid
      * @returns {Promise<{ book: bigint, id: bigint, entry: Record<string, unknown> } | 'missing' | 'no entry'>}
@@ -1941,7 +1938,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs in the book's lane. Restores one deleted entry of the book, under its own number when that is free.
+     * Restores one deleted entry, keeping its uid if free. Must run in the book's lane.
      * @param {bigint} book
      * @param {bigint} id
      * @param {(records: object[]) => Promise<void>} commit
@@ -1981,8 +1978,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * A new delete's own id: the id the next change will have, which the delete's first deletion takes, so no other
-     * delete has it.
+     * New delete id: the next change id, which the delete's first deletion uses, so it is unique among deletes.
      * @returns {Promise<bigint>}
      */
     async newDeleteSet() {
@@ -1990,8 +1986,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Restores the entries of the book a delete took (its set), after stopping that delete if it is still running: a
-     * chunk in this request, the rest as a job.
+     * Restores the entries deleted under `set`, stopping that delete first if still running. The first chunk runs in
+     * this request, the rest as a job.
      * @param {bigint} book
      * @param {bigint} set
      * @param {Actor} actor
@@ -2019,8 +2015,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs in the book's lane. One chunk of restoring a delete's set: each entry its own commit, then the job's fields,
-     * written when more is left and deleted (if `stored`) when not.
+     * One chunk of a restore job: one commit per entry, then the job fields, written if more is left, else deleted
+     * (if `stored`). Must run in the book's lane.
      * @param {bigint} book
      * @param {number} job
      * @param {BulkJob} state
@@ -2183,9 +2179,9 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs `write` in the book's lane: a world's, or for a character's own book its character's. `write` commits
-     * through the `commit` it is given, never the store's own: for a character's own book each commit carries the
-     * character's identity hash and data size as the card reads after it.
+     * Runs `write` in the book's lane (the character's lane for a character's own book). `write` must commit via the
+     * given `commit`, not the store's: for a character's own book it adds the card's updated identity hash and data
+     * size to each commit.
      * @param {bigint} book
      * @param {(form: BookForm, commit: (records: object[]) => Promise<unknown>) => Promise<T>} write
      * @returns {Promise<T | 'missing'>}
@@ -2211,7 +2207,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Whether `book` is a world or a character's own book, and the character that owns it.
+     * Returns the form of `book` and its owning character, if any.
      * @param {bigint} book
      * @returns {Promise<{ form: BookForm, character: bigint | null } | null>}
      */
@@ -2354,9 +2350,9 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs in the book's lane.
+     * Must run in the book's lane.
      * @param {bigint} book
-     * @param {(records: object[]) => Promise<unknown>} commit the lane's
+     * @param {(records: object[]) => Promise<unknown>} commit the lane's commit
      * @returns {Promise<{ ran: boolean, ended: boolean }>}
      */
     async nameSuggestionChunk(book, commit) {
@@ -2375,14 +2371,13 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Starts a bulk action over what `selection` selects, running its first chunk in this request; the rest runs as a
-     * job.
+     * Starts a bulk action on `selection`. The first chunk runs in this request, the rest as a job.
      * @param {bigint} book
      * @param {{ selected: BulkSelected, except: string[] }} selection
      * @param {BulkAction} action
      * @param {number} loopCheckLimit
      * @param {Actor | null} [actor]
-     * @param {bigint | null} [deleteSet] a delete's own id, which the entries it deletes are kept under
+     * @param {bigint | null} [deleteSet] delete id the deleted entries are stored under for undo
      * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | { rejected: string } | 'missing'>}
      */
     startBulk(book, { selected, except }, action, loopCheckLimit, actor = null, deleteSet = null) {
@@ -2445,7 +2440,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * The bulk jobs running in a world, in the order they were started.
+     * Running bulk jobs in `book`, oldest first.
      * @param {bigint} book
      * @returns {Promise<{ job: number, action: BulkAction, done: number }[]>}
      */
@@ -2456,7 +2451,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * How many entries `selection` selects, counted up to `cap`; a chips-only walk reads at most `walkSteps` keys.
+     * Counts entries in `selection`, up to `cap`; a chips-only walk reads at most `walkSteps` keys.
      * @param {bigint} book
      * @param {{ selected: BulkSelected, except: string[] }} selection
      * @param {number} cap
@@ -2468,8 +2463,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs in the book's lane. One chunk of a bulk job from `at`, committed with the job's own fields: written when
-     * more is left, deleted (if `stored`) when this chunk is the last.
+     * One chunk of a bulk job from `at`, committed with the job fields: written if more is left, else deleted (if
+     * `stored`). Must run in the book's lane.
      * @param {bigint} book
      * @param {number} job
      * @param {BulkJob} state
@@ -2532,8 +2527,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs `write` in the lanes of both worlds, which must both be worlds (not a character's own book) and still exist;
-     * else it answers 'missing' for the source and refuses for the target.
+     * Runs `write` in both worlds' lanes. Both must exist and be worlds (not character books): returns 'missing' for a
+     * bad source, `{ rejected }` for a bad target.
      * @template T
      * @param {bigint} book
      * @param {bigint} toBook
@@ -2556,8 +2551,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs in both worlds' lanes. One chunk of copying or moving the selected entries to another world: each becomes a
-     * new entry at the end of that world, without its relations; a move deletes the original in the same commit.
+     * One chunk of a copy/move job; must run in both worlds' lanes. Each entry is appended to `toBook` without its
+     * relations; a move deletes the original in the same commit.
      * @param {bigint} book
      * @param {bigint} toBook
      * @param {number} job
@@ -2610,8 +2605,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * The records that make `e` a new entry of `toBook`, the `index`th placed after what `numbers` read there: its
-     * fields as written, without its relations, under the next free key, last in the world's order.
+     * Records creating a copy of `e` in `toBook` without its relations, as the `index`th new entry after `numbers`:
+     * next free key, last in order.
      * @param {import('./entity-values.js').StoredEntity} e
      * @param {bigint} toBook
      * @param {{ freeKey: number, maxIndex: number | null, lastPosition: number | null }} numbers
@@ -2700,7 +2695,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Changes one entry's relations by each edit in turn, in one commit: all of them or, refused, none.
+     * Applies `edits` to one entry's relations in one commit, atomically: all or none.
      * @param {bigint} book
      * @param {{ change: 'add' | 'move' | 'remove' | 'setWeak', entry: bigint, kind: number, target: bigint, newTarget?: bigint, after?: bigint | null, before?: bigint | null, weak?: boolean }[]} edits all of the same entry
      * @param {number} loopCheckLimit
@@ -2709,7 +2704,7 @@ export class WorldInfoEngine {
      */
     changeRelations(book, edits, loopCheckLimit, actor = null) {
         const edit = edits[0];
-        if (!edit || edits.some(one => one.entry !== edit.entry)) throw new Error('changeRelations changes one entry\'s relations.');
+        if (!edit || edits.some(one => one.entry !== edit.entry)) throw new Error('changeRelations: edits must target one entry');
         return this.inWorld(book, async (form, commit) => {
             /** @type {{ before: string | null, json: string } | null} */
             let edited = null;
@@ -2743,7 +2738,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * The owner's entity and its own book of `slot` as they will be once `records` are committed.
+     * The owner's entity and its `slot` book as they will be after `records` commit.
      * @param {bigint} owner
      * @param {string} slot
      * @param {object[]} records
