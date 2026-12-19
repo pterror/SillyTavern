@@ -82,7 +82,7 @@ async function openBulkTagPopup(page, avatars) {
     }, avatars);
 }
 
-test.describe('bulk tag popup on unloaded characters', () => {
+test.describe('bulkTagPopupHandler on uncached characters', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
@@ -115,7 +115,7 @@ test.describe('bulk tag popup on unloaded characters', () => {
         await expect(page.locator('[id$=-bulkTagList] .tag')).toHaveCount(0);
     });
 
-    test('tags a loaded and an unloaded character together', async ({ page }) => {
+    test('tags a cached and an uncached character together', async ({ page }) => {
         const cachedAvatar = await createUncachedCharacter(page, 'BulkTagCached');
         await cacheCharacters(page, [cachedAvatar]);
         const uncachedAvatar = await createUncachedCharacter(page, 'BulkTagMixed');
@@ -132,7 +132,7 @@ test.describe('bulk tag popup on unloaded characters', () => {
         }, cachedAvatar)).toContain('mixed');
     });
 
-    test('removes a shared tag and resets on the server', async ({ page }) => {
+    test('removes a shared tag and resets tags on the server', async ({ page }) => {
         const first = await createUncachedCharacter(page, 'BulkTagC');
         const second = await createUncachedCharacter(page, 'BulkTagD');
         await createUncachedTag(page, 'x', 'X');

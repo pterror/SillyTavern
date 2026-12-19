@@ -64,10 +64,10 @@ async function residentTagNames(page, avatar) {
     }, avatar);
 }
 
-test.describe('tag assignment vs a stale character reload', () => {
+test.describe('/api/tags/assign vs a stale getOneCharacter', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('keeps an assignment saved after the reload was fetched', async ({ page }) => {
+    test('keeps a tag assigned after the reload response was read', async ({ page }) => {
         const avatar = await openNewCharacter(page);
         const reload = await startStaleReload(page, avatar);
 
@@ -79,7 +79,7 @@ test.describe('tag assignment vs a stale character reload', () => {
         expect(await residentTagNames(page, avatar)).toContain('stale-reload-saved');
     });
 
-    test('keeps an assignment still saving when a reload lands', async ({ page }) => {
+    test('keeps a tag whose assign is in flight when the reload lands', async ({ page }) => {
         const avatar = await openNewCharacter(page);
         const reload = await startStaleReload(page, avatar);
 

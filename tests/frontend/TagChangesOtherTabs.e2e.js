@@ -135,10 +135,10 @@ async function selectCharacter(page, avatar) {
 
 const STREAM_SETTLE_MS = 4000;
 
-test.describe('tag changes from another tab', () => {
+test.describe('/api/tags/changes from another tab', () => {
     test.setTimeout(180000);
 
-    test('mirrors a tag created, edited and deleted in another tab', async ({ page, browser }) => {
+    test('updates tagsStore and #tag_view_list in place on create, edit and delete', async ({ page, browser }) => {
         await loadApp(page);
         const { other, close } = await openOtherTab(browser);
         try {
@@ -168,7 +168,7 @@ test.describe('tag changes from another tab', () => {
         }
     });
 
-    test('applies a merge to a loaded character whose tag was never fetched', async ({ page, browser }) => {
+    test('applies a merge to a cached character whose tag is not in tagsStore', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const from = 'tag-other-tabs-unread-from';

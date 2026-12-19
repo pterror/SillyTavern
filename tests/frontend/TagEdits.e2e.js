@@ -137,14 +137,14 @@ async function storedCharacterTagIds(page, avatar) {
 
 const FAIL = { status: 500, body: '{}' };
 
-test.describe('tag edits', () => {
+test.describe('tag manager and #tagInput edits', () => {
     test.setTimeout(180000);
 
-    test('adds a new tag only once the server stores it', async ({ page }) => {
+    test('adds a .tag_view_create row only after /api/tags/create succeeds', async ({ page }) => {
         await loadApp(page);
         await openTagManagement(page);
         const rows = page.locator('#tag_view_list .tag_view_item');
-        // The dialog may show before its first page of tags is drawn.
+        // #tag_view_list can open before its first page of rows renders.
         await expect(rows).not.toHaveCount(0);
         const rowsBefore = await rows.count();
         const tagsBefore = await page.evaluate(async () => (await import('/scripts/tags.js')).tagsStore.getAll().length);
@@ -166,7 +166,7 @@ test.describe('tag edits', () => {
         expect(await pageTag(page, id)).toEqual(expect.objectContaining({ name }));
     });
 
-    test('keeps a failed rename marked across a reload', async ({ browser, page }) => {
+    test('keeps a failed rename marked .tag_view_name_unsaved across a reload', async ({ browser, page }) => {
         const id = 'edit-rename-failed';
         await createTags(browser, [{ id }]);
         await loadApp(page);
@@ -200,7 +200,7 @@ test.describe('tag edits', () => {
         await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`)).not.toHaveClass(/tag_view_name_unsaved/);
     });
 
-    test('reverts and reports a failed folder type change', async ({ browser, page }) => {
+    test('reverts and reports a failed .tag_as_folder change', async ({ browser, page }) => {
         const id = 'edit-folder';
         await createTags(browser, [{ id }]);
         await loadApp(page);
@@ -224,7 +224,7 @@ test.describe('tag edits', () => {
         await expect(button).not.toHaveAttribute('title', titleBefore);
     });
 
-    test('reverts a failed tag assignment or removal', async ({ browser, page }) => {
+    test('reverts a failed /api/tags/assign or /api/tags/unassign', async ({ browser, page }) => {
         const id = 'edit-assign';
         await createTags(browser, [{ id }]);
         await loadApp(page);
@@ -257,7 +257,7 @@ test.describe('tag edits', () => {
         expect(await storedCharacterTagIds(page, avatar)).toEqual([id]);
     });
 
-    test('assigns a typed new tag only once the server stores it', async ({ page }) => {
+    test('assigns a new tag typed in #tagInput only after /api/tags/create succeeds', async ({ page }) => {
         const tagName = 'edit-input-new';
         await loadApp(page);
         const avatar = await openNewCharacter(page, 'TagEditsShowServerStateNew');

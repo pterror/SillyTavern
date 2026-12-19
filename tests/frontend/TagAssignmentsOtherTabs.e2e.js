@@ -117,10 +117,10 @@ function recordTagRequests(page) {
 
 const STREAM_SETTLE_MS = 4000;
 
-test.describe('tag assignments from another tab', () => {
+test.describe('/api/tags/assignment-changes from another tab', () => {
     test.setTimeout(180000);
 
-    test('adds and removes the tag on the open character with the list hidden', async ({ page, browser }) => {
+    test('adds and removes a tag on the selected character with the Characters tab hidden', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const tagId = 'tag-assign-other-tabs-char';
@@ -152,7 +152,7 @@ test.describe('tag assignments from another tab', () => {
         }
     });
 
-    test('adds and removes the tag on a loaded group with the list hidden', async ({ page, browser }) => {
+    test('adds and removes a tag on a cached group with the Characters tab hidden', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const tagId = 'tag-assign-other-tabs-group';
@@ -209,7 +209,7 @@ test.describe('tag assignments from another tab', () => {
         }
     });
 
-    test('refetches all loaded entities when the log outgrows them', async ({ page, browser }) => {
+    test('refetches /api/tags/for for all cached entities on hasMore past the log', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const tagId = 'tag-assign-other-tabs-far-behind';
@@ -247,7 +247,7 @@ test.describe('tag assignments from another tab', () => {
         }
     });
 
-    test('reports and drops a tag deleted in another tab on assign', async ({ page, browser }) => {
+    test('addTagsToEntity: warns and drops tags deleted or merged in another tab', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const merged = 'tag-assign-other-tabs-merged';

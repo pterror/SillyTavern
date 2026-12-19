@@ -140,10 +140,10 @@ function recordTagWrites(page) {
     return writes;
 }
 
-test.describe('tag drag in Manage Tags', () => {
+test.describe('tag manager .drag-handle reorder', () => {
     test.setTimeout(180000);
 
-    test('keeps handle focus and sends one intent per keyboard move', async ({ browser, page }) => {
+    test('sends one /api/tags/move per ArrowUp and keeps handle focus', async ({ browser, page }) => {
         const [a, b, c] = ['a', 'b', 'c'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async other => {
             await createTag(other, a, 9501);
@@ -197,7 +197,7 @@ test.describe('tag drag in Manage Tags', () => {
         expect(await visibleOrder(page)).toEqual([a, b]);
     });
 
-    test('sends one move in Manual mode and keeps unseen tags', async ({ browser, page }) => {
+    test('sends one /api/tags/move in manual mode and keeps tags not in tagsStore', async ({ browser, page }) => {
         const [a, b, c, z] = ['a', 'b', 'c', 'z'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async (other) => {
             await createTag(other, a, 9001);
@@ -222,7 +222,7 @@ test.describe('tag drag in Manage Tags', () => {
         await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
     });
 
-    test('reverts and explains a rejected move', async ({ browser, page }) => {
+    test('reverts and warns on a move before a deleted tag', async ({ browser, page }) => {
         const [a, b, c] = ['a', 'b', 'c'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async (other) => {
             await createTag(other, a, 9201);
@@ -244,7 +244,7 @@ test.describe('tag drag in Manage Tags', () => {
         await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
     });
 
-    test('reverts and reports a failed move', async ({ browser, page }) => {
+    test('reverts and shows an error on a failed /api/tags/move', async ({ browser, page }) => {
         const [a, b] = ['a', 'b'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async (other) => {
             await createTag(other, a, 9301);
@@ -263,7 +263,7 @@ test.describe('tag drag in Manage Tags', () => {
         expect(await serverManualOrder(page, [a, b])).toEqual([a, b]);
     });
 
-    test('sends one reorder from Alphabetical mode and switches to Manual', async ({ browser, page }) => {
+    test('sends one /api/tags/reorder in alphabetical mode and switches to manual', async ({ browser, page }) => {
         const [a, b, c] = ['a', 'b', 'c'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async (other) => {
             await createTag(other, a, 9403);

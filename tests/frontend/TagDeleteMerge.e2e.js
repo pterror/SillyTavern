@@ -170,10 +170,10 @@ async function pageTagDefinitionIds(page) {
     return page.evaluate(async () => (await import('/scripts/tags.js')).tagsStore.getAll().map(t => t.id));
 }
 
-test.describe('tag deletion in the tag manager', () => {
+test.describe('tag manager .tag_delete', () => {
     test.setTimeout(180000);
 
-    test('sends the merge target and applies it to unloaded cards', async ({ browser, page }) => {
+    test('sends mergeInto and applies it to uncached characters', async ({ browser, page }) => {
         const fixture = await withSetupPage(browser, async (setup) => {
             const deleted = await createTag(setup, 'deleted');
             const target = await createTag(setup, 'target');
@@ -350,7 +350,7 @@ test.describe('tag deletion in the tag manager', () => {
         }, fixture);
         expect(stored).toEqual({ deleted: null, target: 'SELECTED' });
     });
-    test('does not delete on Enter in merge search', async ({ browser, page }) => {
+    test('does not delete on Enter in the merge search', async ({ browser, page }) => {
         const id = await withSetupPage(browser, setup => createTag(setup, 'cancel'));
         await loadApp(page);
         await openCharactersPage(page);

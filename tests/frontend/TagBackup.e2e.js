@@ -47,7 +47,7 @@ async function createUncachedCharacter(page, name) {
     }, name);
 }
 
-test('includes characters and tags the page has not loaded', async ({ page }) => {
+test('.tag_view_backup: includes uncached characters and tags', async ({ page }) => {
     await loadApp(page);
     await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     await page.route('**/api/tags/changes', route => route.fulfill({ status: 500 }));
@@ -68,7 +68,7 @@ test('includes characters and tags the page has not loaded', async ({ page }) =>
     expect(backup.tag_map[avatar]).toEqual([tagId]);
 });
 
-test('reports a failed backup without downloading it', async ({ page }) => {
+test('.tag_view_backup: shows an error toast and downloads nothing on a 500', async ({ page }) => {
     await loadApp(page);
     await page.route('**/api/tags/backup', route => route.fulfill({ status: 500 }));
     let downloads = 0;

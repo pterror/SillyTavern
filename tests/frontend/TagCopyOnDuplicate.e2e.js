@@ -149,10 +149,10 @@ function recordTagWrites(page) {
     return writes;
 }
 
-test.describe('character duplication', () => {
+test.describe('duplicateCharacter', () => {
     test.setTimeout(180000);
 
-    test('copies a tag another tab gave the original', async ({ browser, page }) => {
+    test('copies a tag assigned in another tab that the page has not seen', async ({ browser, page }) => {
         const fixture = await withSetupPage(browser, async (setup) => {
             const seen = await createTag(setup, 'seen');
             const unseen = await createTag(setup, 'unseen');

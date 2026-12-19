@@ -59,7 +59,7 @@ async function search(page, text) {
     await field.fill(text);
 }
 
-test('renders a tag in its style', async ({ page }) => {
+test('nameStyles: styles a tag chip and its #tag_view_list row, opens Look from .tag_view_name_style', async ({ page }) => {
     test.setTimeout(180_000);
     await testSetup.awaitST({ page });
     const name = 'Tagged';
@@ -119,7 +119,7 @@ test('renders a tag in its style', async ({ page }) => {
     await expect.poll(() => styleOf(chip, 'color')).toBe('rgb(4, 5, 6)');
 });
 
-test('renders a group name in its style in the list row', async ({ page }) => {
+test('nameStyles: styles a group name in its .group_select row', async ({ page }) => {
     test.setTimeout(120_000);
     await testSetup.awaitST({ page });
     const name = 'Styled Party';
