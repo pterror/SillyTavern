@@ -157,7 +157,7 @@ test('stores world fonts once by hash and exports them with the world', async ()
     assert.equal(one.outcome.id, `${hash}.woff2`);
     assert.equal(two.outcome.id, one.outcome.id);
     assert.deepEqual(fs.readdirSync(fontsDirectory(user.directories.root)), [`${hash}.woff2`]);
-    assert.equal((await act('nameStyles.uploadFont', { world: book, name: 'No' }, upload('n.txt', 'hello'))).rejected, 'That file is no font: send a WOFF2, WOFF, TTF or OTF file.');
+    assert.equal((await act('nameStyles.uploadFont', { world: book, name: 'No' }, upload('n.txt', 'hello'))).rejected, 'That file isn’t a font. Use a WOFF2, WOFF, TTF or OTF file.');
     const a = await entryOf(book, 0);
     const font = one.outcome.id;
     assert.equal((await set({ thing: (await entryOf(book, 0)) }, 'rest', [{ property: 'font-family', value: `"${font}", serif` }])).outcome.rejected.length, 0);

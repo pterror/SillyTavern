@@ -134,7 +134,7 @@ test('importUpstream: imports into the named preset, warns about dropped keys', 
     assert.equal(story.length, 1, 'instruct and context share one preset');
     assert.equal(singlesOf(story[0])['instruct/input_sequence'], 'U:');
     assert.equal(singlesOf(story[0])['context/chat_start'], 'Start');
-    assert.deepEqual(await presetPorts.importUpstream(user, 'context', 'a/b', { story_string: '' }), { refused: 'The name can’t be a file name.' });
+    assert.deepEqual(await presetPorts.importUpstream(user, 'context', 'a/b', { story_string: '' }), { refused: 'The name has characters that aren’t allowed in file names.' });
 });
 
 test('export: resolved values per kind, upstream keys, named by supplying preset', async () => {
