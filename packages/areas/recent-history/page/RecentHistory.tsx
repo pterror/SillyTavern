@@ -5,8 +5,7 @@ import type { Chat, ListView, Message, Of } from '../protocol.ts';
 import { Entries } from './List.tsx';
 import type { OldPage } from './List.tsx';
 
-// Recent history, drawn in its page tab: of the chat the tab acts for, or of every chat; a tab acting on no chat tab
-// shows every chat's.
+// Recent history page: of the chat acted for, or of all chats. Shows all chats when not acting on a chat tab.
 export function RecentHistory(props: { old: OldPage }) {
     const { t } = useUi();
     const { client } = useTab();

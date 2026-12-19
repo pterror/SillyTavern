@@ -5,33 +5,33 @@ import { defineArea, entity, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
 
-// An entry as the store lists it: `group` names a group's places for `leaves`, null for where a chat is; `leaves` how many
-// places the group has, the shown one among them.
+// `group`: id to page the group's line ends via `Ports.leaves`; null for a chat's current position. `leaves`: number of
+// line ends in the group, including the shown one.
 export type Listed = Omit<Entry, 'others'> & { group: string | null; leaves: number };
 
 export type Ports = {
-    // A page of entries, the latest activity first, after the page `before` named the `next` of. Null when `of` is
-    // `chat` and the tab shows none.
+    // One page of entries, latest activity first; `before` is the previous page's `next`. null when `of` is `chat` and
+    // the tab shows no chat.
     entries(
         context: ViewContext,
         of: Of,
         before: string | null,
         limit: number,
     ): Promise<{ entries: Listed[]; next: string | null } | null>;
-    // A page of a group's places, the latest first, the shown one among them.
+    // One page of a group's line ends, latest first, including the shown one.
     leaves(
         context: ViewContext,
         group: string,
         before: string | null,
         limit: number,
     ): Promise<{ leaves: Message[]; next: string | null }>;
-    // The account's pinned messages, the latest pinned first; one no longer stored is left out.
+    // The account's pinned messages, most recently pinned first; pins to deleted messages are omitted.
     pinned(context: ViewContext): Promise<Pinned[]>;
     pin(context: ViewContext, chat: ChatOwner, nodeId: string, pinned: boolean): Promise<void>;
-    // Why it wasn't done, or null.
+    // Returns a refusal reason, or null on success.
     rename(context: ViewContext, chat: ChatOwner, nodeId: string, name: string): Promise<string | null>;
     deleteLine(context: ViewContext, chat: ChatOwner, nodeId: string): Promise<string | null>;
-    // The characters or groups whose name matches `query`, the best match first.
+    // Characters or groups matching `query`, best match first.
     find(user: User, kind: Kind, query: string, limit: number): Promise<Named[]>;
 };
 
@@ -39,10 +39,10 @@ export const PAGE = 50;
 export const LEAVES_PAGE = 50;
 export const FOUND = 20;
 
-// The characters of a message a row shows: more than its clamped lines hold across a wide layout.
+// Preview length in characters; more than a row's clamped lines can show in a wide layout.
 export const PREVIEW = 600;
 
-// `text` cut to PREVIEW characters at a word boundary, with an ellipsis where it was cut.
+// Truncates `text` to PREVIEW characters at a word boundary, appending an ellipsis if cut.
 export function previewOf(text: string): string {
     if (text.length <= PREVIEW) return text;
     const end = /[\uD800-\uDBFF]/.test(text.charAt(PREVIEW - 1)) ? PREVIEW - 1 : PREVIEW;
@@ -58,8 +58,8 @@ const previewed = <T extends { message: Message }>(each: T): T => ({
 
 const pageCount = v.pipe(v.number(), v.integer(), v.minValue(1));
 
-// `of` null: the tab has chosen none (`ListView`). `expanded`: by entry id, the pages of its places read. `finding`: what
-// the picker of a chat to start looks for; null while it is closed.
+// `of` null: no choice yet (see `ListView.of`). `expanded`: pages of line ends loaded, by entry id. `finding`: the
+// new-chat picker's query; null while closed.
 const tabState = v.object({
     of: v.nullable(v.picklist(OF)),
     pages: pageCount,
@@ -71,8 +71,8 @@ type History = v.InferOutput<typeof tabState>;
 
 const fresh = (of: Of | null): History => ({ of, pages: 1, expanded: {}, finding: null });
 
-// A page acting on a chat tab acts for that tab's session; the window's own session (the launcher an empty tab shows),
-// and a page acting on none, act for their own and have no chat.
+// A page acting on a chat tab has `actsFor` set to that tab's session. The window's own session (an empty tab's
+// launcher) and pages acting on no chat tab act for themselves and have no chat.
 const boundIn = (context: ViewContext): boolean => context.actsFor !== context.session;
 
 const ofIn = (history: History, context: ViewContext): Of =>
@@ -85,7 +85,7 @@ export function recentHistoryArea(ports: Ports) {
         histories.set(context.session, edit(historyOf(context)));
     };
 
-    // An entry and a pin are entities: the window holds each once, and a change sends only what changed.
+    // Entries and pins are entities, so the window holds each once and updates send only changed ones.
 
     const leavesOf = async (context: ViewContext, listed: Listed, pages: number): Promise<Leaves> => {
         const messages: Message[] = [];
@@ -135,7 +135,7 @@ export function recentHistoryArea(ports: Ports) {
         return { ...find, chats: await ports.find(context.user, find.kind, find.query, FOUND) };
     };
 
-    // A write to the store marks the list by itself; the list shows it before the answer.
+    // Store writes mark the list via `storeChanged`, so `changed` is empty; `own` pushes the list before the answer.
     const wrote = { changed: [], own: [VIEW] };
     const done = (rejected: string | null) => (rejected === null ? wrote : { rejected });
 

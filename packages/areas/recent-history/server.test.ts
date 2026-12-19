@@ -68,7 +68,7 @@ function stand(total: number, groupLeaves = 0) {
     };
     const { area } = recentHistoryArea(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };
-    // `chat`: the chat tab the page acts on shows a chat; null, it acts on none.
+    // `chat`: whether the chat tab acted on shows a chat; null: not acting on a chat tab.
     const context = (chat: boolean | null): ActionContext => ({
         user,
         session: 's',

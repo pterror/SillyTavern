@@ -6,12 +6,12 @@ import type { Chat, FoundView, Kind, ListView, Message, Named } from '../protoco
 import { Entries } from './List.tsx';
 import type { OldPage } from './List.tsx';
 
-// What an empty tab shows, in the window's own session: new chats, the keys that open things, and every chat's recent
-// history with pins. Picking a chat turns the empty tab into it; `openHistory` opens the Recent history page there.
+// Empty-tab launcher, in the window's own session: new chat pickers, key hints, and recent history of all chats with
+// pins. Picking a chat opens it in the tab; `openHistory` opens the Recent history page there.
 export function Launcher(props: { old: OldPage; openHistory: () => void }) {
     const { t, commands } = useUi();
     const { client } = useTab();
-    // The keys of what opens things, as bound now.
+    // Current key bindings for the hinted commands.
     const hinted = () =>
         [
             { id: 'palette.open', label: t('Command palette') },

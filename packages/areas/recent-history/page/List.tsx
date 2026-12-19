@@ -6,18 +6,18 @@ import type { Client } from '@st/page/client';
 import type { Chat, Entry, ListView, Message, Named } from '../protocol.ts';
 
 export type OldPage = {
-    // Shows the chat at the message (null: at its opening) in the chat tab; why it couldn't, or null.
+    // Shows the chat at `nodeId` (null: its opening) in the chat tab. Returns a failure reason, or null.
     go(chat: Named, nodeId: string | null): Promise<string | null>;
-    // A line of the chat was deleted from recent history: the chat tab draws the chat again if it shows it.
+    // Called after a line of `chat` is deleted from recent history; the chat tab redraws it if shown.
     lineDeleted(chat: Chat): void;
     date(value: string | number): string;
     failed(message: string): void;
-    // Whether animated thumbnails are shown, as the animated-thumbnails setting resolves.
+    // Resolved animated-thumbnails setting.
     animatedThumbnails(): boolean;
 };
 
-// The pinned messages, then the entries, read further as the list is scrolled to its end. `actions`: what a row
-// offers besides going there.
+// Pinned messages, then entries; loads more when scrolled to the end. `actions`: a row's extra controls besides
+// opening it.
 export function Entries(props: {
     client: Client;
     history: ListView;
@@ -31,8 +31,8 @@ export function Entries(props: {
     let end: HTMLLIElement | undefined;
     let asking = false;
 
-    // A list that isn't shown never intersects, so a hidden tab reads nothing more. Observing again after each page
-    // reports whether the marker is still in view.
+    // A hidden list never intersects, so a hidden tab loads nothing more. Re-observing after each page makes the
+    // observer report again if the marker is still in view.
     onSettled(() => {
         if (!scroller || !end) return;
         const marker = end;
@@ -176,7 +176,7 @@ export function Row(props: {
     showChat: boolean;
     current: boolean;
     pinned?: boolean;
-    // A place of an entry's group, drawn under it without the chat's image.
+    // A line end of an entry's group, drawn under the entry without the chat's image.
     leaf?: boolean;
     animated: boolean;
     date: (value: string | number) => string;

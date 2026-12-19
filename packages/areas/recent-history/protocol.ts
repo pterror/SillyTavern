@@ -2,19 +2,19 @@ import * as v from 'valibot';
 import { chatOwner } from '@st/protocol';
 import type { ActionSchemas, Avatar, ChatOwner, PageSpec } from '@st/protocol';
 
-// Acts on the chat of the chat tab it acts on (`@st/tabs`): that chat's history.
+// Acts on a chat tab's chat (`@st/tabs`), showing its history.
 export const PAGE: PageSpec = { id: 'recentHistory', actsOnChat: true };
 
 export const VIEW = 'recentHistory.list';
 
-// The characters or groups whose name matches what the "new chat with…" picker is asked.
+// Characters or groups matching the "new chat with…" picker's query.
 export const FOUND_VIEW = 'recentHistory.found';
 
-// `chat`: the tips of the tree the tab it acts for is in; `all`: every tree's, merged by time.
+// `chat`: tips of the tree of the tab acted for. `all`: tips of every tree, merged by time.
 export const OF = ['chat', 'all'] as const;
 export type Of = (typeof OF)[number];
 
-// `text`: the start of the message's text, as a row shows it (`server.ts`, `previewOf`).
+// `text`: truncated message text (`previewOf` in `server.ts`).
 export type Message = {
     nodeId: string;
     text: string;
@@ -23,15 +23,14 @@ export type Message = {
     date: string | number | null;
 };
 
-// A character or group by its name.
 export type Named = { owner: ChatOwner; name: string };
 
-// The character or group whose chat an entry is in, with its image.
+// Owner of an entry's chat, with its image.
 export type Chat = Named & { avatar: Avatar };
 
-// A message tabs are at now (`split` null), or a group of the places where lines ended that split off at one message,
-// shown as the latest of them; `split` names that message by its number in the chat, or the chat's start. `others`:
-// how many more places the group has. `label`: the name of the bookmark at the message, if any.
+// Either a message a tab is at now (`split` null), or a group of line ends that branched off at one message, shown as
+// the latest of them. `split`: that branch message's number in the chat, or `{ start: true }` for the chat's start.
+// `others`: number of other line ends in the group. `label`: bookmark name at the message, if any.
 export type Entry = {
     id: string;
     chat: Chat;
@@ -41,16 +40,16 @@ export type Entry = {
     others: number;
 };
 
-// The places of a group besides the one shown, as far as they are read.
+// A group's line ends other than the shown one, as far as paged in; `more`: more pages exist.
 export type Leaves = { messages: Message[]; more: boolean };
 
-// A pinned message, shown above every entry; `label` as an entry's.
+// Shown above all entries. `label`: as in `Entry`.
 export type Pinned = { chat: Chat; message: Message; label: string | null };
 
-// `of`: the tab's choice; until it makes one, `chat` when the tab it acts for shows a chat, else `all`; always `all` in
-// a tab acting on no chat tab. `pinned`: with `all`, the account's pinned messages, the latest pinned first; the entries
-// leave them out. `leaves`: by entry id, the places of each group expanded. `bound`: whether the tab acts for a chat
-// tab, which `chat` is the history of. `chatOpen`: whether the tab it acts for shows a chat.
+// `of`: the tab's choice. Defaults to `chat` if the tab acted for shows a chat, else `all`; always `all` when not acting
+// on a chat tab. `pinned`: only with `all`; the account's pinned messages, most recently pinned first, excluded from
+// `entries`. `leaves`: line ends of each expanded group, by entry id. `bound`: the tab acts for a chat tab (whose
+// history `chat` is). `chatOpen`: the tab acted for shows a chat.
 export type ListView = {
     of: Of;
     pinned: Pinned[];
@@ -76,12 +75,12 @@ export const actions = {
     'recentHistory.expand': v.object({ id: entryId, open: v.boolean() }),
     'recentHistory.moreLeaves': v.object({ id: entryId }),
     'recentHistory.pin': v.object({ ...place, pinned: v.boolean() }),
-    // Names the line ending at the message: renames the bookmark there, or bookmarks it.
+    // Renames the bookmark at the line's end message, or creates one.
     'recentHistory.rename': v.object({ ...place, name: v.pipe(v.string(), v.trim(), v.minLength(1)) }),
-    // Deletes what only the line ending at the message holds.
+    // Deletes the messages only the line ending at the message holds.
     'recentHistory.delete': v.object(place),
-    // Pins kept by the page before pins were the server's (`pinnedChats`), oldest first.
+    // Migrates legacy client-side pins (`pinnedChats`), oldest first.
     'recentHistory.takePins': v.object({ pins: v.array(v.object(place)) }),
-    // `kind` null: the picker is closed.
+    // `kind` null closes the picker.
     'recentHistory.find': v.object({ kind: v.nullable(v.picklist(KINDS)), query: v.string() }),
 } satisfies ActionSchemas;
