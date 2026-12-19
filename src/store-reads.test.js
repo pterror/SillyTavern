@@ -27,7 +27,7 @@ const b = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000c2' };
 const msg = (/** @type {string} */ mes) => ({ name: 'Cara', is_user: false, is_system: false, mes, extra: {} });
 
 /**
- * A commit made apart from the reading under test: started now, outside it, and run when `go` is awaited.
+ * Commit outside the reading under test: created now, run when `go` is awaited.
  * @param {() => Promise<unknown>} write
  */
 function heldWrite(write) {
@@ -61,7 +61,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const deleting = heldWrite(async () => assert.deepEqual(await chats.deletePath({ tree: t, node_id: g2, actor: b }), { ok: true }));
         const chatQuery = store.chatQuery;
         let previous = '';
-        // Between the page of openings and the read of their messages.
+        // Runs between reading the openings page and reading their messages.
         store.chatQuery = async (/** @type {string} */ op, /** @type {object} */ args) => {
             if (op === 'messages' && previous === 'openings') {
                 store.chatQuery = chatQuery;

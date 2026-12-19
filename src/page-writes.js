@@ -4,7 +4,7 @@ import { authoredContent, authorshipRecordOf } from './message-authorship.js';
 
 /**
  * @param {Record<string, any> | null} message
- * @returns {Record<string, unknown>} who wrote its text, as its `extra` records it
+ * @returns {Record<string, unknown>} the authorship fields of `message.extra`
  */
 function authorshipExtra(message) {
     const extra = message?.extra ?? {};
@@ -41,7 +41,7 @@ function pageMessagesOf(value) {
  * @param {import('express').Response} response
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {any} body
- * @param {{ waitForReply?: boolean }} [options] waitForReply: an opening with nothing sent under it is stored with the reply
+ * @param {{ waitForReply?: boolean }} [options] waitForReply: store an opening with nothing under it together with the reply
  * @returns {Promise<{ nodeId: string|null|undefined, pushedIds: string[] }|null>}
  */
 export async function applyPageWrites(response, chat, body, { waitForReply = false } = {}) {
@@ -49,7 +49,7 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
     /** @type {string|null|undefined} */
     let nodeId = body?.node_id;
     const fail = (/** @type {string} */ reason) => {
-        console.error('Could not store the chat\'s changes before generating:', reason);
+        console.error('cannot store page writes before generating:', reason);
         response.status(409).send({ error: { message: `This chat's changes couldn't be saved (${reason}), so nothing was generated.` }, page_changes_not_saved: true });
         return null;
     };

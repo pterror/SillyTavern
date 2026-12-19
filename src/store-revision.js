@@ -7,9 +7,8 @@ const COUNTED = Symbol('commits counted');
 /** @typedef {{ run: string, at: number }} StoreRevision how many commits of a store had resolved; `run` names one opening of the store, and `at` counts from 0 in each */
 
 /**
- * Counts a store's commits, so that a read can say how new it is: within a reading (`engine/reads.js`) the revision is
- * the one when its snapshot was taken, so it is at most what the reading's reads show, and a reading whose snapshot was
- * taken after a commit resolved shows it.
+ * Counts commits so reads can report freshness. Within a reading (`engine/reads.js`) the revision is taken at
+ * snapshot time: never newer than what the reading sees, and includes every commit resolved before the snapshot.
  * @template {{ commit: (records: object[]) => Promise<any> }} S
  * @param {S} store
  * @returns {S & { revision: () => StoreRevision }}

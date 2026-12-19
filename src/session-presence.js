@@ -40,7 +40,7 @@ export function hold(root, session, token) {
 }
 
 /**
- * Holds the tab's session for its token, unless another tab's token holds it (`held`).
+ * Claims `session` for `token`; `held` is true if another tab's token already holds it.
  * @param {object} p
  * @param {string} p.root
  * @param {string} p.session

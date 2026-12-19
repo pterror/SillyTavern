@@ -2,7 +2,7 @@ import dns from 'node:dns';
 import net from 'node:net';
 
 import ipMatch from 'ip-matching';
-// Bun serves its own module for a bare 'undici', whose dispatchers do nothing.
+// Bun maps bare 'undici' to a built-in stub whose dispatchers are no-ops.
 import { Agent, EnvHttpProxyAgent, buildConnector, setGlobalDispatcher } from 'undici/index.js';
 
 import { color, isValidUrl } from './util.js';
@@ -27,9 +27,9 @@ const privateIpRanges = [
 
 /**
  * @typedef {object} PrivateRequestFilterSettings
- * @property {boolean} listen Whether the server listens beyond localhost (only used to warn when the filter is off).
+ * @property {boolean} listen Server listens beyond localhost; only used to warn when the filter is off.
  * @property {boolean} enabled
- * @property {string[]} privateAddressWhitelist Private IP addresses or CIDR ranges requests may still reach.
+ * @property {string[]} privateAddressWhitelist Private IPs or CIDR ranges still allowed.
  * @property {boolean} logBlocked
  * @property {boolean} logAllowed
  * @property {boolean} allowUnresolvedHosts
@@ -39,14 +39,14 @@ const privateIpRanges = [
  * @typedef {object} RequestProxySettings
  * @property {boolean} enabled
  * @property {string} url
- * @property {string[]} bypass Hosts reached directly, not through the proxy.
+ * @property {string[]} bypass Hosts that skip the proxy.
  */
 
 /**
- * Builds the connector that refuses connections to private addresses outside the whitelist. The address checked is
- * the one connected to, so a hostname can't resolve to a public address for the check and a private one after.
+ * Refuses connections to private addresses outside the whitelist. Checks the resolved address actually connected to,
+ * so DNS rebinding can't pass the check with a public address and then connect to a private one.
  * @param {PrivateRequestFilterSettings} settings
- * @param {typeof dns.lookup} [resolve] Resolves a hostname to the addresses checked and connected to.
+ * @param {typeof dns.lookup} [resolve]
  * @returns {{ connect: import('undici').buildConnector.connector, allowed: Readonly<import('ip-matching').IPMatch[]> }}
  */
 export function privateAddressConnector({ privateAddressWhitelist, logBlocked, logAllowed, allowUnresolvedHosts }, resolve = dns.lookup) {
@@ -56,7 +56,7 @@ export function privateAddressConnector({ privateAddressWhitelist, logBlocked, l
 
     /**
      * @param {string} address
-     * @returns {Error|null} Why a connection to `address` is refused, or null when it isn't.
+     * @returns {Error|null} null when `address` is allowed
      */
     const rejection = (address) => {
         if (!privateIpRanges.some(range => range.matches(address))) return null;
@@ -98,15 +98,14 @@ export function privateAddressConnector({ privateAddressWhitelist, logBlocked, l
 }
 
 /**
- * Sets the dispatcher every outgoing request (`fetchOutgoing`) goes through: no time limit on a reply (a long
- * generation sends nothing until it's done), keep-alive as configured, the private request filter on direct
- * connections and the request proxy for everything it doesn't bypass.
+ * Sets the dispatcher used by `fetchOutgoing`. No body/headers timeout: a generation may send nothing until it is
+ * done. The private request filter applies to direct connections only; proxied requests aren't checked.
  * @param {object} settings
  * @param {boolean} settings.enableKeepAlive
  * @param {PrivateRequestFilterSettings} settings.privateRequestFilter
  * @param {RequestProxySettings} settings.requestProxy
- * @param {typeof dns.lookup} [settings.resolve] Resolves the hostnames the private request filter checks.
- * @returns {import('undici').Dispatcher} The dispatcher set.
+ * @param {typeof dns.lookup} [settings.resolve]
+ * @returns {import('undici').Dispatcher}
  */
 export function initOutgoingRequests({ enableKeepAlive, privateRequestFilter, requestProxy, resolve = dns.lookup }) {
     /** @type {import('undici').Agent.Options} */

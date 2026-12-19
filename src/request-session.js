@@ -5,7 +5,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * @param {unknown} value
- * @returns {string | null} the value, when it is a device id
+ * @returns {string | null} `value` if it is a valid device id
  */
 export function deviceIdOf(value) {
     return typeof value === 'string' && UUID.test(value) ? value : null;
@@ -13,7 +13,7 @@ export function deviceIdOf(value) {
 
 /**
  * @param {{ get(name: string): string | undefined }} req
- * @returns {string | null} the browser's device id, when the request names one
+ * @returns {string | null} device id header, if present
  */
 export function deviceHeaderOf(req) {
     return deviceIdOf(req.get(DEVICE_HEADER));
@@ -30,17 +30,17 @@ export function sessionHeaderOf(req) {
 
 /**
  * @param {{ get(name: string): string | undefined }} req
- * @returns {string | null} the tab's session, when the request names one
+ * @returns {string | null} tab session header, if present
  */
 export function tabSessionOf(req) {
     const value = sessionHeaderOf(req);
     return value !== undefined && UUID.test(value) ? value : null;
 }
 
-/** A request that doesn't say which session it is from: every caller sends X-ST-Session ('none' when it has none). */
+/** Every caller must send X-ST-Session ('none' if it has no session). */
 export class SessionHeaderMissing extends Error {
     constructor() {
-        super(`The request has no ${SESSION_HEADER} header`);
+        super(`missing ${SESSION_HEADER} header`);
         this.status = 400;
     }
 }
@@ -56,12 +56,12 @@ export function requireSessionHeader(req, res, next) {
 }
 
 /**
- * A write from a request with no session, or one since deleted: a write acts in the session of the tab it is made in,
- * which the page holds; the server makes none for it.
+ * A write needs the tab's session, which the page owns; the server never creates one. Thrown when the request has
+ * none or it was deleted.
  */
 export class NoSession extends Error {
     constructor() {
-        super('The request has no session to act in');
+        super('no session for write');
         this.status = 409;
     }
 }

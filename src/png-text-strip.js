@@ -80,7 +80,7 @@ export async function sendPngWithoutText(req, res, file) {
         if (req.method === 'HEAD') return res.end();
         if (mime) return res.end(stripNativeCardMetadata(await handle.readFile(), mime));
         await pipeline(handle.createReadStream({ autoClose: false }), stripPngText(), res).catch(() => {
-            // The page went away mid-image, or the file did: nothing to answer any more.
+            // Client disconnected or file vanished mid-stream; nothing to respond.
         });
     } finally {
         await handle.close();

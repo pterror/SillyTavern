@@ -40,7 +40,7 @@ export function isStoredMessage(stored) {
 }
 
 /**
- * A count can be pushed before the answer names its node: the page holds it until then.
+ * The count may be pushed before the response names its node; the page buffers it until then.
  * @param {import('express').Response} response
  */
 function countStoredSoon(response) {
@@ -62,7 +62,7 @@ function countStoredSoon(response) {
                 if (!nodeIds.length) return;
                 import('./message-count-service.js')
                     .then(service => service.pushStoredCounts(request, owner, nodeIds))
-                    .catch(error => console.error('Could not count the stored messages:', error));
+                    .catch(error => console.error('cannot count stored messages:', error));
             });
         };
     }
@@ -89,7 +89,7 @@ export async function storeUserMessage(response, { chat, anchorNodeId, message, 
     const nodeId = appendResult.ok ? appendResult.node_ids?.[appendResult.node_ids.length - 1] ?? null : null;
     if (!nodeId) {
         const reason = appendResult.reason ?? 'no node was stored';
-        console.error('Could not store the user\'s message:', reason);
+        console.error('cannot store user message:', reason);
         response.status(500).send({ error: { message: `Your message couldn't be saved (${reason}), so nothing was generated.` }, user_message_not_saved: true });
         return null;
     }

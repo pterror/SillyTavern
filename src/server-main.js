@@ -258,7 +258,7 @@ app.get('/', cacheBuster.middleware, async (request, response, next) => {
     }
 });
 
-// The build of the page the server serves, on every API answer, so a page loaded before an update knows it is outdated
+// X-ST-Build on every API response lets a page loaded before an update detect it is outdated.
 app.use('/api', async (_request, response, next) => {
     try {
         if (servedUi && (await servedUi.current()).id !== indexUiBuild) {
@@ -304,19 +304,19 @@ app.use(frontendAssetMiddleware(frontendAssets));
 let servedUi = null;
 app.use((request, response, next) => (servedUi ? servedUi.router(request, response, next) : next()));
 app.use(userCssMiddleware);
-// The page's settings are as strict as the server's, which the page can't read from the environment itself.
+// The page can't read STRICT_SETTINGS from the environment, so the server serves it.
 if (STRICT_SETTINGS) app.use('/scripts/settings-strictness.js', (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.type('text/javascript').send('export const STRICT = true;\n') : next()));
 app.use(express.static(path.join(serverDirectory, 'public'), {}));
-// The settings' declarations, plain JavaScript that public/scripts/setting-schemas.js imports through the settings'
-// index, on the page as on the server: each a file, by its path in the repository, as the index imports it.
+// Serves the settings declarations at their repo paths, which public/scripts/setting-schemas.js imports via
+// settings-index.js.
 for (const file of ['packages/areas/settings/settings-index.js', 'packages/areas/settings/setting.js', ...SETTINGS_MODULES]) {
     const served = path.join(serverDirectory, ...file.split('/'));
     app.use(`/${file}`, (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.sendFile(served) : next()));
 }
-// The theme colors' defaults, from the settings' data, for the stylesheets index.html and login.html link.
+// Theme color defaults for index.html and login.html.
 const THEME_DEFAULTS_CSS = themeDefaultsCss();
 app.use('/css/theme-defaults.css', (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.type('css').send(THEME_DEFAULTS_CSS) : next()));
-// A vendored library file that isn't there is missing, not a route of the server's.
+// Missing /lib files 404 instead of falling through to other routes.
 app.use('/lib', (_request, response) => response.sendStatus(404));
 
 // Public API
@@ -461,7 +461,7 @@ async function postSetupTasks(result) {
     const browserLaunchApp = String(getConfigValue('browserLaunch.browser', 'default') ?? '');
 
     if (cliArgs.browserLaunchEnabled && wasBrowserRecentlyConnected()) {
-        console.log('A browser tab is already connected (or reconnecting after a restart) - not opening a new one.');
+        console.log('browser tab already connected or reconnecting; not opening a new one');
     } else if (cliArgs.browserLaunchEnabled) {
         try {
             // TODO: This should be converted to a regular import when support for Node 18 is dropped
@@ -547,7 +547,7 @@ async function postSetupTasks(result) {
     serverEvents.emit(EVENT_NAMES.SERVER_STARTED, { url: browserLaunchUrl });
 
     resumeAccounts(await getUserDirectoriesList())
-        .catch(err => console.error(color.red('[user-stores] Resuming the stores\' work failed:'), err));
+        .catch(err => console.error(color.red('[user-stores] resumeAccounts failed:'), err));
 }
 
 async function loadStoreEngine() {

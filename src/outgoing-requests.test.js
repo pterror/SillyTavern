@@ -53,7 +53,7 @@ function filterOn(filter = {}) {
 
 /**
  * @param {string} url
- * @returns {Promise<Error & { code?: string }>} What the request failed with.
+ * @returns {Promise<Error & { code?: string }>}
  */
 async function rejection(url) {
     const error = await fetchOutgoing(url).then(() => null, (/** @type {any} */ e) => e);

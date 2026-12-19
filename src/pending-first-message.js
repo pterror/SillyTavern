@@ -30,10 +30,10 @@ function metadataOps(metadata) {
  * @param {Record<string, any>[]} p.contents
  * @param {(string | null)[]} [p.sendKeys]
  * @param {(import('./chat-engine.js').StateOp[] | null | undefined)[]} [p.changes]
- * @param {Record<string, any> | null} [p.firstMessage] the opening's content in place of the one sent
- * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the contents' texts are by; the
- *   opening's are a person's, and what a replaced opening adds to the one sent is this writer's
- * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[] }>} the ids of the contents, the opening's left out
+ * @param {Record<string, any> | null} [p.firstMessage] replaces the opening sent
+ * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] author of `contents`; the opening is
+ *   the person's, except text a replaced opening adds, which is `writer`'s
+ * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[] }>} node ids of `contents`, excluding the opening
  */
 export async function appendUnderStart(chat, { contents, sendKeys = [], changes = [], firstMessage: replaced = null, writer = null }) {
     const { store, tree, treeSpeaker, session } = chat;

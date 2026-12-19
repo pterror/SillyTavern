@@ -193,13 +193,12 @@ test('does not store a message token count', async () => {
 });
 
 /**
- * A backend answering `reply`, and the app's generation route sending to it; both close when the test ends.
+ * Fake backend answering `reply`, plus the app's generation route pointed at it; both close at test end.
  * @param {import('node:test').TestContext} t
  * @param {string} reply
  */
 async function generateServer(reply) {
     const seen = { prompt: '' };
-    // The session of the page's tab its requests stand in for.
     const tab = newSessionKey();
     const backend = http.createServer((req, res) => {
         let raw = '';
