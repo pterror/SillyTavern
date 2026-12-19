@@ -5,14 +5,14 @@ import type { DraftChange } from '../protocol.ts';
 import { fieldWriter } from './writer.ts';
 import type { WritePayload } from './writer.ts';
 
-// The text the field has (the card view's) and the change of the page's it includes (the edits view's), with a server
-// that stores a write made over that text, and refuses any other with the text it has.
+// Fake views (field text, included edit id) and a server that stores a write whose base matches the text, and
+// refuses any other as stale with the current text.
 function setup(initial: string) {
     const views = { text: initial, includes: undefined as string | undefined };
     const writes: WritePayload[] = [];
     const failures: string[] = [];
     let other: ((payload: WritePayload) => void) | null = null;
-    // The text the changes were made over: each undone where it is in `text`.
+    // Base text of a write: `text` with each change undone.
     const baseOf = ({ text, changes }: WritePayload) => {
         let moved = 0;
         const starts = changes.map((change) => {
@@ -78,7 +78,7 @@ function setup(initial: string) {
         type,
         settled,
         shown: () => made.view.state.doc.toString(),
-        // Another tab writes `text` while the next write is on its way.
+        // Simulates another tab writing `text` while the next write is in flight.
         meanwhile(text: string) {
             other = () => {
                 views.text = text;

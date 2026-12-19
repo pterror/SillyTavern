@@ -1,12 +1,12 @@
 import type { ActionResult } from '@st/page/client';
 import type { DraftChange, GreetingOutcome, WriteOutcome } from '../protocol.ts';
 
-// The text a field's editor is over, and the latest of the editor's edits it includes (interact-editor's `Text`).
+// The text under a field editor, and the id of the newest editor edit it includes (interact-editor's `Text`).
 export type Heard = { text: string; includes: string | undefined };
 export type TextPort = { get(): Heard; watch(listener: () => void): () => void };
 
-// A field's editor as its writer reads it: the edits the text it heard doesn't include, over that text; the text it
-// shows; its latest edit's id.
+// `unincluded`: edits not yet in the heard text, with that text as their base. `shown`: the displayed text.
+// `latest`: id of the newest edit.
 export type Edited = {
     unincluded(): { text: string; changes: DraftChange[] };
     shown(): string;
@@ -14,18 +14,18 @@ export type Edited = {
 };
 
 export type WritePayload = { text: string; changes: DraftChange[]; change: string };
-// A write the server held back (a greeting that would be blank, or another's text), or null once one is stored.
+// A write the server held back (a blank or duplicate greeting); null once a write is stored.
 export type Held = Exclude<GreetingOutcome, { stored: string } | { stale: string }> | null;
 
-// The editor's text holds each line break as `\n`, as CodeMirror's document does.
+// Normalizes line breaks to `\n`, as CodeMirror's document does.
 const editorText = (text: string) => text.replace(/\r\n?/g, '\n');
 
-// Writes a field's text as it is typed (`characterEditor.write`), one write at a time, each with what was typed since
-// the last. The editor is over the text as the tab's views have it (`port`): a write the server refuses as stale has
-// the field's text now in the card view, under which the editor lays what it shows, and the writer writes again.
-// `page`: this page's own, before its edits' ids, so an id an earlier page of the tab gave is never taken for one of its
-// own. `read`: the field's text as the card view has it, and the change of the page's its edits view says it includes.
-// `track`: is given each run of writes, which settles once the editor's edits are written or the writer gave up.
+// Saves a field's text as it is typed (`characterEditor.write`), one write at a time, each carrying the edits since
+// the last. The editor sits over the text from the tab's views (`port`): when a write is refused as stale, the card
+// view has the current text, the editor rebases its content onto it, and the writer retries.
+// `page`: prefix for this page's edit ids, so ids from an earlier page in the same tab are never mistaken for its own.
+// `read`: the field's text from the card view, and the edit id the edits view says it includes.
+// `track`: receives each run of writes; it settles once all edits are written or the writer gives up.
 export function fieldWriter(options: {
     page: string;
     read(): { text: string; includes: string | undefined } | null;
@@ -47,14 +47,15 @@ export function fieldWriter(options: {
             return () => listeners.delete(listener);
         },
     };
-    // The editor takes what it hears in a microtask (interact-editor's `textEditor`): one queued after it runs later.
+    // The editor applies updates in a microtask (interact-editor's `textEditor`), so a microtask queued after the
+    // notification runs after the update.
     const heard = () => {
         for (const listener of listeners) listener();
         return new Promise<void>((done) => queueMicrotask(done));
     };
 
     let editor: Edited | null = null;
-    // The id of the latest edit a write stored.
+    // Id of the newest edit a write stored.
     let stored: string | undefined;
     let running = false;
     let again = false;
@@ -70,7 +71,7 @@ export function fieldWriter(options: {
             if (changes.length === 0) return;
             const raw = options.read()?.text ?? '';
             const text = at.shown();
-            // A stored text with `\r` differs from the editor's by them: the write replaces it whole, from what it is.
+            // Stored text containing `\r` differs from the editor's, so the write replaces it whole.
             const sent = raw === base ? changes : [{ from: 0, to: raw.length, insert: text, deleted: raw }];
             const result = await options.send({ text, changes: sent, change: own + latest });
             if (!result.ok) {
@@ -96,7 +97,7 @@ export function fieldWriter(options: {
 
     return {
         port,
-        // The views changed: the editor shows the text as they have it now.
+        // Call when the views change, to update the editor.
         heard: () => void heard(),
         attach(edited: Edited) {
             editor = edited;
@@ -104,7 +105,7 @@ export function fieldWriter(options: {
         detach() {
             editor = null;
         },
-        // The editor was edited: its edits are written.
+        // Call after each editor edit; schedules a write.
         edited() {
             if (running) {
                 again = true;

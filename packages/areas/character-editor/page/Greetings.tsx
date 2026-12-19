@@ -8,14 +8,14 @@ import type { OldPage } from './ports.ts';
 import { fieldWriter } from './writer.ts';
 import type { FieldWriter, Held } from './writer.ts';
 
-// A greeting the pager edits: a stored one by its id, or (`id` null) a new one, added once its first edit is written.
-// A new one keeps its slot, and so its editor, once added. `held`: its text the server held back unsaved.
+// A greeting the pager edits: a stored one by id, or a new one (`id` null) that is added on its first write and keeps
+// its slot, and so its editor, afterward. `held`: the server's refusal of its text, if any.
 type Slot = { id: Accessor<number | null>; held: Accessor<Held>; writer: FieldWriter };
 
-// The character's greetings, one at a time: paged through, written as typed, added, deleted and moved. Each greeting
-// shown keeps its editor while it is in the list, so what it has unsaved (a text held back, a write refused as stale
-// and written again) stays with it when the pager moves away and back. `reveal`: a greeting to page to once the list
-// has it, which `revealed` then forgets. `track`: is given each greeting's runs of writes (`fieldWriter`).
+// Greeting pager: page, edit, add, delete and move greetings. Each shown greeting keeps its editor while it is in the
+// list, so unsaved state (held text, a stale write being retried) survives paging away and back. `reveal`: greeting
+// to page to once it is in the list; `revealed` is then called to clear it. `track`: receives each greeting's write
+// runs (`fieldWriter`).
 export function Greetings(props: {
     avatar: string;
     name: string;
@@ -33,12 +33,12 @@ export function Greetings(props: {
     const view = client.view<GreetingsView>(GREETINGS_VIEW);
     const edits = client.view<EditsView>(EDITS_VIEW);
     const list = (): Greeting[] => view()?.greetings?.list ?? [];
-    // The place of the latest move of the pager among this page's, which the server keeps the last of
-    // (`showGreeting`): increasing, also across reloads.
+    // Order of the latest pager move (`showGreeting` keeps the highest). Monotonic, including across reloads, by
+    // flooring at `Date.now()`.
     let lastOrder = 0;
     const nextOrder = () => (lastOrder = Math.max(lastOrder + 1, Date.now()));
 
-    // The greeting paged to here, until the view has the move.
+    // Locally paged greeting, until the view reflects the move.
     const [paged, setPaged] = createSignal<number | null>(null);
     createEffect(
         () => view()?.shown,
@@ -123,7 +123,7 @@ export function Greetings(props: {
         const id = shownId();
         return id === null ? null : (slots.get(id) ?? slotFor(id));
     };
-    // The slots whose editors are drawn: each shown since the page was, while it is the draft or in the list.
+    // Slots with mounted editors: each shown since mount, while it is the draft or still in the list.
     const [drawn, setDrawn] = createSignal<Slot[]>([]);
     createEffect(
         () => [current(), draft(), list()] as const,

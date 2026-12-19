@@ -2,8 +2,8 @@ import { elementSetup } from '@st/page/element';
 import type { EditorOptions, OldPage } from './ports.ts';
 import type { FieldWriter } from './writer.ts';
 
-// A text's editor (the shared one, chat-text/editor.js), its edits written by `writer`; `find`: whether it has find and
-// replace, which only the long texts have.
+// A field editor (the shared chat-text/editor.js) whose edits `writer` saves. `find`: enables find and replace; only
+// long texts use it.
 export function FieldBox(props: {
     avatar: string;
     kind: EditorOptions['kind'];

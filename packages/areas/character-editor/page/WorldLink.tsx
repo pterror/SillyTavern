@@ -9,12 +9,12 @@ export type WorldActions = Pick<
     'worldNames' | 'extraBooks' | 'linkWorld' | 'linkExtraBooks' | 'openWorld' | 'openBook'
 >;
 
-// The worlds the character links: its own (the card's `extensions.world`) and the extra books besides it.
+// The character's linked world (the card's `extensions.world`) and extra books.
 export function WorldLink(props: { avatar: string; actions: WorldActions }) {
     const { t } = useUi();
     const card = useTab().client.view<CardView>(CARD_VIEW);
     const world = () => card()?.card?.world ?? null;
-    // Read when the section opens and after each change: the old page holds both lists.
+    // Re-read on open and after each change, since the legacy page owns both lists.
     const [names, setNames] = createSignal<string[]>([]);
     const [extras, setExtras] = createSignal<string[]>([]);
     const read = () => {

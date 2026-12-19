@@ -6,12 +6,12 @@ import type { CardActions } from './ports.ts';
 
 type MoreItem = { value: string; label: string; run: (avatar: string) => Promise<void> | void };
 
-// The card's image and name, with what acts on the whole character.
+// Card header: image, name, and whole-character actions.
 export function Header(props: {
     avatar: string;
     actions: CardActions;
     totals: { total: number; permanent: number } | null;
-    // The total past which the card is warned of as large, in tokens.
+    // Token total above which the card is flagged as large.
     warnAt: number;
     undo: () => void;
     redo: () => void;
@@ -22,14 +22,14 @@ export function Header(props: {
     const now = () => card()?.card;
     const fav = () => now()?.fav === true;
     const world = () => now()?.world ?? null;
-    // The world the card links, when it exists.
+    // The linked world, or null if it doesn't exist.
     const linked = () => {
         const name = world();
         return name !== null && props.actions.worldNames().includes(name) ? name : null;
     };
     const [renaming, setRenaming] = createSignal(false);
     const tab = useTab();
-    // The character's usage stats, in their page's tab.
+    // Opens the character's usage stats in that page's tab.
     const stats = async () => {
         const opened = await tab.openPage('usageStats');
         const shown =
@@ -38,9 +38,9 @@ export function Header(props: {
                 : await opened.client.send('usageStats.open', { of: 'character', avatar: props.avatar });
         if ('error' in shown && typeof shown.error === 'string') props.actions.failed(shown.error);
     };
-    // Changes with each change of the image, so the thumbnail is read again.
+    // Bumped on each image change, to bust the thumbnail cache.
     const [shot, setShot] = createSignal(0);
-    // Whether the card names a source, read again as the card changes (a replace or update gives it another).
+    // Whether the card has a source link; re-read on card changes, since a replace or update can change it.
     const [hasSource, setHasSource] = createSignal(false);
     createEffect(
         () => card()?.card,

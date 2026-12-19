@@ -3,15 +3,16 @@ import type { ActionSchemas, PageSpec } from '@st/protocol';
 
 export const PAGE: PageSpec = { id: 'character', actsOnChat: false, area: 'right' };
 
-// The card the tab edits (`CardView`), and what of it the tab wrote and can undo (`EditsView`).
+// `CardView`: the card the tab edits. `EditsView`: the tab's writes and undo/redo state.
 export const CARD_VIEW = 'characterEditor.card';
 export const EDITS_VIEW = 'characterEditor.edits';
-// The character's greetings, and the one its pager shows (`GreetingsView`).
+// `GreetingsView`.
 export const GREETINGS_VIEW = 'characterEditor.greetings';
-// A new character's image (`ImageView`).
+// `ImageView`.
 export const IMAGE_VIEW = 'characterEditor.image';
 
-// Text written as typed, with the write protocol (`characterEditor.write`). `depth_prompt`: the character's note.
+// Text fields, written as typed via the write protocol (`characterEditor.write`). `depth_prompt`: the character's
+// note.
 export const TEXT_FIELDS = [
     'description',
     'personality',
@@ -24,7 +25,7 @@ export const TEXT_FIELDS = [
     'character_version',
     'depth_prompt',
 ] as const;
-// Values a control sets whole (`characterEditor.set`): the character's note's depth and role, and talkativeness.
+// Fields a control sets whole (`characterEditor.set`): the character's note depth and role, and talkativeness.
 export const VALUE_FIELDS = ['depth_prompt_depth', 'depth_prompt_role', 'talkativeness'] as const;
 export const FIELDS = [...TEXT_FIELDS, ...VALUE_FIELDS] as const;
 
@@ -32,40 +33,38 @@ export type TextField = (typeof TEXT_FIELDS)[number];
 export type ValueField = (typeof VALUE_FIELDS)[number];
 export type Field = (typeof FIELDS)[number];
 
-// A greeting's text, as undo and redo and `EditsView` name it.
+// Key for a greeting's text in undo/redo and `EditsView`.
 export type GreetingKey = `greeting:${number}`;
 export const greetingKey = (id: number): GreetingKey => `greeting:${id}`;
 export const greetingOfKey = (key: string): number | null => {
     const found = /^greeting:(\d+)$/.exec(key);
     return found ? Number(found[1]) : null;
 };
-// The list of greetings, as undo and redo name its adds, deletes and moves: a history apart from each greeting's text.
+// Part name for greeting list adds, deletes and moves in undo/redo; a history separate from each greeting's text.
 export const GREETINGS_PART = 'greetings';
-// What a step of undo and redo changed, and what `EditsView.includes` is kept for: a field, a greeting's text, or the
-// list of greetings (which `includes` never names).
+// What an undo/redo step changes and `EditsView.includes` is keyed by: a field, a greeting's text, or the greeting list
+// (never a key of `includes`).
 export type Part = Field | GreetingKey | typeof GREETINGS_PART;
 
-// A value as the card holds it: null for one it lacks.
+// Null if the card lacks the value.
 export type CardValue = string | number | boolean | null;
 
-// The tab's subject: a character, by its avatar, which a rename keeps.
+// `character`: avatar; stable across renames.
 export type Subject = { character: string };
-// The avatar a new character's card is shown under: it has none until it is made.
+// Placeholder avatar for a new character, which has none until created.
 export const NEW_CHARACTER = '';
-// The key the tabs find the tab editing the character by (`tabs.openPage`'s `subject`).
+// Subject key for `tabs.openPage`'s `subject`.
 export const subjectKey = (avatar: string) => `character:${avatar}`;
 
-// The part of the avatar image a card shows (`CropRect` of public/scripts/popup.js), in the image's pixels.
+// Visible region of the avatar image (`CropRect` in public/scripts/popup.js), in image pixels.
 export type Crop = { x: number; y: number; width: number; height: number };
 
-// What a new character has that a made one keeps outside its card: the books it links besides its world, its tags'
-// ids, and the crop of its image.
+// Parts of a new character that a created one keeps outside its card: linked books besides `world`, tag ids, and the
+// image crop.
 export type NewParts = { extraBooks: string[]; tags: string[]; crop: Crop | null };
 
-// `avatar`, `name`: the character's (`NEW_CHARACTER` for a new one). `text`: each text field's ('' for one the card
-// lacks); `values`: each value field's. `fav`: whether it is a favorite. `world`: the name of the world its card links,
-// null for none; `book`: whether the card has a book of its own (embedded lore). `new`: a new character's own parts;
-// null for a made one.
+// `avatar`: `NEW_CHARACTER` for a new character. `text`: '' for a field the card lacks. `world`: name of the linked
+// world, or null. `book`: whether the card embeds its own lorebook. `new`: null for a created character.
 export type Card = {
     avatar: string;
     name: string;
@@ -77,35 +76,35 @@ export type Card = {
     new: NewParts | null;
 };
 
-// `card`: null while the tab edits nothing.
+// `card`: null if the tab edits nothing.
 export type CardView = { card: Card | null };
 
-// `includes`: by part, the latest of the page's edits (a write's `change`) the stored text holds. `undo`, `redo`: the
-// parts of the steps the tab can undo or redo, the next one's first, each once; empty when there is none.
+// `includes`: per part, the newest page edit id (a write's `change`) the stored text contains. `undo`, `redo`:
+// distinct parts with steps to undo or redo, next first.
 export type EditsView = { includes: Partial<Record<Part, string>>; undo: Part[]; redo: Part[] };
 
-// A greeting by its id (docs/design/greeting-ids.md), with its text's hash, which its operations name it by.
+// `id`: see docs/design/greeting-ids.md. `hash`: of the text; operations name a greeting by id and hash.
 export type Greeting = { id: number; text: string; hash: number };
-// `list`: the character's greetings in the card's order; `defaultId`: the default's id, null for none. `shown`: the id
-// of the greeting the tab's pager shows, the tab's view setting `char_info/greeting`; null for the first.
+// `list`: in card order. `defaultId`: null for none. `shown`: id of the greeting the tab's pager shows (view setting
+// `char_info/greeting`); null for the first.
 export type GreetingsView = {
     greetings: { avatar: string; list: Greeting[]; defaultId: number | null } | null;
     shown: number | null;
 };
 
-// A new character's image, a data URL; null for none, and for a made character.
+// A new character's image as a data URL; null if none, or for a created character.
 export type ImageView = { image: string | null };
 
-// A write's outcome: the field's text as stored, which holds the write; or, refused, the text it holds now, over which
-// the page rebases what it wrote and writes again.
+// `stored`: the stored text, including the write. `stale`: the write was refused; the current text, onto which the
+// page rebases and retries.
 export type WriteOutcome = { stored: string } | { stale: string };
-// A set's outcome: the value stored; or, refused, the value now, which the control shows instead.
+// `stored`: the stored value. `stale`: refused; the current value, which the control shows instead.
 export type SetOutcome = { stored: CardValue } | { stale: CardValue };
-// A greeting write's outcome, as `WriteOutcome` (`id`: the greeting's), or held: refused for being blank, or for
-// being the text of the greeting `same`; the page keeps such a text unwritten.
+// As `WriteOutcome` (`id`: the greeting's), plus refusals for blank text or a duplicate of greeting `same`; the page
+// keeps refused text as an unsaved draft.
 export type GreetingOutcome = { stored: string; id: number } | { stale: string } | { same: number } | { blank: true };
-// An undo or redo of the list of greetings: the greeting the pager is to show, the one the step added or moved, or the
-// one now in the place of the one it deleted; none when the list is empty.
+// Undo/redo of a greeting list step. `show`: the greeting the pager should show: the one added or moved, or the one now
+// at a deleted greeting's place. Undefined if the list is empty.
 export type StepOutcome = { show: number } | undefined;
 
 const id = v.pipe(v.string(), v.minLength(1));
@@ -115,7 +114,7 @@ const hash = v.pipe(v.number(), v.finite());
 export const crop = v.object({ x: v.number(), y: v.number(), width: v.number(), height: v.number() });
 const part = v.union([v.picklist(FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/)), v.literal(GREETINGS_PART)]);
 
-// One replacement, in the positions of the text it applies to, with the text it removes (`src/draft-merge.js`).
+// One replacement; `from`/`to` are offsets in the text it applies to, `deleted` the removed text (`src/draft-merge.js`).
 const draftChange = v.object({
     from: v.pipe(v.number(), v.integer(), v.minValue(0)),
     to: v.pipe(v.number(), v.integer(), v.minValue(0)),
@@ -140,12 +139,12 @@ const greetingOp = v.variant('op', [
 export type GreetingOp = v.InferOutput<typeof greetingOp>;
 
 export const actions = {
-    // The tab edits the character; a tab that edited it already keeps its undo and redo.
+    // Opens the character in the tab; reopening the same character keeps undo/redo.
     'characterEditor.open': v.object({ character: id }),
-    // The tab edits a new character, the tab's own: kept with it (through a reload) until the character is made, the
-    // tab opens another, or it closes. Its fields are written, undone and redone as a made character's are.
+    // Starts a new character owned by the tab. It persists across reloads until it is created, the tab opens
+    // another, or the tab closes. Its fields support write/undo/redo as a stored character's do.
     'characterEditor.new': v.object({}),
-    // Sets the parts given of the tab's new character (a made one's are set through the rest of the app).
+    // Sets the given parts of the tab's new character (a created character's are set elsewhere in the app).
     'characterEditor.newParts': v.object({
         name: v.optional(v.string()),
         fav: v.optional(v.boolean()),
@@ -154,39 +153,38 @@ export const actions = {
         tags: v.optional(v.array(v.string())),
         crop: v.optional(v.nullable(crop)),
     }),
-    // The tab's new character's image, a data URL (null: none); a crop of the image before it is forgotten.
+    // Sets the new character's image as a data URL (null: none); resets its crop.
     'characterEditor.newImage': v.object({ image: v.nullable(v.pipe(v.string(), v.startsWith('data:image/'))) }),
-    // The field is to be `text`, written over the text `changes` undone on it give (its base): stored if the field is
-    // that base still, laid over the field's text if the two changed different text, else refused (`WriteOutcome`).
-    // `change`: the page's id for the newest of its edits the write holds, named by `EditsView.includes` once stored.
+    // Writes `text`, whose base is `text` with `changes` undone. Stored as is if the field still equals the base,
+    // merged if the edits touch different text, else refused (`WriteOutcome`). `change`: the page's id for the newest
+    // edit in the write; reported in `EditsView.includes` once stored.
     'characterEditor.write': v.object({
         field: v.picklist(TEXT_FIELDS),
         text: v.string(),
         changes: v.array(draftChange),
         change: id,
     }),
-    // The field is to be `value`, set by a control showing `base`: stored if the field is `base` still, else refused
-    // (`SetOutcome`).
+    // Sets `value` from a control that showed `base`; refused unless the field is still `base` (`SetOutcome`).
     'characterEditor.set': v.object({ field: v.picklist(VALUE_FIELDS), value: cardValue, base: cardValue }),
-    // Undoes the tab's newest step of the part `field`: its reverse laid over the part as it is, refused when the part's
-    // text was changed since where the step changed it. Of the list of greetings (`StepOutcome`): an add is undone by a
-    // delete, a delete by adding its text back in its place (under a new id), a move by a move back beside a neighbor.
+    // Undoes the tab's newest step on `field`, applying its inverse over the current value; refused if the part was
+    // since changed where the step changed it. For the greeting list (`StepOutcome`): an add undoes by deleting, a
+    // delete by re-adding the text at its position (under a new id), a move by moving back beside a former neighbor.
     'characterEditor.undo': v.object({ field: part }),
-    // Redoes the tab's newest undone step of `field`, as `characterEditor.undo` undoes.
+    // Redoes the newest undone step on `field`; same rules as `characterEditor.undo`.
     'characterEditor.redo': v.object({ field: part }),
-    // The greeting's text is to be `text`, as `characterEditor.write` writes a field (`GreetingOutcome`).
+    // Writes a greeting's text like `characterEditor.write` (`GreetingOutcome`).
     'characterEditor.greetingWrite': v.object({
         id: greetingId,
         text: v.string(),
         changes: v.array(draftChange),
         change: id,
     }),
-    // Adds a greeting of `text` after the others, `change` its first edit (`GreetingOutcome`).
+    // Appends a greeting; `change`: id of its first edit (`GreetingOutcome`).
     'characterEditor.greetingAdd': v.object({ text: v.string(), change: id }),
-    // Deletes, moves or makes default a greeting, named by its id and its text's hash (docs/design/greeting-ids.md).
-    // A delete or a move is a step of the tab's undo of the list of greetings, as `characterEditor.greetingAdd` is.
+    // Deletes, moves, or sets/unsets the default greeting, named by id and text hash (docs/design/greeting-ids.md).
+    // Deletes and moves are undoable greeting list steps, as `characterEditor.greetingAdd` is.
     'characterEditor.greeting': greetingOp,
-    // The tab's pager shows the greeting (the tab's view setting `char_info/greeting`), unless a later move of the
-    // tab's is kept already: `order`, increasing, places the move among the tab's.
+    // Sets the greeting the tab's pager shows (view setting `char_info/greeting`). `order` increases per move; ignored
+    // if a later move is already stored.
     'characterEditor.showGreeting': v.object({ id: greetingId, hash, order: v.pipe(v.number(), v.safeInteger()) }),
 } satisfies ActionSchemas;

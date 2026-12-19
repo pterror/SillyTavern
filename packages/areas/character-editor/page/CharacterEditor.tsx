@@ -26,14 +26,14 @@ import type { OldPage } from './ports.ts';
 
 export type { EditorOptions, FieldEditor, FieldTab, MadeCharacter, NewCharacterPorts, OldPage } from './ports.ts';
 
-// The tags of a character, an input and the list, drawn by the app: a made one's by its avatar, a new one's from its
-// ids, which `set` sets.
+// App-rendered tag input and list. `of`: a stored character's, by avatar. `new`: a new character's, from tag `ids`,
+// updated via `set`.
 export type TagsComponents = {
     of: Component<{ avatar: string }>;
     new: Component<{ ids: string[]; set: (ids: string[]) => void }>;
 };
 
-// A new character's counts: the server counts a made character's card only.
+// Used for a new character: the server only counts stored cards.
 const NO_COUNTS: Counts = { field: () => null, greeting: () => null, totals: () => null };
 
 type TabSpec = { tab: string; label: string } & (
@@ -41,7 +41,7 @@ type TabSpec = { tab: string; label: string } & (
     | { field: null }
 );
 
-// The field tabs, by the values `char_info/tab` names them by, as the character panel has them.
+// Field tabs, keyed by `char_info/tab` values, matching the legacy character panel.
 const TABS: TabSpec[] = [
     {
         tab: 'creatorNotes',
@@ -106,7 +106,7 @@ const TABS: TabSpec[] = [
 ];
 const DEFAULT_TAB = 'creatorNotes';
 
-// The card's text fields drawn beside the tabs, as the character panel's inputs had them.
+// Text fields rendered beside the tabs, matching the legacy character panel's inputs.
 const DETAIL_FIELDS: { field: TextField; label: string; placeholder: string }[] = [
     { field: 'creator', label: 'Created by', placeholder: "(Botmaker's name / Contact Info)" },
     {
@@ -116,11 +116,10 @@ const DETAIL_FIELDS: { field: TextField; label: string; placeholder: string }[] 
     },
 ];
 
-// This page's own, before the ids of its edits (`fieldWriter`).
+// Prefix for this page's edit ids (`fieldWriter`'s `page`).
 const PAGE = Math.random().toString(36).slice(2);
 
-// The character editor: the card of the character the tab edits, its text fields written as they are typed; or of the
-// tab's new character, until it is made.
+// Edits the tab's character, or its new character until created; text fields save as they are typed.
 export function CharacterEditor(props: { old: OldPage; tags: TagsComponents }) {
     const { t } = useUi();
     const tab = useTab();
@@ -142,7 +141,7 @@ function Editing(props: { avatar: string; old: OldPage; tags: TagsComponents }) 
     const { t, commands } = useUi();
     const tab = useTab();
     const isNew = props.avatar === NEW_CHARACTER;
-    // What the page sends and writes, until each settles: a new character is made from what all of them stored.
+    // Pending sends and writes; `create` waits for all of them, since a new character is built from what they stored.
     const busy = new Set<Promise<unknown>>();
     const track = (run: Promise<unknown>) => {
         busy.add(run);
@@ -164,9 +163,9 @@ function Editing(props: { avatar: string; old: OldPage; tags: TagsComponents }) 
     const greetings = client.view<GreetingsView>(GREETINGS_VIEW);
     const fieldTab = props.old.fieldTab(tab.session());
     const [shown, setShown] = createSignal(DEFAULT_TAB);
-    // The tabs shown since the page was drawn: their editors are kept, with their caret and scroll.
+    // Tabs shown since mount; their editors stay mounted to keep caret and scroll.
     const [visited, setVisited] = createSignal(new Set<string>());
-    // The element of a part (`data-field`) focus was last in, which choosing a tab forgets.
+    // Last focused part element (`data-field`); cleared when a tab is chosen.
     const [lastIn, setLastIn] = createSignal<HTMLElement | null>(null);
     const show = (value: unknown) => {
         const next = TABS.some((each) => each.tab === value) ? (value as string) : DEFAULT_TAB;
@@ -215,8 +214,8 @@ function Editing(props: { avatar: string; old: OldPage; tags: TagsComponents }) 
         );
     }
 
-    // Undo and redo act on one part, as a text field's own do: the one holding focus, else the one focus was last in
-    // while it is shown, else the shown tab's field. Each element of a part is marked with it (`data-field`).
+    // Undo/redo target one part, as a text field's own undo does: the focused part, else the last focused one if still
+    // visible, else the shown tab's field. Part elements carry `data-field`.
     let root: HTMLDivElement | undefined;
     const partOf = (element: Element | null) => element?.closest<HTMLElement>('[data-field]') ?? null;
     const shownField = (): Part | null => TABS.find((each) => each.tab === shown())?.field ?? null;
@@ -226,9 +225,9 @@ function Editing(props: { avatar: string; old: OldPage; tags: TagsComponents }) 
     };
     const part = (): Part | null =>
         (partOf(document.activeElement)?.dataset['field'] as Part | undefined) ?? lastPart() ?? shownField();
-    // The list of greetings undone or redone: the greeting its pager is to show.
+    // Greeting for the pager to show after a greeting list undo/redo.
     const [reveal, setReveal] = createSignal<number | null>(null);
-    // A part with nothing to undo or redo is left as it is, as a text field's own undo leaves it.
+    // No-op when the part has nothing to undo/redo, as a text field's own undo is.
     const step = (which: 'undo' | 'redo') => {
         const field = part();
         if (field === null || !(edits()?.[which] ?? []).includes(field)) return;
@@ -250,8 +249,8 @@ function Editing(props: { avatar: string; old: OldPage; tags: TagsComponents }) 
         const field = lastPart() ?? shownField();
         return field !== null && (edits()?.[which] ?? []).includes(field);
     };
-    // A field's editor takes the keys as its tools (`editor.undo`, `editor.redo`); these are for the rest of the page's
-    // parts, such as the greetings' pager. Elsewhere (the tags' input) the keys are the browser's.
+    // Field editors handle the keys themselves (`editor.undo`, `editor.redo`); these commands cover the other parts,
+    // such as the greeting pager. Outside any part (e.g. the tag input) the browser handles them.
     const outsideEditor = () => {
         const active = document.activeElement;
         if (!tab.active() || !root || !active || !root.contains(active) || active.closest('.cm-editor')) return false;
@@ -284,7 +283,7 @@ function Editing(props: { avatar: string; old: OldPage; tags: TagsComponents }) 
 
     const image = client.view<ImageView>(IMAGE_VIEW);
     const [creating, setCreating] = createSignal(false);
-    // Makes the character of what the page stored, then the tab edits it and its chat opens.
+    // Creates the character from the stored state, then opens it in the tab and opens its chat.
     const create = async () => {
         if (creating()) return;
         setCreating(true);
@@ -338,7 +337,7 @@ function Editing(props: { avatar: string; old: OldPage; tags: TagsComponents }) 
                             avatar={props.avatar}
                             actions={props.old.actions}
                             totals={counts.totals()}
-                            // As the old character panel warned (`RA_CountCharTokens` of public/scripts/RossAscends-mods.js).
+                            // Same threshold as the legacy panel (`RA_CountCharTokens` in public/scripts/RossAscends-mods.js).
                             warnAt={Math.max(props.old.contextSize() / 2, 1024)}
                             undo={undo}
                             redo={redo}

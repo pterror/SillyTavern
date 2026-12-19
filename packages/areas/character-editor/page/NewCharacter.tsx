@@ -8,13 +8,13 @@ import type { WorldActions } from './WorldLink.tsx';
 
 type Parts = Partial<Pick<NonNullable<CardView['card']>, 'name' | 'fav' | 'world'> & NewParts>;
 
-// Sets the tab's new character's parts, telling of a refusal.
+// Sets parts of the tab's new character; reports a refusal via `old.failed`.
 const setParts = (client: Client, old: OldPage, parts: Parts) =>
     client.send('characterEditor.newParts', parts).then((result) => {
         if (!result.ok) old.failed(result.error);
     });
 
-// What the world link does for the tab's new character: its world and books are its own until it is made.
+// `WorldActions` for the tab's new character, whose world and books live in its state until it is created.
 export function newWorldActions(client: Client, old: OldPage): WorldActions {
     const card = client.view<CardView>(CARD_VIEW);
     return {
@@ -27,7 +27,7 @@ export function newWorldActions(client: Client, old: OldPage): WorldActions {
     };
 }
 
-// The new character's image and name, with what acts on the whole of it: making it, above all.
+// Header for a new character: image, name, and whole-character actions, chiefly creating it.
 export function NewHeader(props: {
     old: OldPage;
     undo: () => void;

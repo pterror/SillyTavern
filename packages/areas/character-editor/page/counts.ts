@@ -2,8 +2,7 @@ import { createEffect, createSignal } from 'solid-js';
 import type { TextField } from '../protocol.ts';
 import type { CardCounts } from './ports.ts';
 
-// The fields `CardCounts` counts, in its order (public/scripts/card-token-texts.js), and whether each is sent with
-// every prompt (permanent).
+// Fields `CardCounts` counts, in its order (public/scripts/card-token-texts.js). `permanent`: sent with every prompt.
 export const COUNTED: { field: TextField | 'name'; permanent: boolean }[] = [
     { field: 'name', permanent: true },
     { field: 'description', permanent: true },
@@ -17,14 +16,15 @@ export const COUNTED: { field: TextField | 'name'; permanent: boolean }[] = [
 ];
 export type Counts = {
     field: (field: TextField) => number | null;
-    // The greeting's at `position` in the card's order.
+    // Count for the greeting at `position` in card order.
     greeting: (position: number) => number | null;
-    // Every counted field's and the first greeting's (the one a chat starts with); the permanent fields' alone.
+    // `total`: all counted fields plus the first greeting (the one a chat starts with). `permanent`: permanent fields
+    // only.
     totals: () => { total: number; permanent: number } | null;
 };
 
-// The card's counts, asked for again after each `changed`: one ask at a time, the next once it is answered, so typing
-// asks for no more counts than the server gives.
+// Recounts after each `changed`, with at most one request in flight (a change during one queues a single follow-up),
+// so typing doesn't outpace the server.
 export function cardCounts(avatar: string, count: CardCounts, changed: () => unknown): Counts {
     const [counts, setCounts] = createSignal<number[] | null>(null);
     let asking = false;

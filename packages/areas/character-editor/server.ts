@@ -38,8 +38,8 @@ import type { NewCharacter } from './new-character.ts';
 
 export type Who = { user: User; session: string };
 
-// What the store holds of a character for the editor: its name, each field's value (text fields as strings), and
-// `Card`'s `fav`, `world` and `book`.
+// A character as the editor reads it from the store. Text field values are strings; `fav`, `world` and `book` as in
+// `Card`.
 export type CardRecord = {
     name: string;
     values: Record<(typeof FIELDS)[number], CardValue>;
@@ -48,38 +48,38 @@ export type CardRecord = {
     book: boolean;
 };
 
-// A write's result in the store. `change`: the store history's id for it, null when the field was the value already.
-// `previous`: the field's change the value written over is, null when the history doesn't end there. `before`: then
-// the value written over.
+// Result of a store write. `change`: its history id; null if the field already had the value. `previous`: history id
+// of the overwritten value; null if the history doesn't end there, in which case `before` holds the overwritten value.
 export type Written = { change: string | null; previous: string | null; value: CardValue; before?: CardValue };
 
-// A write refused by the greeting rules (docs/design/greeting-ids.md): the greeting is gone, its text would be
-// blank, or it would be the text of the greeting `same`.
+// Write refused by the greeting rules (docs/design/greeting-ids.md): the greeting is gone, the text is blank, or it
+// duplicates greeting `same`.
 export type GreetingRefusal = 'gone' | { blank: true } | { same: number };
 
-// The outcome of a greeting change that isn't a write of its text: `id`, an added greeting's; `same`, the greeting
-// whose text an added one would have.
+// Outcome of a greeting change other than a text write. `id`: the added greeting's. `same`: the greeting an add would
+// duplicate.
 export type GreetingChanged = { ok: true; id?: number } | { ok: false; reason: string; same?: number };
 
 export type GreetingChange = GreetingOp | { op: 'add'; text: string; position?: number; expectedLength?: number };
-// A card's greetings as `src/greeting-ops.js` changes them.
+// A card's greetings in the shape `src/greeting-ops.js` takes.
 export type GreetingList = { greetings: { id: number; text: string }[]; defaultId: number | null; nextId: number };
-// `id`: an added greeting's; `sameId`: the greeting whose text a change would give another.
+// `id`: the added greeting's. `sameId`: the greeting a change would duplicate.
 export type GreetingListChanged =
     | { ok: true; list: GreetingList; id?: number }
     | { ok: false; reason: string; sameId?: number };
 export type Ports = {
-    // Read through the store; null when there is no such character.
+    // Reads through the store; null if the character doesn't exist.
     readCard(user: User, avatar: string): Promise<CardRecord | null>;
-    // Writes the part (a card field or a greeting's text) as `decide` says from its value now, in the character's
-    // write lane, with history whose actor is `who`'s session (`LibraryEngine.editCardField`, `writeGreeting`).
+    // Writes the part (card field or greeting text) with the value `decide` returns from the current one, in the
+    // character's write lane, recording `who`'s session as the history actor (`LibraryEngine.editCardField`,
+    // `writeGreeting`).
     edit(
         who: Who,
         avatar: string,
         part: Part,
         decide: (current: CardValue) => { value: CardValue } | { refused: CardValue },
     ): Promise<'missing' | GreetingRefusal | { refused: CardValue } | Written>;
-    // The part's value as the history's change `to` made it, and before the change `from`; null when either is gone
+    // The part's value after history change `to` and before change `from`; null if either is gone
     // (`LibraryEngine.cardFieldChange`, `greetingChange`).
     around(
         user: User,
@@ -88,46 +88,45 @@ export type Ports = {
         to: string,
         from: string,
     ): Promise<{ before: CardValue; after: CardValue } | null>;
-    // The character's greetings, read through the store; null when there is no such character.
+    // Reads through the store; null if the character doesn't exist.
     readGreetings(user: User, avatar: string): Promise<{ list: Greeting[]; defaultId: number | null } | null>;
-    // The id of the greeting the tab's pager shows for the character, its view setting `char_info/greeting`; null for
-    // none.
+    // Id of the greeting the tab's pager shows (view setting `char_info/greeting`); null for none.
     shownGreeting(context: ViewContext, avatar: string): Promise<number | null>;
-    // States the greeting the tab's pager shows (`showEditorGreeting` of src/tab-views.js), unless a
-    // later move of the tab's is; false when the greeting isn't the one `hash` names.
+    // Sets the greeting the tab's pager shows (`showEditorGreeting` in src/tab-views.js), unless a later-`order` move
+    // is already stored. False if `hash` doesn't match the greeting.
     showGreeting(context: ActionContext, avatar: string, id: number, hash: number, order: number): Promise<boolean>;
-    // Adds (after the others, or at `position` of a list `expectedLength` long), deletes, moves or makes default a
-    // greeting (`changeGreetings` of src/endpoints/characters.js).
+    // Adds (appended, or at `position` in a list of `expectedLength`), deletes, moves or sets the default greeting
+    // (`changeGreetings` in src/endpoints/characters.js).
     changeGreetings(context: ActionContext, avatar: string, change: GreetingChange): Promise<GreetingChanged>;
-    // `src/draft-merge.js`'s.
+    // From `src/draft-merge.js`.
     baseOf(text: string, changes: DraftChange[]): string | null;
     mergeApart(base: string, current: string, saved: string): string | null;
-    // `src/greeting-ops.js`'s, for a new character's greetings, which no store holds yet: a change applied to a list,
-    // refused by the rules a card's greetings keep, and the hash a greeting's text is named by.
+    // From `src/greeting-ops.js`, for a new character's greetings, which aren't in the store yet: applies a change to
+    // a list under the card greeting rules, and hashes greeting text.
     changeGreetingList(list: GreetingList, change: GreetingChange): GreetingListChanged;
     hashGreeting(text: string): number;
-    // A tab's new character's image, a data URL (null: none), kept with the tab apart from the area's state, which each
-    // change of it stores whole.
+    // A tab's new character image as a data URL (null: none). Stored apart from the area state because every state
+    // change rewrites that state whole.
     readImage(user: User, session: string): Promise<string | null>;
     writeImage(user: User, session: string, image: string | null): Promise<void>;
 };
 
-// What the area reads and writes of the character the tab edits: a stored one, or the tab's new one.
+// Ports for the character a tab edits; implemented by the store, or by `newCharacterPorts` for a new character.
 export type CharacterPorts = Pick<
     Ports,
     'readCard' | 'edit' | 'around' | 'readGreetings' | 'shownGreeting' | 'showGreeting' | 'changeGreetings'
 >;
 
-// Writes to one field this close together (ms), each over the one before, are one undo step, as typing is.
+// Consecutive writes to one field within this many ms merge into one undo step, as typing does.
 export const TYPING_RUN = 1500;
-// The most steps a tab keeps to undo, and to redo.
+// Max steps a tab keeps in each of undo and redo.
 export const STEPS_KEPT = 200;
 
 const cardValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
 const textPart = v.union([v.picklist(FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/))]);
 const greetingId = v.number();
-// The store history's changes `from` to `to`, each over the one before, made at `at` (ms) the latest; `before`: the
-// value before them when the history can't give it (`Written.before`).
+// A run of consecutive history changes `from`..`to`; `at`: time of the latest (ms). `before`: the value before the
+// run, when the history can't provide it (`Written.before`).
 const textStep = v.object({
     field: textPart,
     from: v.string(),
@@ -135,8 +134,8 @@ const textStep = v.object({
     at: v.number(),
     before: v.optional(cardValue),
 });
-// A change the tab made to the list of greetings, at `at` (ms): an add; a delete, with where the greeting was and
-// whether it was the default; a move, with the greetings it was between before it (null past either end).
+// A change to the greeting list: an add; a delete, with its position and whether it was the default; a move, with its
+// former neighbors (null past either end).
 const listChange = v.variant('kind', [
     v.object({ kind: v.literal('added'), id: greetingId }),
     v.object({
@@ -159,7 +158,7 @@ const step = v.union([listStep, textStep]);
 type Step = v.InferOutput<typeof step>;
 type ListStep = v.InferOutput<typeof listStep>;
 
-// `subject`: the character the tab edits, by its avatar, or the tab's new one.
+// `subject`: a stored character by avatar, or the tab's new character.
 const editorState = v.object({
     subject: v.union([v.object({ character: v.pipe(v.string(), v.minLength(1)) }), v.object({ new: newCharacter })]),
     undo: v.array(step),
@@ -190,7 +189,7 @@ const refusedByRules = (written: unknown): written is GreetingRefusal =>
 export function characterEditorArea(ports: Ports) {
     const state = sessionState<EditorState>('characterEditor', editorState);
 
-    // A session's actions run one after another: each reads and changes its undo and redo as the one before left them.
+    // Serializes a session's actions, so each sees undo/redo as the previous one left them.
     const lanes = new Map<string, Promise<unknown>>();
     const inLane = <T>(session: string, run: () => Promise<T>): Promise<T> => {
         const result = (lanes.get(session) ?? Promise.resolve()).then(run, run);
@@ -204,12 +203,12 @@ export function characterEditorArea(ports: Ports) {
 
     const who = (context: ActionContext): Who => ({ user: context.user, session: context.session });
 
-    // The tab's new character, null when it edits a stored one or none.
+    // Null unless the tab edits a new character.
     const newOf = (session: string): NewCharacter | null => {
         const subject = state.get(session)?.subject;
         return subject && 'new' in subject ? subject.new : null;
     };
-    // Changes the tab's state as it is now: the ports of a new character change it as they write.
+    // Reads the state at call time: a new character's ports write to it too.
     const update = (session: string, change: (now: EditorState) => EditorState) => {
         const now = state.get(session);
         if (now) state.set(session, change(now));
@@ -217,7 +216,7 @@ export function characterEditorArea(ports: Ports) {
     const updateNew = (session: string, change: (now: NewCharacter) => NewCharacter) => {
         update(session, (now) => ('new' in now.subject ? { ...now, subject: { new: change(now.subject.new) } } : now));
     };
-    // The ports of what the tab edits, and the avatar they name it by.
+    // Ports and avatar for what the tab edits; the avatar is `NEW_CHARACTER` for a new character.
     const editing = (session: string): { avatar: string; ports: CharacterPorts } | null => {
         const subject = state.get(session)?.subject;
         if (!subject) return null;
@@ -276,10 +275,10 @@ export function characterEditorArea(ports: Ports) {
     };
 
     const kept = (steps: Step[]) => steps.slice(-STEPS_KEPT);
-    // A new step of a part ends what it could redo, as a text field's own edit does; the other parts' redo stays.
+    // A new step on a part clears that part's redo steps only.
     const redoWithout = (now: EditorState, field: Part) => now.redo.filter((each) => each.field !== field);
 
-    // A stored write as a step of the tab's: the step on top of `undo` when it continues its run of typing.
+    // Records a write as an undo step; with `run`, extends the top step if it continues the same typing run.
     const stepped = (now: EditorState, field: Part, written: Written, run: boolean): EditorState => {
         if (written.change === null) return now;
         const at = Date.now();
@@ -308,10 +307,10 @@ export function characterEditorArea(ports: Ports) {
         const at = editing(session);
         return now === null || at === null ? null : { now, ...at };
     };
-    // Of the views an action's writes change, those the area's state holds: a new character's, which the store doesn't.
+    // Views whose data lives in area state rather than the store: all of them for a new character, none otherwise.
     const ownState = (open: { avatar: string }, views: string[]) => (open.avatar === NEW_CHARACTER ? views : []);
 
-    // Writes the text of `field` (a text field, or a greeting's) by the write protocol.
+    // Writes a text field or greeting text by the write protocol (`characterEditor.write`).
     const write = (
         context: ActionContext,
         field: Part,
@@ -366,14 +365,14 @@ export function characterEditorArea(ports: Ports) {
             return { changed: [EDITS_VIEW, ...ownState(open, [CARD_VIEW])], own: [CARD_VIEW, EDITS_VIEW], outcome };
         });
 
-    // Where the greeting `id` is in `list`, with the greetings before and after it (null past either end).
+    // Index of greeting `id` in `list` (-1 if absent), with its neighbors' ids (null past either end).
     const placeOf = (list: Greeting[], id: number) => {
         const at = list.findIndex((each) => each.id === id);
         return { at, prev: list[at - 1]?.id ?? null, next: list[at + 1]?.id ?? null };
     };
 
-    // Makes the reverse of a change to the list of greetings: what the reverse changed, as a change it can be reversed
-    // by in turn, and the greeting to show; else why it can't be, and whether the change can never be reversed now.
+    // Applies the inverse of a greeting list change. Returns the inverse as a `ListChange` (so it can be reversed in
+    // turn) and the greeting to show; or the rejection, with `drop` set if the step can never be reversed now.
     const reverseList = async (
         context: ActionContext,
         edited: { avatar: string; ports: CharacterPorts },
@@ -426,7 +425,7 @@ export function characterEditorArea(ports: Ports) {
             };
             return { done, show: place.next ?? place.prev };
         }
-        // Back before the greeting that was after it, else after the one that was before it.
+        // Move back before its former next neighbor, else after its former previous one.
         const beside = [
             { side: 'before', target: change.next },
             { side: 'after', target: change.prev },
@@ -448,8 +447,8 @@ export function characterEditorArea(ports: Ports) {
         return { done: { kind: 'moved', id: change.id, prev: place.prev, next: place.next }, show: change.id };
     };
 
-    // Reverses the newest step of the list of greetings in `from`, and moves it to the other as the step that reverses
-    // it back. A delete undone adds the greeting under a new id, which the list's other steps then name it by.
+    // Reverses the newest greeting list step in `from` and pushes its inverse onto the other stack. Undoing a delete
+    // re-adds the greeting under a new id; the remaining list steps are rewritten to that id.
     const reverseListStep = async (context: ActionContext, from: 'undo' | 'redo'): Promise<ActionResult> => {
         const open = opened(context.session);
         if (!open) return { rejected: NOTHING_OPEN, changed: [] };
@@ -457,7 +456,7 @@ export function characterEditorArea(ports: Ports) {
         const at = steps.findLastIndex((each) => each.field === GREETINGS_PART);
         if (at < 0) return { rejected: from === 'undo' ? NOTHING_TO_UNDO : NOTHING_TO_REDO, changed: [] };
         const taken = steps[at] as ListStep;
-        // The ports change no step: `at` still names it once they have written.
+        // Ports don't touch steps, so `at` is still valid after they write.
         const without = (now: EditorState): EditorState => ({ ...now, [from]: now[from].toSpliced(at, 1) });
         const reversed = await reverseList(context, open, taken.change);
         if ('rejected' in reversed) {
@@ -491,8 +490,8 @@ export function characterEditorArea(ports: Ports) {
         };
     };
 
-    // Lays the reverse of `taken`, the newest step of `field` in `from`, over the part as it is, and moves it to the
-    // other as the step that reverses it back.
+    // Applies the inverse of the newest `field` step in `from` over the part's current value, and pushes the
+    // re-inverse onto the other stack.
     const reverse = (context: ActionContext, field: Part, from: 'undo' | 'redo') =>
         inLane(context.session, async (): Promise<ActionResult> => {
             if (field === GREETINGS_PART) return reverseListStep(context, from);
@@ -548,7 +547,7 @@ export function characterEditorArea(ports: Ports) {
             return { changed: [EDITS_VIEW, ...ownState(open, views)], own: [...views, EDITS_VIEW] };
         });
 
-    // Sets the tab's new character's parts given.
+    // Sets the given (non-undefined) parts of the tab's new character.
     const setParts = (context: ActionContext, parts: v.InferOutput<(typeof actions)['characterEditor.newParts']>) =>
         inLane(context.session, async (): Promise<ActionResult> => {
             if (newOf(context.session) === null) return { rejected: NOT_NEW, changed: [] };
@@ -558,7 +557,7 @@ export function characterEditorArea(ports: Ports) {
         });
 
     const allViews = [CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW];
-    // Starts the tab on `subject`, forgetting what it edited and its steps; a new character's image goes with it.
+    // Resets the tab to `subject`, clearing undo/redo and `includes`; deletes a previous new character's image.
     const start = async (context: ActionContext, subject: EditorState['subject']) => {
         const had = newOf(context.session) !== null;
         state.set(context.session, { subject, undo: [], redo: [], includes: {} });
@@ -577,7 +576,7 @@ export function characterEditorArea(ports: Ports) {
         subject: async (user, session) => {
             const subject = (await state.stored(user, session))?.subject;
             if (subject === undefined) return null;
-            // No key: no open finds the tab by it, as it is the tab's own.
+            // No key: a new character belongs to its tab, so no `tabs.openPage` should find it by subject.
             if ('new' in subject) return { name: subject.new.name };
             const avatar = subject.character;
             const record = await ports.readCard(user, avatar);
@@ -661,7 +660,7 @@ export function characterEditorArea(ports: Ports) {
                     update(context.session, (now) => listStepped(now, change));
                     return { changed: [EDITS_VIEW, ...ownChanged], own: [GREETINGS_VIEW, EDITS_VIEW] };
                 }),
-            // In the tab's lane: `ports.showGreeting` reads the tab's latest move before stating this one.
+            // In the tab's lane so `ports.showGreeting` sees the tab's latest move before storing this one.
             'characterEditor.showGreeting': (context, { id, hash, order }) =>
                 inLane(context.session, async (): Promise<ActionResult> => {
                     const open = opened(context.session);

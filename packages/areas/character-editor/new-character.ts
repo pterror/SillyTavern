@@ -5,11 +5,10 @@ import type { CharacterPorts, GreetingList, Ports } from './server.ts';
 
 const cardValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
 
-// A new character, the tab's own until it is made. `values`: its fields', by name, a field it lacks being the card's
-// default. `greetings`, `defaultId`, `nextId`: its greetings as a card's (docs/design/greeting-ids.md); `shown`: the
-// one its pager shows, null for the first, as moved by the move `shownOrder` names (`characterEditor.showGreeting`).
-// `changes`: how many changes its fields and greetings' texts had, the last one's id; `last`: by part, its last
-// change's id.
+// A new character, owned by its tab until created. `values`: by field; a missing field has the card default.
+// `greetings`, `defaultId`, `nextId`: as on a card (docs/design/greeting-ids.md). `shown`: the greeting the pager
+// shows, null for the first, set by the move with order `shownOrder` (`characterEditor.showGreeting`). `changes`:
+// count of field and greeting text changes, which is also the latest change id. `last`: per part, its latest change id.
 export const newCharacter = v.object({
     name: v.string(),
     values: v.record(v.string(), cardValue),
@@ -45,15 +44,15 @@ export const emptyCharacter = (): NewCharacter => ({
     last: {},
 });
 
-// A field's value, as the card's default ('' for a text, null for a value) when it has none.
+// Falls back to the card default: '' for a text field, null for a value field.
 export const valueOf = (character: NewCharacter, field: TextField | ValueField): CardValue =>
     character.values[field] ?? (field.startsWith('depth_prompt_') || field === 'talkativeness' ? null : '');
 
 const same = (a: CardValue, b: CardValue) => JSON.stringify(a) === JSON.stringify(b);
 
-// The new character `get` gives, `set` keeps, as the store's characters are read and written. A change is its own
-// history's: `edit` gives each one the value it changed (`Written.before`), and only the tab writes the character,
-// so a part's value is the one its tab's newest step of it left (`around`'s `after`).
+// `CharacterPorts` over a new character held via `get`/`set`. There is no store history: `edit` returns the overwritten
+// value (`Written.before`), and since only the tab writes the character, a part's current value is what its newest
+// step left (`around`'s `after`).
 export function newCharacterPorts(
     ports: Pick<Ports, 'changeGreetingList' | 'hashGreeting'>,
     get: () => NewCharacter,
@@ -64,7 +63,7 @@ export function newCharacterPorts(
         defaultId: now.defaultId,
         nextId: now.nextId,
     });
-    // The part's value; undefined for a greeting that is gone.
+    // Undefined for a deleted greeting.
     const partOf = (now: NewCharacter, part: Part): CardValue | undefined => {
         const id = greetingOfKey(part);
         if (id === null) return valueOf(now, part as TextField | ValueField);

@@ -3,7 +3,7 @@ import { CARD_VIEW } from '../protocol.ts';
 import type { CardValue, CardView, TextField, ValueField } from '../protocol.ts';
 import type { OldPage } from './ports.ts';
 
-// The values a card lacks are drawn as their defaults in public/script.js (`talkativeness_default` and the rest).
+// Shown for values the card lacks; must match the defaults in public/script.js (`talkativeness_default` etc.).
 const DEPTH_DEFAULT = 4;
 const ROLE_DEFAULT = 'system';
 const TALKATIVENESS_DEFAULT = 0.5;
@@ -13,7 +13,7 @@ const ROLES = [
     { value: 'assistant', label: 'Assistant' },
 ];
 
-// Sets a value field from a control: stored over the value it showed, else the control shows the value now.
+// Sets a value field with the shown value as `base`; on refusal the control shows the current value.
 function useSet(old: OldPage) {
     const client = useTab().client;
     const card = client.view<CardView>(CARD_VIEW);
@@ -26,7 +26,7 @@ function useSet(old: OldPage) {
     return { value, set };
 }
 
-// The character's note's depth and role.
+// Depth and role of the character's note.
 export function NoteDepth(props: { old: OldPage }) {
     const { t } = useUi();
     const { value, set } = useSet(props.old);
@@ -72,7 +72,7 @@ export function NoteDepth(props: { old: OldPage }) {
     );
 }
 
-// How often the character speaks in a group with natural order.
+// How often the character speaks in a group chat with natural order.
 export function Talkativeness(props: { old: OldPage }) {
     const { t } = useUi();
     const { value, set } = useSet(props.old);
@@ -99,12 +99,12 @@ export function Talkativeness(props: { old: OldPage }) {
 }
 
 const ORIGINAL = '{{original}}';
-// The prefix the box adds: the default prompt, then the field's own text on the next line.
+// Prefix the checkbox inserts: the default prompt, with the field's own text on the next line.
 const ORIGINAL_PREFIX = `${ORIGINAL}\n`;
 const LEADING_ORIGINAL = /^\{\{original\}\}\n?/;
 
-// Whether the prompt field includes the default prompt first (`{{original}}` at its start). Off when `{{original}}`
-// is elsewhere in it, which the person placed themselves.
+// Toggles a leading `{{original}}` (the default prompt first). Disabled if `{{original}}` appears elsewhere, since the
+// user placed it there.
 export function Original(props: { field: TextField; old: OldPage }) {
     const { t } = useUi();
     const client = useTab().client;
@@ -120,7 +120,7 @@ export function Original(props: { field: TextField; old: OldPage }) {
             ? { from: 0, to: 0, insert: ORIGINAL_PREFIX, deleted: '' }
             : { from: 0, to: removed.length, insert: '', deleted: removed };
         const next = on ? ORIGINAL_PREFIX + now : now.slice(removed.length);
-        // An id outside the field editor's own (`fieldWriter`'s `page/`), so the editor takes it as another's write.
+        // Not prefixed like `fieldWriter`'s ids (`page/`), so the editor treats it as an external write.
         const id = `original:${Date.now()}:${++made}`;
         void client
             .send('characterEditor.write', { field: props.field, text: next, changes: [change], change: id })

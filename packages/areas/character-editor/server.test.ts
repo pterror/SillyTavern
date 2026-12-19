@@ -7,7 +7,7 @@ import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-// The one replacement that makes `to` of `from`: the part they don't share, between what starts and ends both.
+// Single replacement turning `from` into `to`: the span between their common prefix and common suffix.
 const replacement = (from: string, to: string) => {
     let start = 0;
     while (start < from.length && start < to.length && from[start] === to[start]) start++;
@@ -16,7 +16,7 @@ const replacement = (from: string, to: string) => {
     return { from: start, to: from.length - end, insert: to.slice(start, to.length - end) };
 };
 
-// `src/draft-merge.js`'s, for texts each changed in one place.
+// Stand-in for `src/draft-merge.js`, handling only single-replacement edits.
 const baseOf = (text: string, changes: DraftChange[]) => {
     if (changes.length !== 1) return changes.length === 0 ? text : null;
     const [{ from, insert, deleted }] = changes as [DraftChange];
@@ -39,7 +39,7 @@ const mergeApart = (base: string, current: string, saved: string) => {
     );
 };
 
-// Characters by avatar, each with its fields and the history of their changes, as the store keeps them.
+// In-memory store: characters by avatar, with field values and change history.
 function stand() {
     const cards = new Map<
         string,
@@ -51,7 +51,7 @@ function stand() {
     const images = new Map<string, string | null>();
     const valueOf = (avatar: string, field: Part) =>
         cards.get(avatar)?.values[field] ?? (field === 'talkativeness' ? null : '');
-    // A write that isn't the editor's, kept without history.
+    // External write that records no history.
     const overwrite = (avatar: string, field: Part, value: CardValue) => {
         cards.get(avatar)!.values[field] = value;
     };
@@ -200,7 +200,7 @@ function stand() {
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
 const outcome = (result: ActionResult) => result.outcome;
 
-// What a page sends for its text `to`, typed over `from` as one replacement of the part they don't share.
+// `characterEditor.write` payload for typing `to` over `from` as one replacement.
 const typed = (from: string, to: string, change: string, field: Field = 'description') => {
     const one = replacement(from, to);
     const changes: DraftChange[] = [{ ...one, deleted: from.slice(one.from, one.to) }];
@@ -257,12 +257,12 @@ test('a write made against a stale text is laid over it when the edits are apart
     await act('t2', 'characterEditor.open', { character: ROGUE });
     await act('t1', 'characterEditor.write', typed('A rogue.', 'A sly rogue.', 'a1'));
 
-    // Tab 2 still had "A rogue.": its edit at the end is apart from tab 1's.
+    // Tab 2's base is still "A rogue."; its edit doesn't overlap tab 1's, so it merges.
     const apart = await act('t2', 'characterEditor.write', typed('A rogue.', 'A rogue. Quick.', 'b1'));
     expect(outcome(apart)).toEqual({ stored: 'A sly rogue. Quick.' });
     expect((await edits('t2')).includes).toEqual({ description: 'b1' });
 
-    // Tab 2 rewrites "rogue" that tab 1 changed too: refused, nothing stored, nothing lost.
+    // Overlapping edit to "rogue": refused as stale, nothing stored.
     await act('t1', 'characterEditor.write', typed('A sly rogue. Quick.', 'A sly thief. Quick.', 'a2'));
     const clash = await act('t2', 'characterEditor.write', typed('A sly rogue. Quick.', 'A sly bandit. Quick.', 'b2'));
     expect(outcome(clash)).toEqual({ stale: 'A sly thief. Quick.' });
@@ -288,7 +288,7 @@ test('typing is one undo step per run; undo and redo lay the step over what othe
     expect((await card('t1')).card?.text.description).toBe('A sly old rogue. Quick.');
     expect(await edits('t1')).toMatchObject({ undo: ['description'], redo: [] });
 
-    // Another tab rewrote what the step wrote: the undo is refused and kept.
+    // Another tab overwrote the step's text: the undo is refused and the step kept.
     await act('t2', 'characterEditor.write', typed('A sly old rogue. Quick.', 'A grey rogue. Quick.', 'b2'));
     expect(rejected(await act('t1', 'characterEditor.undo', { field: 'description' }))).not.toBeNull();
     expect((await edits('t1')).undo).toEqual(['description']);
@@ -313,7 +313,7 @@ test('writes apart in time, or with another write between, are steps of their ow
         Date.now = realNow;
     }
     expect((await edits('t1')).undo).toEqual(['personality', 'description']);
-    // One field's undo leaves the others' steps.
+    // Undoing one field leaves other fields' steps.
     await act('t1', 'characterEditor.undo', { field: 'description' });
     await act('t1', 'characterEditor.undo', { field: 'description' });
     expect(await edits('t1')).toMatchObject({ undo: ['personality', 'description'], redo: ['description'] });
@@ -357,7 +357,7 @@ test('a set is stored over the value its control showed, else refused with the v
     expect((await card('t1')).card?.values.talkativeness).toBeNull();
 });
 
-// What a page sends for a greeting's text `to`, typed over `from`.
+// `characterEditor.greetingWrite` payload for typing `to` over `from`.
 const greetingTyped = (id: number, from: string, to: string, change: string) => {
     const { field: _, ...rest } = typed(from, to, change);
     return { id, ...rest };
@@ -457,13 +457,13 @@ test('the list of greetings has its own undo: adds, deletes and moves, apart fro
     await act('t1', 'characterEditor.greeting', { op: 'delete', id: 0, hash: 3 });
     expect(await list()).toEqual(['Hey you.', 'Hello.']);
 
-    // The delete undone adds "Hi." back where it was, as the default, under a new id.
+    // Undoing the delete re-adds "Hi." at its position, as the default, under a new id.
     const restored = await undo();
     expect(outcome(restored)).toEqual({ show: 3 });
     expect(await list()).toEqual(['Hey you.', 'Hi.', 'Hello.']);
     expect(outcome(await undo())).toEqual({ show: 2 });
     expect(await list()).toEqual(['Hi.', 'Hello.', 'Hey you.']);
-    // Undoing the add deletes the greeting with the text it has now; the text's own step is left.
+    // Undoing the add deletes the greeting with its current text; its text step remains.
     expect(outcome(await undo())).toEqual({ show: 1 });
     expect(await list()).toEqual(['Hi.', 'Hello.']);
     expect(rejected(await undo())).not.toBeNull();
@@ -476,7 +476,7 @@ test('the list of greetings has its own undo: adds, deletes and moves, apart fro
     await redo();
     expect(await list()).toEqual(['Hey you.', 'Hello.']);
     expect(rejected(await redo())).not.toBeNull();
-    // The text's step names a greeting that is gone: it is dropped.
+    // A text step for a deleted greeting is dropped.
     expect(rejected(await undo('greeting:2'))).not.toBeNull();
     expect((await edits('t1')).undo).toEqual(['greetings']);
 });
@@ -500,7 +500,7 @@ test('a move is undone beside the greeting it was next to, and refused when neit
     expect(await ids()).toEqual([2, 0, 1]);
     cards.get(ROGUE)!.greetings = [0, 2];
     expect(rejected(await act('t1', 'characterEditor.redo', { field: 'greetings' }))).toBeNull();
-    // 1, after it when the undo moved it, is gone: it goes back after 2, before it then.
+    // Greeting 1 (its next neighbor before the undo) is gone, so it moves back after 2 (its previous neighbor).
     expect(await ids()).toEqual([2, 0]);
     await act('t1', 'characterEditor.undo', { field: 'greetings' });
     cards.get(ROGUE)!.greetings = [0];
@@ -542,7 +542,7 @@ test('a new character is the tab’s own: written, undone and redone as a stored
     expect(outcome(await act('t1', 'characterEditor.write', typed('A bard.', 'A bold bard.', 'e2')))).toEqual({
         stored: 'A bold bard.',
     });
-    // A write over a text since changed where it changes it is refused with the text now.
+    // An overlapping write is refused with the current text.
     expect(outcome(await act('t1', 'characterEditor.write', typed('A bard.', 'A poet.', 'e3')))).toEqual({
         stale: 'A bold bard.',
     });
@@ -561,7 +561,7 @@ test('a new character is the tab’s own: written, undone and redone as a stored
     await act('t1', 'characterEditor.redo', { field: 'description' });
     expect((await card('t1')).card?.text.description).toBe('A bold bard.');
 
-    // Another tab's new character is its own.
+    // New characters are per tab.
     await act('t2', 'characterEditor.new', {});
     expect((await card('t2')).card?.text.description).toBe('');
 });
