@@ -73,7 +73,7 @@ pub fn opt_id(rec: &Record, i: usize) -> Option<u64> {
 
 pub const MESSAGE_GROUP: u64 = 305;
 
-/// The opening's greeting group: its greeting's id + 1, or 0.
+/// Greeting group of an opening: `greeting_id + 1`, or 0 if none.
 pub fn group_of(view: &View, m: u64) -> Result<u64, StoreError> {
     Ok(match view.get(&key::id(MESSAGE_GROUP, m))? {
         Some(b) => parse_varints::<1>(&b)?[0],
@@ -311,7 +311,7 @@ pub(super) fn bookmark_entries(out: &mut Out, b: u64, owner: u64, at: u64, put: 
     }
 }
 
-/// `pos`: the log position of the record that puts the bookmark where it is.
+/// `pos`: log position of the record that placed the bookmark.
 pub(super) fn bookmark_time_put(
     view: &View,
     out: &mut Out,
@@ -442,8 +442,8 @@ pub fn bookmarks_at(view: &View, m: u64) -> Result<Vec<u64>, StoreError> {
         .collect()
 }
 
-/// The pinned bookmarks on the path to `at` (at included), nearest first, then those at `tree`'s root; at one message,
-/// in id order. Its reads are the path's and each message's bookmarks', not the tree's other bookmarks.
+/// Pinned bookmarks on the path to `at` (inclusive), nearest first, then those at `tree`'s root; id order within a
+/// message. Reads only the path and its messages' bookmarks, not the rest of the tree's.
 pub fn pinned_above(view: &View, tree: u64, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
     let mut out = Vec::new();
     for m in path_to(view, at)?.into_iter().rev() {
@@ -480,7 +480,7 @@ impl Deriver for MessageAppend {
             let (_, pr) = require_message(view, p)?;
             if id(&pr, APPEND_OWNER) != owner {
                 return Err(StoreError::Rejected(format!(
-                    "message {p} is in another tree than {owner}'s"
+                    "message {p} is not in tree {owner}"
                 )));
             }
             super::prune::reject_doomed(view, owner, p)?;
@@ -488,7 +488,7 @@ impl Deriver for MessageAppend {
         if let Value::Bytes(sk) = &rec.values[APPEND_SEND_KEY] {
             if sent_message(view, owner, sk)?.is_some() {
                 return Err(StoreError::Rejected(format!(
-                    "a message with that send key is stored in {owner}'s tree"
+                    "send key already used in tree {owner}"
                 )));
             }
             out.put(send_key_key(owner, sk), varints(&[m]));
@@ -687,7 +687,7 @@ fn is_at_or_below(view: &View, a: u64, m: u64) -> Result<bool, StoreError> {
         steps += 1;
         if steps > 1 << 32 {
             return Err(StoreError::Entry(
-                "a message's ancestors form a cycle".into(),
+                "message ancestry has a cycle".into(),
             ));
         }
     }
@@ -710,12 +710,12 @@ impl Deriver for MessageParent {
             let (_, pr) = require_message(view, p)?;
             if id(&pr, APPEND_OWNER) != owner {
                 return Err(StoreError::Rejected(format!(
-                    "message {p} is in another tree than message {m}"
+                    "message {p} is not in message {m}'s tree"
                 )));
             }
             if is_at_or_below(view, p, m)? {
                 return Err(StoreError::Rejected(format!(
-                    "message {p} is message {m} or one of its replies"
+                    "message {p} is {m} or below it"
                 )));
             }
         }
@@ -773,8 +773,8 @@ pub const PLACE_FIRST: usize = 2;
 pub const PLACE_GROUP: usize = 3;
 pub const PLACE_FROM: usize = 6;
 
-/// What a message was made from, a version of it placed by `messagePlace`'s `from`: `VERSION_OF (m) = origin` and
-/// `VERSIONS (origin, m)`. A deleted message's versions become versions of what it was made from, or of nothing.
+/// Origin of a message version placed by `messagePlace`'s `from`: `VERSION_OF (m) = origin` and
+/// `VERSIONS (origin, m)`. Deleting a message rehomes its versions to its own origin, or to none.
 pub const VERSION_OF: u64 = 308;
 pub const VERSIONS: u64 = 309;
 
@@ -793,8 +793,8 @@ fn before(w: &Writes, list: List, x: u64) -> Result<Where, StoreError> {
     })
 }
 
-/// Where version `m` made from `o` goes in `list`, `o`'s list as `w` leaves it: after `o` and every version made from
-/// it, or from those, still in the list. Costs O(log n) for each of those versions.
+/// Place for version `m` of `o` in `o`'s list `list` (as of `w`): after `o` and all of `o`'s transitive versions still
+/// in the list. O(log n) per such version.
 fn version_place(w: &Writes, view: &View, list: List, o: u64, m: u64) -> Result<Where, StoreError> {
     let mut end = (order::rank(w, list, o)?, o);
     let mut seen = std::collections::HashSet::from([o, m]);
@@ -816,8 +816,8 @@ fn version_place(w: &Writes, view: &View, list: List, o: u64, m: u64) -> Result<
     Ok(Where::After(end.1))
 }
 
-/// `to` in greeting group `list` of tree `owner`, as `w` leaves it, kept before the opening that holds the greeting:
-/// the current version stays last, so an opening other than it that would go after it goes directly before it.
+/// Keeps the opening that holds the greeting (the current version) last in greeting group `list` of tree `owner`, as of
+/// `w`: placing another opening `m` after it puts `m` directly before it instead.
 fn current_stays_last(w: &Writes, view: &View, list: List, owner: u64, m: u64, to: Where) -> Result<Where, StoreError> {
     let Some(last) = order::last(w, list)? else {
         return Ok(to);
@@ -834,7 +834,7 @@ fn current_stays_last(w: &Writes, view: &View, list: List, owner: u64, m: u64, t
     Ok(to)
 }
 
-/// Message `m` going: the versions made from it become versions of what it was made from, or of nothing.
+/// On deleting `m`: its versions become versions of `m`'s origin, or of none.
 fn versions_rehomed(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
     let origin = match view.get(&key::id(VERSION_OF, m))? {
         Some(b) => Some(parse_varints::<1>(&b)?[0]),
@@ -881,25 +881,25 @@ impl Deriver for MessagePlace {
             }
             (None, Value::Bit(false), Some(o)) if group.is_none() => {
                 if view.get(&key::id(VERSION_OF, m))?.is_some() {
-                    return Err(StoreError::Rejected(format!("message {m} is made from a message already")));
+                    return Err(StoreError::Rejected(format!("message {m} already has an origin")));
                 }
                 Where::After(o)
             }
             (_, _, Some(_)) => {
-                return Err(StoreError::Rejected("a version goes after what it was made from, at no other place".into()));
+                return Err(StoreError::Rejected("a version can only go after its origin".into()));
             }
             (Some(a), Value::Bit(false), None) => Where::After(a),
             (None, Value::Bit(true), None) => Where::First,
             (None, _, None) => Where::Last,
             (Some(_), _, None) => {
-                return Err(StoreError::Rejected("a place is first or after a message, not both".into()));
+                return Err(StoreError::Rejected("place is first or after a message, not both".into()));
             }
         };
         let from = list_of(view, m)?;
         let parent = parent_of(view, m, &append)?;
         let into = match (parent, to, group) {
             (Some(_), _, Some(_)) => {
-                return Err(StoreError::Rejected(format!("message {m} is a reply: it has no greeting group")));
+                return Err(StoreError::Rejected(format!("message {m} is a reply; replies have no greeting group")));
             }
             (Some(_), Where::After(a), None) if origin == Some(a) => {
                 if list_of(view, a)? != from {
@@ -1119,7 +1119,7 @@ impl Deriver for KeyMap {
         let (space, i) = keyed(rec);
         let k = bytes(rec, 1);
         if id_by_key(view, space, k)?.is_some() {
-            return Err(StoreError::Rejected("that key names an id already".into()));
+            return Err(StoreError::Rejected("key already maps to an id".into()));
         }
         if view.get(&key_of_key(space, i))?.is_some() {
             return Err(StoreError::Rejected(format!("id {i} has a key already")));
@@ -1366,7 +1366,7 @@ impl Deriver for PositionMove {
             return Err(StoreError::Rejected(format!("no bookmark {b}")));
         }
         let Some(tree) = bookmark_tree(view, b)? else {
-            return Err(StoreError::Rejected(format!("bookmark {b} is nowhere")));
+            return Err(StoreError::Rejected(format!("bookmark {b} has no tree")));
         };
         if let Some(m) = target {
             if sessions::tree_of(view, m)? != tree {
@@ -1588,13 +1588,12 @@ impl Deriver for UserPosition {
     }
 }
 
-/// A kind of record the store no longer keeps anything of: old logs still hold such records, which are dead; a new one
-/// is refused.
+/// Deriver for retired record kinds: old logs may still hold them (dead); new ones are rejected.
 pub struct Retired;
 
 impl Deriver for Retired {
     fn derive(&self, rec: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Err(StoreError::Rejected(format!("{} records are no longer kept", rec.kind.name)))
+        Err(StoreError::Rejected(format!("{} is a retired record kind", rec.kind.name)))
     }
 
     fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
@@ -1680,7 +1679,7 @@ impl Deriver for GreetingChoice {
     }
 }
 
-/// A group tree's opening from one member: which of the member's greetings a session shows, as `greetingChoice`
+/// Like `greetingChoice`, for a group tree: which of member `card`'s greetings session `s` shows.
 pub struct MemberGreetingChoice;
 
 impl Deriver for MemberGreetingChoice {

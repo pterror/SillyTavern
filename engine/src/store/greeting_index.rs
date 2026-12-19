@@ -25,7 +25,7 @@ pub fn dirty_identities(view: &View) -> Result<Vec<u64>, StoreError> {
         .into_iter()
         .map(|(k, _)| {
             get_u64(&k, &mut p.len())
-                .ok_or_else(|| StoreError::Entry("dirty card identity key".into()))
+                .ok_or_else(|| StoreError::Entry("a dirty card identity key doesn't decode".into()))
         })
         .collect()
 }

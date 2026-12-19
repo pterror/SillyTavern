@@ -36,7 +36,7 @@ fn user() -> Record {
     rec("keyMap", vec![Value::Sel(chat::KEYED_USER, 1), Value::Bytes(b"u".to_vec())])
 }
 
-/// A message in `TREE`: a character's when `flags` is 0, a user's when it is 1
+/// A message in `TREE`; `flags` 0 for a character's, 1 for a user's.
 fn append(m: u64, parent: Option<u64>, mes: &str, flags: u64) -> Record {
     rec(
         "messageAppend",

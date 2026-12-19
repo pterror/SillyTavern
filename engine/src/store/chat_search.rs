@@ -286,8 +286,8 @@ impl ScanSink for MessageSink<'_> {
     }
 }
 
-/// A row of a tree's list (`recent_history::listed`), with the bookmark it shows the name of: its own, or one at the
-/// message a tip shows.
+/// A row of a tree's list (`recent_history::listed`). `bookmark` is the one whose name the row shows: the row's own,
+/// or one at the message its tip points to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub listed: Listed,
@@ -459,8 +459,8 @@ impl ScanSink for TextSink<'_> {
 type Hit<'a> = dyn FnMut(&Item, &[Vec<u8>], &mut u64, &mut u64, &mut bool) -> Result<bool, StoreError>
     + 'a;
 
-/// The tree's list after `after`, each row with the names of the bookmarks it shows: a bookmark's own, or those at the
-/// message a tip shows; the first of them is the row's `bookmark`.
+/// `tree`'s list after `after`, each row with the names of the bookmarks it shows: a bookmark row's own, or those at
+/// the message a tip points to; the first is the row's `bookmark`.
 #[allow(clippy::too_many_arguments)]
 fn walk(
     view: &View,

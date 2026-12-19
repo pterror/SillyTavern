@@ -1,13 +1,13 @@
-//! A message's identity, and an index from each parent's (or tree root's) list to its messages by identity.
+//! Message identity, and an index from each list (a parent's replies, or a tree's openings) to its messages by
+//! identity.
 //!
-//! A message's identity is what it stores that makes it the message it is: its author (for a user's message the
-//! persona it was sent as, for any other the character it is spoken as), its text, the tool calls it records, and the
-//! state changes it makes in the order it makes them, a lorebook link among them by the book it reaches through
-//! forwards (`books::resolve`), never by a name. Two messages with one identity are the same message.
+//! Identity covers: the author (persona for a user message, speaking character otherwise), text, recorded tool calls,
+//! and the state changes in order, with a lorebook link compared by the book it resolves to through forwards
+//! (`books::resolve`), never by name. Two messages with equal identity are the same message.
 //!
-//! Every message in a list has one entry, `BY_IDENTITY (tree, parent + 1 or 0 at the root, crc32c, length, message)`,
-//! and `ENTRY message` names it. A message out of every list (the root of a subtree being deleted) has none. Each
-//! record that can change a message's identity or list rewrites its entry in its own derivation (`Indexed`).
+//! Each listed message has exactly one entry, `BY_IDENTITY (tree, parent + 1 or 0 at the root, crc32c, length,
+//! message)`, pointed to by `ENTRY message`. A message in no list (root of a subtree being deleted) has none. Every
+//! record that can change a message's identity or list rewrites the entry in its own derivation (`Indexed`).
 use std::collections::{BTreeMap, HashMap};
 
 use super::StoreError;
@@ -26,11 +26,11 @@ const PERSONA: u64 = 15;
 const SPEAKER: u64 = 18;
 const TOOL_INVOCATIONS: u64 = 83;
 
-/// The message fields whose JSON values an identity reads
+/// Message fields whose JSON values feed the identity.
 const WATCHED: [u64; 6] = [chat::MES, chat::IS_USER, PERSONA, chat::FLAGS, SPEAKER, TOOL_INVOCATIONS];
 
-/// What a message stores that its identity reads: the flags and speaker its messageAppend has, its text, the JSON
-/// values of the `WATCHED` fields it has, and the changes it makes (`state::produced`)
+/// Identity inputs: `flags` and `speaker` from the messageAppend, the text, JSON values of `WATCHED` fields, and the
+/// state changes it makes (`state::produced`).
 pub struct Parts {
     pub flags: u64,
     pub speaker: Option<u64>,
@@ -58,10 +58,9 @@ fn part(out: &mut Vec<u8>, b: &[u8]) {
     out.extend_from_slice(b);
 }
 
-/// A message's identity, as bytes two messages share exactly when they are the same message. Read as the message
-/// decodes (`decodeMessage` in src/chat-codec.js): a user's message is one with `is_user` true; a persona that isn't a
-/// string, and a text that is absent or null, read as the empty string; tool calls are read only from an object
-/// `extra`, and anything there but an array reads as none.
+/// Identity bytes: equal exactly when two messages are the same message. Must match `decodeMessage` in
+/// src/chat-codec.js: a user message has `is_user` true; a non-string persona and an absent or null text read as "";
+/// tool calls are read only from an object `extra`, and anything there but an array reads as none.
 pub fn identity(view: &View, p: &Parts) -> Result<Vec<u8>, StoreError> {
     let flags = p.value(chat::FLAGS).and_then(json_uint).unwrap_or(p.flags);
     let state_of = |shift: u32| (flags >> shift) & 3;
@@ -137,7 +136,7 @@ pub fn identity(view: &View, p: &Parts) -> Result<Vec<u8>, StoreError> {
     Ok(out)
 }
 
-/// Message `m` as stored: its tree, its parent, and what its identity reads
+/// `(tree, parent, identity inputs)` of stored message `m`.
 fn stored(view: &View, m: u64) -> Result<Option<(u64, Option<u64>, Parts)>, StoreError> {
     let Some((l, parent)) = chat::message_entry(view, m)? else {
         return Ok(None);
@@ -169,7 +168,7 @@ fn list_prefix(tree: u64, parent: Option<u64>, identity: &[u8]) -> Vec<u8> {
     k
 }
 
-/// The entry message `m` has as stored
+/// `BY_IDENTITY` key for `m` as currently stored.
 fn entry_of(view: &View, m: u64) -> Result<Option<Vec<u8>>, StoreError> {
     let Some((tree, parent, parts)) = stored(view, m)? else {
         return Ok(None);
@@ -198,12 +197,12 @@ fn set_entry(view: &View, out: &mut Out, m: u64, entry: Option<Vec<u8>>) -> Resu
     Ok(())
 }
 
-/// Message `m` leaves its list, or is deleted
+/// Call when `m` leaves its list or is deleted.
 pub fn removed(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
     set_entry(view, out, m, None)
 }
 
-/// The messages in tree `tree` under `parent` (its openings when none) with this identity
+/// Messages in `tree` under `parent` (the openings if `None`) with this identity.
 pub fn same(view: &View, tree: u64, parent: Option<u64>, identity: &[u8]) -> Result<Vec<u64>, StoreError> {
     let p = list_prefix(tree, parent, identity);
     let mut found = Vec::new();
@@ -218,14 +217,14 @@ pub fn same(view: &View, tree: u64, parent: Option<u64>, identity: &[u8]) -> Res
     Ok(found)
 }
 
-/// A message to find the identity of: a stored one, or one given by its parts, after the changes stored message
-/// `changes_of` makes when given (an edit of it)
+/// A stored message, or one given by its parts. `changes_of` is the stored message being edited: its state changes
+/// are prepended to `parts.produced`.
 pub enum Probe {
     Message(u64),
     Content { parts: Parts, changes_of: Option<u64> },
 }
 
-/// Each probe's identity; null for a stored message that isn't there
+/// Each probe's identity; null for a missing stored message.
 pub fn identities(view: &View, probes: Vec<Probe>) -> Result<Js, StoreError> {
     let mut out = Vec::with_capacity(probes.len());
     for p in probes {
@@ -249,7 +248,7 @@ pub fn identities(view: &View, probes: Vec<Probe>) -> Result<Js, StoreError> {
     Ok(Js::Arr(out))
 }
 
-/// The messages whose identity or list record `rec` can change, and whether it places them in a list
+/// Messages whose identity or list `rec` can change, and whether it places them in a list.
 fn touched(rec: &Record, view: &View) -> Result<(Vec<u64>, bool), StoreError> {
     Ok(match rec.kind.name {
         "messageAppend" | "messageParent" => (vec![id(rec, 0)], true),
@@ -277,8 +276,8 @@ fn touched(rec: &Record, view: &View) -> Result<(Vec<u64>, bool), StoreError> {
     })
 }
 
-/// A deriver whose records keep the identity index: after `0` derives a record, each message it touched (`touched`)
-/// has the entry the record leaves it, read with the record and what it derived.
+/// Wraps a deriver to maintain the identity index: after the inner deriver runs, each message `touched` by the record
+/// gets its entry rewritten from the resulting state.
 pub struct Indexed(pub &'static dyn Deriver);
 
 impl Deriver for Indexed {

@@ -35,7 +35,7 @@ fn field_version(view: &View, m: u64, f: &FieldRef) -> Result<Js, StoreError> {
     Ok(super::basis::message_field_version(view, m, f)?.map_or(Js::Null, Js::Big))
 }
 
-/// Each message with its texts, values and times, each with its version (`super::basis`)
+/// Each message's texts, values and times, each with its `super::basis` version.
 pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
     let entries = chat::message_entries(view, ids)?;
     let found: Vec<usize> = (0..ids.len()).filter(|&i| entries[i].is_some()).collect();
@@ -56,7 +56,7 @@ pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
         .iter()
         .map(|b| {
             Ok(parse_loc(b.as_deref().ok_or_else(|| {
-                StoreError::Entry("a message's shape has a key it hasn't".into())
+                StoreError::Entry("message shape says it has a key, but none is stored".into())
             })?)?
             .pos)
         })
@@ -240,7 +240,7 @@ pub fn children(
     ]))
 }
 
-/// Each message's 1-based place among its alternatives, and how many there are.
+/// Per message: 1-based rank among its alternatives, and the alternative count. Null for a missing message.
 pub fn ranks(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
     let mut out = Vec::new();
     for &m in ids {
@@ -262,7 +262,7 @@ pub fn ranks(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
     Ok(Js::Arr(out))
 }
 
-/// A tree's opening groups, ascending: each one's group, count and first opening.
+/// `tree`'s opening groups, ascending, as `{ group, count, first }`.
 pub fn root_groups(view: &View, tree: u64) -> Result<Js, StoreError> {
     let mut out = Vec::new();
     for g in order::root_groups(view, tree)? {
@@ -402,7 +402,8 @@ pub fn greeting_choice(view: &View, s: u64, tree: u64, card: Option<u64>) -> Res
     Ok(sessions::greeting_choice(view, s, tree, card)?.map_or(Js::Null, |i| Js::Num(i as f64)))
 }
 
-/// The session's choice in a tree: `{ card, index }`, `card` null for the tree's own character; null for none.
+/// Session `s`'s greeting choice in `tree` as `{ card, index }`, `card` null for the tree's own character. Null if
+/// none.
 pub fn greeting_chosen(view: &View, s: u64, tree: u64) -> Result<Js, StoreError> {
     Ok(
         sessions::greeting_chosen_in(view, s, tree)?.map_or(Js::Null, |(card, index)| {
@@ -426,7 +427,7 @@ pub fn recent(view: &View, before: Option<u64>, limit: usize) -> Result<Js, Stor
     Ok(order_page(sessions::recent(view, before, limit)?))
 }
 
-/// The tabs that chose a tree's opening, a page of them by (session, tree) after `after`: each `{ session, tree }`.
+/// One page of `{ session, tree }` pairs that have a greeting choice, ordered by (session, tree), after `after`.
 pub fn greeting_choosers(view: &View, after: Option<(u64, u64)>, limit: usize) -> Result<Js, StoreError> {
     let p = key::of(sessions::GREETING_CHOICE);
     let end = key::prefix_end(&p);
@@ -721,7 +722,7 @@ pub fn sent(view: &View, owner: u64, keys: &[Vec<u8>]) -> Result<Js, StoreError>
     Ok(Js::Arr(out))
 }
 
-/// The draft's text and version (`super::basis`), null when there is none
+/// `{ text, version }` (version per `super::basis`); null if there is no draft.
 pub fn draft(view: &View, o: super::drafts::Owner) -> Result<Js, StoreError> {
     let (Some(text), Some(version)) = (super::drafts::draft(view, o)?, super::drafts::version(view, o)?) else {
         return Ok(Js::Null);
@@ -738,8 +739,8 @@ pub fn bookmarks_named(view: &View, tree: u64, name: &[u8]) -> Result<Js, StoreE
     ))
 }
 
-/// The first message of the part of the line ending at `at` that only that line holds: going up from `at`, it stops
-/// below a message with another reply, a bookmark, or a tip of its own.
+/// First message of the stretch of `at`'s line that no other line shares: walks up from `at`, stopping below a
+/// message that has another reply, a bookmark, or its own tip.
 pub fn line_start(view: &View, at: u64) -> Result<Js, StoreError> {
     use super::order::{self, List};
     chat::require_message(view, at)?;
@@ -825,7 +826,7 @@ pub fn produced(view: &View, ms: &[u64]) -> Result<Js, StoreError> {
     Ok(Js::Arr(out))
 }
 
-/// The key change `c` sets; none for a chat variable's
+/// Key set by change `c`; `None` for a chat variable change.
 fn change_key(view: &View, c: u64) -> Result<Option<Js>, StoreError> {
     let l = state::change_loc(view, c)?
         .ok_or_else(|| StoreError::Entry(format!("change {c} has no record")))?;
@@ -1053,10 +1054,10 @@ fn greeting_js(view: &View, c: u64, i: u64) -> Result<Js, StoreError> {
     Ok(Js::Obj(vec![("card", Js::Big(c)), ("id", Js::Num(i as f64)), ("text", Js::Text(text))]))
 }
 
-/// A tree's openings in card order (`openings::Openings`), `cards` its member cards: how many there are and are
-/// stored, each member card's greeting count, default and default epoch; the place of each stored opening of `ids`
-/// (null for none of the tree's); where `greeting` begins and the opening that stands in for it; and `limit` openings
-/// from place `from`.
+/// `tree`'s openings in card order (`openings::Openings`); `cards` are its member cards. Returns `total` and `stored`
+/// counts; per card its greeting count, default and default epoch; `places`, the place of each of `ids` (null if not a
+/// stored opening of the tree); where `greeting` starts and the opening standing in for it; and up to `limit`
+/// openings from place `from`.
 pub fn openings(
     view: &View,
     tree: u64,
