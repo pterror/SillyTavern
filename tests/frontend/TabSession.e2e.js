@@ -6,7 +6,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 }
 
 /**
- * The window's home session, the session old code acts for, and its tabs as the strip shows them.
+ * Returns `tabSession()`, `sessionHeaderValue()`, the chat tab's session and the #tab_strip tabs.
  * @param {import('@playwright/test').Page} page
  */
 async function windowState(page) {
@@ -49,7 +49,7 @@ async function freshTab(context) {
 }
 
 /**
- * Opens Seraphina's chat in the window's chat tab, and waits until the strip names it.
+ * Opens Seraphina's chat and waits until the first #tab_strip tab names it.
  * @param {import('@playwright/test').Page} page
  */
 async function openChat(page) {
@@ -60,7 +60,7 @@ async function openChat(page) {
     await expect(page.locator('#tab_strip .tab-strip > [role=tab]').first()).toContainText('Seraphina');
 }
 
-test('a new window starts with one empty tab, its old code acting for the window\'s own session', async ({ browser, baseURL }) => {
+test('tabSession: a new window gets its own session and one New tab; sessionHeaderValue follows the chat session', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const first = await freshTab(context);
@@ -84,7 +84,7 @@ test('a new window starts with one empty tab, its old code acting for the window
     }
 });
 
-test('a duplicated window forks every session in its list', async ({ browser, baseURL }) => {
+test('tabSession: a duplicated window forks the home and chat sessions and keeps the tabs', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const original = await freshTab(context);
@@ -110,7 +110,7 @@ async function withoutWebLocks(context) {
     });
 }
 
-test('forks a duplicated window without Web Locks', async ({ browser, baseURL }) => {
+test('tabSession: forks a duplicated window and st:tab-token without navigator.locks', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         await withoutWebLocks(context);
@@ -133,7 +133,7 @@ test('forks a duplicated window without Web Locks', async ({ browser, baseURL })
     }
 });
 
-test('loads with a session only once the server starts the window, whether or not the stream connects', async ({ browser, baseURL }) => {
+test('tabSession: retries /api/chats/session/start and sends only its own sessions, with or without the changes stream', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         let startsRefused = 2;

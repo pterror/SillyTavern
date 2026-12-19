@@ -47,7 +47,7 @@ async function newCharacter(page, name) {
 }
 
 /**
- * Seraphina's chat with the user's "hello", then a new empty tab right of it, shown.
+ * Opens Seraphina's chat, sends "hello", then opens and selects a New tab after it.
  * @param {import('@playwright/test').Page} page
  */
 async function launcherWithAChat(page) {
@@ -64,7 +64,7 @@ async function launcherWithAChat(page) {
 }
 
 test.describe('tabs', () => {
-    test('a new window shows one empty tab, which shows the launcher and no chat box', async ({ page }) => {
+    test('starts with one New tab showing the launcher and hiding #send_form', async ({ page }) => {
         await testSetup.awaitST({ page });
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
@@ -87,7 +87,7 @@ test.describe('tabs', () => {
         await expect(launcher(page)).toBeVisible();
     });
 
-    test('a chat tab shows its character\'s image in its icon\'s place, and the image\'s new crop', async ({ page }) => {
+    test('shows characterThumbnail in a chat tab and updates it after /api/characters/crop', async ({ page }) => {
         await launcherWithAChat(page);
         const chatTab = tabs(page).first();
         const image = chatTab.locator('.tab-strip-avatar img');
@@ -109,7 +109,7 @@ test.describe('tabs', () => {
         await expect(row).toHaveAttribute('src', /\.0-0-100-150\.webp$/, { timeout: 10000 });
     });
 
-    test('a group\'s chat tab shows its members\' collage', async ({ page }) => {
+    test('shows .avatar_collage in a group chat tab', async ({ page }) => {
         await testSetup.awaitST({ page });
         await page.evaluate(async (members) => {
             // @ts-ignore
@@ -123,7 +123,7 @@ test.describe('tabs', () => {
         await expect(tabs(page).first().locator('.tab-strip-avatar.avatar_collage.collage_1 img')).toHaveCount(1);
     });
 
-    test('Tab Icons Only hides every tab name in the strip, keeping it as the tooltip and accessible name', async ({ page }) => {
+    test('#tab_icons_only hides every .tab-strip-title, keeping title and accessible name', async ({ page }) => {
         await launcherWithAChat(page);
         await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
         await expect(tabs(page)).toHaveCount(3);
@@ -143,7 +143,7 @@ test.describe('tabs', () => {
         for (const each of await titles.all()) await expect(each).toBeHidden();
     });
 
-    test('a reload restores the tabs and the active tab', async ({ page }) => {
+    test('restores tabs and the active tab after reload', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openChat(page, SERAPHINA);
         await expect(tabs(page).first()).toContainText('Seraphina');
@@ -163,7 +163,7 @@ test.describe('tabs', () => {
         await expect(chatBox(page)).toBeVisible();
     });
 
-    test('closing the last tab leaves the launcher', async ({ page }) => {
+    test('shows the launcher after closing the last tab', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openChat(page, SERAPHINA);
         await expect(tabs(page)).toHaveCount(1);
@@ -176,7 +176,7 @@ test.describe('tabs', () => {
         })).toBeUndefined();
     });
 
-    test('deleting the open character leaves the launcher', async ({ page }) => {
+    test('closes the tab and shows the launcher after deleteCharacter on the open character', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Doomed');
         await openChat(page, avatar);
@@ -190,7 +190,7 @@ test.describe('tabs', () => {
         await expect(page.locator('#send_form')).toBeHidden();
     });
 
-    test('pinned tabs stay when the others close together', async ({ page }) => {
+    test('Close all tabs keeps pinned tabs', async ({ page }) => {
         await launcherWithAChat(page);
         await tabs(page).first().click({ button: 'right' });
         await page.getByRole('menuitem', { name: 'Pin tab' }).click();
@@ -201,7 +201,7 @@ test.describe('tabs', () => {
         await expect(tabs(page).first()).toContainText('Seraphina');
     });
 
-    test('picking a character from a Characters tab shows its chat', async ({ page }) => {
+    test('opens the chat of a clicked .character_select row in the same tab', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openCharactersPage(page);
         await page.locator(`.characters-page-rows .character_select[data-avatar="${SERAPHINA}"]`).click();
@@ -210,7 +210,7 @@ test.describe('tabs', () => {
         await expect(page.locator('#chat .mes').first()).toBeVisible();
     });
 
-    test('a plain click on a Characters row opens its chat in the preview tab, which a double-click on its title keeps', async ({ page }) => {
+    test('opens a clicked .character_select in a .preview tab; double-click on the tab removes .preview', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openCharactersPage(page);
         await page.locator(`.characters-page-rows .character_select[data-avatar="${SERAPHINA}"]`).click();
@@ -224,7 +224,7 @@ test.describe('tabs', () => {
         await expect(tabs(page).filter({ hasText: 'Seraphina' })).not.toHaveClass(/\bpreview\b/);
     });
 
-    test('typing in a preview chat tab keeps it, and a Ctrl click opens a chat in a kept tab', async ({ page }) => {
+    test('typing in a .preview chat tab removes .preview; Control+click opens a tab without it', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openCharactersPage(page);
         const row = page.locator(`.characters-page-rows .character_select[data-avatar="${SERAPHINA}"]`);
@@ -244,7 +244,7 @@ test.describe('tabs', () => {
         await expect(tabs(page).filter({ hasText: 'Seraphina' })).not.toHaveClass(/\bpreview\b/);
     });
 
-    test('opening an entry from the launcher shows it in the chat tab, in the empty tab\'s place', async ({ page }) => {
+    test('opens a launcher row in place of the New tab', async ({ page }) => {
         await launcherWithAChat(page);
         await launcherRows(page).filter({ hasText: 'hello' }).locator('.select_chat_block_wrapper').click();
         await expect(tabs(page)).toHaveCount(1);
@@ -254,7 +254,7 @@ test.describe('tabs', () => {
 });
 
 test.describe('launcher', () => {
-    test('pins, renames and deletes a line', async ({ page }) => {
+    test('pins, renames and deletes a .recent-history-entry', async ({ page }) => {
         await launcherWithAChat(page);
         const row = () => launcherRows(page).filter({ hasText: 'hello' });
 
@@ -277,7 +277,7 @@ test.describe('launcher', () => {
         await expect(row()).toHaveCount(0);
     });
 
-    test('takes the pins the page kept', async ({ page }) => {
+    test('migrates localStorage pinnedChats and removes the key', async ({ page }) => {
         await launcherWithAChat(page);
         const nodeId = await page.evaluate(() => {
             // @ts-ignore
@@ -293,7 +293,7 @@ test.describe('launcher', () => {
         await expect.poll(() => page.evaluate(() => localStorage.getItem('pinnedChats'))).toBeNull();
     });
 
-    test('starts a new chat with a character it finds', async ({ page }) => {
+    test('starts a new chat from .launcher-new-chat-picker search', async ({ page }) => {
         await testSetup.awaitST({ page });
         await page.locator('#tab_strip .layout-launcher .launcher-new-chat-kinds .menu_button').first().click();
         await page.locator('#tab_strip .layout-launcher .launcher-new-chat-picker input').fill('Sera');
@@ -306,20 +306,20 @@ test.describe('launcher', () => {
 
 test.describe('areas', () => {
     /**
-     * Picks the item named `name` from the menu of the tab `tab`.
+     * Clicks menu item `name` in the context menu of `tab`.
      * @param {import('@playwright/test').Page} page
      * @param {import('@playwright/test').Locator} tab
      * @param {string} name
      */
     const fromMenu = async (page, tab, name) => {
-        // Dispatched, as a drawer the chat opened may lie over a side area
+        // dispatchEvent, not click: a drawer the chat opened may cover a side area
         await tab.dispatchEvent('contextmenu', { button: 2 });
         await page.getByRole('menuitem', { name, exact: true }).click();
     };
     /** @param {import('@playwright/test').Page} page */
     const openHistory = page => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
 
-    test('a tab moved to a side area is drawn there beside the main area, and stays there across a reload', async ({ page }) => {
+    test('Move to the right area draws #layout_right beside a narrower #sheld and persists across reload', async ({ page }) => {
         await launcherWithAChat(page);
         await openHistory(page);
         const history = tabs(page).filter({ hasText: 'Recent history' });
@@ -346,7 +346,7 @@ test.describe('areas', () => {
         expect((await page.locator('#sheld').boundingBox()).width).toBeCloseTo(before.width, 0);
     });
 
-    test('a tab split off draws a group of its own beside the first, and the chat moves with its tab', async ({ page }) => {
+    test('Split right adds a .layout-group holding #chat_tab; dragging it back closes the empty group', async ({ page }) => {
         await launcherWithAChat(page);
         const chat = tabs(page).first();
         await fromMenu(page, chat, 'Split right');
@@ -357,13 +357,13 @@ test.describe('areas', () => {
         await expect(groups.nth(1).locator('#chat .last_mes .mes_text')).toHaveText('hello');
         await expect(groups.nth(0).locator('.layout-launcher')).toBeVisible();
 
-        // Dragged back, the chat tab leaves its group with no tabs, which closes.
+        // Dragging the chat tab back empties the second group, which closes.
         await groups.nth(1).locator('.tab-strip > [role=tab]').first().dragTo(groups.nth(0).locator('.tab-strip'));
         await expect(page.locator('#tab_strip .layout-group')).toHaveCount(1);
         await expect(page.locator('#tab_strip .layout-group #chat_tab')).toBeVisible();
     });
 
-    test('at narrow widths one tab body is drawn, and the list holds every area\'s tabs', async ({ page }) => {
+    test('at 800px width draws one tab body and lists every area\'s tabs in #tab_list', async ({ page }) => {
         await launcherWithAChat(page);
         await openHistory(page);
         await fromMenu(page, tabs(page).filter({ hasText: 'Recent history' }), 'Move to the right area');

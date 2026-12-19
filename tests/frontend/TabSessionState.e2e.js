@@ -10,13 +10,13 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-/** The view settings a tab's session keeps */
+/** viewStore keys stored per tab session */
 const PINNED = 'panel/left/pinned';
 const PAGE_SIZE = 'character_list/page_size';
 const SEARCH_OPEN = 'character_list/search_form_visible';
 
 /**
- * A server of its own, on a copy of the seed's data, that the test can stop and start again at the same address
+ * Starts a private server on a copy of the seed data; `restart()` reuses its port
  */
 async function ownServer() {
     const runRoot = /** @type {string} */ (process.env.ST_E2E_RUN_ROOT);
@@ -39,7 +39,7 @@ async function ownServer() {
 }
 
 /**
- * Waits until the page has started, with its controls bound.
+ * Waits until #preloader is removed and the loader is gone.
  * @param {import('@playwright/test').Page} page
  */
 async function started(page) {
@@ -68,14 +68,14 @@ function viewOf(page) {
             pinned: viewStore.get(pinned),
             pinChecked: /** @type {HTMLInputElement} */ (document.getElementById('lm_button_panel_pin')).checked,
             size: viewStore.get(size),
-            // The server keeps a value equal to the default as none.
+            // The server stores a value equal to the default as absent.
             search: viewStore.get(search) ?? false,
         };
     }, [PINNED, PAGE_SIZE, SEARCH_OPEN]);
 }
 
 /**
- * Sets the tab's view settings as its controls do, with the user's input, and waits until the server keeps them.
+ * Sets view settings after a Shift press (user activation) and waits for each /api/settings/state save.
  * @param {import('@playwright/test').Page} page
  * @param {{ pin?: boolean, size?: number, search?: boolean }} change
  */
@@ -93,10 +93,10 @@ async function setView(page, { pin, size, search }) {
     await Promise.all(kept);
 }
 
-test.describe('a tab session\'s state', () => {
+test.describe('tab session view state', () => {
     test.setTimeout(240000);
 
-    test('a reload after a restart, with a new tab loaded first, comes back as the same session with its state', async ({ browser }) => {
+    test('reload after a server restart keeps the session and its view state when another tab loaded first', async ({ browser }) => {
         const server = await ownServer();
         try {
             const context = await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState });
@@ -106,7 +106,7 @@ test.describe('a tab session\'s state', () => {
             const before = await viewOf(tab);
             expect(before).toMatchObject({ pinned: true, pinChecked: true, size: 50, search: true });
 
-            // The tab's stream reconnects after the new tab has loaded, as a stream backing off from the restart does.
+            // Aborts the tab's changes stream until `other` has loaded, as a stream backing off after the restart would.
             const stream = '**/api/characters/changes/stream**';
             await tab.route(stream, route => route.abort());
             await server.restart();
@@ -122,7 +122,7 @@ test.describe('a tab session\'s state', () => {
         }
     });
 
-    test('a new tab starts as a copy of the tab used last: beside other tabs, after they all close, and after a restart', async ({ browser }) => {
+    test('a new tab copies the view state of the last-used tab: beside others, after all close, after a restart', async ({ browser }) => {
         const server = await ownServer();
         try {
             const context = await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState });
@@ -158,7 +158,7 @@ test.describe('a tab session\'s state', () => {
         }
     });
 
-    test('a new tab copies the tab the user acted in last, even by scrolling alone, not one that only asked for something of its own', async ({ browser }) => {
+    test('a new tab copies the tab last reported to /api/tab/used, including by a scroll, not one that only fetched', async ({ browser }) => {
         const server = await ownServer();
         try {
             const context = await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState });
