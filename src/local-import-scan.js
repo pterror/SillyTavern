@@ -9,7 +9,7 @@ import { DEFAULT_USER, UPLOADS_DIRECTORY } from './constants.js';
 import { getUserDirectories } from './users.js';
 import { readSettingsFor } from './settings-reads.js';
 
-/** A scan of the import folder has no tab, device or chat: its settings are the user's. */
+/** No tab, device or chat context: scans read the user-level settings. */
 const SCAN_SETTINGS = Object.freeze({});
 import { copyCharacterFile } from './local-import-copy.js';
 import { importCharacterFileHeadless, buildPngImportData, buildJsonImportData, mintCharacterId } from './endpoints/characters.js';
@@ -168,7 +168,7 @@ function readTagImportSetting(directories) {
  * @param {DirectoryScanState} state
  * @param {string} filename
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {string} [tagImportSetting] the setting `tag_import_setting`'s value
+ * @param {string} [tagImportSetting] `tag_import_setting`
  * @returns {Promise<void>}
  */
 async function processFile(state, filename, directories, tagImportSetting = 'all', bulkMtimeHints = null) {
@@ -192,7 +192,7 @@ async function processFile(state, filename, directories, tagImportSetting = 'all
  * @param {DirectoryScanState} state
  * @param {string} filename
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {string} [tagImportSetting] the setting `tag_import_setting`'s value
+ * @param {string} [tagImportSetting] `tag_import_setting`
  * @param {Map<string, number> | null} [bulkMtimeHints]
  * @returns {Promise<void>}
  */
@@ -321,7 +321,7 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                     await pipelineResult.finish();
                     let stored = true;
                     if (format !== 'json') {
-                        if (!pipelineResult.avatarIdentityHash) throw new Error('the import worker answered no image hash');
+                        if (!pipelineResult.avatarIdentityHash) throw new Error('import worker returned no avatarIdentityHash');
                         stored = await linkWithAvatar(lib, directories, avatar, sourcePath, async () => {
                             await writeCard(pipelineResult.avatarIdentityHash, pipelineResult.animatedHash ?? null);
                             return true;
@@ -330,13 +330,13 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                         await writeCard(null, null);
                     }
                     if (!stored) {
-                        console.debug(`[local-import] ${sourcePath} changed while it was imported; it is imported as it is now when next seen.`);
+                        console.debug(`[local-import] ${sourcePath} changed during import; reimporting on next scan`);
                         return;
                     }
                     importedCharacterId = avatar;
                     state.scanProgress?.add();
                     importChubRelatedLorebooks(directories, SCAN_SETTINGS, importedCharacterId, JSON.parse(data)).catch(err => {
-                        console.error(`[local-import] Importing the lorebooks ${sourcePath} links to failed:`, err);
+                        console.error(`[local-import] linked lorebook import failed for ${sourcePath}:`, err);
                     });
                     if (tagImportSetting !== 'none') {
                         try {
@@ -450,7 +450,7 @@ function handleWatchEvent(state, directories, filename) {
     state.watchTimers.set(filename, setTimeout(() => {
         state.watchTimers.delete(filename);
         processFile(state, filename, directories, readTagImportSetting(directories)).catch(err => {
-            console.error(`[local-import] Watcher-triggered import failed for ${filename} (it is tried again when it changes, or at the next start):`, err.message);
+            console.error(`[local-import] Watcher-triggered import failed for ${filename} (retried on change or next start):`, err.message);
         });
     }, WATCH_DEBOUNCE_MS));
 }
@@ -462,8 +462,8 @@ function handleWatchEvent(state, directories, filename) {
 function startWatcherFor(state, directories) {
     if (state.watcher || !fs.existsSync(state.sourceDir)) return;
     try {
-        // An event without a filename is the watcher saying it lost events (Linux's inotify queue overflowing, Windows'
-        // buffer overrunning) or can't tell which file changed: the directory is scanned again.
+        // A null filename means the watcher dropped events (inotify queue overflow, Windows buffer overrun) or can't
+        // name the file, so rescan the whole directory.
         state.watcher = fs.watch(state.sourceDir, (_eventType, filename) => {
             if (!filename) {
                 triggerImmediateRescan();
@@ -472,10 +472,10 @@ function startWatcherFor(state, directories) {
             handleWatchEvent(state, directories, filename);
         });
         state.watcher.on('error', (err) => {
-            console.error(`[local-import] Directory watcher error for ${state.sourceDir}; files added from now on are imported at the next start:`, err.message);
+            console.error(`[local-import] Directory watcher error for ${state.sourceDir}; new files import at next start:`, err.message);
         });
     } catch (err) {
-        console.error(`[local-import] Failed to start directory watcher for ${state.sourceDir}; files added from now on are imported at the next start:`, err.message);
+        console.error(`[local-import] Failed to start directory watcher for ${state.sourceDir}; new files import at next start:`, err.message);
     }
 }
 
@@ -492,8 +492,8 @@ function stopWatcherFor(state) {
 }
 
 /**
- * Scans every configured directory: once at start, for what changed while the server was down, and again when a
- * watcher reports it lost events. A request while a pass runs makes one more pass after it.
+ * Scans every configured directory, at startup (to catch changes made while the server was down) and after a watcher
+ * drops events. A request during a pass queues one more pass.
  * @param {import('./users.js').UserDirectoryList} userDirectories
  * @returns {Promise<void>}
  */
@@ -533,7 +533,7 @@ export async function waitForCurrentScanPass() {
 function triggerImmediateRescan() {
     if (disposed || !capturedUserDirectories) return;
     runPass(capturedUserDirectories).catch(err => {
-        console.error('[local-import] The scan after the watcher lost events crashed unexpectedly:', err);
+        console.error('[local-import] Rescan after dropped watcher events crashed:', err);
     });
 }
 

@@ -8,7 +8,7 @@ import { classifyJsonCandidate, computeCandidateContentIdentityHash, computeCont
 import { cardExtension, read, readFromChunks, computeAnimatedHashFromChunks, computeAvatarIdentityHashFromChunks } from './character-card-parser.js';
 import { stillHash, animatedHash as hashAnimation } from './image-identity.js';
 
-/** @type {Set<number>} the tasks answered 'parsed' whose caller hasn't finished them yet */
+/** @type {Set<number>} ids of tasks answered 'parsed' that the caller hasn't finished */
 const pendingTasks = new Set();
 
 /**

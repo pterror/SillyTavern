@@ -7,7 +7,7 @@ import { getConfigValue } from './util.js';
 let reflinkModule = null;
 
 /**
- * A copy-on-write clone where the filesystem has them; none of its callers can tell how the file got there.
+ * Copy-on-write clone where the filesystem supports it.
  * @param {string} sourcePath
  * @param {string} targetPath
  * @returns {Promise<boolean>} Whether the file was cloned.
@@ -29,7 +29,7 @@ async function tryReflink(sourcePath, targetPath) {
 }
 
 /**
- * Puts the source's bytes, as they are, at the target: a clone, else a hardlink (when allowed), else a copy.
+ * Places the source's bytes at the target: clone, else hardlink (when allowed), else full copy.
  * @param {string} sourcePath
  * @param {string} targetPath
  * @param {boolean|null} [allowCrossDeviceCopyFallback]
