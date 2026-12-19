@@ -1,10 +1,10 @@
-// The app's one search syntax (the card library's): words, `label:word`, `-label:word` to leave out, quotes to keep
-// words together. A label names fields only when `labels` has it; any other `x:y` is a word.
+// The app's single search syntax (from the card library): words, `label:word`, `-label:word` to exclude, quotes to
+// group words. Only labels in `labels` select fields; any other `x:y` is a plain word.
 export type Clause = { text: string; fields?: number[]; negate: boolean; quoted: boolean };
 
 export type Labels = Readonly<Record<string, readonly number[]>>;
 
-// A typed word as the syntax reads it: `label` is the label it names, if `labels` has it.
+// `label`: the matched label, or null if `labels` doesn't have it.
 export type Token = { label: string | null; text: string; negate: boolean; quoted: boolean };
 
 export function searchTokens(search: string, labels: Labels = {}): Token[] {
@@ -30,7 +30,7 @@ export function searchClauses(search: string, labels: Labels = {}): Clause[] {
     });
 }
 
-// The token as it is typed: `searchTokens` reads it back as the same token.
+// Inverse of `searchTokens` for one token.
 export function typedToken({ label, text, negate, quoted }: Token): string {
     const word = quoted || /[\s"]/.test(text) ? `"${text.replaceAll('"', '')}"` : text;
     return label === null ? word : `${negate ? '-' : ''}${label}:${word}`;

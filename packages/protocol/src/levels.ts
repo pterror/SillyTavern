@@ -1,5 +1,4 @@
-// The names the settings level slider gives its levels; wherever the app says where a value comes from, on a page or
-// in a message, it names the level so.
+// Display names of settings levels, as on the level slider. Use these wherever the app names a value's source.
 export const LEVEL_NAMES: Record<string, string> = {
     default: 'Default',
     preset: 'Preset',
@@ -13,6 +12,6 @@ export const LEVEL_NAMES: Record<string, string> = {
     tab: 'This tab',
 };
 
-// A preset's level is `preset:<key>`.
+// Preset levels are `preset:<key>`.
 export const levelName = (level: string): string =>
     LEVEL_NAMES[level.startsWith('preset:') ? 'preset' : level] ?? level;

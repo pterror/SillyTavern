@@ -1,4 +1,4 @@
-// Lowest first: a property comes from the highest active layer that sets it, else from rest.
+// Lowest first: each property comes from the highest active state that sets it, else from `rest`.
 export const NAME_STYLE_STATES = ['rest', 'messageHover', 'wordHover', 'selected'] as const;
 
 export type NameStyleState = (typeof NAME_STYLE_STATES)[number];
@@ -7,11 +7,11 @@ export type Declaration = { property: string; value: string };
 
 export type FontFace = { family: string; url: string; format: string };
 
-// The part of a picture the small picture shows, as fractions of the picture's width and height.
+// Visible part of the picture in a small picture, as fractions of the picture's width and height.
 export type PictureCrop = { x: number; y: number; width: number; height: number };
 
-// The declarations are sanitized and written as they are. `image`: the URL of an image drawn instead of the thing's
-// own picture; `crop`: the part of it shown.
+// `layers` declarations are already sanitized and emitted verbatim. `picture.image`: URL drawn instead of the thing's
+// own picture; `picture.crop`: the part of it shown.
 export type ResolvedNameStyle = {
     layers: Partial<Record<NameStyleState, Declaration[]>>;
     picture: { before: boolean; after: boolean; crop: PictureCrop | null; image: string | null };
@@ -19,22 +19,22 @@ export type ResolvedNameStyle = {
     fonts: FontFace[];
 };
 
-// A mark is never selected. `earlierReply`: at rest, a mark that brought an entry into a reply other than the chat's
-// latest; the states that point at it draw it like the latest reply's.
+// Marks have no selected state. `earlierReply`: rest state of a mark whose entry was triggered in a reply other than
+// the chat's latest; hover states draw it like a mark in the latest reply.
 export const MARK_STATES = ['rest', 'earlierReply', 'messageHover', 'wordHover'] as const;
 export type MarkState = (typeof MARK_STATES)[number];
 export const MARK_STYLES = ['dotted', 'dashed', 'large-dots', 'none'] as const;
 export type MarkStyle = (typeof MARK_STYLES)[number];
-// `color` is a sanitized CSS color; `opacity` from 0 to 1 fades the mark, never the words.
+// `color`: sanitized CSS color. `opacity` (0 to 1) fades the mark only, never the text.
 export type MarkLayer = { style: MarkStyle; color: string; opacity: number };
 export type ResolvedMark = Record<MarkState, MarkLayer>;
 
 export const TRIGGER_MARK_CLASS = 'trigger-mark';
-// With the mark's class, on a mark of a reply other than the chat's latest.
+// Added next to TRIGGER_MARK_CLASS on marks in replies other than the chat's latest.
 export const TRIGGER_MARK_EARLIER_CLASS = 'trigger-mark-earlier';
 
-// A style's id is made from its content, so it always means the same look. `things` lists every thing drawn, those with
-// no look under NO_NAME_STYLE_ID, so a newer view that draws a thing without a look replaces an older view's rules for it.
+// Style ids derive from content, so an id always means the same look. `things` maps every drawn thing to its style id,
+// unstyled ones to NO_NAME_STYLE_ID, so a newer view drawing an unstyled thing replaces an older view's rules for it.
 export type NameStyles = {
     styles: Record<string, ResolvedNameStyle>;
     things: Record<string, string>;
@@ -43,40 +43,39 @@ export type NameStyles = {
 
 export const NO_NAME_STYLE_ID = 'none';
 
-// What the name renderer draws: `thing` is the entity id (or `bookmark-<id>`), `labelKind` what the text is.
+// Name renderer input. `thing`: entity id (or `bookmark-<id>`); `labelKind`: what `text` is.
 export type Named = { thing: string; text: string; labelKind: 'name' | 'title' | 'excerpt' };
 
 export const EMPTY_NAME_STYLES: NameStyles = { styles: {}, things: {} };
 
-// The looks of everything a tab draws, answered with every look's edit: each tab holds it open.
+// Styles of everything a tab draws, with each style's edit. Every tab keeps this view open.
 export const RENDERED_VIEW = 'nameStyles.rendered';
 
-// The element that counts as a name's message for "message pointed at": a chat message, a card, a row.
+// Ancestor whose hover/focus triggers the `messageHover` state: a chat message, a card, a row.
 export const NAME_STYLE_SCOPE_CLASS = 'name-style-scope';
-// Set on a name's own element while its thing is selected.
+// Set on a name's element while its thing is selected.
 export const NAME_STYLE_SELECTED_ATTRIBUTE = 'data-selected';
-// On an element around names, shows them as if their message, or they themselves, were pointed at (the Look screen's
-// scenes and its preview of a state).
+// On an ancestor of names, forces `messageHover` / `wordHover` (used by the Look screen's scenes and state preview).
 export const NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS = 'name-style-force-message-hover';
 export const NAME_STYLE_FORCE_WORD_HOVER_CLASS = 'name-style-force-word-hover';
 
 export const nameStyleClass = (thing: string): string => `name-style-${thing}`;
 
-// The element around a name that holds its pictures and carries its note; the name's own span is inside it.
+// Wrapper around a name's span; holds its pictures and carries its note.
 export const NAME_BOX_CLASS = 'name-box';
 export const nameStyleBoxClass = (thing: string): string => `name-style-box-${thing}`;
 export const NAME_PICTURE_CLASS = 'name-picture';
-// The custom property a place sets on a small picture's box to the thing's own picture.
+// Custom property set on a small picture's box to the thing's own picture.
 export const NAME_PICTURE_PROPERTY = '--name-picture';
 export const namePictureClass = (side: 'before' | 'after'): string => `${NAME_PICTURE_CLASS}-${side}`;
-// A name box drawn around text already there (a link in a message), which can't hold picture elements: its small
-// pictures are the box's ::before and the name's ::after.
+// Name box wrapped around existing text (a link in a message), which can't contain picture elements: its pictures are
+// the box's ::before and the name's ::after.
 export const NAME_INLINE_CLASS = 'name-inline';
 
 export const nameClass = (named: Pick<Named, 'thing' | 'labelKind'>): string =>
     `named named-${named.labelKind} ${nameStyleClass(named.thing)}`;
 
-// Every layer's selector has the specificity of one class, so the layers win by their order alone.
+// Every state's selector has single-class specificity, so states win by order alone.
 export function nameStyleSelector(thing: string, state: NameStyleState): string {
     const own = `.${nameStyleClass(thing)}`;
     switch (state) {
@@ -107,13 +106,13 @@ const cssString = (text: string): string =>
 
 const percent = (n: number): string => `${Math.round(n * 10_000) / 100}%`;
 
-// The background a small picture's box draws to show the crop: the picture scaled so the crop fills the box.
+// Background for a small picture's box: the picture scaled and offset so `crop` fills the box.
 export function cropCss(crop: PictureCrop): string {
     const at = (start: number, size: number) => (size >= 1 ? '0%' : percent(start / (1 - size)));
     return `background-size: ${percent(1 / crop.width)} ${percent(1 / crop.height)}; background-position: ${at(crop.x, crop.width)} ${at(crop.y, crop.height)};`;
 }
 
-// The picture's sides, what it shows, and the note, which sit around the name's span and never inside it.
+// CSS for the pictures, their image/crop, and the note. All sit around the name's span, never inside it.
 export function nameStylePlacementCss(thing: string, nameStyle: ResolvedNameStyle): string {
     const box = `.${nameStyleBoxClass(thing)}`;
     const inline = {
@@ -141,7 +140,7 @@ export function nameStylePlacementCss(thing: string, nameStyle: ResolvedNameStyl
 export const thingCss = (thing: string, nameStyle: ResolvedNameStyle): string =>
     [nameStyleCss(thing, nameStyle), nameStylePlacementCss(thing, nameStyle)].filter((css) => css !== '').join('\n');
 
-// No specificity, so custom CSS restyles the mark through its class alone; the states win by their order.
+// Zero specificity (`:where`), so custom CSS can restyle marks by class alone; states win by order.
 export function markSelector(state: MarkState): string {
     const mark = `.${TRIGGER_MARK_CLASS}`;
     switch (state) {
@@ -156,7 +155,7 @@ export function markSelector(state: MarkState): string {
     }
 }
 
-// The mark span's own underline, which no name inside it can take away; opacity fades only the line.
+// Underline on the mark span itself, so names inside it can't remove it; opacity fades only the line.
 export function markDeclarations({ style, color, opacity }: MarkLayer): string {
     if (style === 'none') return 'text-decoration-line: none;';
     const paint =
