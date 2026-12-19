@@ -177,9 +177,9 @@ router.post('/status', carriedSettings('the connection was not checked'), async 
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
  * @param {object} [params.userMessageExtra]
- * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
- * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
- * @param {boolean} [params.dryRun] Builds the prompt without changing anything a send would.
+ * @param {boolean} [params.skipWorldInfoAndNote] omit world info entries and the author's note
+ * @param {boolean} [params.forceName2] start the reply with the character's name
+ * @param {boolean} [params.dryRun] build the prompt without the side effects of a send
  * @returns {Promise<{ params: object, prompt: string, anchorNodeId: string|null, anchorContent: object|null, activations: import('../world-info/activation-record.js').ActivationRecord|null, tokenCountRows: import('../token-count-store.js').PendingTokenRows, name1: string, name2: string, warnings: object[], itemize: () => Promise<import('../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionNovelRequest(directories, {
@@ -257,7 +257,7 @@ export async function buildRawActionNovelRequest(directories, {
 }
 
 /**
- * The tokenizer a NovelAI prompt is counted and encoded with.
+ * Tokenizer for counting and encoding NovelAI prompts.
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('express').Request} [params.request]
@@ -282,7 +282,7 @@ export async function novelTokenizer(directories, { request, settingsContext, to
 }
 
 /**
- * The request a reply to given text is sent to NovelAI with: no chat goes in.
+ * NovelAI request body for a reply to given text; no chat is included.
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('express').Request} [params.request]
@@ -304,7 +304,7 @@ export async function novelRawRequest(directories, { request, settingsContext, p
 }
 
 /**
- * A NovelAI generation: from a turn of a stored chat (the page names it), or from a prompt the request carries.
+ * NovelAI generation for a stored chat turn named by the page, or for a prompt in the request.
  */
 export const generateNovel = withGenerationStop(async function (req, res) {
     if (!req.body) return res.sendStatus(400);

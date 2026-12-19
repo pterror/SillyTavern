@@ -90,7 +90,7 @@ async function writeCharacter(avatar, overrides = {}) {
     return avatar;
 }
 
-/** The NovelAI key the fixtures choose. */
+/** NovelAI secret used by the fixtures. */
 let novelSecretId = '';
 
 function buildSettingsFixture() {

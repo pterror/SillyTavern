@@ -18,7 +18,7 @@ const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
 
 /**
- * A backend answering every request with `answer(path)`, recording the paths asked and the bodies sent.
+ * Fake backend that responds with `answer(path)` and records request paths and bodies.
  * @param {(path: string) => unknown} answer
  */
 async function startBackend(answer) {

@@ -68,7 +68,7 @@ async function trimToTokenLimit(resolved, text, limit, direction, options) {
  * @param {import('../tokenizer-resolve.js').TokenizerState & { explicitTokenizer?: any }} state
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {{ settingsContext: import('../settings-reads.js').SettingsContext, recount?: boolean }} options
- *   settingsContext: what settings the tokenizer reads (a custom endpoint's headers) resolve in
+ *   settingsContext: resolves settings the tokenizer reads, e.g. a custom endpoint's headers
  */
 export async function openTokenizer(state, directories, { settingsContext, recount = false }) {
     const llamaCppProps = createLlamaCppPropsCheck({ reuse: true });
@@ -265,8 +265,8 @@ async function displayedChatCounts(request, displayedChat, counting) {
     return countForPage(chat.store, counting, { messages: loaded?.messages ?? [], swipes: shownFirstMessages(chatFirstMessageState), avatar: chat.avatar });
 }
 
-// The tokenizer the settings choose. When it counts otherwise than with `counts_key`, what the page shows is counted again
-// with it: the displayed chat's messages, the displayed card's texts, and each of `shown_texts`, as `text_counts`.
+// Returns the settings' tokenizer. If its counts differ from `counts_key`, also recounts the displayed chat, the
+// displayed card and `shown_texts` (as `text_counts`).
 router.post('/current/tokenizer', currentTokenizerRoute(
     body => ({
         displayedChat: body.displayed_chat && typeof body.displayed_chat === 'object' ? body.displayed_chat : null,

@@ -83,7 +83,7 @@ const pathRequests = new Map();
 /**
  * Gets a path to the tokenizer model. Downloads the model if it's a URL; parallel calls for one URL share one download.
  * @param {string} model Model URL or path
- * @returns {Promise<string>} Path to the tokenizer model. Throws when the model can't be had.
+ * @returns {Promise<string>} Path to the tokenizer model. Throws if it can't be downloaded or found.
  */
 export async function getPathToTokenizer(model) {
     if (!isValidUrl(model)) {
@@ -1304,7 +1304,7 @@ const OPENAI_ROUTE_NAMED_TOKENIZERS = [
  * @returns {Promise<import('../tokenizer-resolve.js').ResolvedTokenizer|null>}
  */
 async function resolveOpenAIRouteRequest(req) {
-    // A chat completion connection's tokenizer is its model's; otherwise the tokenizer the query names, or its model's.
+    // Chat completion: the connection model's tokenizer. Otherwise the query's tokenizer, or its model's.
     if (req.user) {
         const settingsContext = await settingsContextOf(req.user.directories, { request: req });
         const connection = connectionFor(req.user.directories, settingsContext);

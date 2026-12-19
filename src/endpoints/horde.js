@@ -76,8 +76,7 @@ function registerHordePoll(jobId) {
 }
 
 /**
- * Returns the client agent AI Horde is told.
- * @returns {Promise<string>} The client agent
+ * @returns {Promise<string>} Client-Agent header value
  */
 async function getClientAgent() {
     const version = await getVersion();
@@ -85,9 +84,9 @@ async function getClientAgent() {
 }
 
 /**
- * @param {string} route An AI Horde API route, from `/`.
+ * @param {string} route AI Horde API path, starting with `/`
  * @param {Record<string, string>} [headers]
- * @returns {Promise<any>} The route's JSON answer.
+ * @returns {Promise<any>} parsed JSON response
  */
 async function hordeApi(route, headers = {}) {
     const response = await fetchOutgoing(`https://aihorde.net/api/v2${route}`, {
@@ -198,7 +197,7 @@ router.post('/status', async (_, response) => {
 });
 
 /**
- * Stops polling a Horde job and withdraws it from the Horde.
+ * Stops polling a Horde job and cancels it on the Horde.
  * @param {string} jobId
  * @param {string} agent
  */
@@ -269,7 +268,7 @@ async function buildRawActionHordePayload(request, response) {
 }
 
 /**
- * The job the Horde is sent: the prompt, the Kobold parameters it takes, and which workers may take it.
+ * Horde job body: the prompt, the Kobold params Horde accepts, and the worker filters.
  * @param {string} prompt
  * @param {Record<string, any>} koboldParams
  * @param {import('../connection.js').Connection} connection
@@ -405,7 +404,7 @@ async function streamHordeGeneration({ response, jobId, agent, rawActionPersist,
 
 
 /**
- * An AI Horde generation: from a turn of a stored chat (the page names it), or from a prompt the request carries.
+ * AI Horde generation for a stored chat turn named by the page, or for a prompt in the request.
  */
 export const generateHorde = withGenerationStop(async (request, response) => {
     let rawActionPersist = response.locals.unstoredReply ?? null;

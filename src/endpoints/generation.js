@@ -17,7 +17,7 @@ import { chatContext } from '../chat-request.js';
 import { writeBack } from '../token-count-store.js';
 import { carriedSettings } from './settings.js';
 
-/** What makes the prompt on each kind of connection. */
+/** Prompt builders by `main_api`. */
 const PROMPT_BUILDERS = Object.freeze({
     openai: buildRawActionChatCompletionRequest,
     textgenerationwebui: buildRawActionTextCompletionRequest,
@@ -26,7 +26,7 @@ const PROMPT_BUILDERS = Object.freeze({
     koboldhorde: (/** @type {any} */ directories, /** @type {any} */ params) => buildRawActionKoboldRequest(directories, { ...params, macroExtras: { isHorde: true } }),
 });
 
-/** What makes a reply on each kind of connection. */
+/** Reply generators by `main_api`. */
 const GENERATORS = Object.freeze({
     openai: generateChatCompletion,
     textgenerationwebui: generateTextCompletion,
@@ -71,11 +71,11 @@ export async function retryGenerationStore(id, handle) {
 export const router = express.Router();
 
 /**
- * Whose chat a generation action is in, and the connection chosen for it.
+ * Resolves the chat owner and `main_api` for a generation request.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
- * @param {{ needsOwner?: boolean }} [options] False for a reply to given text, which a character only names.
- * @returns {Promise<{ avatar: string|null, groupId: string|null, api: keyof typeof GENERATORS }|null>} Null when it answered the request.
+ * @param {{ needsOwner?: boolean }} [options] false for a reply to given text, where the character only supplies names
+ * @returns {Promise<{ avatar: string|null, groupId: string|null, api: keyof typeof GENERATORS }|null>} null after an error response was sent
  */
 async function generationTarget(request, response, { needsOwner = true } = {}) {
     const body = request.body;
@@ -147,7 +147,7 @@ router.post('/store/:id', async function (request, response) {
 });
 
 /**
- * The request each kind of connection is sent a reply to given text with.
+ * Request builders by `main_api` for a reply to given text; no chat is included.
  * @type {Record<keyof typeof GENERATORS, (directories: import('../users.js').UserDirectoryList, params: { request: import('express').Request, settingsContext: import('../settings-reads.js').SettingsContext, prompt: any, macroContext: import('../name-substitution.js').NameContext, responseLength: number|undefined, jsonSchema: object|null }) => Promise<{ body: Record<string, any>, tokenCountRows: import('../token-count-store.js').PendingTokenRows }>>}
  */
 const RAW_REQUESTS = Object.freeze({
