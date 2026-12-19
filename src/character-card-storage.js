@@ -241,7 +241,7 @@ export function assembleCard(parts) {
         /** @type {Record<string, unknown>} */
         const extensions = {};
         if (parts.extra.some(row => row.path === 'present:fav')) {
-            if (typeof columns.fav !== 'boolean') throw new TypeError('assembleCard(): the card has a favourite flag, so columns.fav must be the stored boolean');
+            if (typeof columns.fav !== 'boolean') throw new TypeError('assembleCard(): columns.fav must be a boolean when the card has a fav flag');
             extensions.fav = columns.fav;
         }
         if (columns.world !== undefined) extensions.world = columns.world;
@@ -260,7 +260,7 @@ export function assembleCard(parts) {
     if (columns.create_date !== undefined) card.create_date = columns.create_date;
     const nameFrom = parts.extra.some(row => row.path === 'name:data') ? 'data' : parts.extra.some(row => row.path === 'name:top') ? 'top' : null;
     if (columns.name !== undefined) {
-        if (nameFrom === null) throw new TypeError('assembleCard(): columns.name is set but no name:data or name:top says which key it belongs to');
+        if (nameFrom === null) throw new TypeError('assembleCard(): columns.name set without name:data or name:top');
         const asItself = parts.extra.some(row => row.path === `${nameFrom}:name`);
         if (!asItself && nameFrom === 'data') ensureData().name = columns.name;
         else if (!asItself) card.name = columns.name;

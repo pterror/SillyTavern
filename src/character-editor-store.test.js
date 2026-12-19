@@ -48,7 +48,7 @@ const card = async session => /** @type {CardView} */ (await editor.area.views[C
 const edits = async session => /** @type {EditsView} */ (await editor.area.views[EDITS_VIEW](context(session)));
 
 /**
- * What a page sends for its text `to`, typed over `from`: one replacement of the part they don't share.
+ * The edit a page sends to turn `from` into `to`: one replacement of the differing middle.
  * @param {string} from
  * @param {string} to
  * @param {string} change
@@ -189,7 +189,7 @@ test('a greeting\'s text is written with history, held by the greeting rules, an
     expect(await texts()).toEqual(['Hi', 'Hello', 'Hey']);
     expect(await act('t3', 'characterEditor.redo', { field: `greeting:${hello.id}` })).not.toHaveProperty('rejected');
     expect(await texts()).toEqual(['Hi', 'Hello there, friend', 'Hey']);
-    // The exact-text index follows the history's edits.
+    // The exact-text index tracks history edits.
     expect(await outcome('t3', write, typedGreeting(hey.id, 'Hey', 'Hello', 'g5')))
         .toEqual({ stored: 'Hello', id: hey.id });
 });

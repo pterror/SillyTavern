@@ -1,10 +1,10 @@
 import { TYPE } from './library-codes.js';
 
-// A bookmark is a chat's position, not a library entity, so its look is an entity of its own under this key.
+// Bookmarks are chat positions, not library entities, so their name style is stored as its own entity type.
 export const BOOKMARK_NAME_STYLE = 'bookmark:';
 
 /**
- * The deletes of the looks of bookmarks being deleted, for the same commit.
+ * Delete records for the name styles of `bookmarks`, to commit with the bookmark deletes.
  * @param {any} store
  * @param {(string | bigint)[]} bookmarks
  */

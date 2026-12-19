@@ -13,8 +13,8 @@ import { TYPE } from './library-engine.js';
 const LANE = -1;
 
 /**
- * A replacement can change the image format while existing chats still refer to the original key.
- * Keep such images in a directory scoped to that exact key so equal stems never collide.
+ * A replacement can change the image format while chats still refer to the original key, so such images live under
+ * `.avatars/<avatar>/` to keep equal stems from colliding.
  * @param {{ characters: string }} directories
  * @param {string} avatar
  * @param {string} extension
@@ -26,8 +26,7 @@ export function imageDestination(directories, avatar, extension) {
 }
 
 /**
- * Move a legacy image into the same location used for a cross-format replacement.
- * The stable character key still resolves chats and thumbnail references.
+ * Moves a legacy image to the `imageDestination` path; the character key still resolves chats and thumbnails.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {{ characters: string }} directories
  * @param {string} avatar
@@ -87,7 +86,7 @@ export async function avatarPathOf(lib, directories, avatar) {
 }
 
 /**
- * A character's image as it is stored: the bytes as they were given, never rewritten, with the hashes of its chunks.
+ * The image bytes are stored as given, never rewritten, with their chunk hashes.
  * @param {Buffer} image
  * @returns {{ image: Buffer, avatarIdentityHash: string, animatedHash: string | null }}
  */

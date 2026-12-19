@@ -26,8 +26,7 @@ function linkItems(stored) {
 }
 
 /**
- * A character's main world is its first link; a first item with no text is the empty main slot of a character with
- * extra books and no main world.
+ * The main world is the first link; an empty first item means no main world but extra books.
  * @param {StoredEntity | null} stored
  * @returns {{ items: LinkItem[], main: bigint | null, extras: bigint[] }}
  */

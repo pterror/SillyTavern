@@ -8,8 +8,8 @@ import { CC_BIAS_KEY, SECTIONS, biasPresetNamed, biasSwitches, holdsSection, inS
 import { contextWithStoryPrompts, unconvertedWarnings } from './settings-model/story-string.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 
-// A section's presets, as upstream's files of the section: the settings of the section a preset states, named by the
-// preset. Before the user's settings are a model, the files themselves.
+// Serves section presets in upstream's file format, built from the settings document; falls back to the files
+// themselves until the user's settings are converted.
 
 /**
  * @param {unknown} name
@@ -19,13 +19,12 @@ function safeName(name) {
 }
 
 /**
- * Whether a group is managed here: a section.
  * @param {string} group
  */
 const managed = group => SECTIONS.includes(group);
 
 /**
- * Whether a section's files hold their name.
+ * Whether a section's files include their `name`.
  * @param {string} section
  */
 const holdsName = section => section.startsWith('template.') || section === 'theme';
@@ -40,7 +39,7 @@ function presetOfSection(document, section, name) {
 }
 
 /**
- * A preset as a section's file; a chat completion file names the logit bias preset it switches on, if one.
+ * A preset as a section file; `preset.openai` files also name the logit bias preset they enable (`CC_BIAS_KEY`).
  * @param {string} section
  * @param {import('./settings-model/presets.js').Preset} preset
  * @param {import('./settings-model/presets.js').Preset[]} presets
@@ -53,7 +52,7 @@ function fileOf(section, preset, presets) {
 }
 
 /**
- * A preset's statements but those of a section's settings, each alone.
+ * `statements` minus single-setting statements in section `group`.
  * @param {import('./settings-cascade.js').Statement[]} statements
  * @param {string} group
  */
@@ -78,13 +77,12 @@ export async function readBundle(directories, group, name) {
 }
 
 /**
- * Writes a section's settings into the preset with the name, which then holds them if it didn't, else into a new
- * preset; the preset's other settings stay.
+ * Replaces section `group`'s settings in the preset named `name` (created if missing); other settings are kept.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} group
  * @param {unknown} name
  * @param {unknown} content
- * @param {string[]} [warnings] gets what of the content couldn't be imported
+ * @param {string[]} [warnings] receives skipped parts of `content`
  * @returns {Promise<string | undefined>}
  */
 export async function writeBundle(directories, group, name, content, warnings = []) {
@@ -101,18 +99,17 @@ export async function writeBundle(directories, group, name, content, warnings = 
     if (group === 'template.instruct') file = instructFile(file);
     const presets = document.presets();
     const preset = presets.find(p => p.name === safe);
-    let statements = changed(withoutSection(preset?.statements ?? [], group), { set: sectionStatements(group, file, key => warnings.push(`${JSON.stringify(key)} isn't a setting this app knows; left out`)) });
+    let statements = changed(withoutSection(preset?.statements ?? [], group), { set: sectionStatements(group, file, key => warnings.push(`unknown setting ${JSON.stringify(key)}; skipped`)) });
     if (group === 'preset.openai') {
         const bias = presets.filter(isBiasPreset).map(p => p.key);
-        statements = withBiasChoice(statements, file, name => biasPresetNamed(presets, name), bias, name => warnings.push(`no logit bias list is named ${JSON.stringify(name)}; the choice of one left out`));
+        statements = withBiasChoice(statements, file, name => biasPresetNamed(presets, name), bias, name => warnings.push(`no logit bias preset ${JSON.stringify(name)}; choice skipped`));
     }
     await document.writePresets({ put: [{ key: preset?.key ?? crypto.randomUUID(), name: safe, statements }] });
     return safe;
 }
 
 /**
- * Takes a section's settings out of the preset of the section with the name, and the preset with them when it states
- * nothing else.
+ * Removes section `group`'s settings from preset `name`; deletes the preset if nothing else is left.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} group
  * @param {unknown} name

@@ -13,23 +13,23 @@ import { greetingOfKey } from '@st/character-editor/protocol';
  */
 
 /**
- * What the character editor's greetings need beyond the store: the writes that tell the pages of an edit, and the
- * tab's view setting `char_info/greeting`.
+ * Greeting operations the character editor needs beyond the store: writes that notify pages, and the tab view setting
+ * `char_info/greeting`.
  * @typedef {object} GreetingPorts
  * @property {(user: User, actor: Actor, avatar: string, id: number,
  *   edit: (current: string) => { value: string } | { refused: string }) =>
- *   ReturnType<LibraryEngine['writeGreeting']>} write `writeGreeting` of src/endpoints/characters.js
+ *   ReturnType<LibraryEngine['writeGreeting']>} write `writeGreeting` in src/endpoints/characters.js
  * @property {Ports['changeGreetings']} change
  * @property {Ports['shownGreeting']} shown
  * @property {(context: import('@st/server-ui').ActionContext, avatar: string, id: number, order: number) =>
- *   Promise<unknown>} show `showEditorGreeting` of src/tab-views.js
+ *   Promise<unknown>} show `showEditorGreeting` in src/tab-views.js
  */
 
-// The name the tab's new character's image is kept by, in the tab's aside (`writeTabAside`).
+// Tab aside key (`writeTabAside`) for the image of the character being created.
 const NEW_IMAGE = 'characterEditor.image';
 
 /**
- * The character editor's ports (`@st/character-editor/server`) on the user's store.
+ * Ports for `@st/character-editor/server` backed by the user's store.
  * @param {{ libOf: (user: User) => Promise<LibraryEngine>, greetings: GreetingPorts }} options
  * @returns {Ports}
  */

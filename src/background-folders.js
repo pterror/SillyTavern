@@ -124,7 +124,7 @@ export function storedFolderIds(root) {
         try {
             take(name.slice(0, -'.json'.length), JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'))?.folderIds);
         } catch {
-            // An unreadable file names no folders.
+            // Unreadable file: no folders.
         }
     }
     return out;

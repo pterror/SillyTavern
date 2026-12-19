@@ -26,7 +26,7 @@ const FILE = 'account-avatar';
 const changing = new Map();
 
 /**
- * Runs `change` after the account's earlier avatar changes.
+ * Serializes avatar changes per `handle`.
  * @template T
  * @param {string} handle
  * @param {() => Promise<T>} change
@@ -58,7 +58,7 @@ async function accountLib(handle) {
 }
 
 /**
- * Replaces the account's own image with `image` as uploaded, without a crop, or removes it for null.
+ * Replaces the account image with `image`, uncropped; null removes it.
  * @param {string} handle
  * @param {Buffer | null} image
  */
@@ -89,8 +89,7 @@ async function replace(handle, image) {
 }
 
 /**
- * An avatar set before accounts kept their image as uploaded is the cropped image itself, kept as a data URL; it
- * becomes the account's image, uncropped.
+ * Migrates a legacy avatar (a cropped data URL in node-persist) to the account image, uncropped.
  * @param {string} handle
  */
 function adoptStoredDataUrl(handle) {
@@ -101,14 +100,14 @@ function adoptStoredDataUrl(handle) {
         try {
             await replace(handle, Buffer.from(match[1], 'base64'));
         } catch (error) {
-            console.warn(`[accounts] Could not keep the avatar of ${handle}:`, error);
+            console.warn(`[accounts] cannot migrate avatar of ${handle}:`, error);
         }
     });
 }
 
 /**
- * The image the account shows and its framing: its own with its crop, or else its default persona's whole image, since
- * a persona's crop frames that persona's thumbnail.
+ * The account image with its crop, else the default persona's image uncropped (a persona's crop applies only to the
+ * persona thumbnail).
  * @param {string} handle
  * @returns {Promise<{ directories: import('./users.js').UserDirectoryList, entity: StoredEntity, crop: import('./thumbnail-urls.js').Crop | null, custom: boolean } | null>}
  */
@@ -140,7 +139,7 @@ export async function accountAvatar(handle) {
             avatar_custom: shown.custom,
         };
     } catch (error) {
-        console.warn(`[accounts] Could not read the avatar of ${handle}:`, error);
+        console.warn(`[accounts] cannot read avatar of ${handle}:`, error);
         return { avatar: DEFAULT_AVATAR, avatar_crop: null, avatar_custom: false };
     }
 }
@@ -160,7 +159,7 @@ export function setAccountAvatarCrop(handle, crop) {
 
 /**
  * @param {string} handle
- * @returns {Promise<string | null>} the path of the account's own image as uploaded
+ * @returns {Promise<string | null>} path of the uploaded account image
  */
 export async function accountAvatarOriginal(handle) {
     await adoptStoredDataUrl(handle);
@@ -170,7 +169,7 @@ export async function accountAvatarOriginal(handle) {
 }
 
 /**
- * Sends a thumbnail of the image the account shows, under the name its view gave; no other image or framing.
+ * 404 unless `name` is a thumbnail name from `accountAvatar`.
  * @param {import('express').Response} response
  * @param {string} handle
  * @param {string} name

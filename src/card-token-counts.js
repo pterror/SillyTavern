@@ -5,15 +5,15 @@ import { settingsContextOf } from './settings-reads.js';
 import { cardTokenTexts } from '../public/scripts/card-token-texts.js';
 
 /**
- * A card's texts as the character editor counts them, with their names filled, counted as the chosen connection
- * counts them.
+ * Token counts of the card texts the character editor shows (`cardTokenTexts`), with name macros filled, using the
+ * selected connection's tokenizer.
  * @param {import('express').Request} request
  * @param {object} scope
  * @param {string} scope.avatar
  * @param {Record<string, any>} scope.card
- * @param {string|null} [scope.at] The node of the chat the names are filled at.
+ * @param {string|null} [scope.at] chat node whose context fills the names
  * @param {(texts: string[]) => Promise<{ counts: number[], tokenizer: object|null, key: string, warnings?: object[] } | null>} [count]
- *   counts the filled texts; by default as the stored settings choose the connection
+ *   counter override; default `countWithConnection` with the stored settings
  * @returns {Promise<{ avatar: string, counts: number[], tokenizer: object|null, key: string, warnings?: object[] }|null>}
  */
 export async function cardTokenCounts(request, { avatar, card, at = null }, count = undefined) {
@@ -24,7 +24,8 @@ export async function cardTokenCounts(request, { avatar, card, at = null }, coun
     return { avatar, counts: counted.counts, tokenizer: counted.tokenizer, key: counted.key, ...(counted.warnings ? { warnings: counted.warnings } : {}) };
 }
 
-/** Count just the edited greeting, independently of the write request.
+/**
+ * Counts one edited greeting, independent of the write request.
  * @param {import('express').Request} request
  * @param {string} avatar
  * @param {string} text
