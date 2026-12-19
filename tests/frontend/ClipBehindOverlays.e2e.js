@@ -38,7 +38,7 @@ async function openAPopoverOverTheChat(page) {
 }
 
 for (const stacked of [false]) {
-    test.describe(`${stacked ? 'stacked' : 'default'} drawers`, () => {
+    test.describe(`clip_behind_overlays, ${stacked ? 'stacked' : 'default'} drawers`, () => {
         test.beforeEach(async ({ page }) => {
             await page.setViewportSize({ width: 1400, height: 900 });
             await loadApp(page);
@@ -46,7 +46,7 @@ for (const stacked of [false]) {
             await openAliceChat(page);
         });
 
-        test('cuts the chat under a popover, and puts it back when the popover closes', async ({ page }) => {
+        test('clips #sheld under a popover and restores clipPath on hidePopover', async ({ page }) => {
             await setClipBehindOverlays(page, true);
             await settle(page);
             const clip = () => page.locator('#sheld').evaluate(el => el.style.clipPath);
@@ -59,7 +59,7 @@ for (const stacked of [false]) {
             await expect.poll(clip).toBe(before);
         });
 
-        test('cuts nothing with clipping off', async ({ page }) => {
+        test('sets no clipPath while off', async ({ page }) => {
             await setClipBehindOverlays(page, false);
             await page.locator('#leftNavDrawerIcon').click();
             await expect(page.locator('#left-nav-panel')).toHaveClass(/openDrawer/);

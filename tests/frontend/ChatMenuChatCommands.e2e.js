@@ -29,10 +29,10 @@ async function openCharacter(page, avatar) {
 /** @param {import('@playwright/test').Page} page */
 const chatWorld = page => page.evaluate(async () => (await import('/scripts/chat-state.js')).chat_metadata.world_info ?? null);
 
-test.describe('the chat menu\'s chat commands', () => {
+test.describe('#options_button chat commands', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('Chat lore links a world to the chat, then opens it', async ({ page }) => {
+    test('Chat lore: sets chat_metadata.world_info, then opens that world', async ({ page }) => {
         const avatar = await createCharacter(page, 'Lorekeeper', 'Hello.');
         await makeWorld(page, 'Chat atlas');
         await closeWorlds(page);
@@ -53,7 +53,7 @@ test.describe('the chat menu\'s chat commands', () => {
         await expect(worldsPane(page).locator('h1.wb-landing-name')).toHaveText('Chat atlas');
     });
 
-    test('Chat lore links nothing once its chat is no longer open', async ({ page }) => {
+    test('Chat lore: sets nothing after another chat is opened', async ({ page }) => {
         const first = await createCharacter(page, 'Firstling', 'One.');
         const second = await createCharacter(page, 'Secondling', 'Two.');
         await makeWorld(page, 'Stray atlas');
@@ -67,7 +67,7 @@ test.describe('the chat menu\'s chat commands', () => {
         expect(await chatWorld(page)).toBeNull();
     });
 
-    test('External media keeps the choice for the chat\'s character', async ({ page }) => {
+    test('External media: stores the character override and resets it to global', async ({ page }) => {
         const avatar = await createCharacter(page, 'Mediaphile', 'Look.');
         await openCharacter(page, avatar);
         const allowed = () => page.evaluate(async () => (await import('/scripts/chats.js')).isExternalMediaAllowed());
@@ -86,7 +86,7 @@ test.describe('the chat menu\'s chat commands', () => {
         await expect.poll(allowed).toBe(before);
     });
 
-    test('a group\'s chat offers Chat lore, not the character chat\'s commands', async ({ page }) => {
+    test('group chat: shows Bookmarks and Chat lore, hides Chat overrides and External media', async ({ page }) => {
         const avatar = await createCharacter(page, 'Member', 'Hi.');
         const id = await page.evaluate(async avatar => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');

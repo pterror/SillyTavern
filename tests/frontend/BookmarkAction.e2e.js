@@ -49,7 +49,7 @@ function recordChatRequests(page) {
     return paths;
 }
 
-test('forks in one request and goes to the bookmarked message, with its metadata', async ({ page }) => {
+test('forkChat: sends one /api/chats/bookmark request and opens the branch with its messages and metadata', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Bookmark');
     await openCharacter(page, avatar);
@@ -98,7 +98,7 @@ test('forks in one request and goes to the bookmarked message, with its metadata
     expect(state.note).toBe('Stay calm.');
 });
 
-test('fills the bookmark button of a bookmarked message, before and after a reload', async ({ page }) => {
+test('createNewBookmark: .mes_bookmark_add turns fa-solid with a Bookmarked title, also after reload', async ({ page }) => {
     await testSetup.awaitST({ page });
     const avatar = await createCharacter(page, 'Bookmark');
     await openCharacter(page, avatar);

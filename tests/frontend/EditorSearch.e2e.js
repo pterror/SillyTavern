@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup, openInfoTab } from './frontent-test-utils.js';
 
 /**
- * Opens a new character's scenario in the editor, its toolbar holding find and replace and the presets
+ * Creates a character and opens its scenario field in the editor, with editor_toolbar set to bold, find and presets.
  * @param {import('@playwright/test').Page} page
  * @param {string} scenario
  */
@@ -34,10 +34,10 @@ const editor = (/** @type {import('@playwright/test').Page} */ page) => page.loc
 const text = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#scenario_pole').inputValue();
 const panel = (/** @type {import('@playwright/test').Page} */ page) => editor(page).locator('.live-presets');
 
-test.describe('editor find and replace', () => {
+test.describe('chat-editor find and replace', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('opens on Ctrl+F and undoes replace all at once', async ({ page }) => {
+    test('Ctrl+F opens .cm-search; Ctrl+Z undoes replaceAll in one step', async ({ page }) => {
         await editScenario(page, 'a cat and a cat');
         await page.keyboard.press('Control+f');
         const search = editor(page).locator('.cm-search');
@@ -51,7 +51,7 @@ test.describe('editor find and replace', () => {
         expect(await text(page)).toBe('a cat and a cat');
     });
 
-    test('saves the current search as a preset that runs as one change', async ({ page }) => {
+    test('.live-presets saves the current search as a preset; Run applies it as one undo step', async ({ page }) => {
         await editScenario(page, 'one — two – three');
         await page.keyboard.press('Control+f');
         const search = editor(page).locator('.cm-search');
@@ -73,7 +73,7 @@ test.describe('editor find and replace', () => {
         expect(await text(page)).toBe('one — two – three');
     });
 
-    test('saves ticked presets as a list that runs in order', async ({ page }) => {
+    test('.live-presets saves ticked presets as a list; Run applies them in order', async ({ page }) => {
         await editScenario(page, 'She *smiled* — b');
         await page.evaluate(async () => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');
@@ -92,7 +92,7 @@ test.describe('editor find and replace', () => {
         expect(await text(page)).toBe('She smiled — x');
     });
 
-    test('runs built-in presets and keeps the edit on Escape', async ({ page }) => {
+    test('runs a built-in preset; Escape closes .live-presets and keeps the editor focused', async ({ page }) => {
         await editScenario(page, 'She said “hi” — loudly.');
         await editor(page).getByRole('button', { name: 'Find and replace presets' }).click();
         await panel(page).locator('.live-presets-row', { hasText: 'Typography to plain characters' }).getByRole('button', { name: 'Run' }).click();

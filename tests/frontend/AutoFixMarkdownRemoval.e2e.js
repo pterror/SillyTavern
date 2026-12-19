@@ -25,7 +25,7 @@ async function storedAutoFix(page) {
     });
 }
 
-test.describe('removed Auto-fix Markdown setting', () => {
+test.describe('power_user.auto_fix_generated_markdown removal', () => {
     test.beforeEach(testSetup.awaitST);
 
     test.beforeEach(async ({ page }) => {
@@ -37,16 +37,16 @@ test.describe('removed Auto-fix Markdown setting', () => {
                 headers,
                 body: JSON.stringify({ keys: { 'power_user.auto_fix_generated_markdown': true } }),
             });
-            if (!response.ok) throw new Error(`seeding the old setting failed: ${response.status}`);
+            if (!response.ok) throw new Error(`save-partial failed: ${response.status}`);
         });
-        expect(await storedAutoFix(page), 'a setting no code reads is not kept').toEqual({ has: false, value: undefined });
+        expect(await storedAutoFix(page), 'save-partial drops the removed key').toEqual({ has: false, value: undefined });
         await page.reload();
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('keeps spaces around nested emphasis in messages', async ({ page }) => {
+    test('renders nested emphasis in .mes_text with its spaces', async ({ page }) => {
         await page.evaluate(async (text) => {
             const context = window['stTest'].context();
             await context.openCharacterChat('default_Seraphina.png');

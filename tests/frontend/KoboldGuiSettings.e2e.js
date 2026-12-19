@@ -3,7 +3,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
 /**
- * A KoboldAI server answering a generation, keeping each generation request's body.
+ * Mock KoboldAI server: answers /api/v1/generate and records each request body in `generations`.
  * @returns {Promise<{ url: string, generations: any[], close: () => Promise<void> }>}
  */
 function startKobold() {
@@ -43,7 +43,7 @@ async function stored(page) {
     });
 }
 
-test('uses KoboldAI\'s own settings when the setting says so, sending no sampler', async ({ page }) => {
+test('kai_settings.gui_settings: #kobold_gui_settings disables samplers, persists, and drops sampler fields from /api/v1/generate', async ({ page }) => {
     const kobold = await startKobold();
     try {
         await testSetup.awaitST({ page });

@@ -7,7 +7,7 @@ const distanceFromEnd = page => page.evaluate(() => {
     return Math.round(chat.scrollHeight - chat.scrollTop - chat.clientHeight);
 });
 
-test.describe('a chat pinned to its end', () => {
+test.describe('#chat pinned to the bottom', () => {
     test.beforeEach(async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 700 });
         await testSetup.awaitST({ page });
@@ -28,7 +28,7 @@ test.describe('a chat pinned to its end', () => {
         await expect.poll(() => distanceFromEnd(page)).toBeLessThanOrEqual(1);
     });
 
-    test('stays at its end when a message grows and shrinks', async ({ page }) => {
+    test('stays at the bottom as a .mes_text grows and shrinks', async ({ page }) => {
         await page.evaluate(() => {
             const block = document.createElement('div');
             block.className = 'pin-test-block';
@@ -42,7 +42,7 @@ test.describe('a chat pinned to its end', () => {
         await expect.poll(() => distanceFromEnd(page)).toBeLessThanOrEqual(1);
     });
 
-    test('is left by a wheel scroll while its content grows', async ({ page }) => {
+    test('unpins on a wheel scroll while content grows', async ({ page }) => {
         await page.evaluate(() => {
             const block = document.createElement('div');
             block.className = 'pin-test-block';
@@ -62,7 +62,7 @@ test.describe('a chat pinned to its end', () => {
         await page.evaluate(() => document.querySelector('#chat .pin-test-block')?.remove());
     });
 
-    test('stays where it was read when not at its end', async ({ page }) => {
+    test('keeps scrollTop when scrolled up and content grows', async ({ page }) => {
         await page.evaluate(() => {
             const chat = /** @type {HTMLElement} */ (document.getElementById('chat'));
             chat.scrollTop = chat.scrollHeight - chat.clientHeight - 200;

@@ -4,7 +4,7 @@ import { testSetup } from './frontent-test-utils.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
 /**
- * A KoboldCpp server as far as a status check asks: its KoboldAI API, its version probe and its OpenAI-style models.
+ * Mock KoboldCpp server answering the status check: /api/v1/model, the version probes and /v1/models.
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
  */
 function startKoboldCpp() {
@@ -27,7 +27,7 @@ function startKoboldCpp() {
 }
 
 /**
- * The connection settings as the user's settings resolve them.
+ * Values of `names` from /api/settings/resolve.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} names
  */
@@ -40,8 +40,8 @@ function resolved(page, names) {
     }, names);
 }
 
-test.describe('the connection type', () => {
-    test('is what the pickers show, with the model and URL of the type in use', async ({ page }) => {
+test.describe('connection/type', () => {
+    test('matches #main_api and #chat_completion_source, with connection/model and connection/url', async ({ page }) => {
         const mock = await startOpenAICompat();
         try {
             await testSetup.awaitST({ page });
@@ -59,7 +59,7 @@ test.describe('the connection type', () => {
         }
     });
 
-    test('KoboldAI shows as Text Completion\'s KoboldCpp once its server answers it is one', async ({ page }) => {
+    test('kobold shows as textgenerationwebui koboldcpp once the server reports KoboldCpp', async ({ page }) => {
         const kobold = await startKoboldCpp();
         try {
             await testSetup.awaitST({ page });
@@ -73,7 +73,7 @@ test.describe('the connection type', () => {
             await expect(page.locator('#main_api')).toHaveValue('textgenerationwebui', { timeout: 15000 });
             await expect(page.locator('#textgen_type')).toHaveValue('koboldcpp');
             await expect(page.locator('#koboldcpp_api_url_text')).toHaveValue(kobold.url);
-            expect(await resolved(page, ['connection/type']), 'one type, whichever the page shows').toEqual(['kobold']);
+            expect(await resolved(page, ['connection/type']), 'connection/type stays kobold after the UI switches to koboldcpp').toEqual(['kobold']);
         } finally {
             await kobold.close();
         }

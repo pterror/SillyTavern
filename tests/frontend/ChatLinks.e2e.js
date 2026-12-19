@@ -5,7 +5,7 @@ import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js'
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
- * @param {string} book the world the chat reads, used in every chat
+ * @param {string} book world name, set through useInEveryChat
  * @returns {Promise<string>} the character's avatar
  */
 async function characterReading(page, name, book) {
@@ -34,7 +34,7 @@ async function openChatOf(page, avatar) {
     }, avatar);
 }
 
-test('links entry names in messages and shows their card on hover', async ({ page }) => {
+test('chat links: wraps world entry names in .chat-name, shows .wb-chat-card on hover, opens the entry on click', async ({ page }) => {
     test.setTimeout(120_000);
     const book = 'Linked';
     await testSetup.awaitST({ page });

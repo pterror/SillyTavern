@@ -15,7 +15,7 @@ function replyText(page) {
 }
 
 /**
- * A chat whose last message is the reply PARTIAL, with the next completion answering CONTINUATION
+ * Opens a chat whose last message is PARTIAL; the mock's next /completion returns CONTINUATION.
  * @param {import('@playwright/test').Page} page
  * @param {boolean} streaming
  */
@@ -64,15 +64,15 @@ async function expectContinuedEverywhere(page, { mock, avatar }) {
     expect(await page.evaluate(() => stTest.context().chat[2].mes)).toBe(PARTIAL + CONTINUATION);
 }
 
-test.describe('continue', () => {
-    test('appends the continuation while streaming', async ({ page }) => {
+test.describe('generate(\'continue\')', () => {
+    test('appends CONTINUATION to chat[2].mes while streaming', async ({ page }) => {
         const chat = await chatEndingInPartial(page, true);
         try {
             let finished = false;
             const done = continueReply(page).finally(() => { finished = true; });
             await expect.poll(async () => {
                 const replyContent = await replyText(page).textContent();
-                return finished ? 'the continuation finished streaming first' : (replyContent?.includes(' on the') ? replyContent : null);
+                return finished ? 'continue finished before a streamed piece showed' : (replyContent?.includes(' on the') ? replyContent : null);
             }, { timeout: 30000, intervals: [50] }).toMatch(new RegExp(`^${PARTIAL} on the`));
             expect(await done).toBe(PARTIAL + CONTINUATION);
             await expectContinuedEverywhere(page, chat);

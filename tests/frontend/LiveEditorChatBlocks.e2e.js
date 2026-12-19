@@ -96,25 +96,25 @@ async function measureMessageEditor(page) {
     return { rendered, edited, nested, lines, selection };
 }
 
-test('renders chat blocks as chat does in Chromium and Firefox', async ({ page, playwright, baseURL }) => {
+test('live editor: .cm-content headings and blockquotes match .mes_text in Chromium and Firefox', async ({ page, playwright, baseURL }) => {
     const firefox = await playwright.firefox.launch();
     try {
         const firefoxPage = await (await firefox.newContext({ baseURL })).newPage();
         for (const [browser, browserPage] of /** @type {const} */ ([['Chromium', page], ['Firefox', firefoxPage]])) {
             const { rendered, edited, nested, lines, selection } = await measureMessageEditor(browserPage);
-            expect.soft(edited, `${browser}: the editor's heading and quotes look as the message draws them`).toEqual(rendered);
-            expect.soft(nested, `${browser}: a quote in a quote is a blockquote in a blockquote`).toEqual(['> > nested']);
-            expect(lines.map(l => l.text), `${browser}: every line is drawn`).toEqual(TEXT.split('\n'));
+            expect.soft(edited, `${browser}: editor h1/blockquote styles match .mes_text`).toEqual(rendered);
+            expect.soft(nested, `${browser}: "> >" renders as a nested blockquote`).toEqual(['> > nested']);
+            expect(lines.map(l => l.text), `${browser}: every line has a .cm-line`).toEqual(TEXT.split('\n'));
             const lineHeight = lines[0].height;
             expect(lineHeight).toBeGreaterThan(10);
             for (const line of lines) {
-                expect.soft(Math.abs(line.top - line.mapTop), `${browser}: "${line.text}" is where CodeMirror has it`).toBeLessThan(1);
-                expect.soft(Math.abs(line.height - line.mapHeight), `${browser}: "${line.text}" is as tall as CodeMirror has it`).toBeLessThan(1);
+                expect.soft(Math.abs(line.top - line.mapTop), `${browser}: "${line.text}" top matches lineBlockAt`).toBeLessThan(1);
+                expect.soft(Math.abs(line.height - line.mapHeight), `${browser}: "${line.text}" height matches lineBlockAt`).toBeLessThan(1);
             }
             for (const blank of lines.filter(l => l.text === '')) {
-                expect.soft(Math.abs(blank.height - lineHeight), `${browser}: a blank line is one line tall`).toBeLessThan(1);
+                expect.soft(Math.abs(blank.height - lineHeight), `${browser}: blank line height equals line height`).toBeLessThan(1);
             }
-            expect.soft(selection, `${browser}: a click on a line, End and Shift+Home select that line`).toBe('> quoted *line*');
+            expect.soft(selection, `${browser}: click, End, Shift+Home selects the line`).toBe('> quoted *line*');
         }
     } finally {
         await firefox.close();

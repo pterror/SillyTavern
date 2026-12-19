@@ -5,7 +5,7 @@ import { makeWorld } from './worlds.js';
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
- * @returns {Promise<string>} the new character's avatar, its chat open
+ * @returns {Promise<string>} avatar of the created character, whose chat is open on return
  */
 async function createAndOpen(page, name) {
     const avatar = await page.evaluate(async (name) => {
@@ -27,10 +27,10 @@ async function createAndOpen(page, name) {
     return avatar;
 }
 
-test.describe('chat API operations', () => {
+test.describe('chat-store and chat-metadata-ops', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('sends as a narrator, a character and a comment, and shows each where it went', async ({ page }) => {
+    test('chatOpSendNarrator, chatOpSendAs and chatOpSendComment insert at the given nodes and render in #chat', async ({ page }) => {
         await createAndOpen(page, 'Opsy');
         const result = await page.evaluate(async () => {
             // @ts-ignore
@@ -53,7 +53,7 @@ test.describe('chat API operations', () => {
         expect(result.shown).toEqual(['Greeting.', 'Night falls.', 'Between.', 'Hello.']);
     });
 
-    test('sets, lists and removes the chat\'s injections, its metadata in step', async ({ page }) => {
+    test('setChatInjection, listChatInjections and removeChatInjections update script_injects with nothing left in changedMetadata', async ({ page }) => {
         await createAndOpen(page, 'Metty');
         const result = await page.evaluate(async () => {
             const ops = await import('/scripts/chat-metadata-ops.js');
@@ -72,7 +72,7 @@ test.describe('chat API operations', () => {
         expect(result.pending).not.toContain('script_injects');
     });
 
-    test('sets and reads a lorebook entry\'s timed effect in the chat, its metadata in step', async ({ page }) => {
+    test('setTimedEffect and getTimedEffect update timedWorldInfo with nothing left in changedMetadata', async ({ page }) => {
         const uid = 0;
         await makeWorld(page, 'Ops Lore', { [uid]: { uid, key: ['x'], content: 'Lore.', sticky: 2 } });
         await createAndOpen(page, 'Timmy');

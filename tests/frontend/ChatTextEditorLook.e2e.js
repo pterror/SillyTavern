@@ -13,8 +13,8 @@ const TEXT = [
 const CONSTRUCTS = ':is(blockquote, h1, em, q, p)';
 
 /**
- * The computed styles that make up the look of each construct a text draws, in order
- * @param {import('@playwright/test').Locator} text the element the text is drawn in
+ * Computed styles of each CONSTRUCTS element under `text`, in document order.
+ * @param {import('@playwright/test').Locator} text rendered text container
  */
 function looksIn(text) {
     return text.locator(CONSTRUCTS).evaluateAll(elements => elements.map((element) => {
@@ -33,8 +33,8 @@ function looksIn(text) {
 }
 
 /**
- * Each line of an editor where it is drawn, and where CodeMirror has it
- * @param {import('@playwright/test').Locator} editor the editor's `.cm-editor`
+ * Each .cm-line's text with its DOM top/height and CodeMirror lineBlockAt top/height (mapTop, mapHeight).
+ * @param {import('@playwright/test').Locator} editor `.cm-editor` element
  */
 function lineLayout(editor) {
     return editor.evaluate(async (dom) => {
@@ -54,10 +54,10 @@ function lineLayout(editor) {
  */
 async function expectLinesWhereMeasured(editor, name) {
     const lines = await lineLayout(editor);
-    expect(lines.map(line => line.text), `${name}: every line is drawn`).toEqual(TEXT.split('\n'));
+    expect(lines.map(line => line.text), `${name}: every line has a .cm-line`).toEqual(TEXT.split('\n'));
     for (const line of lines) {
-        expect.soft(Math.abs(line.top - line.mapTop), `${name}: "${line.text}" is where CodeMirror has it`).toBeLessThan(1);
-        expect.soft(Math.abs(line.height - line.mapHeight), `${name}: "${line.text}" is as tall as CodeMirror has it`).toBeLessThan(1);
+        expect.soft(Math.abs(line.top - line.mapTop), `${name}: "${line.text}" top matches lineBlockAt`).toBeLessThan(1);
+        expect.soft(Math.abs(line.height - line.mapHeight), `${name}: "${line.text}" height matches lineBlockAt`).toBeLessThan(1);
     }
 }
 
@@ -74,8 +74,8 @@ async function openChat(page) {
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
 }
 
-test.describe('chat text editors', () => {
-    test('draw a message and its reasoning as the message draws them', async ({ page }) => {
+test.describe('chat text editor styles', () => {
+    test('message and reasoning editors match .mes_text and .mes_reasoning', async ({ page }) => {
         await openChat(page);
         const id = await page.evaluate(async (text) => {
             // @ts-ignore
@@ -103,14 +103,14 @@ test.describe('chat text editors', () => {
         const reasoningEditor = mes.locator('.reasoning_editor .cm-editor');
         await expect(textEditor).toBeVisible();
         await expect(reasoningEditor).toBeVisible();
-        expect.soft(await looksIn(textEditor.locator('.cm-content')), 'the message editor draws as the message').toEqual(renderedText);
-        expect.soft(await looksIn(reasoningEditor.locator('.cm-content')), 'the reasoning editor draws as the reasoning').toEqual(renderedReasoning);
+        expect.soft(await looksIn(textEditor.locator('.cm-content')), 'message editor styles match .mes_text').toEqual(renderedText);
+        expect.soft(await looksIn(reasoningEditor.locator('.cm-content')), 'reasoning editor styles match .mes_reasoning').toEqual(renderedReasoning);
         await expectLinesWhereMeasured(textEditor, 'message editor');
         await expectLinesWhereMeasured(reasoningEditor, 'reasoning editor');
         await mes.locator('.mes_edit_cancel').click();
     });
 
-    test('draws the chat box as the message it sends', async ({ page }) => {
+    test('#chat_box editor matches the sent message', async ({ page }) => {
         await openChat(page);
         const box = page.locator('#chat_box .cm-editor');
         await box.locator('.cm-content').click();
