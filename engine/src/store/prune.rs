@@ -17,7 +17,7 @@ pub const PRUNE_TREE: u64 = 174;
 pub const PRUNE_SLICE: usize = 256;
 
 fn bad(what: &str) -> StoreError {
-    StoreError::Entry(format!("{what} doesn't decode"))
+    StoreError::Entry(format!("bad {what}"))
 }
 
 pub fn pending_in(view: &View, tree: u64) -> Result<bool, StoreError> {
@@ -35,7 +35,7 @@ pub fn roots(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
         .into_iter()
         .map(|(k, _)| {
             let mut at = p.len();
-            get_u64(&k, &mut at).ok_or_else(|| bad("a pending root key"))
+            get_u64(&k, &mut at).ok_or_else(|| bad("pending root key"))
         })
         .collect()
 }
@@ -103,7 +103,7 @@ pub fn bookmarks_below(
     let mut out = Vec::new();
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
-        let b = get_u64(&k, &mut at).ok_or_else(|| bad("a bookmark key"))?;
+        let b = get_u64(&k, &mut at).ok_or_else(|| bad("bookmark key"))?;
         let Some(m) = chat::bookmark_at(view, b)? else {
             continue;
         };
@@ -221,11 +221,11 @@ pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
         return Ok(false);
     };
     let mut at = pp.len();
-    let r = get_u64(&pk, &mut at).ok_or_else(|| bad("a pending root key"))?;
+    let r = get_u64(&pk, &mut at).ok_or_else(|| bad("pending root key"))?;
     let [tree, cur, rp, rl] = parse_varints::<4>(&v)?;
     let time = chat::time_at(&view.record(rp)?.0, 3);
     let mut local: BTreeMap<Vec<u8>, Val> = BTreeMap::new();
-    let mut c = cur.checked_sub(1).ok_or_else(|| bad("a pending delete"))?;
+    let mut c = cur.checked_sub(1).ok_or_else(|| bad("pending delete"))?;
     let mut done = false;
     for _ in 0..PRUNE_SLICE {
         let mut layers = vec![Layer::Sorted(&local)];
@@ -252,7 +252,7 @@ pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
                 if c == r {
                     done = true;
                 } else {
-                    c = parent.ok_or_else(|| bad("a pending delete's message"))?;
+                    c = parent.ok_or_else(|| bad("pending delete message"))?;
                 }
             }
         }

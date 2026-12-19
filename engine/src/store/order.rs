@@ -1,8 +1,7 @@
 //! Ordered lists: a counted skip list per list in the keyspace (`docs/design/ordered-lists.md`).
 //!
-//! A node's height is a function of its id, so it never changes: nothing is rebalanced or renumbered. Places are
-//! 1-based; the head is place 0. Costs are expected: O(1) to append, O(log n) to insert elsewhere, remove, rank or
-//! select.
+//! A node's height is a function of its id, so it never changes and nothing is rebalanced or renumbered. Ranks are
+//! 1-based; the head is rank 0. Expected costs: O(1) append; O(log n) insert elsewhere, remove, rank, select.
 
 use std::collections::BTreeMap;
 
@@ -19,8 +18,8 @@ pub const LIST_GROUPS: u64 = 304;
 
 pub const LEVELS: usize = 32;
 
-/// A list's identity: a space, an id and a group, each fixed width. A tree's openings are one list per group (its
-/// greeting's id + 1, or 0 for none); a message's replies are one list.
+/// List identity: fixed-width `(space, id, group)`. A tree's openings form one list per group (`greeting_id + 1`, or
+/// 0 if none); a message's replies form one list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct List {
     space: u64,
@@ -87,7 +86,7 @@ impl List {
         self.key(LIST_COUNT)
     }
 
-    /// The link keys of a node, every level: `[from, to)`.
+    /// `[from, to)` covering node `x`'s link keys at every level.
     pub fn link_range(self, x: u64) -> (Vec<u8>, Vec<u8>) {
         let mut k = self.key(LIST_LINK);
         put_u64(&mut k, x);
@@ -95,7 +94,7 @@ impl List {
         (k, end)
     }
 
-    /// Every key of the list's own (head, tail, count), for deleting a list whose nodes are all gone.
+    /// The list's head, tail and count keys, for deleting a list with no nodes left.
     pub fn parts_keys(self) -> Vec<Vec<u8>> {
         let mut out = vec![self.count_key()];
         for i in 0..LEVELS {
@@ -107,7 +106,7 @@ impl List {
 }
 
 fn bad(what: &str) -> StoreError {
-    StoreError::Entry(format!("an ordered list's {what} doesn't decode"))
+    StoreError::Entry(format!("ordered list: bad {what}"))
 }
 
 fn mix(mut z: u64) -> u64 {
@@ -152,7 +151,7 @@ struct Link {
     span: u64,
 }
 
-/// Reads through what this operation has written so far, and keeps its writes in commit order.
+/// Reads see this operation's own writes; writes are kept in commit order.
 pub struct Writes<'v, 'w> {
     view: &'v View<'w>,
     layer: BTreeMap<Vec<u8>, Val>,
@@ -304,7 +303,7 @@ pub fn prev(r: &impl Read, list: List, x: u64) -> Result<Option<u64>, StoreError
     )
 }
 
-/// The distance from the head to `at`, climbing through each node's top level.
+/// Distance from the head to `at`, climbing each node's top level.
 fn place_of(r: &impl Read, list: List, mut at: At) -> Result<u64, StoreError> {
     let mut rank = 0;
     while let At::Node(x) = at {
@@ -317,12 +316,12 @@ fn place_of(r: &impl Read, list: List, mut at: At) -> Result<u64, StoreError> {
     Ok(rank)
 }
 
-/// `x`'s 1-based place in its list.
+/// 1-based rank of `x` in its list.
 pub fn rank(r: &impl Read, list: List, x: u64) -> Result<u64, StoreError> {
     place_of(r, list, At::Node(x))
 }
 
-/// The node at a 1-based place.
+/// Node at 1-based `rank`.
 pub fn at_rank(r: &impl Read, list: List, rank: u64) -> Result<Option<u64>, StoreError> {
     if rank == 0 {
         return Ok(None);
@@ -368,8 +367,7 @@ pub fn page_from(
     Ok(out)
 }
 
-/// For each level, the nearest node at or before `from` that has that level, and its distance to the place just
-/// after `from`.
+/// Per level: the nearest node at or before `from` with that level, and its distance to the slot after `from`.
 fn predecessors(
     r: &impl Read,
     list: List,
@@ -402,7 +400,6 @@ fn rank_after(
     Ok(d[top] + place_of(r, list, p[top])?)
 }
 
-/// Where a node goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Where {
     First,
@@ -433,10 +430,10 @@ fn shift_tails(
     Ok(())
 }
 
-/// Puts `x`, not yet in the list, where `to` says.
+/// Inserts `x`, which must not be in the list yet.
 pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), StoreError> {
     if contains(w, list, x)? {
-        return Err(StoreError::Rejected(format!("{x} is already in the list")));
+        return Err(StoreError::Rejected(format!("{x} already in list")));
     }
     let n = count(w, list)?;
     let h = height(x);
@@ -474,7 +471,7 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
             let from = match to {
                 Where::After(a) => {
                     if !contains(w, list, a)? {
-                        return Err(StoreError::Rejected(format!("{a} is in another list")));
+                        return Err(StoreError::Rejected(format!("{a} in another list")));
                     }
                     At::Node(a)
                 }
@@ -534,10 +531,9 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
     Ok(())
 }
 
-/// Takes `x` out of the list.
 pub fn remove(w: &mut Writes, list: List, x: u64) -> Result<(), StoreError> {
     let Some(l0) = link(w, list, At::Node(x), 0)? else {
-        return Err(StoreError::Rejected(format!("{x} isn't in the list")));
+        return Err(StoreError::Rejected(format!("{x} not in list")));
     };
     let (p, d) = predecessors(w, list, l0.prev)?;
     let rank = rank_after(w, list, &p, &d)?;
@@ -603,7 +599,7 @@ pub fn remove(w: &mut Writes, list: List, x: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Every node of a list, in order. For conversions and tests only: it reads the whole list.
+/// Every node in order. Conversions and tests only: reads the whole list.
 pub fn all(r: &impl Read, list: List) -> Result<Vec<u64>, StoreError> {
     match first(r, list)? {
         Some(f) => page_from(r, list, f, usize::MAX),
@@ -611,7 +607,7 @@ pub fn all(r: &impl Read, list: List) -> Result<Vec<u64>, StoreError> {
     }
 }
 
-/// The groups a tree's openings are in, ascending.
+/// Groups that hold the tree's openings, ascending.
 pub fn root_groups(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
     let p = groups_prefix(tree);
     view.scan(&p, &key::prefix_end(&p), usize::MAX)?
@@ -623,7 +619,7 @@ pub fn root_groups(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
         .collect()
 }
 
-/// The highest groups a tree's openings are in, descending, at most `limit`.
+/// Up to `limit` of the highest groups holding the tree's openings, descending.
 pub fn last_root_groups(view: &View, tree: u64, limit: usize) -> Result<Vec<u64>, StoreError> {
     let p = groups_prefix(tree);
     view.scan_vals_rev(&p, &key::prefix_end(&p), limit)?

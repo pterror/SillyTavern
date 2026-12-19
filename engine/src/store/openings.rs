@@ -1,18 +1,18 @@
-//! A tree's openings in card order (`docs/design/ordered-lists.md`, "Openings and card greetings"), answered from
-//! counted structures: an opening's number, the opening at a number, and the count, each in a number of node reads
-//! bounded by the key length plus one per member card.
+//! A tree's openings in card order (`docs/design/ordered-lists.md`, "Openings and card greetings"). Rank, select and
+//! count each cost O(key length + member cards) node reads, using counted structures.
 //!
-//! The openings are laid out as: each member card's greetings in card order (`card`), each greeting after the openings
-//! of its group, the current version last, so the opening that stands in for it is in the greeting's place; then group
-//! 0; then every other group (a greeting gone from its card, or a card that isn't a member) by group number.
+//! Order: for each member card, its greetings in card order (`card`), each preceded by its group's openings, with the
+//! current version last so a stand-in takes the greeting's place; then group 0; then every other group (greeting
+//! removed from its card, or card not a member) by group number.
 //!
-//! Per tree `t`, kept current by every write:
-//! - `BY_GROUP (t)`: every opening of a greeting group, `(group, message)`, marked LIVE while its greeting is on its card.
-//! - `BY_CARD (t)`: every opening of a greeting that is one of its card's items, `(card, item position, message)`,
-//!   marked HELD while it stands in for that greeting.
-//! - `STANDIN (t, group)`: the opening that stands in for the group's greeting: the group's last, linked to that
-//!   greeting (`extra.greeting_id`) with exactly its text.
-//! - `GREETING_TREES (card, greeting, t)`: the trees with openings of a greeting, so a card change reaches them.
+//! Per tree `t`, updated on every write:
+//! - `BY_GROUP (t)`: `(group, message)` for every opening in a greeting group; marked LIVE while the greeting is on
+//!   its card.
+//! - `BY_CARD (t)`: `(card, item position, message)` for openings of item greetings; marked HELD while the opening
+//!   stands in for the greeting.
+//! - `STANDIN (t, group)`: the group's last opening, when it is linked to the greeting (`extra.greeting_id`) and has
+//!   exactly its text.
+//! - `GREETING_TREES (card, greeting, t)`: trees with openings of a greeting, so card changes can reach them.
 
 use super::StoreError;
 use super::derive::{AddMapKind, Out, View};
@@ -79,10 +79,10 @@ fn card_leaf(c: u64, position: u64, m: u64) -> [u8; 24] {
 }
 
 fn bad(what: &str) -> StoreError {
-    StoreError::Entry(format!("the openings index: {what}"))
+    StoreError::Entry(format!("openings index: {what}"))
 }
 
-/// The card greeting a group of tree `t` holds the openings of, as `(card, greeting id)` (`greetingGroup`).
+/// `(card, greeting id)` of group `g` in tree `t` (`greetingGroup`).
 pub fn greeting_of_group(t: u64, g: u64) -> Option<(u64, u64)> {
     match g {
         0 => None,
@@ -102,7 +102,7 @@ pub fn group_of(t: u64, c: u64, i: u64) -> Option<u64> {
     }
 }
 
-/// Where a card greeting is: the card's default, one of its items (at its position), or none of the card's.
+/// Location of a card greeting: the default, an item at a position, or not on the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Gone,
@@ -110,7 +110,7 @@ pub enum Kind {
     Item(u64),
 }
 
-/// A write's values not in the view yet: the record being derived can't be read back.
+/// Values of the record being derived, which aren't in the view yet.
 #[derive(Default, Clone, Copy)]
 pub struct Written<'a> {
     pub first_mes: Option<Option<&'a [u8]>>,
@@ -183,8 +183,8 @@ pub fn text_of(view: &View, c: u64, i: u64, kind: Kind) -> Result<Option<Vec<u8>
     greeting_text(view, c, i, kind, &Written::default())
 }
 
-/// A card's greetings in order (`greetingModelOf`, those with text): its items with text by position, its default
-/// among them after the first `default_at` items (of all items, as `ext:greeting_default_position` counts them).
+/// A card's greetings with text, in order (`greetingModelOf`): items with text by position, with the default after
+/// the first `default_at` items (counting all items, as `ext:greeting_default_position` does).
 #[derive(Debug, Clone, Copy)]
 pub struct Card {
     pub id: u64,
@@ -219,14 +219,14 @@ pub fn card(view: &View, c: u64) -> Result<Card, StoreError> {
         valued
     } else {
         let (position, item) = item_order::select(view, c, GREETINGS, ALL, default_at)?
-            .ok_or_else(|| bad("an item rank past the count"))?;
+            .ok_or_else(|| bad("item rank past count"))?;
         item_order::rank_before(view, c, GREETINGS, position, item, WITH_VALUE)?
     };
     let epoch = json_number(view, c, &FieldRef::Code(DEFAULT_EPOCH))?.unwrap_or(0);
     Ok(Card { id: c, items, valued, default, default_at, default_rank, epoch })
 }
 
-/// The greeting at a 0-based place among the card's, with where it is.
+/// Greeting at 0-based rank `r` among the card's, with its `Kind`.
 pub fn greeting_at(view: &View, card: &Card, r: u64) -> Result<Option<(u64, Kind)>, StoreError> {
     if let Some(d) = card.default {
         if r == card.default_rank {
@@ -237,7 +237,6 @@ pub fn greeting_at(view: &View, card: &Card, r: u64) -> Result<Option<(u64, Kind
     Ok(item_order::select(view, card.id, GREETINGS, WITH_VALUE, e)?.map(|(position, item)| (item, Kind::Item(position))))
 }
 
-/// Whether the default comes before the item at `position`.
 fn default_before(view: &View, card: &Card, position: u64, item: u64) -> Result<bool, StoreError> {
     Ok(card.default.is_some() && item_order::rank_before(view, card.id, GREETINGS, position, item, ALL)? >= card.default_at)
 }
@@ -261,7 +260,7 @@ fn message_link(view: &View, m: u64) -> Result<Option<u64>, StoreError> {
     Ok(whole_number(bytes(&r, 2)))
 }
 
-/// A message's values a write is changing, not in the view yet.
+/// Message values being written, not yet in the view.
 #[derive(Default, Clone, Copy)]
 struct MessageWritten<'a> {
     m: u64,
@@ -269,8 +268,7 @@ struct MessageWritten<'a> {
     link: Option<Option<u64>>,
 }
 
-/// Whether opening `m` holds group `g`'s greeting, `kind` where that greeting is: is linked to it with exactly its
-/// text, as the view (and the writes given) leave them.
+/// Whether opening `m` is linked to group `g`'s greeting (at `kind`) and has exactly its text, after the given writes.
 fn holds_with(
     view: &View,
     t: u64,
@@ -304,7 +302,7 @@ fn holds_with(
     Ok(text.as_deref() == Some(&greeting[..]))
 }
 
-/// Whether opening `m` of tree `t` holds group `g`'s greeting as the view leaves them.
+/// `holds_with` with no pending writes.
 pub fn holds(view: &View, t: u64, g: u64, m: u64) -> Result<bool, StoreError> {
     let kind = match greeting_of_group(t, g) {
         Some((c, i)) => kind_of(view, c, i, &Written::default())?,
@@ -313,8 +311,7 @@ pub fn holds(view: &View, t: u64, g: u64, m: u64) -> Result<bool, StoreError> {
     holds_with(view, t, g, kind, m, &Written::default(), &MessageWritten::default())
 }
 
-/// The opening that stands in for group `g`'s greeting, as the view (and the writes given) leave it: the group's
-/// last, when it holds the greeting.
+/// The group's last opening if it holds group `g`'s greeting, after the given writes.
 fn stand_in(
     view: &View,
     t: u64,
@@ -345,7 +342,7 @@ fn greeting_trees_key(c: u64, i: u64, t: u64) -> Vec<u8> {
     k
 }
 
-/// Sets which opening stands in for group `g`'s greeting, its openings being in `BY_CARD` when `kind` is an item.
+/// Sets group `g`'s stand-in. When `kind` is an item, the group's openings are in `BY_CARD`.
 fn set_standin(w: &mut LayeredWrites, t: u64, g: u64, kind: Kind, now: Option<u64>) -> Result<(), StoreError> {
     let was = standin(w, t, g)?;
     if was == now {
@@ -442,8 +439,8 @@ fn layered<T>(
     Ok(r)
 }
 
-/// An opening of tree `t` moved between greeting groups: `from` the group it was in, `to` the one it is in; None when it
-/// wasn't, or isn't, one of the tree's openings. Called once the move is in `out`.
+/// An opening of tree `t` moved from group `from` to group `to` (None: not one of the tree's openings). Call after
+/// the move is in `out`.
 pub fn opening_moved(
     view: &View,
     out: &mut Out,
@@ -496,12 +493,10 @@ fn message_written(view: &View, out: &mut Out, written: MessageWritten) -> Resul
     })
 }
 
-/// A message's text written: `now` what it is to be.
 pub fn message_text_written(view: &View, out: &mut Out, m: u64, now: Option<&[u8]>) -> Result<(), StoreError> {
     message_written(view, out, MessageWritten { m, text: Some(now), link: None })
 }
 
-/// A message's JSON value written: `now` what it is to be.
 pub fn message_value_written(
     view: &View,
     out: &mut Out,
@@ -515,14 +510,14 @@ pub fn message_value_written(
     message_written(view, out, MessageWritten { m, text: None, link: Some(now.and_then(whole_number)) })
 }
 
-/// Greeting `i` of card `c` changed from `was` to where `card_written` leaves it: each tree with openings of it
-/// follows. Costs O(log n) for each of those openings.
+/// Greeting `i` of card `c` changed from `was` to its state after `card_written`; updates every tree with openings
+/// of it. O(log n) per opening.
 fn greeting_changed(view: &View, out: &mut Out, c: u64, i: u64, was: Kind, card_written: &Written) -> Result<(), StoreError> {
     layered(view, out, |w| {
         let now = w.with_view(|v| kind_of(v, c, i, card_written))?;
         let prefix = key::ids(GREETING_TREES, c, i);
         for (k, _) in w.read_under(&prefix)? {
-            let t = get_u64(&k, &mut prefix.len()).ok_or_else(|| bad("a greeting's tree key"))?;
+            let t = get_u64(&k, &mut prefix.len()).ok_or_else(|| bad("bad GREETING_TREES key"))?;
             let Some(g) = group_of(t, c, i) else {
                 continue;
             };
@@ -555,7 +550,7 @@ fn greeting_changed(view: &View, out: &mut Out, c: u64, i: u64, was: Kind, card_
     })
 }
 
-/// Item `i` of entity `e`'s greeting list placed, moved or taken out (`was` where it was), once that is in `out`.
+/// Item `i` of `e`'s greeting list was placed, moved or removed (`was`: old location). Call after it is in `out`.
 pub fn item_placed(view: &View, out: &mut Out, e: u64, list: u64, i: u64, was: Kind) -> Result<(), StoreError> {
     if list != GREETINGS || !is_character(view, e)? {
         return Ok(());
@@ -570,7 +565,7 @@ pub fn kind_before(view: &View, e: u64, list: u64, i: u64) -> Result<Kind, Store
     kind_of(view, e, i, &Written::default())
 }
 
-/// An entity's text written, before the view has it: `now` what it is to be.
+/// Call before the view has the write; `now` is the new text.
 pub fn card_text_written(view: &View, out: &mut Out, e: u64, f: &FieldRef, now: Option<&[u8]>) -> Result<(), StoreError> {
     let FieldRef::Code(n) = f else {
         return Ok(());
@@ -590,7 +585,7 @@ pub fn card_text_written(view: &View, out: &mut Out, e: u64, f: &FieldRef, now: 
     greeting_changed(view, out, e, i, was, &written)
 }
 
-/// An entity's JSON value written, before the view has it: `now` what it is to be.
+/// Call before the view has the write; `now` is the new JSON value.
 pub fn card_value_written(view: &View, out: &mut Out, e: u64, f: &FieldRef, now: Option<&[u8]>) -> Result<(), StoreError> {
     if *f != FieldRef::Code(FIRST_MES_ITEM) || !is_character(view, e)? {
         return Ok(());
@@ -611,12 +606,12 @@ pub fn card_value_written(view: &View, out: &mut Out, e: u64, f: &FieldRef, now:
     Ok(())
 }
 
-/// A card entity about to go: each tree with openings of its greetings keeps them as openings of no card greeting.
+/// Card `c` is about to be deleted; its greetings' openings stay in their trees, unlinked from any card greeting.
 pub fn card_gone(view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> {
     let prefix = key::id(GREETING_TREES, c);
     let mut greetings = Vec::new();
     for (k, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
-        let i = get_u64(&k, &mut prefix.len()).ok_or_else(|| bad("a greeting's tree key"))?;
+        let i = get_u64(&k, &mut prefix.len()).ok_or_else(|| bad("bad GREETING_TREES key"))?;
         if greetings.last() != Some(&i) {
             greetings.push(i);
         }
@@ -634,7 +629,7 @@ pub fn card_gone(view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// One member card's openings: its greetings in card order, each with its group's openings after it.
+/// One member card's span of openings.
 struct Block {
     card: Card,
     first: bool,
@@ -655,7 +650,7 @@ impl DefaultGroup {
     }
 }
 
-/// How many of tree `t`'s openings of card `c`'s items come before `(c, position)`, and how many of those stand in.
+/// `(all, held)`: count of tree `t`'s openings of card `c`'s items before `(c, position)`, and how many stand in.
 fn by_card_before(view: &View, t: u64, c: u64, position: u64) -> Result<(u64, u64), StoreError> {
     let tr = by_card(t);
     let from = card_leaf(c, 0, 0);
@@ -702,7 +697,7 @@ fn blocks(view: &View, t: u64, cards: &[u64]) -> Result<Vec<Block>, StoreError> 
                 let count = order::count(view, List::roots(t, group))?;
                 let held = standin(view, t, group)?.is_some();
                 let bound = if card.default_at < card.items {
-                    Some(item_order::select(view, c, GREETINGS, ALL, card.default_at)?.ok_or_else(|| bad("an item rank"))?.0)
+                    Some(item_order::select(view, c, GREETINGS, ALL, card.default_at)?.ok_or_else(|| bad("missing item rank"))?.0)
                 } else {
                     None
                 };
@@ -718,7 +713,7 @@ fn blocks(view: &View, t: u64, cards: &[u64]) -> Result<Vec<Block>, StoreError> 
     Ok(out)
 }
 
-/// The key ranges of `BY_GROUP` whose groups are member cards' greetings, sorted: `[from, to)`.
+/// Sorted `[from, to)` ranges of `BY_GROUP` covering member cards' greeting groups.
 fn member_ranges(t: u64, cards: &[u64]) -> Vec<([u8; 16], Option<[u8; 16]>)> {
     let mut ranges: Vec<_> = cards
         .iter()
@@ -736,8 +731,7 @@ fn member_ranges(t: u64, cards: &[u64]) -> Vec<([u8; 16], Option<[u8; 16]>)> {
     ranges
 }
 
-/// The other groups' openings: `BY_GROUP` laid out as segments `[from, to)`, each counted in the scope that leaves out
-/// member cards' greetings.
+/// `BY_GROUP` segments `[from, to)` outside member cards' greeting groups, each with the scope to count it in.
 fn orphan_segments(t: u64, cards: &[u64]) -> Vec<([u8; 16], Option<[u8; 16]>, CountScope)> {
     let mut out = Vec::new();
     let mut at = [0u8; 16];
@@ -780,7 +774,7 @@ fn orphans_before(view: &View, t: u64, cards: &[u64], upto: Option<&[u8; 16]>) -
     Ok(n)
 }
 
-/// Tree `t`'s openings with `cards` its member cards in order (a character's tree: the character).
+/// Openings of tree `t`; `cards` are its member cards in order (for a character's tree, just the character).
 pub struct Openings {
     t: u64,
     cards: Vec<u64>,
@@ -790,8 +784,7 @@ pub struct Openings {
     others: u64,
 }
 
-/// One of a tree's openings: a card greeting no stored opening stands in for, or a stored opening and, when it stands
-/// in for one, its greeting.
+/// A card greeting with no stand-in, or a stored opening with the greeting it stands in for, if any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opening {
     Greeting { card: u64, id: u64 },
@@ -811,7 +804,6 @@ impl Openings {
         self.in_blocks + self.ungrouped + self.others
     }
 
-    /// How many of the openings are stored.
     pub fn stored(&self, view: &View) -> Result<u64, StoreError> {
         Ok(self.ungrouped + tree::count(view, &by_group(self.t), CountScope::Every)?)
     }
@@ -831,8 +823,8 @@ impl Openings {
         None
     }
 
-    /// Where card `c`'s greeting `i` is among the openings: its own place, or the place of the opening that stands in
-    /// for it; with that opening. None when it isn't one of the member cards' greetings.
+    /// Index of card `c`'s greeting `i` (its stand-in's index if it has one), with the stand-in. None if not a
+    /// member card's greeting.
     pub fn greeting_start(&self, view: &View, c: u64, i: u64) -> Result<Option<(u64, Option<u64>)>, StoreError> {
         let Some((start, standin)) = self.greeting_block(view, c, i)? else {
             return Ok(None);
@@ -844,8 +836,7 @@ impl Openings {
         Ok(Some((start + count - u64::from(standin.is_some()), standin)))
     }
 
-    /// Where card `c`'s greeting `i` and its group's openings begin among the openings, and the opening that stands in
-    /// for the greeting. None when it isn't one of the member cards' greetings.
+    /// Start index of greeting `(c, i)`'s group span, with its stand-in. None if not a member card's greeting.
     fn greeting_block(&self, view: &View, c: u64, i: u64) -> Result<Option<(u64, Option<u64>)>, StoreError> {
         let Some((j, start)) = self.block_start(c) else {
             return Ok(None);
@@ -859,7 +850,7 @@ impl Openings {
                 None => return Ok(None),
             },
             Kind::Item(position) => {
-                let r = greeting_rank(view, &block.card, i, kind)?.ok_or_else(|| bad("a greeting's rank"))?;
+                let r = greeting_rank(view, &block.card, i, kind)?.ok_or_else(|| bad("missing greeting rank"))?;
                 let before_default = default_before(view, &block.card, position, i)?;
                 r + not_held_before(view, self.t, c, Some(position))?
                     + match (before_default, block.default) {
@@ -875,7 +866,7 @@ impl Openings {
         Ok(Some((start + offset, standin)))
     }
 
-    /// A stored opening's 0-based place. None when `m` is none of the tree's openings.
+    /// 0-based index of stored opening `m`; None if `m` isn't one of the tree's openings.
     pub fn place_of(&self, view: &View, m: u64) -> Result<Option<u64>, StoreError> {
         let Some((l, _)) = chat::message_entry(view, m)? else {
             return Ok(None);
@@ -902,15 +893,15 @@ impl Openings {
         Ok(Some(self.in_blocks + self.ungrouped + before + q - 1))
     }
 
-    /// The opening at 1-based place `q` of group `g`, one that stands in for no greeting.
+    /// Opening at 1-based rank `q` of group `g`, as a non-stand-in.
     fn in_group(&self, view: &View, g: u64, q: u64) -> Result<Option<Opening>, StoreError> {
         Ok(order::at_rank(view, List::roots(self.t, g), q)?.map(|m| Opening::Stored { id: m, holds: None }))
     }
 
-    /// The greeting `(c, i)`'s sub-block at offset `q`: its group's openings, then the greeting in its own place or the
-    /// opening that stands in for it, which is the group's last.
+    /// Offset `q` of greeting `(c, i)`'s span: the group's other openings, then the greeting or its stand-in (the
+    /// group's last).
     fn in_greeting(&self, view: &View, c: u64, i: u64, q: u64) -> Result<Option<Opening>, StoreError> {
-        let g = group_of(self.t, c, i).ok_or_else(|| bad("a greeting with no group"))?;
+        let g = group_of(self.t, c, i).ok_or_else(|| bad("greeting has no group"))?;
         let standin = standin(view, self.t, g)?;
         let others = order::count(view, List::roots(self.t, g))? - u64::from(standin.is_some());
         if q < others {
@@ -935,7 +926,7 @@ impl Openings {
             }
             if let Some(d) = block.default {
                 if index >= d.start && index < d.start + d.size() {
-                    let i = block.card.default.expect("a default group has a default");
+                    let i = block.card.default.expect("default group implies a default");
                     return self.in_greeting(view, c, i, index - d.start);
                 }
                 if index >= d.start + d.size() {
@@ -949,10 +940,10 @@ impl Openings {
                 Part { tree: &by_card, scope: CountScope::Unmarked(0), fixed: c.to_be_bytes().to_vec() },
             ];
             let Some((position, q)) = tree::merged_select(view, &parts, 8, index)? else {
-                return Err(bad("a card's openings past their count"));
+                return Err(bad("card openings past count"));
             };
             let position = u64::from_be_bytes(position.try_into().expect("8 bytes"));
-            let i = item_order::item_at_position(view, c, GREETINGS, position)?.ok_or_else(|| bad("an item position"))?;
+            let i = item_order::item_at_position(view, c, GREETINGS, position)?.ok_or_else(|| bad("no item at position"))?;
             return self.in_greeting(view, c, i, q);
         }
         if index < self.ungrouped {
@@ -968,7 +959,7 @@ impl Openings {
             }
             let (from, _, scope) = segment;
             let skip = tree::rank(view, &tr, &from, scope)? + index;
-            let leaf = tree::from_rank(view, &tr, scope, skip, 1)?.pop().ok_or_else(|| bad("an orphan rank"))?;
+            let leaf = tree::from_rank(view, &tr, scope, skip, 1)?.pop().ok_or_else(|| bad("no orphan at rank"))?;
             let g = u64::from_be_bytes(leaf[..8].try_into().expect("16 bytes"));
             let before = segment_count(view, self.t, &segment, Some(&group_leaf(g, 0)))?;
             return self.in_group(view, g, index - before + 1);

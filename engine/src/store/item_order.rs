@@ -1,6 +1,5 @@
-//! A counted index over each entity's item lists (`ITEM (entity, list, position)`): an item's rank, the item at a
-//! rank, and a list's count, each read in a number of nodes bounded by the key's length. An item is marked VALUED while
-//! its value (`library::item_field`) is a non-empty text.
+//! Counted index over each entity's item lists (`ITEM (entity, list, position)`). Rank, select and count each read
+//! O(key length) nodes. An item is marked `VALUED` while its `library::item_field` is non-empty text.
 
 use std::collections::BTreeMap;
 
@@ -39,7 +38,7 @@ pub fn leaf(position: u64, item: u64) -> [u8; 16] {
 }
 
 pub fn parse_leaf(k: &[u8]) -> Result<(u64, u64), StoreError> {
-    let bad = || StoreError::Entry("an item order leaf isn't 16 bytes".into());
+    let bad = || StoreError::Entry("item order leaf: not 16 bytes".into());
     let position = u64::from_be_bytes(k.get(..8).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
     let item = u64::from_be_bytes(k.get(8..16).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
     Ok((position, item))
@@ -51,7 +50,7 @@ fn valued_key(e: u64, list: u64, item: u64) -> Vec<u8> {
     k
 }
 
-/// The item a field holds the value of, as `(list, item)`.
+/// `(list, item)` whose value `f` holds.
 pub fn item_of_field(f: &FieldRef) -> Option<(u64, u64)> {
     match f {
         FieldRef::Code(n) if *n >= ITEM_BASE => Some(((n - ITEM_BASE) % LISTS, (n - ITEM_BASE) / LISTS)),
@@ -59,7 +58,7 @@ pub fn item_of_field(f: &FieldRef) -> Option<(u64, u64)> {
     }
 }
 
-/// What `out` holds so far, to lay over the view: a deriver's own writes aren't in the view it is given.
+/// `out` so far as a layer: a deriver's own writes aren't in the view it is given.
 pub(super) fn written(out: &Out) -> BTreeMap<Vec<u8>, Val> {
     let mut layer = BTreeMap::new();
     for (k, v) in &out.entries {
@@ -72,7 +71,7 @@ fn has_value(view: &View, e: u64, list: u64, item: u64) -> Result<bool, StoreErr
     Ok(kinds::text_size(view, Owner::Entity(e), &library::item_field(list, item))?.is_some_and(|n| n > 0))
 }
 
-/// An item placed, moved or taken out of its list: `from` the position it had, `to` the one it has.
+/// An item was placed, moved or removed; `from`/`to` are its old and new positions.
 pub fn placed(
     view: &View,
     out: &mut Out,
@@ -115,7 +114,7 @@ pub fn placed(
     Ok(())
 }
 
-/// An entity field's text written (`now`: whether it is a non-empty text); for an item's field, the item's mark follows.
+/// An entity field's text was written; `now` is whether it is non-empty. Updates the `VALUED` mark of an item field.
 pub fn value_written(view: &View, out: &mut Out, e: u64, f: &FieldRef, now: bool) -> Result<(), StoreError> {
     let Some((list, item)) = item_of_field(f) else {
         return Ok(());
@@ -144,7 +143,7 @@ pub fn value_written(view: &View, out: &mut Out, e: u64, f: &FieldRef, now: bool
     Ok(())
 }
 
-/// An entity gone: every list of its index with it.
+/// Drops every list index of entity `e`.
 pub fn entity_gone(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     let layer = written(out);
     let v = view.with_layer(&layer);
@@ -181,7 +180,7 @@ pub fn item_at_position(view: &View, e: u64, list: u64, position: u64) -> Result
     let mut k = key::ids(key::ITEM, e, list);
     put_u64(&mut k, position);
     view.get(&k)?
-        .map(|b| crate::log::format::get_uvarint(&b, &mut 0).map_err(|_| StoreError::Entry("an item key".into())))
+        .map(|b| crate::log::format::get_uvarint(&b, &mut 0).map_err(|_| StoreError::Entry("bad item key".into())))
         .transpose()
 }
 
@@ -189,8 +188,7 @@ pub fn count(view: &View, e: u64, list: u64, scope: CountScope) -> Result<u64, S
     tree::count(view, &tree_of(e, list), scope)
 }
 
-/// How many of the list's items in `scope` come before position `position` (item `item` there, or the place itself
-/// when `item` is 0).
+/// Count of the list's items in `scope` before `(position, item)`; `item` 0 means the position itself.
 pub fn rank_before(
     view: &View,
     e: u64,
@@ -202,14 +200,14 @@ pub fn rank_before(
     tree::rank(view, &tree_of(e, list), &leaf(position, item), scope)
 }
 
-/// The item at a 0-based rank among the list's items in `scope`, as `(position, item)`.
+/// `(position, item)` at 0-based `rank` among the list's items in `scope`.
 pub fn select(view: &View, e: u64, list: u64, scope: CountScope, rank: u64) -> Result<Option<(u64, u64)>, StoreError> {
     tree::from_rank(view, &tree_of(e, list), scope, rank, 1)?
         .first()
         .map(|k| parse_leaf(k))
         .transpose()
 }
-/// Every item of a list in order, as `(position, item)`. For tests: it reads the whole list.
+/// Every `(position, item)` of a list in order. Test-only: reads the whole list.
 #[cfg(test)]
 pub fn all(view: &View, e: u64, list: u64) -> Result<Vec<(u64, u64)>, StoreError> {
     let n = count(view, e, list, ALL)?;

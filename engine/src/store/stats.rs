@@ -134,7 +134,7 @@ fn flags_of(view: &View, m: u64, append: &Record) -> Result<u64, StoreError> {
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
             .ok_or_else(|| {
-                StoreError::Entry(format!("message {m}'s flags value isn't a number"))
+                StoreError::Entry(format!("message {m}: flags value is not a number"))
             })?,
         None => id(append, APPEND_FLAGS),
     })
@@ -151,7 +151,7 @@ fn who_of(view: &View, m: u64, flags: u64) -> Result<Option<Who>, StoreError> {
     })
 }
 
-/// Whether message m is the user's own: a message of theirs that is no system message. False when there is no m.
+/// Whether m is a non-system user message; false if m doesn't exist.
 pub fn by_user(view: &View, m: u64) -> Result<bool, StoreError> {
     let Some(l) = message_loc(view, m)? else {
         return Ok(false);
@@ -298,7 +298,7 @@ fn owner_time_key(owner: u64, t: i64, m: u64) -> Vec<u8> {
 
 fn time_of_key(k: &[u8], prefix_len: usize) -> Result<(i64, u64), StoreError> {
     let mut at = prefix_len;
-    let bad = || StoreError::Entry("a stats key doesn't decode".into());
+    let bad = || StoreError::Entry("bad stats key".into());
     let t = get_u64(k, &mut at).ok_or_else(bad)? as i64 - (1 << 53);
     Ok((t, get_u64(k, &mut at).ok_or_else(bad)?))
 }
@@ -510,7 +510,7 @@ pub fn total_stats(view: &View) -> Result<Stats, StoreError> {
             let mut at = p.len();
             Some(
                 get_u64(k, &mut at)
-                    .ok_or_else(|| StoreError::Entry("a stats key doesn't decode".into()))?
+                    .ok_or_else(|| StoreError::Entry("bad stats key".into()))?
                     as i64
                     - (1 << 53),
             )

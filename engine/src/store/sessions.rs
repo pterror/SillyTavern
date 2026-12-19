@@ -60,7 +60,7 @@ pub fn by_name(view: &View, name: &[u8]) -> Result<Vec<u64>, StoreError> {
     let mut out = Vec::new();
     for (k, _) in view.scan(&p, &key::prefix_end(&p), 2)? {
         let mut at = p.len();
-        out.push(get_u64(&k, &mut at).ok_or_else(|| bad("a session name key"))?);
+        out.push(get_u64(&k, &mut at).ok_or_else(|| bad("session name key"))?);
     }
     Ok(out)
 }
@@ -68,7 +68,7 @@ pub fn by_name(view: &View, name: &[u8]) -> Result<Vec<u64>, StoreError> {
 pub const DEPTH_SLICE: usize = 256;
 
 fn bad(what: &str) -> StoreError {
-    StoreError::Entry(format!("{what} doesn't decode"))
+    StoreError::Entry(format!("bad {what}"))
 }
 
 fn ptr(m: Option<u64>) -> u64 {
@@ -111,7 +111,7 @@ pub(super) fn parse_session_tree(b: &[u8]) -> Result<TreePosition, StoreError> {
         _ => {
             let [p, tk] = parse_varints::<2>(b)?;
             if p != 0 {
-                return Err(bad("a session's position in a tree"));
+                return Err(bad("session tree position"));
             }
             Ok((None, Some(tk)))
         }
@@ -279,8 +279,8 @@ pub fn followed(
     }
 }
 
-/// The last opening of a tree, other than `but`: the last of its highest greeting group. A tree's openings are kept
-/// in groups; with no one's choice to follow, this is the one a tree shows.
+/// Last opening of the highest greeting group, skipping `but`. This is the opening a tree shows when no session
+/// choice applies.
 fn last_root(view: &View, tree: u64, but: Option<u64>) -> Result<Option<u64>, StoreError> {
     for g in order::last_root_groups(view, tree, 2)? {
         let list = List::roots(tree, g);
@@ -297,7 +297,6 @@ fn last_root(view: &View, tree: u64, but: Option<u64>) -> Result<Option<u64>, St
     Ok(None)
 }
 
-/// The last opening of a tree other than `m`.
 pub fn newest_root_but(view: &View, tree: u64, m: u64) -> Result<Option<u64>, StoreError> {
     last_root(view, tree, Some(m))
 }
@@ -400,7 +399,7 @@ pub fn history(
         let p = key::id(HISTORY, o);
         for (k, v) in view.scan(&start, &end, limit - out.len())? {
             let mut at = p.len();
-            let n = get_u64(&k, &mut at).ok_or_else(|| bad("a history key"))?;
+            let n = get_u64(&k, &mut at).ok_or_else(|| bad("history key"))?;
             let [t, deleted, _, _] = parse_varints::<4>(&v)?;
             out.push((n, Target::of(t), deleted == 1));
         }
@@ -426,10 +425,10 @@ pub fn recent(
         .into_iter()
         .map(|(k, _)| {
             let mut at = p.len();
-            let pos = get_u64(&k, &mut at).ok_or_else(|| bad("a recent key"))?;
+            let pos = get_u64(&k, &mut at).ok_or_else(|| bad("recent key"))?;
             Ok((
                 pos,
-                get_u64(&k, &mut at).ok_or_else(|| bad("a recent key"))?,
+                get_u64(&k, &mut at).ok_or_else(|| bad("recent key"))?,
             ))
         })
         .collect()
@@ -450,10 +449,10 @@ pub fn in_tree(
         .into_iter()
         .map(|(k, _)| {
             let mut at = p.len();
-            let pos = get_u64(&k, &mut at).ok_or_else(|| bad("an activity key"))?;
+            let pos = get_u64(&k, &mut at).ok_or_else(|| bad("activity key"))?;
             Ok((
                 pos,
-                get_u64(&k, &mut at).ok_or_else(|| bad("an activity key"))?,
+                get_u64(&k, &mut at).ok_or_else(|| bad("activity key"))?,
             ))
         })
         .collect()
@@ -465,7 +464,7 @@ pub fn branches_from(view: &View, m: u64) -> Result<Vec<u64>, StoreError> {
         .into_iter()
         .map(|(k, _)| {
             let mut at = p.len();
-            get_u64(&k, &mut at).ok_or_else(|| bad("a branch key"))
+            get_u64(&k, &mut at).ok_or_else(|| bad("branch key"))
         })
         .collect()
 }
@@ -530,7 +529,7 @@ pub fn pointers_in(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
         .into_iter()
         .map(|(k, _)| {
             let mut at = p.len();
-            get_u64(&k, &mut at).ok_or_else(|| bad("a pointer index key"))
+            get_u64(&k, &mut at).ok_or_else(|| bad("pointer index key"))
         })
         .collect()
 }
@@ -541,10 +540,10 @@ pub fn remembered_in(view: &View, tree: u64) -> Result<Vec<(u64, u64)>, StoreErr
         .into_iter()
         .map(|(k, _)| {
             let mut at = p.len();
-            let which = get_u64(&k, &mut at).ok_or_else(|| bad("a remembered index key"))?;
+            let which = get_u64(&k, &mut at).ok_or_else(|| bad("remembered index key"))?;
             Ok((
                 which,
-                get_u64(&k, &mut at).ok_or_else(|| bad("a remembered index key"))?,
+                get_u64(&k, &mut at).ok_or_else(|| bad("remembered index key"))?,
             ))
         })
         .collect()
@@ -828,7 +827,7 @@ fn live_in(
         let full = entries.len() == WINDOW;
         for (k, v) in entries {
             let mut at = p.len();
-            let n = get_u64(&k, &mut at).ok_or_else(|| bad("a history key"))?;
+            let n = get_u64(&k, &mut at).ok_or_else(|| bad("history key"))?;
             let [t, deleted, _, _] = parse_varints::<4>(&v)?;
             if deleted == 0 && !target_doomed(view, Target::of(t))? {
                 return Ok(Some((n, Target::of(t))));
@@ -956,8 +955,8 @@ fn referenced(view: &View, s: u64, except: Option<u64>) -> Result<Option<u64>, S
     let p = key::id(FORK_REFS, s);
     for (k, _) in view.scan_vals_rev(&p, &key::prefix_end(&p), 2)? {
         let mut at = p.len();
-        let l = get_u64(&k, &mut at).ok_or_else(|| bad("a fork reference key"))?;
-        let f = get_u64(&k, &mut at).ok_or_else(|| bad("a fork reference key"))?;
+        let l = get_u64(&k, &mut at).ok_or_else(|| bad("fork reference key"))?;
+        let f = get_u64(&k, &mut at).ok_or_else(|| bad("fork reference key"))?;
         if Some(f) != except {
             return Ok(Some(l));
         }
@@ -970,7 +969,7 @@ fn drop_entries(view: &View, out: &mut Out, s: u64, keep: u64) -> Result<(), Sto
     let hp = key::id(HISTORY, s);
     for (k, v) in view.scan(&start, &end, usize::MAX)? {
         let mut at = hp.len();
-        let n = get_u64(&k, &mut at).ok_or_else(|| bad("a history key"))?;
+        let n = get_u64(&k, &mut at).ok_or_else(|| bad("history key"))?;
         let [t, deleted, rp, rl] = parse_varints::<4>(&v)?;
         if let (0, Target::Message(m)) = (deleted, Target::of(t)) {
             let mut hb = key::ids(HISTORY_BY, m, s);
@@ -1030,8 +1029,8 @@ pub fn step_repoint(
     Ok(())
 }
 
-/// A session's choice of the opening a tree shows: a card greeting of the tree's own character (`card` none), or of
-/// the character `card` (a member of a group's tree). A session has one choice in a tree: each replaces the one before.
+/// Key of a session's opening choice in a tree: a greeting of the tree's own character (`card` None) or of member
+/// `card` in a group's tree. A session has one choice per tree; each replaces the previous.
 fn greeting_choice_key(s: u64, tree: u64, card: Option<u64>) -> Vec<u8> {
     let mut k = key::ids(GREETING_CHOICE, s, tree);
     if let Some(c) = card {
@@ -1071,8 +1070,8 @@ pub fn greeting_chosen(
     activity(view, out, s, tree, at.pos)
 }
 
-/// The session's choice in a tree: its character (none for the tree's own) and its index. A store from before a choice
-/// replaced the others can hold one per member; the latest is the choice.
+/// `(card, index)` of the session's choice in a tree (`card` None: the tree's own character). Older stores may hold
+/// one choice per member; the latest wins.
 pub fn greeting_chosen_in(
     view: &View,
     s: u64,
@@ -1088,7 +1087,7 @@ pub fn greeting_chosen_in(
             let mut at = p.len();
             Some(
                 crate::keyspace::val::get_u64(&k, &mut at)
-                    .ok_or_else(|| bad("an opening choice's card"))?,
+                    .ok_or_else(|| bad("opening choice card"))?,
             )
         };
         if latest.is_none_or(|(pos, _, _)| rp > pos) {
@@ -1098,7 +1097,7 @@ pub fn greeting_chosen_in(
     Ok(latest.map(|(_, card, index)| (card, index)))
 }
 
-/// Every opening choice the session made in the tree: the tree's own and each member's
+/// Removes all of the session's opening choices in the tree, its own and each member's.
 fn clear_greeting_choice(view: &View, out: &mut Out, s: u64, tree: u64) -> Result<(), StoreError> {
     let p = key::ids(GREETING_CHOICE, s, tree);
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
@@ -1233,15 +1232,15 @@ pub fn message_deleted(
     let sp = key::id(SESSIONS_AT, m);
     for (k, _) in view.scan(&sp, &key::prefix_end(&sp), usize::MAX)? {
         let mut at = sp.len();
-        let s = get_u64(&k, &mut at).ok_or_else(|| bad("a pointer index key"))?;
+        let s = get_u64(&k, &mut at).ok_or_else(|| bad("pointer index key"))?;
         set_pointer(view, out, s, tree, to)?;
     }
     let rp = key::id(REMEMBERED_AT, m);
     for (k, _) in view.scan(&rp, &key::prefix_end(&rp), usize::MAX)? {
         let mut at = rp.len();
-        let which = get_u64(&k, &mut at).ok_or_else(|| bad("a remembered key"))?;
-        let a = get_u64(&k, &mut at).ok_or_else(|| bad("a remembered key"))?;
-        let t = get_u64(&k, &mut at).ok_or_else(|| bad("a remembered key"))?;
+        let which = get_u64(&k, &mut at).ok_or_else(|| bad("remembered key"))?;
+        let a = get_u64(&k, &mut at).ok_or_else(|| bad("remembered key"))?;
+        let t = get_u64(&k, &mut at).ok_or_else(|| bad("remembered key"))?;
         if which == 0 {
             set_session_tree(view, out, a, t, Spot::of(to, time))?;
         } else if let Some((s, _)) = user_in_tree(view, a, t)? {
@@ -1251,8 +1250,8 @@ pub fn message_deleted(
     let hp = key::id(HISTORY_BY, m);
     for (k, _) in view.scan(&hp, &key::prefix_end(&hp), usize::MAX)? {
         let mut at = hp.len();
-        let s = get_u64(&k, &mut at).ok_or_else(|| bad("a history index key"))?;
-        let n = get_u64(&k, &mut at).ok_or_else(|| bad("a history index key"))?;
+        let s = get_u64(&k, &mut at).ok_or_else(|| bad("history index key"))?;
+        let n = get_u64(&k, &mut at).ok_or_else(|| bad("history index key"))?;
         let hk = key::ids(HISTORY, s, n);
         if let Some([t, _, rp, rl]) = get_vals::<4>(view, &hk)? {
             out.put(hk, varints(&[t, 1, rp, rl]));
@@ -1263,7 +1262,7 @@ pub fn message_deleted(
     let mut owned = Vec::new();
     for (k, _) in view.scan(&cp, &key::prefix_end(&cp), usize::MAX)? {
         let mut at = cp.len();
-        let ck = get_bytes(&k, &mut at).ok_or_else(|| bad("a choice index key"))?;
+        let ck = get_bytes(&k, &mut at).ok_or_else(|| bad("choice index key"))?;
         if let Some([_, p, l]) = get_vals::<3>(view, &ck)?
             && p > 0
         {
@@ -1285,7 +1284,7 @@ pub fn message_deleted(
     let dp = key::id(DEPTH_CURSOR, m);
     for (k, _) in view.scan(&dp, &key::prefix_end(&dp), usize::MAX)? {
         let mut at = dp.len();
-        let mv = get_u64(&k, &mut at).ok_or_else(|| bad("a depth cursor key"))?;
+        let mv = get_u64(&k, &mut at).ok_or_else(|| bad("depth cursor key"))?;
         out.del(k);
         let pk = key::id(DEPTH_PENDING, mv);
         if let Some([t, root, _]) = get_vals::<3>(view, &pk)? {
@@ -1360,7 +1359,7 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
     let tp = key::id(SESSION_TREE, s);
     for (k, v) in view.scan(&tp, &key::prefix_end(&tp), usize::MAX)? {
         let mut at = tp.len();
-        let t = get_u64(&k, &mut at).ok_or_else(|| bad("a session tree key"))?;
+        let t = get_u64(&k, &mut at).ok_or_else(|| bad("session tree key"))?;
         if let (Some(m), _) = parse_session_tree(&v)? {
             out.del(remembered_key(m, 0, s, t));
             out.del(remembered_in_key(t, 0, s));
@@ -1370,7 +1369,7 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
     let ap = key::id(TREE_ACTIVITY_AT, s);
     for (k, v) in view.scan(&ap, &key::prefix_end(&ap), usize::MAX)? {
         let mut at = ap.len();
-        let t = get_u64(&k, &mut at).ok_or_else(|| bad("an activity key"))?;
+        let t = get_u64(&k, &mut at).ok_or_else(|| bad("activity key"))?;
         let [pos] = parse_varints::<1>(&v)?;
         out.del(activity_key(t, pos, s));
         out.del(k);
@@ -1378,8 +1377,8 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
     let up = key::id(SESSION_USERS, s);
     for (k, _) in view.scan(&up, &key::prefix_end(&up), usize::MAX)? {
         let mut at = up.len();
-        let u = get_u64(&k, &mut at).ok_or_else(|| bad("a session user key"))?;
-        let t = get_u64(&k, &mut at).ok_or_else(|| bad("a session user key"))?;
+        let u = get_u64(&k, &mut at).ok_or_else(|| bad("session user key"))?;
+        let t = get_u64(&k, &mut at).ok_or_else(|| bad("session user key"))?;
         out.del(k);
         let mut last = key::ids(USER_TREE_LAST, u, t);
         put_u64(&mut last, s);
@@ -1392,8 +1391,8 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
             let mut next = None;
             for (ok, _) in view.scan_vals_rev(&op, &key::prefix_end(&op), 2)? {
                 let mut at = op.len();
-                get_u64(&ok, &mut at).ok_or_else(|| bad("a user tree key"))?;
-                let o = get_u64(&ok, &mut at).ok_or_else(|| bad("a user tree key"))?;
+                get_u64(&ok, &mut at).ok_or_else(|| bad("user tree key"))?;
+                let o = get_u64(&ok, &mut at).ok_or_else(|| bad("user tree key"))?;
                 if o != s {
                     next = Some(o);
                     break;
@@ -1444,7 +1443,7 @@ fn depth_entry(view: &View, parent: Option<u64>) -> Result<Vec<u8>, StoreError> 
     } else if jd == dp {
         Some(p)
     } else {
-        let jp = jp.ok_or_else(|| bad("a jump pointer"))?;
+        let jp = jp.ok_or_else(|| bad("jump pointer"))?;
         depth_jump(view, jp)?.and_then(|(_, j)| j)
     };
     Ok(varints(&[d, ptr(jump)]))
@@ -1528,7 +1527,7 @@ pub fn reparented(
     let dp = key::id(DEPTH_CURSOR, m);
     for (k, _) in view.scan(&dp, &key::prefix_end(&dp), usize::MAX)? {
         let mut at = dp.len();
-        let mv = get_u64(&k, &mut at).ok_or_else(|| bad("a depth cursor key"))?;
+        let mv = get_u64(&k, &mut at).ok_or_else(|| bad("depth cursor key"))?;
         out.del(k);
         if let Some([t, root, _]) = get_vals::<3>(view, &key::id(DEPTH_PENDING, mv))? {
             let next = if m == root {
@@ -1576,7 +1575,7 @@ pub fn depth_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
         return Ok(false);
     };
     let mut at = pp.len();
-    let mv = get_u64(&pk, &mut at).ok_or_else(|| bad("a depth pending key"))?;
+    let mv = get_u64(&pk, &mut at).ok_or_else(|| bad("depth pending key"))?;
     let [tree, root, cur] = parse_varints::<3>(&v)?;
     let mut local: BTreeMap<Vec<u8>, Val> = BTreeMap::new();
     let mut next = unptr(cur);

@@ -11,8 +11,8 @@ pub const AUTHOR_SCRIPT: u64 = 1;
 pub const AUTHOR_MODEL: u64 = 2;
 pub const AUTHOR_RULE: u64 = 3;
 pub const AUTHOR_MIGRATION: u64 = 4;
-/// An author bit of the chat variables, which are no longer kept: stored changes with it still derive as they did, and
-/// no read returns them.
+/// Author bit of the retired chat variables. Stored changes with it still derive as before, but no read returns
+/// them.
 pub const VARIABLE: u64 = 8;
 pub const PRODUCED: u64 = 16;
 
@@ -44,13 +44,13 @@ pub fn linked_book(rec: &Record) -> Result<Option<u64>, StoreError> {
     }
     link_target(t).map(Some).ok_or_else(|| {
         StoreError::Rejected(
-            "a lorebook link in world_info is 0x01, then a book's id in decimal, then optionally a space and its name"
+            "bad world_info lorebook link: expected 0x01, decimal book id, optional space and name"
                 .into(),
         )
     })
 }
 
-/// The book a world_info value links, when it is a well-formed link
+/// Book id of a well-formed world_info link.
 pub fn link_target(value: &[u8]) -> Option<u64> {
     let rest = value.strip_prefix(&[LINK_MARK])?;
     let digits = rest.split(|c| *c == b' ').next().unwrap_or_default();
@@ -171,7 +171,7 @@ impl Deriver for StateChange {
         let hang = Hang::of(rec);
         if author & PRODUCED != 0 && matches!(hang, Hang::Tree(_)) {
             return Err(StoreError::Rejected(
-                "a change on a tree's root can't be a reply's".into(),
+                "produced change can't hang on a tree root".into(),
             ));
         }
         let tree = match hang {
@@ -295,7 +295,7 @@ impl Deriver for StateUnset {
             )));
         }
         Record::new(
-            crate::log::format::kind_by_name("stateCleared").expect("a state kind"),
+            crate::log::format::kind_by_name("stateCleared").expect("stateCleared kind"),
             values,
         )
         .map_err(|e| StoreError::Rejected(e.to_string()))
@@ -303,7 +303,7 @@ impl Deriver for StateUnset {
 
     fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
         Err(StoreError::Rejected(
-            "stateUnset is logged as the stateCleared it makes".into(),
+            "stateUnset is logged as stateCleared".into(),
         ))
     }
 
@@ -326,7 +326,7 @@ impl Deriver for StateCleared {
             || !matches!(rec.values[VALUE], Value::Absent)
         {
             return Err(StoreError::Rejected(format!(
-                "a stateCleared is change {c} as it was, without its value"
+                "stateCleared must be change {c} unchanged except for its value"
             )));
         }
         dead(out, l);
@@ -376,7 +376,7 @@ pub fn chat_links_page(
     for (k, v) in found.into_iter().take(limit) {
         let mut at = prefix.len();
         let c = get_u64(&k, &mut at)
-            .ok_or_else(|| StoreError::Entry("a chat link key doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad chat link key".into()))?;
         let [tree, which, hang] = parse_varints::<3>(&v)?;
         changes.push(Js::Obj(vec![
             ("id", Js::Big(c)),
@@ -390,7 +390,7 @@ pub fn chat_links_page(
     ]))
 }
 
-/// The messages whose changes link book `book` itself (not a book forwarded into it)
+/// Messages whose changes link `book` directly (not via a forwarded book).
 pub fn linking_messages(view: &View, book: u64) -> Result<Vec<u64>, StoreError> {
     let prefix = key::id(CHAT_BOOK, book);
     let mut out = Vec::new();
@@ -403,13 +403,12 @@ pub fn linking_messages(view: &View, book: u64) -> Result<Vec<u64>, StoreError> 
     Ok(out)
 }
 
-/// Whether a stateChange (or the stateCleared it became) is one its message makes, which is part of the message
+/// Whether a stateChange (or the stateCleared it became) is produced by its message, i.e. part of the message.
 pub fn is_produced(rec: &Record) -> bool {
     id(rec, 3) & PRODUCED != 0 && !is_variable(rec)
 }
 
-/// The changes message `m` makes (`is_produced`) in the order it makes them: each one's key and its value, none once
-/// it is unset
+/// `(key, value)` of each change message `m` produces (`is_produced`), in order; value None once unset.
 pub fn produced(view: &View, m: u64) -> Result<Vec<(FieldRef, Option<Vec<u8>>)>, StoreError> {
     let mut out = Vec::new();
     for (c, _) in changes_at(view, Hang::Message(m))? {
@@ -433,7 +432,7 @@ pub fn message_deleted(view: &View, out: &mut Out, m: u64) -> Result<(), StoreEr
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let c = get_u64(&k, &mut at)
-            .ok_or_else(|| StoreError::Entry("a state key doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad state key".into()))?;
         unlink(out, &v, c)?;
         change_deleted(view, out, c)?;
         out.del(k);
@@ -450,7 +449,7 @@ fn change_deleted(view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> 
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let r = get_u64(&k, &mut at)
-            .ok_or_else(|| StoreError::Entry("a revert key doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad revert key".into()))?;
         change_deleted(view, out, r)?;
         out.del(k);
     }
@@ -527,7 +526,7 @@ pub fn clear_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
     };
     let mut at = cp.len();
     let tree = get_u64(&ck, &mut at)
-        .ok_or_else(|| StoreError::Entry("a root clear key doesn't decode".into()))?;
+        .ok_or_else(|| StoreError::Entry("bad root clear key".into()))?;
     let [upto, rp, rl] = parse_varints::<3>(&v)?;
     let p = Hang::Tree(tree).prefix();
     let mut left = false;
@@ -538,7 +537,7 @@ pub fn clear_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
     {
         let mut at = p.len();
         let c = get_u64(&k, &mut at)
-            .ok_or_else(|| StoreError::Entry("a state key doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad state key".into()))?;
         if c >= upto {
             break;
         }
@@ -562,7 +561,7 @@ pub fn active(view: &View, c: u64) -> Result<bool, StoreError> {
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let r = get_u64(&k, &mut at)
-            .ok_or_else(|| StoreError::Entry("a revert key doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad revert key".into()))?;
         if active(view, r)? {
             return Ok(false);
         }
@@ -592,7 +591,7 @@ pub fn state_at(view: &View, tree: u64, at: Option<u64>) -> Result<Vec<Entry>, S
         for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
             let mut at = p.len();
             let c = get_u64(&k, &mut at)
-                .ok_or_else(|| StoreError::Entry("a state key doesn't decode".into()))?;
+                .ok_or_else(|| StoreError::Entry("bad state key".into()))?;
             if matches!(hang, Hang::Tree(_)) && c < cleared {
                 continue;
             }
@@ -634,7 +633,7 @@ pub fn changes_at(view: &View, hang: Hang) -> Result<Vec<(u64, bool)>, StoreErro
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let c = get_u64(&k, &mut at)
-            .ok_or_else(|| StoreError::Entry("a state key doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("bad state key".into()))?;
         if c < cleared {
             continue;
         }
