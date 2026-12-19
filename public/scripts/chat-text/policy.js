@@ -7,10 +7,10 @@ import { DOMPurify, css } from '../../lib.js';
 
 /**
  * @typedef {object} PolicyOptions
- * @property {() => boolean} mediaAllowed whether media from other sites is loaded
- * @property {() => boolean} autoplay whether media may play by itself
- * @property {string} styleScope the selector a style element's rules are limited to, '' for none
- * @property {() => void} [blocked] hears that media from another site was hidden
+ * @property {() => boolean} mediaAllowed whether cross-origin media may load
+ * @property {() => boolean} autoplay whether the `autoplay` attribute is kept
+ * @property {string} styleScope selector prefixed to every rule in a `<style>` element; '' for none
+ * @property {() => void} [blocked] called when cross-origin media is hidden
  */
 
 const ELEMENTS = new Set([
@@ -38,7 +38,7 @@ const ALLOWED_CLASS = /^(?:fa-|note-)|^monospace$/;
 
 /**
  * @param {string} url
- * @returns {boolean} whether it points to another site
+ * @returns {boolean} whether url is absolute and cross-origin
  */
 function isExternal(url) {
     const at = url.trim();
@@ -48,7 +48,7 @@ function isExternal(url) {
 /**
  * @param {string} name
  * @param {string} value
- * @returns {boolean} whether a media attribute loads from another site
+ * @returns {boolean} whether a media URL attribute (including any srcset candidate) is cross-origin
  */
 function loadsExternal(name, value) {
     if (name === 'srcset') return value.split(',').some(candidate => isExternal(candidate.trim().split(/\s+/)[0] ?? ''));
@@ -57,7 +57,7 @@ function loadsExternal(name, value) {
 
 /**
  * @param {string} value
- * @returns {string} the classes, each prefixed so the text's styles can't reach the page's
+ * @returns {string} classes prefixed with `custom-` (except ALLOWED_CLASS), so chat styles can't target page classes
  */
 function prefixedClasses(value) {
     return value.split(/\s+/).filter(Boolean).map(name => (ALLOWED_CLASS.test(name) || name.startsWith('custom-') ? name : `custom-${name}`)).join(' ');
@@ -65,7 +65,7 @@ function prefixedClasses(value) {
 
 /**
  * @param {string} selector
- * @returns {string} the selector with each class prefixed as element classes are
+ * @returns {string} selector with classes prefixed to match prefixedClasses()
  */
 function prefixedSelector(selector) {
     return selector.replace(/\.(-?[_a-zA-Z][\w-]*)/g, (match, name) => (name.startsWith('custom-') ? match : `.custom-${name}`));
@@ -74,8 +74,8 @@ function prefixedSelector(selector) {
 /**
  * @param {string} text
  * @param {PolicyOptions} options
- * @returns {string | undefined} the style sheet limited to the scope, without imports, and without addresses on other
- *   sites unless their media is allowed; none when it doesn't parse
+ * @returns {string | undefined} the sheet with selectors scoped to styleScope, `@import`s dropped, and declarations
+ *   containing `://` dropped unless mediaAllowed(); undefined if it fails to parse
  */
 function scopedStyle(text, { mediaAllowed, styleScope }) {
     const allowMedia = mediaAllowed();
@@ -102,9 +102,9 @@ function scopedStyle(text, { mediaAllowed, styleScope }) {
 }
 
 /**
- * What HTML in chat text may draw: the elements and attributes DOMPurify allows, classes prefixed, style elements
- * limited to the text, media from other sites hidden unless allowed, autoplay unless allowed, links opening a new tab.
- * Anything else is drawn as its source.
+ * HTML policy for chat text: ELEMENTS only, attributes DOMPurify accepts, classes prefixed, `<style>` scoped,
+ * cross-origin media hidden unless mediaAllowed(), `autoplay` dropped unless autoplay(), links forced to a new tab.
+ * Returning undefined renders the element as source text.
  * @param {PolicyOptions} options
  * @returns {Html}
  */

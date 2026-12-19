@@ -4,7 +4,7 @@ import { t } from '../i18n.js';
 /** @typedef {import('./search.js').BuiltinPreset} BuiltinPreset */
 /** @typedef {import('./search.js').PresetContext} PresetContext */
 
-/** How presets read a text: markdown, with HTML tags as written */
+/** Parse markdown with HTML tags left as source text. */
 const GRAMMAR = { encodeTags: true };
 
 /**

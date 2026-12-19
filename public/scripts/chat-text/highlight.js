@@ -11,7 +11,7 @@ const MAX_ENTRIES = 200;
 
 /**
  * @param {string} scope
- * @returns {string} its classes, as highlight.js's own HTML names them
+ * @returns {string} the classes highlight.js's HTML output gives scope, e.g. `hljs-title class_`
  */
 function classesOf(scope) {
     if (scope.startsWith('language:')) return scope.replace('language:', 'language-');
@@ -22,7 +22,7 @@ function classesOf(scope) {
 /**
  * @param {string} code
  * @param {string} language
- * @returns {{ from: number, to: number, class: string }[]} the highlighted spans, positions in the code
+ * @returns {{ from: number, to: number, class: string }[]} offsets are relative to code; cached by language and code
  */
 function spansOf(code, language) {
     const key = `${language}\0${code}`;
@@ -44,7 +44,7 @@ function spansOf(code, language) {
         for (const child of node.children ?? []) visit(child);
         if (node.scope && at > from) spans.push({ from, to: at, class: classesOf(node.scope) });
     };
-    // @ts-ignore _emitter is the result's token tree, which the published types leave out.
+    // @ts-ignore _emitter (the token tree) is missing from highlight.js's published types.
     visit(result._emitter.rootNode);
     spans.sort((one, other) => one.from - other.from || other.to - one.to);
     if (highlighted.size >= MAX_ENTRIES) highlighted.delete(highlighted.keys().next().value);
@@ -53,7 +53,7 @@ function spansOf(code, language) {
 }
 
 /**
- * Code blocks highlighted by highlight.js, in the language their fence names or the one it finds
+ * Highlights FencedCode and CodeBlock nodes; the language is the fence's info string, else auto-detected.
  * @type {Overlay}
  */
 export const codeHighlighting = {

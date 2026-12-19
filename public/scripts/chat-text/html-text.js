@@ -14,7 +14,7 @@ const NOT_HOSTS = new Set(['CodeBlock', 'FencedCode', 'HTMLBlock', 'CommentBlock
 
 /**
  * @param {SyntaxNode} node
- * @returns {{ from: number, to: number }[]} the ranges of the HTML tags under the node, in order
+ * @returns {{ from: number, to: number }[]} HTMLTag ranges under node, in document order
  */
 function tagsUnder(node) {
     /** @type {{ from: number, to: number }[]} */
@@ -26,14 +26,14 @@ function tagsUnder(node) {
     return tags;
 }
 
-/** The elements whose content HTML reads as raw text, not as markup */
+/** Elements whose content HTML parses as raw text, not markup. */
 const RAW_TEXT = new Set(['script', 'style', 'textarea']);
 
 /**
- * @param {{ from: number, to: number }[]} tags the ranges of a leaf block's HTML tags, in order
+ * @param {{ from: number, to: number }[]} tags a leaf block's HTMLTag ranges, in order
  * @param {(from: number, to: number) => string} read
- * @returns {{ from: number, to: number }[]} the ranges HTML is parsed over: each tag, but an element whose content is
- *   raw text one range from its open tag to its close tag, so its content is its own and not markdown
+ * @returns {{ from: number, to: number }[]} overlay ranges for the HTML parser: one per tag, except that a RAW_TEXT
+ *   element is one range from open tag to close tag, so markdown does not parse its content
  */
 function htmlRanges(tags, read) {
     /** @type {{ from: number, to: number }[]} */
@@ -55,8 +55,8 @@ function htmlRanges(tags, read) {
 }
 
 /**
- * HTML inside chat text, parsed by `@lezer/html` with the macros in its text: the HTML tags of one leaf block, with
- * the content of its raw text elements, are mounted as one overlay, an HTML block is an overlay over itself
+ * Parses HTML in chat text with `@lezer/html`, and macroText inside its Text nodes. A leaf block's tags (plus RAW_TEXT
+ * element content) form one overlay; an HTMLBlock or CommentBlock is one overlay over its whole range.
  * @type {MarkdownConfig}
  */
 export const htmlInChatText = {

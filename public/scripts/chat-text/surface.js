@@ -19,50 +19,47 @@ import { nameMacrosIn } from '../name-macros.js';
  */
 
 /**
- * How a kind of text is drawn
+ * Rendering configuration for one kind of text.
  * @typedef {object} TextSetup
- * @property {string} key what tells this setup from another, but for its name macros' values; a container's reader is
- *   made again when it changes
- * @property {string} [macrosKey] what tells the values its name macros are drawn with, and whose they are, from others:
- *   a text with a name macro is drawn again when it changes
+ * @property {string} key identifies everything except name macro values; a change recreates the reader
+ * @property {string} [macrosKey] identifies the name macro values and their owner; a change re-renders only texts that
+ *   contain a name macro
  * @property {Omit<GrammarOptions, 'emojis'>} grammar
  * @property {Html} html
- * @property {(source: string, from: number) => Piece} macro the piece the macro starting at `from` is drawn as in
- *   reading
- * @property {(source: string) => string | null | undefined} [macroValue] a macro's value from its scope, for a macro in
- *   an HTML attribute, which holds its value as text; none draws those as written
- * @property {import('../text-authorship.js').MacroAuthorship | null} [authorship] who wrote the text, as its macros are drawn:
- *   none when every macro is drawn from its scope's values
- * @property {() => Overlay[]} [overlays] the overlays of a reader made for a container
- * @property {() => TextSetup} [now] the setup as the settings it reads are now: what a text shown with this one is
- *   drawn with again when they change (`textSettingsChanged`); none for a setup that reads no settings
- * @property {string} [styles] the classes whose rules style the text, on the element it is read in and an editor's
- *   content alike: `MESSAGE_TEXT` or `REASONING_TEXT`; none for text drawn without chat's styles
- * @property {string} [scopeClass] a class of the element the text is drawn in, unique to the place it is shown, which
- *   `html` limits the text's style elements to; none for a text whose styles apply elsewhere
+ * @property {(source: string, from: number) => Piece} macro renders a macro on the reader surface
+ * @property {(source: string) => string | null | undefined} [macroValue] resolves macros inside HTML attributes; omitted
+ *   leaves them as source
+ * @property {import('../text-authorship.js').MacroAuthorship | null} [authorship] null when every macro resolves from
+ *   scope values
+ * @property {() => Overlay[]} [overlays] overlays for readers made by showText()
+ * @property {() => TextSetup} [now] returns the setup for current settings; textSettingsChanged() re-renders with it.
+ *   Omitted for setups that read no settings.
+ * @property {string} [styles] style classes for both the reader element and an editor's content: `MESSAGE_TEXT` or
+ *   `REASONING_TEXT`; omitted for unstyled text
+ * @property {string} [scopeClass] class unique to the place the text is shown; `html` scopes `<style>` rules to it
  */
 
 const TEXT_CLASS = 'chat-text';
 
 /**
- * @param {TextSetup} drawn the setup a text is drawn with
+ * @param {TextSetup} drawn the current setup
  * @param {TextSetup} next
- * @param {string | null} text the text; null where it can change while drawn, as an editor's
- * @returns {boolean} whether the text drawn with `next` is drawn as it is
+ * @param {string | null} text null when it can change while shown (editors)
+ * @returns {boolean} whether switching to next needs no re-render
  */
 function drawsSame(drawn, next, text) {
     return drawn.key === next.key && (drawn.macrosKey === next.macrosKey || (text !== null && nameMacrosIn(text).length === 0));
 }
 
-/** The class of chat's styles for message text: how each construct a message draws looks, apart from its box */
+/** Class for chat's message text styles (markup constructs, not the message box). */
 export const MESSAGE_TEXT = 'message-text';
 
-/** The classes of a reasoning's text: message text, in reasoning's colours */
+/** Message text styles plus reasoning colors. */
 export const REASONING_TEXT = `${MESSAGE_TEXT} reasoning-text`;
 
 /**
  * @param {TextSetup} setup
- * @returns {string} the classes of the element a text of the setup is drawn in
+ * @returns {string} classes for the element the text renders into
  */
 export function textClasses(setup) {
     return [TEXT_CLASS, setup.styles, setup.scopeClass].filter(Boolean).join(' ');
@@ -107,11 +104,11 @@ function createReader(setup, overlays) {
 }
 
 /**
- * How a kind of text is drawn, for reading and, with the pieces macros are drawn as there, for editing
+ * Look for a setup; pass pill to use it in an editor.
  * @param {TextSetup} setup
- * @param {(source: string, from: number) => Piece | undefined} [pill] the piece the macro starting at `from` is drawn as in an editor
- * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] who wrote the text drawn, in its positions; by
- *   default the setup's
+ * @param {(source: string, from: number) => Piece | undefined} [pill] renders a macro in the editor
+ * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] defaults to the lookup for
+ *   setup.authorship
  * @returns {import('@pterror/interact-editor/look').Look}
  */
 export function lookOf(setup, pill, authorship) {
@@ -122,29 +119,26 @@ export function lookOf(setup, pill, authorship) {
     });
 }
 
-/** @type {WeakMap<Node, Reader>} each reader, by the element it draws into */
+/** @type {WeakMap<Node, Reader>} by reader element */
 const readers = new WeakMap();
 
 /**
- * How each text shown now draws itself again from its setup as it is now, by the element its text is in: a reader's
- * element, an editor's content. The page is what holds them: a text no longer in it is drawn again when shown again.
+ * Re-render callbacks keyed by reader element or editor content. textSettingsChanged() only reaches elements in the
+ * document; detached texts re-render when shown again.
  * @type {WeakMap<Element, () => void>}
  */
 const redraws = new WeakMap();
 
-/**
- * Says the settings text is drawn by changed: every text shown in the page, read or edited, is drawn again with its
- * setup as it is now
- */
+/** Call after settings that affect text rendering change; re-renders every TEXT_CLASS element in the document. */
 export function textSettingsChanged() {
     for (const element of [...document.getElementsByClassName(TEXT_CLASS)]) redraws.get(element)?.();
 }
 
 /**
- * Has an editor drawn again when the settings its text is drawn by change
- * @param {Element} content the editor's content, holding its text
- * @param {TextSetup} setup what it draws with now
- * @param {(setup: TextSetup) => void} drawWith draws it with another setup
+ * Registers an editor for textSettingsChanged().
+ * @param {Element} content the editor's content element
+ * @param {TextSetup} setup the current setup
+ * @param {(setup: TextSetup) => void} drawWith applies a new setup
  */
 export function redrawEditor(content, setup, drawWith) {
     let current = setup;
@@ -157,10 +151,9 @@ export function redrawEditor(content, setup, drawWith) {
 }
 
 /**
- * The source position of a place in text a reader drew
  * @param {Node} node
- * @param {number} offset an offset in the node, as a DOM selection gives
- * @returns {number | undefined} the position in the text, or none outside any reader's text
+ * @param {number} offset DOM offset within node
+ * @returns {number | undefined} source position; undefined outside any reader
  */
 export function sourcePositionAt(node, offset) {
     for (let at = /** @type {Node | null} */ (node); at; at = at.parentNode) {
@@ -172,7 +165,7 @@ export function sourcePositionAt(node, offset) {
 
 /**
  * @param {MouseEvent} event
- * @returns {{ node: Node, offset: number } | null} the place in the page under the pointer
+ * @returns {{ node: Node, offset: number } | null} DOM position under the pointer
  */
 function caretAt(event) {
     // @ts-ignore Firefox
@@ -189,12 +182,11 @@ function caretAt(event) {
 }
 
 /**
- * Where in its source a click or double-click on read text starts an edit: the source position the reader drew there.
- * A click that something else handles starts none: one a handler marked with `preventDefault`, which it does before
- * this runs, one on interactive content inside the text, or a single click while text is selected.
+ * Source position at which a click or double-click on rendered text should open the editor.
  * @param {MouseEvent} event
- * @param {HTMLElement} rendered the element the text is read in
- * @returns {number | null}
+ * @param {HTMLElement} rendered the reader element
+ * @returns {number | null} null if the event was defaultPrevented (handlers must run first), hit interactive content,
+ *   or is a single click with text selected; 0 if the pointer is outside the text
  */
 export function editPosition(event, rendered) {
     if (event.defaultPrevented) return null;
@@ -206,9 +198,9 @@ export function editPosition(event, rendered) {
 }
 
 /**
- * Where the reader's selection in a text is, as source positions: what an edit opened from it starts selected
- * @param {Element} rendered the element the text is read in
- * @returns {{ from: number, to: number } | undefined} the range, none when nothing in the text is selected
+ * The DOM selection in rendered as source positions, used as the initial editor selection.
+ * @param {Element} rendered the reader element
+ * @returns {{ from: number, to: number } | undefined} undefined unless both ends are inside rendered
  */
 export function readerSelection(rendered) {
     const selection = window.getSelection();
@@ -222,39 +214,38 @@ export function readerSelection(rendered) {
 
 /**
  * @typedef {object} ContainerSurface
- * @property {TextSetup} setup what its reader was made with
+ * @property {TextSetup} setup the setup reader was created with
  * @property {Reader} reader
  * @property {ReturnType<typeof fadeIn>} fade
  * @property {string} text
  * @property {boolean} keepsView
- * @property {ViewTop | null} view the line held at the view's top edge since the text was last drawn again, until the
- *   person scrolls
+ * @property {ViewTop | null} view line pinned at the scroller's top edge since the last render; cleared on user scroll
  */
 
 /**
  * @typedef {object} ViewTop
  * @property {Element} scroller
- * @property {number} at the line's source position
- * @property {number} top where the line is on screen
+ * @property {number} at source position of the line
+ * @property {number} top viewport y of the line, in px
  */
 
 /** @type {WeakMap<Element, ContainerSurface>} */
 const readersByContainer = new WeakMap();
 
-/** @type {WeakMap<Element, ContainerSurface>} each surface holding its view, by its reader's element */
+/** @type {WeakMap<Element, ContainerSurface>} surfaces with a pinned view, by reader element */
 const holdingByElement = new WeakMap();
 
-/** @type {WeakMap<Element, Set<ContainerSurface>>} the surfaces holding their view in each scroller */
+/** @type {WeakMap<Element, Set<ContainerSurface>>} surfaces with a pinned view, by scroller */
 const holdingIn = new WeakMap();
 
-/** What the person does to scroll; a view is held only until they do */
+/** User input events that release a pinned view. */
 const SCROLL_INPUT = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
 
-/** @type {ResizeObserver | null} made when a view is first held */
+/** @type {ResizeObserver | null} created lazily by hold() */
 let heldSizes = null;
 
 /**
- * Puts the held line back where it was on screen
+ * Scrolls so the pinned line returns to its recorded viewport position.
  * @param {ContainerSurface} surface
  */
 function keepHeld(surface) {
@@ -317,7 +308,7 @@ function scrollerOf(element) {
 /**
  * @param {Text} node
  * @param {number} offset
- * @returns {number | undefined} the top of the line the place in the text node is on, in the viewport
+ * @returns {number | undefined} viewport top of the line containing offset
  */
 function lineTop(node, offset) {
     const range = document.createRange();
@@ -328,7 +319,7 @@ function lineTop(node, offset) {
 
 /**
  * @param {Reader} reader
- * @returns {Generator<{ node: Text, from: number }>} the text nodes the reader drew, with where each starts in its text
+ * @returns {Generator<{ node: Text, from: number }>} rendered text nodes with their source start positions
  */
 function* drawnText(reader) {
     const walker = document.createTreeWalker(reader.element, NodeFilter.SHOW_TEXT);
@@ -339,11 +330,9 @@ function* drawnText(reader) {
 }
 
 /**
- * What of a container's text is at the top edge of the scroll container it is read in: the source position of the
- * first line there and where that line is on screen. None when the edge doesn't cross the text.
  * @param {Element} container
  * @param {Reader} reader
- * @returns {ViewTop | null}
+ * @returns {ViewTop | null} the first line at or below the scroller's top edge; null if the edge doesn't cross container
  */
 function textAtViewTop(container, reader) {
     const scroller = scrollerOf(container);
@@ -364,8 +353,8 @@ function textAtViewTop(container, reader) {
 
 /**
  * @param {Reader} reader
- * @param {number} at a source position
- * @returns {number | undefined} the top of the line the reader drew the position on, in the viewport
+ * @param {number} at source position
+ * @returns {number | undefined} viewport top of the line rendering at
  */
 function topOfPosition(reader, at) {
     for (const { node, from } of drawnText(reader)) {
@@ -378,8 +367,8 @@ function topOfPosition(reader, at) {
 /**
  * @param {string} was
  * @param {string} now
- * @param {number} at a position in `was`
- * @returns {number} the position in `now` of the same text, or where the change that replaced it starts
+ * @param {number} at position in `was`
+ * @returns {number} the corresponding position in `now`, or the start of the changed region if at was inside it
  */
 function mapPosition(was, now, at) {
     let start = 0;
@@ -392,14 +381,14 @@ function mapPosition(was, now, at) {
 }
 
 /**
- * Shows a text in a container through the reader it keeps there, drawing only what changed since it last showed one.
+ * Renders text into container, reusing its reader so only changes are redrawn. The reader is recreated when drawsSame()
+ * is false.
  * @param {Element} container
  * @param {string} text
  * @param {TextSetup} setup
- * @param {{ fade?: boolean, keepView?: boolean }} [options] fade: the text is a streamed reply, and what it adds fades
- *   in. keepView: the text is read in a scroll container whose view stays on what it shows: when the text is drawn
- *   again, the line at the view's top edge keeps its place on screen, through the drawing and the changes in height that
- *   follow it (images settling), until the person scrolls; kept by the container for later drawing.
+ * @param {{ fade?: boolean, keepView?: boolean }} [options] fade: streamed reply; appended text fades in.
+ *   keepView: on re-render, keep the line at the scroller's top edge fixed on screen, including through later resizes
+ *   (e.g. images loading), until the user scrolls. Sticky per container once set.
  * @returns {Reader}
  */
 export function showText(container, text, setup, { fade = false, keepView } = {}) {
@@ -411,7 +400,7 @@ export function showText(container, text, setup, { fade = false, keepView } = {}
     if (!containerSurface || !drawsSame(containerSurface.setup, setup, text)) {
         if (containerSurface) release(containerSurface);
         containerSurface?.reader.stop();
-        // Text the container already shows doesn't fade in again in a new reader
+        // Reuse the fader so already-shown text doesn't fade in again.
         const fader = containerSurface?.fade ?? fadeIn();
         /** @type {ContainerSurface} */
         const made = { setup, reader: createReader(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: containerSurface?.text ?? '', keepsView, view: null };
@@ -438,7 +427,7 @@ export function showText(container, text, setup, { fade = false, keepView } = {}
 }
 
 /**
- * Takes a container's reader out, as when the container shows something else
+ * Stops and forgets container's reader; call before the container shows something else.
  * @param {Element} container
  */
 export function stopText(container) {
@@ -450,7 +439,7 @@ export function stopText(container) {
 
 /**
  * @param {string} source
- * @returns {Piece} a macro drawn as written
+ * @returns {Piece} the macro rendered as source text
  */
 function literalMacro(source) {
     return {
@@ -463,12 +452,11 @@ function literalMacro(source) {
     };
 }
 
-/** @type {TextSetup} plain text with markdown: no HTML, macros as written */
+/** @type {TextSetup} markdown without HTML; macros left as source */
 export const PLAIN_TEXT = { key: 'plain', grammar: { encodeTags: true }, html: () => undefined, macro: literalMacro };
 
 /**
- * A reader of its own for a kind of text, for a place that keeps it. Drawn again when the settings it reads change, it
- * puts its new element where the one it had was: `element` is the one it has now.
+ * A standalone reader. On textSettingsChanged() it may replace its element in the DOM, so read `element` each time.
  * @param {TextSetup} setup
  * @param {HTMLElement|null} [host] Widget mount point owned by the caller.
  * @returns {Reader}
@@ -505,7 +493,7 @@ export function textReader(setup, host = null) {
 }
 
 /**
- * A text drawn once, for a place that shows it and never updates it
+ * Renders text once; the result does not respond to textSettingsChanged().
  * @param {string} text
  * @param {TextSetup} setup
  * @returns {HTMLElement}

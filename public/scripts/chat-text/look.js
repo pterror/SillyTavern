@@ -14,21 +14,21 @@ import { nameMacroSpans } from '../name-macros.js';
 /**
  * @typedef {object} LookOptions
  * @property {Html} html the HTML policy
- * @property {Readonly<Record<string, string>>} emojis what each shortcode draws
- * @property {(source: string, from: number) => Piece} macro the piece a macro starting at `from` is drawn as in reading
- * @property {(source: string, from: number) => Piece | undefined} [pill] the piece a macro starting at `from` is drawn as in an
- *   editor; none draws it as written
- * @property {readonly string[]} [reasoningMarkers] the reasoning prefix and suffix, drawn as text where they are
- * @property {(source: string) => string | null | undefined} [macroValue] a macro's value from its scope, which a macro
- *   in an HTML attribute is drawn as, as text; none, or none known, draws it as written
- * @property {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] who wrote the text drawn
+ * @property {Readonly<Record<string, string>>} emojis emoji by shortcode
+ * @property {(source: string, from: number) => Piece} macro renders a macro on the reader surface
+ * @property {(source: string, from: number) => Piece | undefined} [pill] renders a macro in the editor; undefined
+ *   leaves the source text
+ * @property {readonly string[]} [reasoningMarkers] reasoning prefix and suffix; rendered as plain text, not HTML
+ * @property {(source: string) => string | null | undefined} [macroValue] resolves macros inside HTML attributes, which
+ *   can't hold a pill; a non-string result leaves the source text
+ * @property {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship]
  */
 
 const MARK = { class: 'mark', mark: true };
 
 /**
  * @param {string} text
- * @returns {string} what the text reads as, its character references decoded
+ * @returns {string} text with HTML character references decoded
  */
 function decoded(text) {
     if (!text.includes('&')) return text;
@@ -79,11 +79,10 @@ function childText(node, name, read) {
 }
 
 /**
- * An HTML block with markdown inside, as its policy draws its open tag's element
- * @param {SyntaxNode} block
+ * @param {SyntaxNode} block an HTMLMarkdownBlock
  * @param {Read} read
  * @param {Html} html
- * @returns {import('@pterror/interact-markdown/look').HtmlElement | undefined}
+ * @returns {import('@pterror/interact-markdown/look').HtmlElement | undefined} the policy's element for the open tag
  */
 function markdownBlockElement(block, read, html) {
     const open = block.getChild('HTMLMarkdownTag');
@@ -101,7 +100,7 @@ function markdownBlockElement(block, read, html) {
 }
 
 /**
- * A rule whose drawing asks the policy about the element it is drawn for
+ * Wraps rule so its piece and attributes callbacks run inside about(), letting the policy see the node.
  * @param {any} rule
  * @param {<T>(node: SyntaxNode, read: Read, draw: () => T) => T} about
  * @returns {any}
@@ -116,9 +115,9 @@ function askingAbout(rule, about) {
 }
 
 /**
- * @param {SyntaxNode} node an element, one of its tags, a link or an image
- * @returns {{ from: number, to: number }} where its attributes are written: an element's in its opening tag, a link's
- *   after its text
+ * @param {SyntaxNode} node an Element, HTMLMarkdownBlock, Link or Image
+ * @returns {{ from: number, to: number }} the source range holding its attributes: the open tag for elements, the part
+ *   after the link text for links
  */
 function attributesRange(node) {
     if (node.name === 'Element' || node.name === 'HTMLMarkdownBlock') {
@@ -130,8 +129,8 @@ function attributesRange(node) {
 }
 
 /**
- * An element's attributes with each name macro in their values as its value, as text: an attribute can't hold a pill.
- * A name macro in text a model wrote, or with no value known, stays as written.
+ * Substitutes name macros in attribute values with macroValue(), since an attribute can't hold a pill. Macros in
+ * model-written text (authorship.literal) or without a known value are left as written.
  * @param {Readonly<Record<string, string>>} attributes as written
  * @param {SyntaxNode} node the element
  * @param {Read} read
@@ -167,13 +166,13 @@ function filledAttributes(attributes, node, read, macroValue, authorship) {
 }
 
 /**
- * How chat text is drawn: markdown, by the HTML policy, with SillyTavern's own syntax. HTML blocks keep HTML's
- * whitespace (the `html-block` class), since the text is otherwise drawn with its whitespace as written.
+ * Look for chat text: markdown, GFM and HTML filtered through the HTML policy, plus SillyTavern syntax. HTML blocks get
+ * the `html-block` class to restore HTML whitespace rules, since the rest of the text preserves whitespace.
  * @param {LookOptions} options
  * @returns {Look}
  */
 export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers = [], macroValue, authorship = () => undefined }) {
-    /** @type {{ node: SyntaxNode, read: Read } | null} the element whose attributes the policy is asked about */
+    /** @type {{ node: SyntaxNode, read: Read } | null} set by about() for the duration of a draw */
     let asking = null;
     /**
      * @template T
@@ -191,14 +190,14 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
             asking = before;
         }
     };
-    /** @type {Html} the policy, asked with the values of the macros in the element's attributes */
+    /** @type {Html} policy, with macros in attributes resolved while inside about() */
     const html = (name, attributes, content) => policy(name, asking && macroValue ? filledAttributes(attributes, asking.node, asking.read, macroValue, authorship()) : attributes, content);
     const base = Object.fromEntries(Object.entries({ ...markdownLook(html), ...gfmLook(html), ...htmlLook(html) }).map(([selector, rule]) => [selector, askingAbout(rule, about)]));
     const markers = new Set(reasoningMarkers.map(marker => marker.trim()).filter(Boolean));
     /**
      * @param {SyntaxNode} node an HTML element or one of its tags
      * @param {Read} read
-     * @returns {boolean} whether it is, or its element opens with, a reasoning marker
+     * @returns {boolean} whether node, or its element's open tag, is a reasoning marker
      */
     const isMarker = (node, read) => {
         const element = node.name === 'Element' ? node : node.parent?.name === 'Element' ? node.parent : null;
@@ -207,7 +206,7 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
     };
     /**
      * @param {string} selector
-     * @returns {(node: SyntaxNode, read: Read) => Rule | undefined} the base rule, but a reasoning marker is drawn as text
+     * @returns {(node: SyntaxNode, read: Read) => Rule | undefined} the base rule, except reasoning markers stay plain text
      */
     const unlessMarker = (selector) => {
         const rule = base[selector];

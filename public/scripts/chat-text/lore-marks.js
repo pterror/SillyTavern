@@ -6,16 +6,16 @@ import { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '/ui/entry.js';
  */
 
 /**
- * @typedef {object} LoreMarks where replies' lore keys matched, by the message they matched in
+ * @typedef {object} LoreMarks lore key matches from replies' `extra.activations`, indexed by the message matched in
  * @property {Record<string, any>[]} replies in chat order
- * @property {string | null} latest the chat's latest reply; the marks of every other reply carry the earlier class
- * @property {Map<string, { reply: number, entry: number, of: unknown, spans: unknown[] }[]>} sources each message's
- *   matched places: the reply and its entry, the hash of the text the spans are into, and the spans
+ * @property {string | null} latest node_id of the latest reply; marks from other replies get TRIGGER_MARK_EARLIER_CLASS
+ * @property {Map<string, { reply: number, entry: number, of: unknown, spans: unknown[] }[]>} sources by node id: reply
+ *   index, entry index, hash of the text the spans index into (`of`), and the spans
  */
 
 /**
- * @param {Record<string, any>[]} replies the replies whose activations are marked, in chat order
- * @param {string | null} latest the chat's latest reply
+ * @param {Record<string, any>[]} replies in chat order
+ * @param {string | null} latest node_id of the chat's latest reply
  * @returns {LoreMarks}
  */
 export function loreMarksOf(replies, latest) {
@@ -39,12 +39,11 @@ export function loreMarksOf(replies, latest) {
 }
 
 /**
- * The parts of a message's text that the replies' lore keys matched in: ranges of the text each reply read, kept only
- * while the text is still the one it read. A part matched for several replies is the latest of those replies', with
- * every entry of it matched over the part.
+ * Spans are dropped unless their `of` hash matches text. Where spans from several replies overlap, the range belongs to
+ * the latest reply, and `data-lore` lists that reply's entries covering it.
  * @param {LoreMarks} marks
- * @param {string} nodeId the message
- * @param {string} text the message's text
+ * @param {string} nodeId message node id
+ * @param {string} text the message's current text
  * @returns {Range[]} disjoint, in order
  */
 export function loreMarkRanges(marks, nodeId, text) {
