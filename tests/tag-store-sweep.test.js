@@ -30,7 +30,7 @@ const listOf = (/** @type {ReturnType<typeof filterHelper>} */ filter) => ({
     filter, rowsElement: () => null, folders: { shows: () => false, listChanged: noop },
 });
 const pageList = listOf(pageFilter);
-// A Characters tab's list, and the group editor's.
+// The Characters page list, then the group editor's candidates and members lists.
 const lists = [pageList, listOf(groupCandidatesFilter), listOf(groupMembersFilter)];
 mock.module('../public/scripts/character-list.js', () => ({
     characterLists: () => lists,
@@ -113,7 +113,7 @@ function load(ids) {
     jest.advanceTimersByTime(SWEEP_DELAY_MS);
 }
 
-describe('tag store sweep', () => {
+describe('tagsStore sweep', () => {
     beforeAll(async () => {
         jest.useFakeTimers();
         tagsModule = await import('../public/scripts/tags.js');
@@ -123,7 +123,7 @@ describe('tag store sweep', () => {
         jest.useRealTimers();
     });
 
-    test('keeps a tag a list filter selects or excludes, and lets go of one nothing holds', () => {
+    test('keeps tags a list filter selects or excludes and drops unreferenced ones', () => {
         pageFilter.data.selected = ['selected-on-list'];
         groupCandidatesFilter.data.excluded = ['excluded-on-candidates'];
         groupMembersFilter.data.selected = ['selected-on-members'];
@@ -137,7 +137,7 @@ describe('tag store sweep', () => {
         expect(tagsStore.has('held-by-nothing')).toBe(false);
     });
 
-    test('lets go of a tag once its filter is cleared', () => {
+    test('drops tags once their filters are cleared', () => {
         pageFilter.data.selected = [];
         groupCandidatesFilter.data.excluded = [];
         groupMembersFilter.data.selected = [];

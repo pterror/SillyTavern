@@ -35,12 +35,12 @@ describe('watchTabUse', () => {
         jest.useRealTimers();
     });
 
-    test.each(['pointerdown', 'keydown', 'wheel', 'touchstart'])('reports the user\'s %s at once', (type) => {
+    test.each(['pointerdown', 'keydown', 'wheel', 'touchstart'])('reports trusted %s immediately', (type) => {
         input(type);
         expect(reports).toBe(1);
     });
 
-    test('takes no input the page made itself, nor input to a page without focus', () => {
+    test('ignores untrusted input and input while unfocused', () => {
         input('pointerdown', false);
         focused = false;
         input('keydown');
@@ -48,7 +48,7 @@ describe('watchTabUse', () => {
         expect(reports).toBe(0);
     });
 
-    test('reports a burst of input once at its start and once when the wait is over', () => {
+    test('throttles a burst to one report at its start and one after TAB_USE_REPORT_MS', () => {
         input('wheel');
         for (let i = 0; i < 10; i++) {
             pass(100);
@@ -61,7 +61,7 @@ describe('watchTabUse', () => {
         expect(reports).toBe(2);
     });
 
-    test('reports gaining focus at once, and input held back when the page goes away', () => {
+    test('reports focus immediately and flushes throttled input on pagehide', () => {
         listeners.get('focus')?.({ target: scope });
         expect(reports).toBe(1);
         input('keydown');

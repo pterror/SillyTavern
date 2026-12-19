@@ -221,7 +221,7 @@ describe('/api/groups/batch id limits', () => {
     });
 });
 
-describe('tags of many ids', () => {
+describe('tags.tagIdsFor', () => {
     test('returns tags once for an id repeated across chunks', async () => {
         await seedGroup('1001');
         await post('/api/tags/assign', { id: '1001', tagId: 'tag1' });

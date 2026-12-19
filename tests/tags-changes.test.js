@@ -99,7 +99,7 @@ describe('POST /api/tags/changes cursor', () => {
     });
 });
 
-describe('logged writes', () => {
+describe('POST /api/tags/changes after writes', () => {
     test('lists a created tag with its stored definition', async () => {
         const seq = await cursor();
         await create('a', { folder_type: 'OPEN' });
@@ -218,7 +218,7 @@ describe('logged writes', () => {
     });
 });
 
-describe('reorder pass', () => {
+describe('POST /api/tags/changes after a reorder pass', () => {
     test('lists each written tag once in its final state', async () => {
         await create('a');
         await create('b');
@@ -239,7 +239,7 @@ describe('reorder pass', () => {
     });
 });
 
-describe('paging', () => {
+describe('POST /api/tags/changes paging', () => {
     test('returns at most `limit` tags per page', async () => {
         const seq = await cursor();
         await create('a');
