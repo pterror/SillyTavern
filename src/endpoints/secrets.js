@@ -210,7 +210,7 @@ export class SecretManager {
     /**
      * Deletes a secret from the secrets file by its ID
      * @param {string} key Secret key
-     * @param {string?} id Secret ID to delete; none: the key's newest
+     * @param {string?} id Secret ID to delete; null: the key's newest
      */
     deleteSecret(key, id) {
         if (!fs.existsSync(this.filePath)) {
@@ -240,8 +240,7 @@ export class SecretManager {
     }
 
     /**
-     * Reads a secret of a key: the one the id names, else, with no id, the key's newest. A connection's secret is read
-     * by its id alone (`readSecretById`); this is for what isn't a connection's.
+     * Reads secret `id` of `key`, or the key's newest when `id` is null. Connections use readSecretById() instead.
      * @param {string} key Secret key
      * @param {string?} [id] ID of the secret to read
      * @returns {string} Secret value or empty string if not found
@@ -260,9 +259,9 @@ export class SecretManager {
     }
 
     /**
-     * Reads the secret an id names, whatever key it is stored under.
+     * Reads a secret by id under any key.
      * @param {string?} id
-     * @returns {string} Secret value, or empty string for no id or one naming nothing
+     * @returns {string} Secret value, or empty string if `id` is empty or unknown
      */
     readSecretById(id) {
         if (!id || !fs.existsSync(this.filePath)) {
@@ -388,7 +387,7 @@ export class SecretManager {
  * @param {string} key Secret key
  * @param {string} value Secret value
  * @param {string} [label]
- * @returns {string} the id of the secret written
+ * @returns {string} id of the new secret
  */
 export function writeSecret(directories, key, value, label = undefined) {
     return new SecretManager(directories).writeSecret(key, value, label);
@@ -404,8 +403,7 @@ export function deleteSecret(directories, key) {
 }
 
 /**
- * Reads a key's secret: the one the id names, else the key's newest. For what isn't a connection's (a connection's is
- * `connectionSecret`).
+ * Reads secret `id` of `key`, or the key's newest when `id` is null. Connections use connectionSecret() instead.
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @param {string} key Secret key
  * @param {string?} id Secret ID (optional)
@@ -416,10 +414,10 @@ export function readSecret(directories, key, id = null) {
 }
 
 /**
- * The secret a connection sends: exactly the one its setting `connection/secret` names, whatever key it is stored
- * under (a reverse proxy's password is under `SECRET_KEYS.PROXY`). No id, or one naming nothing, sends none.
+ * Secret for a connection: exactly the one `connection/secret` names, under any key (a reverse proxy's password is
+ * under `SECRET_KEYS.PROXY`). Empty if the id is missing or unknown; never falls back to a key's newest.
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {string | null | undefined} id the setting `connection/secret`
+ * @param {string | null | undefined} id value of `connection/secret`
  * @returns {string}
  */
 export function connectionSecret(directories, id) {
@@ -427,11 +425,11 @@ export function connectionSecret(directories, id) {
 }
 
 /**
- * The secret upstream marked active under a key, which upstream sent for a connection choosing none: read only to import
- * upstream's settings, whose connection then chooses it. Nothing here marks a secret active.
+ * Id of the secret upstream marked `active` under `key` (upstream's default when a connection picks none). Used only
+ * when importing upstream settings, to set `connection/secret`; this app never marks secrets active.
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {string} key
- * @returns {string | undefined} its id
+ * @returns {string | undefined}
  */
 export function upstreamActiveSecret(directories, key) {
     const manager = new SecretManager(directories);

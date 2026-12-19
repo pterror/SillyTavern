@@ -18,19 +18,18 @@ const MAX_MACROS = 1000;
 const MAX_MACRO_LENGTH = 100_000;
 
 /**
- * What a character's card says about them, with who they are
  * @typedef {{ avatar: string, name: string, about: string }} CharacterAboutCard
  */
 
 /**
- * What the people a name macro's pill shows say about themselves on their cards: the persona's description for
- * `{{user}}`; for `{{group}}` each member's card (the character's in a chat with one); for `{{char}}` what the card of
- * the character it names says (`characterAbout`), or the members' cards when it names a group
+ * Descriptions shown in a name macro's pill. `user`: the persona description. `group`: each member's card (the
+ * character's in a solo chat). `char`: `characterAbout` of the named character, or the members' cards when `{{char}}`
+ * names a group.
  * @typedef {{ user?: string, char?: string | CharacterAboutCard[], group?: CharacterAboutCard[] }} MentionAbout
  */
 
 /**
- * The names a character's or group's texts are filled in with, and what their mentions say
+ * Name macro values for a character or group, and their pill descriptions.
  * @typedef {object} ScopeNames
  * @property {import('../name-substitution.js').NameContext} names
  * @property {Required<MentionAbout>} about
@@ -39,7 +38,7 @@ const MAX_MACRO_LENGTH = 100_000;
 /**
  * @param {any} request
  * @param {Record<string, any>} [body]
- * @param {{ withChat?: boolean }} [options] Without the chat, the settings are the character's or group's own.
+ * @param {{ withChat?: boolean }} [options] false: read the character's or group's settings, ignoring the chat's
  * @returns {Promise<ScopeNames>}
  */
 export async function previewNames(request, body = request.body ?? {}, { withChat = true } = {}) {
@@ -55,8 +54,8 @@ export async function previewNames(request, body = request.body ?? {}, { withCha
 }
 
 /**
- * The names for a character or group, with the settings of the chat when one is given, in the scope of a speaker
- * (`name2`, none for the person) and a persona (none for the one the chat is with now)
+ * Names for a character or group, using `chat`'s settings when given. `name2`: the speaker (null: the user);
+ * `persona`: null for the chat's current persona.
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {{ avatar: string | null, groupId: string | null, chat?: import('../chat-request.js').ChatContext | null, at?: string | null, name2?: string | null, persona?: string | null }} owner
  * @returns {Promise<ScopeNames>}
@@ -90,8 +89,8 @@ export async function scopeNamesOf(directories, { avatar, groupId, chat = null, 
 /**
  * @param {ScopeNames} scope
  * @param {string[]} macros
- * @returns {{ values: (string | null)[], about: MentionAbout }} each name macro's value, null for anything else; what
- *   the mentions among them say
+ * @returns {{ values: (string | null)[], about: MentionAbout }} value per name macro (null for other macros), and
+ *   descriptions for the ones present
  */
 function macroValues({ names, about }, macros) {
     const named = macros.map(nameMacroOf);
@@ -106,7 +105,6 @@ function macroValues({ names, about }, macros) {
 }
 
 /**
- * The values of name macros for a character or group
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {Parameters<typeof scopeNamesOf>[1]} owner
  * @param {string[]} macros
@@ -120,7 +118,7 @@ export async function macroValuesIn(directories, owner, macros) {
  * @param {any} request
  * @param {{ avatar_url?: string, group_id?: string, at?: string | null }} scope
  * @param {string[]} texts
- * @returns {Promise<string[]>} the texts with their names filled in
+ * @returns {Promise<string[]>} `texts` with name macros substituted
  */
 export async function withNamesFilled(request, scope, texts) {
     if (!texts.some(text => nameMacrosIn(text).length)) return texts;

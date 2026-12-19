@@ -44,17 +44,16 @@ const REQUEST_COMPRESSION_TIMEOUT = Number(getConfigValue('performance.requestCo
 const AUTOSAVE_INTERVAL = 10 * 60 * 1000;
 
 /**
- * Per user: when their settings were last backed up by an autosave, the one waiting for the interval to pass, and
- * their directories as the latest request had them.
+ * Autosave state by user handle: `last` backup time (ms), the pending `timer`, and the latest request's `directories`.
  * @type {Map<string, { last: number, timer: NodeJS.Timeout | null, directories: import('../users.js').UserDirectoryList }>}
  */
 const AUTOSAVES = new Map();
 
 /**
- * Backs up a user's settings at most once every 10 minutes: now, if the last was longer ago, else once the 10 minutes
- * are up. A waiting backup doesn't keep the process running.
+ * Backs up a user's settings at most once per AUTOSAVE_INTERVAL: immediately if the last backup is older, else when
+ * the interval ends. The timer is unref'd so it doesn't keep the process alive.
  * @param {string} handle User handle
- * @param {import('../users.js').UserDirectoryList} directories The user's directories (the request's)
+ * @param {import('../users.js').UserDirectoryList} directories from the request
  * @returns {void}
  */
 export function triggerAutoSave(handle, directories) {
@@ -77,7 +76,7 @@ export function triggerAutoSave(handle, directories) {
 }
 
 /**
- * Drops a user's autosave: a waiting one never runs.
+ * Cancels a user's pending autosave.
  * @param {string} handle User handle
  */
 export function cancelAutoSave(handle) {
@@ -87,8 +86,8 @@ export function cancelAutoSave(handle) {
 }
 
 /**
- * Settings as the page and backups read them: upstream's `world_info.charLore` filled in from the characters' links
- * (no settings file holds it), when any character has extra links. The settings hashes leave it out.
+ * Adds upstream's `world_info.charLore`, derived from character links (lib.charLore()), for the page and backups. It
+ * is not stored and not part of the settings hashes.
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {Record<string, any>} settings
  * @returns {Promise<Record<string, any>>}
@@ -103,20 +102,20 @@ export async function withCharLore(lib, settings) {
 }
 
 /**
- * Logs one line when a settings save carried a `charLore` (not stored: characters' links are changed by
- * `/api/worldinfo/additional-books` only) that differs from the links of the characters it names.
+ * Warns when a save's `charLore` differs from the stored character links. It is ignored: links change only through
+ * `/api/worldinfo/additional-books`.
  * @param {import('express').Request} request
- * @param {unknown} charLore What the save carried (undefined: none).
+ * @param {unknown} charLore from the save; undefined if absent
  */
 async function reportIgnoredCharLore(request, charLore) {
     if (charLore === undefined) return;
     try {
         const { lib } = await requestStore(request);
         if (await lib.charLoreDiffers(charLore)) {
-            console.warn('[settings] A save carried world_info.charLore that differs from the characters\' links: it was ignored. /api/worldinfo/additional-books changes them.');
+            console.warn('[settings] ignored world_info.charLore in save: differs from character links (use /api/worldinfo/additional-books)');
         }
     } catch (err) {
-        console.error('Could not compare a saved charLore with the characters\' links', err);
+        console.error('[settings] cannot compare charLore with character links:', err);
     }
 }
 
@@ -142,11 +141,11 @@ async function backupSettings() {
 }
 
 /**
- * Snapshots the reconstructed flat settings object (from the sharded settings/ store), not a raw file copy.
- * Tag definitions/assignments are never included - they live in the metadata store, not settings.
+ * Snapshots the flat settings object rebuilt from the settings/ store, not a file copy. Excludes tags, which live in
+ * the metadata store.
  * @param {string} handle
  * @param {boolean} preventDuplicates
- * @param {import('../users.js').UserDirectoryList} [userDirectories] The user's directories, when the caller has them.
+ * @param {import('../users.js').UserDirectoryList} [userDirectories]
  */
 async function backupUserSettings(handle, preventDuplicates, userDirectories = getUserDirectories(handle)) {
     if (!fs.existsSync(userDirectories.root)) {
@@ -185,11 +184,10 @@ export function isDuplicateBackup(handle, content, userDirectories = getUserDire
 }
 
 /**
- * Gets the latest backup file for a user: the one whose name carries the newest timestamp. File times aren't
- * reliable for this (a copied or restored backups folder gets fresh ctimes in arbitrary order), so they are
- * only used for a name without a parseable timestamp.
+ * Latest backup by the timestamp in its file name. File times are only a fallback for unparseable names: a copied or
+ * restored backups folder gets fresh times in arbitrary order.
  * @param {string} handle User handle
- * @param {import('../users.js').UserDirectoryList} [userDirectories] The user's directories, when the caller has them.
+ * @param {import('../users.js').UserDirectoryList} [userDirectories]
  * @returns {string|null} Latest backup file. Null if no backup exists.
  */
 function getLatestBackup(handle, userDirectories = getUserDirectories(handle)) {
@@ -221,9 +219,8 @@ function getBackupTime(filePath, suffix) {
 export const router = express.Router();
 
 /**
- * Optimistic-concurrency guard: compares the client's last-known settings hash (X-Settings-Hash) against the
- * current on-disk hash, rejecting a save whose view is stale. Header absent means skip the check (unconditional
- * overwrite, for backward compatibility).
+ * Optimistic concurrency: a save whose X-Settings-Hash doesn't match the stored hash is rejected. Without the header
+ * the save is unconditional (backward compatibility).
  */
 /**
  * @param {import('express').Request} request
@@ -268,7 +265,7 @@ function checkSettingsConflict(request, directories) {
 }
 
 /**
- * The counts of the texts the page shows, as the saved settings make them: its text boxes' and the open card's.
+ * Token counts, under the saved settings, of the page's text boxes and the open card.
  * @param {import('express').Request} request
  * @returns {Promise<{ text_counts?: import('../text-token-counts.js').TextCounts, card_token_counts?: object }>}
  */
@@ -315,12 +312,12 @@ router.post('/save', async function (request, response) {
 });
 
 /**
- * Applies settings changes the page sends, by key, refusing those another session changed since the page saw them.
+ * Applies settings changes by key; 409 for keys whose hash no longer matches `expectedHashes`.
  * @param {import('express').Request} request
- * @param {unknown} sent The changed values, by settings key or path.
- * @param {unknown} expectedHashes The hashes of the values the page changed, by the same keys.
- * @param {unknown} [shown] The macros the page draws in the open chat's messages, whose values the answer carries as
- *   the changed settings fill them in: `{ avatar_url, group_id, at, items: [{ node, speaker, sources }] }`.
+ * @param {unknown} sent new values by settings key or path
+ * @param {unknown} expectedHashes prior value hashes, by the same keys
+ * @param {unknown} [shown] macros shown in the open chat, re-evaluated under the new settings for `macro_values`:
+ *   `{ avatar_url, group_id, at, items: [{ node, speaker, sources }] }`
  * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_counts?: object, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, body: Record<string, unknown> }>}
  */
 export async function applySettingsChanges(request, sent, expectedHashes, displayedMacros) {
@@ -384,9 +381,9 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
 
 
 /**
- * A step that applies the settings changes the page carried with an action before anything is read from the settings,
- * and names the answer to them in a header; refused changes refuse the action.
- * @param {string} rejected what the page is told did not happen when the changes are refused
+ * Middleware that applies settings changes carried with an action before the action reads settings, and reports the
+ * result in a header. Refused changes fail the action.
+ * @param {string} rejected the clause shown to the user when the changes are refused, e.g. "the message was not sent"
  * @returns {import('express').RequestHandler}
  */
 export function carriedSettings(rejected) {
@@ -402,7 +399,7 @@ export function carriedSettings(rejected) {
             response.setHeader('X-ST-Settings-Saved', encodeURIComponent(JSON.stringify(applied.body)));
             return next();
         } catch (error) {
-            console.error('Could not apply the settings changes the action carried:', error);
+            console.error('Could not apply carried settings changes:', error);
             return response.status(500).send({ settings_not_saved: true, error: { message: `The settings changes could not be saved, so ${rejected}.` } });
         }
     };
@@ -492,30 +489,30 @@ function ownerOfBody(request) {
 const isNames = (/** @type {unknown} */ v) => Array.isArray(v) && v.every(x => typeof x === 'string' && x !== '');
 
 /**
- * Settings as they resolve for the request's tab, device and line: each named one and each stated one in `set` (a
- * predicate over a setting's metadata), with the level, place and preset it came from.
+ * Resolves settings for the request's tab, device and line: those in `names` plus those matching `set` (a predicate
+ * over setting metadata), each with its source level, place and preset.
  */
 router.post('/resolve', storeRoute('resolving settings', async (request, response) => {
     const { names = [], set = false } = request.body ?? {};
-    if (!isNames(names)) return response.status(400).send({ error: 'names is a list of setting names' });
-    if (typeof set !== 'boolean' && (set === null || typeof set !== 'object')) return response.status(400).send({ error: 'set is a predicate over settings\' metadata' });
+    if (!isNames(names)) return response.status(400).send({ error: 'names must be an array of setting names' });
+    if (typeof set !== 'boolean' && (set === null || typeof set !== 'object')) return response.status(400).send({ error: 'set must be a boolean or a metadata predicate' });
     const { directories } = request.user;
     const document = settingsDocumentOf(directories);
-    if (!document) return response.status(503).send({ error: 'The settings aren\'t open' });
+    if (!document) return response.status(503).send({ error: 'settings not open' });
     const context = await settingsContextOf(directories, { ...ownerOfBody(request), request });
     response.send({ values: document.resolve(context.places ?? [], names, set) });
 }));
 
 /**
- * States a setting: at the level (and place) given, else at the place supplying its value, else where its schema
- * says. No value takes the statement back. Answers the setting as it now resolves.
+ * Sets a setting at `level`/`place` if given, else where its current value comes from, else where its schema says.
+ * Omitting `value` removes the statement. Responds with the newly resolved value.
  */
 router.post('/state', storeRoute('stating a setting', async (request, response) => {
     const { name, value, level, place } = request.body ?? {};
-    if (typeof name !== 'string' || name === '') return response.status(400).send({ error: 'name is a setting name' });
+    if (typeof name !== 'string' || name === '') return response.status(400).send({ error: 'name is required' });
     if (level !== undefined && (typeof level !== 'string' || !['user', ...LEVELS].includes(level))) return response.status(400).send({ error: `no level ${level}` });
-    if (place !== undefined && typeof place !== 'string') return response.status(400).send({ error: 'place is a place id' });
-    if (!settingsDocumentOf(request.user.directories)) return response.status(503).send({ error: 'The settings aren\'t open' });
+    if (place !== undefined && typeof place !== 'string') return response.status(400).send({ error: 'place must be a string' });
+    if (!settingsDocumentOf(request.user.directories)) return response.status(503).send({ error: 'settings not open' });
     try {
         response.send({ value: await stateSettingFor(request, name, value, { level, place, ...ownerOfBody(request) }) });
     } catch (error) {
@@ -525,17 +522,17 @@ router.post('/state', storeRoute('stating a setting', async (request, response) 
 }));
 
 /**
- * The user's devices, deleted ones too, and the device the request is from (`current`, null when it names none).
+ * Lists the user's devices, including deleted ones; `current` is the request's device or null.
  */
 router.post('/devices', storeRoute('listing the devices', async (request, response) => {
     const { lib } = await requestStore(request);
     response.send({ current: deviceHeaderOf(request), devices: await listDevices(lib) });
 }));
 
-/** Makes the record of the device the request is from, as a new device, when it has none. */
+/** Registers the request's device if it isn't known yet. */
 router.post('/devices/register', storeRoute('recording the device', async (request, response) => {
     const device = deviceHeaderOf(request);
-    if (!device) return response.status(400).send({ error: 'the request names no device' });
+    if (!device) return response.status(400).send({ error: 'missing device header' });
     const { lib } = await requestStore(request);
     await registerDevice(lib, device, request.get('User-Agent') ?? '');
     response.send({ devices: await listDevices(lib) });
@@ -545,26 +542,26 @@ router.post('/devices/register', storeRoute('recording the device', async (reque
 router.post('/devices/change', storeRoute('changing a device', async (request, response) => {
     const { id, name, deleted } = request.body ?? {};
     const device = deviceIdOf(id);
-    if (!device) return response.status(400).send({ error: 'id is a device id' });
-    if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) return response.status(400).send({ error: 'name is a name' });
-    if (deleted !== undefined && typeof deleted !== 'boolean') return response.status(400).send({ error: 'deleted is true or false' });
+    if (!device) return response.status(400).send({ error: 'invalid device id' });
+    if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) return response.status(400).send({ error: 'name must be a non-empty string' });
+    if (deleted !== undefined && typeof deleted !== 'boolean') return response.status(400).send({ error: 'deleted must be a boolean' });
     const { lib } = await requestStore(request);
     if (!await changeDevice(lib, device, { ...(name === undefined ? {} : { name: name.trim() }), ...(deleted === undefined ? {} : { deleted }) })) return response.status(404).send({ error: 'no such device' });
     response.send({ devices: await listDevices(lib) });
 }));
 
-/** The server history: each server connected to, by the kind of connection (`label`), with when it last was. */
+/** Server history: each server connected to, by connection kind (`label`), with its last connection time. */
 router.post('/servers', storeRoute('reading the server history', async (request, response) => {
     const document = settingsDocumentOf(request.user.directories);
     response.send({ servers: document ? document.servers() : [] });
 }));
 
-/** Records a connection to a server (`label`, `url`) now. */
+/** Records a connection to server `url` (`label`) with the current time. */
 router.post('/servers/connected', storeRoute('recording a server connected to', async (request, response) => {
     const { label, url } = request.body ?? {};
-    if (typeof label !== 'string' || label === '' || typeof url !== 'string' || url === '') return response.status(400).send({ error: 'label and url are strings' });
+    if (typeof label !== 'string' || label === '' || typeof url !== 'string' || url === '') return response.status(400).send({ error: 'label and url must be non-empty strings' });
     const document = settingsDocumentOf(request.user.directories);
-    if (!document) return response.status(409).send({ error: 'the settings aren\'t open' });
+    if (!document) return response.status(409).send({ error: 'settings not open' });
     await document.serverConnected(label, url);
     response.send({ servers: document.servers() });
 }));
