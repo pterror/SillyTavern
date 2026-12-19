@@ -3,7 +3,7 @@ import { cardGreetingOf, composedFirstMessageNodeId, isProvisionalNodeId, isStor
 import { targetsOf } from '../src/message-counts.js';
 
 describe('unstoredGreetingNodeId', () => {
-    test('derives the id from the avatar and greeting id', () => {
+    test('derives from cardGreetingOf: greeting_id and avatar', () => {
         expect(cardGreetingOf({ original_avatar: 'Bo.png', extra: { greeting_id: 2 } }, null)).toEqual({ greeting: 2, avatar: 'Bo.png' });
         expect(cardGreetingOf({ extra: { greeting_id: 0 } }, 'Ada.png')).toEqual({ greeting: 0, avatar: 'Ada.png' });
         expect(cardGreetingOf({ extra: {} }, 'Ada.png')).toBeNull();
@@ -19,7 +19,7 @@ describe('unstoredGreetingNodeId', () => {
         expect(unstoredGreetingNodeId({ ...ann, extra: { greeting_id: 1 } }, null)).not.toBe(unstoredGreetingNodeId(ann, null));
     });
 
-    test('is provisional like a composed greeting id', () => {
+    test('isProvisionalNodeId is true and isStoredNodeId false, as for composedFirstMessageNodeId', () => {
         const greeting = unstoredGreetingNodeId({ extra: { greeting_id: 0 } }, 'Ada.png');
         const composed = composedFirstMessageNodeId();
         for (const id of [greeting, composed]) {
@@ -29,7 +29,7 @@ describe('unstoredGreetingNodeId', () => {
         expect(composedFirstMessageNodeId()).not.toBe(composed);
     });
 
-    test('keys server greeting counts like the page', () => {
+    test('matches the keys of targetsOf in src/message-counts.js', () => {
         const swipes = [
             { node_id: null, mes: 'Hi', name: 'Ann', original_avatar: 'Ann.png', extra: { greeting_id: 0 } },
             { node_id: null, mes: 'Hi', name: 'Ann', original_avatar: 'Ann1.png', extra: { greeting_id: 0 } },

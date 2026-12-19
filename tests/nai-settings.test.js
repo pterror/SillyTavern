@@ -65,8 +65,8 @@ beforeAll(async () => {
     } = await import('../public/scripts/nai-settings.js'));
 });
 
-describe('NovelAI settings', () => {
-    test('preserves a zero Math1 temperature when loading settings', () => {
+describe('nai-settings', () => {
+    test('loadNovelSettings and loadNovelPreset keep math1_temp 0', () => {
         loadNovelSettings({ ...naiSettings, math1_temp: 0 });
         expect(naiSettings.math1_temp).toBe(0);
 

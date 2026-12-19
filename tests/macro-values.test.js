@@ -33,7 +33,7 @@ beforeEach(async () => {
 const ada = { avatar_url: 'Ada.png' };
 
 describe('MacroValues', () => {
-    test('keeps values and retries on the next render after a failed request', async () => {
+    test('keeps values on a failed fetch and refetches on the next read', async () => {
         jest.spyOn(console, 'error').mockImplementation(() => {});
         const view = new values.MacroValues(() => ada);
         expect(view.read('{{user}}')).toBeUndefined();
@@ -136,7 +136,7 @@ describe('MacroValues', () => {
         expect(view.get('{{user}}')).toBe('Fresh');
     });
 
-    test('refreshes only the cached macros of the edited text', async () => {
+    test('refresh fetches only the given macros that are cached', async () => {
         values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me', '{{description}}': 'Tall' } }]);
         const view = new values.MacroValues(() => ada);
         const refreshed = view.refresh(['{{user}}', '{{unheld}}']);

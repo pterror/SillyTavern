@@ -9,7 +9,7 @@ function makeLog(total) {
     return { lines, progress, advance: ms => { now += ms; } };
 }
 
-test('logs only the finished line for a short pass', () => {
+test('ProgressLog: logs only the done line for a short pass', () => {
     const { lines, progress, advance } = makeLog(100);
     for (let i = 0; i < 100; i++) {
         progress.add();
@@ -19,7 +19,7 @@ test('logs only the finished line for a short pass', () => {
     expect(lines).toEqual(['search index: done, 100 in 1 s, 3 changed']);
 });
 
-test('logs at most one progress line per interval', () => {
+test('ProgressLog: logs at most one progress line per interval', () => {
     const { lines, progress, advance } = makeLog(380000);
     for (let i = 0; i < 380; i++) {
         advance(100);
@@ -33,14 +33,14 @@ test('logs at most one progress line per interval', () => {
     expect(lines.at(-1)).toBe('search index: done, 380,000 in 38 s');
 });
 
-test('logs the count so far without a known total', () => {
+test('ProgressLog: logs the count so far when total is null', () => {
     const { lines, progress, advance } = makeLog(null);
     advance(10_000);
     progress.add(1234);
     expect(lines).toEqual(['search index: 1,234 so far']);
 });
 
-test('formats durations in plain words', () => {
+test('formatDuration: formats s, min and h', () => {
     expect(formatDuration(4_000)).toBe('4 s');
     expect(formatDuration(150_000)).toBe('3 min');
     expect(formatDuration(80 * 60_000)).toBe('1 h 20 min');

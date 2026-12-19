@@ -38,7 +38,7 @@ afterAll(async () => {
     await user.close();
 });
 
-test('delivers a /changes/stream event to a gzip client within a second', async () => {
+test('GET /api/characters/changes/stream: delivers an event to a gzip client within 1 s', async () => {
     const request = http.get(`${baseUrl}/api/characters/changes/stream`, { headers: { 'Accept-Encoding': 'gzip' } });
     try {
         /** @type {import('node:http').IncomingMessage} */

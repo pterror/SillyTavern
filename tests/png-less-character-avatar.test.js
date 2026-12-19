@@ -57,10 +57,10 @@ async function getBytes(urlPath) {
     return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
-describe('character whose PNG is missing', () => {
+describe('GET /characters/<avatar> without a PNG', () => {
     const avatar = '11ee9c30-3aaa-7000-8000-000000000001.png';
 
-    test('serves the default avatar for /characters/<avatar>', async () => {
+    test('serves DEFAULT_AVATAR_PATH', async () => {
         await seedPngLessCharacter(avatar);
 
         const { status, bytes } = await getBytes(`/characters/${avatar}`);
@@ -71,7 +71,7 @@ describe('character whose PNG is missing', () => {
 
 });
 
-describe('missing files', () => {
+describe('GET /characters/ missing files', () => {
     const avatar = '11ee9c30-3aaa-7000-8000-000000000002.png';
 
     test('returns 404 for /characters/<avatar> with no row', async () => {

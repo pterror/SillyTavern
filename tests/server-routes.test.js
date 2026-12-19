@@ -4,8 +4,8 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { serverRoutes, uncalledServerRoutes } from '../scripts/server-routes.mjs';
 import { testTmpdir } from './util/temp-run-root.js';
 
-describe('server routes', () => {
-    test('are each called by the app', () => {
+describe('repo server routes', () => {
+    test('uncalledServerRoutes finds none', () => {
         expect(uncalledServerRoutes(path.resolve(process.cwd(), '..'))).toEqual([]);
     });
 });

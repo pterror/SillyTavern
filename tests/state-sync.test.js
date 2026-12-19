@@ -2,19 +2,19 @@ import { describe, test, expect } from 'bun:test';
 
 import { applyChanges, baselineAfter, baselineOf, changeOps, changesSince, metadataChanges, replaceInPlace } from '../public/scripts/state-sync.js';
 
-describe('chat_metadata sync', () => {
-    test('sends nothing when nothing changed', () => {
+describe('state-sync chat_metadata', () => {
+    test('metadataChanges returns null when only integrity changed', () => {
         const metadata = { note: 'a', scene: { at: 'inn' }, integrity: 's1' };
         expect(metadataChanges(metadata, baselineOf(metadata))).toBeNull();
         expect(metadataChanges({ ...metadata, integrity: 's2' }, baselineOf(metadata))).toBeNull();
     });
 
-    test('sends the changed keys and unsets deleted ones', () => {
+    test('metadataChanges sets changed keys and unsets deleted ones', () => {
         const baseline = baselineOf({ note: 'a', scene: 'inn', list: [1] });
         expect(metadataChanges({ note: 'b', list: [1], gold: 0 }, baseline)).toEqual({ set: { note: 'b', gold: 0 }, unset: ['scene'] });
     });
 
-    test('sends nothing more after a stored save', () => {
+    test('metadataChanges returns null against baselineAfter', () => {
         const before = { note: 'a', scene: 'inn' };
         const cases = [
             { note: 'b' },
@@ -28,7 +28,7 @@ describe('chat_metadata sync', () => {
         }
     });
 
-    test('replaces the state in place', () => {
+    test('replaceInPlace replaces keys and their order', () => {
         const target = { note: 'a', old: 1 };
         replaceInPlace(target, { scene: 'x', note: 'b' });
         expect(target).toEqual({ scene: 'x', note: 'b' });
@@ -36,8 +36,8 @@ describe('chat_metadata sync', () => {
     });
 });
 
-describe('changes during a reply', () => {
-    test('collects the changes made after the start', () => {
+describe('state-sync during a reply', () => {
+    test('changesSince returns the changes made after the start', () => {
         const baseline = baselineOf({ note: 'a', mood: 'calm', hp: 3 });
         const atStart = { note: 'typed', mood: 'calm', hp: 2 };
         const now = { note: 'typed', scene: 'x', hp: 3 };
@@ -47,14 +47,14 @@ describe('changes during a reply', () => {
         expect(changesSince(null, null, {})).toBeNull();
     });
 
-    test('converts changes to ops', () => {
+    test('changeOps converts set and unset to ops', () => {
         expect(changeOps({ set: { scene: 'x' }, unset: ['mood'] })).toEqual([
             { key: 'scene', value: 'x' },
             { key: 'mood' },
         ]);
     });
 
-    test('applies changes over another state', () => {
+    test('applyChanges applies set and unset', () => {
         const target = { note: 'server', other: 1 };
         applyChanges(target, { set: { note: 'mine' }, unset: ['other'] });
         expect(target).toEqual({ note: 'mine' });
