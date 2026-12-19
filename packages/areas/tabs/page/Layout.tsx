@@ -11,7 +11,7 @@ import type { TabsModel } from './model.ts';
 import { PageTabs } from './PageTabs.tsx';
 import { TabList, TabStrip, groupActive } from './TabStrip.tsx';
 
-// Below this width (px) one group is drawn at a time, as `tabs.css`'s narrow rules say.
+// Below this width (px) only one group renders; must match the narrow rules in `tabs.css`.
 const NARROW = '(max-width: 1000px)';
 
 type Props = {
@@ -21,21 +21,23 @@ type Props = {
     pages: Record<string, () => JSX.Element>;
     window: PageWindow;
     openPage: PageOpener;
-    // What a group showing an empty tab, or none, shows.
+    // Rendered by a group whose active tab is empty, or that has none.
     launcher: () => JSX.Element;
-    // The old chat's body, which only the chat tab shows, and where it is kept while there is no chat tab.
+    // `chat`: the legacy chat body, shown only in the chat tab. `chatHome`: where it is parked while there is no chat
+    // tab.
     chat: HTMLElement;
     chatHome: HTMLElement;
-    // Where each side area is drawn.
+    // Mount points for the side areas.
     sides: Record<Side, HTMLElement>;
-    // Given each side area's size as `--layout<Side>` (px; 0 while it isn't drawn).
+    // Receives each side area's size as `--layout<Side>` (px; 0 while hidden).
     root: HTMLElement;
-    // Given the tabs in sight, again as the tabs change: each drawn group's shown tab, at narrow widths the active one.
+    // Called with the visible tabs whenever they change: each rendered group's active tab; at narrow widths, the
+    // window's active tab.
     inSight: (tabs: readonly Tab[]) => void;
 };
 
-// The window's areas: the main area's groups here, each side area's in its own element, and a group's strip over the
-// body of the tab it shows. At narrow widths, the tab list over the body of the window's active tab.
+// Renders main's groups here and each side area into its own element; each group is a strip over its active tab's
+// body. At narrow widths: the tab list over the active tab's body.
 export function Layout(props: Props) {
     const view = props.model.view;
     const media = window.matchMedia(NARROW);
@@ -44,7 +46,7 @@ export function Layout(props: Props) {
     media.addEventListener('change', changed);
     onCleanup(() => media.removeEventListener('change', changed));
 
-    // Each group's body by its id; at narrow widths, the one body drawn, by `NARROW_SLOT`.
+    // Group bodies by group id; at narrow widths, the single body under `NARROW_SLOT`.
     const [slots, setSlots] = createSignal<ReadonlyMap<string, HTMLElement>>(new Map());
     const register = (id: string, element: HTMLElement) => {
         onSettled(() => {
@@ -72,8 +74,8 @@ export function Layout(props: Props) {
             return { slot: tab ? slotOf(tab) : undefined, shown: tab !== undefined && visible(tab) };
         },
         ({ slot, shown }) => {
-            // Moved only when it changes places: appending removes it first, and the browser then sends no
-            // `mouseout` to what was under the pointer in it, so a hover over the chat would never end.
+            // Append only when the parent changes: re-appending detaches it, and the browser then sends no `mouseout`
+            // for the element under the pointer, so a hover over the chat would never end.
             const place = slot ?? props.chatHome;
             if (props.chat.parentElement !== place) place.append(props.chat);
             props.chat.hidden = !shown;
@@ -83,7 +85,7 @@ export function Layout(props: Props) {
         () => view()?.tabs.filter((tab) => visible(tab) && slotOf(tab) !== undefined) ?? [],
         (tabs) => props.inSight(tabs),
     );
-    // The tab as the list has it now: a body's `tab` is the one it was drawn for.
+    // Look up the current tab: a body's `tab` is the one it was rendered with and may be stale.
     const typed = (tab: Tab) => {
         const now = view()?.tabs.find((each) => each.id === tab.id);
         if (now) props.model.keep(now);
@@ -110,7 +112,7 @@ export function Layout(props: Props) {
     );
 
     const common = { model: props.model, animated: props.animated, menu: props.menu };
-    // Input in a group the user isn't in shows its tab, which makes it the group they are in.
+    // Pointer input in an unfocused group activates its tab, focusing the group.
     const focusGroup = (list: ListView, group: string) => {
         const active = groupActive(list, group);
         if (list.focus !== group && active !== null) void props.model.act('tabs.activate', { id: active });
@@ -150,7 +152,7 @@ export function Layout(props: Props) {
             {(node) => <Group list={tree.list} node={node()} />}
         </Show>
     );
-    // A split's children with a handle between each two, which resizes them: drawn as it is dragged, kept once let go.
+    // Children with a resize handle between each pair: sizes update locally while dragging and are sent on release.
     const Split = (split: {
         list: ListView;
         node: Extract<NodeView, { type: 'split' }>;
@@ -214,7 +216,7 @@ export function Layout(props: Props) {
             </div>
         );
     };
-    // A side area: its groups, and a handle on its edge toward the main area that resizes it.
+    // A side area's groups, with a resize handle on the edge facing main.
     const SideArea = (area: { list: ListView; side: Side; node: NodeView }) => {
         const drag = (event: PointerEvent) => {
             event.preventDefault();
@@ -291,7 +293,7 @@ export function Layout(props: Props) {
     );
 }
 
-// The slot of the one body drawn at narrow widths; no group's id, which are UUIDs.
+// Slot key of the single body at narrow widths; can't collide with group ids, which are UUIDs.
 const NARROW_SLOT = 'narrow';
 
 const capitalized = (name: string) => `${name[0]!.toUpperCase()}${name.slice(1)}`;

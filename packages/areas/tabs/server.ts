@@ -32,35 +32,35 @@ export type { Stored, StoredTab } from './layout.ts';
 export type Ports = {
     readWindow(user: User, home: string): Promise<Stored | null>;
     writeWindow(user: User, home: string, window: Stored): Promise<void>;
-    // Every window's home session.
+    // Home session of each window.
     windows(user: User): Promise<string[]>;
-    // The home session of the window used last; in a store from before windows, the session of the tab used last.
+    // Home session of the last used window; in a store from before windows, the session of the last used tab.
     lastUsed(user: User): Promise<string | null>;
     used(user: User, home: string): Promise<void>;
     newSession(): string;
-    // A new session whose history is `from`'s, at `from`'s place; null when `from` has none.
+    // New session with a copy of `from`'s history and position; null if `from` has no history.
     forkSession(user: User, from: string): Promise<string | null>;
-    // Gives `to` the tab-level settings statements `from` makes, unless it makes some already.
+    // Copies `from`'s tab-level settings statements to `to`, unless `to` already has some.
     copyTabStatements(user: User, from: string, to: string): Promise<void>;
-    // Gives `to` the areas' states for `from` (`@st/server-ui` `SessionStore`).
+    // Copies the area states (`@st/server-ui` `SessionStore`) of `from` to `to`.
     copyTabState(user: User, from: string, to: string): Promise<void>;
-    // Why the session couldn't go there, or null. `go` null: into the tree as `tabs.open` with no `go`.
+    // Returns the rejection reason, or null on success. `go` null: enter the tree as `tabs.open` does with no `go`.
     goTo(user: User, session: string, chat: ChatOwner, go: Go | null): Promise<string | null>;
-    // Deletes the session and the areas' states for it.
+    // Deletes the session and its area states.
     deleteSession(user: User, session: string): Promise<void>;
     named(user: User, session: string): Promise<boolean>;
-    // The tree the session is in, or null.
+    // Tree containing the session, or null.
     treeOf(user: User, session: string): Promise<string | null>;
-    // The tree's character or group, its name and image; null when it is no one's.
+    // Name and image of the tree's character or group; null if the tree has no owner.
     chatOf(user: User, tree: string): Promise<Title>;
-    // A reading of the user's store, which tells what it read (`@st/server-ui` `UiOptions.reading`).
+    // A store reading that records what it visits (`@st/server-ui` `UiOptions.reading`).
     reading(): Reading;
 };
 
-// A page a tab can show, with what its area names as what the page edits in a session.
+// A page a tab can show. `subject`: what the page edits in a session, as its area defines it.
 export type Page = PageSpec & { subject?: Subject };
 
-// `chat`: the session of the window's chat tab, which old code's requests act for (docs/design/tabs.md, stage 1).
+// `chat`: session of the window's chat tab; legacy requests act for it (docs/design/tabs.md, stage 1).
 export type Started = { home: string; chat: string | null };
 
 const newId = (): string => crypto.randomUUID();
@@ -69,7 +69,7 @@ const emptyTab = (): StoredTab => ({ id: newId(), kind: 'new' });
 
 const isSessionTab = (tab: StoredTab): tab is SessionTab => tab.kind !== 'new';
 
-// The chat tab a page acts on: none for a page that acts on no chat.
+// Chat tab a page tab acts on: its `target`, else the last chat tab; null unless the page has `actsOnChat`.
 const actsOnOf = (window: Stored, tab: StoredTab, spec: PageSpec | undefined) => {
     if (tab.kind !== 'page' || spec?.actsOnChat !== true) return null;
     return (
@@ -79,11 +79,11 @@ const actsOnOf = (window: Stored, tab: StoredTab, spec: PageSpec | undefined) =>
     );
 };
 
-// `pages`: the pages a tab can show.
+// `pages`: pages a tab can show.
 export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     const pageSpecs = new Map(pages.map((spec) => [spec.id, spec]));
 
-    // Runs `read` as one reading of the store, giving what it read.
+    // Runs `read` in one store reading; returns its value and what it visited.
     const within = async <T>(read: () => Promise<T>): Promise<{ value: T; visited: Visited }> => {
         const one = ports.reading();
         try {
@@ -93,8 +93,8 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         }
     };
 
-    // Runs each change of a window after the one before, in a reading of its own: it reads the window as the change
-    // before left it, not as the caller's reading saw it before its turn.
+    // Serializes changes per window. Each runs in its own reading, so it sees the window as the previous change left
+    // it, not as the caller's reading saw it.
     const queues = new Map<string, Promise<unknown>>();
     const serialized = <T>(user: User, home: string, run: () => Promise<T>): Promise<T> => {
         const key = `${user.handle}\0${home}`;
@@ -121,7 +121,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         return session;
     };
 
-    // A window showing one empty tab in its main area; its side areas' sizes, and where pages open, are `areasOf`'s.
+    // Writes a window with one empty tab in main; copies side area sizes and `placed` from `areasOf`.
     const make = async (user: User, home: string, areasOf: Stored | null): Promise<Stored> => {
         const window = emptyWindow(newId(), emptyTab());
         if (areasOf) {
@@ -170,10 +170,9 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     });
 
     /**
-     * Starts a window's page. `home`: the window's own home session; null for a window that needs one, a duplicate of
-     * the window `from` is the home of, or with no `from` a new window, which states what the window used last states
-     * and has its side areas' sizes. A window that isn't kept, or not in the form it is kept in now, starts with one
-     * empty tab.
+     * `home`: the window's home session. If null, duplicates the window whose home is `from`; with no `from`, makes a
+     * new window with the statements and side area sizes of the last used window. A window that isn't stored, or is
+     * stored in an outdated form, starts with one empty tab.
      */
     const startWindow = async (user: User, { home, from }: { home: string | null; from: string | null }) => {
         if (home !== null) {
@@ -204,28 +203,26 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
             const rejected = await run(window);
             if (rejected !== null) return { rejected, changed: [VIEW] };
             await write(user, home, window);
-            // The window is stored: the write marks the list by itself.
+            // `write` already marked the list changed.
             return { changed: [], own: [VIEW] };
         });
 
-    // What goes with a tab taken out of the window: pages that targeted it act on the chat tab the user was in last,
-    // and its session unless it is named.
+    // Cleanup for a tab removed from the window: page tabs targeting it fall back to the last chat tab, and its
+    // session is deleted unless named.
     const forget = async (user: User, window: Stored, tab: StoredTab) => {
         for (const each of allTabs(window)) if (each.kind === 'page' && each.target === tab.id) each.target = null;
         if (tab.kind !== 'new' && !(await ports.named(user, tab.session))) await ports.deleteSession(user, tab.session);
     };
 
-    // Closes the tab (`remove`).
     const close = async (user: User, window: Stored, id: string) => {
         const removed = remove(window, id);
         if (removed) await forget(user, window, removed.tab);
     };
 
     /**
-     * Puts `tab`, opened plainly, in `group` as its preview tab (docs/design/tabs.md, "Opening"), where `place` puts it
-     * from `from`, except that it takes the place of the group's preview tab unless `from` is an empty tab, which turns
-     * into it. The preview tab it replaces closes, except the chat tab, which the window keeps while it has only one
-     * (stage 6): that one becomes permanent.
+     * Places `tab` in `group` as its preview tab (docs/design/tabs.md, "Opening"), at the position `place` gives from
+     * `from`. It replaces the group's existing preview tab, unless `from` is an empty tab, which it replaces instead.
+     * The old preview tab closes, except a chat tab: a window has only one chat tab (stage 6), so it is made permanent.
      */
     const placePreview = async (user: User, window: Stored, group: Group, tab: SessionTab, from: StoredTab | null) => {
         const old = group.tabs.find((each) => isSessionTab(each) && each.preview === true) as SessionTab | undefined;
@@ -249,7 +246,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         return subject ? subject(user, tab.session) : Promise.resolve(null);
     };
 
-    // Closes the window's page tabs whose subject is gone; what it read of the store decides when to check again.
+    // Closes the window's page tabs whose subject is 'gone'. Returns what it visited, which decides when to recheck.
     const closeGone = (user: User, home: string) =>
         serialized(user, home, async () => {
             const { value, visited } = await within(async () => {
@@ -267,8 +264,8 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
             return visited;
         });
 
-    // By user: what the last listing of the windows read, what each window's last check read (null: not checked since
-    // it was listed or since a check failed), and the changes not checked against them yet.
+    // Per user. `list`: what the last window listing visited. `windows`: what each window's last check visited (null:
+    // unchecked since listed, or the last check failed). `changes`: changes not yet checked against them.
     type Checks = {
         list: Visited | null;
         windows: Map<string, Visited | null>;
@@ -344,12 +341,12 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
         };
     };
 
-    // The session a tab opened from `from` copies its tab-level statements from: `from`'s, or the window's for an
-    // empty tab or none.
+    // Session whose tab-level statements a tab opened from `from` copies: `from`'s, or the window's home if `from` is
+    // an empty tab or null.
     const statementsFrom = (home: string, from: StoredTab | null) =>
         from && from.kind !== 'new' ? from.session : home;
 
-    // The old page draws the one chat in the main area until chats are drawn per tab (docs/design/tabs.md, stage 6).
+    // The legacy page renders the single chat in main until chats render per tab (docs/design/tabs.md, stage 6).
     const CHAT_STAYS = 'The chat tab stays in the main area.';
 
     const area = defineArea({
@@ -365,14 +362,14 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                     if (!kept) {
                         await ports.copyTabStatements(user, statementsFrom(session, activeOf(window)), tab.session);
                     }
-                    // Before the window changes: a preview tab replaced would have lost its session for nothing.
+                    // Before changing the window, so a rejection doesn't delete a replaced preview tab's session.
                     const rejected = await ports.goTo(user, tab.session, chat, go ?? null);
                     if (rejected !== null) return rejected;
                     if (!kept) {
                         if (preview === true) await placePreview(user, window, group, tab, shown);
                         else place(group, tab, shown);
                     } else if (shown?.kind === 'new') {
-                        // The window has one chat tab (docs/design/tabs.md, stage 7): it takes the empty tab's place.
+                        // One chat tab per window (docs/design/tabs.md, stage 7): move it to the empty tab's place.
                         remove(window, tab.id);
                         place(findGroup(window, group.id)?.group ?? groupIn(window, 'main', newId), tab, shown);
                     }
@@ -421,8 +418,8 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                             tab = reused;
                         } else {
                             tab = { id: newId(), kind: 'page', session: ports.newSession(), page, target: null };
-                            // Another tab of a page is a copy of the one it came from; else it starts from the levels
-                            // below
+                            // A new tab of the same page copies the opener's statements; otherwise it inherits from
+                            // lower levels.
                             if (opener?.kind === 'page' && opener.page === page) {
                                 await ports.copyTabStatements(user, opener.session, tab.session);
                             }
@@ -483,7 +480,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                     const closing = group.tabs.slice(from).filter((tab) => tab.pinned !== true && tab !== of?.tab);
                     const active = group.active;
                     for (const tab of closing) await close(user, window, tab.id);
-                    // The active tab closed, `of` is shown, as the tab the user acted on.
+                    // If the active tab closed, show `of`, the tab the user acted on.
                     if (of && closing.some((tab) => tab.id === active)) activate(window, of.tab.id);
                     return null;
                 }),
@@ -568,9 +565,9 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     return {
         area,
         startWindow,
-        // The sessions the window shows, its own first (what its empty tabs show), then its tabs', each with the
-        // session it acts for (`ViewContext.actsFor`): for a page acting on a chat, the session of the chat tab it acts
-        // on, else null; and its chat tab's.
+        // `all`: the home session first (shown by empty tabs), then each tab's session. `actsFor`
+        // (`ViewContext.actsFor`): for a page acting on a chat, that chat tab's session, else null. `chat`: the chat
+        // tab's session.
         async sessionsOf(
             user: User,
             home: string,
@@ -592,7 +589,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                 chat: chatTabOf(window)?.session ?? null,
             };
         },
-        // Calls `listener` after each change of the window's tabs, until the returned unwatch.
+        // Calls `listener` after each change to the window's tabs. Returns an unsubscribe function.
         watch(user: User, home: string, listener: () => void): () => void {
             const key = watchKey(user, home);
             let listeners = watchers.get(key);
@@ -606,9 +603,9 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
                 if (listeners.size === 0) watchers.delete(key);
             };
         },
-        // Closes, in every window of the user's, the page tabs whose subject the store's change deleted: those whose
-        // check read what `changes` (as `storeChanged` gives it) changed are checked again. Resolves once no change is
-        // left unchecked.
+        // Closes page tabs whose subject `changes` (as `storeChanged` gives it) deleted, in all the user's windows.
+        // Rechecks only windows whose last check visited something in `changes`. Resolves when no change is left
+        // unchecked.
         storeChanged(user: User, changes: unknown): Promise<void> {
             const key = user.handle;
             const checking: Checks = checks.get(key) ?? { list: null, windows: new Map(), changes: [], running: null };
@@ -623,11 +620,11 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
             })();
             return checking.running;
         },
-        // Forgets what the user's checks read, as for a user whose account is closed: what the store they read is gone.
+        // Drops the user's check state; for a closed account, whose store is gone.
         closeUser(user: User): void {
             checks.delete(user.handle);
         },
-        // Closes every chat tab in the tree, in every window of the user's: its tree, or its character or group, is
+        // Closes every chat tab in `tree` in all the user's windows; for when the tree, or its character or group, is
         // deleted.
         async treeDeleted(user: User, tree: string): Promise<void> {
             for (const home of await ports.windows(user)) {

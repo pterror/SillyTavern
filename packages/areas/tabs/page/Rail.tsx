@@ -2,10 +2,9 @@ import { For, Show, createSignal, onCleanup } from 'solid-js';
 import type { Command, Commands } from '@st/page/commands';
 import type { TabsModel } from './model.ts';
 
-// The rail: a strip of icons along the window's left edge, a bar along its bottom at narrow widths (`tabs.css`). Each
-// entry runs a command (`ids`, by id; those not registered, or not applying now, are left out): a page's "open",
-// lit while the page is in sight, opens it in a new tab with a middle click or Ctrl, Cmd or Shift held. `end`: the
-// entries at its far end.
+// Icon strip on the window's left edge; a bottom bar at narrow widths (`tabs.css`). `ids`: commands to show; ones not
+// registered or not available now are skipped. A page's "open" entry is lit while the page is visible, and opens a new
+// tab on middle click or with Ctrl, Cmd or Shift. `end`: commands pinned to the far end.
 export function Rail(props: {
     model: TabsModel;
     commands: Commands;

@@ -7,15 +7,14 @@ import type { TabsModel } from './model.ts';
 
 export type { OldPage, PageLabel } from './model.ts';
 
-// `animated`: whether animated thumbnails are shown, as the animated-thumbnails setting resolves. `menu` opens a tab's
-// right-click menu.
+// `animated`: the resolved animated-thumbnails setting. `menu`: opens a tab's context menu.
 type Common = {
     model: TabsModel;
     animated: () => boolean;
     menu: (anchor: Anchor, commands: readonly Command[]) => void;
 };
 
-// The id of the tab being dragged, shared by every strip so a tab can be dropped on another group's.
+// Id of the dragged tab; module-level so a tab can be dropped on another group's strip.
 const [dragged, setDragged] = createSignal<string | null>(null);
 
 function openMenu(props: Common, event: MouseEvent, tab: Tab) {
@@ -44,7 +43,7 @@ function CloseButton(props: { model: TabsModel; tab: Tab }) {
     );
 }
 
-// A chat tab in a chat shows its character's or group's image in place of its icon.
+// A chat tab with a title shows its character's or group's avatar instead of an icon.
 function Label(props: Common & { tab: Tab }) {
     return (
         <>
@@ -85,7 +84,7 @@ function NewTabButton(props: { model: TabsModel; group?: string }) {
     );
 }
 
-// A group's tabs, as a strip. A tab dropped on a tab goes to its place; dropped on the strip past its tabs, last.
+// A tab dropped on another tab takes its index; dropped on the strip past the tabs, it goes last.
 export function TabStrip(props: Common & { list: ListView; group: string }) {
     const tabs = () => props.model.tabsOf(props.list, props.group);
     const dropAt = (event: DragEvent, to: number) => {
@@ -155,7 +154,7 @@ export function TabStrip(props: Common & { list: ListView; group: string }) {
     );
 }
 
-// The tab a group shows.
+// Active tab id of `group`.
 export const groupActive = (list: ListView, group: string): string | null => {
     const find = (node: ListView['areas'][Area]): string | null | undefined => {
         if (node === null) return undefined;
@@ -173,8 +172,8 @@ export const groupActive = (list: ListView, group: string): string | null => {
     return null;
 };
 
-// At narrow widths (`tabs.css`), where one group is drawn at a time: one button naming the active tab, which opens
-// every tab of every area as a list.
+// Replaces the strips at narrow widths (`tabs.css`): a button showing the active tab that toggles a list of all tabs,
+// grouped by area.
 export function TabList(props: Common & { list: ListView }) {
     const areaNames: Record<Area, string> = {
         main: props.model.t('Main area'),

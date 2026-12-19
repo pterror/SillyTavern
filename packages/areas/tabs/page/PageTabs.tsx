@@ -5,9 +5,9 @@ import { TabProvider } from '@st/page/context';
 import type { Tab } from '../protocol.ts';
 import type { PageOpener } from './compat.ts';
 
-// The bodies of the window's page tabs, each drawn in its tab's session and put in `slot`, its group's body. A body
-// is drawn once for its tab and moved, not drawn again, when the tab goes to another group, so it keeps its views;
-// a hidden tab's body stays drawn too. A closed tab's session is released.
+// Page tab bodies, each rendered in its tab's session and appended to `slot(tab)`, its group's body. A body renders
+// once and is moved, not re-rendered, when its tab changes group, so it keeps its views; hidden bodies stay mounted.
+// Closing a tab releases its session.
 export function PageTabs(props: {
     tabs: () => readonly Tab[];
     pages: Record<string, () => JSX.Element>;
@@ -15,7 +15,7 @@ export function PageTabs(props: {
     openPage: PageOpener;
     slot: (tab: Tab) => HTMLElement | undefined;
     visible: (tab: Tab) => boolean;
-    // Typing in the tab's body: a preview tab becomes permanent.
+    // Input in the tab's body; makes a preview tab permanent.
     typed: (tab: Tab) => void;
 }) {
     const pageTabs = () =>

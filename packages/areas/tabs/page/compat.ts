@@ -4,15 +4,14 @@ import type { ChatOwner } from '@st/protocol';
 import { VIEW } from '../protocol.ts';
 import type { Go, ListView, OpenedPage, Tab } from '../protocol.ts';
 
-// Opens a page from the tab `from`, or from none (`tabs.openPage`): its tab's session and that session's client, or
-// why it couldn't.
+// `tabs.openPage` from tab `from` (or null). Resolves to the page tab's session and its client, or the error.
 export type PageOpener = (
     page: string,
     from: string | null,
     how?: OpenHow,
 ) => Promise<{ client: Client; session: string } | { error: string }>;
 
-// The window's one way to open a page. `shown` runs once the page's tab is the active one, drawn.
+// The window's only page opener. `shown` runs once the page's tab is active and rendered.
 export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
     return async (page, from, how = {}) => {
         const opened = await window.home.send('tabs.openPage', { page, from, ...how });
@@ -23,8 +22,8 @@ export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
     };
 }
 
-// What old code asks of the window's tabs: its requests act for the chat tab's session (docs/design/tabs.md, stage 1).
-// `shown` runs once a tab it shows is the active one, drawn.
+// Tab access for legacy code, whose requests act for the chat tab's session (docs/design/tabs.md, stage 1). `shown`
+// runs once a tab it opened is active and rendered.
 export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () => void) {
     const view = window.home.view<ListView>(VIEW);
     const chatTab = (): Tab | null => view()?.tabs.find((tab) => tab.kind === 'chat') ?? null;
@@ -36,8 +35,7 @@ export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () =
         view,
         chatTab,
         active,
-        // Shows the chat in the chat tab, making one if there is none; why it couldn't, or null. `preview` as
-        // `tabs.open`'s.
+        // `tabs.open`. Resolves to the error, or null.
         open: async (chat: ChatOwner, { go, preview }: { go?: Go; preview?: boolean } = {}): Promise<string | null> => {
             const opened = await window.home.send('tabs.open', {
                 chat,
@@ -48,11 +46,11 @@ export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () =
             shown();
             return null;
         },
-        // Opens the page from the tab the old page is drawn for: the chat tab, or while there is none the tab shown, as
-        // old code acts for the window's own session then.
+        // Opens from the tab the legacy page renders for: the chat tab, else the active tab, since legacy code then
+        // acts for the window's home session.
         openPage: (page: string, how?: OpenHow) => openPage(page, chatTab()?.id ?? active()?.id ?? null, how),
-        // Opens the page from the tab the window shows, for what is outside every tab (the top bar, the palette).
-        // Called as the input that opens it is handled, that is the tab the user saw.
+        // Opens from the active tab, for UI outside any tab (top bar, palette). Call while handling the input, so the
+        // active tab is the one the user saw.
         openPageFromShown: (page: string, how?: OpenHow) => openPage(page, active()?.id ?? null, how),
     };
 }

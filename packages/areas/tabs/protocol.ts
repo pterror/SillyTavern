@@ -4,21 +4,20 @@ import type { ActionSchemas, Avatar, ChatOwner } from '@st/protocol';
 
 export const VIEW = 'tabs.list';
 
-// `new`: an empty tab, which shows recent chats and what to open; opening something from it turns it into that.
+// `new`: an empty tab showing recent chats and things to open; opening something from it replaces it.
 export type Kind = 'new' | 'chat' | 'page';
 
-// TODO: a reply streaming, one finished while the tab was hidden, a failure (docs/design/tabs.md, stage 7).
+// TODO: add streaming, finished-while-hidden and failed states (docs/design/tabs.md, stage 7).
 export type Status = 'idle';
 
-// The character or group of the tree a chat tab's session is in, with its image; null while it is in none.
+// Character or group owning the tree of a chat tab's session, with its image; null if the session is in no tree.
 export type Title = { owner: ChatOwner; name: string; avatar: Avatar } | null;
 
-// `session`: null for an empty tab. `title`: a chat tab's. `page`: a page tab's page, by the id its area gives it.
-// `subject`: the name of what a page edits; null for a tab that isn't a page or a page that edits nothing.
-// `actsOn`: the chat tab a page acting on a chat acts on: `target`, the one the user picked for it, else the chat tab
-// the user was in last; null for any other tab. `pinned`: closing several tabs at once leaves it open; it changes
-// neither its place nor how it is drawn. `preview`: the group's preview tab, which the next plain open replaces
-// (docs/design/tabs.md, "Opening"). `group`: the group whose strip it is in, in the area `area`.
+// `session`: null for an empty tab. `title`: chat tabs only. `page`: page id, as its area defines it. `subject`: name
+// of what a page edits; null for non-page tabs and pages that edit nothing. `actsOn`: for a page acting on a chat, the
+// user-picked `target`, else the last active chat tab; null otherwise. `pinned`: survives `tabs.closeMany`; doesn't
+// change position or rendering. `preview`: the group's preview tab, replaced by the next plain open
+// (docs/design/tabs.md, "Opening"). `group`: id of the group whose strip holds it, in `area`.
 export type Tab = {
     id: string;
     kind: Kind;
@@ -35,23 +34,22 @@ export type Tab = {
     area: Area;
 };
 
-// Where a tab is: the main area, or a side area along the window's left, right or bottom edge.
+// `main`, or a side area along the window's left, right or bottom edge.
 export type Side = 'left' | 'right' | 'bottom';
 export type Area = 'main' | Side;
-// Which side of a group a split puts the new group.
+// Side of a group where a split puts the new group.
 export type Direction = 'left' | 'right' | 'up' | 'down';
 
-// A group: one tab strip, its tabs by id in its order, and the body of its active one (null while it has no tabs). A
-// split: groups side by side (`row`) or one over another (`column`), `sizes` each child's share, summing to 1.
+// Group: one tab strip; `tabs` are ids in strip order; `active` is null when it has no tabs. Split: children side by
+// side (`row`) or stacked (`column`); `sizes` are child shares summing to 1.
 export type NodeView =
     | { type: 'group'; id: string; tabs: string[]; active: string | null }
     | { type: 'split'; dir: 'row' | 'column'; children: NodeView[]; sizes: number[] };
 
-// `tabs`: every tab, main's first, each group's in its strip's order. `areas`: each area's groups; a side area's is
-// null while it holds no tabs. `focus`: the group the user was in last. `active`: the window's active tab, the focused
-// group's; null while it has no tabs. `shown`: whether a side area is drawn. `size`: a side area's width, the bottom
-// one's height, in CSS pixels. `listOpen`: whether the tab list that stands in for the strips at narrow widths is
-// open; a tab made active closes it. `lastChat`: the chat tab the user was in last.
+// `tabs`: main's first, each group's in strip order. `areas`: null for a side area with no tabs. `focus`: last
+// focused group. `active`: the focused group's active tab, or null. `shown`: whether a side area is rendered. `size`:
+// side area width (bottom: height), in CSS pixels. `listOpen`: whether the tab list that replaces the strips at
+// narrow widths is open; activating a tab closes it. `lastChat`: last active chat tab.
 export type ListView = {
     tabs: Tab[];
     areas: Record<'main', NodeView> & Record<Side, NodeView | null>;
@@ -63,7 +61,7 @@ export type ListView = {
     lastChat: string | null;
 };
 
-// The outcome of `tabs.openPage`: the session of the page's tab, which the page's own actions act in.
+// Outcome of `tabs.openPage`: the page tab's session, which the page's own actions run in.
 export type OpenedPage = { session: string };
 
 const id = v.pipe(v.string(), v.minLength(1));
@@ -71,24 +69,22 @@ const area = v.picklist(['main', 'left', 'right', 'bottom']);
 const side = v.picklist(['left', 'right', 'bottom']);
 const index = v.pipe(v.number(), v.integer(), v.minValue(0));
 
-// `message`: the tab goes to that message; `opening`: to the tree's opening. Left out, a tab already in the tree stays
-// where it is, and another goes where the tree's chat opens for it.
+// `message`: go to that message; `opening`: go to the tree's opening. Omitted: a tab already in the tree stays put;
+// otherwise it goes where the tree's chat opens.
 export const go = v.union([v.object({ message: id }), v.object({ opening: v.literal(true) })]);
 export type Go = v.InferOutput<typeof go>;
 
 export const actions = {
-    // Shows the chat in the chat tab, made in the main area if there is none. When the main area's group shows an
-    // empty tab, the chat tab takes its place. `preview`: true for a plain open, which makes a new chat tab the
-    // group's preview tab, in the place of the one it had; false for an open with a modifier, which makes the chat tab
-    // permanent; left out, a chat tab stays as it is and a new one is permanent. The window keeps one chat tab until
-    // chats are drawn per tab (docs/design/tabs.md, stage 6), so no open makes a second.
+    // Shows the chat in the window's chat tab, creating it in main if missing. If main's group shows an empty tab, the
+    // chat tab replaces it. `preview`: true for a plain open (a new chat tab replaces the group's preview tab); false
+    // for an open with a modifier (the chat tab becomes permanent); omitted, an existing chat tab is unchanged and a
+    // new one is permanent. A window has one chat tab until chats render per tab (docs/design/tabs.md, stage 6).
     'tabs.open': v.object({ chat: chatOwner, go: v.optional(go), preview: v.optional(v.boolean()) }),
-    // Shows a tab of the page: with `subject`, the one whose subject has that key (`Subject`); without, the one the
-    // user was in last. Else opens the page in `area`, by default the area its tab was last in, else the page's own
-    // (`PageSpec.area`), else main. It opens where `from`, the tab it is opened from, is when that is in the area, else
-    // where the area's group's active tab is: in an empty tab's place, else right of it. `preview`: a plain open, which
-    // shows it in the group's preview tab, that tab's session kept when it shows the page already, else replaced in its
-    // place. `new`: always in a permanent tab of its own, beside any others showing it.
+    // Activates an existing tab of the page: with `subject`, the one whose subject has that key (`Subject`); else the
+    // most recently active. If none, opens the page in `area`, defaulting to the area it was last in, then
+    // `PageSpec.area`, then main. Position: next to `from` (the opening tab) if it is in that area, else next to the
+    // group's active tab; it replaces an empty tab, else goes right of it. `preview`: a plain open; reuses the group's
+    // preview tab (and its session) if it shows this page, else replaces it. `new`: always a new permanent tab.
     'tabs.openPage': v.object({
         page: id,
         from: v.nullable(id),
@@ -97,31 +93,31 @@ export const actions = {
         preview: v.optional(v.boolean()),
         subject: v.optional(id),
     }),
-    // Makes a preview tab permanent: the user typed in it or double-clicked its title.
+    // Makes a preview tab permanent, e.g. when the user types in it or double-clicks its title.
     'tabs.keep': v.object({ id }),
-    // Adds an empty tab right of the active tab of `group`, the focused group by default.
+    // Adds an empty tab right of the active tab of `group` (default: the focused group).
     'tabs.new': v.object({ group: v.optional(id) }),
     'tabs.activate': v.object({ id }),
-    // The chat tab the page tab `id` acts on; null: the chat tab the user was in last.
+    // Sets the chat tab the page tab `id` acts on; null: the last active chat tab.
     'tabs.target': v.object({ id, target: v.nullable(id) }),
     'tabs.close': v.object({ id }),
-    // Closes the tabs of `of`'s group other than it, or those right of it; or all of `group`'s, the focused group's by
-    // default. Pinned tabs stay.
+    // `others`/`right`: closes the tabs of `of`'s group other than `of`, or those right of it. `all`: closes every tab
+    // of `group` (default: the focused group). Pinned tabs stay.
     'tabs.closeMany': v.union([
         v.object({ which: v.picklist(['others', 'right']), of: id }),
         v.object({ which: v.literal('all'), group: v.optional(id) }),
     ]),
     'tabs.pin': v.object({ id, pinned: v.boolean() }),
-    // Moves the tab into `group`, or into the group of `area` opens land in (made if it has none), else within its own
-    // group; `to`: its index there. It is shown there.
+    // Moves the tab into `group`, else into the group of `area` that opens land in (created if missing), else within
+    // its own group, at index `to`, and activates it.
     'tabs.move': v.object({ id, group: v.optional(id), area: v.optional(area), to: index }),
-    // Moves the tab into a new group the `side` side of `group`.
+    // Moves the tab into a new group on side `side` of `group`.
     'tabs.split': v.object({ id, group: id, side: v.picklist(['left', 'right', 'up', 'down']) }),
-    // The children's shares of the split at `path`, the child indexes from `area`'s root; scaled to sum to 1.
+    // Sets the child shares of the split at `path` (child indexes from `area`'s root); scaled to sum to 1.
     'tabs.resize': v.object({ area, path: v.array(index), sizes: v.array(v.pipe(v.number(), v.finite())) }),
-    // Draws a side area that holds tabs, or stops drawing it, keeping its tabs.
+    // Shows or hides a side area that has tabs; hiding keeps its tabs.
     'tabs.showArea': v.object({ area: side, shown: v.boolean() }),
-    // A side area's width, the bottom one's height, in CSS pixels; kept within bounds.
+    // Side area width (bottom: height), in CSS pixels; clamped to `SIZE`.
     'tabs.sizeArea': v.object({ area: side, size: v.pipe(v.number(), v.finite()) }),
     'tabs.showList': v.object({ open: v.boolean() }),
 } satisfies ActionSchemas;

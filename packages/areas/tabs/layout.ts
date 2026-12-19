@@ -1,7 +1,7 @@
 import type { Area, Direction, Side } from './protocol.ts';
 
-// `page`, `target`, `pinned` and `preview` as `Tab`'s. An empty tab (`new`) has no session: what it shows is the
-// window's. A group has at most one preview tab.
+// `page`, `target`, `pinned` and `preview` mean what they do in `Tab`. An empty tab (`new`) has no session; it shows
+// the window's home session. A group has at most one preview tab.
 export type StoredTab =
     | { id: string; kind: 'new'; pinned?: true }
     | { id: string; kind: 'chat'; session: string; pinned?: true; preview?: true }
@@ -11,20 +11,19 @@ export type SessionTab = Exclude<StoredTab, { kind: 'new' }>;
 export type PageTab = Extract<StoredTab, { kind: 'page' }>;
 export type ChatTab = Extract<StoredTab, { kind: 'chat' }>;
 
-// One tab strip and the body of its active tab; `active` is null while it has no tabs, which only the main area's last
-// group can be.
+// One tab strip and its active tab's body. `active` is null only when `tabs` is empty, which only main's last group
+// can be.
 export type Group = { type: 'group'; id: string; tabs: StoredTab[]; active: string | null };
-// Groups side by side (`row`) or one over another (`column`). `sizes`: each child's share of the split, summing to 1.
-// A split always has two children or more.
+// Children side by side (`row`) or stacked (`column`). `sizes`: each child's share, summing to 1. Invariant: at least
+// two children.
 export type Split = { type: 'split'; dir: 'row' | 'column'; children: Node[]; sizes: number[] };
 export type Node = Group | Split;
 
-// A window as it is kept, keyed by its home session. The main area always has a group; a side area has nodes while it
-// holds tabs and is null once its last tab goes. `shown`: whether a side area is drawn, its tabs kept while it isn't.
-// `size`: a side area's width, the bottom one's height, in CSS pixels. `focus`: the group the user was in last, whose
-// active tab is the window's. `lastChat`: the chat tab the user was in last, which pages acting on a chat act on unless
-// they target another. `placed`: by page, the area its tab was last opened or moved to. `recent`: the tabs by when the
-// user was last in them, the latest first.
+// A stored window, keyed by its home session. Main always has a group; a side area is null once its last tab goes.
+// `shown`: whether a side area is rendered; hiding it keeps its tabs. `size`: side area width (bottom: height), in CSS
+// pixels. `focus`: last focused group; its active tab is the window's. `lastChat`: last active chat tab, which pages
+// acting on a chat use unless they have a `target`. `placed`: per page id, the area its tab was last opened or moved
+// to. `recent`: tab ids, most recently active first.
 export type Stored = {
     areas: Record<'main', Node> & Record<Side, Node | null>;
     shown: Record<Side, boolean>;
@@ -38,9 +37,9 @@ export type Stored = {
 
 export const AREAS = ['main', 'left', 'right', 'bottom'] as const satisfies readonly Area[];
 
-// A side area's size when it is first drawn, and the bounds a resize is kept within, in CSS pixels.
+// Side area size: initial, and clamp bounds for a resize, in CSS pixels.
 export const SIZE = { initial: 320, least: 160, most: 1600 };
-// The least share of a split a child is resized to.
+// Minimum share of a split child after a resize.
 const LEAST_SHARE = 0.05;
 
 const newGroup = (id: string, tabs: StoredTab[] = []): Group => ({
@@ -50,7 +49,7 @@ const newGroup = (id: string, tabs: StoredTab[] = []): Group => ({
     active: tabs[0]?.id ?? null,
 });
 
-// `group`: the main area's group's id.
+// `group`: id of main's group.
 export const emptyWindow = (group: string, tab: StoredTab | null): Stored => ({
     areas: { main: newGroup(group, tab ? [tab] : []), left: null, right: null, bottom: null },
     shown: { left: false, right: false, bottom: false },
@@ -67,11 +66,11 @@ export const isChat = (tab: StoredTab): tab is ChatTab => tab.kind === 'chat';
 export const groupsOf = (node: Node | null): Group[] =>
     node === null ? [] : node.type === 'group' ? [node] : node.children.flatMap(groupsOf);
 
-// Every group of the window with its area, main's first.
+// Groups with their area, main's first.
 export const allGroups = (window: Stored): { group: Group; area: Area }[] =>
     AREAS.flatMap((area) => groupsOf(window.areas[area]).map((group) => ({ group, area })));
 
-// Every tab of the window with its group and area, main's first, each group's in its strip's order.
+// Tabs with their group and area, main's first, each group's in strip order.
 export const placed = (window: Stored): { tab: StoredTab; group: Group; area: Area }[] =>
     allGroups(window).flatMap(({ group, area }) => group.tabs.map((tab) => ({ tab, group, area })));
 
@@ -85,15 +84,15 @@ export const findGroup = (window: Stored, id: string | null) =>
 export const activeIn = (group: Group | null): StoredTab | null =>
     group?.tabs.find((tab) => tab.id === group.active) ?? null;
 
-// The group the user was in last; main's first if that one is gone.
+// Last focused group; main's first group if that one is gone.
 export const focusedOf = (window: Stored): { group: Group; area: Area } =>
     findGroup(window, window.focus) ?? { group: groupsOf(window.areas.main)[0]!, area: 'main' };
 
-// The window's active tab: the focused group's.
+// Active tab of the focused group.
 export const activeOf = (window: Stored): StoredTab | null => activeIn(focusedOf(window).group);
 
-// The group of `area` that opens there land in: the focused one if it is in the area, else the area's first; null for
-// a side area with no tabs.
+// Group in `area` that opens land in: the focused group if it is in `area`, else the area's first; null for an empty
+// side area.
 export const groupOf = (window: Stored, area: Area): Group | null => {
     const focused = focusedOf(window);
     return focused.area === area ? focused.group : (groupsOf(window.areas[area])[0] ?? null);
@@ -101,20 +100,20 @@ export const groupOf = (window: Stored, area: Area): Group | null => {
 
 export const chatTabOf = (window: Stored) => allTabs(window).find(isChat) ?? null;
 
-// The active tab when it is a chat tab, else the first chat tab.
+// Active tab if it is a chat tab, else the first chat tab.
 const activeChatOf = (window: Stored) => {
     const active = activeOf(window);
     return active && isChat(active) ? active : chatTabOf(window);
 };
 
-// The chat tab the user was in last, else the active or first chat tab.
+// `lastChat`, else the active or first chat tab.
 export const lastChatOf = (window: Stored) =>
     allTabs(window)
         .filter(isChat)
         .find((tab) => tab.id === window.lastChat) ?? activeChatOf(window);
 
-// Shows the tab: active in its group, which is focused, its area drawn; a chat tab is then the one the user was in
-// last.
+// Makes the tab active in its group, focuses the group, shows its area, and moves it to the front of `recent`; a chat
+// tab becomes `lastChat`. Closes the tab list.
 export const activate = (window: Stored, id: string) => {
     const found = findTab(window, id);
     if (!found) return;
@@ -126,7 +125,7 @@ export const activate = (window: Stored, id: string) => {
     window.listOpen = false;
 };
 
-// `groupOf`, with a group made for a side area with none; the area is drawn.
+// `groupOf`, creating a group for an empty side area. Shows the area.
 export const groupIn = (window: Stored, area: Area, newId: () => string): Group => {
     if (area !== 'main') window.shown[area] = true;
     const group = groupOf(window, area);
@@ -136,8 +135,8 @@ export const groupIn = (window: Stored, area: Area, newId: () => string): Group 
     return made;
 };
 
-// Puts `tab` in the group where it opens from `from`, a tab of that group: in `from`'s place when it is an empty tab,
-// which turns into what is opened (pinned if it was), else right of it; last when `from` is null.
+// Inserts `tab` relative to `from`, a tab of `group`: replaces `from` if it is an empty tab (keeping its pin), else
+// goes right of it; appends if `from` is null or not in `group`.
 export const place = (group: Group, tab: SessionTab, from: StoredTab | null) => {
     const at = from === null ? -1 : group.tabs.indexOf(from);
     if (at < 0) {
@@ -150,7 +149,7 @@ export const place = (group: Group, tab: SessionTab, from: StoredTab | null) => 
     }
 };
 
-// The path of child indexes from the area's root to `node`, or null if it isn't there.
+// Child indexes from `root` to `node`, or null if `node` isn't under `root`.
 const pathTo = (root: Node | null, node: Node): number[] | null => {
     if (root === node) return [];
     if (root?.type !== 'split') return null;
@@ -176,9 +175,9 @@ const replace = (window: Stored, area: Area, path: number[], node: Node) => {
     parent.children[path.at(-1)!] = node;
 };
 
-// Takes the group out of its area. Its split's other children take its share; a split left with one child is
-// replaced by it. A side area left with no groups is null and no longer drawn. Focus goes to the group that took the
-// removed one's place, else main's. The main area's last group stays.
+// Removes the group from its area. Siblings share its size; a split left with one child is replaced by that child. A
+// side area left with no groups becomes null and hidden. Focus moves to the area's first group, else main's. Main's
+// last group is never removed.
 const dropGroup = (window: Stored, area: Area, group: Group) => {
     const path = pathTo(window.areas[area], group)!;
     if (path.length === 0) {
@@ -201,8 +200,8 @@ const dropGroup = (window: Stored, area: Area, group: Group) => {
     }
 };
 
-// Takes the tab out of its group, which shows the first tab right of it if it was showing it, else the last left of
-// it, else none; a group left with no tabs goes (`dropGroup`).
+// Removes the tab. If it was active, its right neighbor becomes active, else its left, else none. An emptied group is
+// dropped (`dropGroup`).
 export const remove = (window: Stored, id: string): { tab: StoredTab; group: Group; area: Area } | null => {
     const found = findTab(window, id);
     if (!found) return null;
@@ -216,8 +215,8 @@ export const remove = (window: Stored, id: string): { tab: StoredTab; group: Gro
     return found;
 };
 
-// Moves the tab into a new group beside `beside`, the side `side` of it, and shows it there. False when that would
-// leave a group with no tabs where it was: the tab is `beside`'s only one.
+// Moves the tab into a new group on side `side` of `beside`, and activates it. False if the tab isn't found or is
+// `beside`'s only tab.
 export const split = (window: Stored, id: string, beside: Group, side: Direction, groupId: string): boolean => {
     const found = findTab(window, id);
     if (!found || (found.group === beside && beside.tabs.length === 1)) return false;
@@ -242,8 +241,8 @@ export const split = (window: Stored, id: string, beside: Group, side: Direction
     return true;
 };
 
-// Gives the split at `path` in `area` the children's shares `sizes`, scaled to sum to 1, each at least `LEAST_SHARE`.
-// False when there is no split there or `sizes` doesn't have one share per child.
+// Sets the child shares of the split at `path` in `area`: each floored at `LEAST_SHARE`, then scaled to sum to 1.
+// False if there is no split there or `sizes` doesn't have one share per child.
 export const resize = (window: Stored, area: Area, path: readonly number[], sizes: readonly number[]): boolean => {
     const node = nodeAt(window.areas[area], path);
     if (node?.type !== 'split' || sizes.length !== node.children.length) return false;

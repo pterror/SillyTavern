@@ -10,13 +10,12 @@ import type { Avatar, ChatOwner } from '@st/protocol';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-// The keys each reading read: a window's `window:<home>`, the windows' `windows`, a thing's `thing:<name>`. A change
-// is the keys it wrote.
+// Keys visited by the current reading: `window:<home>`, `windows` (the listing), `thing:<name>`. A change is the set
+// of keys it wrote.
 const readingNow = new AsyncLocalStorage<Set<string>>();
 const read = (key: string) => readingNow.getStore()?.add(key);
 
-// Sessions, each in a tree or none, the tab statements each makes, what each page edits and the things deleted, the
-// areas' states for each, and the windows kept.
+// In-memory `Ports`: sessions and their trees, tab statements, page subjects, deleted things, area states, windows.
 function stand() {
     let made = 0;
     const windows = new Map<string, Stored>();
@@ -127,7 +126,7 @@ function stand() {
     };
 }
 
-// The image of a tree's character or group: a group's is a collage.
+// Avatar of a tree's owner; `t2` is a group, so a collage.
 const avatarOf = (tree: string): Avatar => ({
     images: [{ url: `/thumbnail/${tree}`, still: `/thumbnail/${tree}-still` }],
     collage: tree === 't2',
@@ -135,7 +134,7 @@ const avatarOf = (tree: string): Avatar => ({
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
 
-// A window whose main area shows `tabs`, `active` among them.
+// A window whose main group holds `tabs`, with `active` active.
 const mainOf = (tabs: StoredTab[], active: string, lastChat: string | null): Stored => {
     const window = emptyWindow('g', null);
     window.areas.main = { type: 'group', id: 'g', tabs, active };
@@ -225,14 +224,14 @@ test('what is opened from an empty tab takes its place, pinned if it was', async
     expect(page).toMatchObject({ kind: 'page', page: 'help', pinned: true });
     expect((await list(home)).active).toBe(page.id);
 
-    // The window has one chat tab: from an empty tab, it moves there.
+    // Single chat tab: opening a chat from an empty tab moves the chat tab there.
     await act(home, 'tabs.activate', { id: first!.id });
     await act(home, 'tabs.open', { chat: { group: 'g' } });
     const after = await list(home);
     expect(after.tabs.map((tab) => tab.id)).toEqual([chat.id, page.id]);
     expect(after.active).toBe(chat.id);
 
-    // From no tab, the page opens last.
+    // With `from: null`, the page tab is appended.
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: null });
     expect((await list(home)).tabs.map((tab) => tab.page)).toEqual([null, 'help', 'backgrounds']);
 });
@@ -348,7 +347,7 @@ test('a page opened again shows the tab it has, and its title names no chat', as
     expect(opened).toMatchObject({ outcome: { session: page.session } });
     expect(page).toMatchObject({ kind: 'page', page: 'backgrounds', actsOn: chat.id, target: null, title: null });
     expect((await list(home)).active).toBe(page.id);
-    // A page tab starts from the levels below it, unless it is another tab of the page it came from
+    // A page tab gets no statements of its own unless opened from a tab of the same page.
     expect(statements.has(page.session!)).toBe(false);
 
     await act(home, 'tabs.new', {});
@@ -360,7 +359,7 @@ test('a page opened again shows the tab it has, and its title names no chat', as
     }
     expect((await list(home)).tabs).toHaveLength(3);
 
-    // A page acting on no chat acts on none.
+    // A page without `actsOnChat` has `actsOn: null`.
     await act(home, 'tabs.openPage', { page: 'help', from: chat.id });
     expect((await list(home)).tabs.find((tab) => tab.page === 'help')).toMatchObject({ actsOn: null });
 
@@ -396,7 +395,7 @@ test('a page acts on the chat tab the user was in last, unless it targets anothe
     expect(await actsFor()).toBe('sa');
     expect((await list(home)).tabs.find((tab) => tab.id === 'p')).toMatchObject({ actsOn: 'a', target: 'a' });
 
-    // Its target closed, it acts on the chat tab the user was in last again.
+    // Closing the target resets `target`, so it falls back to the last chat tab.
     await act(home, 'tabs.close', { id: 'a' });
     expect((await list(home)).tabs.find((tab) => tab.id === 'p')).toMatchObject({ actsOn: 'b', target: null });
     await act(home, 'tabs.target', { id: 'p', target: 'b' });
@@ -658,7 +657,7 @@ test('splits make groups beside one another, which close back into one', async (
     expect(view.focus).toBe(right);
     expect(rejected(await act(home, 'tabs.split', { id: backgrounds, group: right, side: 'down' }))).not.toBeNull();
 
-    // Another split the same way divides the group's share.
+    // A split in the same direction halves the group's share.
     await act(home, 'tabs.split', { id: help, group: main.id, side: 'right' });
     view = await list(home);
     expect((view.areas.main as Extract<NodeView, { type: 'split' }>).sizes).toEqual([0.25, 0.25, 0.5]);
@@ -666,7 +665,7 @@ test('splits make groups beside one another, which close back into one', async (
     await act(home, 'tabs.resize', { area: 'main', path: [], sizes: [1, 1, 2] });
     expect((await list(home)).areas.main).toMatchObject({ sizes: [0.25, 0.25, 0.5] });
 
-    // A new tab goes to the focused group; moving a group's last tab away closes the group.
+    // `tabs.new` uses the focused group; moving a group's last tab out drops the group.
     await act(home, 'tabs.new', {});
     view = await list(home);
     expect(view.tabs.find((tab) => tab.id === view.active)!.group).toBe(view.tabs.find((t) => t.id === help)!.group);
@@ -722,7 +721,7 @@ test('a plain open of a page shows it in the preview tab, which keeps its sessio
     expect(preview).toMatchObject({ page: 'backgrounds', preview: true });
     expect(view.active).toBe(preview.id);
 
-    // The next plain open of another page replaces it, in its place; of the same page, it is shown again.
+    // A plain open of another page replaces the preview tab in place; of the same page, activates it.
     await act(home, 'tabs.activate', { id: help.id });
     await act(home, 'tabs.openPage', { page: 'characters', area: 'main', from: help.id, preview: true });
     view = await list(home);
@@ -737,7 +736,7 @@ test('a plain open of a page shows it in the preview tab, which keeps its sessio
         outcome: { session: replaced.session },
     });
 
-    // Typing in it, or a double-click on its title, makes it permanent: the next plain open gets a tab of its own.
+    // `tabs.keep` makes it permanent, so the next plain open gets a new tab.
     expect(rejected(await act(home, 'tabs.keep', { id: replaced.id }))).toBeNull();
     expect(rejected(await act(home, 'tabs.keep', { id: 'nope' }))).not.toBeNull();
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: replaced.id, preview: true });
@@ -749,7 +748,7 @@ test('a plain open of a page shows it in the preview tab, which keeps its sessio
         ['backgrounds', true],
     ]);
 
-    // A reload keeps it; with a modifier, a page opens in a permanent tab of its own.
+    // Preview survives a reload; `new: true` opens a permanent tab.
     await tabs.startWindow(user, { home, from: null });
     expect((await list(home)).tabs[3]!.preview).toBe(true);
     await act(home, 'tabs.openPage', { page: 'help', from: null, new: true, preview: true });
@@ -767,7 +766,7 @@ test('a page opens on the tab already showing its subject, else in the preview t
     await act(home, 'tabs.keep', { id: dusk.id });
     await act(home, 'tabs.openPage', { page: 'help', from: null });
 
-    // On no tab: a preview tab, whose session the area then shows the subject in.
+    // With `from: null` and a subject: a preview tab whose session shows the subject.
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: null, subject: 'Dawn', preview: true });
     let view = await list(home);
     const dawn = view.tabs.find((tab) => tab.id === view.active)!;
@@ -782,7 +781,7 @@ test('a page opens on the tab already showing its subject, else in the preview t
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: null, subject: 'Dawn', preview: true });
     expect((await list(home)).active).toBe(dawn.id);
 
-    // Another subject replaces what the preview tab shows, in its session; with no preview, it gets a tab of its own.
+    // Another subject reuses the preview tab and its session; without `preview`, it gets a new tab.
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: null, subject: 'Noon', preview: true });
     view = await list(home);
     expect(view.active).toBe(dawn.id);
@@ -807,7 +806,7 @@ test('one preview tab per group: pinning, moving or splitting a preview tab make
     await act(home, 'tabs.move', { id: await id('characters'), area: 'right', to: 0 });
     expect(await previewOf()).toEqual([]);
 
-    // A side area's group has its own preview tab.
+    // Each group, including a side area's, has its own preview tab.
     await act(home, 'tabs.openPage', { page: 'help', area: 'right', from: null, new: true });
     await act(home, 'tabs.close', { id: await id('characters') });
     await act(home, 'tabs.openPage', { page: 'characters', from: null, preview: true });
@@ -843,7 +842,7 @@ test('a plain open of a chat makes the chat tab the preview tab, which only a ch
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: null, preview: true });
     const page = (await list(home)).tabs[2]!;
 
-    // Refused, it replaces nothing.
+    // A rejected open replaces nothing.
     const refused = await act(home, 'tabs.open', {
         chat: { avatar: 'ivy.png' },
         go: { message: 'gone' },
@@ -860,12 +859,12 @@ test('a plain open of a chat makes the chat tab the preview tab, which only a ch
     expect(view.tabs.map((tab) => tab.page)).toEqual([null, 'help', null]);
     expect(deleted).toEqual([page.session]);
 
-    // Another chat goes to the same tab and session, back and forward kept.
+    // Another chat reuses the chat tab and session, keeping back/forward history.
     await act(home, 'tabs.open', { chat: { group: 'g' }, preview: true });
     view = await list(home);
     expect(view.tabs[2]).toMatchObject({ id: chat.id, session: chat.session, preview: true });
 
-    // A page's plain open leaves the chat tab, permanent now, and takes the preview.
+    // A plain page open makes the chat tab permanent and becomes the preview tab.
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id, preview: true });
     view = await list(home);
     expect(view.tabs.map((tab) => [tab.kind, tab.preview])).toEqual([
@@ -875,7 +874,7 @@ test('a plain open of a chat makes the chat tab the preview tab, which only a ch
         ['page', true],
     ]);
 
-    // An open with a modifier makes the chat tab permanent; one without leaves it as it is.
+    // `preview: false` makes the chat tab permanent; omitted, it is unchanged.
     await act(home, 'tabs.close', { id: view.tabs[3]!.id });
     await act(home, 'tabs.keep', { id: chat.id });
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });

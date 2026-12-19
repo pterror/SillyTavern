@@ -4,8 +4,8 @@ import { useTab, useUi } from '@st/page/context';
 import { VIEW } from '../protocol.ts';
 import type { ListView, Tab } from '../protocol.ts';
 
-// The chat tab the page tab it is drawn in acts on, named, with a picker to target another or to follow the chat tab
-// the user was in last. `home`: the client of the window's home session, which keeps the window's tabs.
+// Picker for the chat tab the enclosing page tab acts on: a specific chat tab, or the last active one. `home`: client
+// of the window's home session, which owns the tab list.
 export function ChatTarget(props: { home: Client }) {
     const { t } = useUi();
     const { id } = useTab();

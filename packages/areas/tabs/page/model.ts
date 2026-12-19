@@ -4,26 +4,26 @@ import { VIEW } from '../protocol.ts';
 import type { Area, Direction, ListView, NodeView, Side, Tab } from '../protocol.ts';
 
 export type OldPage = {
-    // Whether the tab can close now: the old page says why not itself.
+    // Whether the tab may close now; if not, the legacy page tells the user why.
     mayClose(tab: Tab): boolean;
     failed(message: string): void;
-    // A tab is shown: what covers the main area gives way to it.
+    // Called before a tab is shown, so whatever covers main closes.
     shown(): void;
 };
 
-// How a page's tab is drawn: its name, and its icon's Font Awesome class. `bySubject`: the page shows a thing, opened
-// from where the thing is (`tabs.openPage` with `subject`); it has no command that opens it bare.
+// `icon`: Font Awesome class. `bySubject`: the page is only opened for a subject (`tabs.openPage` with `subject`), so
+// it gets no open commands.
 export type PageLabel = { label: string; icon: string; bySubject?: boolean };
 
 export type Many = { which: 'others' | 'right'; of: string } | { which: 'all'; group: string };
 
-// What can be done to a tab now, by name, for its menu and, for the active tab, the palette.
+// An action available on a tab now, for its menu and, for the active tab, the palette.
 export type TabAction = { name: string; label: string; run: () => void };
 
 export const SIDES = ['left', 'right', 'bottom'] as const satisfies readonly Side[];
 
-// The window's tabs as the strips, the list and the palette act on them. Input that shows a tab first tells the old
-// page, as a click outside what covers the main area would.
+// Tab state and actions shared by the strips, the tab list and the palette. Input that shows a tab calls `old.shown()`
+// first, as a click outside whatever covers main would.
 export function tabsModel(options: {
     client: Client;
     old: OldPage;
@@ -59,7 +59,7 @@ export function tabsModel(options: {
         old.shown();
         if (tab.id !== list?.active || list.listOpen) void act('tabs.activate', { id: tab.id });
     };
-    // The tabs `tabs.closeMany` closes, picked as the server picks them, so the old page is asked first about its chat.
+    // Mirrors the server's pick for `tabs.closeMany`, so the legacy page can veto closing its chat first.
     const closing = (list: ListView, many: Many) => {
         const group = many.which === 'all' ? many.group : list.tabs.find((tab) => tab.id === many.of)?.group;
         const tabs = group === undefined ? [] : tabsOf(list, group);
@@ -75,7 +75,6 @@ export function tabsModel(options: {
         if (closed.some((tab) => tab.id === list.active)) old.shown();
         void act('tabs.closeMany', many);
     };
-    // Makes a preview tab permanent, as typing in it or double-clicking its title does.
     const keep = (tab: Tab) => {
         if (tab.preview) void act('tabs.keep', { id: tab.id });
     };
@@ -104,7 +103,7 @@ export function tabsModel(options: {
         const all: Many = { which: 'all', group: tab.group };
         const closes = (many: Many) => list !== undefined && closing(list, many).length > 0;
         const splits = list !== undefined && tabsOf(list, tab.group).length > 1;
-        // The chat tab stays in the main area (`tabs.move`).
+        // The chat tab must stay in main (`tabs.move` rejects otherwise).
         const movesTo = (area: Area) => tab.area !== area && (tab.kind !== 'chat' || area === 'main');
         const capitalized = (name: string) => `${name[0]!.toUpperCase()}${name.slice(1)}`;
         const actions: (TabAction | false)[] = [
@@ -150,7 +149,7 @@ export function tabsModel(options: {
         when: () => activeAction(name) !== undefined,
         run: () => activeAction(name)?.run(),
     });
-    // The tabs each group of `node` shows.
+    // Active tab ids of the groups under `node`.
     const shownIn = (node: NodeView | null): string[] =>
         node === null
             ? []
@@ -159,22 +158,21 @@ export function tabsModel(options: {
                   ? []
                   : [node.active]
               : node.children.flatMap(shownIn);
-    // The shown side area one of whose groups shows a tab of the page, if there is one.
+    // A shown side area with a group whose active tab shows `page`, if any.
     const sideShowing = (list: ListView, page: string) =>
         SIDES.find(
             (side) =>
                 list.shown[side] &&
                 shownIn(list.areas[side]).some((id) => list.tabs.find((tab) => tab.id === id)?.page === page),
         );
-    // Whether the page is in sight: the window's active tab, or shown in a shown side area.
+    // Whether `page` is visible: in the window's active tab, or active in a shown side area.
     const showsPage = (page: string) => {
         const list = view();
         if (!list) return false;
         return list.tabs.find((tab) => tab.id === list.active)?.page === page || sideShowing(list, page) !== undefined;
     };
-    // A page's "open" (the rail's, the palette's): a side area showing the page is hidden, as its rail entry toggles it;
-    // else the tab of it the user was in last is shown, or one is opened (`tabs.openPage`). `separate`: a tab of its
-    // own, opened from the active tab, whatever shows the page.
+    // "Open" from the rail or palette: hides a side area showing the page (the rail entry toggles it); else
+    // `tabs.openPage`. `separate`: always open a new tab from the active tab.
     const openPage = (page: string, separate = false) => {
         const list = view();
         if (!list) return;
@@ -183,7 +181,7 @@ export function tabsModel(options: {
         if (side !== undefined) void act('tabs.showArea', { area: side, shown: false });
         else void act('tabs.openPage', { page, from: list.active, ...(separate ? { new: true } : {}) });
     };
-    // "Open" and "Open in a new tab" for each page, which the rail's entries are.
+    // "Open" and "Open in a new tab" for each page; the rail shows these.
     const pageCommands = (): Command[] =>
         Object.entries(options.pages).flatMap(([page, { label, icon, bySubject }]): Command[] =>
             bySubject === true
@@ -214,7 +212,7 @@ export function tabsModel(options: {
         right: t('Show or hide the right area'),
         bottom: t('Show or hide the bottom area'),
     };
-    // The palette's commands on the tabs: those on the active tab, and showing or hiding each side area holding tabs.
+    // Palette commands: actions on the active tab, and toggles for each side area that has tabs.
     const commands = (): Command[] => [
         { id: 'tab.new', label: t('New tab'), category: t('Tabs'), keys: ['alt+n'], run: () => newTab() },
         paletteAction('pin', t('Pin or unpin tab')),
