@@ -10,7 +10,7 @@ export type Opener = { book: string; entry: string } | null;
 
 export type Where = { message: string; spans: [number, number][] } | { field: string } | { inject: string };
 
-// `thing` null: what has no record of its own to draw by (a removed entry, a card's book).
+// `thing: null` for labels with no record to style by (a removed entry, a card's embedded book).
 export type Label = Named | { thing: null; text: string };
 
 export type PanelEntry = {

@@ -12,7 +12,7 @@ export type Ports = {
 const thingsOf = (labels: Label[]): string[] => labels.flatMap((label) => (label.thing === null ? [] : [label.thing]));
 
 export function activationsArea(ports: Ports) {
-    /** By session, until its tab is gone. */
+    /** Session -> message id; entries are dropped in `sessionClosed`. */
     const open = new Map<string, string>();
     const previewed = new Map<string, string>();
 
@@ -43,7 +43,7 @@ export function activationsArea(ports: Ports) {
                 open.delete(context.session);
                 return { changed: [VIEW] };
             },
-            // The answer carries the preview, which the page reads once it is answered.
+            // The answer carries PREVIEW_VIEW (`opensViews`); the page reads it once answered.
             'activations.preview': async (context, { message }) => {
                 previewed.set(context.session, message);
                 return { changed: [], opensViews: [PREVIEW_VIEW] };
