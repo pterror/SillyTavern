@@ -14,9 +14,8 @@ import { textCount } from './text-count.js';
 /**
  * @typedef {object} CharacterFieldEditorDeps
  * @property {() => import('./macro-values.js').MacroScope} macroScope
- * @property {(styleScope: string) => string} notesStyleScope the scope a card's creator's notes limit their styles to,
- *   given the element they are previewed in
- * @property {() => boolean} autoSavesEdits whether an edit saves itself as it is typed
+ * @property {(styleScope: string) => string} notesStyleScope style scope for creator notes previewed in `styleScope`
+ * @property {() => boolean} autoSavesEdits true if field edits autosave while typing
  * @property {(strings: TemplateStringsArray, ...values: any[]) => string} t
  * @property {(macroName: string) => import('./macro-pill.js').MacroPerson | null} macroPerson
  * @property {number} autoSaveTimeout
@@ -30,7 +29,7 @@ import { textCount } from './text-count.js';
  * @property {(value: string) => Promise<boolean>} saveCharacterNoteField
  * @property {(value: string) => Promise<boolean>} saveExampleMessagesField
  * @property {(title: string, text: string) => Promise<boolean>} confirmDiscard
- * @property {(id: string) => void} [onEdited] hears each edit of a field's text
+ * @property {(id: string) => void} [onEdited] called on every text change
  * @property {(id: string) => void} [onEditStart]
  * @property {(id: string) => void} [onEditEnd]
  * @property {() => string} [editorKey]
@@ -44,8 +43,8 @@ const typedName = () => String($('#character_name_pole').val() ?? '');
 /**
  * @typedef {object} EditableField
  * @property {() => (value: string, options?: { confirmed?: boolean }) => Promise<boolean>} save
- * @property {'greeting' | 'notes' | 'literal'} kind how its text is drawn
- * @property {string} [styleScope] where a notes field's styles apply
+ * @property {'greeting' | 'notes' | 'literal'} kind render mode passed to cardTextSetup()
+ * @property {string} [styleScope] style scope for a 'notes' field
  */
 
 /** @type {Record<string, EditableField>} */
@@ -64,8 +63,8 @@ const FIELDS = {
 /**
  * @param {string} id
  * @param {MacroValues} values
- * @param {import('./message-text.js').StyleScope} own the scope of the place the field's text is shown in, for a field
- *   whose styles apply only there
+ * @param {import('./message-text.js').StyleScope} own scope of the element showing the text; used when the field has
+ *   no `styleScope`
  * @returns {import('./chat-text/surface.js').TextSetup}
  */
 function fieldSetup(id, values, own) {
@@ -106,7 +105,7 @@ function putValue(id, value) {
     getTextarea(id).val(String(value ?? ''));
 }
 
-// Form values retain the portable card text; the preview and editor hide the prefix.
+// Form values keep the card's {{original}} prefix; the preview and editor hide it.
 const originalPrefixes = new Map();
 const originalSaves = new Set();
 const ORIGINAL_MACRO = /\{\{original\}\}/i;
@@ -244,7 +243,7 @@ export function beginEdit(id, at = 0) {
 
 let fieldEditor = null;
 
-/** The shared editor is a widget inside a host owned and disposed by Solid. */
+/** Mounts the shared editor into `host`; Solid owns and disposes the host. */
 function mountFieldEditor(host, id, text, at) {
     const values = new MacroValues(() => macroScopeOf(id));
     const scope = ownStyleScope();
@@ -261,7 +260,7 @@ function mountFieldEditor(host, id, text, at) {
                 parent: host, setup: fieldSetup(id, values, scope), macroValue: values.valueOf, macroValues: values, speaker: '',
                 person: name => withFilledAbout(deps.macroPerson(name), name, values.aboutOf), initial: text,
                 edited: edited => fieldEdited(id, edited),
-                save: async saved => { if (!await FIELDS[id].save()(originalValue(id, saved))) throw new Error('The field was not saved'); },
+                save: async saved => { if (!await FIELDS[id].save()(originalValue(id, saved))) throw new Error(`save: ${id} not saved`); },
                 className: `field_editor ${classes}`, placeholder: config.placeholder,
                 presetContext: () => ({ characterName: typedName() }),
             });
@@ -270,7 +269,7 @@ function mountFieldEditor(host, id, text, at) {
             if (await valuesLearned && !holder.ended) holder.editor.redraw();
         } catch (error) {
             if (holder.ended) return;
-            console.error('The editor could not be loaded', error);
+            console.error('mountFieldEditor: failed to load editor', error);
             toastr.error(deps.t`The editor could not be loaded.`);
             if (activeEdit?.id === id) endEdit();
         }
@@ -292,7 +291,7 @@ function unmountFieldEditor() {
 }
 
 /**
- * Takes an edit of a field's text into its form value and draft, autosaving it when that is on
+ * Writes edited text to the form value and draft; schedules an autosave if enabled.
  * @param {string} id
  * @param {string} text
  */
@@ -327,7 +326,7 @@ function cancelAutoSave() {
 }
 
 /**
- * Saves the text of the field's editor after a pause in its edits
+ * Debounced save of the editor text, after deps.autoSaveTimeout.
  * @param {string} id
  */
 function scheduleAutoSave(id) {
@@ -338,7 +337,7 @@ function scheduleAutoSave(id) {
         if (!editor) return;
         const value = originalValue(id, editor.text());
         const save = editor.save().then(() => true, (error) => {
-            console.error('Field autosave failed', { id, error });
+            console.error('scheduleAutoSave: save failed', { id, error });
             return false;
         });
         autoSaveInFlight = save;
@@ -396,7 +395,7 @@ function writeDraft(id, text, stored) {
         if (text === stored) localStorage.removeItem(key);
         else localStorage.setItem(key, text);
     } catch {
-        // Browser storage may be unavailable; the edit itself still holds the text.
+        // localStorage may be unavailable; the draft is only a backup of the open edit.
     }
 }
 
@@ -407,7 +406,7 @@ function clearDraft(id) {
     try {
         localStorage.removeItem(key);
     } catch {
-        // Nothing to forget.
+        // localStorage unavailable: no draft to clear.
     }
 }
 
@@ -449,7 +448,7 @@ function scheduleOutsideWriteSave(id, value) {
     outsideWrites.set(id, entry);
     const run = (/** @type {string} */ text) => FIELDS[id].save()(text)
         .catch((error) => {
-            console.error('Saving a field written by code failed', { id, error });
+            console.error('scheduleOutsideWriteSave: save failed', { id, error });
         })
         .then(() => {
             if (entry.next === null) {
@@ -512,9 +511,9 @@ async function confirmEdit() {
 }
 
 /**
- * Ends the edit of a field, putting back its saved text whatever the autosave setting.
+ * Ends the edit and restores the saved text, regardless of autosave.
  * @param {string} id
- * @returns {boolean} whether that field was in edit and is no longer
+ * @returns {boolean} false if the field wasn't in edit or is mid-save
  */
 export function discardFieldEdit(id) {
     if (!isFieldInEdit(id) || activeEdit.saving) return false;
@@ -568,7 +567,7 @@ async function escapeEdit() {
  * @param {'confirm'|'escape'} key
  * @returns {boolean}
  */
-/** @returns {boolean} whether a character field is being edited where it can be seen */
+/** @returns {boolean} true if a character field is in edit and its panel is visible */
 export function fieldEditOpen() {
     return activeEdit !== null && activeEdit !== undefined && getPanel(activeEdit.id).is(':visible');
 }
@@ -651,7 +650,7 @@ function initTabSwitchGuard() {
         hidden: true,
         when: () => document.activeElement instanceof HTMLInputElement && document.activeElement.matches(TAB_RADIO) && editingTab() !== null,
         run: (event) => {
-            // Space only selects the focused tab, which may be the edited one
+            // Space on the edited field's own tab is allowed: it only selects it.
             const radio = /** @type {HTMLInputElement} */ (document.activeElement);
             if (event instanceof KeyboardEvent && event.code === 'Space' && !blocks(radio.value)) return false;
             flashEditControls();
@@ -713,7 +712,7 @@ async function changeOriginal(id, checked) {
         if (!await FIELDS[id].save()(value) && deps.editorKey() === owner) putValue(id, previous);
     } catch (error) {
         if (deps.editorKey() === owner) putValue(id, previous);
-        console.error('Saving the default prompt option failed', { id, error });
+        console.error('changeOriginal: save failed', { id, error });
         toastr.error(deps.t`The default prompt option could not be saved.`);
     } finally {
         originalSaves.delete(id);

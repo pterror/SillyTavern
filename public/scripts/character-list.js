@@ -41,7 +41,7 @@ const fieldLabels = { name: 'Name', tag: 'Tag name', creator: 'Creator', descrip
 const rangeLabels = { create_date: 'Created', date_last_chat: 'Last chat', chat_size: 'Chat history size', data_size: 'Card length' };
 
 /**
- * The sorts every list offers, after its own. `search` is relevance, offered while searching.
+ * Built-in sorts, offered after a list's own `sorts`. `search` (relevance) is only offered while searching.
  * @returns {{ value: string, field: string, order: string, rule: string | undefined, label: string,
  *   search: boolean }[]}
  */
@@ -61,7 +61,7 @@ function characterSorts() {
  * @typedef {object} Entity
  * @property {Character|Group|import('./scripts/tags.js').Tag|import('./query-hashes-binary.js').LeadRow|*} item
  * @property {string|number} id
- * @property {'character'|'group'|'tag'|'folder'} type `folder`: an entry for a folder case (a closed folder, or "none", the rest)
+ * @property {'character'|'group'|'tag'|'folder'} type `folder`: a closed folder, or 'none' for everything outside closed folders
  * @property {Entity[]?} [entities=null]
  * @property {number|string?} [hidden=null]
  * @property {number|string?} [total=null]
@@ -78,8 +78,8 @@ function characterSorts() {
  */
 
 /**
- * Where a list is drawn: its controls' and rows' elements. `searchForm` and `searchButton`, when given, are the search
- * form the button shows and hides. A list without a bulk selection has no `bulk`.
+ * Mount points for a list's controls and rows. `searchButton` toggles `searchForm`. `bulk` is omitted when the list
+ * has no bulk selection.
  * @typedef {object} CharacterListHosts
  * @property {HTMLElement} rows
  * @property {HTMLElement} pagination
@@ -95,62 +95,57 @@ function characterSorts() {
 
 /**
  * @typedef {object} CharacterListOptions
- * @property {import('./view-state.js').ViewHandle} view its view settings: a key family, as a session resolves them
- * @property {string} [idPrefix] put before its controls' element ids, so that no two lists drawn at once share one
- * @property {() => boolean} [showing] whether it is shown: a hidden list refreshes when shown, and its rows aren't read;
- *   by default, whether its rows are drawn on the page
- * @property {(favs: any[]) => void} [showFavs] draws the favorites each page comes with (a favorites strip); none are
- *   asked for without it
- * @property {(grid: boolean) => void} [showGrid] draws the gallery's rows as a grid, or not
- * @property {string} [label] what it lists, in messages about it ("the characters to add to a group"); the
- *   character list by default
- * @property {() => Pick<import('./character-repository.js').CharacterQueryFilter, 'ids' | 'excludeIds'>} [scope] the
- *   part of the library it lists, read at each query; all of it by default
- * @property {boolean} [groups] whether it lists groups (and offers their filter); true by default
- * @property {ListSort[]} [sorts] sorts it offers before the character list's, ordered in the browser
- * @property {string} [nameStyles] the place its names' looks are kept under; the character list's by default
- * @property {false | ListBulkAction[]} [bulk] its bulk selection's own actions, in place of the character list's
- *   (favorite, tag, duplicate, persona, delete); false: it has no bulk selection
- * @property {'browser' | 'group'} [rows] how its rows are drawn: as the character list's, or as the group editor's,
- *   with their member actions (`rowAction`)
- * @property {(entity: Entity) => Record<string, unknown>} [rowFields] what its rows show
- *   besides a character's own fields (a member's state)
- * @property {(id: string, action: string) => Promise<void>} [rowAction]
- *   runs a row's action, for rows drawn as the group editor's
- * @property {{ sizes: number[], label: string, size: number }} [pageSizes] the page sizes it offers, what its page
- *   size control is called, and its size until one is chosen; the character list's by default
- * @property {string} [searchLabel] what its search box is called, for assistive technology
+ * @property {import('./view-state.js').ViewHandle} view view settings for this list's session
+ * @property {string} [idPrefix] prefix for control element ids, so lists mounted at once don't collide
+ * @property {() => boolean} [showing] false while hidden: no rows are marked read and the list refreshes when shown
+ *   again. Default: the rows element is connected and laid out.
+ * @property {(favs: any[]) => void} [showFavs] renders the favorites strip; favorites aren't queried without it
+ * @property {(grid: boolean) => void} [showGrid] toggles grid layout
+ * @property {string} [label] noun used in messages ("the characters to add to a group"); default: the character list
+ * @property {() => Pick<import('./character-repository.js').CharacterQueryFilter, 'ids' | 'excludeIds'>} [scope]
+ *   restricts the query; read on every query. Default: the whole library.
+ * @property {boolean} [groups] include groups and the group filter; default true
+ * @property {ListSort[]} [sorts] client-side sorts, offered before the built-in ones
+ * @property {string} [nameStyles] name style key; default LIST_NAME_STYLES
+ * @property {false | ListBulkAction[]} [bulk] replaces the default bulk actions (favorite, tag, duplicate, persona,
+ *   delete); false disables bulk selection
+ * @property {'browser' | 'group'} [rows] row template: character browser, or group editor rows with `rowAction`
+ * @property {(entity: Entity) => Record<string, unknown>} [rowFields] extra row fields beyond the character's own
+ *   (e.g. member state)
+ * @property {(id: string, action: string) => Promise<void>} [rowAction] handler for 'group' rows' actions
+ * @property {{ sizes: number[], label: string, size: number }} [pageSizes] page size options, control label and
+ *   default size; default: the character list's
+ * @property {string} [searchLabel] accessible name of the search box
  */
 
 /**
- * A sort a list orders in the browser: it asks for every row (sorted by name) and orders and pages them itself.
- * Folder rows stay first.
+ * Client-side sort: the list fetches all rows sorted by name, then sorts and pages them locally. Folder rows stay
+ * first.
  * @typedef {object} ListSort
- * @property {string} field its value in the list's view settings (`sort_field`), in order `asc`
+ * @property {string} field value stored in view setting `sort_field` (always with order `asc`)
  * @property {string} label
  * @property {(a: Entity, b: Entity) => number} compare
  */
 
 /**
- * An action on a list's bulk selection.
  * @typedef {object} ListBulkAction
- * @property {string} id its command's is `characters.bulk.<id>`
+ * @property {string} id command id is `characters.bulk.<id>`
  * @property {string} label
- * @property {string} icon its Font Awesome class
- * @property {(avatars: string[]) => Promise<void>} run takes the selected characters, a page of them at a time
+ * @property {string} icon Font Awesome class
+ * @property {(avatars: string[]) => Promise<void>} run called once per page of selected avatars
  */
 
-/** @type {Set<CharacterList>} every list on the page */
+/** @type {Set<CharacterList>} */
 const lists = new Set();
 
-/** @returns {CharacterList[]} every character list on the page */
+/** @returns {CharacterList[]} */
 export function characterLists() {
     return [...lists];
 }
 
 /**
  * @param {FilterHelper} filterHelper
- * @returns {CharacterList | undefined} the list filtered by it
+ * @returns {CharacterList | undefined} the list using `filterHelper`
  */
 export function characterListOf(filterHelper) {
     return [...lists].find(list => list.filter === filterHelper);
@@ -209,19 +204,18 @@ function isApproxTotal(total) {
     return typeof total === 'string' && total.startsWith('~');
 }
 
-/** The bulk selection's handler of each of the character list's bulk actions. */
+/** Default bulk action id -> BulkEditOverlay method name. */
 const BULK_HANDLERS = Object.freeze({
     favorite: 'handleContextMenuFavorite', tag: 'handleContextMenuTag', duplicate: 'handleContextMenuDuplicate',
     persona: 'handleContextMenuPersona', delete: 'handleContextMenuDelete',
 });
 
-/** @type {WeakSet<CharacterList>} the lists last refreshed on being shown, and not hidden since as far as is known */
+/** @type {WeakSet<CharacterList>} lists refreshed when last shown and not known to be hidden since */
 const listsShowing = new WeakSet();
 
 /**
- * A character list: its view (search, filters, sort, page, place, saved view, selection) kept in its view settings,
- * the page it shows, and the controls and rows it draws. A page tab or the group editor makes one, for its session,
- * and mounts it into its hosts.
+ * Creates a paged character list. Search, filters, sort, page, scroll place, saved view and selection persist in
+ * `view`. Used by Characters page tabs and the group editor, each per session; call mount() with its hosts.
  * @param {CharacterListOptions} options
  */
 export function createCharacterList({
@@ -231,13 +225,13 @@ export function createCharacterList({
 }) {
     let disposed = false;
     /**
-     * Whether its view settings are read: until then a print (another list's, a sync's) would draw the first page and
-     * keep it as the place.
+     * False until start() reads view settings. Prints before then (from syncs or other lists) are skipped, since they
+     * would render page 1 and overwrite the saved place.
      */
     let viewRead = false;
     /** @type {CharacterListHosts | null} */
     let hosts = null;
-    /** @type {{ dispose(): void } & Record<string, any> | null} what the page drew of a list it was asked to draw */
+    /** @type {{ dispose(): void } & Record<string, any> | null} UI handle from newUi().characterBrowser, once mounted */
     let drawn = null;
     /** @type {import('./BulkEditOverlay.js').BulkEditOverlay | null} */
     let bulkSelection = null;
@@ -248,21 +242,21 @@ export function createCharacterList({
         return !!rows && rows.isConnected && rows.getClientRects().length > 0;
     });
 
-    // ----- Its place: the row at its top, as the person left it -----
+    // ----- Scroll place: the row at the top of the viewport -----
 
     let saveCharactersPage = 0;
     let saveCharactersTotal = 0;
     let resetListPositionOnNextPrint = false;
-    /** @type {import('./list-place.js').ListPlace | null} what the list shows at its top, as the person left it */
+    /** @type {import('./list-place.js').ListPlace | null} row at the top of the viewport, as last scrolled by the user */
     let listPlace = null;
     let listPlaceRead = false;
     let pageRead = false;
-    /** Until its first page is drawn, the list's prints resume the place it kept. */
+    /** True until the first page is drawn; prints until then restore the saved place. */
     let resumingListPlace = true;
     const storeListPlace = debounce(() => view.set('place', listPlace ?? undefined), debounce_timeout.quick);
     /** @type {ResizeObserver | null} */
     let listResize = null;
-    /** Set from a resize of the list or its rows until two frames pass without one: its scrolls are the layout's. */
+    /** rAF id, nonzero from a resize until two frames pass without one; scrolls in that window come from layout. */
     let listLayoutMoving = 0;
 
     /** @param {import('./list-place.js').ListPlace | null} place */
@@ -278,7 +272,7 @@ export function createCharacterList({
 
     /**
      * @param {HTMLElement} list
-     * @returns {boolean} whether the list now shows its place
+     * @returns {boolean} false if there is no place or its row isn't rendered
      */
     function showListPlace(list) {
         if (!listPlace || !listShowsRows(list)) return false;
@@ -298,7 +292,7 @@ export function createCharacterList({
     }
 
     /**
-     * Waits for two frames without a resize; then a list without a place takes what it shows as its place.
+     * After two frames without a resize, records the current viewport as the place if none is set.
      * @param {HTMLElement} list
      */
     function settleListLayout(list) {
@@ -312,8 +306,8 @@ export function createCharacterList({
     }
 
     /**
-     * A scroll the place doesn't account for, while the layout holds still, is the person's and moves the place; one
-     * that only clamps the place against a shorter list does not.
+     * Updates the place on user scrolls. Ignores scrolls during layout changes and scrolls that only clamp the place
+     * to a shorter list.
      */
     function onListScroll() {
         const list = rowsElement();
@@ -333,16 +327,16 @@ export function createCharacterList({
         if (place) setListPlace(place);
     }
 
-    // ----- Its view: search, filters and sort -----
+    // ----- View: search, filters and sort -----
 
     const printDebounced = debounce(() => { void print(false); }, DEFAULT_PRINT_TIMEOUT);
     const filter = new FilterHelper(printDebounced);
-    /** @type {Partial<import('./character-view.js').CharacterView> | null} what the search box has, not yet applied */
+    /** @type {Partial<import('./character-view.js').CharacterView> | null} search box input not yet applied */
     let pendingSearchView = null;
     const debouncedSearch = debounce(() => flushPendingSearch());
     let searchSortAvailable = false;
     let searchSortSelected = false;
-    /** @type {ReturnType<typeof searchReadDivider> | null} made at its first page, once its view settings are read */
+    /** @type {ReturnType<typeof searchReadDivider> | null} created on the first page, after restoreView() */
     let readDivider = null;
 
     function flushPendingSearch() {
@@ -352,12 +346,12 @@ export function createCharacterList({
     }
 
     /**
-     * The list's sort as kept, apart from relevance while searching: `order` 'random' for a random order.
+     * Sort stored in view settings (never 'search'). `order` is 'random' for random sort.
      * @returns {{ field: string, order: string, rule: string | null }}
      */
     function sortKept() {
         const rule = view.get('sort_rule', null);
-        // A family's declaration may default to another sort than the name (the group members', to their order).
+        // The view family's schema may set a different default (group members default to member order).
         const field = view.get('sort_field', schemaOf(view.name('sort_field'))?.default ?? 'name');
         const order = String(view.get('sort_order', 'asc'));
         return { field: String(field), order, rule: typeof rule === 'string' ? rule : null };
@@ -383,7 +377,7 @@ export function createCharacterList({
             searchSort: searchSortAvailable, random: kept.order === 'random' });
     }
 
-    /** @returns {ReturnType<typeof characterSorts>} the sorts it offers: its own, then the character list's */
+    /** @returns {ReturnType<typeof characterSorts>} `listSorts`, then characterSorts() */
     function allSorts() {
         return [
             ...listSorts.map(sort => ({
@@ -397,7 +391,7 @@ export function createCharacterList({
     /** @param {string | undefined} field */
     const browserSort = field => listSorts.find(sort => sort.field === field);
 
-    /** @param {string} value one of the sorts' values (`field:order`) */
+    /** @param {string} value `field:order` from allSorts() */
     function setSort(value) {
         const sort = allSorts().find(sort => sort.value === value);
         if (!sort) return;
@@ -456,8 +450,8 @@ export function createCharacterList({
     }
 
     /**
-     * Keeps what the filter holds of the view: its search and tag, favorites and groups filters (the rest is kept as
-     * it changes).
+     * Saves the FilterHelper-held parts of the view (search, tag, favorites and group filters) to view settings. The
+     * other parts are saved as they change.
      * @param {import('./character-view.js').CharacterView} current
      */
     function keepView(current) {
@@ -473,7 +467,7 @@ export function createCharacterList({
         view.set('tag_filters', any ? filters : undefined);
     }
 
-    /** Puts what the view settings keep of the search and filters into the filter, and takes up the selection. */
+    /** Loads search and filters from view settings into `filter`, and restores the bulk selection. */
     function restoreView() {
         const search = view.get('search', '');
         filter.setFilterData(FILTER_TYPES.SEARCH, typeof search === 'string' ? search : '', true);
@@ -553,7 +547,7 @@ export function createCharacterList({
     }
 
     /**
-     * A change of the filter from the person (a tag bar's chip): what the search box has is applied first.
+     * Applies a user filter change (e.g. a tag chip), flushing pending search box input first.
      * @param {string} filterType
      * @param {any} data
      */
@@ -564,8 +558,8 @@ export function createCharacterList({
     }
 
     /**
-     * Its query for a view. Groups are asked to be left out by `group: false`, not by leaving out `includeGroups`,
-     * which folder rows need. Under a sort ordered in the browser, the server sorts by name and `order` is that sort.
+     * Builds the query for `shown`. Groups are excluded with `group: false` rather than by omitting `includeGroups`,
+     * which folder rows need. For a client-side sort, the server sorts by name and the ListSort is returned as `order`.
      * @param {import('./character-view.js').CharacterView} shown
      * @returns {{ filter: import('./character-repository.js').CharacterQueryFilter,
      *   sort: import('./character-repository.js').CharacterQuerySort | undefined, order?: ListSort }}
@@ -603,7 +597,7 @@ export function createCharacterList({
         return { filter: favFilter, sort: fallback ? fallbackSort(favFilter) : sort, pageSize: HOTSWAP_FAVS_LIMIT };
     }
 
-    // ----- Its page -----
+    // ----- Page -----
 
     let listPageSize = 25;
     let activeListQuery = null;
@@ -616,7 +610,7 @@ export function createCharacterList({
     /** @type {CharacterListPageContext} */
     let listPageContext = { query: null, queryKey: '', pageOffset: 0, total: 0, totalApprox: false };
 
-    /** @returns {(import('/ui/entry.js').NewUi['characterBrowser']) | null} the controls and rows the page drew */
+    /** @returns {(import('/ui/entry.js').NewUi['characterBrowser']) | null} null until mounted */
     function listUi() {
         return /** @type {any} */ (drawn);
     }
@@ -647,7 +641,7 @@ export function createCharacterList({
         return true;
     }
 
-    /** @returns {Map<string, string[]>} the tags of each row drawn from a server answer, not from the held stores */
+    /** @returns {Map<string, string[]>} tag ids of rendered rows not in charactersStore/groupsStore, by id */
     function uncachedRowTagIds() {
         /** @type {Map<string, string[]>} */
         const found = new Map();
@@ -693,7 +687,7 @@ export function createCharacterList({
 
     const refreshSaved = debounce(() => onVisible(), 100);
 
-    /** @param {boolean} [fullRefresh] the first page, at its top */
+    /** @param {boolean} [fullRefresh] reset to page 1, scrolled to top */
     async function print(fullRefresh = false) {
         if (disposed || !viewRead || !listUi()) return;
         if (!listPlaceRead) {
@@ -724,9 +718,9 @@ export function createCharacterList({
     }
 
     /**
-     * The repository retains its cache, query pins and fresh-answer callbacks. Solid owns the DOM.
-     * `keepScroll`, or a reload of the same page, keeps the list's place: when its row has moved to another page of the
-     * same query (and `follow`), that page is loaded instead.
+     * The repository owns caching, query pins and onFresh callbacks; Solid owns the DOM.
+     * With `keepScroll`, or when reloading the same page, the scroll place is kept. If the place's row moved to another
+     * page of the same query and `follow` is set, that page is loaded instead.
      */
     async function loadPage(page, size, { reset = false, keepScroll = false, follow = true } = {}) {
         const rows = rowsElement();
@@ -825,7 +819,7 @@ export function createCharacterList({
     }
 
     /**
-     * Every row of a query under a sort ordered in the browser, in that order.
+     * Fetches all rows for a client-side sort and sorts them with `query.order`; folder rows stay first.
      * @param {ReturnType<typeof listQuery>} query
      * @param {import('./character-repository.js').CharacterQuerySort | undefined} sort
      */
@@ -849,7 +843,7 @@ export function createCharacterList({
     }
 
     /**
-     * A page of a query under a sort ordered in the browser, as the repository answers one.
+     * One page of browserSortedRows(), shaped like a repository query result.
      * @param {ReturnType<typeof listQuery>} query
      * @param {import('./character-repository.js').CharacterQuerySort | undefined} sort
      * @param {number} page
@@ -904,7 +898,7 @@ export function createCharacterList({
     /**
      * @param {(entity: Entity) => boolean} isEntity
      * @param {number} size
-     * @returns {Promise<number>} the page of the list it is on, or -1
+     * @returns {Promise<number>} 1-based page of the first match, or -1
      */
     async function findPage(isEntity, size) {
         const query = listQuery(getView());
@@ -927,9 +921,9 @@ export function createCharacterList({
     }
 
     /**
-     * Turns to the page of the first row `isEntity` matches and scrolls the row into view, as its place.
+     * Loads the page of the first row matching `isEntity`, scrolls it into view and makes it the place.
      * @param {(entity: Entity) => boolean} isEntity
-     * @returns {Promise<HTMLElement | null>} the row, or null when the list doesn't show it
+     * @returns {Promise<HTMLElement | null>} null if no row matches or it isn't rendered
      */
     async function reveal(isEntity) {
         const page = await findPage(isEntity, listPageSize);
@@ -944,7 +938,7 @@ export function createCharacterList({
         return row;
     }
 
-    // ----- Its saved views and folders -----
+    // ----- Saved views and folders -----
 
     /**
      * @param {string} id
@@ -962,7 +956,7 @@ export function createCharacterList({
 
     /** @type {ReturnType<typeof createSavedViews> | null} */
     let savedViewsMade = null;
-    /** Made at first use. */
+    /** Lazily created. */
     const savedViews = () => savedViewsMade ??= createSavedViews({
         getView,
         setView: shown => setView(shown),
@@ -980,7 +974,7 @@ export function createCharacterList({
     /** @type {(() => void) | null} */
     let unwatchTagBar = null;
 
-    /** Shows the rest case when the folder whose case is shown is no longer a closed folder. */
+    /** Resets `folderCase` to 'none' if the shown folder is no longer a closed folder. */
     async function leaveMissingFolderCase() {
         const folderCase = getView().folderCase;
         if (folderCase === 'none') return;
@@ -988,7 +982,7 @@ export function createCharacterList({
         if (folder === null && getView().folderCase === folderCase) setView({ folderCase: 'none' });
     }
 
-    // ----- Its bulk selection, tag bar, search form and gallery -----
+    // ----- Bulk selection, tag bar, search form and grid -----
 
     /** @returns {import('./BulkEditOverlay.js').BulkEditOverlay} */
     function bulk() {
@@ -1014,13 +1008,13 @@ export function createCharacterList({
     const onPageHide = () => flushPendingSearch();
 
     /**
-     * Takes its hosts and answers the ports its controls and rows act through.
+     * Stores `given` as the hosts and returns the callbacks the mounted UI calls.
      * @param {CharacterListHosts} given
      */
     function ports(given) {
         hosts = given;
         const rows = given.rows;
-        // The list keeps its place by the row at its top; the browser's own anchoring would move it by another node.
+        // Scroll place is tracked by the top row; native scroll anchoring would anchor to a different node.
         rows.style.overflowAnchor = 'none';
         rows.addEventListener('scroll', onListScroll, { passive: true });
         listResize = new ResizeObserver(() => onListResize(rows));
@@ -1102,7 +1096,7 @@ export function createCharacterList({
         idPrefix,
         label,
         groups,
-        /** the controls and rows the page drew, null until then */
+        /** null until mounted */
         ui: listUi,
         rowsElement,
         tagFiltersElement: () => hosts?.tagFilters ?? null,
@@ -1130,7 +1124,7 @@ export function createCharacterList({
         resetPositionOnNextPrint() { resetListPositionOnNextPrint = true; },
         showing: isShowing,
         onVisible,
-        /** a character it may show was saved: its row now, then its page again, which the edit may change */
+        /** Updates the row now, then re-queries the page, since the edit may change filtering or order. */
         saved(id) {
             updateRow(id);
             refreshSaved();
@@ -1138,22 +1132,22 @@ export function createCharacterList({
         fetchMark: () => listRequest,
         /** @param {number} mark from `fetchMark` */
         fetchedSince: mark => listRequest !== mark,
-        /** its tag bar's state the view settings don't keep: whether it lists more than the first used tags */
+        /** Tag bar state not persisted in view settings: whether it shows all tags or only the first few. */
         tagBar: { expanded: false },
         tagBarShown: () => view.get('tag_bar_shown', false) === true,
         /** @param {boolean} shown */
         setTagBarShown(shown) { view.set('tag_bar_shown', shown); },
-        /** what the tags' folder navigation asks of it */
+        /** Callbacks for tag folder navigation. */
         folders: {
             /** @param {string} folderCase */
             show: folderCase => setView({ folderCase }),
             read: () => getView().folderCase,
-            /** which closed folders there are, or how they are named or ordered, may have changed */
+            /** Call when closed folders may have been added, removed, renamed or reordered. */
             listChanged: () => {
                 printDebounced();
                 void leaveMissingFolderCase();
             },
-            /** @param {string} tagId whether it draws the tag as a folder entry or shows its folder case */
+            /** @param {string} tagId true if the tag is the shown folder or rendered as a folder row */
             shows: tagId => getView().folderCase === tagId || renderedPageEntities.some(entity => entity.type === 'folder' && entity.id === tagId),
         },
         grid: () => view.get('grid', true) !== false,
@@ -1165,14 +1159,13 @@ export function createCharacterList({
         savedViews,
         ports,
         /**
-         * Takes up what the view settings keep before the list is first drawn: its search, filters, selection and
-         * saved view.
+         * Restores search, filters, selection and saved view from view settings. Call before the first print.
          */
         restore() {
             restoreView();
             savedViews().apply();
         },
-        /** Its first page is drawn: prints stop resuming the place it kept; the saved view is read from the server */
+        /** Call after the first page is drawn: stops place restoring and loads the saved view from the server. */
         async ready() {
             resumingListPlace = false;
             showSearchForm(view.get('search_form_visible', false) === true);
@@ -1180,11 +1173,10 @@ export function createCharacterList({
             await savedViews().restore();
         },
         /**
-         * Draws it into `given`, for a list another surface makes (a page tab, the group editor): its controls and
-         * rows, in its session.
+         * Mounts the list's controls and rows into `given`, scoped to the view's session.
          * @param {CharacterListHosts} given
-         * @param {{ region?: HTMLElement }} [where] the element holding the whole list, which its bulk commands act in;
-         *   its rows' parent when absent
+         * @param {{ region?: HTMLElement }} [where] element containing the whole list, where bulk commands apply;
+         *   default: the rows' parent
          */
         mount(given, { region } = {}) {
             const givenPorts = ports(given);
@@ -1197,8 +1189,8 @@ export function createCharacterList({
             printListTagFilters(list);
         },
         /**
-         * Reads its view settings and draws its first page, once mounted. The old page's settings are read with the
-         * page and again as its chat changes: a list in its session reads none.
+         * Reads view settings and draws the first page; call after mount(). Session views are refreshed from the server
+         * first; the legacy page's view settings already load with the page settings.
          */
         async start() {
             if (view.session !== undefined) await view.refresh();
@@ -1230,14 +1222,14 @@ export function createCharacterList({
 /** @typedef {ReturnType<typeof createCharacterList>} CharacterList */
 
 /**
- * Prints every list again soon: the page each shows, at its place. It shares each list's own debounce, so that a list
- * asked by both prints once.
+ * Debounced reprint of every list at its current page and place. Uses each list's own debounce, so overlapping calls
+ * print once.
  */
 export function printCharactersDebounced() {
     for (const list of characterLists()) list.printDebounced();
 }
 
-/** @param {boolean} [fullRefresh] each list's first page, at its top */
+/** @param {boolean} [fullRefresh] reset each list to page 1, scrolled to top */
 export async function printCharacters(fullRefresh = false) {
     await Promise.all(characterLists().map(list => list.print(fullRefresh)));
 }
@@ -1277,7 +1269,7 @@ export function characterSaved(character) {
 }
 
 /**
- * @returns {Map<string, string[]>} the tags of each row the lists drew from a server answer, not from the held stores
+ * @returns {Map<string, string[]>} tag ids of rendered rows not in the stores, across all lists
  */
 export function getUncachedRowTagIds() {
     const found = new Map();
@@ -1298,7 +1290,7 @@ export function redrawUncachedRows() {
     for (const list of characterLists()) list.redraw();
 }
 
-/** @param {string} id a deleted character's */
+/** @param {string} id avatar of a deleted character */
 export function removeCharacterListRow(id) {
     let removed = false;
     for (const list of characterLists()) removed = list.removeRow(id) || removed;
@@ -1306,14 +1298,14 @@ export function removeCharacterListRow(id) {
 }
 
 /**
- * Turns every list to the page it shows again, at its place, as after a change that may move rows across pages.
+ * Reloads each list's current page at its place, for changes that may move rows between pages.
  */
 export async function refreshCharacterListPages() {
     await Promise.all(characterLists().map(list => (list.refreshCurrentPage() ? undefined : list.print(false))));
 }
 
 
-/** What may cover a list changed (a drawer opened or closed): a list shown since is told, as a hidden one refreshes. */
+/** Call when a drawer opens or closes: lists that became visible get onVisible(). */
 export function onCharacterListsMaybeVisible() {
     for (const list of characterLists()) {
         const showing = list.showing();
@@ -1524,13 +1516,13 @@ async function fetchChangesPage(sinceSeq) {
         signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS),
     });
     if (!changesResponse.ok) {
-        throw new Error(`Failed to fetch character changes: ${changesResponse.statusText}`);
+        throw new Error(`/api/characters/changes failed: ${changesResponse.statusText}`);
     }
     return changesResponse.json();
 }
 
 /**
- * @returns {Promise<boolean>} Whether a held character changed.
+ * @returns {Promise<boolean>} true if a character in charactersStore was updated or deleted
  */
 async function syncCached() {
     if (changesSeq === null) return false;
@@ -1604,9 +1596,9 @@ export function showCharacterSyncFailedToast() {
 /**
  * @param {object} [options]
  * @param {boolean} [options.silent=false]
- * @param {boolean} [options.skipPrint=false] no list is printed
+ * @param {boolean} [options.skipPrint=false] don't reprint any list
  * @param {boolean} [options.keepListPosition=false]
- * @param {(list: CharacterList) => boolean} [options.printIf] which of the lists shown are printed; all by default
+ * @param {(list: CharacterList) => boolean} [options.printIf] filter for which visible lists to reprint; default all
  */
 export async function getCharacters(options = {}) {
     try {
@@ -1661,7 +1653,7 @@ async function syncCharacters({
     }
 
     if (skipPrint) return;
-    // A hidden list refreshes when shown.
+    // Hidden lists refresh in onVisible() instead.
     const printed = characterLists().filter(list => list.showing() && printIf(list));
     await Promise.all(printed.map(list => list.print(!keepListPosition)));
 }

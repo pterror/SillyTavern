@@ -18,8 +18,9 @@ import { deserializeQueryHashesBinary } from './query-hashes-binary.js';
  * @property {string[]} [ids]
  * @property {boolean} [includeGroups]
  * @property {boolean} [group]
- * @property {string} [folder] "none" (the rest case) or a closed folder's tag id; the list then leads with folder rows
- * @property {'alphabetical'|'by_entries'|'manual'} [folderOrder] The order of a folder list's folder rows, a tag sort.
+ * @property {string} [folder] 'none' (characters outside closed folders) or a closed folder's tag id; results then
+ *   start with folder rows
+ * @property {'alphabetical'|'by_entries'|'manual'} [folderOrder] tag sort applied to the folder rows
  */
 
 /**
@@ -32,14 +33,14 @@ import { deserializeQueryHashesBinary } from './query-hashes-binary.js';
 
 /**
  * @typedef {object} CharacterQueryResult
- * @property {Character[]|Array<{type: 'character', item: Character}|{type: 'group', item: object}|{type: 'folder', item: import('./query-hashes-binary.js').LeadRow}>} [rows] A folder case's list starts with its folder rows.
+ * @property {Character[]|Array<{type: 'character', item: Character}|{type: 'group', item: object}|{type: 'folder', item: import('./query-hashes-binary.js').LeadRow}>} [rows] with `filter.folder`, folder rows come first
  * @property {number|string} [total]
  * @property {number} rev
  * @property {string|null} [token]
  * @property {number|string} [hidden]
  * @property {string} [cursor]
  * @property {Array<{type: 'character', item: Character}|{type: 'group', item: object}>} [favs]
- * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles] The looks of the names the rows draw, when the query was asked with `draws`.
+ * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles] name styles for the rows; only when queried with `draws`
  */
 
 /**
@@ -472,8 +473,8 @@ export class CharacterRepository {
      * @param {('rows'|'total'|'hidden'|'facets'|'rank')[]} [include]
      * @param {object} [options]
      * @param {(result: CharacterQueryResult) => void} [options.onFresh]
-     * @param {FavsQuery} [options.favs] The favourites the same answer carries; rows mode only.
-     * @param {string | null} [options.draws] The place of the page that draws the rows: the answer carries their names' looks.
+     * @param {FavsQuery} [options.favs] favorites to return in the same response; rows mode only
+     * @param {string | null} [options.draws] page region that renders the rows; makes the response include `nameStyles`
      * @returns {Promise<CharacterQueryResult>}
      */
     async query(filter = {}, sort = undefined, page = 1, pageSize = 100, include = DEFAULT_QUERY_INCLUDE, { onFresh, favs, draws = null } = {}) {
@@ -493,7 +494,7 @@ export class CharacterRepository {
                 .then(fresh => {
                     if (fresh !== stale) onFresh(fresh);
                 })
-                .catch(error => console.warn('[query] revalidating a stored page failed:', error));
+                .catch(error => console.warn('[query] revalidating cached page failed:', error));
             return stale;
         }
         return this.#fetchQuery(requestShape, signature, cached ?? (storedQuery ? { token: storedQuery.token } : undefined), storedQuery, useHashMode, includeGroups);
@@ -682,7 +683,7 @@ export class CharacterRepository {
     }
 
     /**
-     * @param {[ReturnType<typeof deserializeQueryHashesBinary>['hashRows'], ReturnType<typeof deserializeQueryHashesBinary>['hashRows'] | undefined]} sets The page's rows, then the favourites, which always hold groups.
+     * @param {[ReturnType<typeof deserializeQueryHashesBinary>['hashRows'], ReturnType<typeof deserializeQueryHashesBinary>['hashRows'] | undefined]} sets page rows, then favorites (which always include groups)
      * @param {boolean} includeGroups
      * @returns {Promise<[Array<Character|{type: 'character'|'group', item: Character|object}>, Array<{type: 'character'|'group', item: Character|object}> | undefined]>}
      */
