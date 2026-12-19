@@ -31,7 +31,7 @@ pub fn state(view: &View) -> Result<(u64, Vec<u8>), StoreError> {
     };
     let mut at = 0;
     let mode = get_uvarint(&b, &mut at)
-        .map_err(|_| StoreError::Entry("the pairs state doesn't decode".into()))?;
+        .map_err(|_| StoreError::Entry("pairs state doesn't decode".into()))?;
     Ok((mode, b[at..].to_vec()))
 }
 
@@ -152,7 +152,7 @@ pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
             continue;
         };
         let lengths = map_pairs(v)
-            .ok_or_else(|| StoreError::Entry("a length block doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("length block doesn't decode".into()))?;
         let mut docs: Vec<(u64, Vec<u32>)> = Vec::new();
         for (s, len) in lengths {
             let field = s & ((1 << FIELD_BITS) - 1);

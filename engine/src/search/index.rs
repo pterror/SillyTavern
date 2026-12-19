@@ -241,7 +241,7 @@ fn raise(
 fn pairs(b: Option<Vec<u8>>) -> Result<Vec<(u32, u32)>, StoreError> {
     match b {
         Some(b) => {
-            map_pairs(&b).ok_or_else(|| StoreError::Entry("a search block doesn't decode".into()))
+            map_pairs(&b).ok_or_else(|| StoreError::Entry("search block doesn't decode".into()))
         }
         None => Ok(Vec::new()),
     }
@@ -624,7 +624,7 @@ fn carried(view: &View, term: &str, as_prefix: bool, block: u64) -> Result<Vec<u
         };
         let p = v
             .into_pairs(k)
-            .ok_or_else(|| StoreError::Entry("a carrier block doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("carrier block doesn't decode".into()))?;
         for (slot, n) in p {
             let d = member << key::MEMBER_BITS | u64::from(slot);
             if n != 0 && (first..end).contains(&d) {
@@ -644,7 +644,7 @@ fn carried(view: &View, term: &str, as_prefix: bool, block: u64) -> Result<Vec<u
             let page = view.scan(&from, &end_key, 64)?;
             for (tk, _) in &page {
                 let tag = crate::keyspace::val::get_u64(tk, &mut { prefix.len() })
-                    .ok_or_else(|| StoreError::Entry("a term's tag key doesn't decode".into()))?;
+                    .ok_or_else(|| StoreError::Entry("term tag key doesn't decode".into()))?;
                 member_slots(&key::member_block(tag, first), &mut out)?;
             }
             match page.last() {
@@ -753,7 +753,7 @@ pub fn whole(
                 .map(|&(f, len)| (slot_in(LENGTH_BITS, doc, f), len as u32))
                 .collect()
         };
-        debug_assert_eq!(doc_slots, want, "document {doc}'s lengths before a whole change");
+        debug_assert_eq!(doc_slots, want, "doc {doc}: lengths before whole change");
     }
     let tags = if on && !slots.is_empty() {
         tag_terms(view, scope, doc)?

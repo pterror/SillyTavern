@@ -496,7 +496,7 @@ pub fn matches_upto(
     }
 }
 
-// The doc to go on from is returned while the walk stopped before the end (`most` reached, or the budget spent).
+// Returns the doc to resume from if the walk stopped early (`most` reached or budget spent).
 pub fn matches_from(
     view: &View,
     q: &Query,
@@ -666,7 +666,7 @@ impl<'a> Ctx<'a> {
     fn counter(&mut self, k: &[u8]) -> StoreResult<u64> {
         match self.get(k)? {
             Some(b) => Ok(counter_value(&b)
-                .ok_or_else(|| StoreError::Entry("a search counter doesn't decode".into()))?
+                .ok_or_else(|| StoreError::Entry("search counter doesn't decode".into()))?
                 .max(0) as u64),
             None => Ok(0),
         }
@@ -680,7 +680,7 @@ impl<'a> Ctx<'a> {
             let counts = match self.view.get_val(&k)? {
                 Some(v) => v
                     .into_counts(&k)
-                    .ok_or_else(|| StoreError::Entry("a search block doesn't decode".into()))?,
+                    .ok_or_else(|| StoreError::Entry("search block doesn't decode".into()))?,
                 None => Vec::new(),
             };
             self.term_counts.insert(k.clone(), counts);
@@ -699,7 +699,7 @@ impl<'a> Ctx<'a> {
     fn pairs(&mut self, key: &[u8], v: Val) -> StoreResult<Vec<(u32, u32)>> {
         let p = v
             .into_pairs(key)
-            .ok_or_else(|| StoreError::Entry("a search block doesn't decode".into()))?;
+            .ok_or_else(|| StoreError::Entry("search block doesn't decode".into()))?;
         self.pairs += p.len() as u64;
         self.work += p.len() as u64 / PAIRS;
         Ok(p)
@@ -837,7 +837,7 @@ impl Cursor {
 }
 
 fn u64_at(k: &[u8], at: &mut usize) -> StoreResult<u64> {
-    get_u64(k, at).ok_or_else(|| StoreError::Entry("a search key doesn't decode".into()))
+    get_u64(k, at).ok_or_else(|| StoreError::Entry("search key doesn't decode".into()))
 }
 
 trait Docs {
@@ -1061,7 +1061,7 @@ impl Members {
             Some(Val::Map(p)) => p,
             Some(Val::Put(b)) => {
                 decoded = crate::keyspace::val::map_pairs(b)
-                    .ok_or_else(|| StoreError::Entry("a member block doesn't decode".into()))?;
+                    .ok_or_else(|| StoreError::Entry("member block doesn't decode".into()))?;
                 &decoded
             }
             Some(Val::Counts(p)) => {
@@ -1069,10 +1069,10 @@ impl Members {
                     .iter()
                     .map(|&(s, n)| u32::try_from(n).map(|n| (s, n)))
                     .collect::<Result<_, _>>()
-                    .map_err(|_| StoreError::Entry("a member block doesn't decode".into()))?;
+                    .map_err(|_| StoreError::Entry("member block doesn't decode".into()))?;
                 &decoded
             }
-            _ => return Err(StoreError::Entry("a member block doesn't decode".into())),
+            _ => return Err(StoreError::Entry("member block doesn't decode".into())),
         };
         self.slots = block_slots(pairs);
         ctx.pairs += pairs.len() as u64;
@@ -1578,7 +1578,7 @@ fn list_next_block(
                     return Ok(None);
                 };
                 let g = get_u64(&found, &mut { level.len() })
-                    .ok_or_else(|| StoreError::Entry("a block maxima key doesn't decode".into()))?;
+                    .ok_or_else(|| StoreError::Entry("block maxima key doesn't decode".into()))?;
                 let m = ctx.pairs(&found, v)?;
                 (g, ctx.keep(found, m))
             }
@@ -1728,7 +1728,7 @@ impl Tagged {
                     ctx.gets += 1;
                     let pairs = match ctx.view.get_val(&k)? {
                         Some(v) => v.into_pairs(&k).ok_or_else(|| {
-                            StoreError::Entry("a term's carrier map doesn't decode".into())
+                            StoreError::Entry("term carrier map doesn't decode".into())
                         })?,
                         None => Vec::new(),
                     };
@@ -2897,7 +2897,7 @@ impl Plan {
         let mut weights = match &q.weights {
             Some(w) if w.len() != if one_word { 0 } else { scored.iter().sum() } => {
                 return Err(StoreError::Rejected(
-                    "invalid cursor: its weights don't match the query's words".into(),
+                    "invalid cursor: weights don't match the query words".into(),
                 ));
             }
             Some(w) if !one_word => Some(w.as_slice()),
@@ -4230,7 +4230,7 @@ fn term_tags(
                 .map(|b| TagMap::parse(&b))
                 .transpose()?
             else {
-                return Err(StoreError::Entry("a moving tag has no move".into()));
+                return Err(StoreError::Entry("moving tag has no move entry".into()));
             };
             let named = if f.pending {
                 let texts = ctx.texts(Scope::TAGS, tag, 0)?;

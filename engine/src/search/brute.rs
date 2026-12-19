@@ -324,7 +324,7 @@ impl Checker {
                 s.weights = Some(w[at..at + n].to_vec());
                 at += n;
             }
-            assert_eq!(at, w.len(), "a weight per scoring token");
+            assert_eq!(at, w.len(), "one weight per scoring token");
         }
         let mut terms: Vec<String> = shapes
             .iter()
@@ -421,7 +421,7 @@ impl Checker {
                     ids.contains(&id)
                 }
                 Filter::NotIds(ids) => !ids.contains(&id),
-                Filter::Check(_) => unimplemented!("the reference has no document checks"),
+                Filter::Check(_) => unimplemented!("brute reference: Filter::Check"),
             };
             if !ok {
                 return;
