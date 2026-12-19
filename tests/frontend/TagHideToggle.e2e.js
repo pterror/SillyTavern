@@ -84,7 +84,7 @@ function recordWrites(page) {
 test.describe('Manage Tags hide toggle', () => {
     test.setTimeout(180000);
 
-    test('stores a toggle with one edit and notifies extensions', async ({ browser, page }) => {
+    test('saves with one /api/tags/edit and emits SETTINGS_UPDATED', async ({ browser, page }) => {
         const id = 'hide-stored';
         await createTag(browser, id);
         await loadApp(page);

@@ -112,10 +112,10 @@ function pillOrder(page) {
 }
 
 /**
- * A tag's filter state as a list's tag filters keep it: 'SELECTED', 'EXCLUDED', or null for none.
+ * Filter state of tag `id` in stored `tag_filters`: 'SELECTED', 'EXCLUDED', or null.
  * @param {import('@playwright/test').Page} page
  * @param {string} id
- * @param {string} [setting] the old page's setting; the shown Characters tab's filters by default
+ * @param {string} [setting] viewStore key; defaults to `charactersPageList().view` `tag_filters`
  */
 function stored(page, id, setting) {
     return page.evaluate(async ([id, setting]) => {
@@ -154,7 +154,7 @@ test.describe('tag filter bar', () => {
         expect(usageRequests).toEqual([]);
     });
 
-    test('shows a tag used in another tab without refetching unchanged pages', async ({ browser, page }) => {
+    test('shows a tag assigned in another tab; ifHash requery returns unchanged', async ({ browser, page }) => {
         const [a, b] = ['bar-live-a', 'bar-live-b'];
         const card = await elsewhere(browser, async (other) => {
             await createTags(other, [a, b], LEADING_SORT_ORDER);
@@ -250,7 +250,7 @@ test.describe('tag filter bar', () => {
 
         await loadApp(page);
         await openBar(page);
-        // The group editor's lists start with the page, a Characters tab's list after it: each may be warned about apart.
+        // group_candidates loads at page start and the Characters tab list later, so each warns separately.
         const warnings = page.locator('.toast-warning', { hasText: 'Tag filters removed' });
         await expect(warnings.filter({ hasText: 'a removed tag, which filtered the character list' })).toHaveCount(1);
         await expect(warnings.filter({ hasText: 'a removed tag, which filtered the characters to add to a group' }))

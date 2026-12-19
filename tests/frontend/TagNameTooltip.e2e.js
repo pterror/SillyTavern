@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
-test('shows a truncated tag name in full on hover', async ({ page }) => {
+test('.tag title: shows a truncated tag name in full on hover', async ({ page }) => {
     await testSetup.awaitST({ page });
     const long = 'A tag with a very long name that cannot fit in the row';
     const short = 'short';

@@ -140,7 +140,7 @@ test.describe('rejected tag save', () => {
             .toEqual(expect.objectContaining({ name: 'target' }));
     });
 
-    test('takes the stored copy of a duplicate create', async ({ page }) => {
+    test('adopts the stored tag on a duplicate /api/tags/create', async ({ page }) => {
         const storedName = 'stored';
 
         await loadApp(page);

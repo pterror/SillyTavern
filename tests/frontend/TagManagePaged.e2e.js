@@ -204,7 +204,7 @@ test.describe('paged Manage Tags', () => {
         expect((await visibleOrder(page))[0]).toBe(ids[200]);
     });
 
-    test('shows server usage counts that follow changes elsewhere', async ({ browser, page }) => {
+    test('shows server usage counts and updates them on assignment changes', async ({ browser, page }) => {
         const prefix = 'pagec';
         const [a, b] = [`${prefix}-a`, `${prefix}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 40000));
@@ -227,7 +227,7 @@ test.describe('paged Manage Tags', () => {
         await expect(counter(b)).toHaveText('1', { timeout: 30000 });
     });
 
-    test('inserts a tag made in another tab at its place', async ({ browser, page }) => {
+    test('inserts a tag created in another tab in sort order', async ({ browser, page }) => {
         const prefix = 'pageo';
         const [a, c] = [`${prefix}-a`, `${prefix}-c`];
         await elsewhere(browser, other => createTags(other, [a, c], 50000));
@@ -240,7 +240,7 @@ test.describe('paged Manage Tags', () => {
         await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([a, `${prefix}-b`, c]);
     });
 
-    test('keeps a new tag in view with a server-picked name', async ({ browser, page }) => {
+    test('pins new tags created with freeName', async ({ browser, page }) => {
         const prefix = 'pagen';
         const [a, b] = [`${prefix}-a`, `${prefix}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 60000));

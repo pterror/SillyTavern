@@ -62,8 +62,8 @@ async function takeInEntityTagChanges(page) {
     });
 }
 
-test.describe('tag rendered without its definition', () => {
-    test('fetches and shows an unloaded tag on a row', async ({ page }) => {
+test.describe('character row with an uncached tag', () => {
+    test('fetches the tag via /api/tags/by-ids and shows it', async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
         await page.route('**/api/tags/changes', route => route.fulfill({ status: 500 }));
@@ -89,7 +89,7 @@ test.describe('tag rendered without its definition', () => {
     });
 });
 
-test.describe('unloaded visible row', () => {
+test.describe('uncached character row', () => {
     test('shows tags assigned or merged elsewhere', async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));

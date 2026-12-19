@@ -172,7 +172,7 @@ async function hideChangesOf(page, avatar) {
 test.describe('tag restore assignments', () => {
     test.setTimeout(180000);
 
-    test('keeps a tag another tab gave a stale card', async ({ browser, page }) => {
+    test('keeps a tag another tab assigned to a stale character', async ({ browser, page }) => {
         const fixture = await withSetupPage(browser, async (setup) => {
             const kept = await createTag(setup, 'stale-kept');
             const added = await createTag(setup, 'stale-added');
@@ -229,7 +229,7 @@ test.describe('tag restore assignments', () => {
 test.describe('tag restore definitions', () => {
     test.setTimeout(180000);
 
-    test('stores a tag only the backup has', async ({ browser, page }) => {
+    test('creates a tag only the backup has without /api/tags/save', async ({ browser, page }) => {
         const card = await withSetupPage(browser, setup => createCharacter(setup, 'TagRestoreNewTag'));
         const id = 'tag-restore-new';
         const name = 'new';

@@ -79,7 +79,7 @@ async function openTagManagementOn(page, term) {
 
 const SWEEP_TIMEOUT_MS = 10000;
 
-test.describe('tag unloading', () => {
+test.describe('tagsStore unloading', () => {
     test.setTimeout(120000);
 
     test('unloads tags shown in Manage Tags once it closes', async ({ browser, page }) => {
