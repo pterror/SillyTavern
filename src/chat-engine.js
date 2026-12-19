@@ -456,7 +456,7 @@ const NO_GREETINGS = Object.freeze({ greetings: [], ids: [], cards: [], avatars:
  */
 
 /**
- * Position among alternatives (`docs/design/ordered-lists.md`): last, first, right after sibling `after`, or as a
+ * Position among alternatives: last, first, right after sibling `after`, or as a
  * version of sibling `from` (after it and its earlier versions).
  * @typedef {{ last: true } | { first: true } | { after: string } | { from: string }} InsertPosition
  */
@@ -1189,7 +1189,7 @@ export class ChatEngine {
     }
 
     /**
-     * A tree's openings in card order (`docs/design/ordered-lists.md`) from the store's counted index: per card
+     * A tree's openings in card order from the store's counted index: per card
      * greeting, the greeting (or the stored opening holding it) then the openings from it; then openings from no
      * greeting; then other groups. O(log n) per member card; never reads greeting texts.
      * @param {bigint} tree

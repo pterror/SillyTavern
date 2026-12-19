@@ -1,5 +1,5 @@
-//! A tree's openings in card order (`docs/design/ordered-lists.md`, "Openings and card greetings"). Rank, select and
-//! count each cost O(key length + member cards) node reads, using counted structures.
+//! A tree's openings in card order. Rank, select and count each cost O(key length + member cards) node reads, using
+//! counted structures.
 //!
 //! Order: for each member card, its greetings in card order (`card`), each preceded by its group's openings, with the
 //! current version last so a stand-in takes the greeting's place; then group 0; then every other group (greeting

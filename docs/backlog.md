@@ -4,7 +4,7 @@
 
 - Replace `POST /api/ui/action` and `/api/ui/query` (`packages/server-ui`) with one HTTP endpoint per operation.
 - Make the `worldbuildingJobStep` store event (worldbuilding job steps to tabs) a store watch.
-- Replace worldbuilding relations' fractional `position` and radix tree with the ordered list (`docs/design/ordered-lists.md`, World relations).
+- Replace worldbuilding relations' fractional `position` and radix tree with one ordered list (`engine/src/store/order.rs`) per book, relation kind and target, placed by the source it goes after; exports write each list's order as its array order.
 - `src/` imports `public/scripts/hash-utils.js`: move code both sides use into a shared package.
 - Top-down rewrite toward the 30k-line goal (~260k now; not a hard budget): architecture first, then rebuild each area into it, deleting its old code in the same change. Direction, not settled: the extension-points design, `docs/design/modules.md` at 362049b6f.
 - Worldbuilding overview updates that slow with scroll: blocked on the store watch.
