@@ -1,6 +1,6 @@
 import type { Declaration } from '@st/protocol/name-styles';
 
-// A state's declarations as it shows them, property to value.
+// A state's effective declarations, property -> value.
 export type Layer = ReadonlyMap<string, string>;
 
 export type ColorControls = { mode: 'solid'; color: string } | { mode: 'gradient'; angle: number; stops: string[] };
@@ -9,7 +9,7 @@ export type OutlineControls = { color: string; width: number };
 export type ShadowControls = { color: string; distance: number; softness: number };
 export type UnderlineControls = { style: 'solid' | 'double' | 'wavy'; color: string; thickness: number };
 export type LettersControls = { spacing: number; weight: number; italic: boolean; caps: boolean };
-// `font`: an app font's id, or an uploaded font's id (`uploaded`).
+// `font`: an APP_FONTS id, or an uploaded font id when `uploaded`.
 export type TypefaceControls = { font: string; uploaded: boolean };
 export type BlurControls = { amount: number };
 export const MOTIONS = ['shimmer', 'breathe', 'flicker', 'drift', 'float'] as const;
@@ -42,7 +42,7 @@ export const EFFECTS: readonly EffectId[] = [
     'motion',
 ];
 
-// Sets nothing of its own over the levels below: what a level writes for a property its effect no longer uses.
+// Value a level writes for a property its effect no longer uses, so it overrides nothing below.
 export const NEUTRAL = 'unset';
 const CSS_WIDE_KEYWORDS = new Set(['unset', 'initial', 'inherit', 'revert', 'revert-layer']);
 const isSet = (value: string | undefined): value is string =>
@@ -71,7 +71,7 @@ export function splitTop(text: string, at: ',' | ' '): string[] {
     return out;
 }
 
-// Glow, shadow and blur share the one `filter` property: each is a part of it.
+// Glow, shadow and blur all live in the single `filter` property.
 type FilterParts = { blur?: BlurControls; glow?: GlowControls; shadow?: ShadowControls };
 
 const isLength = (part: string) => /^-?\d*\.?\d+(px)?$/.test(part);
@@ -112,9 +112,9 @@ const GRADIENT = /^linear-gradient\(\s*(-?\d*\.?\d+)deg\s*,(.*)\)$/s;
 type Effect<C> = {
     properties: readonly string[];
     read: (layer: Layer) => C | null;
-    // `layer`: what the state shows, so an effect sharing a property with others keeps theirs.
+    // `layer`: the state's effective layer, so an effect sharing a property preserves the other effects' parts.
     declare: (controls: C, layer: Layer) => Declaration[];
-    // What the effect is turned on with where nothing shows it yet.
+    // Initial controls when enabling the effect where it isn't in effect yet.
     start: C;
 };
 
@@ -283,8 +283,8 @@ export const readEffect = <K extends EffectId>(id: K, layer: Layer): Controls[K]
 export const declareEffect = <K extends EffectId>(id: K, controls: Controls[K], layer: Layer): Declaration[] =>
     effects[id].declare(controls, layer);
 
-// What a level writes when the effect's controls become `next`: `set`, the declarations that change; `cleared`, the
-// properties the effect wrote and no longer writes.
+// Level writes for changing the effect's controls to `next`. `set`: declarations that change. `cleared`: properties the
+// effect wrote before and no longer writes.
 export function changeOf<K extends EffectId>(
     id: K,
     layer: Layer,
@@ -301,7 +301,7 @@ export function changeOf<K extends EffectId>(
     };
 }
 
-// What Reset leaves: the effect's own properties off the level, but a property it shares keeps the other effects' part.
+// Reset: removes the effect's properties from the level; a shared property (`filter`) keeps the other effects' parts.
 export function withoutEffect(id: EffectId, layer: Layer): { set: Declaration[]; reset: string[] } {
     if (id === 'glow' || id === 'shadow' || id === 'blur') {
         const parts = filterParts(layer.get('filter'));
@@ -317,7 +317,7 @@ export const cssText = (declarations: readonly Declaration[]): string =>
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-// A color as an <input type=color> takes it; `resolve` turns a named color into one it can read.
+// Color as `#rrggbb` for <input type=color>, or null. `resolve` converts named colors into a parseable form.
 export function hexOf(value: string, resolve: (color: string) => string | null = () => null): string | null {
     const text = value.trim();
     if (HEX.test(text)) {
@@ -334,7 +334,7 @@ export function hexOf(value: string, resolve: (color: string) => string | null =
     return resolved === null || resolved === text ? null : hexOf(resolved);
 }
 
-// The declarations as the page draws them: an app motion and an app font by the names the look sheet gives them.
+// Maps app motions and fonts to the names the style sheet defines for them.
 export function renderedDeclarations(declarations: readonly Declaration[], families: ReadonlyMap<string, string>) {
     return declarations.map(({ property, value }) => {
         if (property === 'animation-name')

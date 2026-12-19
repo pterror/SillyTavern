@@ -49,7 +49,7 @@ import type {
 
 export type Who = { user: User; session: string };
 
-// `world`: an entry's world, a world itself; null for what has none.
+// `world`: an entry's world, or the world's own id for a world; null if none.
 export type ThingRecord = { kind: ThingKind; world: string | null; nameStyle: unknown };
 
 export type SharedRecord = SharedNameStyleRef & { name: string; nameStyle: unknown };
@@ -60,23 +60,23 @@ export type Described = { named: Named; picture: string | null };
 
 export type Ports = {
     readThings(user: User, things: string[]): Promise<(ThingRecord | null)[]>;
-    // The thing's name as it is drawn, and the URL of its own picture when it has one.
+    // The thing's drawn name and its own picture URL, if any.
     describe(user: User, thing: string, kind: ThingKind): Promise<Described | null>;
-    // Stores an image by its bytes, answering its id.
+    // Stores an image content-addressed; returns its id.
     storeImage(who: Who, file: Upload): Promise<{ id: string } | { rejected: string }>;
-    // The theme's look and the trigger mark's, as stored, in one read.
+    // Stored theme style and trigger mark, in one read.
     readTheme(user: User): Promise<{ nameStyle: unknown; mark: unknown }>;
-    // Each id is looked for among `world`'s shared looks, when given, then the user's.
+    // Looks up each id in `world`'s shared styles (if given), then the user's.
     readShared(user: User, world: string | null, ids: string[]): Promise<(SharedRecord | null)[]>;
     listShared(user: User, world: string | null): Promise<SharedNameStyleItem[]>;
     worldFonts(user: User, world: string): Promise<{ id: string; name: string }[]>;
-    // `edit` gets the level's look as stored when the write runs, in the level's own lane; an empty look clears it.
+    // `edit` receives the level's stored style at write time, serialized per level; returning an empty style clears it.
     editNameStyle(
         who: Who,
         level: Level,
         edit: (current: unknown) => StoredNameStyle | { rejected: string },
     ): Promise<NameStyleWriteStatus>;
-    // As editNameStyle, for the trigger mark; an empty mark clears it.
+    // Like editNameStyle, for the trigger mark; an empty mark clears it.
     editMark(who: Who, edit: (current: unknown) => StoredMark | { rejected: string }): Promise<NameStyleWriteStatus>;
     makeShared(who: Who, ref: SharedNameStyleRef, name: string): Promise<NameStyleWriteStatus>;
     renameShared(who: Who, ref: SharedNameStyleRef, name: string): Promise<NameStyleWriteStatus>;
@@ -98,7 +98,7 @@ const NOT_IN_CHAIN = 'That look isn’t applied to this name.';
 const TOO_MANY_USES = `Up to ${MAX_USES} shared looks.`;
 const BAD_CROP = 'The crop must cover at least 5% of each side.';
 
-// A layer of a look, changed as a map from property to value, in the order they were last set.
+// Applies `change` to a state's layer as a property -> value map, ordered by last set.
 function withLayer(
     nameStyle: StoredNameStyle,
     state: NameStyleState,
@@ -144,7 +144,7 @@ const uploadedFont = ({ id, name }: { id: string; name: string }): FontItem => (
 const levelKey = (level: Level): string =>
     'theme' in level ? 'theme' : 'thing' in level ? `thing:${level.thing}` : `shared:${level.shared.id}`;
 
-// Each state is its layer over the ones below it; in a layer the most specific level wins.
+// Each state is its layer over the states below it; within a layer the most specific level wins.
 export function effectiveOf(nameStyles: StoredNameStyle[]): Record<NameStyleState, EffectiveDeclaration[]> {
     const out = {} as Record<NameStyleState, EffectiveDeclaration[]>;
     NAME_STYLE_STATES.forEach((state, at) => {
@@ -175,7 +175,7 @@ export function placementOf(nameStyles: StoredNameStyle[]): Placement {
 }
 
 export function nameStylesArea(ports: Ports) {
-    // The thing the tab's look is open for.
+    // Thing whose style the tab has open.
     const open = sessionState('nameStyles', v.pipe(v.string(), v.minLength(1)));
     const renderedBy = new Map<string, Map<string, string[]>>();
     const who = (context: ActionContext): Who => ({ user: context.user, session: context.session });
@@ -271,7 +271,7 @@ export function nameStylesArea(ports: Ports) {
         });
     }
 
-    // The levels a thing's look resolves through, each with its look as stored.
+    // Levels a thing's style resolves through, each with its stored style; null if the thing doesn't exist.
     async function chainOf(user: User, thing: string) {
         const [record] = await ports.readThings(user, [thing]);
         if (!record) return null;
@@ -351,11 +351,11 @@ export function nameStylesArea(ports: Ports) {
         return new Set((await ports.worldFonts(user, world)).map((f) => f.id));
     }
 
-    // `theme`: the edit changes what the theme settings show.
+    // `theme`: the edit affects THEME_VIEW.
     const fromWrite = (written: NameStyleWriteStatus, rejected: Rejection[] = [], theme = false): ActionResult => {
         if (written === 'missing') return { rejected: NOT_FOUND, changed: [NAME_STYLE_VIEW] };
         if (typeof written === 'object') return { rejected: written.rejected, changed: [NAME_STYLE_VIEW] };
-        // Name styles are stored: the write marks the views that read them by itself.
+        // Store writes mark reading views via `storeChanged`, so `changed` is empty.
         return {
             changed: [],
             own: [NAME_STYLE_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])],
@@ -378,7 +378,7 @@ export function nameStylesArea(ports: Ports) {
         return fromWrite(written, rejected);
     }
 
-    // The small picture's own parts: what it shows, on the thing's own look.
+    // Edits `picture` on the thing's own style; null or undefined fields are removed.
     const editPicture = (
         context: ActionContext,
         thing: string,

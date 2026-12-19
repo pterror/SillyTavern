@@ -76,7 +76,7 @@ const MARK_STYLE_LABELS: [MarkStyle, string][] = [
 const GLYPH_INK = 'currentColor';
 const DEFAULT_CROP: PictureCrop = { x: 0.28, y: 0.12, width: 0.44, height: 0.44 };
 
-// The classes that show a state's layers as if it were on: a state shows the layers below it too.
+// Classes forcing `state` on for a preview; each forced state also shows the layers below it.
 export function stateClasses(state: NameStyleState): Record<string, boolean> {
     const at = NAME_STYLE_STATES.indexOf(state);
     return {
@@ -101,8 +101,8 @@ export function levelLabel(item: LevelItem, thingName: string, t: (text: string)
 const layerOf = (declarations: readonly EffectiveDeclaration[]): Map<string, string> =>
     new Map(declarations.map((d) => [d.property, d.value]));
 
-// The level an effect's controls write to in `state`: the most specific one that sets it in that state's own layer,
-// else the thing itself.
+// Level an effect's controls write to in `state`: the most specific level setting it in that state's own layer, else
+// the thing's level.
 export function supplierOf(
     id: EffectId,
     state: NameStyleState,
@@ -123,7 +123,7 @@ const resolveColor = (color: string): string | null => {
 const hex = (color: string, fallback: string) =>
     /^currentcolor$/i.test(color.trim()) ? fallback : (hexOf(color, resolveColor) ?? fallback);
 
-// The view this tab holds once `nameStyles.open` has answered it; reading it never opens it on its own.
+// The view only after `nameStyles.open` has populated it (version > 0); reading never opens it.
 const loadedView = <T,>(read: () => T | undefined, version: () => number): Accessor<T | undefined> =>
     createMemo(() => (version() > 0 ? read() : undefined));
 
@@ -174,7 +174,7 @@ function Screen(props: { view: Open }) {
     };
 
     let screen: HTMLElement | undefined;
-    // Escape in the screen closes its open panel, after a menu or a field in it has had it.
+    // Escape closes the open panel, after any menu or field inside has handled it.
     onSettled(() => {
         if (!screen) return;
         return focusActions.attach(screen, {
@@ -302,7 +302,7 @@ function Screen(props: { view: Open }) {
     );
 }
 
-// The small picture as the look shows it: another image, or the thing's own, cropped when the look crops it.
+// Small picture style: the style's image, else the thing's own picture, with the style's crop if any.
 function smallPictureStyle(view: Open): string | undefined {
     const url = view.picture.image ?? view.picture.own;
     if (url === null) return undefined;
@@ -647,7 +647,7 @@ function SharedNameStyleMenu(props: {
     );
 }
 
-// The effect's letter, drawn with the effect as the state shows it, or as it would be turned on.
+// Declarations for an effect's preview glyph: the effect as in effect in `layer`, else its `start` controls.
 export function glyphDeclarations(id: EffectId, layer: Layer): Declaration[] {
     const effectSettings = readEffect(id, layer);
     const own =
@@ -1199,7 +1199,7 @@ function CssPanel(props: { view: Open; state: NameStyleState }) {
     );
 }
 
-// A mark is never selected: the selected state edits the mark as the word pointed at shows it.
+// Marks have no selected state, so `selected` edits the `wordHover` mark.
 const markStateOf = (state: NameStyleState): MarkState => (state === 'selected' ? 'wordHover' : state);
 
 function MarkPanel(props: { view: Open; state: NameStyleState }) {

@@ -3,7 +3,7 @@ import { PAGE } from '../protocol.ts';
 
 export function nameStylesCompat(openPage: Tab['openPage']) {
     return {
-        // Shows the thing's look in the page's tab, opening it; why it couldn't, or null.
+        // Opens the page's tab on the thing's style. Returns a failure reason, or null.
         open: async (thing: string): Promise<string | null> => {
             const opened = await openPage(PAGE.id);
             if ('error' in opened) return opened.error;

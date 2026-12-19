@@ -25,58 +25,59 @@ export const PAGE: PageSpec = { id: 'nameStyles', actsOnChat: false };
 export type { Rejection, StoredNameStyle, StoredMark };
 
 export const NAME_STYLE_VIEW = 'nameStyles.nameStyle';
-// The theme settings' part: the trigger mark and the user's own shared looks.
+// Theme settings section: the trigger mark and the user's own shared styles.
 export const THEME_VIEW = 'nameStyles.theme';
 export { RENDERED_VIEW };
 
-// Distinct shared looks one resolution reads, at two reads each; past them a name is drawn without the rest.
+// Max distinct shared styles read per resolution (two reads each); names using more are drawn without the excess.
 export const SHARED_NAME_STYLES_PER_RESOLUTION = 64;
-// One resolution's reads besides one per thing drawn: the theme (the user's looks and its field), the world's look, and
-// the shared looks.
+// Reads per resolution besides one per drawn thing: the theme (user's styles and its field), the world's style, and
+// the shared styles.
 export const NAME_STYLE_FIXED_READS = 3 + 2 * SHARED_NAME_STYLES_PER_RESOLUTION;
 export const FONT_BYTES_AT_MOST = 4 * 1024 * 1024;
 export { IMAGE_BYTES_AT_MOST } from './name-style.ts';
 
 export type ThingKind = 'entry' | 'world' | 'character' | 'persona' | 'bookmark' | 'tag' | 'group';
 
-// `world` null: the user's, available in every world.
+// `world` null: owned by the user, available in every world.
 export type SharedNameStyleRef = { id: string; world: string | null };
 
 export type SharedNameStyleItem = SharedNameStyleRef & { name: string };
 
-// `name` null: the thing names a shared look that is gone or isn't available to it.
+// `name` null: the referenced shared style is deleted or not available to the thing.
 export type UsedNameStyle = SharedNameStyleRef & { name: string | null; nameStyle: StoredNameStyle | null };
 
-// `family`: what a look's font-family draws it as; `face`: its @font-face, for an uploaded font.
+// `family`: the `font-family` value that selects the font. `face`: @font-face for uploaded fonts.
 export type FontItem = { id: string; name: string; uploaded: boolean; family: string; face: FontFace | null };
 
 export type Level = { theme: true } | { thing: string } | { shared: SharedNameStyleRef };
 
-// The levels a thing's look resolves through, least specific first: the theme, its world's shared looks and its world
-// (when it has one and isn't it), the shared looks it uses, the thing. `by` says whose a shared look's use is.
+// Levels a thing's style resolves through, least specific first: theme, its world's shared styles and the world (if it
+// has one and isn't the world), the shared styles it uses, the thing. `by`: whether the world or the thing uses the
+// shared style.
 export type LevelItem =
     | { kind: 'theme'; level: { theme: true } }
     | { kind: 'world'; level: { thing: string }; name: string }
     | { kind: 'shared'; level: { shared: SharedNameStyleRef }; name: string | null; by: 'world' | 'thing' }
     | { kind: 'thing'; level: { thing: string } };
 
-// A declaration as a state shows it (that state's layer over the ones below it): the layer it comes from and the level
-// that sets it, an index into `levels`.
+// A declaration in effect for a state (its layer over the ones below). `state`: layer it comes from. `level`: index
+// into `levels` of the level that sets it.
 export type EffectiveDeclaration = Declaration & { state: NameStyleState; level: number };
 
 export type Placed<T> = { value: T; level: number };
 
-// `own`: the URL of the thing's own picture (none for what has no picture); `image` and `crop`: what its small picture
-// shows instead, from its own look.
 export type Placement = {
     before: Placed<boolean> | null;
     after: Placed<boolean> | null;
     note: Placed<string> | null;
 };
 
+// `own`: URL of the thing's own picture (null if it has none). `image`, `crop`: what the small picture shows instead,
+// from the thing's own style.
 export type SmallPicture = { own: string | null; image: string | null; crop: PictureCrop | null };
 
-// The trigger mark as the theme stores it and as each state draws it.
+// Trigger mark as stored in the theme, and as resolved per state.
 export type MarkView = { stored: StoredMark; effectiveMark: ResolvedMark };
 
 export type ThemeView = { mark: MarkView; shared: SharedNameStyleItem[] };
@@ -142,8 +143,8 @@ export const actions = {
         set: v.pipe(v.array(declaration), v.maxLength(DECLARATIONS_PER_LAYER_AT_MOST)),
         reset: v.pipe(v.array(v.pipe(v.string(), v.maxLength(64))), v.maxLength(DECLARATIONS_PER_LAYER_AT_MOST)),
     }),
-    // The state's layer as the thing shows it: a declaration typed goes to the level that sets it, a new one to `newAt`;
-    // each of `replaces` the text leaves out is taken off the level that sets it.
+    // `css` is the state's effective layer as edited. Each declaration is written to the level that already sets it,
+    // new ones to `newAt`; properties in `replaces` missing from `css` are removed from the level that sets them.
     'nameStyles.writeCss': v.object({
         thing: thingId,
         state,
@@ -151,7 +152,7 @@ export const actions = {
         replaces: v.pipe(v.array(v.pipe(v.string(), v.maxLength(64))), v.maxLength(DECLARATIONS_PER_LAYER_AT_MOST)),
         newAt: level,
     }),
-    // Each state's settings: a value sets it, null leaves it to the state below.
+    // Per state: a value sets the field, null inherits it from the state below.
     'nameStyles.setMark': v.object({ change: v.partial(v.object(markChange)) }),
     'nameStyles.resetMark': v.object({}),
     'nameStyles.setPicture': v.object({ level, before: v.nullable(v.boolean()), after: v.nullable(v.boolean()) }),
@@ -162,8 +163,8 @@ export const actions = {
     'nameStyles.moveShared': v.object({ shared: sharedRef, to: v.nullable(entityId) }),
     'nameStyles.use': v.object({ thing: thingId, shared: sharedId, before: v.nullable(sharedId) }),
     'nameStyles.stopUsing': v.object({ thing: thingId, shared: sharedId }),
-    // Moves what `what` names from the level that shows it to another (a new shared look, made in the same request);
-    // moving it to a less specific level takes it off the one it was on.
+    // Copies `what` from level `from` to `to` (`newShared` creates the shared style in the same request). Moving to a
+    // less specific level also removes it from `from`.
     'nameStyles.applyTo': v.object({
         thing: thingId,
         what: v.union([

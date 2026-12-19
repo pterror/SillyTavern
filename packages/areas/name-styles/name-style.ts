@@ -12,8 +12,8 @@ import type {
     ResolvedMark,
 } from '@st/protocol/name-styles';
 
-// A thing's resolution reads its own look and at most two fields per shared look it uses: 1 + 2 × 3 = 7 reads, under
-// the 10 a card's own reads take.
+// Resolving a thing reads its own style plus at most two fields per shared style it uses: 1 + 2 × 3 = 7 reads, below
+// the 10 reads a card itself takes.
 export const MAX_USES = 3;
 export const DECLARATIONS_PER_LAYER_AT_MOST = 32;
 export const VALUE_LENGTH_AT_MOST = 2048;
@@ -43,20 +43,20 @@ export const FONT_FORMATS: Readonly<Record<string, string>> = Object.freeze({
     ttf: 'truetype',
     otf: 'opentype',
 });
-// An uploaded font's id: the SHA-256 of its bytes, then its format's extension.
+// Uploaded font id: hex SHA-256 of the bytes plus the format's extension.
 export const FONT_ID = /^[0-9a-f]{64}\.(woff2|woff|ttf|otf)$/;
 export const APP_ANIMATIONS: readonly string[] = Object.freeze(['shimmer', 'breathe', 'flicker', 'drift', 'float']);
 export const animationName = (name: string): string => `name-style-${name}`;
 export const fontFamily = (id: string): string => APP_FONTS[id] ?? `name-style-font-${id.slice(0, 16)}`;
 export const fontUrl = (id: string): string => `/fonts/${id}`;
-// An image drawn as a thing's small picture: the SHA-256 of its bytes, then its format's extension.
+// Small-picture image id: hex SHA-256 of the bytes plus the format's extension.
 export const IMAGE_ID = /^[0-9a-f]{64}\.(png|jpg|webp|gif)$/;
 export const IMAGE_BYTES_AT_MOST = 4 * 1024 * 1024;
 export const storedImageUrl = (id: string): string => `/stored-images/${id}`;
-// The smallest part of a picture a crop shows, so the small picture is never a smear of a few pixels.
+// Minimum crop side, as a fraction of the picture, so the small picture is never a smear of a few pixels.
 export const CROP_SIDE_AT_LEAST = 0.05;
 
-// `crop` and `image` say what the small picture shows: a part of the thing's own picture, or another image.
+// `crop`: part of the thing's own picture to show. `image`: an image id shown instead.
 export type Picture = { before?: boolean; after?: boolean; crop?: PictureCrop; image?: string };
 
 export function pictureCrop(raw: unknown): PictureCrop | null {
@@ -78,7 +78,7 @@ export type StoredNameStyle = Partial<Record<NameStyleState, Declaration[]>> & {
 
 export type Rejection = { property: string; value: string; why: string };
 
-// Besides the app's fonts: a world's own, or (`any`) every font id, for an import that brings its world's fonts later.
+// Font ids allowed besides APP_FONTS: a world's uploaded fonts, or `any` for imports whose fonts arrive later.
 export type FontsAllowed = ReadonlySet<string> | 'any';
 
 const CSS_WIDE = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer']);
@@ -251,7 +251,7 @@ function urlError(url: string): string | null {
 
 type Rule = {
     functions: readonly string[];
-    // Outside functions; `any` for colors' names.
+    // Allowed outside functions; `any` admits color names.
     keywords: readonly string[] | 'any';
     urls?: boolean;
     check?: (parts: Token[]) => string | null;
@@ -432,7 +432,7 @@ export function sanitizeDeclaration(property: string, value: string, fonts: Font
 
 export const isRejection = (d: Declaration | Rejection): d is Rejection => 'why' in d;
 
-// Anything but declarations refuses the whole text.
+// Rejects the whole text if it contains anything but declarations.
 export function declarationsOfCss(css: string): { property: string; value: string }[] | { rejected: string } {
     if (css.length > CSS_LENGTH_AT_MOST) return { rejected: `CSS is limited to ${CSS_LENGTH_AT_MOST} characters.` };
     if (/[{}]/.test(css)) return { rejected: 'Declarations only: no selectors, braces or at-rules.' };
@@ -451,7 +451,7 @@ export function declarationsOfCss(css: string): { property: string; value: strin
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
 
-// A value of another shape is no look.
+// A malformed value yields `nameStyle: null`; invalid declarations are dropped and listed in `rejected`.
 export function storedNameStyle(
     raw: unknown,
     fonts: FontsAllowed,
@@ -519,7 +519,7 @@ function withFontFamily(d: Declaration, fonts: Map<string, FontFace>): Declarati
     return { ...d, value: items.join(', ') };
 }
 
-// Theme first, the thing itself last.
+// `levels`: theme first, the thing itself last; later levels override earlier ones.
 export function resolveLevels(levels: StoredNameStyle[]): ResolvedNameStyle {
     const fonts = new Map<string, FontFace>();
     const layers: ResolvedNameStyle['layers'] = {};
@@ -558,7 +558,7 @@ export const MARK_AT_REST: MarkLayer = Object.freeze({ style: 'dotted', color: '
 export const isMarkStyle = (value: unknown): value is MarkStyle =>
     typeof value === 'string' && (MARK_STYLES as readonly string[]).includes(value);
 
-// The color as stored, or why it isn't one.
+// Sanitized color, or the rejection reason.
 export const markColor = (color: string): { color: string } | { rejected: string } => {
     const checked = sanitizeDeclaration('text-decoration-color', color, new Set());
     return isRejection(checked) ? { rejected: checked.why } : { color: checked.value };
@@ -567,7 +567,7 @@ export const markColor = (color: string): { color: string } | { rejected: string
 export const isMarkOpacity = (value: unknown): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 
-// What isn't a mark's setting is left out.
+// Drops anything that isn't a valid mark setting.
 export function storedMark(raw: unknown): StoredMark {
     if (!isPlainObject(raw)) return {};
     const mark: StoredMark = {};
@@ -585,7 +585,7 @@ export function storedMark(raw: unknown): StoredMark {
     return mark;
 }
 
-// The state each state's settings go over; MARK_STATES lists every state after the one it goes over.
+// Base state each state inherits from. MARK_STATES must list each state after its base.
 const MARK_OVER: Record<MarkState, MarkState | null> = {
     rest: null,
     earlierReply: 'rest',
@@ -593,7 +593,7 @@ const MARK_OVER: Record<MarkState, MarkState | null> = {
     wordHover: 'messageHover',
 };
 
-// Each state is its own settings over the state it goes over.
+// Each state is its own settings over its base state's resolved settings.
 export function resolveMark(mark: StoredMark): ResolvedMark {
     const out = {} as ResolvedMark;
     for (const state of MARK_STATES) {
