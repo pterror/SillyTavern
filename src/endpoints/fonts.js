@@ -8,7 +8,7 @@ const FONT_TYPES = Object.freeze({ woff2: 'font/woff2', woff: 'font/woff', ttf: 
 const IMAGE_TYPES = Object.freeze({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' });
 
 /**
- * A file named by its bytes' hash, so its address never shows other bytes.
+ * Serves files named by their content hash, so every response is cacheable as immutable.
  * @param {RegExp} ids
  * @param {Readonly<Record<string, string>>} types
  * @param {(root: string) => string} directory
@@ -29,5 +29,5 @@ function byHash(ids, types, directory) {
 
 export const router = byHash(FONT_ID, FONT_TYPES, fontsDirectory);
 
-// The images drawn as things' small pictures.
+// Content-addressed stored images.
 export const storedImagesRouter = byHash(IMAGE_ID, IMAGE_TYPES, storedImagesDirectory);

@@ -135,8 +135,8 @@ export function getDefaultPresetFile(filename) {
  * @param {string} contentLogPath Path to the content log file
  * @param {(type: string) => string | null} resolveTarget Function to resolve the target directory for a content type
  * @param {string[]} [forceCategories] List of categories to force check (even if content check is skipped)
- * @param {import('../users.js').UserDirectoryList} [directories] Owning user's directories - only needed for
- * CONTENT_TYPES.CHARACTER and CONTENT_TYPES.WORLD (see below); absent for the global seeding pass, which never seeds those types.
+ * @param {import('../users.js').UserDirectoryList} [directories] owning user's directories; needed only for
+ * CONTENT_TYPES.CHARACTER and CONTENT_TYPES.WORLD, so absent in the global seeding pass, which seeds neither.
  * @returns {Promise<boolean>} Whether any content was added
  */
 async function seedContent(contentIndex, contentLogPath, resolveTarget, forceCategories, directories = undefined) {
@@ -200,7 +200,7 @@ async function seedContent(contentIndex, contentLogPath, resolveTarget, forceCat
                 try {
                     await seed();
                 } catch (err) {
-                    console.error(`Couldn't add the bundled character "${basePath}"; it will be tried again on the next start.`, err, firstError);
+                    console.error(`failed to add bundled character "${basePath}"; retrying on next start:`, err, firstError);
                     contentLog.pop();
                     newLogEntries.pop();
                     continue;
@@ -266,7 +266,7 @@ async function seedContentForUser(contentIndex, directories, forceCategories) {
 
 /**
  * @param {import('../users.js').UserDirectoryList} directories
- * @returns {boolean} whether the user has settings in any form: the file, its keys' files, or the settings model's
+ * @returns {boolean} whether any of legacySettingsPath(), settingsDirPath() or FILES_ASIDE exists
  */
 function hasSettings(directories) {
     return [legacySettingsPath(directories), settingsDirPath(directories), path.join(directories.root, FILES_ASIDE)].some(p => fs.existsSync(p));
@@ -870,7 +870,7 @@ export function parsePerchanceSlug(url) {
     try {
         data = new URL(data).searchParams.get('data') ?? '';
     } catch {
-        // Not a URL: the `Name~slug` form itself.
+        // Not a URL: `data` is already in `Name~slug` form.
     }
     const match = data.match(/(?:^|~)([a-f0-9]{32}\.gz)$/i);
     return match ? match[1] : '';

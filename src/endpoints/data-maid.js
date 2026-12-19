@@ -77,7 +77,7 @@ const sha256 = str => crypto.createHash('sha256').update(str).digest('hex');
  * Service for detecting and managing loose user data files.
  * Helps identify orphaned files that are no longer referenced by the application.
  */
-/** The name prefix of the chat backups an earlier version wrote. */
+/** Name prefix of chat backups written by older versions. */
 const CHAT_BACKUPS_PREFIX = 'chat_';
 
 export class DataMaidService {

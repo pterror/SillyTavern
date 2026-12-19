@@ -46,7 +46,7 @@ async function cacheFiles(dir) {
 }
 
 /**
- * Forgets the cache sizes counted in the folders under `root`, as for an account closed.
+ * Drops cached size totals for folders under `root`, e.g. when an account is deleted.
  * @param {string} root
  */
 export function forgetCacheSizes(root) {
@@ -101,7 +101,7 @@ function originalPath(directories, type, key) {
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {{ type: number, key: string }} found
  * @param {{ hex: string, which: number }} thumbnailRequest
- * @returns {Promise<{ buffer: Buffer, type: number, key: string } | null>} the image, if it is the one the request names
+ * @returns {Promise<{ buffer: Buffer, type: number, key: string } | null>} null unless `found` matches `thumbnailRequest`
  */
 export async function originalNamed(directories, found, thumbnailRequest) {
     const file = originalPath(directories, found.type, found.key);
@@ -166,7 +166,7 @@ export async function renderThumbnail(buffer, spec, { crop = null, animate = fal
 }
 
 /**
- * Sends the thumbnail `name` names, rendered from the original `find` gives and kept in `directories`' thumbnail cache.
+ * Sends thumbnail `name`, rendering it from `find`'s original on a miss in `directories.thumbnails`.
  * @param {import('express').Response} response
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {string} name

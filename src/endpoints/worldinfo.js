@@ -5,8 +5,8 @@ import sanitize from 'sanitize-filename';
 import { requestStore, storeRoute, userStore } from '../user-stores.js';
 
 /**
- * World info is stored in the user's engine store (`lib.books`, `src/world-info-engine.js`); a book is found by the
- * stem of the file its name would have had (`bookKey()`). Upstream's format comes in through importWorldInfoFromRaw().
+ * World info lives in the user's store (`lib.books`, src/world-info-engine.js), keyed by `bookKey()` of the book name
+ * (the stem of its former file name). Upstream's format is imported via importWorldInfoFromRaw().
  */
 
 export const router = express.Router();
@@ -35,7 +35,7 @@ router.post('/additional-books', storeRoute('changing a character\'s additional 
 
     const extraBooks = await lib.extraLinks(`${characterAvatar}.png`, op, requested);
     if (extraBooks === null) {
-        console.warn(`[additional-books] no character ${characterAvatar}.png: nothing written`);
+        console.warn(`[additional-books] character not found: ${characterAvatar}.png`);
         return response.status(404).send({ result: 'error', error: 'Unknown character', unknownCharacter: characterAvatar });
     }
     return response.send({ result: 'ok', extraBooks });

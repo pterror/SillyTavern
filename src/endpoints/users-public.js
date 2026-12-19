@@ -55,7 +55,7 @@ router.post('/list', async (_request, response) => {
     }
 });
 
-// Anyone may see the avatar of an account the login page lists; any other only the account itself and admins.
+// Avatars of accounts listed on the login page are public; others are visible only to the account and admins.
 router.get('/avatar/:handle/:name', async (request, response) => {
     try {
         const { handle, name } = request.params;

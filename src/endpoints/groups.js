@@ -247,7 +247,7 @@ router.post('/delete', validateGroupIdBody, async (request, response) => {
         drops = droppedOf(deleted);
         if (drops) console.warn(`[groups/delete] Deleting group ${id} dropped:`, JSON.stringify(drops));
         await store.lib.deleteEntity(TYPE.group, id);
-        await tabs.treeDeleted(uiUser(request), String(tree)).catch(error => console.error('[groups/delete] Its chat tabs were not closed:', error));
+        await tabs.treeDeleted(uiUser(request), String(tree)).catch(error => console.error('[groups/delete] failed to close chat tabs:', error));
     }
     return response.send({ ok: true, ...(drops ? { dropped: drops } : {}) });
 });

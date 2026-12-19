@@ -9,7 +9,6 @@ import { clientRelativePath } from '../util.js';
 import { UNSAFE_EXTENSIONS } from '../constants.js';
 
 /**
- * Validates the name of a file to store.
  * @param {string} inputFilename Input filename
  * @returns {{error: boolean, message?: string}} Whether validation failed, and why if so
  */

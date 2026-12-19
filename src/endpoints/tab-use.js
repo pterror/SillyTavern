@@ -5,7 +5,7 @@ import { useTab } from '../tab-use.js';
 
 export const router = express.Router();
 
-/** The user acted in the window whose home session the request names (X-ST-Session): it becomes the one used last (`useTab`). */
+/** Marks the window whose home session is in X-ST-Session as last used (`useTab`). */
 router.post('/used', storeRoute('recording the tab used last', async (request, response) => {
     const session = tabSessionOf(request);
     if (session === null) return response.status(400).send({ error: 'no tab session' });

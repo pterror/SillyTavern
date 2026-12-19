@@ -10,8 +10,7 @@ import { TAG_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 export const router = express.Router();
 
 /**
- * The looks of the tags an answer carries. The page holds every tag it was answered in one place, so they are kept with
- * the ones before.
+ * Name styles for the tags in a response. Uses `adding: true` because the page keeps all tag styles in one map.
  * @param {import('express').Request} request
  * @param {(Record<string, unknown> | null | undefined)[]} tags
  */
