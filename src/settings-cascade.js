@@ -1,4 +1,4 @@
-/** Default level order, closest first. See docs/design/settings.md, "The cascade". */
+/** Default level order, closest first. */
 export const LEVELS = Object.freeze(['tab', 'chat', 'bookmarks', 'character', 'world', 'device', 'user']);
 
 /** Level of a preset place; the place id is the preset key. */

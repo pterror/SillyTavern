@@ -9,7 +9,7 @@ import { cacheArgument, fileCache, noFileCache } from './file-cache.mjs';
 import { jsFiles } from './public-exports.mjs';
 import { INDEX, declarationModules } from './settings-index.mjs';
 
-// Checks setting declarations against code (docs/design/settings.md, Schemas):
+// Checks setting declarations against code:
 // - `undeclared`: an access to a CONTAINERS path (`power_user.x` or the string `'power_user.x'`) outside
 //   UPSTREAM_READERS that no declaration's `page` covers (equal, ancestor or descendant) and that isn't in
 //   REMOVED_SETTING_PATHS.

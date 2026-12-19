@@ -38,7 +38,7 @@ async function post(route, body, session) {
 
 /**
  * @param {{ names?: string[], set?: unknown, session?: string } & SettingsOwner} what `names`, plus every set setting
- *   whose schema matches the `set` predicate (docs/design/settings.md)
+ *   whose schema matches the `set` predicate
  * @returns {Promise<Record<string, SettingAnswer>>}
  */
 export async function resolveSettings({ names = [], set = false, session, ...owner }) {

@@ -2,9 +2,8 @@
     display: contents;
 }
 
-/* Settings level colors, Okabe–Ito palette (docs/design/settings.md, "The level slider"). The design specifies
-   preset, user, character and chat; group reuses character's position and color; device, world, bookmarks and tab
-   are provisional. The default level has no color. */
+/* Settings level colors, from the Okabe–Ito palette. Preset, user, character and chat are settled; group reuses
+   character's position and color; device, world, bookmarks and tab are provisional. The default level has no color. */
 :root {
     --settings-level-preset: #009e73;
     --settings-level-user: #0072b2;

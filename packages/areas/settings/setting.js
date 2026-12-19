@@ -1,4 +1,4 @@
-// Setting declarations live next to the code that reads them (docs/design/settings.md, Schemas). A `settings.js`
+// Setting declarations live next to the code that reads them. A `settings.js`
 // module exports `export const X = setting('<name>', { ...metadata })`; scripts/settings-index.mjs generates
 // settings-index.js, collecting all such modules (by path, declarations in module order) into `SETTINGS`, `GROUPS` and
 // `PLACES`. Declaration modules import only this file, so the server and the page (by repository path, as the server
@@ -71,7 +71,7 @@ export const read = (declaration, values) => values[declaration.name];
 export const group = (id, data) => Object.freeze({ kind: /** @type {const} */ ('group'), id, data });
 
 /**
- * UI location showing the settings whose resolved metadata matches `predicate` (docs/design/settings.md, Statements).
+ * UI location showing the settings whose resolved metadata matches `predicate`.
  * @param {string} id
  * @param {Predicate} predicate
  * @returns {PlaceDeclaration}

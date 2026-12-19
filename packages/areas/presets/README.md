@@ -1,4 +1,4 @@
-A preset is a settings level that only applies where something switches it on (see `docs/design/settings.md`). This
+A preset is a settings level that only applies where something switches it on. This
 area manages the list: `PresetList` creates, renames, deletes, imports and exports presets. Switching a preset on or
 off belongs to the settings level slider (`settings.switch`), at the top of the tab's range.
 

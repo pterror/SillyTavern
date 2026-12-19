@@ -121,7 +121,7 @@ export const SAMPLER_NAMES: readonly string[] = [
 
 export const VIEW = 'settings';
 
-// Cascade levels, broadest first (docs/design/settings.md). `group` and `character` share a position since a tab has
+// Cascade levels, broadest first. `group` and `character` share a position since a tab has
 // at most one chat owner. Each preset is its own level `preset:<key>`, placed where the cascade reads it: by default
 // broader than `user`. A preset no level switches on is placed broader still, so it remains editable.
 export const LEVELS = ['default', 'user', 'device', 'world', 'group', 'character', 'bookmarks', 'chat', 'tab'] as const;
@@ -193,7 +193,7 @@ export type HeldSettings = {
     hashes: Record<string, number>;
 };
 
-// Sets `aspect` for every setting in `set` (docs/design/settings.md, Statements). `aspect`: `value`, `order`,
+// Sets `aspect` for every setting in `set`. `aspect`: `value`, `order`,
 // `on:<level id>` or `meta:<key>`.
 export type Statement = { set: Predicate; aspect: string; value: unknown };
 

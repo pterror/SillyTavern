@@ -1,5 +1,5 @@
 // One-off migration from the pre-statement-list settings format (14c3ba8db: user and preset `o:` fields,
-// `{ overrides }` maps at places, chat `setting:` keys) to statement lists (docs/design/settings.md).
+// `{ overrides }` maps at places, chat `setting:` keys) to statement lists.
 // Run once with the server stopped, then delete.
 import fs from 'node:fs';
 import path from 'node:path';

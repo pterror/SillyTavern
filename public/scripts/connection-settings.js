@@ -1,9 +1,9 @@
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from './setting-schemas.js';
 import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from './settings.js';
 
-// Maps connection settings (`connection/type`, `connection/mode`, `connection/url`, `connection/model`, options; see
-// docs/design/settings.md, Presets) to and from upstream's page paths, which are keyed by `main_api`,
-// `chat_completion_source` and text completion `type`. Also imported by the server.
+// Maps connection settings (`connection/type`, `connection/mode`, `connection/url`, `connection/model`, options) to
+// and from upstream's page paths, which are keyed by `main_api`, `chat_completion_source` and text completion `type`.
+// Also imported by the server.
 
 /**
  * Per connection type: `chat` = chat completion source, `text` = text completion type, `api` = `main_api` for types

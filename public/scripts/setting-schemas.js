@@ -1,6 +1,6 @@
 import { SETTINGS } from '../../packages/areas/settings/settings-index.js';
 
-// Lookups over SETTINGS from packages/areas/settings/settings-index.js (docs/design/settings.md, Schemas). Shared by
+// Lookups over SETTINGS from packages/areas/settings/settings-index.js. Shared by
 // server and page. A name missing from SETTINGS is not a setting.
 
 /** @typedef {import('../../packages/areas/settings/settings-index.js').SettingData} SettingData */

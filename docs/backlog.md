@@ -19,7 +19,7 @@
 
 ## Settings
 
-- Settings redesign (`docs/design/settings.md`), undecided: each feature `3c14df094` removed (regex scripts, quick replies, Data Bank, expressions, TTS, image generation, vectors, translate, memory); a command palette over every action and setting, on interact's keybinds and list. Rebuilt features keep upstream fixes: late TTS readiness (`34c64d4ec`), ElevenLabs v4 (`7f5b14760`), llama.cpp embedding model selection (`a3dbc3858`), vector label association (`d4c16a106`), regex with no open chat (`44de27b9d`), NanoGPT image URL/error responses (`94b97b7c9`).
+- Settings redesign, undecided: each feature `3c14df094` removed (regex scripts, quick replies, Data Bank, expressions, TTS, image generation, vectors, translate, memory); a command palette over every action and setting, on interact's keybinds and list. Rebuilt features keep upstream fixes: late TTS readiness (`34c64d4ec`), ElevenLabs v4 (`7f5b14760`), llama.cpp embedding model selection (`a3dbc3858`), vector label association (`d4c16a106`), regex with no open chat (`44de27b9d`), NanoGPT image URL/error responses (`94b97b7c9`).
 - Level slider: labels and counts run together ("DefaultPreset93User…").
 - Context size: read it for the connected model instead of "derive context size" writing it into the preset's `max_length`.
 - Move backgrounds into the theme; rename `__transparent`, `_black`, `_white`; fix `__transparent`'s odd size.
