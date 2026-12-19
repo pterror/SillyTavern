@@ -254,7 +254,7 @@ async function regenerateGroup() {
 }
 
 /**
- * Resolves a group member entry to its character among the characters the page holds, by avatar. A miss means
+ * Looks up a group member in the client character cache by avatar. A miss means
  * "not cached", not "does not exist" - see `characterRepository.exists()` for that.
  * @param {string} member Group member entry (usually an avatar, occasionally a legacy name)
  * @returns {Character|undefined}
