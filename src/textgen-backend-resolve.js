@@ -11,7 +11,7 @@ const FIXED_SERVERS = {
 };
 
 /**
- * The model a text completion request names: the connection's, none for a server that serves only one.
+ * Model to send; undefined for single-model servers.
  * @param {string} type
  * @param {string} model
  */
@@ -39,8 +39,8 @@ function resolveModel(type, model) {
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} [context]
- * @returns {{ type: string, serverUrl: string, model: string|undefined, secretId: string|undefined }} `secretId`: the
- *   stored secret the connection chooses
+ * @returns {{ type: string, serverUrl: string, model: string|undefined, secretId: string|undefined }} `secretId`:
+ *   the connection's selected secret
  */
 export function resolveTextGenBackend(directories, context = {}) {
     const connection = connectionFor(directories, context);
@@ -52,10 +52,10 @@ export function resolveTextGenBackend(directories, context = {}) {
 }
 
 /**
- * The text completion server a connection sends to, none when it isn't one.
+ * Undefined if `connection` isn't text completion.
  * @param {import('./connection.js').Connection} connection
- * @returns {{ type: string, serverUrl: string, secretId: string|undefined } | undefined} `secretId`: the stored secret
- *   the connection chooses
+ * @returns {{ type: string, serverUrl: string, secretId: string|undefined } | undefined} `secretId`: the
+ *   connection's selected secret
  */
 export function textServerOf(connection) {
     const type = textTypeOf(connection);

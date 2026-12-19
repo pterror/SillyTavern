@@ -1,16 +1,15 @@
 import { TEXTGEN_TYPES } from './constants.js';
 
 /**
- * @typedef {{ token: string | number, topLogprobs: [string | number, number | null][] }} TokenLogprobs a generated token
- *   and the candidates for its place, each with its natural-log probability, or its probability when above 0, or null
- *   for one that was ruled out; NovelAI's are token ids, which the page decodes
+ * @typedef {{ token: string | number, topLogprobs: [string | number, number | null][] }} TokenLogprobs a generated
+ *   token and its candidates. Each value is a natural-log probability, a plain probability when > 0, or null if the
+ *   candidate was ruled out. NovelAI tokens are ids; the page decodes them.
  */
 
 /**
- * A text completion token's candidates, as its connection answers them
- * @param {string} token the token's text
+ * @param {string} token token text
  * @param {any} logprobs
- * @param {string} type the connection's `api_type`
+ * @param {string} type `api_type`
  * @returns {TokenLogprobs | null}
  */
 export function textgenTokenLogprobs(token, logprobs, type) {
@@ -30,8 +29,8 @@ export function textgenTokenLogprobs(token, logprobs, type) {
         }
         case TEXTGEN_TYPES.LLAMACPP: {
             if (!logprobs?.length) return null;
-            // Older llama.cpp answers "probs" with "tok_str" and probabilities in [0, 1]; newer ones answer OpenAI's
-            // "top_logprobs" with "token" and natural-log probabilities.
+            // Older llama.cpp returns "probs" with "tok_str" and probabilities in [0, 1]; newer versions return
+            // OpenAI-style "top_logprobs" with "token" and natural-log probabilities.
             if (logprobs[0]?.probs) {
                 const candidates = logprobs[0].probs.map((/** @type {any} */ x) => [x.tok_str, x.prob]);
                 return candidates ? { token, topLogprobs: candidates } : null;
@@ -48,7 +47,7 @@ export function textgenTokenLogprobs(token, logprobs, type) {
 }
 
 /**
- * @param {any} data a whole OpenAI-style completions answer, its tokens as offsets into the text
+ * @param {any} data full OpenAI-style completions response, tokens given as text offsets
  * @param {string} type
  * @returns {(TokenLogprobs | null)[] | null}
  */
@@ -64,7 +63,6 @@ function offsetLogprobs(data, type) {
 }
 
 /**
- * A NovelAI token's candidates, as NovelAI answers them
  * @param {any} data
  * @returns {TokenLogprobs | null}
  */
@@ -80,10 +78,9 @@ export function novelAiTokenLogprobs(data) {
 }
 
 /**
- * The candidates of each token of a whole answer, as its connection answers them
  * @param {any} data
- * @param {{ mainApi: string, type?: string | null }} connection `type`: a text completion connection's `api_type`
- * @returns {(TokenLogprobs | null)[] | null} null when the answer has none
+ * @param {{ mainApi: string, type?: string | null }} connection `type`: text completion `api_type`
+ * @returns {(TokenLogprobs | null)[] | null} null when the response has no logprobs
  */
 export function answerLogprobs(data, { mainApi, type = null }) {
     switch (mainApi) {

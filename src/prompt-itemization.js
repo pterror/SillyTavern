@@ -22,16 +22,16 @@ export async function promptSummaryOf(built) {
 /**
  * @typedef {object} PromptItemization
  * @property {string} api
- * @property {string|null} preset the names of the presets that gave the prompt's settings, closest first
- * @property {Record<string, unknown>} sampler_config The request's parameters as sent, without its prompt.
- * @property {object|null} tokenizer describeTokenizer() of the counter.
+ * @property {string|null} preset names of the presets that supplied the prompt's settings, closest first
+ * @property {Record<string, unknown>} sampler_config request parameters as sent, minus the prompt
+ * @property {object|null} tokenizer `describeTokenizer()` of the counter
  * @property {number} max_context
  * @property {number} padding
  * @property {string|object[]} rawPrompt
  * @property {number} messages_count
  * @property {number} examples_count
  * @property {number} total
- * @property {PromptPart[]} parts In the order each first appears in the prompt; none is empty.
+ * @property {PromptPart[]} parts in order of first appearance; none empty
  */
 
 /**
@@ -47,7 +47,7 @@ export async function promptSummaryOf(built) {
  */
 
 /**
- * @param {[PromptPartName, number][]} counted In prompt order; a part may come more than once.
+ * @param {[PromptPartName, number][]} counted in prompt order; a part may repeat
  * @returns {PromptPart[]}
  */
 export function promptParts(counted) {
@@ -58,8 +58,8 @@ export function promptParts(counted) {
 }
 
 /**
- * The itemization's `preset`: the presets switched on for the context that give any of the settings a generation
- * reads (at or under the page's paths given), but for the theme's.
+ * `PromptItemization.preset`: names of the presets active in `context` that set anything at or under `paths`,
+ * excluding the theme preset.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} context
  * @param {string[]} paths

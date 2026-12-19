@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const { createTextGenGenerationData: create, APHRODITE_DEFAULT_ORDER } = await import('./textgen-generation-data.js');
 const { connectionOfUpstream } = await import('./connection.js');
 
-/** Generates with the connection upstream's text completion settings choose, their `type` its text completion type. */
+/** Builds the connection from upstream-style `settings`; `settings.type` is the text completion type. */
 const createTextGenGenerationData = (settings, ...rest) => {
     const connection = connectionOfUpstream({ main_api: 'textgenerationwebui', textgenerationwebui_settings: settings });
     const context = rest[7] ?? {};

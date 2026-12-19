@@ -21,7 +21,7 @@ const HIDDEN_REASONING_MODELS = ['gpt-4.5', 'o1', 'o3', 'gemini-2.0-flash-thinki
  * @property {string} promptPrefix
  * @property {boolean} trimSpaces
  * @property {string} replyBias
- * @property {string} continuePostfix what a continue's new text is joined onto the message's text with; '' but for chat completion
+ * @property {string} continuePostfix joins a continuation to the message text; '' except for chat completion
  * @property {{name1: string, name2: string}} macroContext
  * @property {string} api
  * @property {string|null|Promise<string|null>} model
@@ -186,8 +186,8 @@ export function noteReplyText(pending, text) {
 }
 
 /**
- * A streamed reply's choices, each its own text and reasoning: the first is the reply, noted on its pending as it
- * comes; the others are its alternatives.
+ * Per-choice text and reasoning of a streamed reply. Choice 0 is the reply, recorded on `pending` as it streams; the
+ * rest are alternatives.
  */
 export class StreamedChoices {
     /** @type {string[]} */
@@ -203,7 +203,7 @@ export class StreamedChoices {
     }
 
     /**
-     * @param {number} index the choice's
+     * @param {number} index choice index
      * @param {string|undefined} text
      */
     addText(index, text) {
@@ -213,7 +213,7 @@ export class StreamedChoices {
     }
 
     /**
-     * @param {number} index the choice's
+     * @param {number} index choice index
      * @param {string|undefined} text
      */
     addReasoning(index, text) {
@@ -227,12 +227,12 @@ export class StreamedChoices {
         this.#reasonings[index] = (this.#reasonings[index] ?? '') + text;
     }
 
-    /** The first choice's text: the reply's */
+    /** Choice 0's text. */
     get text() {
         return this.#texts[0];
     }
 
-    /** @returns {{text: string, reasoning: string}[]} the other choices, in order */
+    /** @returns {{text: string, reasoning: string}[]} choices after the first */
     alternatives() {
         return Array.from({ length: Math.max(this.#texts.length, this.#reasonings.length) - 1 }, (_, i) => ({
             text: this.#texts[i + 1] ?? '',
@@ -337,8 +337,8 @@ export function finishReply(pending, generatedText, completion = {}) {
 }
 
 /**
- * A reply that isn't stored (an impersonation, a quiet or a raw generation), its reasoning block split off its text
- * with auto-parse on; an unclosed block is left in the text, streamed or not.
+ * For unstored replies (impersonate, quiet, raw): splits off the reasoning block when auto-parse is on. An unclosed
+ * block stays in the text, streamed or not.
  * @param {{finish?: ReasoningFormat}} pending
  * @param {string} generatedText
  * @returns {{mes: string, extra: {reasoning?: string, reasoning_type?: string}}}
@@ -351,13 +351,12 @@ export function finishUnstoredReply(pending, generatedText) {
 }
 
 /**
- * @typedef {{autoParse: boolean, prefix: string, suffix: string, trimSpaces: boolean}} ReasoningFormat autoParse: whether a
- *   model's replies have their reasoning block split off; a card's greetings and the messages a person writes or sends
- *   with /sendas never do
+ * @typedef {{autoParse: boolean, prefix: string, suffix: string, trimSpaces: boolean}} ReasoningFormat autoParse:
+ *   split the reasoning block off model replies; never applies to card greetings or messages written by a person or
+ *   sent with /sendas
  */
 
 /**
- * The reasoning format the owner's settings split stored text with.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {{ avatar?: string | null, groupId?: string | null, request?: { get(name: string): string | undefined } | null }} owner
  * @returns {Promise<ReasoningFormat>}
@@ -383,8 +382,8 @@ function reasoningFormatOf(powerUser) {
 }
 
 /**
- * Messages of a chat being imported, each character message's and swipe's reasoning block split off its text into
- * its `extra` with auto-parse on. A text whose `extra` holds reasoning already is left as it is.
+ * On import, with auto-parse on, moves each character message's and swipe's reasoning block into its `extra`. Texts
+ * whose `extra` already has reasoning are left alone.
  * @template {Record<string, any>} T
  * @param {T[]} messages upstream's chat format
  * @param {ReasoningFormat} format
@@ -404,8 +403,7 @@ function extraOf(extra) {
 }
 
 /**
- * A message's texts as the store reads them: the message's own, or each swipe's, whose `extra` is the message's with
- * its swipe_info entry's over it.
+ * Splits the message's text, or each swipe's; a swipe's `extra` is the message's merged with its `swipe_info` entry.
  * @template {Record<string, any>} T
  * @param {T} message
  * @param {ReasoningFormat} format

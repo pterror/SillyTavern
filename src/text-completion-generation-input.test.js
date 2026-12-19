@@ -158,7 +158,7 @@ function buildSettingsFixture(mainApi = 'textgenerationwebui') {
             grammar: '',
             streaming_kobold: false,
             api_server: 'http://localhost:5001/api',
-            // KoboldAI's own interface's settings are on by default, which sends no sampler.
+            // gui_settings defaults to true, which sends no samplers.
             gui_settings: false,
         },
         nai_settings: {

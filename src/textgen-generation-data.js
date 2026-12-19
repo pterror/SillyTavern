@@ -56,7 +56,7 @@ const { OOBA, MANCER, VLLM, APHRODITE, TABBY, KOBOLDCPP, LLAMACPP, OLLAMA, INFER
  * @property {number} [maxContext]
  * @property {boolean} [requestTokenProbabilities]
  * @property {{name1?: string, name2?: string}} [macroContext]
- * @property {string} [textType] the text completion type the connection is
+ * @property {string} [textType] text completion type
  * @property {import('./connection.js').Connection} [connection]
  */
 

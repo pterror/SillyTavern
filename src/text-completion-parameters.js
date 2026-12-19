@@ -10,7 +10,7 @@ import { createNovelGenerationData } from './novel-generation-data.js';
 
 /**
  * @typedef {object} TextCompletionPromptParts
- * @property {string} prompt The prompt the parameters go with.
+ * @property {string} prompt
  * @property {string} type
  * @property {boolean} [isImpersonate]
  * @property {boolean} [isContinue]
@@ -21,7 +21,7 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  * @property {string[]} [groupMemberNames]
  * @property {string[]} [ephemeralStoppingStrings]
  * @property {{ guidanceScale?: number|null, negativePrompt?: string }} [cfgValues]
- * @property {number} [thisMaxContext] The prompt's budget, when it differs from the connection's.
+ * @property {number} [thisMaxContext] context budget override
  * @property {import('./name-substitution.js').NameContext} macroContext
  * @property {(text: string) => number[] | null | Promise<number[] | null>} encodeTokens
  * @property {(tokenizerType: string, text: string) => number[] | Promise<number[]>} [encodeTokensByType]
@@ -33,7 +33,7 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  */
 
 /**
- * What a text completion connection is sent with a prompt: its samplers, stopping strings, bans and bias.
+ * Builds the request parameters for a prompt: samplers, stopping strings, bans and bias.
  * @param {TextCompletionConnection} connection
  * @param {TextCompletionPromptParts} parts
  * @returns {Promise<{ generate_data: Record<string, any>, droppedEntries: string[], stoppingStrings: string[], bannedTokens: any, bannedStrings: any, logitBias: object }>}

@@ -69,7 +69,7 @@ export function getCustomStoppingStrings({
  * @property {{is_user?: boolean}[]} [chat]
  * @property {boolean} [isGroup]
  * @property {{name?: string}[]} [groupMemberNames]
- * @property {boolean} [singleLine] the context template is one-line: a newline stops the reply, before anything else
+ * @property {boolean} [singleLine] one-line context template: newline is the first stop string
  * @property {import('./instruct-template-format.js').InstructSettings} [instructPreset]
  * @property {{use_stop_strings?: boolean, chat_start?: string, example_separator?: string}} [contextSettings]
  * @property {string} [customStoppingStringsRaw]

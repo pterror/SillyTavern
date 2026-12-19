@@ -7,14 +7,14 @@ const system_message_types = {
 
 export const IGNORE_SYMBOL = 'ignore';
 
-/** `{{bias "text"}}`, `{{bias 'text'}}` or `{{bias 12}}`: what the reply starts with */
+/** `{{bias "text"}}`, `{{bias 'text'}}` or `{{bias 12}}`; captures the reply prefix */
 const BIAS = /\{\{~?\s*bias\s+(?:"((?:\\"|[^"])*)"|'((?:\\'|[^'])*)'|(-?\d+(?:\.\d+)?)(?=[\s~}]))[^{}]*\}\}/g;
-/** Any `{{bias …}}`, which sends nothing where it is written */
+/** Any `{{bias …}}` marker; it renders as nothing */
 const BIAS_MARKER = /\{\{~?\s*bias(?:\s[^{}]*|::[^{}]*)?\}\}/gi;
 
 /**
  * @param {string} message
- * @returns {string} what its `{{bias}}` markers say the reply starts with, each after a space; empty when it has none
+ * @returns {string} the `{{bias}}` texts, each prefixed with a space; '' if none
  */
 export function extractMessageBias(message) {
     if (!message) return '';
@@ -34,8 +34,8 @@ export function withoutBiasMarkers(text) {
  * @typedef {object} GetBiasStringsParams
  * @property {string} textareaText
  * @property {string} [type]
- * @property {{is_user?: boolean, is_system?: boolean, mes?: string, extra?: {type?: string}}[]} [chat] the bias is read from the
- *   `{{bias}}` the last message by the user (or a narrator) wrote
+ * @property {{is_user?: boolean, is_system?: boolean, mes?: string, extra?: {type?: string}}[]} [chat] bias comes from
+ *   the `{{bias}}` in the last user (or narrator) message
  * @property {string} [userPromptBias]
  * @property {import('./name-substitution.js').NameContext} [macroContext]
  */
@@ -94,7 +94,6 @@ export function getBiasStrings({ textareaText, type, chat = [], userPromptBias =
  */
 
 /**
- * A chat message as the template writes it.
  * @param {HistoryItem} chatItem
  * @param {boolean|number|undefined} forceOutputSequence
  * @param {FormatMessageHistoryItemContext} context
@@ -108,9 +107,9 @@ export function formatMessageHistoryItem(chatItem, forceOutputSequence, { isGrou
 }
 
 /**
- * A chat message as a line of plain text, `Name: text`, which chat completion continues.
+ * Formats as `Name: text` for chat completion to continue.
  * @param {HistoryItem} chatItem
- * @param {string} name2 the character's name, for a message naming none
+ * @param {string} name2 used when the message has no name
  * @returns {string}
  */
 export function plainHistoryLine(chatItem, name2) {
@@ -132,13 +131,13 @@ export function plainHistoryLine(chatItem, name2) {
  * @property {string} [promptBias]
  * @property {boolean} [isContinue]
  * @property {boolean} [isGroup]
- * @property {boolean} [forceName] the character's reply is named even where the template leaves its name out
+ * @property {boolean} [forceName] name the reply even where the template omits names
  * @property {import('./instruct-template-format.js').InstructSettings} instructPreset
  */
 
 /**
- * The reply's start as the template writes it, as the parts that join the prompt's last chat item. `trimNewline`: the
- * part continues the last item's line.
+ * Reply prefix in template form, as parts appended to the prompt's last chat item. `trimNewline`: continue the last
+ * item's line.
  * @param {ModifyLastPromptLineParams} params
  * @returns {{ text: string, breakBefore?: boolean, trimNewline?: boolean }[]}
  */
@@ -168,7 +167,7 @@ export function lastPromptLineParts({
         const isQuiet = Boolean(quiet_prompt) && type == 'quiet';
         const named = replyIsNamed({ name, isImpersonate, isQuiet, isQuietToLoud: quietToLoud, isGroup, forceName }, instructPreset);
         if (writesPlainLines(instructPreset) && !named) {
-            // Upstream's instruct-off format: an unnamed reply goes on from the last line, after a space.
+            // Upstream's instruct-off format: an unnamed reply continues the last line after a space.
             const last = parts.at(-1);
             if (last) last.text = last.text.replace(/\n$/, '');
             parts.push({ text: !isImpersonate && promptBias ? ` ${promptBias.trimStart()}` : '', trimNewline: !last });

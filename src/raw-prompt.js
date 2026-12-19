@@ -3,11 +3,11 @@ import { formatInstructModeChat, formatInstructModePrompt, formatInstructModeSto
 
 /**
  * @typedef {object} RawPromptInput
- * @property {string | { role: string, content: string, name?: string }[]} prompt The text, or messages, to answer.
+ * @property {string | { role: string, content: string, name?: string }[]} prompt text or messages to reply to
  * @property {string} [systemPrompt]
- * @property {string} [prefill] How the reply starts.
- * @property {boolean} [instruct] False to leave out the template: plain `Name: text` lines.
- * @property {boolean} [quietToLoud] The reply is the character's, not the system's.
+ * @property {string} [prefill] start of the reply
+ * @property {boolean} [instruct] false: no template, plain `Name: text` lines
+ * @property {boolean} [quietToLoud] reply as the character, not the system
  */
 
 /**
@@ -20,8 +20,8 @@ function novelInstruction(text) {
 }
 
 /**
- * The prompt for a reply to given text, not to a chat: messages for chat completion, one text otherwise.
- * @param {string} api The connection's kind (its `main_api`).
+ * Prompt for replying to given text rather than a chat: messages for chat completion, a string otherwise.
+ * @param {string} api `main_api`
  * @param {RawPromptInput} input
  * @param {{ macroContext: import('./name-substitution.js').NameContext, powerUser: Record<string, any> }} context
  * @returns {string | { role: string, content: string }[]}
@@ -31,7 +31,7 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
     const name2 = String(macroContext.name2 ?? '');
     const isGroup = Boolean(macroContext.isGroup);
     const preset = powerUser.instruct ?? {};
-    // A template writing plain lines writes upstream's instruct-off lines, as without one.
+    // A template that writes plain lines gets upstream's instruct-off format, same as no template.
     const templated = api !== 'openai' && api !== 'novel' && instruct && !writesPlainLines(preset);
     const substitute = (/** @type {string} */ text) => substituteNames(text ?? '', macroContext);
 

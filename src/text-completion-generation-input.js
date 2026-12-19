@@ -11,7 +11,7 @@ import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 import { extension_prompt_roles } from './prompt/injections.js';
 
-/** The injection role of each story string role. */
+/** Story string role -> injection role. */
 const STORY_STRING_ROLES = Object.freeze({ system: extension_prompt_roles.SYSTEM, user: extension_prompt_roles.USER, assistant: extension_prompt_roles.ASSISTANT });
 
 /**
@@ -131,11 +131,11 @@ export function promptTokenBudget(mainApi, maxContext, maxResponse, novelModel =
 }
 
 /**
- * What a text completion connection is sent with any prompt, read from the stored settings alone: no chat is needed.
+ * Prompt-independent text completion connection settings, from stored settings only (no chat needed).
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
  * @param {string} mainApi
- * @param {number} [amountGenOverride] The reply's length when the turn asks for one.
+ * @param {number} [amountGenOverride] reply length requested by the turn
  */
 export function readTextCompletionConnection(directories, settingsContext, mainApi, amountGenOverride) {
     const {
@@ -210,8 +210,8 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {(text: string) => Promise<number>} [params.countPromptTokens]
  * @param {number} [params.amountGen]
  * @param {object} [params.macroExtras]
- * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
- * @param {boolean} [params.forceName2] The reply's line starts with the character's name, whatever the template says.
+ * @param {boolean} [params.skipWorldInfoAndNote] omit lorebook entries and the author's note
+ * @param {boolean} [params.forceName2] start the reply line with the character's name regardless of template
  * @returns {Promise<import('./prompt/text-prompt.js').TextCompletionPromptInput>}
  */
 export async function resolveTextCompletionGenerationInput(directories, {
@@ -222,13 +222,13 @@ export async function resolveTextCompletionGenerationInput(directories, {
     skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (typeof countTokens !== 'function') {
-        throw new Error('resolveTextCompletionGenerationInput: countTokens is required (real tokenizer resolution is caller-owned - see module doc comment)');
+        throw new Error('resolveTextCompletionGenerationInput: countTokens is required');
     }
     if (typeof encodeTokens !== 'function') {
-        throw new Error('resolveTextCompletionGenerationInput: encodeTokens is required (real tokenizer resolution is caller-owned - see module doc comment)');
+        throw new Error('resolveTextCompletionGenerationInput: encodeTokens is required');
     }
     if (!['textgenerationwebui', 'kobold', 'novel'].includes(mainApi)) {
-        throw new Error(`resolveTextCompletionGenerationInput: unsupported mainApi '${mainApi}' (koboldhorde is deliberately not supported here - see module doc comment)`);
+        throw new Error(`resolveTextCompletionGenerationInput: unsupported mainApi '${mainApi}'`);
     }
 
     const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat: chatContext, nodeId });

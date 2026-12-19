@@ -41,7 +41,7 @@ export function isReasoningLimitReached(state, { addToPrompts, maxAdditions }) {
 /**
  * @param {ReasoningFoldState} state
  * @param {string} content
- * @param {string | null} reasoning the block's text, '' for an empty block, null for none
+ * @param {string | null} reasoning block text; '' for an empty block, null for no block
  * @param {boolean} isPrefix
  * @param {number|null} duration
  * @param {object} config
