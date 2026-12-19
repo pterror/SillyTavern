@@ -260,7 +260,7 @@ function mountFieldEditor(host, id, text, at) {
                 parent: host, setup: fieldSetup(id, values, scope), macroValue: values.valueOf, macroValues: values, speaker: '',
                 person: name => withFilledAbout(deps.macroPerson(name), name, values.aboutOf), initial: text,
                 edited: edited => fieldEdited(id, edited),
-                save: async saved => { if (!await FIELDS[id].save()(originalValue(id, saved))) throw new Error(`save: ${id} not saved`); },
+                save: async saved => { if (!await FIELDS[id].save()(originalValue(id, saved))) throw new Error('The field was not saved.'); },
                 className: `field_editor ${classes}`, placeholder: config.placeholder,
                 presetContext: () => ({ characterName: typedName() }),
             });

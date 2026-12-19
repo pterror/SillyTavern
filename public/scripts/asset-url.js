@@ -69,7 +69,7 @@ let outdated = false;
 /** Thrown instead of sending an API write after the server's build changed, since it may misread an old page's requests. */
 export class PageOutdatedError extends Error {
     constructor() {
-        super('Page outdated: API writes are blocked until reload');
+        super('SillyTavern was updated. Reload the page to save changes.');
         this.name = 'PageOutdatedError';
     }
 }
@@ -163,7 +163,7 @@ function watchServerBuild() {
     const jQuery = /** @type {any} */ (window).jQuery;
     jQuery?.ajaxPrefilter?.((/** @type {any} */ options, /** @type {any} */ _original, /** @type {any} */ xhr) => {
         if (outdated && isApiWrite(String(options.type ?? options.method ?? 'GET'), String(options.url ?? ''))) {
-            xhr.abort('page outdated');
+            xhr.abort('SillyTavern was updated. Reload the page to save changes.');
         }
     });
     jQuery?.(document).ajaxComplete?.((/** @type {unknown} */ _event, /** @type {any} */ xhr) => {
