@@ -78,10 +78,10 @@ function _labelOwner() {
 
 /**
  * @typedef {object} MadeBookmark
- * @property {string} bookmark The bookmark's id.
- * @property {string} label The name the bookmark got.
- * @property {string} node_id The message it names.
- * @property {import('../script.js').OpenedChat} [opened] With `open`: the chat after the tab went to its message.
+ * @property {string} bookmark Bookmark id
+ * @property {string} label Final label, after any uniqueness suffix
+ * @property {string} node_id Bookmarked message
+ * @property {import('../script.js').OpenedChat} [opened] Set when `open` was passed: the chat opened at that message
  */
 
 /**

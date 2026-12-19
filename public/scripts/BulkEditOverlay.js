@@ -77,7 +77,7 @@ async function selectionSamples(prepared) {
 }
 
 /**
- * The characters the page holds or shows in the list, whose changes the run answers with.
+ * Avatars in charactersStore or shown in `ui`; sent as `watch` so the bulk response streams their changes.
  * @param {CharacterListUi | null} ui
  * @returns {string[]}
  */
@@ -107,7 +107,7 @@ function progressToast(title, total) {
  * @param {string} action
  * @param {object} options
  * @param {string} title
- * @param {CharacterListUi | null} ui the list the selection was made in
+ * @param {CharacterListUi | null} ui list the selection was made in
  * @param {(line: { avatar: string, [key: string]: any }) => Promise<void>|void} [onItem]
  * @returns {Promise<{ done: number, failed: { avatar: string, error: string }[], stopped: boolean }>}
  */
@@ -231,7 +231,7 @@ class BulkTagPopupHandler {
     #version = 0;
     #operations = Promise.resolve();
     /**
-     * The characters named for this popup: the ones passed to show(), or the first ones of the selection.
+     * Characters passed to show(), or the first ones of the selection.
      * @type {string[]}
      */
     characterIds = [];
@@ -250,7 +250,7 @@ class BulkTagPopupHandler {
 
     /**
      * Characters can be passed in with the show() call.
-     * @param {() => CharacterListUi | null} ui the list whose dialogs it draws
+     * @param {() => CharacterListUi | null} ui list that hosts the popup
      */
     constructor(ui) {
         this.#ui = ui;
@@ -299,7 +299,7 @@ class BulkTagPopupHandler {
     }
 
     /**
-     * Asks the server which tags every selected character carries, reads their definitions, and draws them.
+     * Fetches the tags shared by all selected characters from /api/characters/bulk/mutual-tags and redraws.
      */
     async refresh() {
         if (!this.#prepared) return;
@@ -422,8 +422,7 @@ class BulkEditOverlayState {
 }
 
 /**
- * A character list's bulk selection: whether it is selecting, what is selected, and the actions run on it. The
- * selection is kept in the list's view settings (`selection`).
+ * Bulk selection state and actions for a CharacterList. Persisted in the list's view settings under `selection`.
  */
 class BulkEditOverlay {
     #state = BulkEditOverlayState.browse;
@@ -434,7 +433,7 @@ class BulkEditOverlay {
     #bulkTagPopupHandler = new BulkTagPopupHandler(() => this.#list().ui());
     lastSelected = { position: undefined, select: undefined };
 
-    /** @param {import('./character-list.js').CharacterList} list the list it selects in */
+    /** @param {import('./character-list.js').CharacterList} list */
     constructor(list) {
         this.#list = () => list;
     }
@@ -465,7 +464,7 @@ class BulkEditOverlay {
         ui.actions.show({ selecting: this.state === BulkEditOverlayState.select,
             selected: this.selectedCharacters, count, approximate: approx, all: isEverything(this.#selection) });
     };
-    /** Keeps the selection in the list's view settings; browsing with nothing selected keeps none. */
+    /** Saves the selection to view settings; clears it when browsing with nothing selected. */
     #keep() {
         const selecting = this.#state === BulkEditOverlayState.select;
         const { all, ranges, excludeRanges, include, exclude } = this.#selection;
@@ -473,7 +472,7 @@ class BulkEditOverlay {
             selecting, queryKey: this.#selectionQueryKey, all, ranges, excludeRanges, include: [...include], exclude: [...exclude],
         } : undefined);
     }
-    /** Takes up the selection the list's view settings keep, before its first page is drawn. */
+    /** Loads the saved selection from view settings. Call before the list's first page is drawn. */
     restore() {
         const kept = /** @type {any} */ (this.#list().view.get('selection'));
         if (!kept || typeof kept !== 'object') return;
@@ -514,7 +513,7 @@ class BulkEditOverlay {
     };
 
     /**
-     * Has the server read the selection (how many it holds, which are gone) and hands it to `use`.
+     * Resolves the selection on the server (count, missing characters) and passes it to `use`.
      * @param {(prepared: PreparedSelection) => Promise<void>} use
      */
     #withPrepared = async (use) => {
@@ -538,7 +537,7 @@ class BulkEditOverlay {
     };
 
     /**
-     * Toggles the favorite status of every selected character, on the server.
+     * Toggles favorite on every selected character, server-side.
      *
      * @returns {Promise<void>}
      */
@@ -552,7 +551,7 @@ class BulkEditOverlay {
     };
 
     /**
-     * Duplicates every selected character, on the server.
+     * Duplicates every selected character, server-side.
      *
      * @returns {Promise<void>}
      */
@@ -566,8 +565,8 @@ class BulkEditOverlay {
     };
 
     /**
-     * Converts every selected character to a persona. It asks only about a character whose persona already exists,
-     * or whose description uses macros, when that character comes up.
+     * Converts every selected character to a persona. Prompts only for a character whose persona already exists or
+     * whose description uses macros.
      *
      * @returns {Promise<void>}
      */
@@ -599,7 +598,7 @@ class BulkEditOverlay {
     };
 
     /**
-     * Asks, showing exactly how many characters will go, then deletes every selected character on the server.
+     * Confirms with the exact count, then deletes every selected character server-side.
      *
      * @returns {Promise<void>}
      */
@@ -647,14 +646,14 @@ class BulkEditOverlay {
             for (const avatar of removedRows) removeCharacterListRow(avatar);
 
             reportBulkProblems(t`Bulk Delete`, result);
-            clearDeletedCharacterStorage().catch(error => console.warn('Could not forget deleted characters in the browser:', error));
+            clearDeletedCharacterStorage().catch(error => console.warn('bulkDelete: clearDeletedCharacterStorage failed:', error));
         });
 
         this.browseState();
     };
 
     /**
-     * Hands the selected characters to `run`, a page of them at a time, then stops selecting.
+     * Calls `run` with each page of selected avatars, then returns to browse state.
      * @param {(avatars: string[]) => Promise<void>} run
      */
     runOnSelected = async (run) => {
@@ -665,7 +664,7 @@ class BulkEditOverlay {
     };
 
     /**
-     * Attaches and opens the tag menu for every selected character.
+     * Opens the bulk tag popup for the selection.
      */
     handleContextMenuTag = async () => {
         await this.#withPrepared(async (prepared) => {

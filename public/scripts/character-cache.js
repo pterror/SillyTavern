@@ -109,7 +109,7 @@ function budget() {
             const { quota } = await navigator.storage.estimate();
             return typeof quota === 'number' && quota > 0 ? Math.floor(quota * ROW_CACHE_QUOTA_SHARE) : null;
         } catch (error) {
-            console.warn('[row-cache] the storage quota could not be read; shown rows are kept in memory only:', error);
+            console.warn('[row-cache] storage.estimate() failed; caching rows in memory only:', error);
             return null;
         }
     })();
@@ -162,7 +162,7 @@ export async function readRows(keys) {
     const untouched = [...found.keys()].filter(key => !touchedThisSession.has(key));
     if (untouched.length > 0) {
         for (const key of untouched) touchedThisSession.add(key);
-        void touch(untouched).catch(error => console.warn('[row-cache] use not recorded:', error));
+        void touch(untouched).catch(error => console.warn('[row-cache] touch failed:', error));
     }
     return found;
 }
@@ -208,13 +208,13 @@ export async function keepRows(entries) {
             await meta.setItem(TOTAL_KEY, total);
         });
     } catch (error) {
-        console.error('[row-cache] rows not kept:', error);
+        console.error('[row-cache] keepRows failed:', error);
     }
 }
 
 /**
  * @param {number} target
- * @returns {Promise<number>} The bytes kept afterwards.
+ * @returns {Promise<number>} total bytes remaining
  */
 async function evict(target) {
     const { rows, meta } = stores();

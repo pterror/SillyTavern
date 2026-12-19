@@ -55,7 +55,7 @@ function releaseUnneededCharacters() {
             for (const avatar of keeper()) keep.add(avatar);
         }
     } catch (error) {
-        console.error('Could not tell which characters to keep holding:', error);
+        console.error('releaseUnneededCharacters: retainer threw, retrying:', error);
         scheduleRelease();
         return;
     }
@@ -76,7 +76,7 @@ export function cacheCharacter(character) {
     const cachedCharacter = charactersStore.get(character.avatar);
     if (cachedCharacter) return cachedCharacter;
     if (character.shallow === true) {
-        throw new TypeError(`Only a full character can be cached, not the shallow row of ${character.avatar}`);
+        throw new TypeError(`cacheCharacter: ${character.avatar} is shallow; only full characters can be cached`);
     }
     charactersStore.create(character);
     return character;

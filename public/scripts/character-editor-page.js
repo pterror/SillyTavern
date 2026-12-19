@@ -24,14 +24,14 @@ import { getRequestHeaders } from './request-headers.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
 
-// The old page's side of the character editor's page tab (packages/areas/character-editor): the field tab each tab
-// shows, and the shared editor its fields are typed in.
+// Legacy-page implementation of StartOptions['characterEditor'] for packages/areas/character-editor: per-session
+// field tab state and the shared field editor.
 
 /** @typedef {import('/ui/entry.js').StartOptions['characterEditor']} CharacterEditorOldPage */
 
 /**
- * By session, who watches its field tab: a setting's watchers hear only what the server resolves, and the page's
- * field tab is set from outside it too (`open` on a greeting).
+ * Field tab listeners by session. Needed alongside view.watch('tab'), which only fires for server-resolved values,
+ * because the tab is also set locally (e.g. `open` on a greeting).
  * @type {Map<string, Set<(tab: unknown) => void>>}
  */
 const fieldTabWatchers = new Map();
@@ -95,7 +95,7 @@ export const characterEditorPage = {
             });
             if (await valuesLearned && !stopped) made.redraw();
         })().catch((error) => {
-            console.error('[character editor] The field\'s editor could not be loaded:', error);
+            console.error('[character editor] failed to load field editor:', error);
             toastr.error(String(error?.message ?? error));
         });
         return {
@@ -219,7 +219,7 @@ export const characterEditorPage = {
             return file ? getBase64Async(file) : null;
         },
         crop: (image, crop) => adjustCrop(image, crop),
-        // A getter: script.js imports this module, so its exports aren't there yet as this one runs.
+        // Getter because of the circular import with script.js: default_avatar is undefined at module init.
         get defaultImage() { return default_avatar; },
         create: made => createNewCharacter(made),
         async openChat(avatar) {
@@ -228,13 +228,13 @@ export const characterEditorPage = {
     },
 };
 
-// The characters an editor page shows, each with its count of open pages: the page's actions act on the held copy.
+// Avatar -> number of open editor pages. Retained in the character cache because page actions use the cached copy.
 /** @type {Map<string, number>} */
 const held = new Map();
 retainCachedCharacters(() => held.keys());
 
 /**
- * The character, loaded into the page's store when it isn't there.
+ * Returns the full character from charactersStore, fetching and caching it if absent.
  * @param {string} avatar
  * @returns {Promise<Character | undefined>}
  */
@@ -250,8 +250,8 @@ async function loaded(avatar) {
     return charactersStore.get(avatar) ?? cacheCharacter(character);
 }
 /**
- * Asks for an image file.
- * @returns {Promise<File | null>} null when none was chosen
+ * Opens a file picker for an image.
+ * @returns {Promise<File | null>} null if cancelled
  */
 function pickImage() {
     return new Promise((resolve) => {

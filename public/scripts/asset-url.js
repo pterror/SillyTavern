@@ -60,16 +60,16 @@ export async function fetchAsset(url, init) {
 }
 
 const BUILD_CHECK_INTERVAL_MS = 10000;
-/** The header each API answer names the server's build of the page in, as the page's `st-build` meta names its own */
+/** Response header with the server's build id; compared against the page's `st-build` meta. */
 const BUILD_HEADER = 'X-ST-Build';
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 let lastBuildCheck = 0;
 let outdated = false;
 
-/** A write the page didn't send, because the server was updated and might misread what this page sends */
+/** Thrown instead of sending an API write after the server's build changed, since it may misread an old page's requests. */
 export class PageOutdatedError extends Error {
     constructor() {
-        super('SillyTavern was updated; the page sends no more writes until it is reloaded');
+        super('Page outdated: API writes are blocked until reload');
         this.name = 'PageOutdatedError';
     }
 }
@@ -90,12 +90,12 @@ async function reportAssetLoadFailure() {
         const { buildId } = await response.json();
         takeServerBuild(buildId);
     } catch {
-        // The server can't be reached; that has its own notices.
+        // An unreachable server is reported elsewhere.
     }
 }
 
 /**
- * @param {unknown} build the server's build of the page
+ * @param {unknown} build build id reported by the server
  */
 function takeServerBuild(build) {
     const own = document.querySelector('meta[name="st-build"]')?.getAttribute('content');
@@ -120,8 +120,8 @@ function isApiWrite(method, url) {
 }
 
 /**
- * The page is older than the server's: it sends no more writes, and says so once, with a way to reload. It doesn't
- * reload by itself, so nothing typed is lost.
+ * Marks the page outdated: blocks further API writes and shows a reload toast once. Doesn't reload automatically, so
+ * unsaved input survives.
  */
 export function showReloadNotice() {
     if (outdated) {
@@ -139,15 +139,14 @@ export function showReloadNotice() {
 }
 
 /**
- * @returns {boolean} whether the page knows the server serves a newer build of it
+ * @returns {boolean} true once the server has reported a different build
  */
 export function isPageOutdated() {
     return outdated;
 }
 
 /**
- * Reads the server's build off every API answer, and holds back every API write once the page is outdated: through
- * fetch and through jQuery's ajax
+ * Wraps window.fetch and jQuery ajax to read BUILD_HEADER from every response and block API writes once outdated.
  */
 function watchServerBuild() {
     const fetch = window.fetch;
@@ -164,7 +163,7 @@ function watchServerBuild() {
     const jQuery = /** @type {any} */ (window).jQuery;
     jQuery?.ajaxPrefilter?.((/** @type {any} */ options, /** @type {any} */ _original, /** @type {any} */ xhr) => {
         if (outdated && isApiWrite(String(options.type ?? options.method ?? 'GET'), String(options.url ?? ''))) {
-            xhr.abort('the page is outdated');
+            xhr.abort('page outdated');
         }
     });
     jQuery?.(document).ajaxComplete?.((/** @type {unknown} */ _event, /** @type {any} */ xhr) => {

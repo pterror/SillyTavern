@@ -5,42 +5,42 @@ import { flashHighlight } from './utils.js';
 import { newUi } from './new-ui-page.js';
 import { t } from './i18n.js';
 
-// The old page's side of the Characters page tab (packages/areas/characters): each tab's list, made and drawn here,
-// and what its header buttons run.
+// Legacy-page implementation of StartOptions['characters'] for packages/areas/characters: one CharacterList per tab
+// session, plus the header button actions.
 
 /** @typedef {import('/ui/entry.js').StartOptions['characters']} CharactersOldPage */
 /** @typedef {Parameters<CharactersOldPage['run']>[0]} Action */
 /** @typedef {import('./character-list.js').CharacterList} CharacterList */
 
-/** @type {Partial<Record<Action, (event?: Event) => unknown>>} what each header button runs, as the old page gives it */
+/** @type {Partial<Record<Action, (event?: Event) => unknown>>} header button handlers, set by setCharactersPageActions() */
 const actions = {};
 
 /**
- * Takes what the header buttons run: they live in modules that import this one.
+ * Registers header button handlers. Injected rather than imported because their modules import this one.
  * @param {Record<Action, (event?: Event) => unknown>} given
  */
 export function setCharactersPageActions(given) {
     Object.assign(actions, given);
 }
 
-/** How long a reveal waits for the tab it opened to draw its list. */
+/** How long revealInCharactersPage() waits for a newly opened tab to mount its list. */
 const MOUNT_WAIT_MS = 10000;
 
 let lists = 0;
 
-/** @type {Map<string, { list: CharacterList, tab: string, started: Promise<void> }>} the tabs' lists, by session */
+/** @type {Map<string, { list: CharacterList, tab: string, started: Promise<void> }>} by session */
 const mounted = new Map();
-/** @type {Map<string, Set<() => void>>} who waits for a session's list to be drawn */
+/** @type {Map<string, Set<() => void>>} whenMounted() resolvers by session */
 const waiting = new Map();
 
 /**
- * The session of the tab whose header button started what may be revealed next (an import, a new group), until it is
- * revealed or the tab closes.
+ * Session whose header button started an action whose result gets revealed (import, new group). Cleared by
+ * takeCharactersPageStart() or when the tab is disposed.
  * @type {string | null}
  */
 let startedFrom = null;
 
-/** @type {string | null} the session of the tab shown, or whose header button was pressed, last */
+/** @type {string | null} session most recently shown or used via a header button */
 let usedLast = null;
 
 /**
@@ -60,8 +60,8 @@ function showFavs(host, favs) {
 
 /**
  * @param {HTMLElement} element
- * @returns {boolean} whether an open drawer lies over the whole of it. The side drawers are full height once open, but
- *   are asked about as they start to open, while their height still grows from the top: their bottom is not read.
+ * @returns {boolean} true if an open drawer covers the element horizontally and from the top. The bottom edge is not
+ *   compared because this runs while a side drawer is still animating its height open.
  */
 function coveredByDrawer(element) {
     const box = element.getBoundingClientRect();
@@ -78,14 +78,14 @@ export const charactersPage = {
         const list = createCharacterList({
             view: viewHandle('character_list', { session }),
             idPrefix: `characters-${++lists}`,
-            // Covered by a drawer, it is not shown: it refreshes once uncovered, and marks no row read.
+            // While covered by a drawer, the list counts as hidden: no rows marked read, refresh once uncovered.
             showing: () => hosts.rows.isConnected && hosts.rows.getClientRects().length > 0
                 && !coveredByDrawer(hosts.rows),
             showFavs: favs => showFavs(hosts.favs, favs),
             showGrid: grid,
         });
         list.mount(hosts, { region: root });
-        const started = list.start().catch(error => console.error('[characters] The page\'s list did not start:', error));
+        const started = list.start().catch(error => console.error('[characters] list.start() failed:', error));
         mounted.set(session, { list, tab, started });
         usedLast = session;
         for (const resolve of waiting.get(session) ?? []) resolve();
@@ -106,15 +106,14 @@ export const charactersPage = {
     },
     run(action, session, event) {
         usedLast = session;
-        // A new character opens in its editor's tab, not revealed in the list.
+        // 'tags' and 'create' produce no row to reveal ('create' opens the editor tab instead).
         if (action !== 'tags' && action !== 'create') startedFrom = session;
         void actions[action]?.(event);
     },
 };
 
 /**
- * @returns {CharacterList | undefined} the list of the tab whose header button started what is being made, else of the
- *   tab used last
+ * @returns {CharacterList | undefined} list of `startedFrom`, else of `usedLast`
  */
 export function charactersPageList() {
     const session = startedFrom ?? usedLast;
@@ -122,7 +121,7 @@ export function charactersPageList() {
 }
 
 /**
- * Takes the session of the tab whose header button started what is to be revealed now; null when none did.
+ * Returns and clears `startedFrom`.
  * @returns {string | null}
  */
 export function takeCharactersPageStart() {
@@ -133,7 +132,7 @@ export function takeCharactersPageStart() {
 
 /**
  * @param {string} session
- * @returns {Promise<boolean>} whether the session's list is drawn, waiting a while for it
+ * @returns {Promise<boolean>} true once the session's list mounts; false after MOUNT_WAIT_MS
  */
 function whenMounted(session) {
     if (mounted.has(session)) return Promise.resolve(true);
@@ -153,16 +152,15 @@ function whenMounted(session) {
 }
 
 /**
- * Shows a Characters tab: the tab of `session` if it is open, else the tab of the page the user was in last, or a new
- * one.
+ * Activates the Characters tab for `session` if mounted; otherwise opens a Characters page tab and waits for it.
  * @param {{ session?: string | null }} [where]
- * @returns {Promise<{ list: CharacterList, tab: string, started: Promise<void> } | undefined>} its list, once drawn
+ * @returns {Promise<{ list: CharacterList, tab: string, started: Promise<void> } | undefined>} resolved after list.start()
  */
 export async function showCharactersPage({ session = null } = {}) {
     let shown = session === null ? undefined : mounted.get(session);
     if (shown) {
         const rejected = await newUi().tabs.activate(shown.tab);
-        if (rejected !== null) console.warn('[characters] The tab was not shown:', rejected);
+        if (rejected !== null) console.warn('[characters] tabs.activate rejected:', rejected);
     } else {
         const opened = await newUi().tabs.openPage('characters');
         if ('error' in opened) {
@@ -177,11 +175,11 @@ export async function showCharactersPage({ session = null } = {}) {
 }
 
 /**
- * Shows a row in a Characters tab (`showCharactersPage`) and flashes it. A row the tab's search leaves out is shown
- * with the search cleared.
+ * Scrolls to and flashes the first row matching `isEntity` in a Characters tab (see showCharactersPage). Clears the
+ * search if it filters the row out.
  * @param {(entity: import('./character-list.js').Entity) => boolean} isEntity
  * @param {{ session?: string | null }} [where]
- * @returns {Promise<boolean>} whether the row was shown
+ * @returns {Promise<boolean>} false if no row matched
  */
 export async function revealInCharactersPage(isEntity, where = {}) {
     const shown = await showCharactersPage(where);
@@ -190,7 +188,7 @@ export async function revealInCharactersPage(isEntity, where = {}) {
     const view = shown.list.getView();
     if (!row && (view.text !== '' || view.conditions.length > 0)) {
         shown.list.setView({ text: '', conditions: [] });
-        // Printed now, not after its pause: a print after the reveal would show the first page.
+        // Print immediately: a delayed print landing after reveal() would jump back to the first page.
         await shown.list.print(false);
         row = await shown.list.reveal(isEntity);
     }
