@@ -149,7 +149,7 @@ export function adoptStored(stored) {
 /**
  * @param {number} mesId
  * @param {string} realId
- * @param {ChatMessage} [sent] the message as its opening request sent it; what the page changed since is not stored yet
+ * @param {ChatMessage} [sent] the message as the chat open request sent it; later page edits are not stored yet
  */
 function _adoptFirstMessageRow(mesId, realId, sent) {
     const current = chat[mesId];
@@ -180,8 +180,8 @@ export function updateMessage(mesId, updates) {
 /** @typedef {(nodeId: unknown, extra: Record<string, any>, text: string) => Record<string, any> | null} CountChange */
 
 /**
- * @param {CountChange} change the message's or alternative's new extra; null leaves it
- * @param {number[]} [mesIds] all when not given
+ * @param {CountChange} change returns the new `extra`, or null to leave it unchanged
+ * @param {number[]} [mesIds] defaults to all messages
  */
 function _changeCounts(change, mesIds) {
     for (const mesId of mesIds ?? chat.keys()) {
@@ -200,9 +200,10 @@ function _changeCounts(change, mesIds) {
 }
 
 /**
- * @param {Record<string, any>} message a message or alternative as the page holds it
- * @param {Record<string, unknown>} authorship as the store recorded it
- * @returns {Record<string, any> | null} it with who wrote its text as recorded; null when it has that already
+ * @param {Record<string, any>} message
+ * @param {Record<string, unknown>} authorship as recorded by the server
+ * @returns {Record<string, any> | null} `message` with `persona` and `extra.generated` from `authorship`; null if
+ *   unchanged
  */
 function withAuthorship(message, authorship) {
     const extra = { ...(message.extra && typeof message.extra === 'object' ? message.extra : {}) };
@@ -217,9 +218,9 @@ function withAuthorship(message, authorship) {
 }
 
 /**
- * Takes who wrote the texts of messages a write stored, as the store recorded it: the persona and which text a model
- * wrote (`text-authorship.js`). The page's copies are drawn by it again.
- * @param {unknown} authorship by node
+ * Applies server-recorded authorship (persona and model-generated ranges, see `text-authorship.js`) to stored
+ * messages and re-renders them.
+ * @param {unknown} authorship by node id
  */
 function takeAuthorship(authorship) {
     if (!authorship || typeof authorship !== 'object' || Array.isArray(authorship)) return;
@@ -245,7 +246,7 @@ function takeAuthorship(authorship) {
 /**
  * @param {Record<string, any>|undefined} extra
  * @param {unknown} text
- * @returns {boolean} whether the count it holds is the count of this text
+ * @returns {boolean} true if `extra.token_count` was computed for `text`
  */
 export function hasCountOf(extra, text) {
     return typeof extra?.token_count === 'number' && extra.token_count_hash === tokenCountTextHash(extra, text);
@@ -275,7 +276,7 @@ function _waiting(extra, key) {
 }
 
 /**
- * @param {unknown} records counts or waits for counts, by node, as an answer carries them
+ * @param {unknown} records by node id: `{ count, hash, key? }` or `{ waiting: key }`
  */
 export function takeMessageCounts(records) {
     if (!records || typeof records !== 'object') return;
@@ -296,9 +297,9 @@ const UNCLAIMED_COUNTS_MAX = 1000;
 const _unclaimedCounts = new Map();
 
 /**
- * A push can come before the answer that tells the page which node it is for: it waits here until a message
- * waits for it.
- * @param {unknown} pushed counts the server pushes, each for a node's text as one tokenizer counted it
+ * A count push can arrive before the response that assigns its node id, so unmatched pushes are held (up to
+ * `UNCLAIMED_COUNTS_MAX`) until a message waits for them.
+ * @param {unknown} pushed
  */
 export function takePushedMessageCounts(pushed) {
     if (!Array.isArray(pushed)) return;
@@ -315,7 +316,7 @@ export function takePushedMessageCounts(pushed) {
  * @param {Record<string, any>} extra
  * @param {unknown} text
  * @param {{ count: number, hash: number, key?: string } | undefined} counted
- * @returns {boolean} whether `counted` is the count `extra` waits for: of this text, by the tokenizer it waits on
+ * @returns {boolean} true if `counted` matches the text hash and the tokenizer key `extra.token_count_waiting` expects
  */
 function _isCountWaitedFor(extra, text, counted) {
     const waiting = extra.token_count_waiting;
@@ -333,8 +334,8 @@ export function claimPushedCounts() {
 }
 
 /**
- * A message the server sent, to replace the page's copy `held`, with the count it waits for when that count came
- * before it: held by `held`, or pushed and not yet claimed. Only a count of the same node, text and tokenizer is taken.
+ * Fills in `sent`'s awaited token count if it already arrived, either on `held` (the page's copy) or as an unclaimed
+ * push. Only counts for the same node, text hash and tokenizer are used.
  * @param {Record<string, any>} sent
  * @param {Record<string, any> | undefined} held
  * @returns {Record<string, any>}
@@ -354,9 +355,9 @@ function _withArrivedCount(sent, held) {
 }
 
 /**
- * @param {Record<string, any>[]} messages the server sent, to replace those the page shows from `from` down
+ * @param {Record<string, any>[]} messages replacements for `chat` from index `from` on
  * @param {number} from
- * @returns {Record<string, any>[]} them with the counts that came before them (`_withArrivedCount`)
+ * @returns {Record<string, any>[]} see `_withArrivedCount`
  */
 function _withArrivedCounts(messages, from) {
     const held = new Map(chat.slice(from).map(m => [m.node_id, m]));
@@ -374,7 +375,7 @@ function _waitForCounts(mesIds) {
 
 /**
  * @param {number[]} mesIds
- * @param {{ failed?: boolean }} [options] failed: the text shown is not stored, so no count is coming for it
+ * @param {{ failed?: boolean }} [options] `failed`: the shown text was not stored, so no count will arrive
  */
 function _stopWaitingHere(mesIds, { failed = false } = {}) {
     _changeCounts((_nodeId, extra) => {
@@ -421,13 +422,12 @@ export function updateIn(mesId, path, value) {
 /** @type {Map<string|undefined, { done: Promise<'responded' | 'sameSwipe' | 'same'>, typing: boolean }>} */
 const _firstMessageRowInFlight = new Map();
 
-/** @type {Map<string, ChatMessage>} each unstored opening an opening request sent, by its store ref, until it is adopted */
+/** @type {Map<string, ChatMessage>} unstored first messages sent by `firstMessageForRequest`, by store ref, until adopted */
 const _firstMessagesSent = new Map();
 
-/** A message's keys that say where it is shown rather than what it is */
+/** Keys describing a message's tree position rather than its content; excluded from patches */
 const TREE_POSITION_KEYS = ['node_id'];
 
-// script.js - see .oxlint-cycle-baseline's own history for that precedent.
 /**
  * @param {string|null} integrity
  */
@@ -479,16 +479,16 @@ export async function ensureFirstMessageRow(mesId = 0) {
 }
 
 /**
- * @typedef {{ node: string, sameSwipe?: true } | { same: true } | null} EditSaved what saving a message came to: the node it
- *   is now, which with `sameSwipe` is the alternative with the text of the edit, that the edit went to; `same` when the
- *   edit, still being typed or made while a reply is generated, has the text of another alternative, so it isn't saved
- *   yet; null when nothing was saved
+ * @typedef {{ node: string, sameSwipe?: true } | { same: true } | null} EditSaved result of saving a message:
+ *   - `node`: its node id now; with `sameSwipe`, the edit matched an existing swipe's text and the message now shows it
+ *   - `same`: the edit (still being typed, or made during a reply) matches another swipe's text, so it isn't saved yet
+ *   - null: nothing saved
  */
 
 /**
- * Stores the opening shown from the card at `mesId`, as the page shows it
+ * Stores the unstored card greeting shown at `mesId`. Concurrent calls share one in-flight request per provisional id.
  * @param {number} mesId
- * @param {{ typing: boolean }} options typing: the opening is an edit still being typed
+ * @param {{ typing: boolean }} options `typing`: the greeting is being edited and the edit isn't finished
  * @returns {Promise<EditSaved>}
  */
 async function _storeFirstMessage(mesId, { typing }) {
@@ -530,7 +530,7 @@ async function _storeFirstMessage(mesId, { typing }) {
         await takeFirstMessage(owner, chatWrite);
         return 'responded';
     })().catch(error => {
-        console.warn('[greetings] Could not give this greeting a row:', error);
+        console.warn('storeFirstMessage: /api/chats/message/select failed', error);
         return /** @type {'responded'} */ ('responded');
     }).finally(() => {
         _firstMessageRowInFlight.delete(provisional);
@@ -542,7 +542,7 @@ async function _storeFirstMessage(mesId, { typing }) {
 
 /**
  * @param {number} mesId
- * @param {'responded' | 'sameSwipe' | 'same'} came what the opening's request came to
+ * @param {'responded' | 'sameSwipe' | 'same'} came outcome of the select request
  * @returns {EditSaved}
  */
 function _firstMessageSaved(mesId, came) {
@@ -553,7 +553,7 @@ function _firstMessageSaved(mesId, came) {
 }
 
 /**
- * The page shows `messages`, as the server sent them, from message `mesId` down, in place of what it showed there.
+ * Replaces `chat` from index `mesId` on with server-sent `messages`. Does not render.
  * @param {number} mesId
  * @param {Record<string, any>[]} messages
  */
@@ -569,8 +569,8 @@ export function showLineFrom(mesId, messages) {
 
 /**
  * @param {{ avatar_url: string } | { group_id: string }} owner
- * @param {Record<string, any>} message a message the server sent
- * @returns {Record<string, any>} a card greeting no stored opening holds named as the page names it
+ * @param {Record<string, any>} message server-sent
+ * @returns {Record<string, any>} `message`; an unstored card greeting (no `node_id`) gets its page-side greeting id
  */
 export function asShown(owner, message) {
     if (message.node_id != null) return message;
@@ -581,7 +581,7 @@ export function asShown(owner, message) {
 
 /**
  * @param {ChatMessage} message
- * @returns {Record<string, any>} it as the server sends it, with its place among its siblings
+ * @returns {Record<string, any>} with `sibling_index` and `sibling_count`, as the server sends messages
  */
 function asSent(message) {
     const { index, count } = siblingsOf(message);
@@ -590,16 +590,15 @@ function asSent(message) {
 
 /**
  * @param {number} mesId
- * @returns {import('./near-siblings.js').NearLine} the line the page shows from message `mesId` down, as the server sends
- *   it
+ * @returns {import('./near-siblings.js').NearLine} `chat` from `mesId` on, in server format (`asSent`)
  */
 export function lineSentFrom(mesId) {
     return chat.slice(mesId).map(asSent);
 }
 
 /**
- * The page shows `messages` as its line: those it holds as they are, those the server sent (`sibling_index`) taken
- * from what it sent. What changed is drawn again (`showLineChanges`).
+ * Replaces `chat` with `messages` and re-renders what changed (`showLineChanges`). Entries that are existing `chat`
+ * objects are kept as is; server-sent entries (with `sibling_index`) are converted first.
  * @param {Record<string, any>[]} messages
  */
 export function showLine(messages) {
@@ -620,17 +619,17 @@ export function showLine(messages) {
 }
 
 /**
- * @typedef {{ nodeId: unknown, json: string }[]} DrawnLine the line as the page drew it, message by message
+ * @typedef {{ nodeId: unknown, json: string }[]} DrawnLine snapshot of `chat` for diffing
  */
 
-/** @returns {DrawnLine} the line as the page holds it now, for `showLineChanges` once it changed */
+/** @returns {DrawnLine} snapshot to pass to `showLineChanges` after changing `chat` */
 export function drawnLine() {
     return chat.map(m => ({ nodeId: m.node_id, json: JSON.stringify(m) }));
 }
 
 /**
- * Draws what changed in the line since it was `drawn`: when it holds the same messages, each changed one again in its
- * own element and the others not at all; otherwise the line from the first change down.
+ * Re-renders changes since `drawn`. If the node ids are unchanged, only changed messages are re-rendered in place;
+ * otherwise everything from the first change on.
  * @param {DrawnLine} drawn
  */
 export function showLineChanges(drawn) {
@@ -647,7 +646,7 @@ export function showLineChanges(drawn) {
 }
 
 /**
- * Draws the chat again from message `mesId` down, the message itself in its element
+ * Re-renders from `mesId` on; `mesId` itself is updated in place if it is in the DOM.
  * @param {number} mesId
  */
 export function showChanged(mesId) {
@@ -662,11 +661,11 @@ export function showChanged(mesId) {
 }
 
 /**
- * The page shows the line a write's answer says the tab shows now (`shown`: the messages below `below`, or with `below`
- * null the whole line and the opening), in place of its own from there down.
+ * Applies a write response's `shown`: the messages after node `shown.below`, or the whole line including the first
+ * message when `below` is null.
  * @param {{ avatar_url: string } | { group_id: string }} owner
  * @param {any} shown
- * @returns {Promise<boolean>} false when the page shows no message `below`
+ * @returns {Promise<boolean>} false if `chat` has no message with id `shown.below`; the caller should reload
  */
 export async function takeShownLine(owner, shown) {
     const below = typeof shown?.below === 'string' ? chat.findIndex(m => m.node_id === shown.below) : -1;
@@ -684,10 +683,10 @@ export async function takeShownLine(owner, shown) {
 }
 
 /**
- * Shows what the server answered once an edit of message `mesId` went to the alternative with its text, and says so.
- * For a first message, the openings are the answer's or, when the page already took newer ones, those.
+ * Handles a `sameSwipe` response (the edit at `mesId` matched an existing swipe): shows the server's line and a toast.
+ * For `mesId` 0, uses the response's first-message state unless the page already has a newer revision.
  * @param {number} mesId
- * @param {any} sameSwipe the answer's `sameSwipe`: the messages from `mesId` down, and for a first message its openings
+ * @param {any} sameSwipe messages from `mesId` on, plus first-message state for `mesId` 0
  */
 export async function followSameSwipe(mesId, sameSwipe) {
     const owner = _currentOwner();
@@ -706,7 +705,7 @@ export async function followSameSwipe(mesId, sameSwipe) {
 }
 
 /**
- * @param {number} place the alternative's number, as the swipe counter shows it
+ * @param {number} swipeNumber 1-based, as the swipe counter shows it
  */
 function _noticeSameSwipe(swipeNumber) {
     toastr.info(t`The text is the same as swipe ${swipeNumber}, so the message shows that one.`, t`Same as swipe ${swipeNumber}`);
@@ -715,7 +714,7 @@ function _noticeSameSwipe(swipeNumber) {
 /**
  * @param {{ avatar_url: string } | { group_id: string } | null | undefined} a
  * @param {{ avatar_url: string } | { group_id: string } | null | undefined} b
- * @returns {boolean} whether both name the same chat's owner
+ * @returns {boolean}
  */
 function sameOwner(a, b) {
     if (!a || !b) return false;
@@ -723,7 +722,7 @@ function sameOwner(a, b) {
 }
 
 /**
- * @param {unknown} named an answer or push naming the chat its openings are of: `avatar` or `group_id`
+ * @param {unknown} named object with `avatar` or `group_id`
  * @returns {{ avatar_url: string } | { group_id: string } | null}
  */
 export function firstMessageOwnerOf(named) {
@@ -733,13 +732,13 @@ export function firstMessageOwnerOf(named) {
     return null;
 }
 
-/** @type {{ owner: string, run: string, at: number, state: object } | null} the opening the page shows, at its revision */
+/** @type {{ owner: string, run: string, at: number, state: object } | null} revision of the shown first-message state */
 let shownFirstMessageRevision = null;
 
 /**
  * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner
- * @param {unknown} revision a first-message state's `first_message_revision`
- * @returns {boolean} whether the opening at `revision` is older than the one the page shows of `owner`
+ * @param {unknown} revision `first_message_revision`
+ * @returns {boolean} true if `revision` is older than the shown one for `owner` (same server run only)
  */
 function olderThanShown(owner, revision) {
     const r = /** @type {{ run?: unknown, at?: unknown } | null | undefined} */ (revision);
@@ -752,19 +751,19 @@ function olderThanShown(owner, revision) {
 let shownGreeting = null;
 
 /**
- * @param {ChatMessage | undefined} first the page's first message
- * @returns {{ id: number, hash: number, avatar: string } | null} the card greeting it is, as the server last said: set
- *   while it is that greeting with its current text
+ * @param {ChatMessage | undefined} first `chat[0]`
+ * @returns {{ id: number, hash: number, avatar: string } | null} the card greeting the server last said it is; null
+ *   once the node id changes
  */
 export function firstMessageGreeting(first) {
     return shownGreeting !== null && first?.node_id === shownGreeting.node_id ? shownGreeting.greeting : null;
 }
 
 /**
- * Something changed the chat's openings (a greeting edited, an opening edited elsewhere): the page reads the opening
- * its session shows again.
- * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner the chat they are of
- * @returns {Promise<boolean>} false when the server couldn't say
+ * Refetches the first-message state after it changed elsewhere (greeting edit, edit in another tab). No-op unless
+ * `owner` is the open chat.
+ * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner
+ * @returns {Promise<boolean>} false if the request failed
  */
 async function refreshFirstMessage(owner) {
     if (!owner || !sameOwner(owner, _currentOwner())) return true;
@@ -775,7 +774,7 @@ async function refreshFirstMessage(owner) {
 }
 
 /**
- * @param {any} edit a greeting edit's `greeting_edit`, naming the chat whose openings it changed
+ * @param {any} edit `greeting_edit` from a greeting edit response
  */
 export async function takeGreetingFirstMessageEdit(edit) {
     if (!edit || !sameOwner(edit.owner, _currentOwner())) return true;
@@ -783,10 +782,9 @@ export async function takeGreetingFirstMessageEdit(edit) {
 }
 
 /**
- * Takes the opening the server says the session shows (`first_message`, with its place among the openings), from an
- * answer carrying a first-message state, or reads it again when the answer only says an opening changed
- * (`first_message_edit`).
- * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner the chat whose tree the openings are
+ * Applies a response's first-message state (`first_message` with its sibling place). If the response has only
+ * `first_message_edit`, refetches the state instead. Ignores revisions older than the shown one.
+ * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner
  * @param {unknown} firstMessageState
  * @param {{ render?: boolean }} [options]
  */
@@ -911,7 +909,7 @@ function _reportChatOpFailure() {
  */
 async function _chatOpPost(path, body, silent = false) {
     const owner = _currentOwner();
-    if (!owner) throw new Error('no character or group is selected');
+    if (!owner) throw new Error('_chatOpPost: no character or group selected');
     /** @type {any} */
     let chatWrite;
     try {
@@ -922,7 +920,7 @@ async function _chatOpPost(path, body, silent = false) {
                 body: JSON.stringify({ ...owner, ...body }),
             });
             if (!response.ok) {
-                const error = /** @type {HttpError} */ (new Error(`${path} responded ${response.status}`));
+                const error = /** @type {HttpError} */ (new Error(`POST ${path}: ${response.status}`));
                 error.status = response.status;
                 throw error;
             }
@@ -949,7 +947,7 @@ async function _chatOpPost(path, body, silent = false) {
  */
 async function _chatOpPostAccepting(path, body, acceptedStatuses) {
     const owner = _currentOwner();
-    if (!owner) throw new Error('no character or group is selected');
+    if (!owner) throw new Error('_chatOpPostAccepting: no character or group selected');
     /** @type {any} */
     let chatWrite;
     try {
@@ -960,7 +958,7 @@ async function _chatOpPostAccepting(path, body, acceptedStatuses) {
                 body: JSON.stringify({ ...owner, ...body }),
             });
             if (!response.ok && !acceptedStatuses.includes(response.status)) {
-                const error = /** @type {HttpError} */ (new Error(`${path} responded ${response.status}`));
+                const error = /** @type {HttpError} */ (new Error(`POST ${path}: ${response.status}`));
                 error.status = response.status;
                 throw error;
             }
@@ -1068,12 +1066,11 @@ function _rejectGenerating(mesId) {
 }
 
 /**
- * Saves the message as the page shows it: a card greeting not stored in the tree saves as a new stored opening. An edit
- * with the text of another of the message's alternatives isn't stored; once it is finished the message merges into that
- * alternative, as the server answers.
+ * Saves message `mesId`. An unstored card greeting is stored as a new first message. An edit whose text matches
+ * another swipe isn't stored; once finished, the server switches the message to that swipe.
  * @param {number} mesId
- * @param {{ typing?: boolean, replying?: boolean }} [options] typing: the edit is still being typed; replying: a reply
- *   is being generated in the chat, so the edit can't merge the message into another yet
+ * @param {{ typing?: boolean, replying?: boolean }} [options] `typing`: the edit isn't finished; `replying`: a reply is
+ *   generating, so the server must not switch swipes yet
  * @returns {Promise<EditSaved>}
  */
 export async function chatOpEdit(mesId, { typing = false, replying = false } = {}) {
@@ -1085,7 +1082,7 @@ export async function chatOpEdit(mesId, { typing = false, replying = false } = {
     if (isProvisionalNodeId(msg?.node_id)) {
         const firstMessage = await _storeFirstMessage(mesId, { typing });
         if (firstMessage === null || !('node' in firstMessage) || firstMessage.sameSwipe) return firstMessage;
-        // The row may have been made by a request already under way, from the text before this edit: the edit goes onto it.
+        // An in-flight request may have stored the pre-edit text; re-read so this edit is applied on top of it.
         msg = _chatAt(mesId);
     }
     if (!isStoredNodeId(msg?.node_id)) return null;
@@ -1106,7 +1103,7 @@ export async function chatOpEdit(mesId, { typing = false, replying = false } = {
             _stopWaitingHere([mesId], { failed: true });
             if (chatWrite.same) return { same: true };
             _reportChatOpFailure();
-            throw new Error(`The edit was refused: ${chatWrite.reason}`);
+            throw new Error(`chatOpEdit: rejected: ${chatWrite.reason}`);
         }
         if (chatWrite?.sameSwipe) {
             await followSameSwipe(mesId, chatWrite.sameSwipe);
@@ -1120,11 +1117,10 @@ export async function chatOpEdit(mesId, { typing = false, replying = false } = {
 }
 
 /**
- * Stores message `mesId`, a new sibling written on the page (`SiblingPlace.draft`), after its parent: an opening, from
- * no card greeting, as a new opening of the tree. One with the text of a sibling it has is that sibling, which the
- * page shows with its line (`followSameSwipe`).
+ * Stores the page-drafted sibling at `mesId` (`SiblingPlace.draft`) under its parent; at index 0 it becomes a new
+ * first message. If its text matches an existing sibling, the server returns that one instead (`followSameSwipe`).
  * @param {number} mesId
- * @returns {Promise<{ node: string, same: boolean } | null>} the node it is now; null when it wasn't stored
+ * @returns {Promise<{ node: string, same: boolean } | null>} null if not stored
  */
 export async function chatOpStoreDraft(mesId) {
     const msg = _chatAt(mesId);
@@ -1193,7 +1189,7 @@ export async function chatOpEditMany(mesIds, silent = false) {
         if (!rejected.has(edit.node_id)) _markMessageSaved(edit._mesId, edit.node_id);
     }
     if (rejected.size) {
-        console.warn('[chat] Some messages were not changed:', result.rejected);
+        console.warn('chatOpEditMany: edits rejected', result.rejected);
     }
     return result.applied ?? 0;
 }
@@ -1224,7 +1220,8 @@ export function appendTarget(index) {
 }
 
 /**
- * @param {string | NonNullable<ReturnType<typeof firstMessageForRequest>>} after a stored message, or the unstored opening to store with the messages
+ * @param {string | NonNullable<ReturnType<typeof firstMessageForRequest>>} after stored node id, or an unstored first
+ *   message to store along with the messages
  * @param {number} fromIndex
  * @param {number} [toIndex]
  * @param {{ silent?: boolean }} [options]
@@ -1315,7 +1312,7 @@ async function _applyConfirmed(path, body, ticket, ask) {
         }
         if (chatWrite.reason !== 'confirm' || !chatWrite.drops) {
             _reportChatOpFailure();
-            throw new Error(`${path} was refused: ${chatWrite.reason}`);
+            throw new Error(`POST ${path}: rejected: ${chatWrite.reason}`);
         }
         drops = chatWrite.drops;
         if (ask && !await askToDrop(drops, t)) return null;
@@ -1324,14 +1321,14 @@ async function _applyConfirmed(path, body, ticket, ask) {
 }
 
 /**
- * @typedef {{ first_node_id: string, last_node_id: string, below: string | null }} CutRange the stored messages a cut of
- *   the line starts and ends on, and the message above them (null for none)
+ * @typedef {{ first_node_id: string, last_node_id: string, below: string | null }} CutRange `below`: stored node above
+ *   the range, or null
  */
 
 /**
  * @param {number} firstMesId
  * @param {number} lastMesId
- * @returns {CutRange | null} the stored messages of the line from `firstMesId` to `lastMesId`; null when none is stored
+ * @returns {CutRange | null} trimmed to stored messages; null if none in range is stored
  */
 export function cutRangeOf(firstMesId, lastMesId) {
     let from = firstMesId;
@@ -1344,10 +1341,10 @@ export function cutRangeOf(firstMesId, lastMesId) {
 }
 
 /**
- * Cuts a range of the tab's line out of the tree.
+ * Deletes a range of the shown line from the tree.
  * @param {CutRange} range
  * @param {{ ask?: boolean }} [options]
- * @returns {Promise<any | false>} the line the tab shows now (`takeShownLine`); false when the person called it off
+ * @returns {Promise<any | false>} the response's `shown` (for `takeShownLine`); false if the user cancelled
  */
 export async function chatOpCut(range, { ask = false } = {}) {
     const ticket = await _editConfirm('/api/chats/message/cut', range, ask);
@@ -1369,13 +1366,12 @@ export async function chatOpPatch(edits) {
 /**
  * @param {number} mesId
  * @param {string} text
- * @param {{ version?: boolean, typed?: boolean, extra?: Record<string, any> }} [options] version: a version made from
- *     the alternative shown, which goes where that one's versions go (an opening shown from the card is a version of
- *     that greeting wherever it goes); otherwise last. typed: the text is an edit of the message, so with the text of
- *     another of its alternatives it goes to that one, not stored. extra: the new alternative's, in place of the
- *     message's; with a `reasoning` it may have no text
- * @returns {Promise<string | { sameSwipe: object } | null>} the new alternative's node; `sameSwipe`: the answer saying which
- *     alternative a typed one went to (`followSameSwipe`)
+ * @param {{ version?: boolean, typed?: boolean, extra?: Record<string, any> }} [options]
+ *     - `version`: insert among the shown swipe's versions instead of last (a card greeting's versions follow the
+ *       greeting)
+ *     - `typed`: the text is a user edit; if it matches another swipe, the server switches to that one instead
+ *     - `extra`: replaces the message's `extra`; with `extra.reasoning`, `text` may be empty
+ * @returns {Promise<string | { sameSwipe: object } | null>} new swipe's node id, or `sameSwipe` for `followSameSwipe`
  */
 export async function chatOpAddSwipe(mesId, text, { version = false, typed = false, extra = undefined } = {}) {
     const found = _chatAt(mesId);
@@ -1405,22 +1401,22 @@ export async function chatOpAddSwipe(mesId, text, { version = false, typed = fal
 }
 
 /**
- * @typedef {object} MessagePlace where a message the server makes goes in the open chat
- * @property {string} [after] the stored message it goes under; by default the last one the chat shows
- * @property {string} [before] the message under `after` it goes above
+ * @typedef {object} MessagePlace
+ * @property {string} [after] parent node id; defaults to the last shown message
+ * @property {string} [before] child of `after` to insert above
  */
 
 /**
- * Has the server make a message (`/api/chats/message/<route>`) and store it in the open chat, and shows the line the
- * answer says the tab shows. In a chat that shows no stored message it goes under the opening shown, or is the opening.
+ * POSTs `/api/chats/message/<route>` to create a message server-side, then shows the response's line. With no stored
+ * message in the chat, it goes under the shown first message or becomes the first message.
  * @param {string} route
  * @param {Record<string, unknown>} fields
  * @param {MessagePlace} place
- * @returns {Promise<string | null>} the stored message's node
+ * @returns {Promise<string | null>} node id
  */
 async function _chatOpSendMade(route, fields, { after, before }) {
     const owner = _currentOwner();
-    if (!owner) throw new Error('no character or group is selected');
+    if (!owner) throw new Error('_chatOpSendMade: no character or group selected');
     const target = after ?? appendTarget(chat.length);
     const result = await _chatOpPost(`/api/chats/message/${route}`, {
         ...fields,
@@ -1433,28 +1429,28 @@ async function _chatOpSendMade(route, fields, { after, before }) {
 }
 
 /**
- * Sends a message as a character: the one named `name` (a character's name or avatar file; the open chat's own first),
- * with the avatar of the one named `avatar` when given.
+ * Sends a message as character `name` (name or avatar file; the open chat's characters are matched first), optionally
+ * with `avatar`'s picture.
  * @param {{ text: string, name: string, avatar?: string, compact?: boolean } & MessagePlace} message
- * @returns {Promise<string | null>} the stored message's node
+ * @returns {Promise<string | null>} node id
  */
 export function chatOpSendAs({ text, name, avatar, compact, after, before }) {
     return _chatOpSendMade('send-as', { text, name, avatar, compact }, { after, before });
 }
 
 /**
- * Sends a narrator message, under `name` or the chat's narrator name.
- * @param {{ text: string, name?: string, compact?: boolean } & MessagePlace} message
- * @returns {Promise<string | null>} the stored message's node
+ * @param {{ text: string, name?: string, compact?: boolean } & MessagePlace} message `name` defaults to the chat's
+ *   narrator name
+ * @returns {Promise<string | null>} node id
  */
 export function chatOpSendNarrator({ text, name, compact, after, before }) {
     return _chatOpSendMade('narrator', { text, name, compact }, { after, before });
 }
 
 /**
- * Sends a comment: a message no prompt has.
+ * Sends a comment, which is excluded from prompts.
  * @param {{ text: string, compact?: boolean } & MessagePlace} message
- * @returns {Promise<string | null>} the stored message's node
+ * @returns {Promise<string | null>} node id
  */
 export function chatOpSendComment({ text, compact, after, before }) {
     return _chatOpSendMade('comment', { text, compact }, { after, before });
