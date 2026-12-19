@@ -18,7 +18,7 @@ import { refreshViewState } from './view-state.js';
 async function post(route, body = {}) {
     const response = await fetch(`/api/settings/${route}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
     const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(typeof answer?.error === 'string' ? answer.error : `The devices couldn't be read (${response.status})`);
+    if (!response.ok) throw new Error(typeof answer?.error === 'string' ? answer.error : `devices: POST /api/settings/${route} failed (${response.status})`);
     return answer;
 }
 
@@ -47,8 +47,8 @@ function subtitleOf(device, current) {
 }
 
 /**
- * Asks, without waiting for an answer, whether this browser takes another device's settings: when it isn't one of the
- * user's devices and the user has some.
+ * If this browser's deviceId() is unknown or deleted and other devices exist, shows a persistent toast offering to
+ * adopt one of them or register a new device. Resolves without waiting for the user's choice.
  */
 async function askForDevice() {
     const current = deviceId();
@@ -67,7 +67,7 @@ async function askForDevice() {
             await run();
             close();
         } catch (error) {
-            console.error('The device choice was not made:', error);
+            console.error('askForDevice: action failed', error);
             toastr.error(String(error?.message ?? error), t`Device`);
         }
     });
@@ -87,9 +87,6 @@ async function askForDevice() {
     toast.find('.toast-message').empty().append(message);
 }
 
-/**
- * The list of the user's devices: rename, delete, restore.
- */
 async function openDeviceList() {
     const template = $(await renderTemplateAsync('deviceList'));
     const list = template.find('.deviceListItems');
@@ -121,7 +118,7 @@ async function openDeviceList() {
     try {
         await render((await post('devices')).devices);
     } catch (error) {
-        console.error('Could not list the devices:', error);
+        console.error('openDeviceList: failed to load devices', error);
         toastr.error(String(error?.message ?? error), t`Devices`);
         return;
     }
@@ -130,5 +127,5 @@ async function openDeviceList() {
 
 export function initDevices() {
     document.getElementById('devices_button')?.addEventListener('click', () => void openDeviceList());
-    askForDevice().catch(error => console.error('Could not check the device:', error));
+    askForDevice().catch(error => console.error('askForDevice: failed', error));
 }

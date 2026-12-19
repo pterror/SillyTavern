@@ -6,8 +6,8 @@ const DEVICE_KEY = 'st:device';
 let inMemory = null;
 
 /**
- * This browser's device id: a random UUID kept in localStorage, made on the first read. Without storage it lasts as
- * long as the page.
+ * Random UUID stored in localStorage under DEVICE_KEY, created on first call. Falls back to an in-memory id
+ * when localStorage is unavailable.
  * @returns {string}
  */
 export function deviceId() {
@@ -22,13 +22,13 @@ export function deviceId() {
     try {
         globalThis.localStorage.setItem(DEVICE_KEY, made);
     } catch {
-        // Storage refused: the id lasts as long as the page.
+        // localStorage unavailable; keep the in-memory id.
     }
     return made;
 }
 
 /**
- * Makes this browser the device given: its statements are this browser's from the next request.
+ * Sets the device id; subsequent requests carry `id`.
  * @param {string} id
  */
 export function useDevice(id) {
@@ -36,13 +36,13 @@ export function useDevice(id) {
     try {
         globalThis.localStorage.setItem(DEVICE_KEY, id);
     } catch {
-        // Storage refused: the id lasts as long as the page.
+        // localStorage unavailable; keep the in-memory id.
     }
 }
 
 /**
- * Makes this browser a device no record has yet.
- * @returns {string} its id
+ * Switches to a newly generated device id.
+ * @returns {string} the new id
  */
 export function newDevice() {
     const made = randomUuid();
