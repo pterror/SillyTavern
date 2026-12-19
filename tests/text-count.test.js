@@ -20,7 +20,7 @@ beforeAll(async () => {
 
 /** @type {(() => void)[]} */
 const stops = [];
-/** The tokenizer each test counts under */
+/** Tokenizer key passed to countUnder; unique per test */
 let tokenizerKey = '';
 let tokenizers = 0;
 beforeEach(() => {
@@ -52,7 +52,7 @@ function mount(draft) {
 }
 
 /**
- * The counts an answer carries, as the server's `TextCounts`
+ * Builds a server `TextCounts` answer for takeTextCounts
  * @param {Record<string, number>} byText
  * @param {unknown} [tokenizer]
  */
@@ -62,15 +62,15 @@ const answer = (byText, tokenizer = { id: 1 }, key = tokenizerKey) => ({
     key,
 });
 
-describe('the count of a saved text', () => {
-    test('shows the count an answer carried for the text shown, read or edited', () => {
+describe('textCount: saved text', () => {
+    test('shows the count from takeTextCounts for the shown text', () => {
         const s = mount();
         counts.takeTextCounts(answer({ 'A tall traveller.': 5 }));
         s.count.show('A tall traveller.');
         expect([s.shown(), s.busy()]).toEqual(['5t', false]);
     });
 
-    test('keeps the last count, marked as not of the text, while the text typed since has none, until an answer carries it', () => {
+    test('keeps the last count with aria-busy while the edited text has no count', () => {
         const s = mount();
         counts.takeTextCounts(answer({ 'Before.': 2 }));
         s.count.show('Before.');
@@ -80,14 +80,14 @@ describe('the count of a saved text', () => {
         expect([s.shown(), s.busy()]).toEqual(['6t', false]);
     });
 
-    test('takes a line break written as \\r\\n as the count of the text an editor holds', () => {
+    test('matches a \\r\\n count to the \\n text an editor holds', () => {
         const s = mount();
         counts.takeTextCounts(answer({ 'One\r\nTwo': 3 }));
         s.count.show('One\nTwo');
         expect([s.shown(), s.busy()]).toEqual(['3t', false]);
     });
 
-    test('shows the count a view carries of the text it holds', () => {
+    test('shows the count a view passes to show()', () => {
         const s = mount();
         s.count.show('A stone lock.', { text: 'A stone lock.', count: 4, key: tokenizerKey });
         expect([s.shown(), s.busy()]).toEqual(['4t', false]);
@@ -95,13 +95,13 @@ describe('the count of a saved text', () => {
         expect([s.shown(), s.busy()]).toEqual(['4t', true]);
     });
 
-    test('counts an empty text as 0 with nothing to ask', () => {
+    test('shows 0t for empty text', () => {
         const s = mount();
         s.count.show('');
         expect([s.shown(), s.busy()]).toEqual(['0t', false]);
     });
 
-    test('is never counted by a request of its own', () => {
+    test('sends no count request of its own', () => {
         jest.useFakeTimers();
         const s = mount();
         s.count.show(`Typed and never saved ${Math.random()}`);
@@ -109,7 +109,7 @@ describe('the count of a saved text', () => {
         expect([s.shown(), s.busy()]).toEqual(['…', true]);
     });
 
-    test('marks a count the tokenizer could only estimate', () => {
+    test('prefixes ~ to an estimated count', () => {
         const s = mount();
         counts.takeTextCounts(answer({ 'Estimated.': 3 }, { basis: 'unknown', messages: { unknownModel: 'Unknown model' } }));
         s.count.show('Estimated.');
@@ -117,8 +117,8 @@ describe('the count of a saved text', () => {
     });
 });
 
-describe('a change of tokenizer', () => {
-    test('shows no count of the tokenizer before, a view\'s nor an answer\'s, until its own come', () => {
+describe('textCount: countUnder', () => {
+    test('hides counts from the previous tokenizer key until new counts arrive', () => {
         const answered = mount();
         const viewed = mount();
         counts.takeTextCounts(answer({ 'Counted before.': 7 }));
@@ -133,7 +133,7 @@ describe('a change of tokenizer', () => {
         expect([viewed.shown(), viewed.busy()]).toEqual(['5t', false]);
     });
 
-    test('shows a count answered under the tokenizer before only while it is the one chosen, whichever answer comes last', () => {
+    test('shows only counts under the current key, regardless of answer order', () => {
         const s = mount();
         const before = tokenizerKey;
         s.count.show('A persona.');
@@ -145,7 +145,7 @@ describe('a change of tokenizer', () => {
         expect([s.shown(), s.busy()]).toEqual(['4t', false]);
     });
 
-    test('recounts the texts shown now, drafts among them, but not one another answer counts then', () => {
+    test('shownTexts lists shown texts, drafts included, except recounted: false', () => {
         const draft = mount({ after: 400, count: async () => ({ count: 1, tokenizer: null, key: tokenizerKey }) });
         const saved = mount();
         const card = counting.textCount(/** @type {any} */ (document.createElement('div')), { t, recounted: false });
@@ -160,8 +160,8 @@ describe('a change of tokenizer', () => {
     });
 });
 
-describe('the count of a draft no request saves', () => {
-    test('asks the server once typing pauses, for the text as typed then', async () => {
+describe('textCount: draft', () => {
+    test('calls draft.count with the latest text after the pause', async () => {
         jest.useFakeTimers();
         /** @type {string[]} */
         const asked = [];
@@ -176,7 +176,7 @@ describe('the count of a draft no request saves', () => {
         expect([s.shown(), s.busy()]).toEqual([`${draft.length}t`, false]);
     });
 
-    test('asks nothing for a draft emptied before typing paused, as when it is sent', async () => {
+    test('skips draft.count for text emptied before the pause', async () => {
         jest.useFakeTimers();
         /** @type {string[]} */
         const asked = [];
@@ -189,7 +189,7 @@ describe('the count of a draft no request saves', () => {
         expect([s.shown(), s.busy()]).toEqual(['0t', false]);
     });
 
-    test('asks nothing for a draft whose count an answer already carried', async () => {
+    test('skips draft.count for text takeTextCounts already counted', async () => {
         jest.useFakeTimers();
         /** @type {string[]} */
         const asked = [];
