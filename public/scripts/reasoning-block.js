@@ -7,13 +7,13 @@ export const ReasoningType = Object.freeze({
 
 const LEGACY_PLACEHOLDER = '​';
 
-// Stored form: `reasoning: ''` is no block unless one of these types marks it as an empty block; `model` with no
-// text is a hidden-reasoning model's duration, not a block.
+// `reasoning: ''` means no block unless `reasoning_type` is one of these, which marks an empty block.
+// `reasoning_type: 'model'` with empty text only records the duration of a model with hidden reasoning.
 const BLOCK_TYPES = new Set([ReasoningType.Parsed, ReasoningType.Manual, ReasoningType.Edited]);
 
 /**
  * @param {unknown} extra
- * @returns {string | null} the block's text ('' for an empty block), or null when the message has no block
+ * @returns {string | null} block text ('' for an empty block), or null for no block
  */
 export function reasoningOf(extra) {
     if (!extra || typeof extra !== 'object') return null;
@@ -37,14 +37,14 @@ function trimIf(text, trimSpaces) {
 }
 
 /**
- * The reasoning block a reply's text carries, split off its text.
+ * Splits a reasoning block off a reply's text.
  * @param {string} text
- * @param {{prefix: string, suffix: string, trimSpaces: boolean}} format prefix and suffix are matched literally, case
- *   insensitively
- * @param {{streamed?: boolean, strict?: boolean}} [options] streamed: the text came as a stream, so a block it starts
- *   with is reasoning up to its suffix, or all of it when the suffix hasn't come; strict: the block is only taken at
- *   the text's start (whitespace before it aside), else the first one anywhere
- * @returns {{reasoning: string, content: string}|null} null when the text has no block
+ * @param {{prefix: string, suffix: string, trimSpaces: boolean}} format `prefix` and `suffix` match literally, case
+ *   insensitive
+ * @param {{streamed?: boolean, strict?: boolean}} [options] `streamed`: if `text` starts with `prefix` and `suffix`
+ *   hasn't arrived yet, everything after `prefix` is reasoning. `strict`: match only at the start of `text` (after
+ *   whitespace); otherwise match the first block anywhere
+ * @returns {{reasoning: string, content: string}|null} null if there is no block
  */
 export function splitReasoningBlock(text, { prefix, suffix, trimSpaces }, { streamed = false, strict = true } = {}) {
     if (!prefix || !suffix || typeof text !== 'string') return null;
@@ -68,8 +68,8 @@ export function splitReasoningBlock(text, { prefix, suffix, trimSpaces }, { stre
 /**
  * @template {Record<string, any>} T
  * @param {T | null | undefined} extra
- * @param {string | null} reasoning the block's text, '' for an empty block, null for no block
- * @param {string} [type] the block's type; an empty block always gets a block type
+ * @param {string | null} reasoning block text, '' for an empty block, null for no block
+ * @param {string} [type] `reasoning_type`; an empty block falls back to `manual` if `type` isn't in `BLOCK_TYPES`
  * @returns {T & { reasoning: string, reasoning_type?: string }}
  */
 export function withReasoning(extra, reasoning, type = ReasoningType.Manual) {

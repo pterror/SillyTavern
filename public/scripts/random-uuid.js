@@ -1,6 +1,6 @@
 /**
- * A random UUID v4. `crypto.randomUUID` exists only in secure contexts, so a page opened over plain HTTP on a LAN
- * address doesn't have it; `crypto.getRandomValues` exists in every context.
+ * UUID v4. Uses `crypto.getRandomValues` because `crypto.randomUUID` is missing outside secure contexts
+ * (e.g. plain HTTP on a LAN address).
  * @returns {string}
  */
 export function randomUuid() {

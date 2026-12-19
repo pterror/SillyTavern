@@ -1,44 +1,28 @@
-// The settings the page reads by name, resolved for its tab, and states through the cascade (`/api/settings/state`)
-// rather than holding them in the settings it saves whole, each by its name (its paths in the saved settings are its
-// `page` in the settings' data). A settings area moves here with all its reads, writes and controls.
+// Settings the page reads by name through the per-tab cascade (`/api/settings/state`) instead of from the saved
+// settings object. Moving a settings area here means moving all of its reads, writes and controls with it.
 
-/** The sound a message plays when it arrives. */
 const MESSAGE_SOUND = Object.freeze(['play_message_sound', 'play_sound_unfocused']);
 
-/** Swiping a reply away as it arrives when it is too short or holds the listed words. */
 const AUTO_SWIPE = Object.freeze(['auto_swipe', 'auto_swipe_minimum_length', 'auto_swipe_blacklist', 'auto_swipe_blacklist_threshold']);
 
-/** Continuing a reply on its own while it is shorter than a target length. */
 const AUTO_CONTINUE = Object.freeze(['auto_continue']);
 
-/** The volume media in the chat starts at, and whether it plays as it is shown. */
 const MEDIA = Object.freeze(['media_volume', 'media_autoplay']);
 
-/** Whether media from other sites is shown: everywhere, and for the characters and groups listed. */
 const EXTERNAL_MEDIA = Object.freeze(['forbid_external_media', 'external_media_allowed_overrides', 'external_media_forbidden_overrides']);
 
-/** How a streamed reply is drawn: how often, and how smoothly. */
 const STREAMING = Object.freeze(['stream_fade_in', 'streaming_fps']);
 
-/** What Enter and an empty send do. */
 const SENDING = Object.freeze(['send_on_enter', 'continue_on_send']);
 
-/** Whether an edit of a message or a card's field saves itself as it is typed. */
 const AUTO_SAVE_EDITS = Object.freeze(['auto_save_msg_edits']);
 
-/** Whether deleting a message or a swipe asks first. */
 const CONFIRM_DELETE = Object.freeze(['confirm_message_delete']);
 
-/** Whether a card's styles are applied without asking. */
 const CARD_STYLES = Object.freeze(['always_allow_custom_css']);
 
-
-/** Whether an API URL is used as given, rather than with the path its API is known to have. */
-
-/** Whether the keys inserting Markdown formatting are on. */
 const KEYS = Object.freeze(['enable_md_hotkeys']);
 
-/** The buttons a text editor's toolbar shows. */
 const EDITOR_TOOLBAR = Object.freeze(['editor_toolbar']);
 
 export const PAGE_SETTINGS = Object.freeze(['aux_field', ...EDITOR_TOOLBAR, ...KEYS, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...MEDIA, ...EXTERNAL_MEDIA, ...STREAMING, ...SENDING]);

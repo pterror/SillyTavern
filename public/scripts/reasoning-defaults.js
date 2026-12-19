@@ -2,7 +2,7 @@ import { pageDefaults } from './setting-schemas.js';
 
 /**
  * @typedef {object} ReasoningSettings
- * @property {string} name the reasoning template's name
+ * @property {string} name reasoning template name
  * @property {boolean} auto_parse
  * @property {boolean} add_to_prompts
  * @property {boolean} auto_expand
@@ -14,5 +14,5 @@ import { pageDefaults } from './setting-schemas.js';
  * @property {Record<string, any>} [extensions]
  */
 
-/** The settings' defaults, as their schema entries give them, and the template the app selects. */
+/** Schema defaults for `power_user.reasoning`, plus the default template name. */
 export const DEFAULT_REASONING_SETTINGS = /** @type {Readonly<ReasoningSettings>} */ (Object.freeze({ name: 'Think XML', ...pageDefaults('power_user.reasoning') }));

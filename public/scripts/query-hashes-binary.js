@@ -1,5 +1,6 @@
 /**
- * A row a folder case's list starts with: a closed folder, or (`id` "none") the way back to the rest case.
+ * Row listed before `hashRows`: a collapsed folder at the top level (folder case "none"), or inside a folder, the
+ * row with `id` "none" leading back to the top level.
  * @typedef {{ id: string, name?: string, thing?: string, count?: number, countApprox?: boolean }} LeadRow
  */
 
@@ -8,7 +9,6 @@
 /**
  * @param {ArrayBuffer} buffer
  * @returns {{seq: number, token: string|null, total: number|undefined, totalApprox: boolean, hidden: number|undefined, hiddenApprox: boolean, more: boolean, cursor: string|undefined, hashRows: HashRow[], favHashRows: HashRow[]|undefined, nameStyles: import('@st/protocol/name-styles').NameStyles|undefined, leadRows: LeadRow[]}}
- * `leadRows`: the page's first rows, before `hashRows`.
  */
 export function deserializeQueryHashesBinary(buffer) {
     const view = new DataView(buffer);

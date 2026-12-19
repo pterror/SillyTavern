@@ -11,8 +11,8 @@ export function setToken(value) {
 let pageMacroContext = () => null;
 
 /**
- * @param {() => Record<string, unknown> | null} getPageContext what the page knows that macros read, which every request
- *   carries so that messages it is answered with are filled in as the page would
+ * @param {() => Record<string, unknown> | null} getPageContext page values that macros read; sent on every request as
+ *   `X-ST-Page-Macro-Context` so the server expands macros the same way the page does
  */
 export function setMacroContextHeader(getPageContext) {
     pageMacroContext = getPageContext;

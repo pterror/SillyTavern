@@ -23,7 +23,7 @@ async function takeStateFrom(selection) {
     takeServerState(selection.chat_metadata);
 }
 
-/** @returns {{ avatar_url: string } | { group_id: string } | null} the chat open now, as the chat box names it */
+/** @returns {{ avatar_url: string } | { group_id: string } | null} open chat's owner, in the shape `moveChatBox` takes */
 function openChat() {
     if (selected_group != null && selected_group !== '') return { group_id: String(selected_group) };
     const avatar = getCurrentCharacter()?.avatar;
@@ -35,8 +35,7 @@ function openChat() {
  */
 
 /**
- * Says the switch to an alternative wasn't saved and why, the message being back as it was; an outdated page's own
- * notice says it for every write (`showReloadNotice`)
+ * Warns that a swipe switch wasn't saved. Silent for `rejected: 'outdated'`, which `showReloadNotice` already reports.
  * @param {Exclude<import('./switch-outcome.js').SwitchOutcome, { chatMove: any }>} why
  */
 function noticeSwitchNotSaved(why) {
@@ -63,17 +62,17 @@ function switchNotSavedText(why) {
 }
 
 /**
- * @typedef {object} Move a move to a sibling, made at once and confirmed by the server's answer
- * @property {number} mesId the message moved from
- * @property {ChatMessage[]} above the messages above it as the page showed them when the move was made
+ * @typedef {object} Move optimistic switch to a sibling, pending until the server answers
+ * @property {number} mesId
+ * @property {ChatMessage[]} above `chat.slice(0, mesId)` at the time of the move
  * @property {import('./chat-box.js').ChatBoxMove} box
- * @property {any} [answer] the server's, once it made the move
- * @property {any} [shown] the line the tab shows, once the server refused the move with it
+ * @property {any} [answer] server's `chatMove`, set if the server made the move
+ * @property {any} [shown] `refusal.shown` line, set if the server refused the move and sent the current line
  */
 
 /**
- * The moves made since the page last showed what the server answered, in the order made, and the messages the page
- * showed before the first. Each is sent once the one before it is answered, so the server makes them in that order.
+ * Pending moves in order, plus `chat` from before the first one. Requests are chained through `sending`, so the
+ * server applies them in the same order. Null when nothing is pending.
  * @type {{ before: ChatMessage[], moves: Move[] } | null}
  */
 let unconfirmed = null;
@@ -85,31 +84,30 @@ let sending = Promise.resolve();
 let taken = Promise.resolve();
 
 /**
- * @returns {boolean} whether a move the page shows is still to be answered
+ * @returns {boolean} whether any move is still waiting for the server
  */
 export function movesUnconfirmed() {
     return unconfirmed !== null;
 }
 
 /**
- * @returns {Promise<void>} resolves once every move made so far is answered and its answer taken
+ * @returns {Promise<void>} resolves once every move so far is answered and applied
  */
 export async function movesAnswered() {
     await taken;
 }
 
 /**
- * Goes to a sibling of message `mesId`: the one at `index` among its siblings, the stored message `node_id`, the
- * message `message` (`nameOf`), or the sibling `beside` a message on a side. With `shown`, the page shows it at once,
- * as pending until the server answers; otherwise once the server answers. The page then shows the line the server
- * answers with from `mesId` down; for a `message` it didn't show at once, which may be none of `mesId`'s siblings, the
- * whole line. A refusal says why, and shows the line the tab shows when the server answers with it,
- * else what the page showed before.
+ * Switches message `mesId` to a sibling, selected by `index`, stored `node_id`, `message` (a `nameOf` name), or
+ * `beside` another message on a given side. With `shown`, renders the sibling immediately and reconciles when the
+ * server answers; otherwise renders after the answer. The answer's line replaces `chat` from `mesId` down, or the
+ * whole chat for a `message` without `shown`, since that message need not be a sibling of `mesId`. On refusal,
+ * warns and renders `refusal.shown` if the server sent it, else restores the previous `chat`.
  * @param {number} mesId
  * @param {{ index: number } | { node_id: string } | { message: object } | { beside: { of: object, side: import('./near-siblings.js').Side } }} sibling
  * @param {{ shown?: { line: import('./near-siblings.js').NearLine, side?: import('./near-siblings.js').Side } }} [options]
- *   the sibling and its line, as the page holds them, and the side of the message it is on
- * @returns {Promise<boolean>} whether the page shows the sibling, or with `shown` the move pending
+ *   `line`: the sibling and the messages below it, as cached on the page; `side`: which side of `chat[mesId]` it is on
+ * @returns {Promise<boolean>} without `shown`, whether the switch succeeded; with `shown`, true once rendered
  */
 export async function goToSibling(mesId, sibling, { shown } = {}) {
     const owner = openChat();
@@ -134,8 +132,8 @@ export async function goToSibling(mesId, sibling, { shown } = {}) {
 }
 
 /**
- * Takes the server's answer to a move. Once the last move made is answered, the page shows what the last one the server
- * made answered with, or, when it made none, what it showed before them.
+ * Applies the server's answer to `move`. Rendering waits for the last pending move: then the chat shows the answer of
+ * the latest move with an `answer` or `shown`, undoing the chat box moves after it, or `unconfirmed.before` if none.
  * @param {{ avatar_url: string } | { group_id: string }} owner
  * @param {Move} move
  * @param {import('./switch-outcome.js').SwitchOutcome} reply
@@ -185,11 +183,10 @@ async function answered(owner, move, reply) {
 }
 
 /**
- * The message at `index` among message `mesId`'s siblings, as the server has them
  * @param {number} mesId
- * @param {number} index
- * @returns {Promise<{ node_id: string } | { greeting_id: number, avatar: string } | null>} as `nameOf` names it; null
- *   when there is none there, or the server can't say
+ * @param {number} index sibling index, as the server orders them
+ * @returns {Promise<{ node_id: string } | { greeting_id: number, avatar: string } | null>} in `nameOf` form; null if
+ *   there is no sibling at `index` or the request fails
  */
 export async function siblingNameAt(mesId, index) {
     const owner = openChat();
@@ -210,10 +207,9 @@ export async function siblingNameAt(mesId, index) {
 }
 
 /**
- * The stored message at `index` among message `mesId`'s siblings
  * @param {number} mesId
  * @param {number} index
- * @returns {Promise<string|null>} null for a card greeting no stored opening holds, or when the server can't say
+ * @returns {Promise<string|null>} sibling's `node_id`; null for a card greeting not yet stored, or if the request fails
  */
 export async function siblingNodeIdAt(mesId, index) {
     const name = await siblingNameAt(mesId, index);
@@ -245,7 +241,7 @@ async function _persistNodeSelection(targetNodeId) {
         move.arrive(selection.draft);
     } catch (error) {
         move.undo();
-        console.warn('[switchToNode] Failed to persist the selection:', error);
+        console.warn('switchToNode: saving selection failed:', error);
     }
 }
 
@@ -291,7 +287,7 @@ export async function switchToNode(targetNodeId) {
         move.arrive(selection?.draft);
     } catch (error) {
         move.undo();
-        console.warn('[switchToNode] Failed to go to the message:', error);
+        console.warn('switchToNode: select request failed:', error);
         return false;
     }
     if (!Array.isArray(ancestry) || ancestry.length === 0) {

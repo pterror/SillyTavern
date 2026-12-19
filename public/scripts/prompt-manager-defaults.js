@@ -2,7 +2,7 @@ import { CHAT_PROMPTS } from './settings.js';
 
 export const GLOBAL_PROMPT_ORDER_ID = 100001;
 
-/** The chat completion prompts' defaults, the setting's (`chat/prompts`); a copy the page may change. */
+/** Copy of the `chat/prompts` schema default; callers may mutate it. */
 export const chatCompletionDefaultPrompts = { prompts: structuredClone(CHAT_PROMPTS.schema.default) };
 
 export const promptManagerDefaultPromptOrder = [
@@ -68,14 +68,15 @@ export function promptsWithDefaults(prompts) {
 
 /**
  * @param {{ identifier: string, enabled: boolean }[] | undefined} promptOrder
- * @returns {{ identifier: string, enabled: boolean }[]} the order, the default where it lists nothing
+ * @returns {{ identifier: string, enabled: boolean }[]} `promptOrder`, or a copy of the default order if it is empty
  */
 export function promptOrderWithDefault(promptOrder) {
     return Array.isArray(promptOrder) && promptOrder.length > 0 ? promptOrder : structuredClone(promptManagerDefaultPromptOrder);
 }
 
 /**
- * The prompt list with the system prompt's texts at its `system_prompt` and `post_history_instructions` markers: none while it is off.
+ * Returns `prompts` with the `system_prompt` and `post_history_instructions` contents taken from `sysprompt`, or ''
+ * when `sysprompt.enabled` is false.
  * @param {Record<string, any>[]} prompts
  * @param {{ enabled?: boolean, content?: string, post_history?: string } | undefined} sysprompt
  * @returns {Record<string, any>[]}

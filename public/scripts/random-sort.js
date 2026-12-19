@@ -1,10 +1,10 @@
 import { getStringHash } from './hash-utils.js';
 
-/** The view setting keeping the character list's random order's seed. */
+/** View setting holding the seed for the character list's random sort. */
 export const RANDOM_SORT_SEED = 'character_list/random_seed';
 
 /**
- * Where a seed is kept: a value by name, a number or the text of one.
+ * `get` may return the seed as a number or a numeric string.
  * @typedef {{ get(name: string): unknown, set(name: string, value: number): void }} SeedStore
  */
 
