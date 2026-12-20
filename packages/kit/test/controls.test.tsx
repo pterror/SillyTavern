@@ -12,7 +12,7 @@ import { Status } from '../src/status.tsx';
 import { Switch as DrawSwitch } from '../src/switch.tsx';
 import { SyntaxProvider, toElement } from '../src/host.ts';
 import type { Syntaxes } from '../src/host.ts';
-import { Field, Select, Switch, TextField as KitTextField } from '../src/index.ts';
+import { Badge, Field, Select, Switch, TextField as KitTextField } from '../src/index.ts';
 import { TextEditor } from '../src/text-editor.tsx';
 import { TextField } from '../src/text-field.tsx';
 import { deferred, mount, nameOf, press, settle, type, view } from './mount.tsx';
@@ -285,6 +285,29 @@ test('Select chooses by keyboard and shows the chosen option’s help', async ()
     await vi.waitFor(() => expect(value()).toBe('b'));
     expect(trigger.textContent).toContain('Banana');
     expect(m.host.querySelector('[data-part=chosen-help]')?.textContent).toBe('Soft.');
+});
+
+test('Select draws an option’s sample in the list, hidden from its name', () => {
+    const m = mounted(() =>
+        toElement(
+            view(Select, {
+                label: text`Motion`,
+                value: 'a',
+                options: [
+                    { value: 'a', label: text`Shimmer`, sample: view(Badge, { text: text`~` }) },
+                    { value: 'b', label: text`Still` },
+                ],
+                onChange: () => {},
+            }),
+        ),
+    );
+    press(m.host.querySelector('[role=combobox]')!, 'ArrowDown');
+    const [shimmer, still] = [...document.querySelectorAll('[role=option]')];
+    const sample = shimmer!.querySelector('[data-part=option-sample]')!;
+    expect(sample.getAttribute('aria-hidden')).toBe('true');
+    expect(sample.textContent).toBe('~');
+    expect(nameOf(shimmer!)).toBe('Shimmer');
+    expect(still!.querySelector('[data-part=option-sample]')).toBe(null);
 });
 
 test('ChipsField adds what is typed, split at commas', async () => {

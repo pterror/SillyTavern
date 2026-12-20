@@ -494,6 +494,10 @@
         cursor: pointer;
     }
 
+    [role='option'] > [data-part='option-sample'] {
+        flex: none;
+    }
+
     [role='option']:is([data-active], [data-chosen], [aria-selected='true']) {
         background: var(--st-selected);
     }

@@ -6,6 +6,7 @@ import { held } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { TextView, useTextString } from './text.tsx';
+import { drawChild } from './view.ts';
 import type { SelectProps } from './api.ts';
 
 export type { SelectOption } from './api.ts';
@@ -25,7 +26,10 @@ function itemIn(part: Part): string | undefined {
     return child === undefined ? undefined : String(child.item);
 }
 
-/** One of a closed, short set. An option's help shows in the list, and the chosen one's under the field. */
+/**
+ * One of a closed, short set. An option's sample and help show in the list, and the chosen one's help under the
+ * field; the label names the option, so the sample is hidden from assistive technology.
+ */
 export function Select(props: SelectProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
@@ -78,6 +82,13 @@ export function Select(props: SelectProps): JSX.Element {
                     <For each={optionIds()}>
                         {(value) => (
                             <span {...select.propsOf(optionParts().get(value)!)}>
+                                <Show when={optionOf(value)?.sample}>
+                                    {(sample) => (
+                                        <span data-part="option-sample" aria-hidden="true">
+                                            {drawChild(sample())}
+                                        </span>
+                                    )}
+                                </Show>
                                 <span data-part="option-label">{labelOf(value)}</span>
                                 <Show when={optionOf(value)?.help}>
                                     {(help) => (
