@@ -22,7 +22,7 @@ export function SortPicker(props: Props) {
                 <>
                     <Select
                         id={elementId(props.idPrefix, 'character_sort_order')}
-                        class="text_pole textarea_compact"
+                        class="text_pole textarea_compact character-sort-order"
                         label={t('Characters sorting order')}
                         value={state().sort}
                         options={props.old.sorts
