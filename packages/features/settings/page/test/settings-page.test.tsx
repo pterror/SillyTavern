@@ -3,6 +3,7 @@ import { render } from '@solidjs/web';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { KitProvider, toElement, viewOf } from '@st/kit/host';
 import type { Kit } from '@st/kit/host';
+import type { View } from '@st/kit';
 import { byRole, nameOf, press, settle, theOne, type } from '@st/kit/testing';
 import type { Client } from '@st/page/client';
 import { TabProvider, UiProvider, untranslated } from '@st/page/context';
@@ -12,6 +13,7 @@ import { text } from '@st/protocol/text';
 import { LIVE_VIEW, PLACES } from '../../protocol.ts';
 import type { LiveView, PageTag, Predicate, SettingsView } from '../../protocol.ts';
 import { SETTINGS } from '../../settings-index.js';
+import { LevelSettings } from '../LevelSettings.tsx';
 import { SettingsPage } from '../SettingsPage.tsx';
 
 // Mirrors `covers` in src/settings-cascade.js, evaluated against shipped metadata.
@@ -87,7 +89,13 @@ type Answer = { ok: true } | { ok: false; error: string };
 function mount(
     tag: PageTag,
     view: SettingsView,
-    options: { live?: LiveView; answer?: Answer; commands?: ReturnType<typeof testCommands> } = {},
+    options: {
+        live?: LiveView;
+        answer?: Answer;
+        commands?: ReturnType<typeof testCommands>;
+        // What is drawn instead of the page of `tag`.
+        draw?: () => View;
+    } = {},
 ) {
     const [current, setCurrent] = createSignal(view);
     const [live, setLive] = createSignal<LiveView>(options.live ?? { picks: {}, status: null });
@@ -133,7 +141,7 @@ function mount(
                             openPage: async () => ({ error: 'no tabs' }),
                         }}
                     >
-                        {toElement(viewOf(SettingsPage, { tag }))}
+                        {toElement(options.draw?.() ?? viewOf(SettingsPage, { tag }))}
                     </TabProvider>
                 </UiProvider>
             </KitProvider>
@@ -438,5 +446,33 @@ test('the level range sends the levels chosen', async () => {
     press(to!, 'ArrowRight');
     await vi.waitFor(() =>
         expect(sent.find((each) => each.type === 'settings.range')?.payload).toEqual({ from: 'default', to: 'device' }),
+    );
+});
+
+test('LevelSettings draws what a level states, changed and removed there, and adds a setting at its resolved value', async () => {
+    const values = { 'chat/temperature': 0.7, 'connection/url': 'http://preset/v1' };
+    const { host, sent } = mount('response', viewOfSettings({ values: { 'chat/top_p': 0.9 } }), {
+        draw: () => viewOf(LevelSettings, { level: 'preset:p1', values }),
+    });
+    // connection/url is shown though the backend has none: it is what the preset states.
+    expect(settingsShown(host)).toEqual(['connection/url', 'chat/temperature']);
+    const temperature = fieldOf(host, 'chat/temperature');
+    expect(temperature.querySelector('[data-kit=badge]')).toBeNull();
+    expect(theOne(temperature, 'spinbutton', 'Temperature').getAttribute('aria-valuenow')).toBe('0.7');
+    press(theOne(temperature, 'button', 'Remove this setting'), 'Enter');
+    await settle();
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.unset',
+        payload: { setting: 'chat/temperature', level: 'preset:p1' },
+    });
+    const add = theOne(host, 'combobox', 'Add a setting');
+    type(add, 'Top P');
+    await vi.waitFor(() => expect(byRole(document.body, 'option', 'Top P')).toHaveLength(1));
+    press(add, 'Enter');
+    await vi.waitFor(() =>
+        expect(sent.at(-1)).toEqual({
+            type: 'settings.set',
+            payload: { setting: 'chat/top_p', level: 'preset:p1', value: 0.9 },
+        }),
     );
 });

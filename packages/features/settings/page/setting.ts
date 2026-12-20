@@ -23,24 +23,35 @@ export const shownSetting = (name: string): ShownSetting | undefined => {
     return data?.label === undefined ? undefined : data;
 };
 
-/** Setting `name` as the tab's settings view shows it: its value, where it comes from, and how to change it. */
-export function useSetting(name: string, data: ShownSetting) {
+/** A level's own statement of a setting: the level, and the value it states. */
+export type StatedAt = { readonly level: Level; readonly value: unknown };
+
+/**
+ * Setting `name` as the tab's settings view shows it: its value, where it comes from, and how to change it. With `at`,
+ * as level `at.level` states it instead (a preset): its value there, written there, and shown whatever the backend.
+ */
+export function useSetting(name: string, data: ShownSetting, at?: () => StatedAt | undefined) {
     const { client } = useTab();
     const view = client.view<SettingsView>(VIEW);
     const live = client.view<LiveView>(LIVE_VIEW);
-    // Writes go to the top of the range.
-    const writeLevel = (): Level => view()?.range.to ?? 'default';
+    // Writes go to the top of the range, or to the level stating it.
+    const writeLevel = (): Level => at?.()?.level ?? view()?.range.to ?? 'default';
     const send = (type: string, payload: Record<string, unknown>) =>
         sent(client.send(type, { setting: name, level: writeLevel(), ...payload }));
     return {
-        value: (): unknown => view()?.values[name],
+        value: (): unknown => {
+            const stated = at?.();
+            return stated === undefined ? view()?.values[name] : stated.value;
+        },
         visible: (): boolean => {
             const current = view();
-            return current !== undefined && isVisible(data, current.api, samplerSelectOf(current));
+            if (current === undefined) return false;
+            return at?.() !== undefined || isVisible(data, current.api, samplerSelectOf(current));
         },
         disabled: (): boolean => writeLevel() === 'default',
         // The stop the value comes from; `unset` when the range starts above the defaults and states nothing.
         level: (): Level | 'unset' | undefined => {
+            if (at?.() !== undefined) return undefined;
             const current = view();
             const source = current?.sources[name];
             if (current === undefined) return undefined;
@@ -48,14 +59,17 @@ export function useSetting(name: string, data: ShownSetting) {
             return shownSourceOf(source, current.switches).level;
         },
         source: (): Text | undefined => {
+            if (at?.() !== undefined) return undefined;
             const current = view();
             const source = current?.sources[name];
             if (current === undefined || source === undefined) return undefined;
             const names = (level: Level) => current.levels.find((present) => present.level === level)?.name ?? null;
             return sourceText(shownSourceOf(source, current.switches), names);
         },
-        // Stated at the top of the range by a level other than `user`, so removing it shows what's broader.
+        // Stated at the top of the range by a level other than `user`, so removing it shows what's broader; or stated
+        // by the level `at` names, which removing it takes out of.
         unsettable: (): boolean => {
+            if (at?.() !== undefined) return true;
             const current = view();
             return current !== undefined && current.range.to !== 'user' && current.sources[name] === current.range.to;
         },

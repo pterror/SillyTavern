@@ -22,7 +22,7 @@ import type { Control, Editor, ShownSetting } from '../settings-index.js';
 import { useEditors } from './editors.ts';
 import type { EditorComponent } from './editors.ts';
 import { useSetting } from './setting.ts';
-import type { SettingState } from './setting.ts';
+import type { SettingState, StatedAt } from './setting.ts';
 
 const asText = (value: unknown): string =>
     typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
@@ -172,10 +172,11 @@ const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSO
 
 /**
  * One setting declaration: its Field (label, unit, help, where the value comes from, unset and reset, links) and the
- * control its `control.kind` names. Hidden where it doesn't apply (mode, backends).
+ * control its `control.kind` names. Hidden where it doesn't apply (mode, backends). With `at`, the setting as that
+ * level states it (a preset's): its value there, changed there, and removable from it.
  */
-export function SettingControl(props: { setting: string; data: ShownSetting }): View {
-    const state = useSetting(props.setting, props.data);
+export function SettingControl(props: { setting: string; data: ShownSetting; at?: StatedAt | undefined }): View {
+    const state = useSetting(props.setting, props.data, () => props.at);
     const editors = useEditors();
     const resettable = () =>
         props.data.default !== undefined && !state.disabled() && !sameValue(state.value(), props.data.default);
@@ -189,7 +190,12 @@ export function SettingControl(props: { setting: string; data: ShownSetting }): 
                 adornments={[
                     <Show when={state.source()}>{(source) => <Badge text={source()} of={state.level()} />}</Show>,
                     <Show when={state.unsettable()}>
-                        <Button label={text`Remove override`} icon="clear" iconOnly onPress={state.unset} />
+                        <Button
+                            label={props.at === undefined ? text`Remove override` : text`Remove this setting`}
+                            icon="clear"
+                            iconOnly
+                            onPress={state.unset}
+                        />
                     </Show>,
                     <Show when={resettable()}>
                         <Button label={text`Restore default`} icon="reset" iconOnly onPress={state.reset} />

@@ -3,3 +3,6 @@ export { EditorsProvider } from './editors.ts';
 export type { EditorComponent, Editors } from './editors.ts';
 export { SettingControl } from './SettingControl.tsx';
 export { SettingsPage } from './SettingsPage.tsx';
+export { LevelSettings } from './LevelSettings.tsx';
+export { PageLevels } from './PageLevels.tsx';
+export type { StatedAt } from './setting.ts';
