@@ -83,12 +83,12 @@ async function tabOverrides(store, session) {
     return singlesOf(places.find(p => p.level === 'tab') ?? {});
 }
 
-test('window keeps its tabs; new window: one chat tab with last-used window state', async () => {
+test("window keeps its tabs; new window: one chat tab with the state of the last-used window's shown tab", async () => {
     const { store, user, tabs, act, list, send } = await newStore();
     const first = await tabs.startWindow(user, { home: null, from: null });
     assert.deepEqual((await list(first.home)).tabs.map(tab => tab.kind), ['chat']);
     assert.equal(first.chat, (await list(first.home)).tabs[0].session);
-    await state(store, first.home, { 'character_list/page_size': '10' });
+    await state(store, /** @type {string} */ (first.chat), { 'character_list/page_size': '10' });
     assert.equal('rejected' in await act(first.home, 'tabs.open', { chat: { avatar }, go: { opening: true } }), false);
     const chat = (await list(first.home)).tabs[0];
     assert.equal(chat.kind, 'chat');

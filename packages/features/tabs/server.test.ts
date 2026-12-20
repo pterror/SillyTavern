@@ -158,7 +158,7 @@ const mainOf = (tabs: ContentTab[], active: string, lastChat: string | null): St
 
 const groupOf = (window: Stored, id: string) => findGroup(window, id)!.group as Group;
 
-test('a new window holds one layout tab with one group with a chat tab, stating what the window used last states', async () => {
+test("a new window holds one layout tab with one group with a chat tab, stating what the last used window's shown tab states", async () => {
     const { tabs, act, list, statements, forked } = stand();
     const first = await tabs.startWindow(user, { home: null, from: null });
     const view = await list(first.home);
@@ -193,14 +193,15 @@ test('a new window holds one layout tab with one group with a chat tab, stating 
     expect(view.focus).toBe(chat.group);
     expect(view.active).toBe(chat.id);
     statements.set(first.home, 'home statements');
+    statements.set(chat.session!, 'chat statements');
 
     await act(first.home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
     const opened = await list(first.home);
     expect(opened.tabs.map((tab) => tab.id)).toEqual([chat.id]);
 
     const second = await tabs.startWindow(user, { home: null, from: null });
-    expect(statements.get(second.home)).toBe('home statements');
-    expect(statements.get(second.chat!)).toBe('home statements');
+    expect(statements.get(second.home)).toBe('chat statements');
+    expect(statements.get(second.chat!)).toBe('chat statements');
     expect(forked).toEqual([]);
 });
 

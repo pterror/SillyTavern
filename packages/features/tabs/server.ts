@@ -186,7 +186,8 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
 
     /**
      * `home`: the window's home session. If null, duplicates the window whose home is `from`; with no `from`, makes a
-     * new window with the statements of the last used window. A window that isn't stored starts as `make` makes it.
+     * new window with the statements of the last used window's shown tab (its home's if that tab has no session). A
+     * window that isn't stored starts as `make` makes it.
      */
     const startWindow = async (user: User, { home, from }: { home: string | null; from: string | null }) => {
         if (home !== null) {
@@ -204,7 +205,10 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         }
         const last = from ?? (await ports.lastUsed(user));
         const made = ports.newSession();
-        if (last !== null) await ports.copyTabStatements(user, last, made);
+        if (last !== null) {
+            const used = await ports.readWindow(user, last);
+            await ports.copyTabStatements(user, statementsFrom(last, used ? activeOf(used) : null), made);
+        }
         const window = await make(user, made);
         await ports.used(user, made);
         return startedOf(made, window);
