@@ -425,18 +425,18 @@ export function limitRecord(record: ModelRecord): ModelRecord {
 
 /**
  * Current connection, derived from `connection/type`, `mode` and `model`: main API, chat completion source and model,
- * text completion type, and the type and mode themselves. Each is '' when not applicable.
+ * text completion type, backend (settings-index.d.ts `Backend`) and mode. Each is '' when not applicable.
  */
 export type LimitedConnection = {
     api: string;
     source: string;
     model: string;
     textType: string;
-    type: Backend | '';
+    backend: Backend | '';
     mode: Mode | '';
 };
 
-export const NO_CONNECTION: LimitedConnection = { api: '', source: '', model: '', textType: '', type: '', mode: '' };
+export const NO_CONNECTION: LimitedConnection = { api: '', source: '', model: '', textType: '', backend: '', mode: '' };
 
 /** Limits for chat completion settings. Without a chat completion source, returns the unlocked defaults. */
 export function limitsOfConnection(connection: LimitedConnection, unlocked: boolean, models: ModelLists): ModelLimits {

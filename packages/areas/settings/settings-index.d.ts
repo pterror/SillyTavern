@@ -36,6 +36,7 @@ export type SectionTag =
     | 'contrastive-search'
     | 'sampler-order'
     | 'constraints'
+    | 'logit-bias'
     | 'guidance'
     | 'reasoning'
     | 'tools'
@@ -60,7 +61,7 @@ export type SectionTag =
 export type Tag = PageTag | SectionTag;
 
 // Connection types: the keys of public/scripts/connection-settings.js CONNECTION_TYPES, which is typed against this.
-export type Backend =
+export type ConnectionType =
     | 'openai'
     | 'claude'
     | 'openrouter'
@@ -102,6 +103,10 @@ export type Backend =
     | 'kobold'
     | 'novel'
     | 'horde';
+
+// What a setting applies to: the connection type, except that the `kobold` type is `koboldcpp` while its server was
+// last detected as KoboldCpp (src/backend-status.js `koboldCppAt`); `kobold` is then KoboldAI's own API.
+export type Backend = ConnectionType | 'koboldcpp';
 
 // Completion mode of a connection (connection-settings.js `modeOf`).
 export type Mode = 'chat' | 'text';
@@ -223,7 +228,6 @@ export type DrawerField = {
     readonly rows?: number;
     readonly group?: string;
     readonly samplers?: readonly string[];
-    readonly api?: readonly string[];
 };
 export type DrawerGroup = { readonly heading?: Tag; readonly drawer?: true; readonly parent?: string };
 

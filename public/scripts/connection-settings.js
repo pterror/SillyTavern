@@ -8,7 +8,7 @@ import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } fr
 /**
  * Per connection type: `chat` = chat completion source, `text` = text completion type, `api` = `main_api` for types
  * that are neither, `kobold` = KoboldAI API (shown as text completion type `text` when the server is KoboldCpp).
- * @type {Readonly<Record<import('../../packages/areas/settings/settings-index.js').Backend, Readonly<{ chat?: string, text?: string, api?: string, kobold?: true }>>>}
+ * @type {Readonly<Record<import('../../packages/areas/settings/settings-index.js').ConnectionType, Readonly<{ chat?: string, text?: string, api?: string, kobold?: true }>>>}
  */
 export const CONNECTION_TYPES = Object.freeze({
     openai: { chat: 'openai' },

@@ -4,8 +4,7 @@
 // - Fields: `element` (the control's id), `block` (its wrapper's), `counter` (a slider's number box), `inputs` (a
 //   choice's radio buttons), `inputName`, `display` (a choice's selected label), `restore` (reset button), `maximize`
 //   (editor button), `rows`, `group` (a DRAWER_GROUPS id), `samplers` (`sampler_select` entries; the field shows only
-//   if one of them is shown), `api` (upstream main APIs the field shows for; KoboldAI's own API and KoboldCpp share
-//   the `kobold` backend, but each has its own streaming checkbox).
+//   if one of them is shown).
 // - Groups: consecutive fields of a place sharing a group are wrapped in an element with its id, headed by its
 //   `heading` tag's TAGS text; `drawer` makes it collapsible, `parent` nests it.
 
@@ -18,8 +17,8 @@ export const DRAWER_FIELDS = Object.freeze({
     'persona/sort_order': { element: 'setting_persona_sort_order' },
     'persona/tile_size': { element: 'setting_persona_tile_size' },
     'amount_gen': { element: 'amount_gen', block: 'amount_gen_block', counter: 'amount_gen_counter', group: 'response_length' },
-    'text/streaming': { element: 'streaming_textgenerationwebui', block: 'streaming_textgenerationwebui_block', group: 'response_length', api: ['textgenerationwebui'] },
-    'kobold/streaming': { element: 'streaming_kobold', block: 'streaming_kobold_block', group: 'response_length', api: ['kobold'] },
+    'text/streaming': { element: 'streaming_textgenerationwebui', block: 'streaming_textgenerationwebui_block', group: 'response_length' },
+    'kobold/streaming': { element: 'streaming_kobold', block: 'streaming_kobold_block', group: 'response_length' },
     'novel/streaming': { element: 'streaming_novel', block: 'streaming_novel_block', group: 'response_length' },
     'max_context': { element: 'max_context', block: 'max_context_block', counter: 'max_context_counter', group: 'context_length' },
     'max_context_unlocked': { element: 'max_context_unlocked', block: 'max_context_unlocked_block', group: 'context_length' },

@@ -328,7 +328,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 main: (settingsView.connection ?? NO_CONNECTION).api,
                 source: (settingsView.connection ?? NO_CONNECTION).source,
                 textgen: (settingsView.connection ?? NO_CONNECTION).textType,
-                backend: (settingsView.connection ?? NO_CONNECTION).type,
+                backend: (settingsView.connection ?? NO_CONNECTION).backend,
                 mode: (settingsView.connection ?? NO_CONNECTION).mode,
             },
             samplerSelects: samplerSelectsOf(settingsView.settings),

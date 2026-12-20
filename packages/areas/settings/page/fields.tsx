@@ -13,10 +13,9 @@ export function bySamplerSelect(names: readonly string[] | undefined, select: Sa
 }
 
 // A text completion field with sampler select entries follows the sampler select when it decides; otherwise a field
-// shows for its mode, backends and upstream main APIs.
+// shows for its mode and backends.
 export function isVisible(field: Field, api: SettingsView['api'], samplers?: SamplerSelect): boolean {
     if (field.mode !== undefined && field.mode !== api.mode) return false;
-    if (field.api !== undefined && !field.api.includes(api.main)) return false;
     const chosen = field.mode === 'text' && samplers ? bySamplerSelect(field.samplers, samplers) : undefined;
     return chosen ?? (field.backends === undefined || (api.backend !== '' && field.backends.includes(api.backend)));
 }

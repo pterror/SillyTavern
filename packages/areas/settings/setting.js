@@ -81,8 +81,10 @@ export const TAGS = Object.freeze({
     'contrastive-search': text`Contrastive search`,
     // Response page: the order samplers run in, and which are shown.
     'sampler-order': text`Sampler order`,
-    // Response page: grammars, schemas, banned and biased tokens, stop strings.
+    // Response page: grammars, schemas, banned tokens, stop strings.
     constraints: text`Constraints`,
+    // Response page: biases for or against tokens, which their own editor sets.
+    'logit-bias': text`Token bias`,
     // Response page: classifier-free guidance.
     guidance: text`Guidance`,
     // Response page: asking for reasoning; Formatting page: reading it from replies; Chat page: showing it.
@@ -126,7 +128,7 @@ export const TAGS = Object.freeze({
 });
 
 /**
- * Display name of each connection type.
+ * Display name of each backend.
  * @type {Readonly<Record<import('./settings-index.js').Backend, Text>>}
  */
 export const BACKENDS = Object.freeze({
@@ -169,6 +171,7 @@ export const BACKENDS = Object.freeze({
     huggingface: text`Hugging Face`,
     openai_compatible: text`OpenAI-compatible`,
     kobold: text`KoboldAI`,
+    koboldcpp: text`KoboldCpp`,
     novel: text`NovelAI`,
     horde: text`AI Horde`,
 });

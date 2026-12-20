@@ -7,17 +7,11 @@ export const SETTINGS_PANEL_RANGE = setting('settings_panel/range', { view: true
 const mode = (/** @type {'chat' | 'text'} */ name) => ({ key: 'mode', equals: name });
 const nameIs = (/** @type {string} */ name) => ({ key: 'name', equals: name });
 const anyTag = (/** @type {import('./settings-index.js').Tag[]} */ ...tags) => ({ or: tags.map(tagged) });
-// Settings of NovelAI's and of KoboldAI's own API, which the text completion panels don't draw. text/rep_pen_slope
-// is KoboldCpp's, which `backends` can't tell apart from KoboldAI's own API.
+// Settings of NovelAI's and of KoboldAI's own API, which the text completion panels don't draw.
 const ownApi = {
-    and: [
-        {
-            or: [
-                { key: 'backends', equals: ['novel'] },
-                { key: 'backends', equals: ['kobold'] },
-            ],
-        },
-        { not: nameIs('text/rep_pen_slope') },
+    or: [
+        { key: 'backends', equals: ['novel'] },
+        { key: 'backends', equals: ['kobold'] },
     ],
 };
 
@@ -47,8 +41,7 @@ export const PANELS = [
             mode('text'),
             { not: ownApi },
             anyTag('sampling', 'request', 'constraints', 'reasoning'),
-            // text/logit_bias has its own editor.
-            { not: { or: [nameIs('text/n'), nameIs('text/logit_bias')] } },
+            { not: nameIs('text/n') },
         ],
     }),
     place('tgCfg', { and: [mode('text'), tagged('guidance')] }),

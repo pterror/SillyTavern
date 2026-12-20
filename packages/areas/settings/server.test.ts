@@ -160,7 +160,7 @@ function viewStatePorts(): Pick<Ports, 'viewState' | 'setViewState'> {
 
 test("resolves each field's value, level and deciding API", async () => {
     const w = world();
-    Object.assign(w.connection, { api: 'openai', source: 'openai', type: 'openai', mode: 'chat' });
+    Object.assign(w.connection, { api: 'openai', source: 'openai', backend: 'openai', mode: 'chat' });
     w.levels.user['oai_settings.temp_openai'] = 1.4;
     const view = await w.view();
     expect(view.values['oai_settings.temp_openai']).toBe(1.4);
@@ -309,15 +309,20 @@ test("names the API in use as the connection settings resolve it, not by the pag
     const w = world();
     w.levels.user['main_api'] = 'openai';
     w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
-    Object.assign(w.connection, { api: 'textgenerationwebui', textType: 'koboldcpp', type: 'kobold', mode: 'text' });
+    Object.assign(w.connection, {
+        api: 'textgenerationwebui',
+        textType: 'koboldcpp',
+        backend: 'koboldcpp',
+        mode: 'text',
+    });
     expect((await w.view()).api).toEqual({
         main: 'textgenerationwebui',
         source: '',
         textgen: 'koboldcpp',
-        backend: 'kobold',
+        backend: 'koboldcpp',
         mode: 'text',
     });
-    Object.assign(w.connection, { api: 'openai', source: 'claude', textType: '', type: 'claude', mode: 'chat' });
+    Object.assign(w.connection, { api: 'openai', source: 'claude', textType: '', backend: 'claude', mode: 'chat' });
     expect((await w.view()).api).toEqual({
         main: 'openai',
         source: 'claude',

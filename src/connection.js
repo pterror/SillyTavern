@@ -83,7 +83,16 @@ export function connectionOfUpstream(settings) {
  * @returns {import('../packages/areas/settings/model-limits.ts').LimitedConnection}
  */
 export function limitedConnectionOf(connection) {
-    return { api: apiOf(connection) ?? '', source: chatSourceOf(connection) ?? '', model: connection.model, textType: textTypeOf(connection) ?? '', type: /** @type {import('../packages/areas/settings/settings-index.js').Backend | undefined} */ (connection.type) ?? '', mode: connection.mode ?? '' };
+    return { api: apiOf(connection) ?? '', source: chatSourceOf(connection) ?? '', model: connection.model, textType: textTypeOf(connection) ?? '', backend: backendOf(connection), mode: connection.mode ?? '' };
+}
+
+/**
+ * @param {Connection} connection
+ * @returns {import('../packages/areas/settings/settings-index.js').Backend | ''}
+ */
+function backendOf(connection) {
+    if (connection.koboldCpp) return 'koboldcpp';
+    return /** @type {import('../packages/areas/settings/settings-index.js').ConnectionType | undefined} */ (connection.type) ?? '';
 }
 
 /**
