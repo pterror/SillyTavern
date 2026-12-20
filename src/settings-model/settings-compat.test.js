@@ -127,6 +127,16 @@ test('imports wi_last_editor_book as world_info/last_opened; page save keeps it'
     assert.equal(singlesOf(saved.user)['world_info/last_opened'], 'Ash fall', 'kept across page save');
 });
 
+test('imports an empty wi_last_editor_book as no world_info/last_opened', () => {
+    const model = imported({ power_user: { wi_last_editor_book: '' } });
+    assert.equal(singlesOf(model.user)['world_info/last_opened'], undefined);
+});
+
+test('lostLeaves does not report upstream keys the import states as other settings', () => {
+    const settings = { power_user: { wi_last_editor_book: 'Ash fall', single_line: true, context: { story_string: '{{system}}' } } };
+    assert.deepEqual(lostLeaves(settings, {}).map(l => l.path.join('.')), []);
+});
+
 test('imports bias_presets as chat/logit_bias presets; bias_preset_selected switched on', () => {
     const settings = structuredClone(SHIPPED);
     settings.oai_settings.bias_presets = { 'Default (Chat Completion)': [], Mine: [{ id: 'b1', text: 'hi', value: 5 }, { id: 'b2', text: '[11, 12]', value: 1 }] };

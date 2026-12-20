@@ -647,7 +647,7 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     // `wi_last_editor_book` becomes WORLD_INFO_LAST_OPENED, by book key.
     const lastOpened = at(settings, 'power_user.wi_last_editor_book');
     drop(settings, 'power_user.wi_last_editor_book');
-    const lastOpenedKey = typeof lastOpened === 'string' ? bookKey(lastOpened) : '';
+    const lastOpenedKey = typeof lastOpened === 'string' && lastOpened !== '' ? bookKey(lastOpened) : '';
 
     // Each `bias_presets` list becomes a preset stating CHAT_LOGIT_BIAS; `bias_preset_selected` is switched on.
     const biasLists = at(settings, 'oai_settings.bias_presets');
@@ -1066,6 +1066,9 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'extension_settings.connectionManager': 'becomes presets',
     ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'becomes user-level preset switch'])),
     'background.animation': 'becomes background/animated_thumbnails',
+    'power_user.wi_last_editor_book': 'becomes world_info/last_opened, by book key',
+    'power_user.single_line': 'becomes context/single_line',
+    'power_user.context.story_string': 'becomes context/prompts and context/prompt_order',
     'power_user.always_force_name2': 'becomes instruct/name_reply when instruct mode was off',
     'power_user.instruct.enabled': 'becomes Plain template when instruct mode was off',
     'power_user.instruct.system_same_as_user': 'system sequence and suffix left unstated (fall back to user\'s)',
