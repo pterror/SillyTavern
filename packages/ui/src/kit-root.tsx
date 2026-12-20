@@ -29,8 +29,14 @@ const EDITORS: Editors = {
 };
 
 /** The kit's context from old code's translator and command registry. */
-export function kitOf(commands: Commands, t: (text: string | Text) => string, locale: string): Kit {
+export function kitOf(
+    commands: Commands,
+    t: (text: string | Text) => string,
+    locale: string,
+    userText?: Kit['userText'],
+): Kit {
     return {
+        userText,
         translate: (key) => {
             const translated = t(key);
             return translated === key ? undefined : translated;

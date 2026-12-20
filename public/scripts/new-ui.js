@@ -13,6 +13,7 @@ import { clearOpenChat, mayLeaveChat, openChatOwner, uncoverSheld } from '../scr
 import { accountStorage } from './util/AccountStorage.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
+import { userTextReader } from './message-text.js';
 import { characterEditorPage } from './character-editor-page.js';
 
 /** Legacy accountStorage key for welcome-screen pins, from before the server stored them. */
@@ -90,6 +91,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         quietPrompt,
         currentChat,
         swipes,
+        userText: userTextReader,
         activations,
         worldbuilding,
         usageStats: {

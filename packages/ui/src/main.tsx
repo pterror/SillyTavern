@@ -70,6 +70,7 @@ import type {
 import { PresetList, localStorageOrNull, presetsCompat, recentStore } from '@st/presets/page';
 import { PagePresets } from '@st/presets/page-kit';
 import { toElement, viewOf } from '@st/kit/host';
+import type { Kit } from '@st/kit/host';
 import { KitRoot, addKitStyle, kitOf } from './kit-root.tsx';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
 import type { ChatOwner, ViewPush } from '@st/protocol';
@@ -167,6 +168,8 @@ export type CharacterListHosts = {
 };
 
 export type StartOptions = {
+    /** Draws user text into `host` as chat draws a message, for the kit's `UserText`. */
+    userText: NonNullable<Kit['userText']>;
     groupLists: {
         editor: {
             host: HTMLElement;
@@ -288,7 +291,7 @@ export function start(options: StartOptions) {
     const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
     const ui: Ui = { client, commands, focusActions, t: options.t };
     const lang = document.documentElement.lang;
-    const kit = kitOf(commands, options.t, lang === '' ? 'en' : lang);
+    const kit = kitOf(commands, options.t, lang === '' ? 'en' : lang, options.userText);
     addKitStyle(document);
     const shown = () => {
         options.tabs.shown();

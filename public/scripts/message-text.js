@@ -393,6 +393,19 @@ export function swipeReader({ host, name, isUser, values, authorship = null }) {
 }
 
 /**
+ * Read-only view of user text drawn as a chat message with no speaker: the new UI's `UserText`.
+ * @param {HTMLElement} host
+ * @returns {{ show: (text: string) => void, stop: () => void }}
+ */
+export function userTextReader(host) {
+    const values = chatMacroValues(null);
+    /** @returns {TextSetup} */
+    const setupNow = () => ({ ...chatSetup(null, 'message', values), now: setupNow });
+    const reader = textReader(setupNow(), host);
+    return { show: text => reader.setText(text), stop: reader.stop };
+}
+
+/**
  * Text setup for card field previews. `greeting`: rendered like a message. `notes`: HTML allowed (creator's notes,
  * description). `literal`: HTML tags escaped; markdown links and images still render.
  * @param {'greeting' | 'notes' | 'literal'} kind
