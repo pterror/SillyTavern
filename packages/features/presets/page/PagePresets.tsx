@@ -2,24 +2,16 @@
 import { For, Note, Picker, Show, Stack } from '@st/kit';
 import type { View } from '@st/kit';
 import { createMemo, createSignal } from 'solid-js';
-import { levelText, switchingLevelOf } from '@st/protocol/levels';
+import { switchingLevelOf } from '@st/protocol/levels';
 import { text } from '@st/protocol/text';
-import type { Data, Text } from '@st/protocol/text';
+import type { Data } from '@st/protocol/text';
 import { useTab } from '@st/page/app';
 import { offeredOn, recentFirst } from '../listing.ts';
 import type { RecentKeys } from '../listing.ts';
 import { VIEW } from '../protocol.ts';
 import type { AnyPreset, PresetsView } from '../protocol.ts';
-
-type PresetLevel = `preset:${string}`;
-
-// The part of the settings view read here.
-type PageView = {
-    levels: { level: string; name: Data | null }[];
-    places: Record<string, string[]>;
-    switches: Partial<Record<PresetLevel, string>>;
-    range: { from: string; to: string };
-};
+import { useLevelName } from './level-name.ts';
+import type { LevelsView, PresetLevel } from './level-name.ts';
 
 const levelOf = (preset: AnyPreset): PresetLevel => `preset:${preset.key}`;
 
@@ -31,15 +23,11 @@ const levelOf = (preset: AnyPreset): PresetLevel => `preset:${preset.key}`;
 export function PagePresets(props: { place: string; recent: RecentKeys }): View {
     const { client } = useTab();
     const presets = client.view<PresetsView>(VIEW);
-    const settings = client.view<PageView>('settings');
+    const settings = client.view<LevelsView>('settings');
     const [recent, setRecent] = createSignal(props.recent.read());
     const offered = createMemo(() => offeredOn(presets()?.all ?? [], settings()?.places[props.place] ?? []));
     const top = () => settings()?.range.to ?? 'default';
-    const levelName = (level: string): Text => {
-        const name = settings()?.levels.find((present) => present.level === level)?.name ?? null;
-        const own = levelText(level) ?? text`Level`;
-        return name === null ? own : text`${own} (${name})`;
-    };
+    const levelName = useLevelName();
     const at = (preset: AnyPreset) => switchingLevelOf(levelOf(preset), settings()?.switches ?? {});
     const onAtTop = () => offered().filter((preset) => at(preset) === top());
     const elsewhere = () =>

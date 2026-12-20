@@ -29,8 +29,8 @@ import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
 import { EditorLayer } from '@st/page/editor-layer';
 import { ExpandedText } from '@st/page/expanded-text';
-import { PromptEditor, createPromptEditor, PromptInspect } from '@st/presets/page';
-import type { PromptEditView, PromptEditPorts, PromptMessages } from '@st/presets/page';
+import { PromptEditor, createPromptEditor, PromptInspect } from '@st/presets/drawer';
+import type { PromptEditView, PromptEditPorts, PromptMessages } from '@st/presets/drawer';
 import { ChatOverrides } from '@st/character-browser/page';
 import type { Overrides, OverridePorts } from '@st/character-browser/page';
 import { ask, DialogSurface, parkTabDialogs } from '@st/page/dialog';
@@ -72,8 +72,8 @@ import type {
     MemberAction,
     MenuRow,
 } from '@st/character-browser/page';
-import { PresetList, localStorageOrNull, presetsCompat, recentStore } from '@st/presets/page';
-import { PagePresets } from '@st/presets/page-kit';
+import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
+import { PagePresets, PresetList } from '@st/presets/page';
 import { toElement, viewOf } from '@st/kit/host';
 import type { View } from '@st/kit';
 import type { Kit } from '@st/kit/host';
@@ -107,7 +107,6 @@ import {
     CcUtility,
     CommonLengths,
     LevelSlider,
-    PresetStatements,
     TgCfg,
     TgSamplers,
     TgTop,
@@ -115,9 +114,8 @@ import {
     settingsCompat,
 } from '@st/settings/drawer';
 import type { Support } from '@st/settings/drawer';
-import { SettingsPage } from '@st/settings/page';
+import { LevelSettings, PageLevels, SettingsPage } from '@st/settings/page';
 import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
-import type { Statement } from '@st/settings/protocol';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
 import { Activations, activationsCompat } from '@st/activations/page';
@@ -670,19 +668,19 @@ export function start(options: StartOptions) {
             </button>
         </>
     ));
+    const recentPresets = recentStore(localStorageOrNull());
     pages[PRESETS_PAGE.id] = {
         label: options.t('Presets'),
         icon: 'fa-sliders',
-        body: () => (
-            <PresetList
-                levels={<LevelSlider chat={toElement(viewOf(ChatTarget, { home: pageWindow.home }))} />}
-                statements={(level, statements) => (
-                    <PresetStatements level={level} statements={statements as Statement[]} />
-                )}
-            />
-        ),
+        body: () =>
+            toElement(
+                viewOf(PresetList, {
+                    levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
+                    settings: (level, values) => viewOf(LevelSettings, { level, values }),
+                    recent: recentPresets,
+                }),
+            ),
     };
-    const recentPresets = recentStore(localStorageOrNull());
     for (const tag of PAGE_TAGS)
         pages[pageIdOf(tag)] = {
             label: options.t(TAGS[tag]),

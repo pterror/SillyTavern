@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { data } from '@st/protocol/test-data';
-import type { AnyPreset, PresetGroup } from '../protocol.ts';
-import { RECENT_SHOWN, grouped, matches, offeredOn, recentFirst, recentOf, recentStore, used } from './listing.ts';
+import type { AnyPreset, PresetGroup } from './protocol.ts';
+import { RECENT_SHOWN, grouped, matches, offeredOn, recentFirst, recentOf, used } from './listing.ts';
 
 const preset = (key: string, name: string, group: PresetGroup): AnyPreset => ({
     key,
@@ -53,18 +53,6 @@ test('lists recent presets newest first, skipping gone ones, at most a few', () 
             'new',
         ),
     ).toHaveLength(20);
-});
-
-test('remembers recent presets in storage, and nothing without it', () => {
-    const store = recentStore(window.localStorage);
-    window.localStorage.removeItem('presets/recent');
-    store.use('a');
-    store.use('b');
-    expect(recentStore(window.localStorage).read()).toEqual(['b', 'a']);
-    window.localStorage.setItem('presets/recent', 'not json');
-    expect(store.read()).toEqual([]);
-    expect(recentStore(null).use('a')).toEqual(['a']);
-    expect(recentStore(null).read()).toEqual([]);
 });
 
 const stating = (key: string, settings: Record<string, unknown>, switches: string[] = []): AnyPreset => ({

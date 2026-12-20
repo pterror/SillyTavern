@@ -1,8 +1,6 @@
 import { used } from '../listing.ts';
 import type { RecentKeys } from '../listing.ts';
 
-export * from '../listing.ts';
-
 const RECENT_KEY = 'presets/recent';
 
 // Recent preset keys, per browser. `storage` null (e.g. storage disabled): nothing is remembered.

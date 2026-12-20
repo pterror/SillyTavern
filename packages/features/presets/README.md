@@ -1,7 +1,10 @@
 A preset is a settings level that only applies where something switches it on. This
-feature manages the list: `PresetList` is the Presets page, which creates, renames, deletes, imports, exports and edits
-presets, and switches one on or off at the top of the tab's range (`settings.switch`). The level slider has no
-preset positions: a preset's values show at the level switching it on.
+feature manages the list: `PresetList` is the Presets page (`page/`, on the kit), which creates, renames, deletes,
+imports, exports and edits presets, and switches one on or off at the top of the tab's range (`settings.switch`). A
+preset is edited as the level it is: its detail draws the settings it states as settings controls writing at its level,
+and a picker adds one (the settings feature's `LevelSettings`, given by the composition root). The level range has
+no preset positions: a preset's values show at the level switching it on. `PagePresets` switches on the presets a
+settings page offers.
 
 `presets.all.switchOn` switches a preset on first at the top of the tab's range; that level's own statements still
 win. The NovelAI model's default preset is switched on this way. `presets.upstream.import` switches its preset on the
@@ -13,7 +16,7 @@ import and export (`public/scripts/power-user.js`). An import writes the file's 
 name, then applies it. An export holds each kind's settings as the tab's range resolves them, named after the first
 preset in the range that sets them.
 
-The prompt manager's editor and inspector are native Solid dialogs. Editor fields and trigger choices are local
+The prompt manager's editor and inspector (`drawer/`) are Solid dialogs on the old JSX until the drawers go. Editor fields and trigger choices are local
 state; Save hands a value snapshot to the controller, and Reset only changes the draft. Quick edits sync pristine text
 of the same prompt and keep unsaved drafts. Role and position use the shared selector; triggers are explicit
 checkboxes. Marker text is read-only, and source information renders from a snapshot.

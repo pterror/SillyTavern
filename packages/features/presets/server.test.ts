@@ -29,7 +29,7 @@ function world() {
             all.push(preset(name, from === null ? {} : { from }));
             return null;
         },
-        builtIn: () => [{ id: 'instruct/ChatML', name: 'ChatML', label: 'Instruct' }],
+        builtIn: () => [{ id: 'instruct/ChatML', name: data('ChatML'), label: 'Instruct' }],
         createBuiltIn: async (_user, name, id) => {
             all.push(preset(name, { builtIn: id }));
             return null;

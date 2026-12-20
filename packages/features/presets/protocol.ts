@@ -8,15 +8,6 @@ export const PAGE: PageSpec = { id: 'presets', actsOnChat: true };
 // What a preset sets, from its settings' metadata. `mixed`: settings of more than one group, or none.
 export const PRESET_GROUPS = ['sampling', 'template', 'prompt', 'connection', 'theme', 'other', 'mixed'] as const;
 export type PresetGroup = (typeof PRESET_GROUPS)[number];
-export const GROUP_LABELS: Record<PresetGroup, string> = {
-    sampling: 'Sampling',
-    template: 'Template',
-    prompt: 'Prompt',
-    connection: 'Connection',
-    theme: 'Theme',
-    other: 'Other',
-    mixed: 'Mixed',
-};
 
 // What decides a setting's group: its declaration's `connection` and `tags` (settings-index.js), and `files`, the
 // sections of the upstream preset, template and theme files holding it (src/settings-model/upstream-files.js).
@@ -54,8 +45,21 @@ export type AnyPreset = {
 };
 // File format of the preset list's import and export.
 export type PresetFile = { name: string; settings: Record<string, unknown> };
-// A bundled preset a new preset can start from. `label`: its kind, e.g. "Instruct".
-export type BuiltIn = { id: string; name: string; label: string };
+// The kinds of bundled preset, as upstream names them (SECTION_LABELS in src/settings-model/presets.js).
+export const BUILT_IN_KINDS = [
+    'Chat Completion',
+    'Text Completion',
+    'NovelAI',
+    'KoboldAI',
+    'Instruct',
+    'Context',
+    'System Prompt',
+    'Reasoning',
+    'Theme',
+] as const;
+export type BuiltInKind = (typeof BUILT_IN_KINDS)[number];
+// A bundled preset a new preset can start from. `label`: its kind.
+export type BuiltIn = { id: string; name: Data; label: BuiltInKind };
 export type PresetsView = {
     all: AnyPreset[];
     // By kind, then name.

@@ -6,7 +6,7 @@
         "./protocol": "./protocol.ts",
         "./server": "./server.ts",
         "./page": "./page/index.ts",
-        "./page-kit": "./page-kit/index.ts"
+        "./drawer": "./drawer/index.ts"
     },
     "dependencies": {
         "@solidjs/web": "2.0.0",
