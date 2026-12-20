@@ -250,9 +250,16 @@ export function Layout(props: Props) {
             </div>
         );
     };
+    // A top strip holding only one layout tab shows nothing to choose, so it isn't drawn.
+    const soleLayout = (list: ListView) => {
+        const [only, ...rest] = list.root.tabs;
+        return rest.length === 0 && list.tabs.find((tab) => tab.id === only)?.layout != null;
+    };
     const Root = (root: { list: ListView }) => (
         <>
-            <TabStrip {...common} list={root.list} group={root.list.root.id} />
+            <Show when={!soleLayout(root.list)}>
+                <TabStrip {...common} list={root.list} group={root.list.root.id} />
+            </Show>
             <Show
                 when={shownLayout(root.list)}
                 fallback={

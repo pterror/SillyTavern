@@ -64,9 +64,10 @@ async function launcherWithAChat(page) {
 }
 
 test.describe('tabs', () => {
-    test('starts with one layout tab holding one group with the chat tab', async ({ page }) => {
+    test('starts with one layout tab holding one group with the chat tab, with no top strip', async ({ page }) => {
         await testSetup.awaitST({ page });
-        await expect(page.locator('#tab_strip > .tab-strip > [role=tab]')).toHaveText(['Layout']);
+        // The top strip shows once there is a second layout tab.
+        await expect(page.locator('#tab_strip > .tab-strip')).toHaveCount(0);
         await expect(page.locator('#tab_strip .layout-grid > .layout-cell')).toHaveCount(1);
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
@@ -332,6 +333,18 @@ test.describe('layouts', () => {
 
         await testSetup.awaitST({ page });
         await expect(page.locator('#tab_strip .layout-grid > .layout-cell')).toHaveCount(2);
+    });
+
+    test('tab.newLayout adds a second layout tab, which shows the top strip; closing it hides the strip again', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const top = page.locator('#tab_strip > .tab-strip > [role=tab]');
+        await expect(top).toHaveCount(0);
+        await page.keyboard.press('Alt+l');
+        await expect(top).toHaveText(['Layout', 'Layout']);
+        await expect(top.nth(1)).toHaveAttribute('aria-selected', 'true');
+        await top.nth(1).locator('.tab-strip-close').click();
+        await expect(top).toHaveCount(0);
+        await expect(tabs(page).first()).toContainText('New chat');
     });
 
     test('at 800px width draws only the focused group', async ({ page }) => {
