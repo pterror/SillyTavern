@@ -208,10 +208,17 @@ export const choice = (options) => Object.freeze({ kind: 'choice', options: Obje
  * @param {string | number} value
  * @param {Text} label
  * @param {Text} [help]
+ * @param {{ backends?: readonly import('./settings-index.js').Backend[] }} [where] `backends`: the backends the
+ *   option is offered for; all of the setting's if absent
  * @returns {Option}
  */
-export const option = (value, label, help) =>
-    Object.freeze(help === undefined ? { value, label } : { value, label, help });
+export const option = (value, label, help, { backends } = {}) =>
+    Object.freeze({
+        value,
+        label,
+        ...(help === undefined ? {} : { help }),
+        ...(backends === undefined ? {} : { backends: Object.freeze(backends) }),
+    });
 
 /** @returns {Control} */
 export const line = () => Object.freeze({ kind: 'text' });

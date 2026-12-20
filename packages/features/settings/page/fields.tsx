@@ -3,6 +3,7 @@ import { Show, createEffect, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { VIEW, fieldOfId, samplerSelectOf } from '../protocol.ts';
 import type { Field, Level, Range, SamplerSelect, SettingsView } from '../protocol.ts';
+import type { Option } from '../settings-index.js';
 import { shownSourceOf, sourceLabel } from '../sources.ts';
 import type { Shown } from '../sources.ts';
 import { useUi } from '@st/page/context';
@@ -18,6 +19,20 @@ export function isVisible(field: Field, api: SettingsView['api'], samplers?: Sam
     if (field.mode !== undefined && field.mode !== api.mode) return false;
     const chosen = field.mode === 'text' && samplers ? bySamplerSelect(field.samplers, samplers) : undefined;
     return chosen ?? (field.backends === undefined || (api.backend !== '' && field.backends.includes(api.backend)));
+}
+
+// The options a field offers for `backend`, with their indexes in `field.options` (radio inputs are bound by index).
+// The option holding `value` stays listed, so a value set under another backend still shows as set.
+export function offeredOptions(
+    field: Field,
+    backend: SettingsView['api']['backend'],
+    value: unknown,
+): { option: Option; index: number }[] {
+    return (field.options ?? []).flatMap((option, index) =>
+        option.backends === undefined || (backend !== '' && option.backends.includes(backend)) || option.value === value
+            ? [{ option, index }]
+            : [],
+    );
 }
 
 export function useField(id: string) {
@@ -61,6 +76,7 @@ export function useField(id: string) {
             return at === undefined ? undefined : sourceLabel(at, nameOf, t);
         },
         range,
+        offered: () => offeredOptions(field, view()?.api.backend ?? '', value()),
         disabled: () => (view()?.range.to ?? 'default') === 'default',
         // True when the value comes from `range.to` and that level isn't `user`.
         unsettable: () => {
@@ -269,10 +285,12 @@ export function Select(props: { field: FieldState; class?: string; disabled?: bo
             label={t(field().field.label)}
             value={field().text()}
             disabled={field().disabled() || props.disabled === true}
-            options={(field().field.options ?? []).map((option) => ({
-                value: String(option.value),
-                label: t(option.label),
-            }))}
+            options={field()
+                .offered()
+                .map(({ option }) => ({
+                    value: String(option.value),
+                    label: t(option.label),
+                }))}
             onChange={(value, reject) => {
                 const option = field().field.options?.find((option) => String(option.value) === value);
                 void field().set(option ? option.value : value, () => {

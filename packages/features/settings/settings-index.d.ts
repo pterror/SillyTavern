@@ -111,7 +111,14 @@ export type Backend = ConnectionType | 'koboldcpp';
 // Completion mode of a connection (connection-settings.js `modeOf`).
 export type Mode = 'chat' | 'text';
 
-export type Option = { readonly value: string | number; readonly label: Text; readonly help?: Text };
+// `backends`: the backends the option is offered for; all of the setting's if absent. Every option stays a valid
+// value everywhere, so a stored value survives a change of backend.
+export type Option = {
+    readonly value: string | number;
+    readonly label: Text;
+    readonly help?: Text;
+    readonly backends?: readonly Backend[];
+};
 
 // Lists a `pick` chooses from, filled at run time.
 export type Source =

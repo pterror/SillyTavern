@@ -119,14 +119,14 @@ function ChoiceField(props: { state: FieldState }) {
                 <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down" />
             </div>
             <div class="inline-drawer-content">
-                <For each={field().options ?? []}>
-                    {(option, index) => (
+                <For each={props.state.offered()}>
+                    {({ option, index }) => (
                         <label
                             class="checkbox_label flexWrap alignItemsCenter"
-                            for={field().inputs?.[index()]}
+                            for={field().inputs?.[index]}
                             title={option.help === undefined ? undefined : t(option.help)}
                         >
-                            <Radio field={props.state} index={index()} name={field().inputName ?? field().id} />
+                            <Radio field={props.state} index={index} name={field().inputName ?? field().id} />
                             <span>{t(option.label)}</span>
                         </label>
                     )}
