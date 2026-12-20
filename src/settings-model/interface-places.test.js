@@ -46,9 +46,9 @@ test('touchedBy: places of settings a level states', () => {
         'preset:all': [{ set: { key: 'tags', contains: 'lorebook-budget' }, aspect: 'value', value: 1 }],
         user: [],
     }, members, shipped);
-    assert.deepEqual(touching['preset:warm'], ['ccSamplers', 'aiResponse']);
-    assert.deepEqual(touching['preset:look'], ['backgrounds']);
-    assert.deepEqual(touching['preset:all'], ['worldInfo']);
+    assert.deepEqual(touching['preset:warm'], ['ccSamplers', 'aiResponse', 'page/response']);
+    assert.deepEqual(touching['preset:look'], ['backgrounds', 'page/backgrounds']);
+    assert.deepEqual(touching['preset:all'], ['worldInfo', 'page/lorebooks']);
     assert.deepEqual(touching.user, []);
 });
 
@@ -59,6 +59,6 @@ test('touchedBy: includes places of switched-on presets', () => {
         'preset:both': [{ set: true, aspect: 'on:preset:look', value: true }, { set: true, aspect: 'on:preset:gone', value: true }],
         'preset:loop': [{ set: true, aspect: 'on:preset:loop', value: true }],
     }, members, shipped);
-    assert.deepEqual(touching['preset:both'], ['backgrounds']);
+    assert.deepEqual(touching['preset:both'], ['backgrounds', 'page/backgrounds']);
     assert.deepEqual(touching['preset:loop'], []);
 });

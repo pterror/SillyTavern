@@ -1,6 +1,6 @@
 import * as v from 'valibot';
-import type { ActionSchemas } from '@st/protocol';
-import { DRAWER_FIELDS, PAGE_PATHS, PLACES, SETTINGS } from './settings-index.js';
+import type { ActionSchemas, PageSpec } from '@st/protocol';
+import { DRAWER_FIELDS, PAGE_PATHS, PAGE_TAGS, PLACES, SETTINGS, TAGS } from './settings-index.js';
 
 import type {
     Backend,
@@ -8,6 +8,7 @@ import type {
     DrawerField,
     Mode,
     Option,
+    PageTag,
     Predicate,
     SettingData,
     ShownSetting,
@@ -152,9 +153,40 @@ export function fieldOfSetting(setting: string): Field | undefined {
     return generic.get(setting);
 }
 
-// Looks up presented fields, then generic fields already created by `fieldOfSetting`.
+// Connection parts that public/scripts/connection-settings.js `connectionPage` maps onto page paths chosen by the
+// connection type, so writing one page path doesn't set them.
+const MAPPED_CONNECTION_PARTS: readonly string[] = ['type', 'mode', 'url', 'model'];
+const onPage = new Map<string, Field | null>();
+
+// A setting's field on its generated settings page: drawn like a setting without drawer bindings, under an id of its
+// own, since a drawer may hold the same setting in the same document. Undefined if the page can't edit the setting.
+export function pageFieldOf(setting: string): Field | undefined {
+    if (!onPage.has(setting)) {
+        const data = SETTINGS[setting];
+        const mapped = data?.connection !== undefined && MAPPED_CONNECTION_PARTS.includes(data.connection);
+        const field =
+            data === undefined || mapped
+                ? undefined
+                : fieldOf(setting, data, undefined, `page_${setting.replace(/[^A-Za-z0-9]+/g, '_')}`);
+        onPage.set(setting, field ?? null);
+    }
+    return onPage.get(setting) ?? undefined;
+}
+
+// Looks up presented fields, then generic and page fields already created by `fieldOfSetting` and `pageFieldOf`.
 export const fieldOfId = (id: string): Field | undefined =>
-    FIELDS.find((field) => field.id === id) ?? [...generic.values()].find((field) => field.id === id);
+    FIELDS.find((field) => field.id === id) ??
+    [...generic.values()].find((field) => field.id === id) ??
+    [...onPage.values()].find((field) => field?.id === id) ??
+    undefined;
+
+export { PAGE_TAGS, TAGS };
+export type { PageTag };
+
+// The place (settings.js `PAGES`) and page tab id of page tag `tag`'s generated settings page.
+export const placeOfPage = (tag: PageTag): string => `page/${tag}`;
+export const pageIdOf = (tag: PageTag): string => `settings-${tag}`;
+export const SETTINGS_PAGES: readonly PageSpec[] = PAGE_TAGS.map((tag) => ({ id: pageIdOf(tag), actsOnChat: true }));
 
 export const SAMPLER_NAMES: readonly string[] = [
     ...new Set([

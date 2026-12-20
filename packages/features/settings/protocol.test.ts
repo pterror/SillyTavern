@@ -1,5 +1,17 @@
 import { expect, test } from 'vite-plus/test';
-import { FIELDS, LIMITS, errorOf, fieldAt, fieldOfId, fieldOfSetting, rangeOf } from './protocol.ts';
+import {
+    FIELDS,
+    LIMITS,
+    PAGE_TAGS,
+    PLACES,
+    errorOf,
+    fieldAt,
+    fieldOfId,
+    fieldOfSetting,
+    pageFieldOf,
+    placeOfPage,
+    rangeOf,
+} from './protocol.ts';
 import { DRAWER_FIELDS, PAGE_PATHS, SETTINGS } from './settings-index.js';
 
 test('gives each control kind its inputs', () => {
@@ -52,4 +64,20 @@ test('draws a setting without presentation from its type, and checks a value by 
     expect(errorOf(toggle, 'on', { min: undefined, max: undefined, step: undefined })).not.toBeNull();
     const list = Object.entries(SETTINGS).find(([, data]) => data.control?.kind === 'list')?.[0];
     expect(fieldOfSetting(list!), 'no drawer input draws a list').toBeUndefined();
+});
+
+test('has a page place per page tag, the first tags of the settings', () => {
+    const first = new Set(Object.values(SETTINGS).flatMap((data) => data.tags?.[0] ?? []));
+    expect(new Set(PAGE_TAGS)).toEqual(first);
+    for (const tag of PAGE_TAGS) expect(PLACES[placeOfPage(tag)]).toEqual({ key: 'tags', contains: tag });
+});
+
+test('draws a page field under an id of its own, except for connection parts mapped by type', () => {
+    const temperature = pageFieldOf('chat/temperature')!;
+    expect(temperature).toMatchObject({ kind: 'range', path: 'oai_settings.temp_openai' });
+    expect(temperature.id).not.toBe(fieldOfSetting('chat/temperature')!.id);
+    expect(fieldOfId(temperature.id)).toBe(temperature);
+    expect(pageFieldOf('connection/bypass_status_check')).toMatchObject({ kind: 'checkbox' });
+    for (const name of ['connection/type', 'connection/mode', 'connection/url', 'connection/model'])
+        expect(pageFieldOf(name), name).toBeUndefined();
 });

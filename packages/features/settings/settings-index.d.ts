@@ -239,6 +239,7 @@ export type DrawerField = {
 export type DrawerGroup = { readonly heading?: Tag; readonly drawer?: true; readonly parent?: string };
 
 export declare const TAGS: Readonly<Record<Tag, Text>>;
+export declare const PAGE_TAGS: readonly PageTag[];
 export declare const BACKENDS: Readonly<Record<Backend, Text>>;
 export declare const SETTINGS: Readonly<Record<string, SettingData>>;
 export declare const PLACES: Readonly<Record<string, Predicate>>;

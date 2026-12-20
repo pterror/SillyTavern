@@ -17,6 +17,7 @@ import { CommonLengths } from './common.tsx';
 import type { Support } from './cc.tsx';
 import { isVisible, offeredOptions } from './fields.tsx';
 import { WorldInfoSettings } from './world-info.tsx';
+import { SettingsPage } from './SettingsPage.tsx';
 
 // Mirrors `covers` in src/settings-cascade.js, evaluated against shipped metadata.
 function covers(predicate: Predicate, meta: Record<string, unknown>): boolean {
@@ -543,4 +544,40 @@ test('names the statements that keep settings from settling on an order', () => 
     expect(items[1]).toContain('Warm');
     expect(items[1]).toContain('#3');
     expect(mount(viewOf(), () => <LevelSlider />).host.querySelector('.settings_cycle')).toBeNull();
+});
+
+test("draws a page tag's settings page in sections, under ids of its own, editing by page path", async () => {
+    const openrouter = {
+        main: 'openai',
+        source: 'openrouter',
+        textgen: '',
+        backend: 'openrouter',
+        mode: 'chat',
+    } as const;
+    const { host, sent } = mount(viewOf({ api: openrouter }), () => (
+        <SettingsPage tag="connection" levels={<LevelSlider />} />
+    ));
+    expect(host.querySelector('.settings-page h3')?.textContent).toBe('Connection');
+    expect(host.querySelector('.settings_level_range')).not.toBeNull();
+    const ids = [...host.querySelectorAll('[data-field]')].map((block) => block.getAttribute('data-field') ?? '');
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.every((id) => id.startsWith('page_'))).toBe(true);
+    expect(ids).not.toContain('page_connection_type');
+    expect(host.querySelector('[data-section="service"] h4')?.textContent).toBe('Service options');
+
+    const bypass = host.querySelector<HTMLInputElement>('#page_connection_bypass_status_check');
+    if (!bypass) throw new Error('no bypass checkbox');
+    bypass.checked = true;
+    bypass.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.set',
+        payload: { path: 'oai_settings.bypass_status_check', value: true },
+    });
+});
+
+test('draws a response page field apart from the drawer field of the same setting', () => {
+    const { host } = mount(viewOf(), () => <SettingsPage tag="response" levels={<LevelSlider />} />);
+    expect(host.querySelector('#page_chat_temperature')).not.toBeNull();
+    expect(host.querySelector('#temp_openai')).toBeNull();
 });

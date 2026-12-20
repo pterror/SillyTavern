@@ -25,6 +25,7 @@ export const { SETTINGS, PLACES } = collect([
     packages_features_settings_settings.WORLD_INFO,
     packages_features_settings_settings.BACKGROUNDS,
     packages_features_settings_settings.PERSONAS,
+    packages_features_settings_settings.PAGES,
     public_scripts_settings.CONNECTION_TYPE,
     public_scripts_settings.CONNECTION_MODE,
     public_scripts_settings.CONNECTION_URL,
@@ -359,7 +360,7 @@ export const { SETTINGS, PLACES } = collect([
     src_world_info_settings.WORLD_INFO_LAST_OPENED,
 ]);
 
-export { BACKENDS, TAGS } from './setting.js';
+export { BACKENDS, PAGE_TAGS, TAGS } from './setting.js';
 export { PAGE_PATHS, PAGE_DEFAULTS } from '../../../public/scripts/upstream-paths.js';
 export { DRAWER_FIELDS, DRAWER_GROUPS } from '../../../public/scripts/drawer-fields.js';
 

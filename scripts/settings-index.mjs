@@ -108,7 +108,7 @@ export function indexText(modules) {
         '',
         wrapped('export const { SETTINGS, PLACES } = collect([', declarations, ']);'),
         '',
-        `export { BACKENDS, TAGS } from './${path.posix.basename(HELPER)}';`,
+        `export { BACKENDS, PAGE_TAGS, TAGS } from './${path.posix.basename(HELPER)}';`,
         ...tables,
         '',
         '// Paths the server serves these modules and tables to the page at.',

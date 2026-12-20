@@ -1,4 +1,4 @@
-import { place, setting, tagged } from './setting.js';
+import { PAGE_TAGS, place, setting, tagged } from './setting.js';
 
 // Declarations owned by the settings feature: its slider's level range and the places of the upstream drawers' panels.
 
@@ -50,3 +50,6 @@ export const AI_RESPONSE = place('aiResponse', { or: PANELS.map((panel) => panel
 export const WORLD_INFO = place('worldInfo', anyTag('lorebook-scan', 'lorebook-budget', 'lorebook-recursion'));
 export const BACKGROUNDS = place('backgrounds', tagged('backgrounds'));
 export const PERSONAS = place('personas', tagged('personas'));
+// The generated settings page of each page tag (protocol.ts `placeOfPage`). A page tag is only ever a setting's first
+// tag, so `tagged` finds the page's settings.
+export const PAGES = PAGE_TAGS.map((tag) => place(`page/${tag}`, tagged(tag)));

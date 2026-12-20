@@ -128,6 +128,24 @@ export const TAGS = Object.freeze({
 });
 
 /**
+ * The page tags of TAGS (settings-index.d.ts `PageTag`), in the order a settings menu lists them.
+ * @type {readonly import('./settings-index.js').PageTag[]}
+ */
+export const PAGE_TAGS = Object.freeze([
+    'connection',
+    'response',
+    'prompts',
+    'formatting',
+    'lorebooks',
+    'chat',
+    'appearance',
+    'characters',
+    'personas',
+    'backgrounds',
+    'regex',
+]);
+
+/**
  * Display name of each backend.
  * @type {Readonly<Record<import('./settings-index.js').Backend, Text>>}
  */
