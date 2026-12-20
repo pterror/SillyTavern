@@ -16,6 +16,9 @@ const { convertedUser } = await import('../../tests/converted-user.fixture.js');
 const user = await convertedUser('st-connection-status-test-');
 const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
+// Opened here, not by the debounced settings backup a carried change starts, which would switch `settle` from files to
+// the document partway through a test.
+await (await import('../settings-document.js')).openSettingsDocument(directories, 'u');
 
 /**
  * Fake backend that responds with `answer(path)` and records request paths and bodies.
