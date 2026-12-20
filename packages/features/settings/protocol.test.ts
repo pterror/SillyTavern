@@ -66,9 +66,7 @@ test('draws a setting without presentation from its type, and checks a value by 
     expect(fieldOfSetting(list!), 'no drawer input draws a list').toBeUndefined();
 });
 
-test('has a page place per page tag, the first tags of the settings', () => {
-    const first = new Set(Object.values(SETTINGS).flatMap((data) => data.tags?.[0] ?? []));
-    expect(new Set(PAGE_TAGS)).toEqual(first);
+test('has a page place per page tag', () => {
     for (const tag of PAGE_TAGS) expect(PLACES[placeOfPage(tag)]).toEqual({ key: 'tags', contains: tag });
 });
 

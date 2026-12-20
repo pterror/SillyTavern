@@ -5,19 +5,9 @@ declare const TEXT: unique symbol;
 // On-screen text. Only setting.js `text` makes one.
 export type Text = string & { readonly [TEXT]: true };
 
-// Pages, in the order a settings menu lists them. A setting's first tag. Headings: setting.js TAGS.
-export type PageTag =
-    | 'connection'
-    | 'response'
-    | 'prompts'
-    | 'formatting'
-    | 'lorebooks'
-    | 'chat'
-    | 'appearance'
-    | 'characters'
-    | 'personas'
-    | 'backgrounds'
-    | 'regex';
+// Pages: setting.js PAGE_TAGS. A setting's first tag. Headings: setting.js TAGS.
+import type { PageTag } from './page-tags.js';
+export type { PageTag };
 
 // Sections within pages. A section tag may appear on more than one page; a page's section is the pair.
 export type SectionTag =
