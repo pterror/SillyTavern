@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { write as writeCardIntoPng } from './character-card-parser.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { TYPE } from './library-codes.js';
+import { writeJson } from './json-entities.js';
 import { readPlaces, writePlace } from './settings-places.js';
 import { singlesOf } from './settings-cascade.js';
 import { startSource } from './tab-start.js';
@@ -51,7 +52,11 @@ async function newStore() {
     const tabs = tabsArea(tabPorts, [{ id: 'help', actsOnChat: false }, look]);
     const context = (/** @type {string} */ session) => ({ user, session, actsFor: session, device: null, chat: null, upload: null });
     const act = (/** @type {string} */ home, /** @type {string} */ type, /** @type {unknown} */ payload) => tabs.area.actions[type](context(home), payload);
-    const list = async (/** @type {string} */ home) => /** @type {import('@st/tabs/protocol').ListView} */ (await tabs.area.views[VIEW](context(home)));
+    /** Content tabs only. */
+    const list = async (/** @type {string} */ home) => {
+        const view = /** @type {import('@st/tabs/protocol').ListView} */ (await tabs.area.views[VIEW](context(home)));
+        return { ...view, tabs: view.tabs.filter(tab => tab.kind !== 'layout') };
+    };
     const [tree] = await store.people.trees([{ avatar }]);
     const treeSpeaker = (await store.people.byAvatar([avatar])).get(avatar) ?? null;
     /** Appends `texts` in order at the session's pointer. */
@@ -78,26 +83,25 @@ async function tabOverrides(store, session) {
     return singlesOf(places.find(p => p.level === 'tab') ?? {});
 }
 
-test('window keeps its tabs; new window: one empty tab with last-used window state', async () => {
+test('window keeps its tabs; new window: one chat tab with last-used window state', async () => {
     const { store, user, tabs, act, list, send } = await newStore();
     const first = await tabs.startWindow(user, { home: null, from: null });
-    assert.equal(first.chat, null);
-    assert.deepEqual((await list(first.home)).tabs.map(tab => tab.kind), ['new']);
+    assert.deepEqual((await list(first.home)).tabs.map(tab => tab.kind), ['chat']);
+    assert.equal(first.chat, (await list(first.home)).tabs[0].session);
     await state(store, first.home, { 'character_list/page_size': '10' });
     assert.equal('rejected' in await act(first.home, 'tabs.open', { chat: { avatar }, go: { opening: true } }), false);
     const chat = (await list(first.home)).tabs[0];
     assert.equal(chat.kind, 'chat');
     assert.equal(chat.title?.name, 'Aria');
-    assert.deepEqual(await tabOverrides(store, /** @type {string} */ (chat.session)), { 'character_list/page_size': '10' });
     await send(/** @type {string} */ (chat.session), ['hi']);
 
     assert.deepEqual(await tabs.startWindow(user, { home: first.home, from: null }), { home: first.home, chat: chat.session });
     assert.equal(await startSource(store.lib), first.home);
 
     const second = await tabs.startWindow(user, { home: null, from: null });
-    assert.equal(second.chat, null);
-    assert.deepEqual((await list(second.home)).tabs.map(tab => tab.kind), ['new']);
+    assert.deepEqual((await list(second.home)).tabs.map(tab => tab.kind), ['chat']);
     assert.deepEqual(await tabOverrides(store, second.home), { 'character_list/page_size': '10' });
+    assert.deepEqual(await tabOverrides(store, /** @type {string} */ (second.chat)), { 'character_list/page_size': '10' });
     assert.equal(await store.lib.entity(TYPE.window, second.home) !== null, true);
 });
 
@@ -225,4 +229,28 @@ test('window change reads state left by the previous change, not the caller snap
     await caller.run(() => act(home, 'tabs.close', { id: chat.id }));
     caller.end();
     assert.deepEqual((await list(home)).tabs.map(tab => tab.page), ['help']);
+});
+
+test('a window kept in an older field reads converted, and is kept in the new field from its next change', async () => {
+    const { store, user, tabs, act, list } = await newStore();
+    const home = '0190a1b2-0000-7000-8000-0000000000c1';
+    const group = (/** @type {string} */ id, /** @type {string} */ tab) => ({ type: 'group', id, tabs: [{ id: tab, kind: 'new' }], active: tab });
+    await writeJson(store.lib, TYPE.window, home, 'areas', {
+        areas: { main: group('m', 'a'), left: null, right: group('r', 'b'), bottom: null },
+        shown: { left: false, right: true, bottom: false },
+        size: { left: 320, right: 400, bottom: 320 },
+        focus: 'r',
+        listOpen: false,
+        lastChat: null,
+        placed: {},
+        recent: ['b', 'a'],
+    });
+    await tabs.startWindow(user, { home, from: null });
+    const view = await list(home);
+    assert.deepEqual(view.tabs.map(tab => [tab.id, tab.group]), [['a', 'm'], ['b', 'r']]);
+    assert.equal(view.focus, 'r');
+    await act(home, 'tabs.activate', { id: 'a' });
+    const kept = (await store.lib.entity(TYPE.window, home))?.values.map(v => v.field).toSorted();
+    assert.deepEqual(kept, ['areas', 'grid']);
+    assert.equal((await list(home)).focus, 'm');
 });

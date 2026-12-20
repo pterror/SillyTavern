@@ -1,12 +1,13 @@
+import { FIRST_LAYOUT, fromFlat, fromRegions } from '@st/tabs/server';
 import { TYPE } from './library-codes.js';
-import { entitiesOf, readJson, writeJson } from './json-entities.js';
+import { entitiesOf, writeJson } from './json-entities.js';
 
 /**
  * Field of the window entity (keyed by home session) holding its `@st/tabs/server` `Stored`.
- * Bump the field name when `Stored` changes shape; windows under an old name are not read and start empty.
- * Retired, do not reuse: 'tabs', 'layout'.
+ * A new shape of `Stored` gets a new field, and the read converts the newest older field found; the older fields stay
+ * as they are. Retired, do not reuse: 'tabs' (unconverted), 'layout' (`FlatForm`), 'areas' (`RegionsForm`).
  */
-const TABS_FIELD = 'areas';
+const TABS_FIELD = 'grid';
 
 /**
  * @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine
@@ -17,7 +18,19 @@ const TABS_FIELD = 'areas';
  * @param {string} home
  * @returns {Promise<import('@st/tabs/server').Stored | null>}
  */
-export const readWindow = (lib, home) => readJson(lib, TYPE.window, home, TABS_FIELD);
+export async function readWindow(lib, home) {
+    const values = (await lib.entity(TYPE.window, home))?.values ?? [];
+    const json = (/** @type {string} */ field) => {
+        const found = values.find(v => v.field === field)?.json;
+        return found === undefined ? null : JSON.parse(found);
+    };
+    const stored = json(TABS_FIELD);
+    if (stored) return stored;
+    const regions = json('areas');
+    if (regions) return fromRegions(regions, FIRST_LAYOUT);
+    const flat = json('layout');
+    return flat ? fromFlat(flat, FIRST_LAYOUT) : null;
+}
 
 /**
  * @param {LibraryEngine} lib

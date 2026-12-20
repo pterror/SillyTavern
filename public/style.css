@@ -157,16 +157,11 @@
     --besideDrawerBarWidth: calc(100dvw - var(--drawerBarLeft) - var(--drawerBarRight));
     /* Side panel width: what the default chat width (half the space between the drawer bars) leaves on each side */
     --sidePanelWidth: calc(var(--besideDrawerBarWidth) / 4);
-    /* Main area inset from the drawer bars by pinned side panels (tabs.css) */
-    --mainAreaInsetLeft: 0px;
-    --mainAreaInsetRight: 0px;
-    /* Side area sizes, 0 when not shown (@st/tabs/page Layout) */
-    --layoutLeft: 0px;
-    --layoutRight: 0px;
-    --layoutBottom: 0px;
-    /* Main area offsets from the window edges and its width, after drawer bars, pinned side panels and side areas */
-    --mainAreaLeft: calc(var(--drawerBarLeft) + var(--mainAreaInsetLeft) + var(--layoutLeft));
-    --mainAreaRight: calc(var(--drawerBarRight) + var(--mainAreaInsetRight) + var(--layoutRight));
+    /* Height of the pinned formatting bar (chat-text/format-bar.js), 0 when not shown */
+    --formatBarHeight: 0px;
+    /* Main area offsets from the window edges and its width, after the drawer bars */
+    --mainAreaLeft: var(--drawerBarLeft);
+    --mainAreaRight: var(--drawerBarRight);
     --mainAreaWidth: calc(100dvw - var(--mainAreaLeft) - var(--mainAreaRight));
     /* Chat column: --sheldWidth capped at the main area width, centered in it */
     --chatColumnWidth: min(var(--sheldWidth), var(--mainAreaWidth));
@@ -851,9 +846,9 @@ hr {
     display: flex;
     flex-direction: column;
     /* -1px to give sheld some wiggle room to bounce off tobar when moving*/
-    height: calc(100vh - var(--drawerBarTop) - var(--drawerBarBottom) - var(--layoutBottom) - 1px);
-    height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - var(--layoutBottom) - 1px);
-    max-height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - var(--layoutBottom) - 1px);
+    height: calc(100vh - var(--drawerBarTop) - var(--drawerBarBottom) - var(--formatBarHeight) - 1px);
+    height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - var(--formatBarHeight) - 1px);
+    max-height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom) - var(--formatBarHeight) - 1px);
     overflow-x: hidden;
     position: absolute;
     top: var(--drawerBarTop);

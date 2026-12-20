@@ -1,7 +1,7 @@
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
 import { VIEW } from '../protocol.ts';
-import type { Area, Direction, ListView, NodeView, Side, Tab } from '../protocol.ts';
+import type { Direction, GridView, GroupView, ListView, Tab } from '../protocol.ts';
 
 export type OldPage = {
     // Whether the tab may close now; if not, the legacy page tells the user why.
@@ -20,10 +20,31 @@ export type Many = { which: 'others' | 'right'; of: string } | { which: 'all'; g
 // An action available on a tab now, for its menu and, for the active tab, the palette.
 export type TabAction = { name: string; label: string; run: () => void };
 
-export const SIDES = ['left', 'right', 'bottom'] as const satisfies readonly Side[];
+export const groupsIn = (grid: GridView): GroupView[] =>
+    grid.cells.flatMap(({ node }) => (node.type === 'group' ? [node] : groupsIn(node)));
 
-// Tab state and actions shared by the strips, the tab list and the palette. Input that shows a tab calls `old.shown()`
-// first, as a click outside whatever covers main would.
+// Root's active tab if it is a layout tab.
+export const shownLayout = (list: ListView): Tab | null => {
+    const tab = list.tabs.find((each) => each.id === list.root.active);
+    return tab?.layout ? tab : null;
+};
+
+// Groups drawn now: the shown layout tab's, else root.
+export const shownGroups = (list: ListView): GroupView[] => {
+    const layout = shownLayout(list);
+    return layout ? groupsIn(layout.layout!.grid) : [list.root];
+};
+
+export const groupOf = (list: ListView, id: string): GroupView | null =>
+    [list.root, ...list.tabs.flatMap((tab) => (tab.layout ? groupsIn(tab.layout.grid) : []))].find(
+        (group) => group.id === id,
+    ) ?? null;
+
+// Active tab id of `group`.
+export const groupActive = (list: ListView, group: string): string | null => groupOf(list, group)?.active ?? null;
+
+// Tab state and actions shared by the strips and the palette. Input that shows a tab calls `old.shown()` first, as a
+// click outside whatever covers main would.
 export function tabsModel(options: {
     client: Client;
     old: OldPage;
@@ -37,27 +58,37 @@ export function tabsModel(options: {
         if (!result.ok) old.failed(result.error);
     };
     const title = (tab: Tab) => {
+        if (tab.layout) return tab.layout.name;
         if (tab.kind === 'new') return t('New tab');
         if (tab.kind === 'chat') return tab.title?.name ?? t('New chat');
         const page = options.pages[tab.page ?? '']?.label ?? tab.page ?? '';
         return tab.subject === null ? page : `${page} · ${tab.subject}`;
     };
     const icon = (tab: Tab) => {
+        if (tab.kind === 'layout') return 'fa-table-cells-large';
         if (tab.kind === 'new') return 'fa-compass';
         if (tab.kind === 'chat') return 'fa-comments';
         return options.pages[tab.page ?? '']?.icon ?? 'fa-file';
     };
     const tabsOf = (list: ListView, group: string) => list.tabs.filter((tab) => tab.group === group);
     const activeTab = (list: ListView) => list.tabs.find((tab) => tab.id === list.active) ?? null;
+    // The tabs closing `tab` closes: a layout tab's own tabs too.
+    const closedWith = (list: ListView, tab: Tab): Tab[] =>
+        tab.layout ? [tab, ...groupsIn(tab.layout.grid).flatMap((group) => tabsOf(list, group.id))] : [tab];
+    const mayClose = (list: ListView, tabs: readonly Tab[]) => {
+        const chat = tabs.find((tab) => tab.kind === 'chat');
+        return !chat || old.mayClose(chat);
+    };
     const close = (tab: Tab) => {
-        if (!old.mayClose(tab)) return;
-        if (view()?.active === tab.id) old.shown();
+        const list = view();
+        if (!list || !mayClose(list, closedWith(list, tab))) return;
+        if (closedWith(list, tab).some((each) => each.id === list.active)) old.shown();
         void act('tabs.close', { id: tab.id });
     };
     const activate = (tab: Tab) => {
         const list = view();
         old.shown();
-        if (tab.id !== list?.active || list.listOpen) void act('tabs.activate', { id: tab.id });
+        if (tab.id !== list?.active) void act('tabs.activate', { id: tab.id });
     };
     // Mirrors the server's pick for `tabs.closeMany`, so the legacy page can veto closing its chat first.
     const closing = (list: ListView, many: Many) => {
@@ -69,11 +100,16 @@ export function tabsModel(options: {
     const closeMany = (many: Many) => {
         const list = view();
         if (!list) return;
-        const closed = closing(list, many);
-        const chat = closed.find((tab) => tab.kind === 'chat');
-        if (chat && !old.mayClose(chat)) return;
+        const closed = closing(list, many).flatMap((tab) => closedWith(list, tab));
+        if (!mayClose(list, closed)) return;
         if (closed.some((tab) => tab.id === list.active)) old.shown();
         void act('tabs.closeMany', many);
+    };
+    const closeGroup = (group: string) => {
+        const list = view();
+        if (!list || !mayClose(list, tabsOf(list, group))) return;
+        old.shown();
+        void act('tabs.closeGroup', { group });
     };
     const keep = (tab: Tab) => {
         if (tab.preview) void act('tabs.keep', { id: tab.id });
@@ -82,7 +118,15 @@ export function tabsModel(options: {
         old.shown();
         void act('tabs.new', group === undefined ? {} : { group });
     };
-    const move = (tab: Tab, to: { group?: string; area?: Area; to: number }) => {
+    const newLayout = () => {
+        old.shown();
+        void act('tabs.newLayout', { name: t('Layout') });
+    };
+    const rename = (tab: Tab) => {
+        const name = window.prompt(t('Layout name'), tab.layout?.name ?? '');
+        if (name !== null && name.trim() !== '') void act('tabs.rename', { id: tab.id, name: name.trim() });
+    };
+    const move = (tab: Tab, to: { group?: string; to: number }) => {
         old.shown();
         void act('tabs.move', { id: tab.id, ...to });
     };
@@ -90,28 +134,38 @@ export function tabsModel(options: {
         old.shown();
         void act('tabs.split', { id: tab.id, group: tab.group, side });
     };
-    const areaNames: Record<Area, string> = {
-        main: t('Move to the main area'),
-        left: t('Move to the left area'),
-        right: t('Move to the right area'),
-        bottom: t('Move to the bottom area'),
+    const collapse = (group: string, collapsed: boolean) => {
+        old.shown();
+        void act('tabs.collapse', { group, collapsed });
     };
+    // Groups a content tab can move to, from the one after its own: the shown layout tab's groups, then root.
+    const targets = (list: ListView, tab: Tab): GroupView[] => {
+        const layout = shownLayout(list);
+        const all = [...(layout ? groupsIn(layout.layout!.grid) : []), list.root];
+        const at = all.findIndex((group) => group.id === tab.group);
+        return [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0))];
+    };
+    const groupName = (list: ListView, group: GroupView) => {
+        if (group.id === list.root.id) return t('Move to the top strip');
+        const layout = shownLayout(list);
+        const at = layout ? groupsIn(layout.layout!.grid).findIndex((each) => each.id === group.id) : -1;
+        return `${t('Move to group')} ${at + 1}`;
+    };
+    const inLayout = (list: ListView, group: string) => group !== list.root.id;
     const actionsOf = (tab: Tab): TabAction[] => {
         const list = view();
         const others: Many = { which: 'others', of: tab.id };
         const right: Many = { which: 'right', of: tab.id };
         const all: Many = { which: 'all', group: tab.group };
         const closes = (many: Many) => list !== undefined && closing(list, many).length > 0;
-        const splits = list !== undefined && tabsOf(list, tab.group).length > 1;
-        // The chat tab must stay in main (`tabs.move` rejects otherwise).
-        const movesTo = (area: Area) => tab.area !== area && (tab.kind !== 'chat' || area === 'main');
-        const capitalized = (name: string) => `${name[0]!.toUpperCase()}${name.slice(1)}`;
+        const splits = list !== undefined && inLayout(list, tab.group) && tabsOf(list, tab.group).length > 1;
         const actions: (TabAction | false)[] = [
             {
                 name: 'pin',
                 label: tab.pinned ? t('Unpin tab') : t('Pin tab'),
                 run: () => void act('tabs.pin', { id: tab.id, pinned: !tab.pinned }),
             },
+            tab.layout !== null && { name: 'rename', label: t('Rename layout'), run: () => rename(tab) },
             tab.page !== null && {
                 name: 'another',
                 label: t('Open another tab of this page'),
@@ -122,14 +176,13 @@ export function tabsModel(options: {
             },
             splits && { name: 'splitRight', label: t('Split right'), run: () => split(tab, 'right') },
             splits && { name: 'splitDown', label: t('Split down'), run: () => split(tab, 'down') },
-            ...(['main', ...SIDES] as const).map(
-                (area) =>
-                    movesTo(area) && {
-                        name: `moveTo${capitalized(area)}`,
-                        label: areaNames[area],
-                        run: () => move(tab, { area, to: Number.MAX_SAFE_INTEGER }),
-                    },
-            ),
+            ...(tab.layout || !list
+                ? []
+                : targets(list, tab).map((group, index) => ({
+                      name: index === 0 ? 'moveToNextGroup' : `moveTo.${group.id}`,
+                      label: groupName(list, group),
+                      run: () => move(tab, { group: group.id, to: Number.MAX_SAFE_INTEGER }),
+                  }))),
             { name: 'close', label: t('Close tab'), run: () => close(tab) },
             closes(others) && { name: 'closeOthers', label: t('Close other tabs'), run: () => closeMany(others) },
             closes(right) && { name: 'closeRight', label: t('Close tabs to the right'), run: () => closeMany(right) },
@@ -142,44 +195,49 @@ export function tabsModel(options: {
         const tab = list && activeTab(list);
         return tab ? actionsOf(tab).find((action) => action.name === name) : undefined;
     };
-    const paletteAction = (name: string, label: string): Command => ({
+    const paletteAction = (name: string, label: string, keys?: string[]): Command => ({
         id: `tab.${name}`,
         label,
         category: t('Tabs'),
+        ...(keys ? { keys } : {}),
         when: () => activeAction(name) !== undefined,
         run: () => activeAction(name)?.run(),
     });
-    // Active tab ids of the groups under `node`.
-    const shownIn = (node: NodeView | null): string[] =>
-        node === null
-            ? []
-            : node.type === 'group'
-              ? node.active === null
-                  ? []
-                  : [node.active]
-              : node.children.flatMap(shownIn);
-    // A shown side area with a group whose active tab shows `page`, if any.
-    const sideShowing = (list: ListView, page: string) =>
-        SIDES.find(
-            (side) =>
-                list.shown[side] &&
-                shownIn(list.areas[side]).some((id) => list.tabs.find((tab) => tab.id === id)?.page === page),
-        );
-    // Whether `page` is visible: in the window's active tab, or active in a shown side area.
+    // The focused group if it is in a layout tab.
+    const focusedInLayout = () => {
+        const list = view();
+        return list && inLayout(list, list.focus) ? list.focus : null;
+    };
+    // Shows the active tab of the next group of the shown layout tab, wrapping around.
+    const focusNext = () => {
+        const list = view();
+        if (!list) return;
+        const groups = shownGroups(list).filter((group) => !group.collapsed && group.active !== null);
+        const at = groups.findIndex((group) => group.id === list.focus);
+        const next = groups[(at + 1) % groups.length];
+        if (next && next.id !== list.focus) {
+            old.shown();
+            void act('tabs.activate', { id: next.active });
+        }
+    };
+    const collapsedGroups = () => {
+        const list = view();
+        return list ? shownGroups(list).filter((group) => group.collapsed) : [];
+    };
+    // Whether `page` is visible: active in a drawn group.
     const showsPage = (page: string) => {
         const list = view();
         if (!list) return false;
-        return list.tabs.find((tab) => tab.id === list.active)?.page === page || sideShowing(list, page) !== undefined;
+        return shownGroups(list).some(
+            (group) => !group.collapsed && list.tabs.find((tab) => tab.id === group.active)?.page === page,
+        );
     };
-    // "Open" from the rail or palette: hides a side area showing the page (the rail entry toggles it); else
-    // `tabs.openPage`. `separate`: always open a new tab from the active tab.
+    // "Open" from the rail or palette: `tabs.openPage` from the active tab. `separate`: always a new tab.
     const openPage = (page: string, separate = false) => {
         const list = view();
         if (!list) return;
-        const side = separate ? undefined : sideShowing(list, page);
         old.shown();
-        if (side !== undefined) void act('tabs.showArea', { area: side, shown: false });
-        else void act('tabs.openPage', { page, from: list.active, ...(separate ? { new: true } : {}) });
+        void act('tabs.openPage', { page, from: list.active, ...(separate ? { new: true } : {}) });
     };
     // "Open" and "Open in a new tab" for each page; the rail shows these.
     const pageCommands = (): Command[] =>
@@ -203,37 +261,76 @@ export function tabsModel(options: {
                       },
                   ],
         );
-    const showArea = (side: Side, shown: boolean) => {
-        old.shown();
-        void act('tabs.showArea', { area: side, shown });
-    };
-    const sideNames: Record<Side, string> = {
-        left: t('Show or hide the left area'),
-        right: t('Show or hide the right area'),
-        bottom: t('Show or hide the bottom area'),
-    };
-    // Palette commands: actions on the active tab, and toggles for each side area that has tabs.
+    const category = t('Tabs');
+    // Palette commands: actions on the active tab and on the focused group, and layout tabs.
     const commands = (): Command[] => [
-        { id: 'tab.new', label: t('New tab'), category: t('Tabs'), keys: ['alt+n'], run: () => newTab() },
+        { id: 'tab.new', label: t('New tab'), category, keys: ['alt+n'], run: () => newTab() },
+        { id: 'tab.newLayout', label: t('New layout tab'), category, keys: ['alt+l'], run: newLayout },
         paletteAction('pin', t('Pin or unpin tab')),
         paletteAction('another', t('Open another tab of this page')),
-        paletteAction('splitRight', t('Split right')),
-        paletteAction('splitDown', t('Split down')),
-        paletteAction('moveToMain', areaNames.main),
-        paletteAction('moveToLeft', areaNames.left),
-        paletteAction('moveToRight', areaNames.right),
-        paletteAction('moveToBottom', areaNames.bottom),
+        paletteAction('splitRight', t('Split right'), ['alt+\\']),
+        paletteAction('splitDown', t('Split down'), ['alt+-']),
+        paletteAction('moveToNextGroup', t('Move to the next group'), ['alt+m']),
+        {
+            id: 'tab.focusNextGroup',
+            label: t('Focus the next group'),
+            category,
+            keys: ['alt+g'],
+            when: () => {
+                const list = view();
+                return list !== undefined && shownGroups(list).length > 1;
+            },
+            run: focusNext,
+        },
+        {
+            id: 'tab.collapseGroup',
+            label: t('Collapse group'),
+            category,
+            keys: ['alt+c'],
+            when: () => focusedInLayout() !== null,
+            run: () => {
+                const group = focusedInLayout();
+                if (group !== null) collapse(group, true);
+            },
+        },
+        {
+            id: 'tab.restoreGroups',
+            label: t('Restore collapsed groups'),
+            category,
+            keys: ['alt+shift+c'],
+            when: () => collapsedGroups().length > 0,
+            run: () => {
+                for (const group of collapsedGroups()) collapse(group.id, false);
+            },
+        },
+        {
+            id: 'tab.closeGroup',
+            label: t('Close group'),
+            category,
+            when: () => focusedInLayout() !== null,
+            run: () => {
+                const group = focusedInLayout();
+                if (group !== null) closeGroup(group);
+            },
+        },
+        {
+            id: 'tab.renameLayout',
+            label: t('Rename layout'),
+            category,
+            when: () => {
+                const list = view();
+                return list !== undefined && shownLayout(list) !== null;
+            },
+            run: () => {
+                const list = view();
+                const layout = list && shownLayout(list);
+                if (layout) rename(layout);
+            },
+        },
         paletteAction('close', t('Close tab')),
         paletteAction('closeOthers', t('Close other tabs')),
         paletteAction('closeRight', t('Close tabs to the right')),
         paletteAction('closeAll', t('Close all tabs')),
-        ...SIDES.map((side): Command => ({
-            id: `layout.toggle.${side}`,
-            label: sideNames[side],
-            category: t('Tabs'),
-            when: () => (view()?.areas[side] ?? null) !== null,
-            run: () => showArea(side, view()?.shown[side] !== true),
-        })),
     ];
     return {
         view,
@@ -247,8 +344,9 @@ export function tabsModel(options: {
         closeMany,
         keep,
         newTab,
+        newLayout,
         move,
-        showArea,
+        collapse,
         actionsOf,
         commands,
         pageCommands,

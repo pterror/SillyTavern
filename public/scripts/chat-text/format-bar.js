@@ -180,16 +180,16 @@ function detach(view) {
     schedule();
 }
 
-/** @type {number} current `--layoutBottom`, CSS px */
-let layoutBottom = 0;
+/** @type {number} current `--formatBarHeight`, CSS px */
+let shownHeight = 0;
 
 /** @param {number} height */
 function keepClear(height) {
-    if (height === layoutBottom) return;
-    layoutBottom = height;
+    if (height === shownHeight) return;
+    shownHeight = height;
     // Shrinks the main area so the pinned bar doesn't cover the chat box.
-    if (height) document.documentElement.style.setProperty('--layoutBottom', `${height}px`);
-    else document.documentElement.style.removeProperty('--layoutBottom');
+    if (height) document.documentElement.style.setProperty('--formatBarHeight', `${height}px`);
+    else document.documentElement.style.removeProperty('--formatBarHeight');
 }
 
 /** @returns {boolean} */

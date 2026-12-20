@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
 
-export const PAGE: PageSpec = { id: 'character', actsOnChat: false, area: 'right' };
+export const PAGE: PageSpec = { id: 'character', actsOnChat: false };
 
 // `CardView`: the card the tab edits. `EditsView`: the tab's writes and undo/redo state.
 export const CARD_VIEW = 'characterEditor.card';

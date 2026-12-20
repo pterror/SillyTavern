@@ -1,8 +1,7 @@
-/* Tab layout (@st/tabs/page Layout). The main area (#sheld) renders its groups into #tab_strip; side areas render into
-   #layout_left, #layout_right and #layout_bottom. Each group is a tab strip above the active tab's body: the launcher
-   for an empty tab or no tab, the page for a page tab (.page-tab), or #chat_tab (#chat and #form_sheld, moved into
-   the group) for the chat tab. #home_tab and #page_tabs are unused. The main area spans the space between pinned side
-   panels and side areas; an unpinned side panel overlays it. --sheldWidth sizes only the chat column, centered in its
+/* Tab layout (@st/tabs/page Layout), rendered into #tab_strip in #sheld: the root strip over a layout tab's grid
+   (.layout-grid) or a content tab's body. Each group is a tab strip above the active tab's body: the launcher for an
+   empty tab or no tab, the page for a page tab (.page-tab), or #chat_tab (#chat and #form_sheld, moved into the group)
+   for the chat tab. #home_tab and #page_tabs are unused. --sheldWidth sizes only the chat column, centered in its
    group. */
 
 /* Pointer events on the empty space beside the chat column pass through to the window background. */
@@ -10,31 +9,19 @@
 #sheld > #tab_strip,
 .layout-group,
 .layout-body,
-.layout-split,
+.layout-grid,
 .layout-cell {
     pointer-events: none;
 }
 
 #sheld > :not(#tab_strip),
 .tab-strip,
-.tab-list-header,
 .layout-launcher,
-.layout-splitter,
+.layout-handle,
+.layout-collapsed,
 .page-tab,
 #chat_tab {
     pointer-events: auto;
-}
-
-/* A pinned side panel insets the main area; a fullscreen one (toggle-dependent.css) covers it instead. */
-@media not screen and (max-width: 1000px) {
-    :root:has(.fillLeft.openDrawer.pinnedOpen) {
-        --mainAreaInsetLeft: calc(var(--sidePanelWidth) + 1px);
-    }
-
-    :root:has(.fillRight.openDrawer.pinnedOpen:not(
-        #char-info-panel.charInfoFullscreen[data-active-menu="rm_ch_create_block"])) {
-        --mainAreaInsetRight: calc(var(--sidePanelWidth) + 1px);
-    }
 }
 
 #chat_tab {
@@ -57,7 +44,6 @@
 }
 
 .layout-group,
-.layout-split,
 .layout-cell,
 .layout-body {
     display: flex;
@@ -67,9 +53,64 @@
 }
 
 .layout-group,
-.layout-body,
-.layout-split.column {
+.layout-body {
     flex-direction: column;
+}
+
+.layout-grid {
+    display: grid;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+}
+
+.layout-cell {
+    position: relative;
+}
+
+/* On the cell's right or bottom edge; every cell on a line has one, and each moves the whole line. */
+.layout-handle {
+    position: absolute;
+    z-index: 1;
+    background-color: var(--SmartThemeBorderColor);
+    touch-action: none;
+}
+
+.layout-handle.cols {
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 4px;
+    cursor: col-resize;
+}
+
+.layout-handle.rows {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    cursor: row-resize;
+}
+
+.layout-collapsed {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 2em;
+    min-height: 2em;
+    padding: 4px;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.7;
+    background-color: var(--SmartThemeBlurTintColor);
+}
+
+.layout-collapsed:hover,
+.layout-collapsed:focus-visible {
+    opacity: 1;
 }
 
 .layout-body {
@@ -77,22 +118,8 @@
 }
 
 /* .focused: the last-used group, whose tab is the window's active tab. */
-.layout-split .layout-group.focused > .tab-strip,
-.layout-side-area .layout-group.focused > .tab-strip {
+.layout-grid:has(> .layout-cell + .layout-cell) .layout-group.focused > .tab-strip {
     box-shadow: inset 0 2px 0 var(--SmartThemeQuoteColor);
-}
-
-.layout-splitter,
-.layout-side-handle {
-    flex: 0 0 4px;
-    background-color: var(--SmartThemeBorderColor);
-    cursor: col-resize;
-    touch-action: none;
-}
-
-.layout-split.column > .layout-splitter,
-.layout-side-area[data-side="bottom"] > .layout-side-handle {
-    cursor: row-resize;
 }
 
 .layout-launcher {
@@ -106,54 +133,6 @@
 
 #chat_tab[hidden] {
     display: none;
-}
-
-/* Side areas sit inside the drawer bars, outside any pinned side panel on that side. The bottom area spans only the
-   main area's width. */
-.layout-side {
-    position: fixed;
-    z-index: 30;
-    display: flex;
-    overflow: hidden;
-}
-
-#layout_left {
-    top: var(--drawerBarTop);
-    bottom: var(--drawerBarBottom);
-    left: calc(var(--drawerBarLeft) + var(--mainAreaInsetLeft));
-    width: var(--layoutLeft);
-}
-
-#layout_right {
-    top: var(--drawerBarTop);
-    bottom: var(--drawerBarBottom);
-    right: calc(var(--drawerBarRight) + var(--mainAreaInsetRight));
-    width: var(--layoutRight);
-}
-
-#layout_bottom {
-    left: var(--mainAreaLeft);
-    right: var(--mainAreaRight);
-    bottom: var(--drawerBarBottom);
-    height: var(--layoutBottom);
-}
-
-.layout-side-area {
-    display: flex;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
-    background-color: var(--SmartThemeBlurTintColor);
-    backdrop-filter: blur(var(--SmartThemeBlurStrength));
-}
-
-/* Puts the resize handle on the edge facing the main area. */
-.layout-side-area[data-side="left"] {
-    flex-direction: row-reverse;
-}
-
-.layout-side-area[data-side="bottom"] {
-    flex-direction: column;
 }
 
 .tab-strip {
@@ -196,12 +175,11 @@
 }
 
 /* Preview tab: replaced by the next plain open, as in VS Code. */
-.tab-strip-tab.preview .tab-strip-title,
-.tab-list-item.preview .tab-strip-title {
+.tab-strip-tab.preview .tab-strip-title {
     font-style: italic;
 }
 
-/* power_user.tab_icons_only hides titles in the strip only; the narrow-width list keeps them. */
+/* power_user.tab_icons_only hides titles in the strip. */
 body.tabIconsOnly .tab-strip .tab-strip-title {
     display: none;
 }
@@ -272,24 +250,6 @@ body.tabIconsOnly .tab-strip-tab {
     display: none;
 }
 
-/* Narrow widths: the strip collapses to one button labeled with the active tab; it opens the tabs as a list. */
-.tab-list-header {
-    display: none;
-    position: relative;
-}
-
-@media screen and (max-width: 1000px) {
-    .tab-strip {
-        display: none;
-    }
-
-    .tab-list-header {
-        display: flex;
-        border-bottom: 1px solid var(--SmartThemeBorderColor);
-        background-color: var(--SmartThemeBlurTintColor);
-    }
-}
-
 .tab-strip-new {
     flex-shrink: 0;
     padding: 4px 10px;
@@ -303,66 +263,6 @@ body.tabIconsOnly .tab-strip-tab {
 .tab-strip-new:hover,
 .tab-strip-new:focus-visible {
     opacity: 1;
-}
-
-.tab-list-toggle {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-    min-width: 0;
-    padding: 6px 10px;
-    border: none;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-}
-
-.tab-list-toggle .tab-strip-title {
-    flex: 1;
-    min-width: 0;
-    text-align: start;
-}
-
-.tab-list-count {
-    min-width: 1.5em;
-    padding: 0 4px;
-    border: 1px solid var(--SmartThemeBorderColor);
-    border-radius: 4px;
-    font-size: smaller;
-}
-
-.tab-list {
-    position: absolute;
-    inset-inline: 0;
-    top: 100%;
-    max-height: 60dvh;
-    overflow-y: auto;
-    margin: 0;
-    padding: 4px;
-    list-style: none;
-    background-color: var(--SmartThemeBlurTintColor);
-    backdrop-filter: blur(var(--SmartThemeBlurStrength));
-    border-bottom: 1px solid var(--SmartThemeBorderColor);
-    z-index: 32;
-}
-
-.tab-list-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px;
-    border-radius: 6px;
-    cursor: pointer;
-}
-
-.tab-list-item .tab-strip-title {
-    flex: 1;
-    min-width: 0;
-}
-
-.tab-list-item.active {
-    background-color: var(--SmartThemeChatTintColor);
 }
 
 .launcher {
@@ -473,12 +373,6 @@ body.tabIconsOnly .tab-strip-tab {
 
 .recent-history-label {
     font-weight: bold;
-}
-
-.tab-list-area {
-    padding: 6px 8px 2px;
-    font-size: smaller;
-    opacity: 0.7;
 }
 
 /* Rail (@st/tabs/page Rail): left edge, below a top drawer bar or full height without one; bottom edge at narrow

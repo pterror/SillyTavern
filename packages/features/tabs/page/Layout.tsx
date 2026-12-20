@@ -1,18 +1,19 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
-import { Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import type { PageWindow } from '@st/page/client';
 import type { Anchor } from '@st/page/command-surfaces';
 import type { Command } from '@st/page/commands';
-import type { Area, ListView, NodeView, Side, Tab } from '../protocol.ts';
+import type { Axis, GridView, GroupView, ListView, Tab } from '../protocol.ts';
 import type { PageOpener } from './compat.ts';
-import { SIDES } from './model.ts';
+import { groupOf, shownGroups, shownLayout } from './model.ts';
 import type { TabsModel } from './model.ts';
 import { PageTabs } from './PageTabs.tsx';
-import { TabList, TabStrip, groupActive } from './TabStrip.tsx';
+import { TabStrip } from './TabStrip.tsx';
 
-// Below this width (px) only one group renders; must match the narrow rules in `tabs.css`.
+// Below this width (px) only the focused group renders; must match the narrow rules in `tabs.css`.
 const NARROW = '(max-width: 1000px)';
+// Least track share a drag leaves; the server floors at the same.
+const LEAST_SHARE = 0.05;
 
 type Props = {
     model: TabsModel;
@@ -23,21 +24,16 @@ type Props = {
     openPage: PageOpener;
     // Rendered by a group whose active tab is empty, or that has none.
     launcher: () => JSX.Element;
-    // `chat`: the legacy chat body, shown only in the chat tab. `chatHome`: where it is parked while there is no chat
-    // tab.
+    // `chat`: the legacy chat body, shown only in the chat tab. `chatHome`: where it is parked while no drawn group
+    // holds the chat tab.
     chat: HTMLElement;
     chatHome: HTMLElement;
-    // Mount points for the side areas.
-    sides: Record<Side, HTMLElement>;
-    // Receives each side area's size as `--layout<Side>` (px; 0 while hidden).
-    root: HTMLElement;
-    // Called with the visible tabs whenever they change: each rendered group's active tab; at narrow widths, the
-    // window's active tab.
+    // Called with the visible tabs whenever they change: each drawn group's active tab.
     inSight: (tabs: readonly Tab[]) => void;
 };
 
-// Renders main's groups here and each side area into its own element; each group is a strip over its active tab's
-// body. At narrow widths: the tab list over the active tab's body.
+// Root's strip over its active tab: a layout tab's grid of groups, or a content tab's body. Each group is a strip over
+// its active tab's body. At narrow widths: only the focused group.
 export function Layout(props: Props) {
     const view = props.model.view;
     const media = window.matchMedia(NARROW);
@@ -46,7 +42,7 @@ export function Layout(props: Props) {
     media.addEventListener('change', changed);
     onCleanup(() => media.removeEventListener('change', changed));
 
-    // Group bodies by group id; at narrow widths, the single body under `NARROW_SLOT`.
+    // Group bodies by group id.
     const [slots, setSlots] = createSignal<ReadonlyMap<string, HTMLElement>>(new Map());
     const register = (id: string, element: HTMLElement) => {
         onSettled(() => {
@@ -61,11 +57,15 @@ export function Layout(props: Props) {
             }),
         );
     };
-    const slotOf = (tab: Tab) => slots().get(narrow() ? NARROW_SLOT : tab.group);
+    const slotOf = (tab: Tab) => slots().get(tab.group);
+    const drawn = (list: ListView): GroupView[] => {
+        if (!narrow()) return shownGroups(list);
+        const focused = groupOf(list, list.focus);
+        return focused ? [{ ...focused, collapsed: false }] : [];
+    };
     const visible = (tab: Tab) => {
         const list = view();
-        if (!list) return false;
-        return narrow() ? tab.id === list.active : tab.id === groupActive(list, tab.group);
+        return list !== undefined && drawn(list).some((group) => !group.collapsed && group.active === tab.id);
     };
 
     createEffect(
@@ -96,93 +96,101 @@ export function Layout(props: Props) {
     };
     props.chat.addEventListener('input', chatTyped);
     onCleanup(() => props.chat.removeEventListener('input', chatTyped));
-    createEffect(
-        () => {
-            const list = view();
-            return Object.fromEntries(
-                SIDES.map((side) => [
-                    side,
-                    !narrow() && list?.shown[side] === true && list.areas[side] !== null ? list.size[side] : 0,
-                ]),
-            ) as Record<Side, number>;
-        },
-        (sizes) => {
-            for (const side of SIDES) props.root.style.setProperty(`--layout${capitalized(side)}`, `${sizes[side]}px`);
-        },
-    );
 
     const common = { model: props.model, animated: props.animated, menu: props.menu };
     // Pointer input in an unfocused group activates its tab, focusing the group.
-    const focusGroup = (list: ListView, group: string) => {
-        const active = groupActive(list, group);
-        if (list.focus !== group && active !== null) void props.model.act('tabs.activate', { id: active });
+    const focusGroup = (list: ListView, group: GroupView) => {
+        if (list.focus !== group.id && group.active !== null)
+            void props.model.act('tabs.activate', { id: group.active });
     };
-    const Body = (body: { list: ListView; slot: string; shows: string | null }) => {
-        const shown = () => body.list.tabs.find((tab) => tab.id === body.shows) ?? null;
+    const Body = (body: { list: ListView; group: GroupView }) => {
+        const shown = () => body.list.tabs.find((tab) => tab.id === body.group.active) ?? null;
         return (
-            <div class="layout-body" ref={(element: HTMLDivElement) => register(body.slot, element)}>
+            <div class="layout-body" ref={(element: HTMLDivElement) => register(body.group.id, element)}>
                 <Show when={(shown()?.kind ?? 'new') === 'new'}>
                     <div class="layout-launcher">{props.launcher()}</div>
                 </Show>
             </div>
         );
     };
-    const Group = (group: { list: ListView; node: Extract<NodeView, { type: 'group' }> }) => (
-        <div
-            class={['layout-group', { focused: group.list.focus === group.node.id }]}
-            data-group={group.node.id}
-            onPointerDown={() => focusGroup(group.list, group.node.id)}
-        >
-            <TabStrip {...common} list={group.list} group={group.node.id} />
-            <Body list={group.list} slot={group.node.id} shows={group.node.active} />
-        </div>
-    );
-    const Tree = (tree: { list: ListView; node: NodeView; area: Area; path: number[] }): JSX.Element => (
+    // A collapsed group draws a stand-in that restores it.
+    const Group = (group: { list: ListView; node: GroupView }) => (
         <Show
-            when={tree.node.type === 'group' ? tree.node : null}
+            when={!group.node.collapsed}
             fallback={
-                <Split
-                    list={tree.list}
-                    node={tree.node as Extract<NodeView, { type: 'split' }>}
-                    area={tree.area}
-                    path={tree.path}
-                />
+                <button
+                    type="button"
+                    class="layout-collapsed"
+                    data-group={group.node.id}
+                    title={props.model.t('Restore group')}
+                    aria-label={props.model.t('Restore group')}
+                    onClick={() => props.model.collapse(group.node.id, false)}
+                >
+                    <i class="fa-solid fa-window-restore" aria-hidden="true" />
+                    <span>{group.node.tabs.length}</span>
+                </button>
             }
         >
-            {(node) => <Group list={tree.list} node={node()} />}
+            <div
+                class={['layout-group', { focused: group.list.focus === group.node.id }]}
+                data-group={group.node.id}
+                onPointerDown={() => focusGroup(group.list, group.node)}
+            >
+                <TabStrip {...common} list={group.list} group={group.node.id} />
+                <Body list={group.list} group={group.node} />
+            </div>
         </Show>
     );
-    // Children with a resize handle between each pair: sizes update locally while dragging and are sent on release.
-    const Split = (split: {
-        list: ListView;
-        node: Extract<NodeView, { type: 'split' }>;
-        area: Area;
-        path: number[];
-    }) => {
-        const [dragging, setDragging] = createSignal<number[] | null>(null);
-        const sizes = () => dragging() ?? split.node.sizes;
+    // A track whose every cell is a collapsed group sizes to its stand-in.
+    const template = (grid: GridView, axis: Axis, sizes: readonly number[]) =>
+        sizes
+            .map((size, track) => {
+                const over = grid.cells.filter((cell) => {
+                    const [start, span] = axis === 'cols' ? [cell.col, cell.colSpan] : [cell.row, cell.rowSpan];
+                    return start <= track && track < start + span;
+                });
+                const folded = over.every((cell) => cell.node.type === 'group' && cell.node.collapsed);
+                return folded ? 'auto' : `minmax(0, ${size}fr)`;
+            })
+            .join(' ');
+    // Cells on CSS grid tracks. Each cell not on the far edge has a handle on its right and bottom edges, moving the
+    // line there: sizes update locally while dragging and are sent on release.
+    const Grid = (grid: { list: ListView; layout: string; node: GridView; path: number[] }): JSX.Element => {
+        const [dragging, setDragging] = createSignal<{ axis: Axis; sizes: number[] } | null>(null);
+        const sizes = (axis: Axis) => {
+            const drag = dragging();
+            return drag?.axis === axis ? drag.sizes : grid.node[axis];
+        };
         let element: HTMLDivElement | undefined;
-        const drag = (event: PointerEvent, at: number) => {
+        const drag = (event: PointerEvent, axis: Axis, line: number) => {
             event.preventDefault();
-            const row = split.node.dir === 'row';
-            const whole = (row ? element?.clientWidth : element?.clientHeight) ?? 0;
-            const start = row ? event.clientX : event.clientY;
-            const from = [...split.node.sizes];
-            const pair = from[at - 1]! + from[at]!;
+            event.stopPropagation();
+            const cols = axis === 'cols';
+            const whole = (cols ? element?.clientWidth : element?.clientHeight) ?? 0;
+            const start = cols ? event.clientX : event.clientY;
+            const from = [...grid.node[axis]];
+            const pair = from[line - 1]! + from[line]!;
             const handle = event.currentTarget as HTMLElement;
             handle.setPointerCapture(event.pointerId);
             const moved = (move: PointerEvent) => {
-                const delta = ((row ? move.clientX : move.clientY) - start) / Math.max(whole, 1);
-                const before = Math.min(pair - 0.05, Math.max(0.05, from[at - 1]! + delta));
+                const delta = ((cols ? move.clientX : move.clientY) - start) / Math.max(whole, 1);
+                const before = Math.min(pair - LEAST_SHARE, Math.max(LEAST_SHARE, from[line - 1]! + delta));
                 const next = [...from];
-                next[at - 1] = before;
-                next[at] = pair - before;
-                setDragging(next);
+                next[line - 1] = before;
+                next[line] = pair - before;
+                setDragging({ axis, sizes: next });
             };
             const done = () => {
                 handle.removeEventListener('pointermove', moved);
                 const next = dragging();
-                if (next) void props.model.act('tabs.resize', { area: split.area, path: split.path, sizes: next });
+                if (next) {
+                    void props.model.act('tabs.resize', {
+                        layout: grid.layout,
+                        path: grid.path,
+                        axis,
+                        sizes: next.sizes,
+                    });
+                }
                 setDragging(null);
             };
             handle.addEventListener('pointermove', moved);
@@ -190,67 +198,73 @@ export function Layout(props: Props) {
             handle.addEventListener('pointercancel', done, { once: true });
         };
         return (
-            <div class={['layout-split', split.node.dir]} ref={(each: HTMLDivElement) => (element = each)}>
-                <For each={split.node.children}>
-                    {(child, index) => (
-                        <>
-                            <Show when={index() > 0}>
+            <div
+                class="layout-grid"
+                ref={(each: HTMLDivElement) => (element = each)}
+                style={{
+                    'grid-template-columns': template(grid.node, 'cols', sizes('cols')),
+                    'grid-template-rows': template(grid.node, 'rows', sizes('rows')),
+                }}
+            >
+                <For each={grid.node.cells}>
+                    {(cell, index) => (
+                        <div
+                            class="layout-cell"
+                            style={{
+                                'grid-column': `${cell.col + 1} / span ${cell.colSpan}`,
+                                'grid-row': `${cell.row + 1} / span ${cell.rowSpan}`,
+                            }}
+                        >
+                            <Show
+                                when={cell.node.type === 'group' ? cell.node : null}
+                                fallback={
+                                    <Grid
+                                        list={grid.list}
+                                        layout={grid.layout}
+                                        node={cell.node as GridView}
+                                        path={[...grid.path, index()]}
+                                    />
+                                }
+                            >
+                                {(node) => <Group list={grid.list} node={node()} />}
+                            </Show>
+                            <Show when={cell.col + cell.colSpan < grid.node.cols.length}>
                                 <div
-                                    class="layout-splitter"
+                                    class="layout-handle cols"
                                     role="separator"
-                                    aria-orientation={split.node.dir === 'row' ? 'vertical' : 'horizontal'}
-                                    onPointerDown={(event) => drag(event, index())}
+                                    aria-orientation="vertical"
+                                    onPointerDown={(event) => drag(event, 'cols', cell.col + cell.colSpan)}
                                 />
                             </Show>
-                            <div class="layout-cell" style={{ flex: `${sizes()[index()] ?? 1} 1 0` }}>
-                                <Tree
-                                    list={split.list}
-                                    node={child}
-                                    area={split.area}
-                                    path={[...split.path, index()]}
+                            <Show when={cell.row + cell.rowSpan < grid.node.rows.length}>
+                                <div
+                                    class="layout-handle rows"
+                                    role="separator"
+                                    aria-orientation="horizontal"
+                                    onPointerDown={(event) => drag(event, 'rows', cell.row + cell.rowSpan)}
                                 />
-                            </div>
-                        </>
+                            </Show>
+                        </div>
                     )}
                 </For>
             </div>
         );
     };
-    // A side area's groups, with a resize handle on the edge facing main.
-    const SideArea = (area: { list: ListView; side: Side; node: NodeView }) => {
-        const drag = (event: PointerEvent) => {
-            event.preventDefault();
-            const handle = event.currentTarget as HTMLElement;
-            handle.setPointerCapture(event.pointerId);
-            const start = area.side === 'bottom' ? event.clientY : event.clientX;
-            const from = area.list.size[area.side];
-            const sign = area.side === 'left' ? 1 : -1;
-            const variable = `--layout${capitalized(area.side)}`;
-            let size = from;
-            const moved = (move: PointerEvent) => {
-                size = Math.max(160, from + sign * ((area.side === 'bottom' ? move.clientY : move.clientX) - start));
-                props.root.style.setProperty(variable, `${size}px`);
-            };
-            const done = () => {
-                handle.removeEventListener('pointermove', moved);
-                void props.model.act('tabs.sizeArea', { area: area.side, size });
-            };
-            handle.addEventListener('pointermove', moved);
-            handle.addEventListener('pointerup', done, { once: true });
-            handle.addEventListener('pointercancel', done, { once: true });
-        };
-        return (
-            <div class="layout-side-area" data-side={area.side}>
-                <div
-                    class="layout-side-handle"
-                    role="separator"
-                    aria-orientation={area.side === 'bottom' ? 'horizontal' : 'vertical'}
-                    onPointerDown={drag}
-                />
-                <Tree list={area.list} node={area.node} area={area.side} path={[]} />
-            </div>
-        );
-    };
+    const Root = (root: { list: ListView }) => (
+        <>
+            <TabStrip {...common} list={root.list} group={root.list.root.id} />
+            <Show
+                when={shownLayout(root.list)}
+                fallback={
+                    <div class="layout-group" data-group={root.list.root.id}>
+                        <Body list={root.list} group={root.list.root} />
+                    </div>
+                }
+            >
+                {(layout) => <Grid list={root.list} layout={layout().id} node={layout().layout!.grid} path={[]} />}
+            </Show>
+        </>
+    );
 
     return (
         <Show when={view()}>
@@ -259,24 +273,10 @@ export function Layout(props: Props) {
                     <Show
                         when={!narrow()}
                         fallback={
-                            <>
-                                <TabList {...common} list={list()} />
-                                <Body list={list()} slot={NARROW_SLOT} shows={list().active} />
-                            </>
+                            <Show when={drawn(list())[0]}>{(group) => <Group list={list()} node={group()} />}</Show>
                         }
                     >
-                        <Tree list={list()} node={list().areas.main} area="main" path={[]} />
-                        <For each={SIDES}>
-                            {(side) => (
-                                <Show when={list().shown[side] ? list().areas[side] : null}>
-                                    {(node) => (
-                                        <Portal mount={props.sides[side]}>
-                                            <SideArea list={list()} side={side} node={node()} />
-                                        </Portal>
-                                    )}
-                                </Show>
-                            )}
-                        </For>
+                        <Root list={list()} />
                     </Show>
                     <PageTabs
                         tabs={() => list().tabs}
@@ -292,8 +292,3 @@ export function Layout(props: Props) {
         </Show>
     );
 }
-
-// Slot key of the single body at narrow widths; can't collide with group ids, which are UUIDs.
-const NARROW_SLOT = 'narrow';
-
-const capitalized = (name: string) => `${name[0]!.toUpperCase()}${name.slice(1)}`;

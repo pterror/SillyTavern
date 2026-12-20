@@ -125,7 +125,7 @@ import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { ChatTarget, Layout, Rail, pageOpener, tabsCompat, tabsModel } from '@st/tabs/page';
 import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
-import type { Side, Kind as TabKind } from '@st/tabs/protocol';
+import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { Personas, personasCompat } from '@st/personas/page';
@@ -897,19 +897,6 @@ export function start(options: StartOptions) {
         },
         { capture: true },
     );
-    const sideElement = (side: Side) => {
-        const element = document.createElement('div');
-        element.id = `layout_${side}`;
-        element.className = 'layout-side';
-        element.dataset['side'] = side;
-        return element;
-    };
-    const sides: Record<Side, HTMLElement> = {
-        left: sideElement('left'),
-        right: sideElement('right'),
-        bottom: sideElement('bottom'),
-    };
-    main.after(...Object.values(sides));
     // `pageWindow` that also notifies the old page of each released session.
     const releasing: typeof pageWindow = {
         ...pageWindow,
@@ -951,8 +938,6 @@ export function start(options: StartOptions) {
                     )}
                     chat={options.containers.chat}
                     chatHome={main}
-                    sides={sides}
-                    root={document.documentElement}
                     inSight={(shown) =>
                         tabDialogs.inSight(new Set(shown.map((tab) => (tab.kind === 'chat' ? oldDialogs : tab.id))))
                     }
@@ -979,7 +964,7 @@ export function start(options: StartOptions) {
                 const opened = await tabs.openPageFromShown(page);
                 return 'error' in opened ? opened : { session: opened.session };
             },
-            // Activates tab `id` and reveals its area. Resolves to an error message, or null.
+            // Activates tab `id`. Resolves to an error message, or null.
             activate: async (id: string): Promise<string | null> => {
                 const shown = await pageWindow.home.send('tabs.activate', { id });
                 if (!shown.ok) return shown.error;

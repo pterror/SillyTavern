@@ -2,7 +2,8 @@ import { For, Show, createSignal } from 'solid-js';
 import { AvatarImage } from '@st/page/avatar';
 import type { Anchor } from '@st/page/command-surfaces';
 import type { Command } from '@st/page/commands';
-import type { Area, ListView, Tab } from '../protocol.ts';
+import type { ListView, Tab } from '../protocol.ts';
+import { groupActive } from './model.ts';
 import type { TabsModel } from './model.ts';
 
 export type { OldPage, PageLabel } from './model.ts';
@@ -72,14 +73,16 @@ function Label(props: Common & { tab: Tab }) {
     );
 }
 
-function NewTabButton(props: { model: TabsModel; group?: string }) {
+// In root's strip it adds a layout tab.
+function NewTabButton(props: { model: TabsModel; group: string; root: boolean }) {
+    const label = () => props.model.t(props.root ? 'New layout tab' : 'New tab');
     return (
         <button
             type="button"
             class="tab-strip-new fa-solid fa-plus"
-            title={props.model.t('New tab')}
-            aria-label={props.model.t('New tab')}
-            onClick={() => props.model.newTab(props.group)}
+            title={label()}
+            aria-label={label()}
+            onClick={() => (props.root ? props.model.newLayout() : props.model.newTab(props.group))}
         />
     );
 }
@@ -109,7 +112,7 @@ export function TabStrip(props: Common & { list: ListView; group: string }) {
         >
             <For each={tabs()}>
                 {(tab, index) => {
-                    const active = () => tab.id === props.list.active;
+                    const active = () => tab.id === props.list.active || tab.id === props.list.root.active;
                     const shown = () => tab.id === groupActive(props.list, props.group);
                     return (
                         <div
@@ -149,100 +152,7 @@ export function TabStrip(props: Common & { list: ListView; group: string }) {
                     );
                 }}
             </For>
-            <NewTabButton model={props.model} group={props.group} />
-        </div>
-    );
-}
-
-// Active tab id of `group`.
-export const groupActive = (list: ListView, group: string): string | null => {
-    const find = (node: ListView['areas'][Area]): string | null | undefined => {
-        if (node === null) return undefined;
-        if (node.type === 'group') return node.id === group ? node.active : undefined;
-        for (const child of node.children) {
-            const found = find(child);
-            if (found !== undefined) return found;
-        }
-        return undefined;
-    };
-    for (const node of Object.values(list.areas)) {
-        const found = find(node);
-        if (found !== undefined) return found;
-    }
-    return null;
-};
-
-// Replaces the strips at narrow widths (`tabs.css`): a button showing the active tab that toggles a list of all tabs,
-// grouped by area.
-export function TabList(props: Common & { list: ListView }) {
-    const areaNames: Record<Area, string> = {
-        main: props.model.t('Main area'),
-        left: props.model.t('Left area'),
-        right: props.model.t('Right area'),
-        bottom: props.model.t('Bottom area'),
-    };
-    const areas = () =>
-        (['main', 'left', 'right', 'bottom'] as const)
-            .map((area) => ({ area, tabs: props.list.tabs.filter((tab) => tab.area === area) }))
-            .filter(({ tabs }) => tabs.length > 0);
-    return (
-        <div class="tab-list-header">
-            <Show when={props.model.activeTab(props.list)}>
-                {(active) => (
-                    <button
-                        type="button"
-                        class="tab-list-toggle"
-                        aria-expanded={props.list.listOpen ? 'true' : 'false'}
-                        aria-controls="tab_list"
-                        title={props.model.t('Tabs')}
-                        onClick={() => void props.model.act('tabs.showList', { open: !props.list.listOpen })}
-                    >
-                        <Label {...props} tab={active()} />
-                        <span class="tab-list-count" aria-label={props.model.t('Tabs')}>
-                            {props.list.tabs.length}
-                        </span>
-                        <i
-                            class={['fa-solid', props.list.listOpen ? 'fa-chevron-up' : 'fa-chevron-down']}
-                            aria-hidden="true"
-                        />
-                    </button>
-                )}
-            </Show>
-            <NewTabButton model={props.model} />
-            <Show when={props.list.listOpen}>
-                <ul id="tab_list" class="tab-list" role="listbox" aria-label={props.model.t('Tabs')}>
-                    <For each={areas()}>
-                        {({ area, tabs }) => (
-                            <>
-                                <Show when={areas().length > 1}>
-                                    <li class="tab-list-area" role="presentation">
-                                        {areaNames[area]}
-                                    </li>
-                                </Show>
-                                <For each={tabs}>
-                                    {(tab) => (
-                                        <li
-                                            role="option"
-                                            class={[
-                                                'tab-list-item',
-                                                { active: tab.id === props.list.active, preview: tab.preview },
-                                            ]}
-                                            aria-selected={tab.id === props.list.active ? 'true' : 'false'}
-                                            data-tab={tab.id}
-                                            onClick={() => props.model.activate(tab)}
-                                            onDblClick={() => props.model.keep(tab)}
-                                            onContextMenu={(event) => openMenu(props, event, tab)}
-                                        >
-                                            <Label {...props} tab={tab} />
-                                            <CloseButton model={props.model} tab={tab} />
-                                        </li>
-                                    )}
-                                </For>
-                            </>
-                        )}
-                    </For>
-                </ul>
-            </Show>
+            <NewTabButton model={props.model} group={props.group} root={props.group === props.list.root.id} />
         </div>
     );
 }
