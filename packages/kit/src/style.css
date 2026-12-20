@@ -75,26 +75,29 @@
 
     [data-kit='split'] {
         container-type: inline-size;
+    }
+
+    [data-kit='split'] > [data-part='panes'] {
         display: grid;
         grid-template-columns: minmax(var(--st-card), 1fr) 2fr;
         gap: var(--st-space-3);
     }
 
-    [data-kit='split'] > [data-part='detail'] > [data-part='back'] {
+    [data-kit='split'] > [data-part='panes'] > [data-part='detail'] > [data-part='back'] {
         display: none;
     }
 
     @container (inline-size < 40rem) {
-        [data-kit='split'] {
+        [data-kit='split'] > [data-part='panes'] {
             grid-template-columns: 1fr;
         }
 
-        [data-kit='split'][data-showing='detail'] > [data-part='list'],
-        [data-kit='split'][data-showing='list'] > [data-part='detail'] {
+        [data-kit='split'][data-showing='detail'] > [data-part='panes'] > [data-part='list'],
+        [data-kit='split'][data-showing='list'] > [data-part='panes'] > [data-part='detail'] {
             display: none;
         }
 
-        [data-kit='split'] > [data-part='detail'] > [data-part='back'] {
+        [data-kit='split'] > [data-part='panes'] > [data-part='detail'] > [data-part='back'] {
             display: block;
         }
     }

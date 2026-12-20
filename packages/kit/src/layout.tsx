@@ -69,20 +69,23 @@ export const Split = (props: SplitProps): JSX.Element => {
         (props.detail === undefined || props.detail === null || props.detail === false ? 'list' : 'detail');
     return (
         <div data-kit="split" data-showing={showing()}>
-            <div data-part="list">{drawChild(props.list)}</div>
-            <div data-part="detail">
-                <Show when={props.onBack}>
-                    {(back) => (
-                        <span data-part="back">
-                            <Button
-                                label={props.backLabel ?? text`Back`}
-                                icon={props.backLabel === undefined ? 'back' : 'menu'}
-                                onPress={back()}
-                            />
-                        </span>
-                    )}
-                </Show>
-                {drawChild(props.detail)}
+            {/* The panes sit in their own box, as a container query sizes the split for what is inside it. */}
+            <div data-part="panes">
+                <div data-part="list">{drawChild(props.list)}</div>
+                <div data-part="detail">
+                    <Show when={props.onBack}>
+                        {(back) => (
+                            <span data-part="back">
+                                <Button
+                                    label={props.backLabel ?? text`Back`}
+                                    icon={props.backLabel === undefined ? 'back' : 'menu'}
+                                    onPress={back()}
+                                />
+                            </span>
+                        )}
+                    </Show>
+                    {drawChild(props.detail)}
+                </div>
             </div>
         </div>
     );
