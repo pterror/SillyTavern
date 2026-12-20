@@ -67,7 +67,7 @@ import type {
     MemberAction,
     MenuRow,
 } from '@st/character-browser/page';
-import { PresetList, presetsCompat } from '@st/presets/page';
+import { PagePresets, PresetList, presetsCompat } from '@st/presets/page';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
 import type { ChatOwner, ViewPush } from '@st/protocol';
 
@@ -97,6 +97,7 @@ import {
     CommonLengths,
     LevelSlider,
     PresetStatements,
+    SettingsPage,
     TgCfg,
     TgSamplers,
     TgTop,
@@ -104,6 +105,7 @@ import {
     settingsCompat,
 } from '@st/settings/page';
 import type { Support } from '@st/settings/page';
+import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
 import type { Statement } from '@st/settings/protocol';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
@@ -677,6 +679,18 @@ export function start(options: StartOptions) {
             />
         ),
     };
+    for (const tag of PAGE_TAGS)
+        pages[pageIdOf(tag)] = {
+            label: options.t(TAGS[tag]),
+            icon: 'fa-gear',
+            body: () => (
+                <SettingsPage
+                    tag={tag}
+                    levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
+                    presets={<PagePresets place={placeOfPage(tag)} />}
+                />
+            ),
+        };
     mount(ccContext, () => <CcContext />);
     mount(ccSamplers, () => <CcSamplers />);
     mount(ccUtility, () => <CcUtility />);

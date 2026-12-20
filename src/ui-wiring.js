@@ -7,7 +7,7 @@ import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsFeature } from '@st/backgrounds/server';
 import { settingsFeature } from '@st/settings/server';
-import { FULL_RANGE, PLACES } from '@st/settings/protocol';
+import { FULL_RANGE, PLACES, SETTINGS_PAGES } from '@st/settings/protocol';
 import { presetsFeature } from '@st/presets/server';
 import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
@@ -945,6 +945,7 @@ export const tabs = tabsFeature(tabPorts, [
     pageOf(RECENT_HISTORY_PAGE, recentHistory.feature),
     pageOf(BACKGROUNDS_PAGE, backgrounds),
     PRESETS_PAGE,
+    ...SETTINGS_PAGES,
     pageOf(USAGE_STATS_PAGE, usageStats.feature),
     pageOf(HELP_PAGE, help),
     pageOf(NAME_STYLES_PAGE, nameStyles.feature),
