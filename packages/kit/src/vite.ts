@@ -4,7 +4,8 @@ import type { Plugin } from 'vite';
 // The build's half of the restricted JSX. App modules (`app`) compile with `moduleName: '@st/kit/compiled'`, which
 // exports only what a tree of components compiles to, so a native element is a missing export; every other JSX module
 // (the kit, old pages, tests) compiles as before. App modules may not import the renderer, nor interact's drawing
-// packages; only `wire` may import @st/protocol/text-wire.
+// packages; only `wire` may import @st/protocol/text-wire. An app `.tsx` names its JSX with JSX_PRAGMA, so a program
+// holding both kinds of module (the composition root's) types each with its own JSX.
 
 const RENDERERS = [
     /^@solidjs\/web(\/|$)/,
@@ -13,10 +14,12 @@ const RENDERERS = [
 ];
 const TEXT_WIRE = /^@st\/protocol\/text-wire$/;
 
+export const JSX_PRAGMA = '/** @jsxImportSource @st/kit */';
+
 export type KitOptions = {
     /** App modules: compiled to kit components only. */
     readonly app: readonly RegExp[];
-    /** The modules that may turn a wire Text back into a Text (the page's client). */
+    /** The modules that may turn a wire Text back into a Text. */
     readonly wire?: readonly RegExp[];
 };
 
@@ -30,9 +33,15 @@ export function kitImports(options: KitOptions): Plugin {
             if (importer === undefined) return null;
             const file = importer.split('?')[0] ?? importer;
             if (TEXT_WIRE.test(source) && !matches(options.wire ?? [], file))
-                this.error(`${file}: only the page's client may import ${source}`);
+                this.error(`${file}: only the wire modules may import ${source}`);
             if (matches(options.app, file) && matches(RENDERERS, source))
                 this.error(`${file}: app code draws with @st/kit, not ${source}`);
+            return null;
+        },
+        transform(code, id) {
+            const file = id.split('?')[0] ?? id;
+            if (file.endsWith('.tsx') && matches(options.app, file) && !code.startsWith(JSX_PRAGMA))
+                this.error(`${file}: an app module starts with ${JSX_PRAGMA}`);
             return null;
         },
     };

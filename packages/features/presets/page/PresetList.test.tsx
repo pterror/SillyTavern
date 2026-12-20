@@ -1,4 +1,5 @@
 import { render } from '@solidjs/web';
+import { data } from '@st/protocol/test-data';
 import { flush } from 'solid-js';
 import { afterEach, expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
@@ -14,7 +15,7 @@ afterEach(() => {
 
 const preset = (key: string, name: string, group: PresetGroup): AnyPreset => ({
     key,
-    name,
+    name: data(name),
     group,
     settings: {},
     statements: [{ set: { key: 'name', equals: 'chat/temperature' }, aspect: 'value', value: 0.7 }],

@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
+import type { Data } from '@st/protocol/text';
 
 export const VIEW = 'presets';
 export const PAGE: PageSpec = { id: 'presets', actsOnChat: true };
@@ -46,7 +47,7 @@ export type PresetStatement = { set: unknown; aspect: string; value: unknown };
 // `key`: the preset's level is `preset:<key>`. `settings`: setting key -> the value this preset states.
 export type AnyPreset = {
     key: string;
-    name: string;
+    name: Data;
     settings: Record<string, unknown>;
     statements: PresetStatement[];
     group: PresetGroup;

@@ -1,4 +1,6 @@
-import { levelName, switchingLevelOf } from '@st/protocol/levels';
+import { levelName, levelText, switchingLevelOf } from '@st/protocol/levels';
+import { text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
 import { isPresetLevel } from './protocol.ts';
 import type { Level, LevelRange, PresentLevel, PresetLevel } from './protocol.ts';
 
@@ -71,6 +73,23 @@ export function sourceLabel(
               : `${t(levelName(shown.level))} (${own})`;
     if (shown.preset === null || shown.preset === shown.level) return level;
     return `${level} · ${t('from')} ${names(shown.preset) ?? t(levelName(shown.preset))}`;
+}
+
+// Every level of LEVELS, and every preset, has a name.
+const nameOfLevel = (level: Level): Text => levelText(level) ?? text`Preset`;
+
+// A level as the slider names it: "User", "This device (Firefox)", "Model · Gemma 4". `name`: the level's own.
+export function levelLabel(level: Level, name: Data | null): Text {
+    if (name === null) return nameOfLevel(level);
+    if (isPresetLevel(level)) return text`${name}`;
+    return level === 'model' ? text`${nameOfLevel(level)} · ${name}` : text`${nameOfLevel(level)} (${name})`;
+}
+
+// sourceLabel as a Text: "User · from Gemma 4".
+export function sourceText(shown: Shown, names: (level: Level) => Data | null): Text {
+    const level = levelLabel(shown.level, names(shown.level));
+    if (shown.preset === null || shown.preset === shown.level) return level;
+    return text`${level} · from ${levelLabel(shown.preset, names(shown.preset))}`;
 }
 
 // Values per stop, a preset's counted at the stop of the level switching it on.

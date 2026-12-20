@@ -7,6 +7,7 @@
         "./search": "./src/search.ts",
         "./levels": "./src/levels.ts",
         "./name-styles": "./src/name-styles.ts",
+        "./test-data": "./src/test-data.ts",
         "./text": "./src/text.js",
         "./text-wire": "./src/text-wire.js"
     },

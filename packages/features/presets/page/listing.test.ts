@@ -1,10 +1,11 @@
 import { expect, test } from 'vite-plus/test';
+import { data } from '@st/protocol/test-data';
 import type { AnyPreset, PresetGroup } from '../protocol.ts';
 import { RECENT_SHOWN, grouped, matches, offeredOn, recentFirst, recentOf, recentStore, used } from './listing.ts';
 
 const preset = (key: string, name: string, group: PresetGroup): AnyPreset => ({
     key,
-    name,
+    name: data(name),
     group,
     settings: {},
     statements: [],

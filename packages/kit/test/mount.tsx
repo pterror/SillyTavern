@@ -6,6 +6,8 @@ import { KitProvider } from '../src/text.tsx';
 import type { Kit, KitCommand } from '../src/text.tsx';
 import type { View } from '../src/view.ts';
 
+export { nameOf, press, settle, type } from '../src/testing.ts';
+
 /** Mounts kit content with a translation the test can switch. */
 export function mount(draw: () => JSX.Element, commands: Readonly<Record<string, KitCommand>> = {}) {
     const host = document.createElement('div');
@@ -32,31 +34,6 @@ export function mount(draw: () => JSX.Element, commands: Readonly<Record<string,
     };
 }
 
-export const press = (element: Element, key: string, init: KeyboardEventInit = {}) => {
-    (element as HTMLElement).focus();
-    element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
-    flush();
-};
-
-export const type = (element: Element, typed: string) => {
-    const field = element as HTMLInputElement;
-    field.focus();
-    field.value = typed;
-    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: typed }));
-    flush();
-};
-
-/** The accessible name: aria-label, else the text of what aria-labelledby names. */
-export function nameOf(element: Element): string {
-    const label = element.getAttribute('aria-label');
-    if (label !== null) return label;
-    return (element.getAttribute('aria-labelledby') ?? '')
-        .split(/\s+/)
-        .map((id) => document.getElementById(id)?.textContent ?? '')
-        .join(' ')
-        .trim();
-}
-
 /** A promise the test settles. */
 export function deferred() {
     let resolve!: () => void;
@@ -67,12 +44,6 @@ export function deferred() {
     });
     return { promise, resolve, reject };
 }
-
-export const settle = async () => {
-    await new Promise<void>((done) => queueMicrotask(done));
-    await Promise.resolve();
-    flush();
-};
 
 /** A kit component's View, as compiled app code makes one: props may be getters. */
 export const view = <P,>(draw: (props: P) => View, props: P): View =>

@@ -1,4 +1,5 @@
 import { expect, test } from 'vite-plus/test';
+import { data } from '@st/protocol/test-data';
 import type { ActionContext } from '@st/server-ui';
 import { presetsFeature } from './server.ts';
 import type { Ports, Scope } from './server.ts';
@@ -6,7 +7,7 @@ import type { AnyPreset } from './protocol.ts';
 
 const preset = (name: string, settings: Record<string, unknown>): AnyPreset => ({
     key: name,
-    name,
+    name: data(name),
     settings,
     statements: [],
     group: 'other',
@@ -36,7 +37,7 @@ function world() {
         renamePreset: async (_user, name, to) => {
             const preset = all.find((p) => p.name === name);
             if (!preset) return 'gone';
-            preset.name = to;
+            preset.name = data(to);
             return null;
         },
         removePreset: async (_user, name) => {

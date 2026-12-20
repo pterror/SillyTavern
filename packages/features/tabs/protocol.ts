@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { chatOwner } from '@st/protocol';
 import type { ActionSchemas, Avatar, ChatOwner } from '@st/protocol';
+import type { Data } from '@st/protocol/text';
 
 export const VIEW = 'tabs.list';
 
@@ -12,7 +13,7 @@ export type Kind = 'new' | 'chat' | 'page' | 'layout';
 export type Status = 'idle';
 
 // Character or group owning the tree of a chat tab's session, with its image; null if the session is in no tree.
-export type Title = { owner: ChatOwner; name: string; avatar: Avatar } | null;
+export type Title = { owner: ChatOwner; name: Data; avatar: Avatar } | null;
 
 // `session`: null for an empty tab and a layout tab. `title`: chat tabs only. `page`: page id, as its feature defines
 // it. `subject`: name of what a page edits; null for non-page tabs and pages that edit nothing. `actsOn`: for a page

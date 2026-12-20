@@ -1,3 +1,4 @@
+/** @jsxImportSource @st/kit */
 import { createSignal } from 'solid-js';
 import { text } from '@st/protocol/text';
 import { Button, Field, For, Show, Stack, Switch } from '@st/kit';

@@ -67,12 +67,15 @@ import type {
     MemberAction,
     MenuRow,
 } from '@st/character-browser/page';
-import { PagePresets, PresetList, presetsCompat } from '@st/presets/page';
+import { PresetList, localStorageOrNull, presetsCompat, recentStore } from '@st/presets/page';
+import { PagePresets } from '@st/presets/page-kit';
+import { toElement, viewOf } from '@st/kit/host';
+import { KitRoot, addKitStyle, kitOf } from './kit-root.tsx';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
 import type { ChatOwner, ViewPush } from '@st/protocol';
 
 export type { ViewPush } from '@st/protocol';
-export { SERVER_OWNED } from '@st/settings/page';
+export { SERVER_OWNED } from '@st/settings/drawer';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
 import { createCommands } from '@st/page/commands';
@@ -98,14 +101,14 @@ import {
     CommonLengths,
     LevelSlider,
     PresetStatements,
-    SettingsPage,
     TgCfg,
     TgSamplers,
     TgTop,
     WorldInfoSettings,
     settingsCompat,
-} from '@st/settings/page';
-import type { Support } from '@st/settings/page';
+} from '@st/settings/drawer';
+import type { Support } from '@st/settings/drawer';
+import { SettingsPage } from '@st/settings/page';
 import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
 import type { Statement } from '@st/settings/protocol';
 import { Swipes, swipesCompat } from '@st/swipes/page';
@@ -126,7 +129,8 @@ import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { Launcher, RecentHistory } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
-import { ChatTarget, Layout, Rail, pageOpener, tabsCompat, tabsModel } from '@st/tabs/page';
+import { Layout, Rail, pageOpener, tabsCompat, tabsModel } from '@st/tabs/page';
+import { ChatTarget } from '@st/tabs/page-kit';
 import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
 import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
@@ -282,6 +286,9 @@ export function start(options: StartOptions) {
     const focusActions = createFocusActions(commands, options.t);
     const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
     const ui: Ui = { client, commands, focusActions, t: options.t };
+    const lang = document.documentElement.lang;
+    const kit = kitOf(commands, options.t, lang === '' ? 'en' : lang);
+    addKitStyle(document);
     const shown = () => {
         options.tabs.shown();
     };
@@ -306,9 +313,11 @@ export function start(options: StartOptions) {
     const mountIn = (container: HTMLElement, surface: () => JSX.Element, tab: Tab) =>
         render(
             () => (
-                <UiProvider value={ui}>
-                    <TabProvider value={tab}>{surface()}</TabProvider>
-                </UiProvider>
+                <KitRoot kit={kit}>
+                    <UiProvider value={ui}>
+                        <TabProvider value={tab}>{surface()}</TabProvider>
+                    </UiProvider>
+                </KitRoot>
             ),
             container,
         );
@@ -633,7 +642,7 @@ export function start(options: StartOptions) {
         body: () => (
             <Backgrounds
                 options={backgroundsOptions}
-                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
+                levels={<LevelSlider chat={toElement(viewOf(ChatTarget, { home: pageWindow.home }))} />}
             />
         ),
     };
@@ -673,24 +682,26 @@ export function start(options: StartOptions) {
         icon: 'fa-sliders',
         body: () => (
             <PresetList
-                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
+                levels={<LevelSlider chat={toElement(viewOf(ChatTarget, { home: pageWindow.home }))} />}
                 statements={(level, statements) => (
                     <PresetStatements level={level} statements={statements as Statement[]} />
                 )}
             />
         ),
     };
+    const recentPresets = recentStore(localStorageOrNull());
     for (const tag of PAGE_TAGS)
         pages[pageIdOf(tag)] = {
             label: options.t(TAGS[tag]),
             icon: 'fa-gear',
-            body: () => (
-                <SettingsPage
-                    tag={tag}
-                    levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
-                    presets={<PagePresets place={placeOfPage(tag)} />}
-                />
-            ),
+            body: () =>
+                toElement(
+                    viewOf(SettingsPage, {
+                        tag,
+                        chat: viewOf(ChatTarget, { home: pageWindow.home }),
+                        presets: viewOf(PagePresets, { place: placeOfPage(tag), recent: recentPresets }),
+                    }),
+                ),
         };
     mount(ccContext, () => <CcContext />);
     mount(ccSamplers, () => <CcSamplers />);
@@ -753,7 +764,7 @@ export function start(options: StartOptions) {
         body: () => (
             <Personas
                 old={options.personas}
-                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
+                levels={<LevelSlider chat={toElement(viewOf(ChatTarget, { home: pageWindow.home }))} />}
                 worlds={() => worldbuilding.worlds()?.map((world) => world.name) ?? []}
                 openWorld={(world) => void worldbuilding.openWorld(world)}
                 openUsageStats={async (open) => {

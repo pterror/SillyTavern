@@ -1,9 +1,8 @@
 import { For, Show, createContext, createSignal, useContext } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { PLACES, VIEW, fieldOfSetting, isPresetLevel, pageFieldOf, samplerSelectOf } from '../protocol.ts';
+import { PLACES, VIEW, fieldOfSetting, isPresetLevel, samplerSelectOf } from '../protocol.ts';
 import type { Field, Predicate, SettingsView, Statement } from '../protocol.ts';
 import { DRAWER_GROUPS, TAGS } from '../settings-index.js';
-import type { SectionTag } from '../settings-index.js';
 import type { Text } from '@st/protocol/text';
 import { useUi } from '@st/page/context';
 import {
@@ -273,7 +272,7 @@ function groupsOf(field: Field): string[] {
     return chain;
 }
 
-type Node = { field: Field } | { group: string; children: Node[] } | { section: SectionTag; children: Node[] };
+type Node = { field: Field } | { group: string; children: Node[] };
 
 // Consecutive fields sharing a group become one node, with subgroups nested inside it.
 function nodesOf(fields: readonly Field[], depth = 0): Node[] {
@@ -294,33 +293,7 @@ function nodesOf(fields: readonly Field[], depth = 0): Node[] {
     return nodes;
 }
 
-// Fields without a section tag first, then a node per section tag (a field's second tag), in order of first use.
-function sectionNodesOf(fields: readonly Field[]): Node[] {
-    const sections = new Map<SectionTag, Node[]>();
-    const loose: Node[] = [];
-    for (const field of fields) {
-        const section = field.tags[1] as SectionTag | undefined;
-        if (section === undefined) loose.push({ field });
-        else sections.set(section, [...(sections.get(section) ?? []), { field }]);
-    }
-    return [...loose, ...[...sections].map(([section, children]) => ({ section, children }))];
-}
-
 const fieldsIn = (node: Node): Field[] => ('field' in node ? [node.field] : node.children.flatMap(fieldsIn));
-
-function SectionView(props: { section: SectionTag; children: Node[]; variant: Variant }) {
-    const { t } = useUi();
-    const visibleField = useVisibility();
-    const visible = () => props.children.flatMap(fieldsIn).some(visibleField);
-    return (
-        <Show when={visible()}>
-            <section class="settings_page_section wide100p" data-section={props.section}>
-                <h4 class="wide100p">{t(TAGS[props.section])}</h4>
-                <Nodes nodes={props.children} variant={props.variant} />
-            </section>
-        </Show>
-    );
-}
 
 function GroupView(props: { group: string; children: Node[]; variant: Variant; extras?: Extras | undefined }) {
     const { t } = useUi();
@@ -399,8 +372,6 @@ function Nodes(props: { nodes: Node[]; variant: Variant; extras?: Extras | undef
             {(node) =>
                 'field' in node ? (
                     <FieldView field={node.field} variant={props.variant} extras={props.extras} />
-                ) : 'section' in node ? (
-                    <SectionView section={node.section} children={node.children} variant={props.variant} />
                 ) : (
                     <GroupView
                         group={node.group}
@@ -537,21 +508,16 @@ function SelectBar(props: {
 }
 
 // Fields of the view's `places[place]` settings that have a field, in settings-index.js order, nested in their groups.
-// `page`: a generated settings page's fields (`pageFieldOf`), in sections by section tag. Select mode makes statements
-// about the selected settings.
+// Select mode makes statements about the selected settings.
 export function PlaceFields(props: {
     place: string;
     variant: Variant;
     extras?: Extras | undefined;
-    page?: boolean;
     children?: JSX.Element;
 }) {
     const { client, t } = useUi();
     const view = client.view<SettingsView>(VIEW);
-    const fields = () =>
-        (view()?.places[props.place] ?? []).flatMap(
-            (name) => (props.page === true ? pageFieldOf(name) : fieldOfSetting(name)) ?? [],
-        );
+    const fields = () => (view()?.places[props.place] ?? []).flatMap((name) => fieldOfSetting(name) ?? []);
     const visibleField = useVisibility();
     const shown = () => fields().filter(visibleField);
     const [selecting, setSelecting] = createSignal(false);
@@ -605,11 +571,7 @@ export function PlaceFields(props: {
                     <SelectBar place={props.place} all={all} onAll={selectAll} set={set} />
                 </Show>
                 {props.children}
-                <Nodes
-                    nodes={props.page === true ? sectionNodesOf(fields()) : nodesOf(fields())}
-                    variant={props.variant}
-                    extras={props.extras}
-                />
+                <Nodes nodes={nodesOf(fields())} variant={props.variant} extras={props.extras} />
             </div>
         </SelectionContext>
     );

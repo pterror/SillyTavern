@@ -57,6 +57,9 @@ describe('types', () => {
     test('good.tsx type-checks', () => {
         expect(found.get('good.tsx')).toEqual([]);
     });
+    test('no-pragma.tsx type-checks: its tsconfig names the JSX; only the build asks for the pragma', () => {
+        expect(found.get('no-pragma.tsx')).toEqual([]);
+    });
     test('the kit reaches app code only through its DOM-free declarations', () => {
         expect(elsewhere).toEqual([]);
     });
@@ -82,7 +85,8 @@ describe('build', () => {
         ['element.tsx', '"template" is not exported'],
         ['ref.tsx', '"applyRef" is not exported'],
         ['renderer.tsx', 'app code draws with @st/kit, not @solidjs/web'],
-        ['text-wire.ts', "only the page's client may import @st/protocol/text-wire"],
+        ['text-wire.ts', 'only the wire modules may import @st/protocol/text-wire'],
+        ['no-pragma.tsx', 'an app module starts with /** @jsxImportSource @st/kit */'],
     ])('%s fails: %s', async (file, message) => {
         expect(await built(file)).toContain(message);
     });

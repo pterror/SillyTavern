@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
 import { textString } from '@st/protocol/text';
+import type { Data } from '@st/protocol/text';
 import { DRAWER_FIELDS, PAGE_PATHS, PAGE_TAGS, PLACES, SETTINGS, TAGS } from './settings-index.js';
 
 import type {
@@ -221,7 +222,7 @@ export const VIEW = 'settings';
 export const LIVE_VIEW = 'settings.live';
 
 // `group`: the heading the option is listed under, in the order given.
-export type PickOption = { value: string; label: string; group?: string };
+export type PickOption = { value: string; label: Data; group?: Data };
 
 // `options`: none until fetched. `edits`: the source saves a typed value as a new option, and renames and removes
 // options (`settings.pick.*`). `secret`: a typed value is a secret, never drawn or matched against options.
@@ -232,8 +233,8 @@ export type PickList = { options: readonly PickOption[] | null; edits: boolean; 
 // model lists from.
 export type ConnectionStatus =
     | { state: 'checking' }
-    | { state: 'ok'; model: string | null; notes: readonly string[]; balance: string | null; answer: unknown }
-    | { state: 'failed'; error: string }
+    | { state: 'ok'; model: Data | null; notes: readonly Data[]; balance: Data | null; answer: unknown }
+    | { state: 'failed'; error: Data }
     | { state: 'skipped' };
 
 // `picks`: by setting name, for the picks shown under the tab's connection. `status`: the connection's, shown on page
@@ -307,7 +308,7 @@ export function rangeWithin(range: LevelRange, present: readonly Level[]): Level
 
 // `name`: the device's name (device level, if recorded) or the preset's name; otherwise null. `on` (presets only):
 // whether the tab reads it.
-export type PresentLevel = { level: Level; name: string | null; on?: boolean };
+export type PresentLevel = { level: Level; name: Data | null; on?: boolean };
 
 // Settings the page holds outside the panel fields, resolved for the range:
 // - `connection`: by page path.

@@ -1,0 +1,180 @@
+/** @jsxImportSource @st/kit */
+import {
+    Badge,
+    Button,
+    ChipsField,
+    ColorField,
+    Field,
+    For,
+    Link,
+    NumberField,
+    Picker,
+    RangeField,
+    Select,
+    Show,
+    Switch,
+    TextEditor,
+    TextField,
+} from '@st/kit';
+import type { Child, View } from '@st/kit';
+import { text } from '@st/protocol/text';
+import type { Control, Editor, ShownSetting } from '../settings-index.js';
+import { useEditors } from './editors.ts';
+import type { EditorComponent } from './editors.ts';
+import { useSetting } from './setting.ts';
+import type { SettingState } from './setting.ts';
+
+const asText = (value: unknown): string =>
+    typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
+const asNumber = (value: unknown): number => {
+    const number = typeof value === 'number' ? value : Number(value ?? 0);
+    return Number.isFinite(number) ? number : 0;
+};
+const asList = (value: unknown): readonly string[] =>
+    Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : [];
+
+const jsonOf = (value: unknown): string =>
+    value === null || value === undefined ? '' : JSON.stringify(value, null, 2);
+// TextEditor's json check has refused what doesn't parse, so this parses.
+const parsed = (typed: string): unknown => (typed.trim() === '' ? null : JSON.parse(typed));
+
+// The control for one kind. An exhaustive switch: a new kind is a type error until it has a component. Null for an
+// editor the root has none for.
+function controlOf(
+    setting: string,
+    control: Control,
+    state: SettingState,
+    editorOf: (editor: Editor) => EditorComponent | null,
+): Child {
+    switch (control.kind) {
+        case 'range':
+            return (
+                <RangeField
+                    value={asNumber(state.value())}
+                    min={state.range(control).min}
+                    max={state.range(control).max}
+                    step={state.range(control).step}
+                    disabled={state.disabled()}
+                    onChange={state.set}
+                />
+            );
+        case 'number':
+            return (
+                <NumberField
+                    value={asNumber(state.value())}
+                    min={control.min}
+                    max={control.max}
+                    step={control.step}
+                    disabled={state.disabled()}
+                    onChange={state.set}
+                />
+            );
+        case 'toggle':
+            return <Switch value={state.value() === true} disabled={state.disabled()} onChange={state.set} />;
+        case 'choice':
+            return (
+                <Select
+                    value={asText(state.value())}
+                    options={state.offered(control.options).map((option) => ({
+                        value: String(option.value),
+                        label: option.label,
+                        help: option.help,
+                    }))}
+                    disabled={state.disabled()}
+                    onChange={(chosen) =>
+                        state.set(control.options.find((option) => String(option.value) === chosen)?.value ?? chosen)
+                    }
+                />
+            );
+        case 'text':
+            return <TextField value={asText(state.value())} disabled={state.disabled()} onChange={state.set} />;
+        case 'prompt':
+            return (
+                <TextEditor
+                    syntax="prompt"
+                    value={asText(state.value())}
+                    disabled={state.disabled()}
+                    onChange={state.set}
+                />
+            );
+        case 'code':
+            return control.language === 'json' ? (
+                <TextEditor
+                    syntax="json"
+                    value={jsonOf(state.value())}
+                    disabled={state.disabled()}
+                    onChange={(typed) => state.set(parsed(typed))}
+                />
+            ) : (
+                <TextEditor
+                    syntax={control.language}
+                    value={asText(state.value())}
+                    disabled={state.disabled()}
+                    onChange={state.set}
+                />
+            );
+        case 'color':
+            return <ColorField value={asText(state.value())} disabled={state.disabled()} onChange={state.set} />;
+        case 'list':
+            return <ChipsField value={asList(state.value())} disabled={state.disabled()} onChange={state.set} />;
+        case 'pick': {
+            const options = () =>
+                (state.pick()?.options ?? []).map((option) => ({ id: option.value, label: text`${option.label}` }));
+            return control.many ? (
+                <Picker
+                    multiple
+                    options={options()}
+                    value={asList(state.value())}
+                    disabled={state.disabled()}
+                    onChange={state.set}
+                />
+            ) : (
+                <Picker
+                    options={options()}
+                    value={asText(state.value()) === '' ? null : asText(state.value())}
+                    disabled={state.disabled()}
+                    onChange={state.set}
+                />
+            );
+        }
+        case 'editor': {
+            const Editor = editorOf(control.of);
+            return Editor === null ? null : <Editor setting={setting} value={state.value()} onChange={state.set} />;
+        }
+    }
+}
+
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * One setting declaration: its Field (label, unit, help, where the value comes from, unset and reset, links) and the
+ * control its `control.kind` names. Hidden where it doesn't apply (mode, backends).
+ */
+export function SettingControl(props: { setting: string; data: ShownSetting }): View {
+    const state = useSetting(props.setting, props.data);
+    const editors = useEditors();
+    const resettable = () =>
+        props.data.default !== undefined && !state.disabled() && !sameValue(state.value(), props.data.default);
+    return (
+        <Show when={state.visible()}>
+            <Field
+                setting={props.setting}
+                label={props.data.label}
+                unit={props.data.unit}
+                help={props.data.help}
+                adornments={[
+                    <Show when={state.source()}>{(source) => <Badge text={source()} of={state.level()} />}</Show>,
+                    <Show when={state.unsettable()}>
+                        <Button label={text`Remove override`} icon="clear" iconOnly onPress={state.unset} />
+                    </Show>,
+                    <Show when={resettable()}>
+                        <Button label={text`Restore default`} icon="reset" iconOnly onPress={state.reset} />
+                    </Show>,
+                ]}
+                links={<For each={state.links()}>{(link) => <Link label={link.label} url={link.url} />}</For>}
+            >
+                {controlOf(props.setting, props.data.control, state, editors)}
+            </Field>
+        </Show>
+    );
+}

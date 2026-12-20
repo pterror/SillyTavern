@@ -4,8 +4,9 @@ import { REF, SESSION_HEADER, rootKey } from '@st/protocol';
 import type { ActionAnswer, ChatOwner, FieldChange, ViewPush } from '@st/protocol';
 import { isNameStyles } from './name-styles.ts';
 import type { NameStyleSheet } from './name-styles.ts';
+import type { ActionResult } from './app-api.ts';
 
-export type ActionResult = { ok: true; outcome?: unknown } | { ok: false; error: string; outcome?: unknown };
+export type { ActionResult };
 
 // Views and actions of one session.
 export type Client = {

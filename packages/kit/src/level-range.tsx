@@ -19,8 +19,12 @@ export function LevelRange(props: LevelRangeProps): JSX.Element {
         );
     const [draft, setDraft] = createSignal<readonly number[]>(() => props.value.map(indexOf));
     const idAt = (index: number | undefined) => props.stops[index ?? 0]?.id ?? '';
+    // The slider commits in the batch that moved it, where draft() still reads the thumbs before the move.
+    let moved: readonly number[] | null = null;
     const send = () => {
-        const [from, to] = draft();
+        if (moved === null) return;
+        const [from, to] = moved;
+        moved = null;
         const next = [idAt(from), idAt(to)] as const;
         if (next[0] === props.value[0] && next[1] === props.value[1]) return;
         sent(control, props.onChange(next), () => setDraft(props.value.map(indexOf)));
@@ -55,6 +59,7 @@ export function LevelRange(props: LevelRangeProps): JSX.Element {
                         };
                     },
                     onValueChange: (next: readonly number[]) => {
+                        moved = next;
                         setDraft(next);
                     },
                     onValueCommit: send,

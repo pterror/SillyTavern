@@ -71,10 +71,14 @@ export type FormProps = {
 
 export type FieldProps = {
     label: Text;
+    /** The setting it edits, as `data-setting`: a stable identity for tests. */
+    setting?: string | undefined;
     unit?: Text | undefined;
     help?: Text | undefined;
     error?: Text | undefined;
     adornments?: Child;
+    /** Under the field: `Link`s. */
+    links?: Child;
     children: Child;
 };
 export type SwitchProps = {
@@ -172,6 +176,9 @@ export type StatusProps = {
     action?: { label: Text; onPress: () => PromiseLike<unknown> | void } | undefined;
 };
 export type HelpProps = { about: Text; text: Text };
+export type NoteProps = { text: Text };
+export type BadgeProps = { text: Text; of?: string | undefined };
+export type LinkProps = { label: Text; url: string };
 
 export declare const Stack: (props: Children) => View;
 export declare const Row: (props: Children) => View;
@@ -198,6 +205,12 @@ export declare const ColorField: (props: ColorFieldProps) => View;
 export declare const Button: (props: ButtonProps) => View;
 export declare const Status: (props: StatusProps) => View;
 export declare const Help: (props: HelpProps) => View;
+export declare const Note: (props: NoteProps) => View;
+export declare const Badge: (props: BadgeProps) => View;
+export declare const Link: (props: LinkProps) => View;
+
+/** Runs `callback` whenever the page is shown again (made visible, or the window focused), until the caller's owner ends. */
+export declare const whenShown: (callback: () => void) => void;
 
 /** Solid's own control flow, typed for app code; the kit draws what they return. */
 export declare const Show: <T>(props: {

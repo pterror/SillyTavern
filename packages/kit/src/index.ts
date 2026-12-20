@@ -24,6 +24,8 @@ import { Status as DrawStatus } from './status.tsx';
 import { Switch as DrawSwitch } from './switch.tsx';
 import { TextEditor as DrawTextEditor } from './text-editor.tsx';
 import { TextField as DrawTextField } from './text-field.tsx';
+import { Badge as DrawBadge, Link as DrawLink, Note as DrawNote } from './note.tsx';
+import { whenShown as platformWhenShown } from './platform.ts';
 import { component } from './view.ts';
 import type * as Api from './api.ts';
 
@@ -57,3 +59,8 @@ export const ColorField: typeof Api.ColorField = component(DrawColorField);
 export const Button: typeof Api.Button = component(DrawButton);
 export const Status: typeof Api.Status = component(DrawStatus);
 export const Help: typeof Api.Help = component(DrawHelp);
+export const Note: typeof Api.Note = component(DrawNote);
+export const Badge: typeof Api.Badge = component(DrawBadge);
+export const Link: typeof Api.Link = component(DrawLink);
+
+export const whenShown: typeof Api.whenShown = platformWhenShown;

@@ -1,21 +1,30 @@
+import { text, textString } from './text.js';
+import type { Text } from './text.js';
+
 // Display names of settings levels, as on the level slider. Use these wherever the app names a value's source.
-export const LEVEL_NAMES: Record<string, string> = {
-    default: 'Default',
-    model: 'Model',
-    preset: 'Preset',
-    user: 'User',
-    device: 'This device',
-    world: 'World',
-    group: 'Group',
-    character: 'Character',
-    bookmarks: 'Bookmarks',
-    chat: 'Chat',
-    tab: 'This tab',
+export const LEVEL_NAMES: Readonly<Record<string, Text>> = {
+    default: text`Default`,
+    model: text`Model`,
+    preset: text`Preset`,
+    user: text`User`,
+    device: text`This device`,
+    world: text`World`,
+    group: text`Group`,
+    character: text`Character`,
+    bookmarks: text`Bookmarks`,
+    chat: text`Chat`,
+    tab: text`This tab`,
 };
 
-// Preset levels are `preset:<key>`.
-export const levelName = (level: string): string =>
-    LEVEL_NAMES[level.startsWith('preset:') ? 'preset' : level] ?? level;
+// Preset levels are `preset:<key>`. An unknown level is named by its id.
+export const levelText = (level: string): Text | undefined =>
+    LEVEL_NAMES[level.startsWith('preset:') ? 'preset' : level];
+
+/** The English name, for server messages. */
+export const levelName = (level: string): string => {
+    const name = levelText(level);
+    return name === undefined ? level : textString(name);
+};
 
 // The level, not a preset, that switches preset `level` on, following presets switched on by presets. `switches`: per
 // preset, the level switching it on. Null if the chain ends or loops before such a level.

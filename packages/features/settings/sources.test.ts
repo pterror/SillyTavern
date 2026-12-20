@@ -1,14 +1,15 @@
 import { expect, test } from 'vite-plus/test';
+import { data } from '@st/protocol/test-data';
 import type { PresentLevel } from './protocol.ts';
 import { rangeOfStops, rangeOnStops, shownSourceOf, sourceLabel, stopCounts, stopIndexOf, stopsOf } from './sources.ts';
 
 const levels: PresentLevel[] = [
     { level: 'default', name: null },
-    { level: 'preset:off', name: 'Off', on: false },
-    { level: 'preset:gemma', name: 'Gemma 4', on: true },
+    { level: 'preset:off', name: data('Off'), on: false },
+    { level: 'preset:gemma', name: data('Gemma 4'), on: true },
     { level: 'user', name: null },
-    { level: 'preset:placed', name: 'Placed', on: true },
-    { level: 'device', name: 'Firefox' },
+    { level: 'preset:placed', name: data('Placed'), on: true },
+    { level: 'device', name: data('Firefox') },
     { level: 'chat', name: null },
 ];
 

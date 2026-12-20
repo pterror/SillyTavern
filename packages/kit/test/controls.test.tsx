@@ -133,7 +133,8 @@ test('NumberField and RangeField step by keyboard', async () => {
     await vi.waitFor(() => expect(numbers.at(-1)).toBeCloseTo(0.7));
 });
 
-test('LevelRange names each thumb by its stop', () => {
+test('LevelRange names each thumb by its stop, and sends the stops a thumb is moved to', async () => {
+    const sent: (readonly [string, string])[] = [];
     const m = mounted(() => (
         <LevelRange
             label={text`Applies from`}
@@ -143,11 +144,13 @@ test('LevelRange names each thumb by its stop', () => {
                 { id: 'chat', label: text`Chat` },
             ]}
             value={['user', 'chat']}
-            onChange={() => undefined}
+            onChange={(next) => void sent.push(next)}
         />
     ));
     const thumbs = [...m.host.querySelectorAll('[role=slider]')];
     expect(thumbs.map((thumb) => thumb.getAttribute('aria-valuetext'))).toEqual(['You', 'Chat']);
+    press(thumbs[0]!, 'ArrowRight');
+    await vi.waitFor(() => expect(sent).toEqual([['character', 'chat']]));
 });
 
 test('Select chooses by keyboard and shows the chosen option’s help', async () => {

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { data } from '@st/protocol/test-data';
 import { expect, test } from 'vite-plus/test';
 import { VIEW } from './protocol.ts';
 import type { GridView, ListView, Tab } from './protocol.ts';
@@ -74,7 +75,7 @@ function stand() {
         treeOf: async (_user, session) => trees.get(session) ?? null,
         chatOf: async (_user, tree) => {
             const owner = owners[tree];
-            return owner ? { owner, name: `name of ${tree}`, avatar: avatarOf(tree) } : null;
+            return owner ? { owner, name: data(`name of ${tree}`), avatar: avatarOf(tree) } : null;
         },
         reading: () => {
             const keys = new Set<string>();

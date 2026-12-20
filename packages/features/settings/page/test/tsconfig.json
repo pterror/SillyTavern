@@ -1,0 +1,12 @@
+{
+    // The page's tests mount it from outside, as the composition root does: Solid's JSX and the DOM.
+    "extends": "../../../../tsconfig.base.json",
+    "compilerOptions": {
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "lib": ["es2023", "dom", "dom.iterable"],
+        "jsx": "preserve",
+        "jsxImportSource": "@solidjs/web"
+    },
+    "include": ["*.ts", "*.tsx"]
+}

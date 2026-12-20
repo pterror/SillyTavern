@@ -140,7 +140,7 @@
     [data-kit='field'] {
         display: grid;
         grid-template-columns: var(--st-label) auto 1fr;
-        grid-template-areas: 'label help control' '. . adornments' '. . error';
+        grid-template-areas: 'label help control' '. . adornments' '. . links' '. . error';
         align-items: center;
         gap: var(--st-space-1) var(--st-space-2);
     }
@@ -148,7 +148,7 @@
     @container (inline-size < 30rem) {
         [data-kit='field'] {
             grid-template-columns: 1fr auto;
-            grid-template-areas: 'label help' 'control control' 'adornments adornments' 'error error';
+            grid-template-areas: 'label help' 'control control' 'adornments adornments' 'links links' 'error error';
         }
     }
 
@@ -167,6 +167,29 @@
 
     [data-kit='field'] > [data-part='adornments'] {
         grid-area: adornments;
+        display: flex;
+        align-items: center;
+        gap: var(--st-space-1);
+    }
+
+    [data-kit='field'] > [data-part='links'] {
+        grid-area: links;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--st-space-2);
+    }
+
+    [data-kit='note'] {
+        margin: 0;
+        color: var(--st-muted);
+        font-size: 0.875em;
+    }
+
+    [data-kit='badge'] {
+        padding: 0 var(--st-space-1);
+        border: 1px solid var(--st-border);
+        border-radius: var(--st-radius);
+        font-size: 0.875em;
     }
 
     [data-kit='field'] > [data-part='error'],

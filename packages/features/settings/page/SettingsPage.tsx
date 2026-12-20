@@ -1,27 +1,40 @@
-import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
-import type { JSX } from '@solidjs/web';
-import { useTab, useUi } from '@st/page/context';
-import { LIVE_VIEW, VIEW, placeOfPage } from '../protocol.ts';
+/** @jsxImportSource @st/kit */
+import { createEffect, createSignal, onCleanup } from 'solid-js';
+import { Button, For, Note, Page, Section, Show, Stack, Status, whenShown } from '@st/kit';
+import type { Child, View } from '@st/kit';
+import { text } from '@st/protocol/text';
+import type { Text } from '@st/protocol/text';
+import { useCommands, useTab } from '@st/page/app';
+import { LIVE_VIEW, VIEW, placeOfPage, samplerSelectOf } from '../protocol.ts';
 import type { ConnectionStatus, LiveView, PageTag, SettingsView } from '../protocol.ts';
 import { TAGS } from '../settings-index.js';
-import { PlaceFields } from './place.tsx';
+import type { SectionTag, ShownSetting } from '../settings-index.js';
+import { isVisible } from '../shown.ts';
+import { useEditors } from './editors.ts';
+import { PageLevels } from './PageLevels.tsx';
+import { SettingControl } from './SettingControl.tsx';
+import { shownSetting } from './setting.ts';
 
-function statusText(status: ConnectionStatus, t: (text: string) => string): string {
+function statusText(status: ConnectionStatus): Text {
     switch (status.state) {
         case 'checking':
-            return t('Checking the connection…');
+            return text`Checking the connection…`;
         case 'ok':
-            return status.model === null ? t('Connected') : `${t('Connected')}: ${status.model}`;
+            return status.model === null ? text`Connected` : text`Connected: ${status.model}`;
         case 'failed':
-            return `${t('Not connected')}: ${status.error}`;
+            return text`Not connected: ${status.error}`;
         case 'skipped':
-            return t('Status check skipped');
+            return text`Status check skipped`;
     }
 }
 
+const okOf = (status: ConnectionStatus) => (status.state === 'ok' ? status : undefined);
+
+const TONES = { checking: 'busy', ok: 'ok', failed: 'error', skipped: 'info' } as const;
+
 // The connection status, on the page of the tag the status check names.
-function PageStatus(props: { tag: PageTag }) {
-    const { client, t } = useUi();
+function PageStatus(props: { tag: PageTag }): View {
+    const { client } = useTab();
     const live = client.view<LiveView>(LIVE_VIEW);
     const status = () => {
         const shown = live()?.status;
@@ -29,60 +42,32 @@ function PageStatus(props: { tag: PageTag }) {
     };
     return (
         <Show when={status()}>
-            {(shown) => {
-                const ok = () => {
-                    const current = shown();
-                    return current.state === 'ok' ? current : undefined;
-                };
-                return (
-                    <div class="settings_status" data-state={shown().state} role="status">
-                        <div class="settings_status_text">{statusText(shown(), t)}</div>
-                        <Show when={ok()?.balance}>
-                            {(balance) => <div class="settings_status_balance">{balance()}</div>}
-                        </Show>
-                        <For each={ok()?.notes ?? []}>
-                            {(note) => <small class="settings_status_note">{note}</small>}
-                        </For>
-                    </div>
-                );
-            }}
+            {(shown) => (
+                <Stack>
+                    <Status tone={TONES[shown().state]} text={statusText(shown())} />
+                    <Show when={okOf(shown())}>
+                        {(ok) => [
+                            <Show when={ok().balance}>{(balance) => <Note text={text`${balance()}`} />}</Show>,
+                            <For each={ok().notes}>{(note) => <Note text={text`${note}`} />}</For>,
+                        ]}
+                    </Show>
+                </Stack>
+            )}
         </Show>
     );
 }
 
-// Asks for LIVE_VIEW's options and status again when the page is shown again: its tab is reselected, or the window
-// shown or focused. The server debounces the reads.
-function RecheckWhenShown() {
-    const { client } = useUi();
-    const tab = useTab();
-    const recheck = () => void client.send('settings.live.recheck', {});
-    const onVisibility = () => {
-        if (document.visibilityState === 'visible' && tab.active()) recheck();
-    };
-    const onFocus = () => {
-        if (tab.active()) recheck();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('focus', onFocus);
-    onCleanup(() => {
-        document.removeEventListener('visibilitychange', onVisibility);
-        window.removeEventListener('focus', onFocus);
-    });
-    createEffect(
-        () => tab.active(),
-        (active, was) => {
-            if (active && was === false) recheck();
-        },
-    );
-    return null;
-}
-
 // Buttons for the commands whose `page` names this page's tag and, if it lists backends, the connected one.
-function PageCommands(props: { tag: PageTag }) {
-    const { client, commands } = useUi();
+function PageCommands(props: { tag: PageTag }): View {
+    const commands = useCommands();
+    const { client } = useTab();
     const view = client.view<SettingsView>(VIEW);
     const [registered, setRegistered] = createSignal(commands.all());
-    onCleanup(commands.watch(() => setRegistered(commands.all())));
+    onCleanup(
+        commands.watch(() => {
+            setRegistered(commands.all());
+        }),
+    );
     const shown = () => {
         const backend = view()?.api.backend ?? '';
         return registered().filter(
@@ -92,39 +77,94 @@ function PageCommands(props: { tag: PageTag }) {
                 command.when?.() !== false,
         );
     };
-    return (
-        <Show when={shown().length > 0}>
-            <div class="settings_page_commands flex-container">
-                <For each={shown()}>
-                    {(command) => (
-                        <div
-                            class="menu_button menu_button_icon"
-                            role="button"
-                            data-command={command.id}
-                            onClick={(event) => command.run(event)}
-                        >
-                            <Show when={command.icon}>{(icon) => <i class={`fa-solid ${icon()}`} />}</Show>
-                            <span>{command.label}</span>
-                        </div>
-                    )}
-                </For>
-            </div>
-        </Show>
+    return <For each={shown()}>{(command) => <Button command={command.id} />}</For>;
+}
+
+// Asks for LIVE_VIEW's options and status again when the page is shown again: its tab is reselected, or the window
+// shown or focused. The server debounces the reads.
+function useRecheckWhenShown(): void {
+    const tab = useTab();
+    const recheck = () => void tab.client.send('settings.live.recheck', {});
+    whenShown(() => {
+        if (tab.active()) recheck();
+    });
+    createEffect(
+        () => tab.active(),
+        (active, was) => {
+            if (active && was === false) recheck();
+        },
     );
 }
 
-// Page tag `tag`'s generated settings page. `levels`: the level slider; `presets`: what picks a preset for the page.
-export function SettingsPage(props: { tag: PageTag; levels: JSX.Element; presets?: JSX.Element }) {
-    const { t } = useUi();
+type Group = { section: SectionTag | null; settings: { name: string; data: ShownSetting }[] };
+
+// Settings without a section tag first, then one group per section tag (a setting's second tag), in order of first use.
+function groupsOf(settings: readonly { name: string; data: ShownSetting }[]): Group[] {
+    const loose: Group = { section: null, settings: [] };
+    const sections = new Map<SectionTag, Group>();
+    for (const setting of settings) {
+        const section = setting.data.tags[1];
+        if (section === undefined) loose.settings.push(setting);
+        else {
+            const group = sections.get(section) ?? { section, settings: [] };
+            group.settings.push(setting);
+            sections.set(section, group);
+        }
+    }
+    return [loose, ...sections.values()];
+}
+
+/**
+ * Page tag `tag`'s generated settings page: its commands, connection status, levels, then one section per section tag
+ * of the settings the page's place holds. `chat` picks the chat tab the page acts on, `presets` the presets switched on
+ * for it; the composition root gives both, as they belong to other features.
+ */
+export function SettingsPage(props: { tag: PageTag; chat?: Child; presets?: Child }): View {
+    const { client } = useTab();
+    const view = client.view<SettingsView>(VIEW);
+    const editors = useEditors();
+    useRecheckWhenShown();
+    const settings = () =>
+        (view()?.places[placeOfPage(props.tag)] ?? []).flatMap((name) => {
+            const data = shownSetting(name);
+            if (data === undefined) return [];
+            if (data.control.kind === 'editor' && editors(data.control.of) === null) return [];
+            return [{ name, data }];
+        });
+    const shown = (group: Group) => {
+        const current = view();
+        return (
+            current !== undefined &&
+            group.settings.some(({ data }) => isVisible(data, current.api, samplerSelectOf(current)))
+        );
+    };
+    const controls = (group: Group) => (
+        <Stack>
+            <For each={group.settings}>
+                {(setting) => <SettingControl setting={setting.name} data={setting.data} />}
+            </For>
+        </Stack>
+    );
     return (
-        <div class="settings-page" data-page={props.tag}>
-            <h3 class="margin0">{t(TAGS[props.tag])}</h3>
-            {props.levels}
-            {props.presets}
-            <RecheckWhenShown />
-            <PageStatus tag={props.tag} />
-            <PageCommands tag={props.tag} />
-            <PlaceFields place={placeOfPage(props.tag)} variant="cc" page />
-        </div>
+        <Page
+            title={TAGS[props.tag]}
+            actions={<PageCommands tag={props.tag} />}
+            status={<PageStatus tag={props.tag} />}
+        >
+            <Stack>
+                {props.chat}
+                <PageLevels />
+                {props.presets}
+                <For each={groupsOf(settings())}>
+                    {(group) => (
+                        <Show when={shown(group)}>
+                            <Show when={group.section} fallback={controls(group)}>
+                                {(section) => <Section title={TAGS[section()]}>{controls(group)}</Section>}
+                            </Show>
+                        </Show>
+                    )}
+                </For>
+            </Stack>
+        </Page>
     );
 }

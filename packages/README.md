@@ -50,7 +50,9 @@ a feature needs that the core lacks is a gap in the core, not a reason to reach 
   JSX (`tsconfig.app.json`, listed in `packages/ui/vite.config.ts`'s `kit({ app })`) can name only kit components, and
   every text it shows is a `Text` (`@st/protocol/text`).
 - `features/<name>`: one feature: `protocol.ts` (its actions and views), `server.ts` (its `server-ui` feature, plus the ports
-  old code implements), `page/` (its surfaces and the stubs over them, exported from `page/index.ts`).
+  old code implements), `page/` (its surfaces and the stubs over them, exported from `page/index.ts`). A feature's
+  surfaces on the kit's JSX ahead of its `page/` are in `page-kit/`; settings' drawer panels, still on the old JSX until the
+  drawers go, are in `settings/drawer/`. Tests of code on the kit's JSX are in its `test/`, mounting it from outside.
 - `ui`: the page entry: mounts each feature's surfaces into the old page's containers (compiled by vite-plugin-solid).
   The server-side counterpart is `src/ui-wiring.js`.
 - `serve-ui`: builds `ui` and the old page's libraries (`/lib.js`, `/live-editor-lib.js`), downloads the build from

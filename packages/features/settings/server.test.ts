@@ -1,4 +1,5 @@
 import type { ChatOwner } from '@st/protocol';
+import { data } from '@st/protocol/test-data';
 import * as v from 'valibot';
 import { LEVELS, LIMITS, actions, levelsIn, rangeWithin, samplerSelectOf, settingAtPath } from './protocol.ts';
 import type { HeldSettings, LiveView, Level, LevelRange, PresentLevel, SettingsView, Statement } from './protocol.ts';
@@ -642,7 +643,7 @@ test("edits a preset's statements when named, not the range's top level", async 
     expect(v.safeParse(actions['settings.statements.add'], { statement, level: 'user' }).success).toBe(false);
 });
 
-const OK_M = { state: 'ok', model: 'm', notes: [], balance: null, answer: null } as const;
+const OK_M = { state: 'ok', model: data('m'), notes: [], balance: null, answer: null } as const;
 
 // A source listing `options`, keyed on `connection/url`; counts its fetches. Saves, renames and removes in `options`.
 function fakeSource(options: { value: string; label: string }[]) {
@@ -651,7 +652,7 @@ function fakeSource(options: { value: string; label: string }[]) {
         key: ({ values }) => String(values['connection/url'] ?? ''),
         options: async ({ values }) => {
             fetches.push(String(values['connection/url'] ?? ''));
-            return [...options];
+            return options.map((option) => ({ ...option, label: data(option.label) }));
         },
         create: async (_at, value) => {
             if (value === 'bad') return { rejected: 'Not a key.' };
@@ -712,7 +713,7 @@ test('the status is checked again when the settings it reads change, and a later
                 const url = String(values['connection/url'] ?? '');
                 runs.push(url);
                 forces.push(force);
-                return url === 'http://down' ? { state: 'failed', error: 'Unreachable.' } : OK_M;
+                return url === 'http://down' ? { state: 'failed', error: data('Unreachable.') } : OK_M;
             },
         },
     });

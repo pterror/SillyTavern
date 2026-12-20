@@ -3,6 +3,10 @@
     "private": true,
     "type": "module",
     "exports": {
+        "./app": {
+            "types": "./src/app-api.ts",
+            "default": "./src/app.ts"
+        },
         "./autocomplete": "./src/autocomplete.tsx",
         "./avatar": "./src/avatar.tsx",
         "./classes": "./src/classes.ts",

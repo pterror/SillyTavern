@@ -11,6 +11,7 @@
         "./host": "./src/host.ts",
         "./jsx-runtime": "./src/jsx-runtime.ts",
         "./style.css": "./src/style.css",
+        "./testing": "./src/testing.ts",
         "./jsx-dev-runtime": "./src/jsx-runtime.ts",
         "./tokens": "./src/tokens.ts",
         "./vite": "./src/vite.ts"

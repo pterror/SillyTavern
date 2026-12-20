@@ -75,6 +75,7 @@ export function Field(props: FieldProps): JSX.Element {
     return (
         <div
             data-kit="field"
+            data-setting={props.setting}
             data-invalid={shown() === undefined ? undefined : ''}
             aria-busy={busy() ? 'true' : undefined}
         >
@@ -95,6 +96,9 @@ export function Field(props: FieldProps): JSX.Element {
             </div>
             <Show when={props.adornments}>
                 <div data-part="adornments">{drawChild(props.adornments)}</div>
+            </Show>
+            <Show when={props.links}>
+                <div data-part="links">{drawChild(props.links)}</div>
             </Show>
             <Show when={shown()}>
                 {(error) => (
