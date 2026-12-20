@@ -205,7 +205,6 @@ export async function initChatBox(dependencies) {
     await loadChatEditor();
     const { chatBoxEditor } = await import('./chat-text/chat-box-editor.js');
     const countHost = document.createElement('span');
-    countHost.className = 'chat_box_count';
     const count = textCount(countHost, { t: dependencies.t, draft: { count: dependencies.countTokens, after: COUNT_AFTER_MS } });
     editor = chatBoxEditor({
         parent: page.element,

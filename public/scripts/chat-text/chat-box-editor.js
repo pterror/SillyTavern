@@ -39,7 +39,7 @@ const { completionStatus } = cmAutocomplete;
  *   without one
  * @property {string} label aria-label
  * @property {string} maxHeight CSS length
- * @property {Element} [beside] shown in the bar above the box, at its end
+ * @property {Element} [beside] shown in the box's bottom inline-end corner
  * @property {(text: string) => void} [changed] called with the full text after each doc change
  */
 
@@ -112,10 +112,12 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     view = made.view;
     redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill)) }));
     const stopKeys = commandKeys(view, byId);
-    const row = document.createElement('div');
-    row.className = 'chat-editor-bar';
-    if (beside) row.append(beside);
-    parent.prepend(row);
+    if (beside) {
+        // `.cm-editor` is `position: relative` in CodeMirror's base theme, so the corner is the box's own.
+        beside.classList.add('chat-editor-corner');
+        view.dom.classList.add('chat-editor-cornered');
+        view.dom.append(beside);
+    }
     return {
         view,
         /** @returns {boolean} true while completions are shown; they take Enter and the arrow keys */
@@ -142,7 +144,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
         stop() {
             stopKeys();
             made.stop();
-            row.remove();
+            beside?.remove();
             editorHolder.remove();
         },
     };

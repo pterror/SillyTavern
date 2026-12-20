@@ -4445,9 +4445,16 @@ input[type="range"]::-webkit-slider-thumb {
     opacity: 0.45;
 }
 
-.chat-editor-bar {
-    display: flex;
-    justify-content: flex-end;
+.chat-editor-corner {
+    position: absolute;
+    inset-block-end: 0.2em;
+    inset-inline-end: 0.3em;
+    pointer-events: none;
+}
+
+/* Keeps text clear of the corner's 7ch `.token-count`. */
+.chat-editor-cornered .cm-content {
+    padding-inline-end: 8ch;
 }
 
 /* Stable size so neighbors don't shift as the count changes. */
@@ -4479,12 +4486,6 @@ input[type="range"]::-webkit-slider-thumb {
 
 .mes .tokenCounterDisplay .token-count[aria-busy] {
     opacity: 0.6;
-}
-
-.chat_box_count {
-    flex: none;
-    line-height: calc(var(--mainFontSize) * 2);
-    padding-inline-end: 0.3em;
 }
 
 .text_box_count,
