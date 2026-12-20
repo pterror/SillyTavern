@@ -687,7 +687,6 @@ export async function loadPowerUserSettings(settings) {
         $(selector).attr('color', power_user[key]);
     }
     $('#reduced_motion').prop('checked', power_user.reduced_motion);
-    $('#auto-connect-checkbox').prop('checked', power_user.auto_connect);
     $('#allow_external_media').prop('checked', !externalMediaForbidden());
     $('#download_linked_lorebooks').prop('checked', !power_user.forbid_linked_lorebooks);
     $('#media_display').val(power_user.media_display);
@@ -1496,10 +1495,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.reduced_motion');
     });
 
-    $('#auto-connect-checkbox').on('input', function () {
-        power_user.auto_connect = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.auto_connect');
-    });
 
     $('#allow_external_media').on('input', function () {
         setViewState(EXTERNAL_MEDIA_FORBIDDEN, !$(this).prop('checked'));

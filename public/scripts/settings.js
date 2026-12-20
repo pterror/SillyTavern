@@ -2520,12 +2520,6 @@ export const ALWAYS_ALLOW_CUSTOM_CSS = setting('always_allow_custom_css', {
     tags: ['appearance', 'custom-css'],
     default: false,
 });
-export const AUTO_CONNECT = setting('auto_connect', {
-    label: text`Connect on start`,
-    control: toggle(),
-    tags: ['connection'],
-    default: false,
-});
 export const AUTO_CONTINUE = setting('auto_continue', {
     label: text`Auto-continue`,
     control: editor('auto-continue'),

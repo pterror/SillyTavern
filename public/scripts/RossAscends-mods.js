@@ -23,7 +23,6 @@ import { main_api, max_context } from './generation-params.js';
 import { charactersStore } from './character-store.js';
 
 import {
-    power_user,
     send_on_enter_options,
     sendOnEnter,
 } from './power-user.js';
@@ -36,7 +35,6 @@ import { renderCountBasis } from './tokenizer-notices.js';
 import { debounce_timeout, SWIPE_SOURCE } from './constants.js';
 
 import { Popup } from './popup.js';
-import { newUi } from './new-ui-page.js';
 import { hasChatTab } from './tab-session.js';
 
 var SelectedCharacterTab = document.getElementById('rm_button_selected_ch');
@@ -323,15 +321,6 @@ function RA_checkOnlineStatus() {
         }
     }
 }
-/**
- * Asks for the connection status again while not connected (`power_user.auto_connect`); whether there is anything to
- * connect with is the server's status check's to say.
- */
-function RA_autoconnect() {
-    if (online_status === 'no_connection' && power_user.auto_connect) {
-        newUi().settings.refreshConnection(false).catch(error => console.error('Auto-connect failed:', error));
-    }
-}
 
 
 /**
@@ -379,14 +368,6 @@ export function initRossMods() {
     checkStatusDebounced();
 
     RA_autoloadchat();
-
-    if (power_user.auto_connect) {
-        RA_autoconnect();
-    }
-
-    $('#main_api').on('change', function () {
-        setTimeout(RA_autoconnect, 100);
-    });
 
     $('#api_button').on('click', () => checkStatusDebounced());
 

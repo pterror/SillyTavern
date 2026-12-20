@@ -298,7 +298,6 @@ export const { SETTINGS, PLACES } = collect([
     public_scripts_settings.THEME_MEDIA_DISPLAY,
     public_scripts_settings.THEME_EXPAND_MESSAGE_ACTIONS,
     public_scripts_settings.ALWAYS_ALLOW_CUSTOM_CSS,
-    public_scripts_settings.AUTO_CONNECT,
     public_scripts_settings.AUTO_CONTINUE,
     public_scripts_settings.AUTO_SAVE_MSG_EDITS,
     public_scripts_settings.AUTO_SWIPE,

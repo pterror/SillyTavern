@@ -357,7 +357,6 @@ export const PAGE_PATHS = Object.freeze({
     'theme/media_display': ['power_user.media_display'],
     'theme/expand_message_actions': ['power_user.expand_message_actions'],
     'always_allow_custom_css': ['power_user.always_allow_custom_css'],
-    'auto_connect': ['power_user.auto_connect'],
     'auto_continue': ['power_user.auto_continue'],
     'auto_save_msg_edits': ['power_user.auto_save_msg_edits'],
     'auto_swipe': ['power_user.auto_swipe'],
