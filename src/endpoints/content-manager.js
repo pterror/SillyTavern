@@ -85,52 +85,6 @@ function getScopeByType(type) {
 }
 
 /**
- * Gets the default presets from the content directory.
- * @param {import('../users.js').UserDirectoryList} directories User directories
- * @returns {object[]} Array of default presets
- */
-export function getDefaultPresets(directories) {
-    try {
-        const contentIndex = getContentIndex(CONTENT_SCOPE.USER);
-        const presets = [];
-
-        for (const contentItem of contentIndex) {
-            if (contentItem.type.endsWith('_preset') || ['instruct', 'context', 'sysprompt', 'reasoning'].includes(contentItem.type)) {
-                contentItem.name = path.parse(contentItem.filename).name;
-                contentItem.folder = getUserTargetByType(contentItem.type, directories);
-                presets.push(contentItem);
-            }
-        }
-
-        return presets;
-    } catch (err) {
-        console.warn('Failed to get default presets', err);
-        return [];
-    }
-}
-
-/**
- * Gets a default JSON file from the content directory.
- * @param {string} filename Name of the file to get
- * @returns {object | null} JSON object or null if the file doesn't exist
- */
-export function getDefaultPresetFile(filename) {
-    try {
-        const contentPath = path.join(contentDirectory, filename);
-
-        if (!fs.existsSync(contentPath)) {
-            return null;
-        }
-
-        const fileContent = fs.readFileSync(contentPath, 'utf8');
-        return JSON.parse(fileContent);
-    } catch (err) {
-        console.warn(`Failed to get default file ${filename}`, err);
-        return null;
-    }
-}
-
-/**
  * Seeds content from a content index into a target location.
  * @param {ContentItem[]} contentIndex Content index
  * @param {string} contentLogPath Path to the content log file
