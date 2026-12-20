@@ -8,7 +8,7 @@ import { write as writeCardIntoPng } from './character-card-parser.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { TYPE } from './library-codes.js';
 import { MODE } from './chat-engine.js';
-import { DEVICE_FIELDS, deviceRecord, deviceSeen, readPlaces, writePlace } from './settings-places.js';
+import { DEVICE_FIELDS, chatListAt, deviceRecord, deviceSeen, readPlaces, writePlace } from './settings-places.js';
 import { LEVELS, ORDER, VALUE, nameIs, resolveField, singles } from './settings-cascade.js';
 
 const stores = await import('./user-stores.js');
@@ -64,6 +64,13 @@ test('message statement holds below it on its branch only', async () => {
     assert.equal((await resolveAt(leftChild, 'theme')).value, 'at top');
     const shown = await store.chats.metadata(tree, (await lineAt(leftChild)).at);
     assert.equal(Object.keys(shown).some(key => key.startsWith('stmt:')), false);
+});
+
+test('chatListAt(message key) returns the statement list at that message', async () => {
+    const top = await append(null, 'listed top');
+    await writePlace(store, { level: 'chat' }, { set: { theme: 'listed' } }, { actor, line: { tree, at: top } });
+    const list = await chatListAt(store.chats, { tree, at: top });
+    assert.equal(JSON.stringify(list).includes('listed'), true);
 });
 
 test('message statements: one ordered list, read before ancestors, inherited below', async () => {

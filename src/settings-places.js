@@ -357,7 +357,7 @@ export async function chatListAt(chats, line) {
     const [message] = line.at === null ? [null] : await chats.messageIds([line.at]);
     const key = message === null || message === undefined ? CHAT_STATEMENTS : chatStatementsAt(message);
     /** @type {{ field: string, json: string }[]} */
-    const state = await chats.store.chatQuery('state', { tree: line.tree, ...(line.at === null ? {} : { at: line.at }) });
+    const state = await chats.store.chatQuery('state', { tree: line.tree, ...(message === null || message === undefined ? {} : { at: message }) });
     const json = state.find(e => e.field === key)?.json;
     const parsed = json === undefined ? [] : JSON.parse(json);
     return Array.isArray(parsed) ? parsed : [];
