@@ -105,6 +105,7 @@ export function Picker(props: PickerProps): JSX.Element {
             shown().flatMap((option) => (option.group === undefined ? [] : [[option.id, string(option.group)]])),
         ),
     );
+    const groupLabels = createMemo(() => Object.fromEntries(Object.values(groups()).map((group) => [group, group])));
     const items = createMemo(() => {
         const ids = shown().map((option) => option.id);
         if (props.multiple !== true) return ids;
@@ -164,7 +165,7 @@ export function Picker(props: PickerProps): JSX.Element {
                         return groups();
                     },
                     get groupLabels() {
-                        return Object.fromEntries(Object.values(groups()).map((group) => [group, group]));
+                        return groupLabels();
                     },
                     get value() {
                         return props.multiple === true ? null : props.value;

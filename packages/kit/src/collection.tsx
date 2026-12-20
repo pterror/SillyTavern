@@ -81,6 +81,9 @@ export function Collection(props: CollectionProps): JSX.Element {
         for (const [id, item] of items()) if (item.group !== undefined) of[id] = string(item.group);
         return of;
     });
+    // Memos: interact reads these once per item.
+    const labels = createMemo(() => Object.fromEntries([...items()].map(([id, item]) => [id, string(item.title)])));
+    const groupLabels = createMemo(() => Object.fromEntries(Object.values(groups()).map((group) => [group, group])));
     // A group's heading takes a row of its own, before the group's first item.
     const headings = () => {
         let count = 0;
@@ -129,13 +132,13 @@ export function Collection(props: CollectionProps): JSX.Element {
                         return props.items;
                     },
                     get itemLabels() {
-                        return Object.fromEntries([...items()].map(([id, item]) => [id, string(item.title)]));
+                        return labels();
                     },
                     get itemGroups() {
                         return groups();
                     },
                     get groupLabels() {
-                        return Object.fromEntries(Object.values(groups()).map((group) => [group, group]));
+                        return groupLabels();
                     },
                     get selected(): readonly Interval[] {
                         const id = props.selected;
