@@ -323,13 +323,15 @@ function profileSettings(profile, proxies, warn) {
         if (modelPathOf(type, mode) !== undefined) overrides[CONNECTION_MODEL.name] = profile.model;
         else warn(`model ${JSON.stringify(profile.model)}: API has no model setting; dropped`, 'model');
     }
+    const source = mode === 'chat' ? known?.chat : undefined;
+    const ownServer = Boolean(known && (known.kobold || source === 'custom' || source === 'azure_openai' || mode === 'text'));
     if (given('api-url')) {
-        const source = mode === 'chat' ? known?.chat : undefined;
         if (source !== undefined && Object.hasOwn(CC_URL_OPTIONS, source)) overrides[CC_URL_OPTIONS[source]] = profile['api-url'];
-        else if (known && (known.kobold || source === 'custom' || source === 'azure_openai' || mode === 'text')) overrides[CONNECTION_URL.name] = known.kobold ? String(profile['api-url']).replace(/\/+$/, '').replace(/\/api$/, '') : profile['api-url'];
+        else if (ownServer) overrides[CONNECTION_URL.name] = known?.kobold ? String(profile['api-url']).replace(/\/+$/, '').replace(/\/api$/, '') : profile['api-url'];
         else warn(`api-url ${JSON.stringify(profile['api-url'])}: API has no server setting; dropped`, 'api-url');
     }
-    if (given('proxy')) {
+    // Upstream sends no reverse proxy to a type with its own server, so its profiles name one ("None") to no effect.
+    if (given('proxy') && !ownServer) {
         const proxy = proxies.find(p => p && p.name === profile.proxy);
         if (proxy) Object.assign(overrides, { [CONNECTION_URL.name]: proxy.url ?? '', ...(proxy.secret_id ? { [CONNECTION_SECRET.name]: proxy.secret_id } : {}) });
         else warn(`unknown proxy ${JSON.stringify(profile.proxy)}; dropped`, 'proxy');

@@ -428,6 +428,21 @@ test('connection profile: connection and options as settings', () => {
     assert.deepEqual(switchedOn(presetNamed(model, 'Llama')), [presetNamed(model, 'Plain')?.key], 'instruct off: Plain template');
 });
 
+test('connection profile: a type with its own server keeps its api-url over the profile proxy', () => {
+    const settings = structuredClone(SHIPPED);
+    settings.proxies = [{ name: 'None', url: '', password: '' }, { name: 'Mine', url: 'http://proxy', password: '' }];
+    settings.extension_settings.connectionManager = { profiles: [
+        { id: 'c', mode: 'cc', name: 'Gemma', api: 'custom', model: 'gemma.gguf', 'api-url': 'http://127.0.0.1:8080/v1', proxy: 'None' },
+        { id: 't', mode: 'tc', name: 'Tabby', api: 'tabby', 'api-url': 'http://127.0.0.1:5000', proxy: 'Mine' },
+        { id: 'g', mode: 'cc', name: 'Gemini', api: 'makersuite', model: 'gemini-2.5-flash-lite', proxy: 'None' },
+    ] };
+    const model = imported(settings);
+    const stated = (/** @type {string} */ name) => singlesOf(presetNamed(model, name) ?? {});
+    assert.deepEqual(stated('Gemma'), { 'connection/type': 'openai_compatible', 'connection/mode': 'chat', 'connection/model': 'gemma.gguf', 'connection/url': 'http://127.0.0.1:8080/v1' });
+    assert.deepEqual(stated('Tabby'), { 'connection/type': 'tabby', 'connection/url': 'http://127.0.0.1:5000' });
+    assert.deepEqual(stated('Gemini'), { 'connection/type': 'google_ai_studio', 'connection/model': 'gemini-2.5-flash-lite', 'connection/url': '' });
+});
+
 test('imports connection type, URL and model; one preset per text completion server', () => {
     const settings = structuredClone(SHIPPED);
     settings.main_api = 'openai';
