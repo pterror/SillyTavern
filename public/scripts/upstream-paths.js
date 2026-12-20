@@ -36,6 +36,7 @@ export const PAGE_PATHS = Object.freeze({
         'oai_settings.secret_id',
         'textgenerationwebui_settings.secret_id',
     ],
+    'connection/proxy_password': ['oai_settings.proxy_secret_id'],
     'connection/model': [
         'oai_settings.openai_model',
         'oai_settings.claude_model',

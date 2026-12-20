@@ -26,7 +26,7 @@ import { CHAT_LOGIT_BIAS } from '../../public/scripts/settings.js';
 import {
     CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_OPENROUTER_ALLOW_FALLBACKS,
     CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_PROMPT_POST_PROCESSING,
-    CONNECTION_SECRET, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_TYPE, CONNECTION_URL, CONNECTION_VERTEXAI_REGION, CONNECTION_ZAI_ENDPOINT,
+    CONNECTION_PROXY_PASSWORD, CONNECTION_SECRET, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_TYPE, CONNECTION_URL, CONNECTION_VERTEXAI_REGION, CONNECTION_ZAI_ENDPOINT,
     REASONING_PREFIX, REASONING_SEPARATOR, REASONING_SUFFIX,
 } from '../../public/scripts/settings.js';
 
@@ -332,11 +332,10 @@ function profileSettings(profile, proxies, warn) {
     // Upstream sends no reverse proxy to a type with its own server, so its profiles name one ("None") to no effect.
     if (given('proxy') && !ownServer) {
         const proxy = proxies.find(p => p && p.name === profile.proxy);
-        if (proxy) Object.assign(overrides, { [CONNECTION_URL.name]: proxy.url ?? '', ...(proxy.secret_id ? { [CONNECTION_SECRET.name]: proxy.secret_id } : {}) });
+        if (proxy) Object.assign(overrides, { [CONNECTION_URL.name]: proxy.url ?? '', ...(proxy.secret_id ? { [CONNECTION_PROXY_PASSWORD.name]: proxy.secret_id } : {}) });
         else warn(`unknown proxy ${JSON.stringify(profile.proxy)}; dropped`, 'proxy');
     }
-    // A proxy's secret takes precedence over `secret-id`.
-    if (given('secret-id') && !Object.hasOwn(overrides, CONNECTION_SECRET.name)) overrides[CONNECTION_SECRET.name] = profile['secret-id'];
+    if (given('secret-id')) overrides[CONNECTION_SECRET.name] = profile['secret-id'];
     if (given('sysprompt-state')) overrides['power_user.sysprompt.enabled'] = profile['sysprompt-state'] === 'true';
     if (given('tokenizer')) {
         if (tokenizerOf(profile.tokenizer) !== undefined) overrides['power_user.tokenizer'] = profile.tokenizer;
@@ -359,7 +358,7 @@ function profileSettings(profile, proxies, warn) {
 
 /**
  * Moves proxy passwords (saved proxies, `selected_proxy`, `oai_settings.proxy_password`) into the secrets store under
- * PROXY_SECRET_KEY, replacing each with a `secret_id`.
+ * PROXY_SECRET_KEY, replacing each with a `secret_id` (`oai_settings.proxy_secret_id` for the page's).
  * @param {Record<string, any>} settings upstream's; mutated
  * @param {NewSecret | undefined} newSecret
  * @param {string[]} warnings
@@ -388,7 +387,7 @@ function proxyPasswordsAsSecrets(settings, newSecret, warnings) {
     if (oai && typeof oai === 'object' && Object.hasOwn(oai, 'proxy_password')) {
         const id = oai.reverse_proxy ? secretOf(oai.proxy_password, String(oai.reverse_proxy)) : undefined;
         delete oai.proxy_password;
-        if (id) oai.secret_id = id;
+        if (id) oai.proxy_secret_id = id;
     }
 }
 
@@ -475,6 +474,65 @@ export function profilePresets(manager, bindings, presets, newKey, proxies, rege
         skipped.push({ of: model, field: 'binding' });
     }
     return { drafts, selected: chosen, warnings, skipped };
+}
+
+/**
+ * One preset per upstream proxy, stating its address as `connection/url` and its password (a `secret_id` by then,
+ * `proxyPasswordsAsSecrets`) as `connection/proxy_password`. A taken name gets " (Proxy)", then a number.
+ * @param {unknown} proxies upstream's `proxies`
+ * @param {Presets} presets
+ * @param {(hint: string) => string} newKey
+ * @returns {EntityDraft[]}
+ */
+export function proxyPresets(proxies, presets, newKey) {
+    /** @type {EntityDraft[]} */
+    const drafts = [];
+    const taken = (/** @type {string} */ name) => presets.has(name) || drafts.some(d => presetOf(d).name === name);
+    const held = (/** @type {unknown} */ proxy) => heldByPreset(presets)(proxy) || heldByPreset(presetsIn(drafts))(proxy);
+    for (const proxy of Array.isArray(proxies) ? proxies : []) {
+        if (!proxy || typeof proxy !== 'object' || typeof proxy.url !== 'string' || held(proxy)) continue;
+        const named = typeof proxy.name === 'string' && proxy.name !== '' ? proxy.name : proxy.url || 'None';
+        const base = taken(named) ? `${named} (Proxy)` : named;
+        let name = base;
+        for (let n = 2; taken(name); n++) name = `${base} ${n}`;
+        const password = typeof proxy.secret_id === 'string' && proxy.secret_id !== '' ? { [CONNECTION_PROXY_PASSWORD.name]: proxy.secret_id } : {};
+        drafts.push(presetDraft(newKey(`preset:proxy:${named}`), name, singles({ [CONNECTION_URL.name]: proxy.url, ...password })));
+    }
+    return drafts;
+}
+
+/**
+ * Whether an upstream `proxies` entry is one of `presets` (`proxiesOfPresets`), by address and password.
+ * @param {Presets} presets
+ * @returns {(proxy: unknown) => boolean}
+ */
+function heldByPreset(presets) {
+    return proxy => Boolean(proxy) && typeof proxy === 'object' && presets.keys().some(key => {
+        const { url, secret_id: secretId = '' } = /** @type {Record<string, unknown>} */ (proxy);
+        const statements = presets.statements(key) ?? [];
+        const values = presets.values(key) ?? {};
+        const ids = Object.keys(values);
+        return statements.length === ids.length && ids.every(id => id === CONNECTION_URL.name || id === CONNECTION_PROXY_PASSWORD.name)
+            && values[CONNECTION_URL.name] === url && (values[CONNECTION_PROXY_PASSWORD.name] ?? '') === secretId;
+    });
+}
+
+/**
+ * Upstream `proxies` entries for the presets that state `connection/url` and at most `connection/proxy_password`
+ * besides: the inverse of `proxyPresets`.
+ * @param {EntityDraft[]} presets
+ * @returns {{ name: string, url: string, secret_id?: string }[]}
+ */
+function proxiesOfPresets(presets) {
+    return presets.flatMap(stored => {
+        const { name, statements } = presetOf(stored);
+        const stated = singlesOf({ statements });
+        const url = stated[CONNECTION_URL.name];
+        const password = stated[CONNECTION_PROXY_PASSWORD.name];
+        const others = Object.keys(stated).filter(id => id !== CONNECTION_URL.name && id !== CONNECTION_PROXY_PASSWORD.name);
+        if (typeof url !== 'string' || others.length > 0 || statements.length !== Object.keys(stated).length) return [];
+        return [{ name, url, ...(typeof password === 'string' && password !== '' ? { secret_id: password } : {}) }];
+    });
 }
 
 /**
@@ -668,6 +726,11 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     entities.push(...servers.drafts);
     if (servers.selected !== undefined) selected.push(servers.selected);
 
+    // `selected_proxy` repeats `oai_settings.reverse_proxy` and its password.
+    entities.push(...proxyPresets(settings.proxies, withDrafts(presets, entities), newKey));
+    delete settings.proxies;
+    delete settings.selected_proxy;
+
     const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: [...chosen, ...selected].map(key => switchStatement(key)), keepsUnknown: false });
     const user = lastOpenedKey === '' ? model.user : { ...model.user, statements: changed(model.user.statements, { set: { [WORLD_INFO_LAST_OPENED.name]: lastOpenedKey } }) };
     return { ...model, user, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
@@ -808,7 +871,10 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     statements.sources = fromCapabilities.connections.map(c => c.key);
     Object.assign(ext, fromCapabilities.settings);
 
-    const proxies = proxiesFromUpstream(settings.proxies, settings.selected_proxy);
+    // The page's `proxies` list proxy presets too (`proxiesOfPresets`); those stay presets.
+    const held = heldByPreset(presets);
+    const ownProxies = Array.isArray(settings.proxies) ? settings.proxies.filter(proxy => !held(proxy)) : settings.proxies;
+    const proxies = proxiesFromUpstream(ownProxies, held(settings.selected_proxy) ? undefined : settings.selected_proxy);
     entities.push(...proxies.proxies);
     statements.proxy = proxies.selected;
     warnings.push(...proxies.warnings);
@@ -983,8 +1049,12 @@ export function assemble(model, { places: closer = [], within = () => true, view
     }
 
     const { proxies, selected_proxy } = proxiesToUpstream(byType(TYPE.proxy), statements.proxy);
-    settings.proxies = proxies;
-    if (selected_proxy) settings.selected_proxy = selected_proxy;
+    const presetProxies = proxiesOfPresets(byType(TYPE.preset));
+    settings.proxies = [...presetProxies, ...proxies];
+    // Upstream's selected proxy is the one in use.
+    const reverseProxy = at(settings, 'oai_settings.reverse_proxy');
+    const inUse = selected_proxy ?? (reverseProxy ? presetProxies.find(proxy => proxy.url === reverseProxy) : undefined);
+    if (inUse) settings.selected_proxy = inUse;
     const ordered = (/** @type {number} */ type, /** @type {string[] | undefined} */ order) => {
         const all = byType(type);
         return order ? [...all].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) : all;

@@ -186,7 +186,7 @@ test('converts only upstream settings; app settings kept as stated', () => {
     assert.deepEqual(switchesOf(own.user), {});
 });
 
-test('imports proxy passwords as secrets; active one is connection/secret', () => {
+test('imports proxies as presets of connection/url and connection/proxy_password, passwords as secrets', () => {
     /** @type {[string, string, string][]} */
     const written = [];
     const newKey = keys();
@@ -197,9 +197,14 @@ test('imports proxy passwords as secrets; active one is connection/secret', () =
     };
     const model = importUpstream(settings, { presets: files.presets, newKey, newSecret: (key, value, label) => (written.push([key, value, label]), `id-${value}`) });
     assert.deepEqual(written, [['api_key_proxy', 'pw', 'P'], ['api_key_proxy', 'qw', 'Q']], 'one secret per password');
-    assert.equal(singlesOf(model.user)['connection/secret'], 'id-pw');
-    assert.equal(singlesOf(model.user)['connection/proxy/password'], undefined);
-    assert.deepEqual(model.entities.filter(e => e.type === TYPE.proxy).map(e => e.values), [{ url: 'http://p', secret_id: 'id-pw' }, { url: 'http://q', secret_id: 'id-qw' }]);
+    assert.equal(singlesOf(model.user)['connection/proxy_password'], 'id-pw', 'the password in use');
+    assert.equal(singlesOf(model.user)['connection/secret'], undefined);
+    assert.deepEqual(model.entities.filter(e => e.type === TYPE.proxy), [], 'no proxy entities');
+    assert.deepEqual(['P', 'Q'].map(name => singlesOf(presetNamed(model, name) ?? {})), [
+        { 'connection/url': 'http://p', 'connection/proxy_password': 'id-pw' },
+        { 'connection/url': 'http://q', 'connection/proxy_password': 'id-qw' },
+    ]);
+    assert.deepEqual(assemble(JSON.parse(JSON.stringify(model))).settings.proxies, [{ name: 'P', url: 'http://p', secret_id: 'id-pw' }, { name: 'Q', url: 'http://q', secret_id: 'id-qw' }], 'exported back for the drawer');
 });
 
 test('always_force_name2 off sets instruct/name_reply false only with instruct off', () => {
@@ -377,7 +382,9 @@ test('round-trips a settings file using every catalog', () => {
     settings.extension_settings.caption = { ...settings.extension_settings.caption, source: 'multimodal', multimodal_api: 'anthropic' };
     settings.extension_settings.tts = { ...settings.extension_settings.tts, currentProvider: 'System' };
     const { model, back, warnings } = roundTrip(settings);
-    assert.deepEqual(lost(settings, back).filter(l => !l.startsWith('extension_settings.regex_presets:')), [], 'regex_presets imported as presets');
+    // `selected_proxy` comes back only as the proxy preset in use (`oai_settings.reverse_proxy`), which here is none.
+    assert.deepEqual(lost(settings, back).filter(l => !l.startsWith('extension_settings.regex_presets:') && !l.startsWith('selected_proxy.')), [], 'regex_presets imported as presets');
+    assert.deepEqual(back.proxies, [{ name: 'None', url: '' }, { name: 'P', url: 'http://p' }], 'proxies as presets');
     assert.deepEqual(warnings, []);
     const regex = presetNamed(model, 'Mine');
     assert.deepEqual(singlesOf(regex ?? {}), { 'regex/global': ['r1'], 'regex/scoped': [], 'regex/preset': [] });
@@ -622,4 +629,14 @@ test('imports single_line as context/single_line, not a stop string', () => {
     const off = structuredClone(SHIPPED);
     Object.assign(off.power_user, { single_line: false });
     assert.notEqual(singlesOf(roundTrip(off).model.user)['context/single_line'], true);
+});
+
+test('the page’s proxies list keeps proxy presets as presets when saved back', () => {
+    const newKey = keys();
+    const files = presetsFromFiles(shippedFiles, newKey);
+    const model = importUpstream({ proxies: [{ name: 'P', url: 'http://p' }] }, { presets: files.presets, newKey });
+    const page = assemble(JSON.parse(JSON.stringify(model))).settings;
+    page.proxies.push({ name: 'Mine', url: 'http://mine', secret_id: 's' });
+    const saved = modelOf(page, { presets: presetsIn([...files.drafts, ...model.entities]), newKey, statements: model.user.statements });
+    assert.deepEqual(saved.entities.filter(e => e.type === TYPE.proxy).map(e => [e.key, e.values]), [['Mine', { url: 'http://mine', secret_id: 's' }]]);
 });
