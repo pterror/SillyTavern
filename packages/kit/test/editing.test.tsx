@@ -2,6 +2,7 @@ import { createEffect, createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { text } from '@st/protocol/text';
 import { voice } from '@st/protocol/voice';
+import { data } from '@st/protocol/test-data';
 import { toElement } from '../src/host.ts';
 import type { UserTextEditing } from '../src/host.ts';
 import {
@@ -315,4 +316,51 @@ test('Toolbar is one tab stop of named tools: a press runs an action, or asks a 
     await vi.waitFor(() => expect(document.activeElement).toBe(tools[1]));
     press(tools[1]!, 'Enter');
     await vi.waitFor(() => expect(pressed).toHaveBeenCalledTimes(1));
+});
+
+test('Toolbar marks a disclosure tool expanded, and lists the tools past its width in a trailing More tool', async () => {
+    const [open, setOpen] = createSignal(false);
+    const [count, setCount] = createSignal(3);
+    const pressed = vi.fn();
+    const m = mounted(() =>
+        toElement(
+            view(Toolbar, {
+                label: text`Effects`,
+                get items() {
+                    return [
+                        { id: 'glow', label: text`Glow`, expanded: open(), onPress: () => void setOpen(!open()) },
+                        ...['Outline', 'Shadow', 'Blur'].slice(0, count()).map((name) => ({
+                            id: name,
+                            label: text`${data(name)}`,
+                            onPress: () => pressed(name),
+                        })),
+                    ];
+                },
+            }),
+        ),
+    );
+    const tools = () => [...m.host.querySelectorAll('[role=toolbar] button')] as HTMLElement[];
+    await vi.waitFor(() => expect(tools()[0]!.getAttribute('aria-expanded')).toBe('false'));
+    press(tools()[0]!, 'Enter');
+    await vi.waitFor(() => expect(tools()[0]!.getAttribute('aria-expanded')).toBe('true'));
+
+    // Tools 30px wide side by side, in a 100px row.
+    const row = m.host.querySelector('[role=toolbar]')!;
+    Object.defineProperty(row, 'clientWidth', { value: 100 });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const at = this.parentElement === null ? 0 : [...this.parentElement.children].indexOf(this);
+        return DOMRect.fromRect({ x: at * 30, y: 0, width: 30, height: 30 });
+    });
+    setCount(4);
+    flush();
+    await vi.waitFor(() => expect(tools().map((tool) => nameOf(tool))).toEqual(['Glow', 'Outline', 'More']));
+    const more = tools()[2]!;
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    press(more, 'Enter');
+    await vi.waitFor(() => expect(more.getAttribute('aria-expanded')).toBe('true'));
+    const listed = [...document.querySelectorAll('[data-kit=popover] [data-part=more] button')] as HTMLElement[];
+    expect(listed.map((button) => nameOf(button))).toEqual(['Shadow', 'Blur']);
+    press(listed[1]!, 'Enter');
+    await vi.waitFor(() => expect(pressed).toHaveBeenCalledWith('Blur'));
+    vi.restoreAllMocks();
 });

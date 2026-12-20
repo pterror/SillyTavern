@@ -247,7 +247,8 @@ export type ToggleButtonProps = {
 /**
  * A tool in a `Toolbar`: an action (`onPress`), or, with `pressed`, a pressed or unpressed tool whose press asks
  * `onChange` for the other state. `sample`: drawn in the tool in place of its icon and label (what the tool does,
- * shown); the label still names it, and shows as its tooltip.
+ * shown); the label still names it, and shows as its tooltip. `expanded`: the action shows or hides a panel, open
+ * when true (a disclosure).
  */
 export type ToolbarItem = {
     readonly id: string;
@@ -257,9 +258,14 @@ export type ToolbarItem = {
     readonly disabled?: boolean | undefined;
     readonly sample?: Child;
 } & (
-    | { readonly pressed?: undefined; readonly onPress: () => PromiseLike<unknown> | void }
+    | {
+          readonly pressed?: undefined;
+          readonly expanded?: boolean | undefined;
+          readonly onPress: () => PromiseLike<unknown> | void;
+      }
     | { readonly pressed: boolean; readonly onChange: OnChange<boolean> }
 );
+/** Tools that don't fit its width go, in order, into a "More" tool at its end, which lists them. */
 export type ToolbarProps = { label: Text; items: readonly ToolbarItem[] };
 /** A menu item: an action of its own, or a registered command (its label, icon and keys, run when chosen). */
 export type MenuAction =
