@@ -422,8 +422,10 @@ export function PickBox(props: { field: FieldState }) {
     };
     const labelOf = (value: string) => list()?.options?.find((option) => option.value === value)?.label ?? value;
     const typed = () => query().trim();
+    // Typing a secret: drawn masked, and neither echoed nor matched against the options.
+    const secret = () => list()?.secret === true && renaming() === null;
     const matching = () => {
-        const words = typed().toLowerCase();
+        const words = secret() ? '' : typed().toLowerCase();
         return (list()?.options ?? []).filter(
             (option) =>
                 !(field().many === true && chosen().includes(option.value)) &&
@@ -436,12 +438,18 @@ export function PickBox(props: { field: FieldState }) {
         if (renaming() !== null)
             return typed() === '' ? [] : [{ value: RENAMED, label: `${t('Rename to')} “${typed()}”` }];
         const shown: Suggestion[] = matching().slice(0, PICK_SHOWN);
-        if (typed() !== '' && !shown.some((option) => option.value === typed()))
-            shown.push({
-                value: TYPED,
-                label: list()?.edits === true ? t('Save what you typed as a new entry') : `${t('Use')} “${typed()}”`,
-            });
-        return shown;
+        if (typed() === '' || (!secret() && shown.some((option) => option.value === typed()))) return shown;
+        const use = {
+            value: TYPED,
+            label:
+                list()?.edits === true
+                    ? t('Save what you typed as a new entry')
+                    : secret()
+                      ? t('Use what you typed')
+                      : `${t('Use')} “${typed()}”`,
+        };
+        // Enter takes the first option: a typed secret is meant to be used, not swapped for a listed one.
+        return secret() ? [use, ...shown] : [...shown, use];
     };
     const send = async (type: string, payload: unknown) => {
         setError(null);
@@ -524,7 +532,14 @@ export function PickBox(props: { field: FieldState }) {
             <Autocomplete
                 id={field().id}
                 label={t(field().label)}
-                placeholder={renaming() !== null ? t('New name') : t('Search, or type a value')}
+                placeholder={
+                    renaming() !== null
+                        ? t('New name')
+                        : secret()
+                          ? t('Choose, or type a new one')
+                          : t('Search, or type a value')
+                }
+                masked={secret() && open()}
                 class="text_pole"
                 value={
                     open() || field().many === true ? query() : chosen()[0] === undefined ? '' : labelOf(chosen()[0]!)

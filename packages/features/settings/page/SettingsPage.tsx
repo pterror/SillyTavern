@@ -1,6 +1,6 @@
-import { For, Show, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { useUi } from '@st/page/context';
+import { useTab, useUi } from '@st/page/context';
 import { LIVE_VIEW, VIEW, placeOfPage } from '../protocol.ts';
 import type { ConnectionStatus, LiveView, PageTag, SettingsView } from '../protocol.ts';
 import { TAGS } from '../settings-index.js';
@@ -36,6 +36,33 @@ function PageStatus(props: { tag: PageTag }) {
             )}
         </Show>
     );
+}
+
+// Asks for LIVE_VIEW's options and status again when the page is shown again: its tab is reselected, or the window
+// shown or focused. The server debounces the reads.
+function RecheckWhenShown() {
+    const { client } = useUi();
+    const tab = useTab();
+    const recheck = () => void client.send('settings.live.recheck', {});
+    const onVisibility = () => {
+        if (document.visibilityState === 'visible' && tab.active()) recheck();
+    };
+    const onFocus = () => {
+        if (tab.active()) recheck();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    onCleanup(() => {
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('focus', onFocus);
+    });
+    createEffect(
+        () => tab.active(),
+        (active, was) => {
+            if (active && was === false) recheck();
+        },
+    );
+    return null;
 }
 
 // Buttons for the commands whose `page` names this page's tag and, if it lists backends, the connected one.
@@ -82,6 +109,7 @@ export function SettingsPage(props: { tag: PageTag; levels: JSX.Element; presets
             <h3 class="margin0">{t(TAGS[props.tag])}</h3>
             {props.levels}
             {props.presets}
+            <RecheckWhenShown />
             <PageStatus tag={props.tag} />
             <PageCommands tag={props.tag} />
             <PlaceFields place={placeOfPage(props.tag)} variant="cc" page />

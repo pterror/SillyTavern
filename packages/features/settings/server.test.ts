@@ -681,10 +681,11 @@ test("a pick's options come from its source in the registry, fetched once per ke
     Object.assign(w.connection, COMPATIBLE);
     w.levels.user['connection/url'] = 'http://a';
     const first = await w.parts();
-    expect(first[0]!.picks['connection/model']).toEqual({ options: null, edits: true });
+    expect(first[0]!.picks['connection/model']).toEqual({ options: null, edits: true, secret: false });
     expect(first.at(-1)!.picks['connection/model']).toEqual({
         options: [{ value: 'm1', label: 'Model one' }],
         edits: true,
+        secret: false,
     });
     expect(first.at(-1)!.picks['connection/secret'], 'no secrets source in this registry').toBeUndefined();
     expect(await w.parts()).toHaveLength(1);
@@ -728,6 +729,13 @@ test('the status is checked again when the settings it reads change, and a later
     expect(runs, 'a failed check is made again on the next read').toEqual(['http://up', 'http://down', 'http://down']);
     w.levels.user['connection/url'] = 'http://up';
     expect((await w.parts()).map((part) => part.status?.status)).toEqual([{ state: 'ok', model: 'm' }]);
+    expect(await w.act('settings.live.recheck', {})).toEqual({ changed: ['settings.live'] });
+    expect((await w.parts()).map((part) => part.status?.status)).toEqual([
+        { state: 'checking' },
+        { state: 'ok', model: 'm' },
+    ]);
+    expect(runs.at(-1), 'checked again with unchanged settings').toBe('http://up');
+    expect(runs).toHaveLength(4);
 });
 
 test('a source that edits saves a typed value and sets it, renames and removes, and its options are fetched again', async () => {

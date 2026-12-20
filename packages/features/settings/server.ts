@@ -121,6 +121,8 @@ export type PickSource = {
     key(at: LiveContext): string;
     // Rejects when the options can't be had; none are listed then, and the next read asks again.
     options(at: LiveContext): Promise<readonly PickOption[]>;
+    // Typed values are secrets: drawn masked and never matched against options.
+    secret?: true;
     // Saves typed `value` as a new option: the value to set, or a rejection reason.
     create?(at: LiveContext, value: string): Promise<{ value: string } | { rejected: string }>;
     // Resolve to a rejection reason, or null on success.
@@ -486,6 +488,7 @@ export function settingsFeature(
                     {
                         options: (resultOf(key) as readonly PickOption[] | undefined) ?? null,
                         edits: source.create !== undefined,
+                        secret: source.secret === true,
                     },
                 ]),
             ),
@@ -680,6 +683,10 @@ export function settingsFeature(
                     on,
                 );
                 return refused === null ? { changed: [VIEW, LIVE_VIEW, ...followRange] } : { rejected: refused };
+            },
+            'settings.live.recheck': async (context) => {
+                results.delete(context.user.handle);
+                return { changed: [LIVE_VIEW] };
             },
             'settings.pick.create': async (context, { setting, level, value }) => {
                 const pick = pickOf(setting);

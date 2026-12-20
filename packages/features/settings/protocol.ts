@@ -209,8 +209,8 @@ export const LIVE_VIEW = 'settings.live';
 export type PickOption = { value: string; label: string };
 
 // `options`: none until fetched. `edits`: the source saves a typed value as a new option, and renames and removes
-// options (`settings.pick.*`).
-export type PickList = { options: readonly PickOption[] | null; edits: boolean };
+// options (`settings.pick.*`). `secret`: a typed value is a secret, never drawn or matched against options.
+export type PickList = { options: readonly PickOption[] | null; edits: boolean; secret: boolean };
 
 export type ConnectionStatus =
     | { state: 'checking' }
@@ -416,6 +416,8 @@ export const actions = {
         label: v.pipe(v.string(), v.minLength(1)),
     }),
     'settings.pick.remove': v.object({ setting: v.string(), value: v.string() }),
+    // Fetches LIVE_VIEW's options and status again, though the settings they read are unchanged.
+    'settings.live.recheck': v.object({}),
 } satisfies ActionSchemas;
 
 const pathSettings = new Map(

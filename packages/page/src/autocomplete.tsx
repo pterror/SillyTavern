@@ -85,6 +85,8 @@ export function Autocomplete(props: {
     onOpen: (open: boolean) => void;
     onChoose: (value: string) => void;
     renderItem?: (value: string) => JSX.Element;
+    // Draws the typed text as a password field does.
+    masked?: boolean;
 }) {
     const { focusActions } = useUi();
     const [active, setActive] = createSignal<string | undefined>(undefined);
@@ -141,7 +143,7 @@ export function Autocomplete(props: {
                         detach();
                     };
                 })}
-                type="text"
+                type={props.masked === true ? 'password' : 'text'}
                 class={props.class}
                 maxlength={props.maxLength}
                 placeholder={props.placeholder}
@@ -157,7 +159,7 @@ export function Autocomplete(props: {
                         ? `${listId}-${encodeURIComponent(active()!)}`
                         : undefined
                 }
-                autocomplete="off"
+                autocomplete={props.masked === true ? 'new-password' : 'off'}
                 onFocus={() => props.onOpen(true)}
                 onBlur={() => props.onOpen(false)}
                 onInput={(event) => {

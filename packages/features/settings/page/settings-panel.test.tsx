@@ -683,6 +683,7 @@ test("a pick lists its source's options by label, narrows them as typed, and set
                     { value: 'llama-8b', label: 'Llama 8B' },
                 ],
                 edits: false,
+                secret: false,
             },
         },
         status: null,
@@ -707,7 +708,9 @@ test("a pick lists its source's options by label, narrows them as typed, and set
 
 test('a pick whose source edits saves typed text as a new entry, and renames and removes entries', async () => {
     const live: LiveView = {
-        picks: { 'connection/secret': { options: [{ value: 'id-1', label: 'Work key' }], edits: true } },
+        picks: {
+            'connection/secret': { options: [{ value: 'id-1', label: 'Work key' }], edits: true, secret: true },
+        },
         status: null,
     };
     const values = { 'connection/type': 'openai_compatible', 'connection/secret': 'id-1' };
@@ -718,9 +721,16 @@ test('a pick whose source edits saves typed text as a new entry, and renames and
         live,
     );
     const input = host.querySelector<HTMLInputElement>('#page_connection_secret')!;
+    input.blur();
+    flushSync();
     expect(input.value, 'the label, never the id').toBe('Work key');
+    expect(input.type, 'a label is drawn as text').toBe('text');
     typeInto(host, 'page_connection_secret', 'sk-new');
-    expect(optionTexts(), 'the typed key is not echoed').toEqual(['Save what you typed as a new entry']);
+    expect(input.type, 'a typed key is masked').toBe('password');
+    expect(optionTexts(), 'the typed key is neither echoed nor matched, and comes first').toEqual([
+        'Save what you typed as a new entry',
+        'Work key',
+    ]);
     clickOption(0);
     await settle();
     expect(sent.at(-1)).toEqual({
@@ -815,4 +825,41 @@ test('a page shows as buttons the commands declaring its tag and the connected b
     expect(buttons()).toEqual(['test.any', 'test.router']);
     host.querySelector<HTMLElement>('[data-command="test.router"]')!.click();
     expect(ran).toEqual(['router']);
+});
+
+test('a settings page asks for its options and status again when the window is focused or its tab reselected', () => {
+    const [active, setActive] = createSignal(true);
+    const { client, sent } = stand(viewOf());
+    const host = document.createElement('div');
+    document.body.append(host);
+    render(
+        () => (
+            <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
+                <TabProvider
+                    value={{
+                        id: 'settings',
+                        session: () => 's',
+                        client,
+                        active,
+                        openPage: async () => ({ error: 'no tabs' }),
+                    }}
+                >
+                    <SettingsPage tag="connection" levels={<LevelSlider />} />
+                </TabProvider>
+            </UiProvider>
+        ),
+        host,
+    );
+    flushSync();
+    const rechecks = () => sent.filter((each) => each.type === 'settings.live.recheck').length;
+    expect(rechecks()).toBe(0);
+    window.dispatchEvent(new Event('focus'));
+    expect(rechecks()).toBe(1);
+    setActive(false);
+    flushSync();
+    window.dispatchEvent(new Event('focus'));
+    expect(rechecks(), 'not while its tab is hidden').toBe(1);
+    setActive(true);
+    flushSync();
+    expect(rechecks()).toBe(2);
 });
