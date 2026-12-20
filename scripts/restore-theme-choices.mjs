@@ -21,7 +21,7 @@ For each converted store under data/ (or --data-root, --user):
 - each connection profile preset an earlier run made states the connection type, mode, URL, model and secret of
   its upstream profile where it states none or ""
 - each level (user, tab, device, world, character, group, bookmark, chat) that chose a theme, sampler preset or
-  template switches it on again, unless it already switches one of that kind on
+  template switches it on again, unless it already switches one of that kind on or off
 - each connection upstream's set-aside settings kept per source becomes a preset unless a preset states it
 - the user switches on its chosen connection profile, removing its own statements of the settings that preset states
   (if already switched on, only those of settings this run gave the preset);
@@ -49,7 +49,7 @@ const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('
 const { CHAT_STATEMENTS, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
 const { ORDER, VALUE, presetId, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
-const { SECTIONS, SECTION_LABELS, biasPresetNamed, holdsSection, presetDraft, presetsFromFiles, presetsIn, sectionStatements, switchStatement } = await import('../src/settings-model/presets.js');
+const { SECTIONS, SECTION_LABELS, biasPresetNamed, holdsSection, presetDraft, presetsFromFiles, presetsIn, switchStatement } = await import('../src/settings-model/presets.js');
 const { profilePresets, secretKeyOf } = await import('../src/settings-model/settings-compat.js');
 const { upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
 const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_SECRET, CONNECTION_TYPE, CONNECTION_URL } = await import('../public/scripts/settings.js');
@@ -58,8 +58,7 @@ const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { schemaOf } = await import('../public/scripts/setting-schemas.js');
-const { THEME_FIELDS } = await import('../public/scripts/theme-fields.js');
-const { CHAT_CHOICE, CHOICE, asideConnectionManager, asideSettings, formerBindings, formerConnections, formerProfiles, formerRecords, presetNamed, presetOfRecord, proxiesOf, upstreamConnections, withOriginalConnection } = await import('./former-choices.mjs');
+const { CHAT_CHOICE, CHOICE, asideConnectionManager, originalTheme, asideSettings, formerBindings, formerConnections, formerProfiles, formerRecords, presetNamed, presetOfRecord, proxiesOf, upstreamConnections, withOriginalConnection } = await import('./former-choices.mjs');
 const { SecretManager } = await import('../src/endpoints/secrets.js');
 setStoreEngine(() => loadEngine().binding);
 
@@ -717,10 +716,7 @@ async function restore(store, handle, root, say) {
         const fallback = /** @type {any} */ (schemaOf(name))?.default;
         return JSON.stringify(value) === JSON.stringify(fallback) || (channels(value) !== undefined && channels(value) === channels(fallback));
     };
-    /** Upstream's theme settings (`power_user`), as the settings they are. */
-    const upstreamTheme = original?.power_user && typeof original.power_user === 'object'
-        ? sectionStatements('theme', Object.fromEntries(THEME_FIELDS.filter(key => Object.hasOwn(original.power_user, key)).map(key => [key, original.power_user[key]])))
-        : {};
+    const upstreamTheme = originalTheme(root, original);
 
     /**
      * Restores the user's theme settings and connection where nothing gives them now: from the list the conversion
@@ -753,7 +749,7 @@ async function restore(store, handle, root, say) {
     };
 
     /**
-     * Appends a switch for each pre-preset choice unless the list already switches on a preset of that section.
+     * Appends a switch for each pre-preset choice unless the list already switches a preset of that section on or off.
      * @param {Statement[]} list
      * @param {Record<string, unknown>} choices ref by section
      * @param {string} label
@@ -763,7 +759,7 @@ async function restore(store, handle, root, say) {
         let out = list;
         for (const [section, ref] of Object.entries(choices)) {
             if (typeof ref !== 'string' || ref === '') continue;
-            if (out.some(statement => statement.value === true && statement.aspect.startsWith(SWITCH) && holdsSection(section, singlesOf({ statements: presets.get(statement.aspect.slice(SWITCH.length)) ?? [] })))) continue;
+            if (out.some(statement => typeof statement.value === 'boolean' && statement.aspect.startsWith(SWITCH) && holdsSection(section, singlesOf({ statements: presets.get(statement.aspect.slice(SWITCH.length)) ?? [] })))) continue;
             const record = former.chosen(section, ref);
             if (!record) {
                 notes.push(`skipped ${label} ${section}=${q(former.nameOf(ref))}`);
@@ -788,16 +784,19 @@ async function restore(store, handle, root, say) {
     };
 
     /**
-     * Removes default-valued theme colors not in `written` (all of them if `written` is null).
+     * Removes default-valued theme colors not in `written` (all of them if `written` is null) or `kept`, by value
+     * (restore-theme-colors.mjs states upstream's).
      * @param {Statement[]} list
      * @param {Statement[] | null} written
      * @param {string} label
+     * @param {Record<string, unknown>} [kept]
      */
-    const unpinned = (list, written, label) => {
+    const unpinned = (list, written, label, kept = {}) => {
         const had = new Set((written ?? []).map(singleOf).filter(name => name !== undefined));
         const taken = list.filter(statement => {
             const name = singleOf(statement);
             return name !== undefined && COLORS.includes(name) && !had.has(name) && channels(statement.value) !== undefined
+                && channels(statement.value) !== channels(kept[name])
                 && channels(statement.value) === channels(/** @type {any} */ (schemaOf(name))?.default);
         });
         for (const statement of taken) say(`removed ${label} ${singleOf(statement)}`);
@@ -850,7 +849,7 @@ async function restore(store, handle, root, say) {
         const profile = await chosenProfile(lib, user) ?? manager?.selectedProfile;
         if (choices.theme === undefined && typeof original?.power_user?.theme === 'string') choices.theme = original.power_user.theme;
         const picked = typeof profile === 'string' && profile !== '' ? newKey(`preset:profile:${profile}`) : inUseKey;
-        let list = withLost(withConnection(unpinned(choosing(now, choices, 'user', notes), written, 'user'), picked), written);
+        let list = withLost(withConnection(unpinned(choosing(now, choices, 'user', notes), written, 'user', upstreamTheme), picked), written);
         if (!Object.hasOwn(effective(list), CONNECTION_TYPE.name)) list = withConnection(list, originalInUse);
         if (list !== now) changes.push([LIST, list]);
         writes.push([user, changes, 'user']);
