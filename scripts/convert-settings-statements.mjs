@@ -932,7 +932,7 @@ const CHANGES = [
         const touches = touchesFolded(list);
         if (where.kind === 'preset') {
             const out = touches ? foldedPreset(list) : list;
-            if (out !== list) note('presets: chat completion texts moved to shared settings');
+            if (out !== list) for (const name of Object.keys(FOLDED).filter(each => list.some(statement => singleOf(statement) === each))) note(`moved preset ${name} -> ${FOLDED[name].setting}`);
             return out;
         }
         const before = catalogOf(key => where.presets.get(key));
@@ -950,7 +950,7 @@ const CHANGES = [
                 if (setting !== 'user_prompt_bias') wanted[setting] = value;
                 else if (value !== '' && old(CHAT_SOURCE) === 'claude') {
                     const bias = old(setting);
-                    if (typeof bias === 'string' && bias !== '' && bias !== value) note('user: dropped Claude prefill (Start Reply With already set)');
+                    if (typeof bias === 'string' && bias !== '' && bias !== value) note(`dropped user ${name} kept=${setting}`);
                     else wanted[setting] = value;
                 }
             }
@@ -962,7 +962,7 @@ const CHANGES = [
             for (const [setting, value] of Object.entries(wanted)) {
                 if (JSON.stringify(resolveField([{ level: 'user', statements: out }], setting, after).value) === JSON.stringify(value)) continue;
                 out = stating(out, setting, value);
-                note(`user: ${setting} set as ${chat ? 'chat' : 'text'} completion read it`);
+                note(`set user ${setting} mode=${chat ? 'chat' : 'text'}`);
             }
             if (Object.keys(oldTexts).length && resolveField([{ level: 'user', statements: out }], 'sysprompt/enabled', after).value !== true) {
                 out = stating(out, 'sysprompt/enabled', true);
@@ -976,13 +976,13 @@ const CHANGES = [
             if (Object.hasOwn(FOLDED, name)) {
                 out = out.filter(s => s !== statement);
                 if (chat && typeof statement.value === 'string') out = stating(out, FOLDED[name].setting, statement.value);
-                note(`${where.kind}: ${name} ${chat ? 'moved to shared setting' : 'dropped'}`);
+                note(chat ? `moved ${where.kind} ${name} -> ${FOLDED[name].setting}` : `dropped ${where.kind} ${name}`);
             } else if (name === PROMPTS) {
                 const folded = foldedPrompts(statement.value);
                 if (!Object.keys(folded.texts).length) continue;
                 out = stating(out, PROMPTS, folded.prompts);
                 if (chat) for (const [setting, text] of Object.entries(folded.texts)) out = stating(out, setting, text);
-                note(`${where.kind}: main/post-history prompts ${chat ? 'moved to system prompt' : 'made markers'}`);
+                note(chat ? `moved ${where.kind} ${PROMPTS} -> ${Object.keys(folded.texts).join(',')}` : `converted ${where.kind} ${PROMPTS} ${Object.keys(folded.texts).join(',')}=marker`);
             }
         }
         return out;
@@ -1020,7 +1020,7 @@ const CHANGES = [
                 if (wanted[name] === undefined) continue;
                 if (JSON.stringify(resolveField([{ level: 'user', statements: out }], name, after).value) === JSON.stringify(wanted[name])) continue;
                 out = stating(out, name, wanted[name]);
-                note(`user: ${name} set as read with instruct ${userOn ? 'on' : 'off'}`);
+                note(`set user ${name} instruct=${userOn ? 'on' : 'off'}`);
             }
             return JSON.stringify(out) === JSON.stringify(list) ? list : out;
         }
@@ -1322,7 +1322,7 @@ function connectionNow(list, where) {
         const active = proxied ? undefined : secrets.activeOf(secretKeyOf(picked.type, picked.mode, read('connection/chat/vertexai/auth_mode')), chosen);
         if (active !== undefined) {
             out = stating(out, SECRET, active);
-            note(active ? `${where.kind}: stated upstream's active secret for the type's key` : `${where.kind}: stated no secret (type's key has none active; resolved secret is another key's)`);
+            note(`set ${where.kind} ${SECRET}=${active ? 'active' : 'none'}`);
         } else if (!proxied && (where.kind === 'place' || where.kind === 'chat') && ownValue(out, SECRET) === undefined) {
             // A place's resolution path is only known at read time, so a place stating a type pins its secret too;
             // otherwise another place's secret (possibly for another key) could be sent.
@@ -1686,7 +1686,7 @@ async function convertStore(store, handle) {
         const opened = await lastOpened(lib, userEntity.id, list, formerLastOpened);
         if (opened) {
             if (opened.list !== list) console.log(`  ${label}: world_info/last_opened = ${JSON.stringify(opened.key)}`);
-            if (opened.clear) console.log(`  ${label}: cleared old last-opened book record`);
+            if (opened.clear) console.log(`  ${label}: removed book_choice:2`);
             list = opened.list;
         }
         if (Object.keys(userOld).length) changes.push([SETTINGS_FIELD, held(list)]);
@@ -1832,7 +1832,7 @@ async function convertChats(store, where) {
                     const own = {};
                     for (const key of keys) {
                         if (here.has(key)) own[nameOf(key)] = here.get(key);
-                        else note('dropped chat message revert of an inherited key (not expressible as statements)');
+                        else note(`dropped chat message revert=${nameOf(key)}`);
                     }
                     const old = ownList(own, aboveState, label);
                     queue.push([message, {

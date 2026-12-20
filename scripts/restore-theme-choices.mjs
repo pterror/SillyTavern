@@ -20,7 +20,11 @@ For each converted store under data/ (or --data-root, --user):
   its name); connection presets state upstream's active secret for their type if they name none
 - each level (user, tab, device, world, character, group, bookmark, chat) that chose a theme, sampler preset or
   template switches it on again, unless it already switches one of that kind on
-- the user switches on its chosen connection profile, removing its own statements of the settings that preset states
+- each connection upstream's set-aside settings kept per source becomes a preset unless a preset states it
+- the user switches on its chosen connection profile, removing its own statements of the settings that preset states;
+  where the user is then given no connection, the one it had at the conversion, else upstream's in use
+- theme settings nothing gives the user are restored from the list the conversion wrote, else from upstream's,
+  and upstream's chosen theme is switched on where the user chose none
 - old chat choice keys are removed
 - theme colors at their default, added since the conversion, are removed
 Prints one change per line, by setting and preset name, never values. Idempotent. Stop the server first.`;
@@ -41,7 +45,7 @@ const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('
 const { CHAT_STATEMENTS, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
 const { ORDER, presetId, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
-const { SECTIONS, SECTION_LABELS, biasPresetNamed, holdsSection, presetDraft, presetsFromFiles, presetsIn, switchStatement } = await import('../src/settings-model/presets.js');
+const { SECTIONS, SECTION_LABELS, biasPresetNamed, holdsSection, presetDraft, presetsFromFiles, presetsIn, sectionStatements, switchStatement } = await import('../src/settings-model/presets.js');
 const { profilePresets, secretKeyOf } = await import('../src/settings-model/settings-compat.js');
 const { upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
 const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_SECRET, CONNECTION_TYPE, CONNECTION_URL } = await import('../public/scripts/settings.js');
@@ -50,7 +54,8 @@ const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { schemaOf, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { CHAT_CHOICE, CHOICE, asideConnectionManager, formerBindings, formerConnections, formerProfiles, formerRecords, presetNamed, presetOfRecord, proxiesOf } = await import('./former-choices.mjs');
+const { THEME_FIELDS } = await import('../public/scripts/theme-fields.js');
+const { CHAT_CHOICE, CHOICE, asideConnectionManager, asideSettings, formerBindings, formerConnections, formerProfiles, formerRecords, presetNamed, presetOfRecord, proxiesOf, upstreamConnections } = await import('./former-choices.mjs');
 const { SecretManager } = await import('../src/endpoints/secrets.js');
 setStoreEngine(() => loadEngine().binding);
 
@@ -621,6 +626,100 @@ async function restore(store, handle, root, say) {
         for (const skip of sourceDrafts.skipped.filter(each => each.of === source.profile.id)) say(skippedLine(`connection ${q(source.type)}`, skip));
     }
 
+    // Upstream's own connections, from the settings set aside: a preset each, named as a kept per-source connection
+    // is, unless a preset states that connection. The one upstream had in use is switched on where the user has no
+    // connection (`withConnection`).
+    const original = asideSettings(root);
+    /** @type {string | undefined} */
+    let originalInUse;
+    const coreOf = (/** @type {Statement[]} */ statements) => {
+        const stated = singlesOf({ statements });
+        return JSON.stringify([CONNECTION_TYPE, CONNECTION_MODE, CONNECTION_URL, CONNECTION_MODEL].map(setting => stated[setting.name] ?? null));
+    };
+    const upstream = original ? upstreamConnections(original) : [];
+    for (const connection of upstream) {
+        const key = newKey(`preset:upstream:${connection.type}:${connection.values[CONNECTION_MODE.name] ?? ''}`);
+        const statements = singles(connection.values);
+        const same = presets.has(key) ? key : [...presets].find(([, stated]) => coreOf(stated) === coreOf(statements))?.[0];
+        if (same !== undefined) {
+            if (connection.active) originalInUse = same;
+            continue;
+        }
+        const draft = presetDraft(key, '', statements);
+        withActiveSecret(draft);
+        const model = connection.values[CONNECTION_MODEL.name];
+        const base = upstream.filter(each => each.type === connection.type).length > 1 && typeof model === 'string' ? `${connection.type} connection (${model})` : `${connection.type} connection`;
+        let name = base;
+        for (let n = 2; names.has(name); n++) name = `${base} ${n}`;
+        draft.values.name = name;
+        add(draft);
+        if (connection.active) originalInUse = key;
+        say(`created preset ${q(name)}`);
+    }
+
+    /**
+     * Single-setting values `list` gives, its own or by the presets it switches on, closest first.
+     * @param {Statement[]} list
+     * @returns {Record<string, unknown>}
+     */
+    const effective = list => {
+        /** @type {Record<string, unknown>} */
+        const out = {};
+        const seen = new Set();
+        const read = (/** @type {Statement[]} */ statements) => {
+            for (const statement of statements) {
+                const name = singleOf(statement);
+                if (name !== undefined && !Object.hasOwn(out, name)) out[name] = statement.value;
+            }
+            for (const statement of statements) {
+                const key = statement.value === true && statement.aspect.startsWith(SWITCH) ? statement.aspect.slice(SWITCH.length) : undefined;
+                if (key === undefined || seen.has(key)) continue;
+                seen.add(key);
+                read(presets.get(key) ?? []);
+            }
+        };
+        read(list);
+        return out;
+    };
+    const atDefault = (/** @type {string} */ name, /** @type {unknown} */ value) => {
+        const fallback = /** @type {any} */ (schemaOf(name))?.default;
+        return JSON.stringify(value) === JSON.stringify(fallback) || (channels(value) !== undefined && channels(value) === channels(fallback));
+    };
+    /** Upstream's theme settings (`power_user`), as the settings they are. */
+    const upstreamTheme = original?.power_user && typeof original.power_user === 'object'
+        ? sectionStatements('theme', Object.fromEntries(THEME_FIELDS.filter(key => Object.hasOwn(original.power_user, key)).map(key => [key, original.power_user[key]])))
+        : {};
+
+    /**
+     * Restores the user's theme settings and connection where nothing gives them now: from the list the conversion
+     * wrote, else from upstream's settings. A connection is restored whole, only where no connection type is given.
+     * @param {Statement[]} list
+     * @param {Statement[] | null} written
+     */
+    const withLost = (list, written) => {
+        let out = list;
+        const restore = (/** @type {Statement[]} */ statements) => {
+            if (!statements.length) return;
+            for (const statement of statements) say(`restored user ${singleOf(statement)}`);
+            out = [...out, ...statements];
+        };
+        const converted = (written ?? []).filter(statement => singleOf(statement) !== undefined);
+        if (!Object.hasOwn(effective(out), CONNECTION_TYPE.name)) {
+            const connection = converted.filter(statement => String(singleOf(statement)).startsWith('connection/'));
+            if (connection.some(statement => singleOf(statement) === CONNECTION_TYPE.name)) restore(connection);
+        }
+        const given = effective(out);
+        /** @type {Map<string, unknown>} */
+        const theme = new Map();
+        for (const statement of converted) {
+            const name = String(singleOf(statement));
+            if (holdsSection('theme', { [name]: true }) && !theme.has(name)) theme.set(name, statement.value);
+        }
+        for (const [name, value] of Object.entries(upstreamTheme)) if (!theme.has(name)) theme.set(name, value);
+        restore(singles(Object.fromEntries([...theme].filter(([name, value]) => !Object.hasOwn(given, name) && !atDefault(name, value)))));
+        return out;
+    };
+
     /**
      * Appends a switch for each pre-preset choice unless the list already switches on a preset of that section.
      * @param {Statement[]} list
@@ -674,14 +773,13 @@ async function restore(store, handle, root, say) {
     };
 
     /**
-     * Appends a switch for the chosen profile's preset, else the in-use connection's, unless the list already switches
-     * it. Removes the list's own statements of connection settings that preset states, as applying a preset does.
+     * Appends a switch for the connection preset `key` (the chosen profile's, else the in-use connection's) unless the
+     * list already switches it. Removes the list's own statements of connection settings that preset states, as applying
+     * a preset does.
      * @param {Statement[]} list
-     * @param {unknown} profile chosen profile id
+     * @param {string | undefined} key
      */
-    const withConnection = (list, profile) => {
-        const chosen = typeof profile === 'string' && profile !== '';
-        const key = chosen ? newKey(`preset:profile:${profile}`) : inUseKey;
+    const withConnection = (list, key) => {
         if (key === undefined || !presets.has(key) || list.some(statement => statement.aspect === `${SWITCH}${key}`)) return list;
         const gives = new Set(Object.keys(singlesOf({ statements: presets.get(key) ?? [] })).filter(name => name.startsWith('connection/')));
         const taken = list.filter(statement => gives.has(String(singleOf(statement))));
@@ -715,7 +813,11 @@ async function restore(store, handle, root, say) {
         const { written } = await aroundConversion(lib, user.id, LIST, session);
         /** @type {string[]} */
         const notes = [];
-        const list = withConnection(unpinned(choosing(now, choices, 'user', notes), written, 'user'), await chosenProfile(lib, user) ?? manager?.selectedProfile);
+        const profile = await chosenProfile(lib, user) ?? manager?.selectedProfile;
+        if (choices.theme === undefined && typeof original?.power_user?.theme === 'string') choices.theme = original.power_user.theme;
+        const picked = typeof profile === 'string' && profile !== '' ? newKey(`preset:profile:${profile}`) : inUseKey;
+        let list = withLost(withConnection(unpinned(choosing(now, choices, 'user', notes), written, 'user'), picked), written);
+        if (!Object.hasOwn(effective(list), CONNECTION_TYPE.name)) list = withConnection(list, originalInUse);
         if (list !== now) changes.push([LIST, list]);
         writes.push([user, changes, 'user']);
         notesOf.set(user, notes);

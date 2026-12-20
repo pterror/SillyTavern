@@ -13,6 +13,8 @@ import { SECTION_LABELS, holdsSection, presetsFromFiles } from '../src/settings-
 import { BUNDLE_FOLDERS } from '../src/bundle-files.js';
 import { FILES_ASIDE } from '../src/settings-store.js';
 import { apiOfConnectionType } from '../src/settings-model/connection-catalogs.js';
+import { CONNECTION_TYPES, connectionOfPage, modeOf, pickersOf, typeOfPickers } from '../public/scripts/connection-settings.js';
+import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from '../public/scripts/settings.js';
 
 export const FORMER_TYPES = Object.freeze([TYPE.samplerPreset, TYPE.template, TYPE.theme]);
 
@@ -333,6 +335,66 @@ export async function proxiesOf(lib, entitiesOf) {
     const out = [];
     for await (const entity of entitiesOf(lib, TYPE.proxy)) {
         if (entity.values.some((/** @type {any} */ v) => v.field === DEFINED)) out.push({ name: entity.key, ...(await readEntity(lib, entity)).values });
+    }
+    return out;
+}
+
+/**
+ * Upstream settings set aside in FILES_ASIDE (fe0c05c9b): the settings folder's files by top-level key, else
+ * settings.json. Read without `readAllSettings`, which would migrate settings.json into a folder there.
+ * @param {string} root user folder
+ * @returns {Record<string, any> | undefined}
+ */
+export function asideSettings(root) {
+    const read = (/** @type {string} */ file) => {
+        try {
+            return JSON.parse(fs.readFileSync(file, 'utf8'));
+        } catch {
+            return undefined;
+        }
+    };
+    const folder = path.join(root, FILES_ASIDE, 'settings');
+    if (fs.existsSync(folder)) {
+        /** @type {Record<string, any>} */
+        const out = {};
+        for (const file of fs.readdirSync(folder).filter(name => name.endsWith('.json'))) {
+            const value = read(path.join(folder, file));
+            if (value !== undefined) out[file.slice(0, -'.json'.length)] = value;
+        }
+        return out;
+    }
+    const file = path.join(root, FILES_ASIDE, 'settings.json');
+    const settings = fs.existsSync(file) ? read(file) : undefined;
+    return settings && typeof settings === 'object' ? settings : undefined;
+}
+
+/**
+ * The connection upstream kept for each type it remembered a model or server for (upstream keeps a model per chat
+ * completion source and a URL per text completion type), and for the type in use: type, mode, URL and model, as
+ * `connectionOfPage` reads them with that type picked. The reverse proxy URL, which every chat completion source
+ * shares, is left out.
+ * @param {Record<string, any>} settings upstream settings
+ * @returns {{ type: string, active: boolean, values: Record<string, unknown> }[]}
+ */
+export function upstreamConnections(settings) {
+    const active = typeOfPickers(settings.main_api, settings.oai_settings?.chat_completion_source, settings.textgenerationwebui_settings?.type);
+    const out = [];
+    for (const [type, known] of Object.entries(CONNECTION_TYPES)) {
+        const modes = /** @type {('chat' | 'text')[]} */ (known.api || known.kobold ? [modeOf(type, undefined)] : [known.chat && 'chat', known.text && 'text'].filter(Boolean));
+        for (const mode of modes) {
+            const pickers = pickersOf(type, mode, false);
+            const page = { ...settings, main_api: pickers.main_api, oai_settings: { ...settings.oai_settings, chat_completion_source: pickers.source }, textgenerationwebui_settings: { ...settings.textgenerationwebui_settings, type: pickers.textType } };
+            const read = connectionOfPage(page);
+            if (read[CONNECTION_TYPE.name] !== type) continue;
+            /** @type {Record<string, unknown>} */
+            const values = { [CONNECTION_TYPE.name]: type };
+            if (read[CONNECTION_MODE.name] !== undefined) values[CONNECTION_MODE.name] = read[CONNECTION_MODE.name];
+            const sharedProxy = mode === 'chat' && known.chat !== 'custom' && known.chat !== 'azure_openai';
+            if (!sharedProxy && typeof read[CONNECTION_URL.name] === 'string' && read[CONNECTION_URL.name] !== '') values[CONNECTION_URL.name] = read[CONNECTION_URL.name];
+            if (typeof read[CONNECTION_MODEL.name] === 'string' && read[CONNECTION_MODEL.name] !== '') values[CONNECTION_MODEL.name] = read[CONNECTION_MODEL.name];
+            const isActive = active?.type === type && (modes.length === 1 || active.mode === mode);
+            if (isActive || values[CONNECTION_URL.name] !== undefined || values[CONNECTION_MODEL.name] !== undefined) out.push({ type, active: isActive, values });
+        }
     }
     return out;
 }
