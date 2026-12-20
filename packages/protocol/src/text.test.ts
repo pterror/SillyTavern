@@ -42,6 +42,11 @@ test('segmentsOf reads marks only where they are well formed', () => {
         { plain: ' now' },
     ]);
     expect(segmentsOf('`x` [keys:a.b]')).toEqual([{ code: [{ plain: 'x' }] }, { plain: ' ' }, { keys: 'a.b' }]);
+    expect(segmentsOf('`` ```text``` `` and `` `x` ``')).toEqual([
+        { code: [{ plain: '```text```' }] },
+        { plain: ' and ' },
+        { code: [{ plain: '`x`' }] },
+    ]);
 });
 
 test('a Text travels as { text, holes } and comes back the same', () => {

@@ -5,8 +5,9 @@
 const TEXT = Symbol.for('st.text');
 
 const HOLE = /\$\{(\d+)\}/g;
-// A hole, a command's keys, an emphasis (no space just inside its stars) or code, in a template's static parts.
-const MARK = /\$\{(\d+)\}|\[keys:([^\]\s]+)\]|\*([^*\s](?:[^*]*[^*\s])?)\*|`([^`]+)`/g;
+// A hole, a command's keys, an emphasis (no space just inside its stars) or code, in a template's static parts. Code
+// in double backticks may hold single ones, as in markdown: ``` `` ```text``` `` ```.
+const MARK = /\$\{(\d+)\}|\[keys:([^\]\s]+)\]|\*([^*\s](?:[^*]*[^*\s])?)\*|`` (.+?) ``|`([^`]+)`/g;
 
 /**
  * @param {unknown} strings
@@ -85,7 +86,7 @@ export function segmentsOf(template) {
     let last = 0;
     for (const match of template.matchAll(MARK)) {
         if (match.index > last) out.push({ plain: template.slice(last, match.index) });
-        const [hole, keys, emphasis, code] = [match.at(1), match.at(2), match.at(3), match.at(4)];
+        const [hole, keys, emphasis, code] = [match.at(1), match.at(2), match.at(3), match.at(4) ?? match.at(5)];
         if (hole !== undefined) out.push({ hole: Number(hole) });
         else if (keys !== undefined) out.push({ keys });
         else if (emphasis !== undefined) out.push({ emphasis: holesIn(emphasis) });
