@@ -1,7 +1,7 @@
 import { Show, createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { expect, test, vi } from 'vite-plus/test';
-import { UiProvider } from '../src/context.ts';
+import { UiProvider, untranslated } from '../src/context.ts';
 import type { Ui } from '../src/context.ts';
 import { createWindow } from '../src/client.ts';
 import { testCommands } from '../src/focus-actions.ts';
@@ -20,7 +20,7 @@ test.each([false, true])('opens a floating element only while connected (connect
     const ui: Ui = {
         ...testCommands(),
         client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
-        t: (text) => text,
+        t: untranslated,
     };
     const dispose = render(
         () => (
@@ -59,7 +59,7 @@ test("consumes Escape when close returns a setter's false value", () => {
     const ui: Ui = {
         ...testCommands(),
         client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
-        t: (text) => text,
+        t: untranslated,
     };
     const closeParent = vi.fn();
     const unregister = ui.commands.register([
@@ -120,7 +120,7 @@ test('tells the page a suggestion list closed, while it is still in the page, wh
     const ui: Ui = {
         ...testCommands(),
         client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
-        t: (text) => text,
+        t: untranslated,
     };
     const dispose = render(
         () => (

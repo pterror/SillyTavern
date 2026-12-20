@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
+import { textString } from '@st/protocol/text';
 import { DRAWER_FIELDS, PAGE_PATHS, PAGE_TAGS, PLACES, SETTINGS, TAGS } from './settings-index.js';
 
 import type {
@@ -446,32 +447,33 @@ const pathSettings = new Map(
 export const settingAtPath = (path: string): string | undefined => pathSettings.get(path);
 
 export function errorOf(field: Field, value: unknown, range: Range): string | null {
+    const label = textString(field.label);
     switch (field.kind) {
         case 'range':
         case 'number': {
-            if (typeof value !== 'number' || !Number.isFinite(value)) return `${field.label} must be a number.`;
-            if (field.whole === true && !Number.isInteger(value)) return `${field.label} must be a whole number.`;
-            if (range.min !== undefined && value < range.min) return `${field.label} must be at least ${range.min}.`;
-            if (range.max !== undefined && value > range.max) return `${field.label} must be at most ${range.max}.`;
+            if (typeof value !== 'number' || !Number.isFinite(value)) return `${label} must be a number.`;
+            if (field.whole === true && !Number.isInteger(value)) return `${label} must be a whole number.`;
+            if (range.min !== undefined && value < range.min) return `${label} must be at least ${range.min}.`;
+            if (range.max !== undefined && value > range.max) return `${label} must be at most ${range.max}.`;
             return null;
         }
         case 'checkbox':
-            return typeof value === 'boolean' ? null : `${field.label} must be on or off.`;
+            return typeof value === 'boolean' ? null : `${label} must be on or off.`;
         case 'text':
-            return typeof value === 'string' ? null : `${field.label} must be text.`;
+            return typeof value === 'string' ? null : `${label} must be text.`;
         case 'json':
             return value === null || (typeof value === 'object' && !Array.isArray(value))
                 ? null
-                : `${field.label} must be a JSON object or empty.`;
+                : `${label} must be a JSON object or empty.`;
         case 'select':
         case 'choice':
             return (field.options ?? []).some((option) => option.value === value)
                 ? null
-                : `${field.label} isn’t a valid choice.`;
+                : `${label} isn’t a valid choice.`;
         case 'pick':
-            if (field.many !== true) return typeof value === 'string' ? null : `${field.label} must be text.`;
+            if (field.many !== true) return typeof value === 'string' ? null : `${label} must be text.`;
             return Array.isArray(value) && value.every((each) => typeof each === 'string')
                 ? null
-                : `${field.label} must be a list of texts.`;
+                : `${label} must be a list of texts.`;
     }
 }

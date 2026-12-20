@@ -2,7 +2,7 @@ import { render } from '@solidjs/web';
 import { flush } from 'solid-js';
 import { afterEach, expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
-import { TabProvider, UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider, untranslated } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { AnyPreset, PresetGroup, PresetsView } from '../protocol.ts';
 import { PresetList } from './PresetList.tsx';
@@ -57,7 +57,7 @@ function mount(storage: Storage | null = null) {
     document.body.append(host);
     const dispose = render(
         () => (
-            <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
+            <UiProvider value={{ client, ...testCommands(), t: untranslated }}>
                 <TabProvider
                     value={{
                         id: 'presets',

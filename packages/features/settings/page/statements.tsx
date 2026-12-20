@@ -5,6 +5,7 @@ import type { Cycle, Field, Predicate, PresetLevel, SettingsView, Statement } fr
 import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
 import { levelName } from '@st/protocol/levels';
+import type { Text } from '@st/protocol/text';
 import { typedValue } from './place.tsx';
 
 // Display text: a setting name, a comma-separated list of names, or the predicate as JSON.
@@ -156,7 +157,7 @@ export function Statements() {
 const MODE_NAMES = { chat: 'Chat completion', text: 'Text completion' } as const;
 
 // Tells apart fields with the same label, such as the temperatures of each mode and of NovelAI's own samplers.
-function qualifier(field: Field): string | undefined {
+function qualifier(field: Field): string | Text | undefined {
     if (field.backends?.length === 1 && field.backends[0] !== undefined) return BACKENDS[field.backends[0]];
     return field.mode === undefined ? undefined : MODE_NAMES[field.mode];
 }

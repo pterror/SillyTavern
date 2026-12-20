@@ -1,7 +1,7 @@
 import { createRoot, createSignal, flush as flushSync } from 'solid-js';
 import { render } from '@solidjs/web';
 import { expect, test, vi } from 'vite-plus/test';
-import { TabProvider, UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider, untranslated } from '@st/page/context';
 import type { ActionResult, Client } from '@st/page/client';
 import { testCommands } from '@st/page/focus-actions';
 import { WORLD_VIEW, OVERVIEW_VIEW } from '../protocol.ts';
@@ -28,7 +28,7 @@ function drawTab(compat: ReturnType<typeof worldbuildingCompat>, tab: Client, ac
     document.body.append(host);
     const dispose = render(
         () => (
-            <UiProvider value={{ client: oldClient, ...testCommands(), t: (text) => text }}>
+            <UiProvider value={{ client: oldClient, ...testCommands(), t: untranslated }}>
                 <TabProvider
                     value={{
                         id: 'tab',

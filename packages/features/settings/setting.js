@@ -18,14 +18,10 @@
 /** @typedef {import('./settings-index.js').SettingData} SettingData */
 /** @typedef {import('./settings-index.js').Predicate} Predicate */
 
-/**
- * Makes on-screen text: plain words in sentence case, American spelling, no internal terms.
- * @param {TemplateStringsArray} strings
- * @param {...(Text | number)} values
- * @returns {Text}
- */
-export const text = (strings, ...values) =>
-    /** @type {Text} */ (strings.reduce((out, part, i) => `${out}${String(values[i - 1])}${part}`));
+// On-screen text: plain words in sentence case, American spelling, no internal terms.
+import { text } from '../../protocol/src/text.js';
+
+export { text };
 
 /**
  * Heading of each tag's page or section. Pages are queries over tags: a page is its page tag, a section the page tag

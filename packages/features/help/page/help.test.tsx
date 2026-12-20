@@ -5,7 +5,7 @@ import { expect, test } from 'vite-plus/test';
 import { PANEL_VIEW } from '../protocol.ts';
 import type { PanelView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
-import { TabProvider, UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider, untranslated } from '@st/page/context';
 import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
 import type { Command } from '@st/page/commands';
@@ -52,7 +52,7 @@ function stand() {
                     client: { ...client, send: async () => ({ ok: false, error: 'not the tab' }) },
                     commands,
                     focusActions: createFocusActions(createCommands(), (text) => text),
-                    t: (text) => text,
+                    t: untranslated,
                 }}
             >
                 <TabProvider

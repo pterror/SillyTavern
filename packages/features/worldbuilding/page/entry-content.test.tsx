@@ -1,7 +1,7 @@
 import { render } from '@solidjs/web';
 import { expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { UiProvider, untranslated } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { HoverCard } from '../protocol.ts';
 import { EntryContent } from './EntryContent.tsx';
@@ -40,7 +40,7 @@ test('includes aliases, keys, title and full body in previews', () => {
     const host = document.createElement('div');
     const dispose = render(
         () => (
-            <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
+            <UiProvider value={{ client, ...testCommands(), t: untranslated }}>
                 <TextPortsProvider value={testTextPorts}>
                     <EntryContent entry={entry} />
                 </TextPortsProvider>

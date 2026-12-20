@@ -2,7 +2,7 @@ import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import { afterEach, expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
-import { TabProvider, UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider, untranslated } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { AnyPreset, PresetsView } from '../protocol.ts';
 import { PICKER_SHOWN, PagePresets } from './PagePresets.tsx';
@@ -64,7 +64,7 @@ function mount(switches: Record<string, string>, members = ['connection/type', '
     document.body.append(host);
     const dispose = render(
         () => (
-            <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
+            <UiProvider value={{ client, ...testCommands(), t: untranslated }}>
                 <TabProvider
                     value={{
                         id: 'settings-connection',

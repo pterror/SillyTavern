@@ -3,6 +3,7 @@ import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
 import { getRequestHeaders } from './request-headers.js';
 import { attachNewPage, followChatTab, homeSession, sessionHeaderValue } from './tab-session.js';
 import { translate } from './i18n.js';
+import { isText, textString } from '../../packages/protocol/src/text.js';
 import { recentHistoryOldPage } from './recent-history.js';
 import { attributeMessagesToPersona } from './personas.js';
 import { adjustCrop } from './popup.js';
@@ -85,7 +86,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         tabs: tabsOldPage,
         characters: charactersPage,
         characterEditor: characterEditorPage,
-        t: (text, key) => translate(text, key ?? null),
+        t: (text, key) => (isText(text) ? textString(text, { translate: (textKey) => translate(textKey) }) : translate(text, key ?? null)),
         quietPrompt,
         currentChat,
         swipes,

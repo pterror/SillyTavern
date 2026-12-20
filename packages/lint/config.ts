@@ -57,9 +57,14 @@ export const lintConfig = {
             rules: { 'no-restricted-globals': 'off' },
         },
         // The page loads these unbundled, by repository path. settings-index.js imports every `settings.js`; each
-        // `settings.js` imports only setting.js (checked by scripts/settings-index.mjs).
+        // `settings.js` imports only setting.js (checked by scripts/settings-index.mjs), which imports only
+        // @st/protocol's text.js.
         {
-            files: ['packages/features/settings/settings-index.js', 'packages/features/*/settings.js'],
+            files: [
+                'packages/features/settings/settings-index.js',
+                'packages/features/settings/setting.js',
+                'packages/features/*/settings.js',
+            ],
             rules: { 'st/declared-imports': 'off' },
         },
         {

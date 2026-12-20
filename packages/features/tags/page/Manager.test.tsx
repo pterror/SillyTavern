@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
 import { createWindow } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { UiProvider, untranslated } from '@st/page/context';
 import { TagManager, createManager } from './Manager.tsx';
 import type { ManagerPorts, Row } from './types.ts';
 
@@ -42,7 +42,7 @@ function mount() {
         prune: vi.fn(async () => {}),
         leftRows: vi.fn(),
     };
-    const t = (text: string) => text;
+    const t = untranslated;
     const commands = createCommands();
     const ui = {
         t,

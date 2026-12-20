@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'solid-js';
 import type { Accessor } from 'solid-js';
+import { isText, textString } from '@st/protocol/text';
+import type { Text } from '@st/protocol/text';
 import type { Client } from './client.ts';
 import type { Commands } from './commands.ts';
 import type { FocusActions } from './focus-actions.ts';
@@ -9,8 +11,12 @@ export type Ui = {
     client: Client;
     commands: Commands;
     focusActions: FocusActions;
-    t: (text: string, key?: string) => string;
+    // Takes a Text until old code is off it: a Text is translated by its key.
+    t: (text: string | Text, key?: string) => string;
 };
+
+// A `t` for tests: every text in English.
+export const untranslated = (text: string | Text): string => (isText(text) ? textString(text) : text);
 
 const UiContext = createContext<Ui>();
 

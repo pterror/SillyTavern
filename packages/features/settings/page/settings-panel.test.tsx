@@ -8,7 +8,7 @@ import type { LiveView, Predicate, SettingsView } from '../protocol.ts';
 import { SETTINGS } from '../settings-index.js';
 import type { Backend, Mode } from '../settings-index.js';
 import type { Client } from '@st/page/client';
-import { TabProvider, UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider, untranslated } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import { LevelSlider } from './LevelSlider.tsx';
 import { CcOptions, CcSamplers, CcUtility } from './cc.tsx';
@@ -118,7 +118,7 @@ function mount(
     document.body.append(host);
     render(
         () => (
-            <UiProvider value={{ client: stood.client, ...commands, t: (text) => text }}>
+            <UiProvider value={{ client: stood.client, ...commands, t: untranslated }}>
                 <TabProvider
                     value={{
                         id: 'old',
@@ -845,7 +845,7 @@ test('a settings page asks for its options and status again when the window is f
     document.body.append(host);
     render(
         () => (
-            <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
+            <UiProvider value={{ client, ...testCommands(), t: untranslated }}>
                 <TabProvider
                     value={{
                         id: 'settings',

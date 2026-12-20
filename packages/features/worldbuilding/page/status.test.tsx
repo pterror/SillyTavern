@@ -1,7 +1,7 @@
 import { flush as flushSync } from 'solid-js';
 import { render } from '@solidjs/web';
 import { expect, test } from 'vite-plus/test';
-import { UiProvider } from '@st/page/context';
+import { UiProvider, untranslated } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { Client } from '@st/page/client';
 import type { CardSettings } from '../protocol.ts';
@@ -20,7 +20,7 @@ test("names the dot's status and explains all four patterns", () => {
     const host = document.createElement('div');
     const dispose = render(
         () => (
-            <UiProvider value={{ client: {} as Client, ...testCommands(), t: (text) => text }}>
+            <UiProvider value={{ client: {} as Client, ...testCommands(), t: untranslated }}>
                 <StatusDot status="found" />
                 <StatusLegend />
             </UiProvider>
@@ -49,7 +49,7 @@ test('changes status from the overview dot without opening the card', () => {
     const cardSettings = { version: '9', status: 'found' } as CardSettings;
     const dispose = render(
         () => (
-            <UiProvider value={{ client: {} as Client, ...testCommands(), t: (text) => text }}>
+            <UiProvider value={{ client: {} as Client, ...testCommands(), t: untranslated }}>
                 <WbProvider value={wb}>
                     <div onClick={() => cardClicks++}>
                         <StatusControl book="1" entry="2" name="Lamp" cardSettings={cardSettings} />

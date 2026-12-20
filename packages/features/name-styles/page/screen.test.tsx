@@ -2,7 +2,7 @@ import { flush as flushSync } from 'solid-js';
 import { render } from '@solidjs/web';
 import { expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
-import { TabProvider, UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider, untranslated } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { NameStyleState } from '@st/protocol/name-styles';
 import type { NameStyleView, EffectiveDeclaration } from '../protocol.ts';
@@ -126,7 +126,7 @@ function stand(view: NameStyleView) {
     document.body.append(host);
     render(
         () => (
-            <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
+            <UiProvider value={{ client, ...testCommands(), t: untranslated }}>
                 <TabProvider
                     value={{
                         id: 'look',

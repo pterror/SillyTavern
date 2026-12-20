@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
 import { createWindow } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { UiProvider, untranslated } from '@st/page/context';
 import { createControls } from './controls.ts';
 import type { ControlPorts, FilterView, SavedState, Tag } from './controls.ts';
 import { Search } from './Search.tsx';
@@ -73,7 +73,7 @@ function mount() {
                 move: async () => {},
             },
         };
-        const t = (text: string) => text;
+        const t = untranslated;
         const commands = createCommands();
         const ui = {
             t,

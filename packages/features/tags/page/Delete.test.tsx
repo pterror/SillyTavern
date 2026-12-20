@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
 import { createWindow } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { UiProvider, untranslated } from '@st/page/context';
 import { DeleteTag } from './Delete.tsx';
 import type { DeletePorts, MergeTag } from './Delete.tsx';
 
@@ -16,7 +16,7 @@ function mount(search: DeletePorts['search']) {
     const choose = vi.fn();
     const host = document.createElement('div');
     document.body.append(host);
-    const t = (text: string) => text;
+    const t = untranslated;
     const commands = createCommands();
     const ui = {
         t,

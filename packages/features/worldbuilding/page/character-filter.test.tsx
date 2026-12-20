@@ -1,7 +1,7 @@
 import { render } from '@solidjs/web';
 import { expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { UiProvider, untranslated } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { CharacterFilterView } from '../protocol.ts';
 import { CharacterFilterSentence } from './CharacterFilter.tsx';
@@ -30,7 +30,7 @@ test("renders a filter's tag by its thing or its key", () => {
     document.body.append(host);
     const dispose = render(
         () => (
-            <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
+            <UiProvider value={{ client, ...testCommands(), t: untranslated }}>
                 <CharacterFilterSentence filter={filter} adding={false} onChange={() => {}} onAdding={() => {}} />
             </UiProvider>
         ),

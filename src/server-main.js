@@ -307,9 +307,9 @@ app.use(userCssMiddleware);
 // The page can't read STRICT_SETTINGS from the environment, so the server serves it.
 if (STRICT_SETTINGS) app.use('/scripts/settings-strictness.js', (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.type('text/javascript').send('export const STRICT = true;\n') : next()));
 app.use(express.static(path.join(serverDirectory, 'public'), {}));
-// Serves the settings declarations at their repo paths, which public/scripts/setting-schemas.js imports via
-// settings-index.js.
-for (const file of ['packages/features/settings/settings-index.js', 'packages/features/settings/setting.js', ...SETTINGS_MODULES]) {
+// Serves the settings declarations (and the text tag setting.js re-exports) at their repo paths, which
+// public/scripts/setting-schemas.js imports via settings-index.js.
+for (const file of ['packages/features/settings/settings-index.js', 'packages/features/settings/setting.js', 'packages/protocol/src/text.js', ...SETTINGS_MODULES]) {
     const served = path.join(serverDirectory, ...file.split('/'));
     app.use(`/${file}`, (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.sendFile(served) : next()));
 }

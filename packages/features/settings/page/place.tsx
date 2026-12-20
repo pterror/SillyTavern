@@ -4,6 +4,7 @@ import { PLACES, VIEW, fieldOfSetting, isPresetLevel, pageFieldOf, samplerSelect
 import type { Field, Predicate, SettingsView, Statement } from '../protocol.ts';
 import { DRAWER_GROUPS, TAGS } from '../settings-index.js';
 import type { SectionTag } from '../settings-index.js';
+import type { Text } from '@st/protocol/text';
 import { useUi } from '@st/page/context';
 import {
     Checkbox,
@@ -64,7 +65,7 @@ function Help(props: { field: Field }) {
 }
 
 // The label, with the unit in parentheses.
-function labelText(field: Field, t: (text: string) => string): string {
+function labelText(field: Field, t: (text: string | Text) => string): string {
     return field.unit === undefined ? t(field.label) : `${t(field.label)} (${t(field.unit)})`;
 }
 

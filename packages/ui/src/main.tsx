@@ -85,6 +85,7 @@ import { hostPopoversInModals } from '@st/page/popover';
 import { inlineName, nameElement } from '@st/page/name';
 import { RENDERED_VIEW } from '@st/protocol/name-styles';
 import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
+import type { Text } from '@st/protocol/text';
 import { TabProvider, UiProvider, useTab } from '@st/page/context';
 import type { Tab, Ui } from '@st/page/context';
 import { AnimationOption, BackgroundLayer, Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
@@ -189,7 +190,7 @@ export type StartOptions = {
     home: () => string;
     // Session old code acts for: the chat tab's, or `home` while there is no chat tab.
     oldSession: () => string;
-    t: (text: string, key?: string) => string;
+    t: (text: string | Text, key?: string) => string;
     quietPrompt: (prompt: string) => Promise<string>;
     currentChat: () => ChatOwner | null;
     swipes: OldPage;

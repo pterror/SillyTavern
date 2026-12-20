@@ -1,9 +1,9 @@
 // Types for settings-index.js, which scripts/settings-index.mjs generates as plain JavaScript so the page can load it
 // unbundled, and for the declarations in setting.js.
 
-declare const TEXT: unique symbol;
-// On-screen text. Only setting.js `text` makes one.
-export type Text = string & { readonly [TEXT]: true };
+// On-screen text. Only the `text` tag setting.js re-exports makes one.
+import type { Text } from '@st/protocol/text';
+export type { Text };
 
 // Pages: setting.js PAGE_TAGS. A setting's first tag. Headings: setting.js TAGS.
 import type { PageTag } from './page-tags.js';

@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
 import { createWindow } from '@st/page/client';
-import { UiProvider } from '@st/page/context';
+import { UiProvider, untranslated } from '@st/page/context';
 import { TagInput } from './Input.tsx';
 import type { InputPorts, TagSuggestion } from './Input.tsx';
 const cleanups: (() => void)[] = [];
@@ -14,7 +14,7 @@ afterEach(() => {
 function mount(search: InputPorts['search'], choose = vi.fn(async () => {})) {
     const host = document.createElement('div');
     document.body.append(host);
-    const t = (text: string) => text;
+    const t = untranslated;
     const commands = createCommands();
     const ui = {
         t,

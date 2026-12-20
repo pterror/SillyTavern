@@ -3,7 +3,7 @@ import { createRoot, createSignal } from 'solid-js';
 import { render } from '@solidjs/web';
 import { expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
-import { TabProvider, UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider, untranslated } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { Counts, StatsOf, StatsView } from '../protocol.ts';
 import { UsageStats, generationTime, listenToButtons } from './UsageStats.tsx';
@@ -36,7 +36,7 @@ function mount() {
     createRoot(() =>
         render(
             () => (
-                <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
+                <UiProvider value={{ client, ...testCommands(), t: untranslated }}>
                     <TabProvider
                         value={{
                             id: 'stats',

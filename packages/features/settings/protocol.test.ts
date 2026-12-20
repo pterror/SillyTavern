@@ -13,6 +13,7 @@ import {
     rangeOf,
 } from './protocol.ts';
 import { DRAWER_FIELDS, PAGE_PATHS, SETTINGS } from './settings-index.js';
+import { textString } from '@st/protocol/text';
 
 test('gives each control kind its inputs', () => {
     for (const field of FIELDS) {
@@ -22,7 +23,7 @@ test('gives each control kind its inputs', () => {
         }
         if (field.kind === 'choice') expect(field.inputs?.length, field.id).toBe(field.options?.length);
         if (field.kind === 'select') expect(field.options?.length, field.id).toBeGreaterThan(0);
-        expect(field.label.length, field.id).toBeGreaterThan(0);
+        expect(textString(field.label).length, field.id).toBeGreaterThan(0);
     }
 });
 
