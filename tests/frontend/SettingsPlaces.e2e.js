@@ -143,16 +143,16 @@ test.describe('settings places', () => {
         await panel.locator('.settings_meta_value').fill('mine');
         await panel.locator('.settings_meta').click();
         await expect.poll(async () => (await shownSettings(page))?.statements[0]).toEqual({
-            set: { and: [{ key: 'family', equals: 'cc' }, { or: [{ key: 'category', equals: 'streaming' }, { key: 'category', equals: 'sampling' }] }] },
+            set: { and: [{ key: 'mode', equals: 'chat' }, { or: [{ key: 'tags', contains: 'streaming' }, { key: 'tags', contains: 'sampling' }] }] },
             aspect: 'meta:note',
             value: 'mine',
         });
 
-        // meta:category seed moves chat/temperature to the ccUtility place.
+        // A meta:tags statement moves chat/temperature to the ccUtility place.
         await panel.locator('.settings_pick_all').uncheck();
         await panel.locator('[data-pick="chat/temperature"]').check();
-        await panel.locator('.settings_meta_key').fill('category');
-        await panel.locator('.settings_meta_value').fill('seed');
+        await panel.locator('.settings_meta_key').fill('tags');
+        await panel.locator('.settings_meta_value').fill('["prompts", "utility-prompts"]');
         await panel.locator('.settings_meta').click();
         await expect.poll(async () => (await shownSettings(page))?.places.ccUtility).toContain('chat/temperature');
         await expect(page.locator('.settings_place[data-place="ccUtility"] #temp_openai')).toBeAttached();
@@ -173,16 +173,16 @@ test.describe('settings places', () => {
     });
 
     test('renders a setting moved into ccOptions by meta statements as a control of its type', async ({ page }) => {
-        const gui = { key: 'name', equals: 'kobold/gui_settings' };
-        for (const [aspect, value] of [['meta:family', 'cc'], ['meta:category', 'request']]) {
-            expect(await act(page, 'settings.statements.add', { statement: { set: gui, aspect, value } })).toMatchObject({ ok: true });
+        const swipe = { key: 'name', equals: 'auto_swipe' };
+        for (const [aspect, value] of [['meta:mode', 'chat'], ['meta:tags', ['response', 'request']]]) {
+            expect(await act(page, 'settings.statements.add', { statement: { set: swipe, aspect, value } })).toMatchObject({ ok: true });
         }
-        await expect.poll(async () => (await shownSettings(page))?.places.ccOptions).toContain('kobold/gui_settings');
-        const box = page.locator('.settings_place[data-place="ccOptions"] #setting_kobold_gui_settings');
+        await expect.poll(async () => (await shownSettings(page))?.places.ccOptions).toContain('auto_swipe');
+        const box = page.locator('.settings_place[data-place="ccOptions"] #setting_auto_swipe');
         await expect(box).toBeAttached();
         const before = await box.isChecked();
         await box.evaluate(input => /** @type {HTMLInputElement} */ (input).click());
-        await expect.poll(async () => (await shownSettings(page))?.values['kai_settings.gui_settings']).toBe(!before);
+        await expect.poll(async () => (await shownSettings(page))?.values['power_user.auto_swipe']).toBe(!before);
     });
 
     test('lists cyclic order statements in cycles and .settings_cycle', async ({ page }) => {
