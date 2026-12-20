@@ -44,7 +44,7 @@ export function useField(id: string) {
     const value = () => view()?.values[field.setting];
     // The slider's top level, where writes go.
     const writeLevel = (): Level => view()?.range.to ?? 'default';
-    const range = (): Range => view()?.ranges[field.id] ?? { min: field.min, max: field.max, step: field.step };
+    const range = (): Range => view()?.ranges[field.setting] ?? { min: field.min, max: field.max, step: field.step };
     const shown = (): Shown | undefined => {
         const settingsView = view();
         const source = settingsView?.sources[field.setting];

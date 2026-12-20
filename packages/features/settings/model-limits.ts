@@ -1,4 +1,6 @@
-import { FIELDS, rangeOf } from './protocol.ts';
+import { pageFieldOf, rangeOf } from './protocol.ts';
+import type { Field } from './protocol.ts';
+import { SETTINGS } from './settings-index.js';
 import type { Backend, Mode } from './settings-index.js';
 
 const K = 1000;
@@ -444,73 +446,46 @@ export function limitsOfConnection(connection: LimitedConnection, unlocked: bool
     return limitsFor(connection.source, connection.model, unlocked, models(connection.source));
 }
 
-export function withinLimits<T extends Record<string, unknown>>(
-    settings: T,
-    models: ModelLists,
-    connection: LimitedConnection,
-): T {
-    const oai: unknown = settings['oai_settings'];
-    if (connection.source === '' || typeof oai !== 'object' || oai === null || Array.isArray(oai)) return settings;
-    const stored = oai as Record<string, unknown>;
-    const limits = limitsOfConnection(connection, stored['max_context_unlocked'] === true, models);
-    const bounds: [key: string, min: number, max: number][] = [
-        ['openai_max_context', -Infinity, limits.context],
-        ['temp_openai', -Infinity, limits.temperature],
-        ['freq_pen_openai', limits.penalties.min, limits.penalties.max],
-        ['pres_pen_openai', limits.penalties.min, limits.penalties.max],
-    ];
-    const bounded = bounds.flatMap(([key, min, max]) => {
-        const value = stored[key];
-        return typeof value === 'number' && (value < min || value > max)
-            ? [[key, Math.min(max, Math.max(min, value))] as const]
-            : [];
-    });
-    return bounded.length === 0
-        ? settings
-        : { ...settings, oai_settings: { ...stored, ...Object.fromEntries(bounded) } };
-}
-
 export const MINUS_ONE_BACKENDS: readonly string[] = ['vllm', 'aphrodite', 'infermaticai'];
 
-export function withinBackend<T extends Record<string, unknown>>(settings: T, textType: string): T {
-    const textgen: unknown = settings['textgenerationwebui_settings'];
-    if (textType === '' || typeof textgen !== 'object' || textgen === null || Array.isArray(textgen)) return settings;
-    const stored = textgen as Record<string, unknown>;
-    const minusOne = MINUS_ONE_BACKENDS.includes(textType);
-    const off = minusOne ? -1 : 0;
-    if (stored['top_k'] !== 0 && stored['top_k'] !== -1) return settings;
-    if (stored['top_k'] === off) return settings;
-    return { ...settings, textgenerationwebui_settings: { ...stored, top_k: off } };
-}
+// Settings whose range has a `limit`, drawn as on their generated page.
+export const LIMITED: readonly Field[] = Object.keys(SETTINGS).flatMap((name) => {
+    const field = pageFieldOf(name);
+    return field?.limit === undefined ? [] : [field];
+});
 
-export function withinUnlock<T extends Record<string, unknown>>(settings: T): T {
-    const powerUser: unknown = settings['power_user'];
-    const unlocked =
-        typeof powerUser === 'object' &&
-        powerUser !== null &&
-        (powerUser as Record<string, unknown>)['max_context_unlocked'] === true;
-    let out: Record<string, unknown> = settings;
-    for (const field of FIELDS) {
-        if (field.limit === undefined || field.path === undefined) continue;
-        const { max } = rangeOf(field, unlocked);
-        const keys = field.path.split('.');
-        const parent = keys.length === 1 ? out : out[keys[0] ?? ''];
-        const key = keys.at(-1) ?? '';
-        if (typeof parent !== 'object' || parent === null) continue;
-        const value = (parent as Record<string, unknown>)[key];
-        if (typeof value !== 'number' || max === undefined || value <= max) continue;
-        out =
-            keys.length === 1
-                ? { ...out, [key]: max }
-                : { ...out, [keys[0] ?? '']: { ...(parent as Record<string, unknown>), [key]: max } };
-    }
-    return out as T;
-}
-
-export function withinAllowed<T extends Record<string, unknown>>(
-    settings: T,
+/**
+ * `values` (by setting name) with each value outside what the connection allows moved to the nearest allowed value:
+ * chat completion sizes, temperature and penalties to the model's limits, context-limited values to the locked limit
+ * until unlocked, and top K's "off" (0 or -1) to the backend's. `values` itself if nothing moves.
+ */
+export function withinAllowed(
+    values: Record<string, unknown>,
     models: ModelLists,
     connection: LimitedConnection,
-): T {
-    return withinUnlock(withinBackend(withinLimits(settings, models, connection), connection.textType));
+): Record<string, unknown> {
+    const bounds: [name: string, min: number, max: number][] = [];
+    if (connection.source !== '') {
+        const limits = limitsOfConnection(connection, values['chat/max_context_unlocked'] === true, models);
+        bounds.push(
+            ['chat/openai_max_context', -Infinity, limits.context],
+            ['chat/temperature', -Infinity, limits.temperature],
+            ['chat/frequency_penalty', limits.penalties.min, limits.penalties.max],
+            ['chat/presence_penalty', limits.penalties.min, limits.penalties.max],
+        );
+    }
+    const unlocked = values['max_context_unlocked'] === true;
+    for (const field of LIMITED) bounds.push([field.setting, -Infinity, rangeOf(field, unlocked).max ?? Infinity]);
+    const moved: [string, unknown][] = bounds.flatMap(([name, min, max]) => {
+        const value = values[name];
+        return typeof value === 'number' && (value < min || value > max)
+            ? [[name, Math.min(max, Math.max(min, value))] as [string, unknown]]
+            : [];
+    });
+    if (connection.textType !== '') {
+        const off = MINUS_ONE_BACKENDS.includes(connection.textType) ? -1 : 0;
+        const topK = values['text/top_k'];
+        if ((topK === 0 || topK === -1) && topK !== off) moved.push(['text/top_k', off]);
+    }
+    return moved.length === 0 ? values : { ...values, ...Object.fromEntries(moved) };
 }

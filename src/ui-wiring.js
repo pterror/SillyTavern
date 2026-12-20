@@ -28,11 +28,11 @@ import { tabsFeature } from '@st/tabs/server';
 import { characterEditorFeature } from '@st/character-editor/server';
 import { PAGE as CHARACTER_EDITOR_PAGE } from '@st/character-editor/protocol';
 import { characterEditorPorts } from './character-editor-store.js';
-import { PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
+import { OPTION_SETTINGS, PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
 import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
-import { PAGE as PERSONAS_PAGE, VIEW as PERSONAS_VIEW } from '@st/personas/protocol';
+import { IN_USE_SETTING as PERSONA_IN_USE, OPTION_SETTINGS as PERSONA_OPTION_SETTINGS, PAGE as PERSONAS_PAGE, VIEW as PERSONAS_VIEW } from '@st/personas/protocol';
 import { OPTION_FIELDS as PERSONA_OPTION_FIELDS, personasFeature } from '@st/personas/server';
 import { personaPorts } from './persona-ports.js';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
@@ -268,17 +268,16 @@ const backgroundPorts = {
     options: {
         async read(context, range) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            const { settings: resolved, sources } = await settingsPorts.view(context, owner, range ?? FULL_RANGE);
-            const background = resolved.background ?? {};
-            const stated = OPTION_FIELDS.filter(field => background[field] !== undefined);
+            const { values, valueSources } = await settingsPorts.view(context, owner, range ?? FULL_RANGE);
+            const stated = OPTION_FIELDS.filter(field => values[OPTION_SETTINGS[field]] !== undefined);
             return {
-                stored: Object.fromEntries(stated.map(field => [field, background[field]])),
-                levels: Object.fromEntries(stated.flatMap(field => (sources[`background.${field}`] === undefined ? [] : [[field, sources[`background.${field}`]]]))),
+                stored: Object.fromEntries(stated.map(field => [field, values[OPTION_SETTINGS[field]]])),
+                levels: Object.fromEntries(stated.flatMap(field => (valueSources[OPTION_SETTINGS[field]] === undefined ? [] : [[field, valueSources[OPTION_SETTINGS[field]]]]))),
             };
         },
         async write(context, range, change) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            return settingsPorts.write(context, owner, range, Object.entries(change).map(([field, value]) => [`background.${field}`, value]));
+            return settingsPorts.write(context, owner, range, Object.entries(change).map(([field, value]) => [OPTION_SETTINGS[/** @type {keyof typeof OPTION_SETTINGS} */ (field)], value]));
         },
     },
     range: context => settings.tabRange(context),
@@ -896,25 +895,25 @@ const personas = personasFeature(personaPorts({
     inUse: {
         async read(context, range) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            const { settings: resolved, sources } = await settingsPorts.view(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range ?? FULL_RANGE));
-            const avatar = typeof resolved.persona === 'string' && resolved.persona !== '' ? resolved.persona : null;
-            return { avatar, level: avatar === null ? null : sources.persona ?? null };
+            const { values, valueSources } = await settingsPorts.view(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range ?? FULL_RANGE));
+            const inUse = values[PERSONA_IN_USE];
+            const avatar = typeof inUse === 'string' && inUse !== '' ? inUse : null;
+            return { avatar, level: avatar === null ? null : valueSources[PERSONA_IN_USE] ?? null };
         },
         async write(context, range, avatar) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), [['persona', avatar]]);
+            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), [[PERSONA_IN_USE, avatar]]);
         },
     },
     options: {
         async read(context, range) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            const { settings: resolved } = await settingsPorts.view(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range));
-            const stated = resolved.personas ?? {};
-            return Object.fromEntries(PERSONA_OPTION_FIELDS.filter(field => stated[field] !== undefined).map(field => [field, stated[field]]));
+            const { values } = await settingsPorts.view(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range));
+            return Object.fromEntries(PERSONA_OPTION_FIELDS.filter(field => values[PERSONA_OPTION_SETTINGS[field]] !== undefined).map(field => [field, values[PERSONA_OPTION_SETTINGS[field]]]));
         },
         async write(context, range, change) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), Object.entries(change).map(([field, value]) => [`personas.${field}`, value]));
+            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), Object.entries(change).map(([field, value]) => [PERSONA_OPTION_SETTINGS[/** @type {keyof typeof PERSONA_OPTION_SETTINGS} */ (field)], value]));
         },
     },
     async filledNames(context, texts) {

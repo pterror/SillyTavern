@@ -40,7 +40,7 @@ function world() {
             main_api: 'openai',
             'oai_settings.chat_completion_source': 'openai',
             'chat/temperature': 1,
-            'power_user.max_context_unlocked': false,
+            max_context_unlocked: false,
         },
         ...(Object.fromEntries(LEVELS.filter((level) => level !== 'default').map((level) => [level, {}])) as Record<
             Exclude<Shipped, 'default'>,
@@ -251,7 +251,7 @@ test('rejects a context size past the locked limit until unlocked', async () => 
     expect(await w.act('settings.set', { setting: 'max_context', level: 'user', value: big })).toMatchObject({
         rejected: expect.any(String),
     });
-    w.levels.user['power_user.max_context_unlocked'] = true;
+    w.levels.user['max_context_unlocked'] = true;
     expect(await w.act('settings.set', { setting: 'max_context', level: 'user', value: big })).toEqual({
         changed: ['settings'],
     });
@@ -280,17 +280,17 @@ test("derives ranges from the connection's chat completion source and model", as
     const w = world();
     Object.assign(w.connection, { source: 'claude', model: 'claude-3-haiku' });
     let view = await w.view();
-    expect(view.ranges['openai_max_context']?.max).toBe(200_000);
-    expect(view.ranges['temp_openai']?.max).toBe(1);
+    expect(view.ranges['chat/openai_max_context']?.max).toBe(200_000);
+    expect(view.ranges['chat/temperature']?.max).toBe(1);
     expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 1.5 })).toMatchObject({
         rejected: expect.stringMatching(/at most 1/),
     });
     w.connection.source = 'cohere';
-    expect((await w.view()).ranges['pres_pen_openai']).toMatchObject({ min: 0, max: 1 });
+    expect((await w.view()).ranges['chat/presence_penalty']).toMatchObject({ min: 0, max: 1 });
     Object.assign(w.connection, { source: 'openrouter', model: 'x/y' });
     w.models['openrouter'] = [{ id: 'x/y', context_length: 32_000 }];
     view = await w.view();
-    expect(view.ranges['openai_max_context']?.max).toBe(32_000);
+    expect(view.ranges['chat/openai_max_context']?.max).toBe(32_000);
     expect(
         await w.act('settings.set', { setting: 'chat/openai_max_context', level: 'user', value: 40_000 }),
     ).toMatchObject({
@@ -327,14 +327,14 @@ test('follows the text backend for top K off and mirostat modes', async () => {
     const w = world();
     w.connection.textType = 'aphrodite';
     let view = await w.view();
-    expect(view.ranges['top_k_textgenerationwebui']).toMatchObject({ min: -1 });
-    expect(view.ranges['mirostat_mode_textgenerationwebui']).toMatchObject({ step: 2 });
+    expect(view.ranges['text/top_k']).toMatchObject({ min: -1 });
+    expect(view.ranges['text/mirostat_mode']).toMatchObject({ step: 2 });
     expect(await w.act('settings.set', { setting: 'text/mirostat_mode', level: 'user', value: 1 })).toMatchObject({
         rejected: expect.any(String),
     });
     w.connection.textType = 'llamacpp';
     view = await w.view();
-    expect(view.ranges['top_k_textgenerationwebui']).toMatchObject({ min: 0 });
+    expect(view.ranges['text/top_k']).toMatchObject({ min: 0 });
 });
 
 test('writes every sampler at once on neutralize', async () => {
@@ -343,8 +343,8 @@ test('writes every sampler at once on neutralize', async () => {
     expect(await w.act('settings.neutralize', {})).toEqual({ changed: ['settings'] });
     expect(w.batches).toEqual([expect.any(Number)]);
     expect(w.batches[0]).toBeGreaterThan(40);
-    expect(w.levels.user['textgenerationwebui_settings.top_k']).toBe(-1);
-    expect(w.levels.user['textgenerationwebui_settings.temp']).toBe(1);
+    expect(w.levels.user['text/top_k']).toBe(-1);
+    expect(w.levels.user['text/temp']).toBe(1);
 });
 
 test("names the API in use as the connection settings resolve it, not by the page's paths", async () => {
@@ -436,10 +436,10 @@ test('fits the context to a model in one write', async () => {
     const w = world();
     expect(await w.act('settings.fitContext', { size: 4096 })).toEqual({ changed: ['settings'] });
     expect(w.levels.user['max_context']).toBe(4096);
-    expect(w.levels.user['power_user.max_context_unlocked']).toBeUndefined();
+    expect(w.levels.user['max_context_unlocked']).toBeUndefined();
     await w.act('settings.fitContext', { size: 32768 });
     expect(w.batches.at(-1)).toBe(2);
-    expect(w.levels.user['power_user.max_context_unlocked']).toBe(true);
+    expect(w.levels.user['max_context_unlocked']).toBe(true);
     expect(await w.act('settings.fitContext', { size: 10_000_000 })).toMatchObject({ rejected: expect.any(String) });
 });
 

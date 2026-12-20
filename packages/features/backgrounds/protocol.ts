@@ -46,8 +46,15 @@ export type BackgroundsView = {
 
 export type ShownView = { url: string; fitting: Fitting; animatedThumbnails: boolean };
 
-// Stored as setting `background.<field>`.
 export const OPTION_FIELDS = ['name', 'fitting', 'animatedThumbnails', 'sortOrder', 'tileSize'] as const;
+// The setting each option is stored as (settings.js).
+export const OPTION_SETTINGS = {
+    name: 'background/name',
+    fitting: 'background/fitting',
+    animatedThumbnails: 'background/animated_thumbnails',
+    sortOrder: 'background/sort_order',
+    tileSize: 'background/tile_size',
+} as const satisfies Record<(typeof OPTION_FIELDS)[number], string>;
 
 const file = v.pipe(v.string(), v.minLength(1));
 const name = v.pipe(v.string(), v.trim(), v.minLength(1));

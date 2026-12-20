@@ -60,7 +60,7 @@ export type Range = { min: number | undefined; max: number | undefined; step: nu
 export function rangeOf(field: Field, unlocked: boolean): Range {
     if (field.limit === undefined) return { min: field.min, max: field.max, step: field.step };
     const limit = LIMITS[field.limit][unlocked ? 'unlocked' : 'locked'];
-    if (field.limit === 'context' && field.id !== 'max_context')
+    if (field.limit === 'context' && field.setting !== 'max_context')
         return { min: field.min, max: limit.max, step: field.step };
     return { ...limit };
 }
@@ -331,7 +331,7 @@ export type SettingsView = {
     values: Record<string, unknown>;
     sources: Record<string, Exclude<Level, 'default'>>;
     counts: Partial<Record<Level, number>>;
-    // By field id.
+    // By setting name.
     ranges: Record<string, Range>;
     // `main`, `source`, `textgen`: upstream's main API, chat completion source and text completion type. `backend`:
     // the connection type, '' for none.

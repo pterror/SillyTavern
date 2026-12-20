@@ -1,7 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { PAGE_PATHS, PLACES, SETTINGS } from '../../packages/features/settings/settings-index.js';
+import { PLACES, SETTINGS } from '../../packages/features/settings/settings-index.js';
 import { membersOf, touchedBy } from './interface-places.js';
 import * as BACKGROUNDS from '@st/backgrounds/protocol';
 import * as PERSONAS from '@st/personas/protocol';
@@ -24,9 +24,7 @@ test('background/* and persona/* options match BACKGROUNDS and PERSONAS', () => 
     assert.deepEqual(bounds('background/tile_size'), [BACKGROUNDS.TILE_SIZE.min, BACKGROUNDS.TILE_SIZE.max]);
     assert.deepEqual(values('persona/sort_order'), [...PERSONAS.SORT_ORDERS]);
     assert.deepEqual(bounds('persona/tile_size'), [PERSONAS.TILE_SIZE.min, PERSONAS.TILE_SIZE.max]);
-    const paths = (/** @type {string} */ prefix) => names.filter(name => name.startsWith(prefix)).map(name => PAGE_PATHS[name]?.[0]);
-    for (const field of BACKGROUNDS.OPTION_FIELDS) assert.ok(paths('background/').includes(`background.${field}`), field);
-    for (const field of PERSONAS.OPTION_FIELDS) assert.ok(paths('persona/').includes(`personas.${field}`), field);
+    for (const name of [...Object.values(BACKGROUNDS.OPTION_SETTINGS), ...Object.values(PERSONAS.OPTION_SETTINGS), PERSONAS.IN_USE_SETTING]) assert.ok(SETTINGS[name], name);
 });
 
 test('membersOf: tags metadata moves a setting between places', () => {

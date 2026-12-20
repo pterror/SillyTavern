@@ -33,7 +33,7 @@ import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
 import { defineFeature } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
-import { MINUS_ONE_BACKENDS, NO_CONNECTION, limitsOfConnection } from './model-limits.ts';
+import { LIMITED, MINUS_ONE_BACKENDS, NO_CONNECTION, limitsOfConnection } from './model-limits.ts';
 import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.ts';
 
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
@@ -113,90 +113,80 @@ const isRange = (value: unknown): value is LevelRange =>
     isLevel((value as LevelRange).from) &&
     isLevel((value as LevelRange).to);
 
-const valueAt = (settings: Record<string, unknown>, path: string): unknown =>
-    path
-        .split('.')
-        .reduce<unknown>(
-            (at, key) => (at !== null && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined),
-            settings,
-        );
-
-function rangesFor(settings: Record<string, unknown>, models: ModelLists, connection: LimitedConnection) {
+// By setting name, as `values` is.
+function rangesFor(values: Record<string, unknown>, models: ModelLists, connection: LimitedConnection) {
     const ranges: Record<string, Range> = {};
-    const unlocked = valueAt(settings, 'power_user.max_context_unlocked') === true;
-    for (const field of FIELDS) if (field.limit !== undefined) ranges[field.id] = rangeOf(field, unlocked);
-    const limits = limitsOfConnection(
-        connection,
-        valueAt(settings, 'oai_settings.max_context_unlocked') === true,
-        models,
-    );
-    ranges['openai_max_context'] = { min: 512, max: limits.context, step: 1 };
-    ranges['temp_openai'] = { min: 0, max: limits.temperature, step: 0.01 };
-    ranges['freq_pen_openai'] = { ...limits.penalties, step: 0.01 };
-    ranges['pres_pen_openai'] = { ...limits.penalties, step: 0.01 };
+    const unlocked = values['max_context_unlocked'] === true;
+    for (const field of LIMITED) ranges[field.setting] = rangeOf(field, unlocked);
+    const limits = limitsOfConnection(connection, values['chat/max_context_unlocked'] === true, models);
+    ranges['chat/openai_max_context'] = { min: 512, max: limits.context, step: 1 };
+    ranges['chat/temperature'] = { min: 0, max: limits.temperature, step: 0.01 };
+    ranges['chat/frequency_penalty'] = { ...limits.penalties, step: 0.01 };
+    ranges['chat/presence_penalty'] = { ...limits.penalties, step: 0.01 };
     const minusOne = MINUS_ONE_BACKENDS.includes(connection.textType);
-    ranges['top_k_textgenerationwebui'] = { min: minusOne ? -1 : 0, max: 500, step: 1 };
-    ranges['mirostat_mode_textgenerationwebui'] = { min: 0, max: 2, step: minusOne ? 2 : 1 };
+    ranges['text/top_k'] = { min: minusOne ? -1 : 0, max: 500, step: 1 };
+    ranges['text/mirostat_mode'] = { min: 0, max: 2, step: minusOne ? 2 : 1 };
     return ranges;
 }
 
-const SAMPLER_SELECT = 'power_user.sampler_select';
+const SAMPLER_SELECT = 'sampler_select';
 
 const NO_BACKEND = 'No text completion backend is in use.';
 
+// By setting name.
 function neutralOf(backend: string): Record<string, unknown> {
     return {
-        temp: 1,
-        top_k: MINUS_ONE_BACKENDS.includes(backend) ? -1 : 0,
-        top_p: 1,
-        min_p: 0,
-        rep_pen: 1,
-        rep_pen_range: 0,
-        rep_pen_decay: 0,
-        dynatemp: false,
-        seed: -1,
-        ban_eos_token: false,
-        do_sample: true,
-        add_bos_token: true,
-        temperature_last: true,
-        skip_special_tokens: true,
-        include_reasoning: true,
-        top_a: 0,
-        mirostat_mode: 0,
-        mirostat_tau: 5,
-        mirostat_eta: 0.1,
-        tfs: 1,
-        epsilon_cutoff: 0,
-        eta_cutoff: 0,
-        encoder_rep_pen: 1,
-        freq_pen: 0,
-        presence_pen: 0,
-        skew: 0,
-        no_repeat_ngram_size: 0,
-        speculative_ngram: false,
-        min_length: 0,
-        num_beams: 1,
-        length_penalty: 1,
-        penalty_alpha: 0,
-        typical_p: 1,
-        guidance_scale: 1,
-        smoothing_factor: 0,
-        smoothing_curve: 1,
-        dry_allowed_length: 2,
-        dry_multiplier: 0,
-        dry_base: 1.75,
-        dry_penalty_last_n: 0,
-        xtc_threshold: 0.1,
-        xtc_probability: 0,
-        nsigma: 0,
-        min_keep: 0,
-        adaptive_target: -0.01,
-        adaptive_decay: 0.9,
+        'text/temp': 1,
+        'text/top_k': MINUS_ONE_BACKENDS.includes(backend) ? -1 : 0,
+        'text/top_p': 1,
+        'text/min_p': 0,
+        'text/rep_pen': 1,
+        'text/rep_pen_range': 0,
+        'text/rep_pen_decay': 0,
+        'text/dynatemp': false,
+        'text/seed': -1,
+        'text/ban_eos_token': false,
+        'text/do_sample': true,
+        'text/add_bos_token': true,
+        'text/temperature_last': true,
+        'text/skip_special_tokens': true,
+        'text/include_reasoning': true,
+        'text/top_a': 0,
+        'text/mirostat_mode': 0,
+        'text/mirostat_tau': 5,
+        'text/mirostat_eta': 0.1,
+        'text/tfs': 1,
+        'text/epsilon_cutoff': 0,
+        'text/eta_cutoff': 0,
+        'text/encoder_rep_pen': 1,
+        'text/freq_pen': 0,
+        'text/presence_pen': 0,
+        'text/skew': 0,
+        'text/no_repeat_ngram_size': 0,
+        'text/speculative_ngram': false,
+        'text/min_length': 0,
+        'text/num_beams': 1,
+        'text/length_penalty': 1,
+        'text/penalty_alpha': 0,
+        'text/typical_p': 1,
+        'text/guidance_scale': 1,
+        'text/smoothing_factor': 0,
+        'text/smoothing_curve': 1,
+        'text/dry_allowed_length': 2,
+        'text/dry_multiplier': 0,
+        'text/dry_base': 1.75,
+        'text/dry_penalty_last_n': 0,
+        'text/xtc_threshold': 0.1,
+        'text/xtc_probability': 0,
+        'text/nsigma': 0,
+        'text/min_keep': 0,
+        'text/adaptive_target': -0.01,
+        'text/adaptive_decay': 0.9,
     };
 }
 
-function samplerSelectsOf(settings: Record<string, unknown>): Record<string, SamplerSelect> {
-    const stored = valueAt(settings, SAMPLER_SELECT);
+function samplerSelectsOf(values: Record<string, unknown>): Record<string, SamplerSelect> {
+    const stored = values[SAMPLER_SELECT];
     if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {};
     const selects: Record<string, SamplerSelect> = {};
     for (const [backend, select] of Object.entries(stored as Record<string, unknown>)) {
@@ -335,7 +325,7 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
             sources,
             counts,
             ranges: rangesFor(
-                settingsView.settings,
+                settingsView.values,
                 (source) => ports.models(context.user, source),
                 settingsView.connection ?? NO_CONNECTION,
             ),
@@ -346,7 +336,7 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
                 backend: (settingsView.connection ?? NO_CONNECTION).backend,
                 mode: (settingsView.connection ?? NO_CONNECTION).mode,
             },
-            samplerSelects: samplerSelectsOf(settingsView.settings),
+            samplerSelects: samplerSelectsOf(settingsView.values),
             held: ports.held(settingsView.settings),
         };
     };
@@ -370,18 +360,18 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
                 if (typeof range === 'string') return { rejected: range };
                 const settingsView = await ports.view(context, owner, range);
                 const ranges = rangesFor(
-                    settingsView.settings,
+                    settingsView.values,
                     (source) => ports.models(context.user, source),
                     settingsView.connection ?? NO_CONNECTION,
                 );
                 const error = errorOf(
                     field,
                     value,
-                    ranges[field.id] ?? { min: field.min, max: field.max, step: field.step },
+                    ranges[field.setting] ?? { min: field.min, max: field.max, step: field.step },
                 );
                 if (error !== null) return { rejected: error };
                 if (
-                    field.id === 'mirostat_mode_textgenerationwebui' &&
+                    setting === 'text/mirostat_mode' &&
                     value === 1 &&
                     MINUS_ONE_BACKENDS.includes((settingsView.connection ?? NO_CONNECTION).textType)
                 )
@@ -415,7 +405,7 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
                 if (size > LIMITS.context.unlocked.max)
                     return { rejected: `Context size can’t exceed ${LIMITS.context.unlocked.max}.` };
                 const entries: [string, unknown][] = [['max_context', size]];
-                if (size > LIMITS.context.locked.max) entries.push(['power_user.max_context_unlocked', true]);
+                if (size > LIMITS.context.locked.max) entries.push(['max_context_unlocked', true]);
                 return written(await ports.write(context, owner, range, entries));
             },
             'settings.neutralize': async (context) => {
@@ -425,12 +415,7 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
                 const settingsView = await ports.view(context, owner, range);
                 const backend = (settingsView.connection ?? NO_CONNECTION).textType;
                 if (backend === '') return { rejected: NO_BACKEND };
-                const neutral = neutralOf(backend);
-                const entries = Object.entries(neutral).map(([key, value]): [string, unknown] => [
-                    `textgenerationwebui_settings.${key}`,
-                    value,
-                ]);
-                return written(await ports.write(context, owner, range, entries));
+                return written(await ports.write(context, owner, range, Object.entries(neutralOf(backend))));
             },
             'settings.samplers': async (context, change) => {
                 const owner = await ownerOf(context);
@@ -438,7 +423,7 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
                 const own = await ports.view(context, owner, range);
                 const backend = change.backend ?? (own.connection ?? NO_CONNECTION).textType;
                 if (backend === '') return { rejected: NO_BACKEND };
-                const selects = samplerSelectsOf(own.settings);
+                const selects = samplerSelectsOf(own.values);
                 const now = selects[backend] ?? { manual: false, visible: [] };
                 selects[backend] = { manual: change.manual ?? now.manual, visible: change.visible ?? now.visible };
                 return written(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
@@ -447,7 +432,7 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
                 const owner = await ownerOf(context);
                 const range = await tabRange(context);
                 const own = await ports.view(context, owner, range);
-                const selects = samplerSelectsOf(own.settings);
+                const selects = samplerSelectsOf(own.values);
                 const of = backend ?? (own.connection ?? NO_CONNECTION).textType;
                 if (of === '') return { rejected: NO_BACKEND };
                 delete selects[of];
@@ -456,7 +441,7 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
             // Migrates selections from the page's local storage into the user level; existing backends are kept.
             'settings.samplers.import': async (context, byBackend) => {
                 const own = await ports.view(context, null, USER_RANGE);
-                const selects = samplerSelectsOf(own.settings);
+                const selects = samplerSelectsOf(own.values);
                 let taken = false;
                 for (const [backend, select] of Object.entries(byBackend)) {
                     if (selects[backend]) continue;

@@ -543,6 +543,7 @@ test('clamps a value to the model limit on read', async () => {
     assert.equal(readSettingsFor(directories, {}, paths)['oai_settings.openai_max_context'], 20000);
     assert.equal(await rememberModelList(directories, 'mistralai', [{ id: 'm', max_context_length: 20000, description: 'y' }]), false);
     assert.equal(document.view({}, { from: 'default', to: 'user' }).settings.oai_settings.openai_max_context, 20000);
+    assert.equal(document.view({}, { from: 'default', to: 'user' }).values['chat/openai_max_context'], 20000);
     assert.equal(document.settings.oai_settings.openai_max_context, 30000);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directories.root, 'model-lists', 'mistralai.json'), 'utf8')), [{ id: 'm', max_context_length: 20000 }]);
 });

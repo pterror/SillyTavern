@@ -24,8 +24,14 @@ export type SortOrder = (typeof SORT_ORDERS)[number];
 
 export type Options = { sortOrder: SortOrder; tileSize: number | null };
 
-// Each stored as the setting `personas.<field>`.
 export const OPTION_FIELDS = ['sortOrder', 'tileSize'] as const;
+// The setting each option is stored as (settings.js).
+export const OPTION_SETTINGS = {
+    sortOrder: 'persona/sort_order',
+    tileSize: 'persona/tile_size',
+} as const satisfies Record<(typeof OPTION_FIELDS)[number], string>;
+// The setting holding the persona in use (settings.js).
+export const IN_USE_SETTING = 'persona';
 
 // `avatar`: the persona's key, which is its image file name. `preview`: `description` with name macros expanded for the
 // tab, `{{user}}` being this persona. `image`, `thumbnail`: URLs.

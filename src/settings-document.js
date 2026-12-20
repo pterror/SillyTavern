@@ -23,7 +23,7 @@ import { FULL_RANGE } from '@st/settings/protocol';
 import { modelListOf, modelListsVersion } from './model-lists.js';
 import { chatListAt, placesFor, statingPlaces, writePlace } from './settings-places.js';
 import { membersOf, touchedBy } from './settings-model/interface-places.js';
-import { schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
+import { pagePathsOf, schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
 import { connectionOfPage } from '../public/scripts/connection-settings.js';
 import { connectionOf, limitedConnectionOf } from './connection.js';
 import { koboldCppAt, koboldFlavorsVersion, rememberKoboldFlavor } from './backend-status.js';
@@ -624,8 +624,12 @@ async function open(directories, handle) {
             const connection = limitedConnectionOf(connectionOf(assembled.connection));
             let memo = bounded.get(assembled.settings);
             if (memo?.version !== version) {
-                const settings = withinAllowed(assembled.settings, source => modelListOf(directories, source), connection);
-                memo = { version, settings, ...valuesBySetting({ ...assembled, settings }) };
+                const { values, valueSources } = valuesBySetting(assembled);
+                const allowed = withinAllowed(values, source => modelListOf(directories, source), connection);
+                const moved = Object.keys(allowed).filter(name => allowed[name] !== values[name]);
+                const settings = moved.length === 0 ? assembled.settings : structuredClone(assembled.settings);
+                for (const name of moved) for (const at of pagePathsOf(name)) setAtPath(settings, at, allowed[name]);
+                memo = { version, settings, values: allowed, valueSources };
                 bounded.set(assembled.settings, memo);
             }
             return { settings: memo.settings, sources: assembled.sources, values: memo.values, valueSources: memo.valueSources, connection };
