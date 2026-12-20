@@ -376,12 +376,19 @@ async function sendClaudeRequest(request, response, persist, warnings = null, on
             delete requestBody.top_k;
         }
 
-        const reasoningEffort = request.body.reasoning_effort;
+        // https://platform.claude.com/docs/en/build-with-claude/extended-thinking: Fable and Opus 5.5 reject
+        // `thinking: { type: 'disabled' }` (always think), so off is their lowest effort; Sonnet 5.5 rejects it too and
+        // turns thinking off with `between_tools`.
+        const alwaysThinks = isFableModel || /claude-opus-5-5/.test(request.body.model);
+        const reasoningOff = request.body.reasoning_effort === 'off' && !alwaysThinks;
+        const reasoningEffort = request.body.reasoning_effort === 'off' && alwaysThinks ? 'min' : request.body.reasoning_effort;
         const includeReasoning = Boolean(request.body.include_reasoning);
         const budgetTokens = calculateClaudeBudgetTokens(requestBody.max_tokens, reasoningEffort, requestBody.stream, isAdaptiveModel);
 
-        // Adaptive thinking: returns a string effort level (like Gemini 3)
-        if (useThinking && typeof budgetTokens === 'string') {
+        if (useThinking && reasoningOff) {
+            requestBody.thinking = { type: /claude-sonnet-5-5/.test(request.body.model) ? 'between_tools' : 'disabled' };
+        } else if (useThinking && typeof budgetTokens === 'string') {
+            // Adaptive thinking: returns a string effort level (like Gemini 3)
             fixThinkingPrefill = true;
             requestBody.thinking = { type: 'adaptive' };
             if (noSamplingModel && includeReasoning) {
@@ -1216,7 +1223,9 @@ async function sendDeepSeekRequest(request, response, persist, warnings = null, 
         const processedMessages = addAssistantPrefix(postProcessPrompt(request.body.messages, PROMPT_PROCESSING_TYPE.SEMI_TOOLS, getPromptNames(request)), bodyParams.tools, 'prefix');
         addReasoningContentToToolCalls(processedMessages);
 
-        if (request.body.include_reasoning && request.body.reasoning_effort) {
+        // https://api-docs.deepseek.com/guides/thinking_mode: `thinking.type` turns thinking on or off.
+        const thinking = Boolean(request.body.include_reasoning) && request.body.reasoning_effort !== 'off';
+        if (thinking && request.body.reasoning_effort) {
             bodyParams['reasoning_effort'] = request.body.reasoning_effort;
         }
 
@@ -1231,7 +1240,7 @@ async function sendDeepSeekRequest(request, response, persist, warnings = null, 
             'top_p': request.body.top_p,
             'stop': request.body.stop,
             'seed': request.body.seed,
-            'thinking': { type: request.body.include_reasoning ? 'enabled' : 'disabled' },
+            'thinking': { type: thinking ? 'enabled' : 'disabled' },
             ...bodyParams,
         };
 
@@ -3296,6 +3305,19 @@ export const generateChatCompletion = withGenerationStop(async function (request
                 bodyParams.logprobs = true;
             }
 
+            // Set before the include body is merged, so the user's own fields win.
+            const reasoningEffort = request.body.reasoning_effort;
+            if (!isTextCompletion && reasoningEffort === 'off') {
+                // llama.cpp's server passes `chat_template_kwargs` to the chat template, and templates that can
+                // reason read `enable_thinking` there (https://github.com/ggml-org/llama.cpp/tree/master/tools/server,
+                // `/v1/chat/completions`).
+                bodyParams.chat_template_kwargs = { enable_thinking: false };
+            } else if (!isTextCompletion && reasoningEffort) {
+                bodyParams.reasoning_effort = OPENAI_REASONING_EFFORT_MODELS.includes(request.body.model)
+                    ? OPENAI_FIXED_REASONING_EFFORT[request.body.model] ?? OPENAI_REASONING_EFFORT_MAP[reasoningEffort] ?? reasoningEffort
+                    : reasoningEffort;
+            }
+
             mergeObjectWithYaml(bodyParams, request.body.custom_include_body);
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
             embedOpenRouterMedia(request.body.messages, { audio: true, video: false });
@@ -3496,12 +3518,9 @@ export const generateChatCompletion = withGenerationStop(async function (request
         }
 
         // A few of OpenAIs reasoning models support reasoning effort
-        if (request.body.reasoning_effort && [CHAT_COMPLETION_SOURCES.CUSTOM, CHAT_COMPLETION_SOURCES.OPENAI].includes(request.body.chat_completion_source)) {
+        if (request.body.reasoning_effort && request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENAI) {
             if (OPENAI_REASONING_EFFORT_MODELS.includes(request.body.model)) {
                 bodyParams['reasoning_effort'] = OPENAI_FIXED_REASONING_EFFORT[request.body.model] ?? OPENAI_REASONING_EFFORT_MAP[request.body.reasoning_effort] ?? request.body.reasoning_effort;
-            }
-            if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM && /^koboldcpp\/(.+)$/.test(request.body.model)) {
-                bodyParams['reasoning_effort'] = request.body.reasoning_effort;
             }
         }
 

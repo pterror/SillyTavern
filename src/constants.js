@@ -462,6 +462,7 @@ export const OPENAI_FIXED_REASONING_EFFORT = {
 };
 
 export const NANOGPT_REASONING_EFFORT_MAP = {
+    off: 'none',
     min: 'none',
     low: 'minimal',
     medium: 'low',

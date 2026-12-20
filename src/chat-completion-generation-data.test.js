@@ -241,3 +241,29 @@ for (const model of ['gpt-6.1-sol', 'gpt-6.1-terra']) {
     const { generate_data } = await createGenerationParameters(baseSettings({ chat_completion_source: 'deepseek' }), 'deepseek-flash', 'normal', input);
     assert.deepEqual(generate_data.messages, [{ role: 'system', content: [{ type: 'text', text: 'Instructions' }] }]);
 }
+
+// `reasoning_effort` off/min/auto: the value each source's sender reads.
+{
+    const effortOf = async (source, model, reasoning_effort, extra = {}) =>
+        (await createGenerationParameters(baseSettings({ chat_completion_source: source, reasoning_effort, ...extra }), model, 'normal', messages)).generate_data.reasoning_effort;
+    // The sender turns `off` into `chat_template_kwargs` (non-OpenAI model names) or the provider's thinking switch.
+    assert.equal(await effortOf('custom', 'gemma-4', 'off'), 'off');
+    assert.equal(await effortOf('custom', 'gemma-4', 'min'), 'low');
+    assert.equal(await effortOf('custom', 'gemma-4', 'auto'), undefined);
+    assert.equal(await effortOf('custom', 'gpt-5.1', 'off'), 'none', 'custom, OpenAI model: OpenAI mapping');
+    assert.equal(await effortOf('custom', 'o3', 'off'), 'low', 'custom, OpenAI model without none: as min');
+    assert.equal(await effortOf('openai', 'gpt-5.1', 'off'), 'none');
+    assert.equal(await effortOf('openai', 'gpt-5.1', 'min'), 'min');
+    assert.equal(await effortOf('openai', 'gpt-5', 'off'), 'min', 'gpt-5 has no none: minimal, as min');
+    assert.equal(await effortOf('openai', 'o3', 'off'), 'low', 'o3: lowest');
+    assert.equal(await effortOf('openai', 'gpt-5.1', 'auto'), undefined);
+    assert.equal(await effortOf('azure_openai', 'gpt-5.4', 'off'), 'none');
+    assert.equal(await effortOf('openrouter', 'qwen/qwen3', 'off', { show_thoughts: true }), 'none');
+    assert.equal(await effortOf('deepseek', 'deepseek-flash', 'off'), 'off');
+    assert.equal(await effortOf('deepseek', 'deepseek-flash', 'min'), 'low');
+    assert.equal(await effortOf('xai', 'grok-3-mini', 'off'), 'low', 'no off: as min');
+    assert.equal(await effortOf('fireworks', 'some-model', 'off'), 'low', 'no off: as min');
+    // Claude and Google map in their senders.
+    assert.equal(await effortOf('claude', 'claude-sonnet-4', 'off'), 'off');
+    assert.equal(await effortOf('makersuite', 'gemini-2.5-flash', 'off'), 'off');
+}

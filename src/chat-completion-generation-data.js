@@ -1,4 +1,4 @@
-import { CHAT_COMPLETION_SOURCES, ZAI_ENDPOINT, POLLINATIONS_ENDPOINT, SILICONFLOW_ENDPOINT, MINIMAX_ENDPOINT } from './constants.js';
+import { CHAT_COMPLETION_SOURCES, OPENAI_REASONING_EFFORT_MODELS, ZAI_ENDPOINT, POLLINATIONS_ENDPOINT, SILICONFLOW_ENDPOINT, MINIMAX_ENDPOINT } from './constants.js';
 import { substituteNames } from './name-substitution.js';
 import { computeLogitBias } from './endpoints/tokenizers.js';
 import { createStoredEncoder } from './token-count-store.js';
@@ -55,7 +55,38 @@ const reasoningEffortSources = [
     CHAT_COMPLETION_SOURCES.FIREWORKS,
 ];
 
-const reasoning_effort_types = { auto: 'auto', low: 'low', medium: 'medium', high: 'high', min: 'min', max: 'max' };
+const reasoning_effort_types = { auto: 'auto', off: 'off', low: 'low', medium: 'medium', high: 'high', min: 'min', max: 'max' };
+
+// OpenAI models that take `reasoning_effort: 'none'`: GPT-5.1 introduced it; GPT-6 Astra and 6.1 Sol reject it
+// (https://developers.openai.com/api/docs/guides/reasoning). The chat-latest models take only a fixed effort
+// (constants.js `OPENAI_FIXED_REASONING_EFFORT`) or none at all.
+const isOpenAiNoReasoningModel = (/** @type {string} */ model) =>
+    /^(?:gpt-5\.[1-9]|gpt-6-(?:sol|luna)|gpt-6\.1-terra)/.test(model) && !/chat-latest/.test(model);
+
+/**
+ * The request value for `off`, or undefined where the source can't stop reasoning and gets `min` instead.
+ * `off` itself is for a sender that turns it into the provider's own switch.
+ * @param {string} model
+ * @param {string | undefined} source
+ */
+function offReasoningEffort(model, source) {
+    switch (source) {
+        // https://openrouter.ai/docs/use-cases/reasoning-tokens: effort `none` disables reasoning.
+        case CHAT_COMPLETION_SOURCES.OPENROUTER:
+            return 'none';
+        case CHAT_COMPLETION_SOURCES.OPENAI:
+        case CHAT_COMPLETION_SOURCES.AZURE_OPENAI:
+            return isOpenAiNoReasoningModel(model) ? 'none' : undefined;
+        case CHAT_COMPLETION_SOURCES.CUSTOM:
+            if (OPENAI_REASONING_EFFORT_MODELS.includes(model)) return isOpenAiNoReasoningModel(model) ? 'none' : undefined;
+            return reasoning_effort_types.off;
+        case CHAT_COMPLETION_SOURCES.DEEPSEEK:
+            return reasoning_effort_types.off;
+        default:
+            return undefined;
+    }
+}
+
 export const verbosity_levels = { auto: 'auto', low: 'low', medium: 'medium', high: 'high' };
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
@@ -71,9 +102,16 @@ function getReasoningEffort(settings, model, source, { electronHubReasoningEffor
         return settings.reasoning_effort;
     }
 
+    let effort = settings.reasoning_effort;
+    if (effort === reasoning_effort_types.off) {
+        const off = offReasoningEffort(model, source);
+        if (off !== undefined) return off;
+        effort = reasoning_effort_types.min;
+    }
+
     function resolveReasoningEffort() {
         if (source === CHAT_COMPLETION_SOURCES.DEEPSEEK) {
-            switch (settings.reasoning_effort) {
+            switch (effort) {
                 case reasoning_effort_types.auto: return undefined;
                 case reasoning_effort_types.min:
                 case reasoning_effort_types.low: return reasoning_effort_types.low;
@@ -83,26 +121,26 @@ function getReasoningEffort(settings, model, source, { electronHubReasoningEffor
         }
 
         if (source === CHAT_COMPLETION_SOURCES.FIREWORKS) {
-            switch (settings.reasoning_effort) {
+            switch (effort) {
                 case reasoning_effort_types.auto: return undefined;
                 case reasoning_effort_types.min: return reasoning_effort_types.low;
-                default: return settings.reasoning_effort;
+                default: return effort;
             }
         }
 
         if (source === CHAT_COMPLETION_SOURCES.CUSTOM && /^koboldcpp\/(.+)$/.test(model)) {
-            switch (settings.reasoning_effort) {
+            switch (effort) {
                 case reasoning_effort_types.auto: return undefined;
                 case reasoning_effort_types.min: return 'minimal';
                 case reasoning_effort_types.low: return 'low';
                 case reasoning_effort_types.medium: return 'medium';
                 case reasoning_effort_types.high: return 'high';
                 case reasoning_effort_types.max: return 'xhigh';
-                default: return settings.reasoning_effort;
+                default: return effort;
             }
         }
 
-        switch (settings.reasoning_effort) {
+        switch (effort) {
             case reasoning_effort_types.auto:
                 return undefined;
             case reasoning_effort_types.min:
@@ -125,7 +163,7 @@ function getReasoningEffort(settings, model, source, { electronHubReasoningEffor
                 }
                 return reasoning_effort_types.high;
             default:
-                return settings.reasoning_effort;
+                return effort;
         }
     }
 

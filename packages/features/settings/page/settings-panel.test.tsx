@@ -15,7 +15,7 @@ import { CcOptions, CcSamplers, CcUtility } from './cc.tsx';
 import { TgSamplers, TgTop } from './tg.tsx';
 import { CommonLengths } from './common.tsx';
 import type { Support } from './cc.tsx';
-import { isVisible } from './fields.tsx';
+import { isVisible, offeredOptions } from './fields.tsx';
 import { WorldInfoSettings } from './world-info.tsx';
 
 // Mirrors `covers` in src/settings-cascade.js, evaluated against shipped metadata.
@@ -162,6 +162,15 @@ test('shows a field for the mode and backends it names', () => {
     ).toBe(false);
     expect(isVisible(field('amount_gen'), claude)).toBe(false);
     expect(isVisible(field('amount_gen'), llamacpp)).toBe(true);
+});
+
+test('offers an option only for the backends it names, and the one holding the value', () => {
+    const values = (backend: Backend, value: unknown) =>
+        offeredOptions(field('openai_reasoning_effort'), backend, value).map(({ option }) => option.value);
+    expect(values('openai_compatible', 'auto')).toEqual(['auto', 'off', 'min', 'low', 'medium', 'high', 'max']);
+    expect(values('xai', 'auto')).toEqual(['auto', 'min', 'low', 'medium', 'high', 'max']);
+    expect(values('xai', 'off')).toEqual(['auto', 'off', 'min', 'low', 'medium', 'high', 'max']);
+    expect(offeredOptions(field('openai_reasoning_effort'), 'xai', 'auto')[1]?.index).toBe(2);
 });
 
 test("marks the chat's level and dims what the range leaves unset", () => {

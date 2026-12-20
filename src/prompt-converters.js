@@ -5,6 +5,7 @@ const PROMPT_PLACEHOLDER = getConfigValue('promptPlaceholder', 'Let\'s get start
 
 const REASONING_EFFORT = {
     auto: 'auto',
+    off: 'off',
     low: 'low',
     medium: 'medium',
     high: 'high',
@@ -1113,7 +1114,8 @@ export function cachingSystemPromptForOpenRouter(messages, ttl = undefined) {
 
 /**
  * Calculate the Claude budget tokens for a given reasoning effort.
- * Returns a string effort level for adaptive thinking (Opus 4.6+), a number for traditional thinking, or null for auto.
+ * Returns a string effort level for adaptive thinking (Opus 4.6+), a number for traditional thinking, or null for auto
+ * and off (the caller disables thinking).
  * @param {number} maxTokens Maximum tokens
  * @param {string} reasoningEffort Reasoning effort
  * @param {boolean} stream If streaming is enabled
@@ -1121,7 +1123,7 @@ export function cachingSystemPromptForOpenRouter(messages, ttl = undefined) {
  * @returns {number|string|null} Budget tokens, effort string, or null
  */
 export function calculateClaudeBudgetTokens(maxTokens, reasoningEffort, stream, isAdaptiveModel) {
-    if (!reasoningEffort) {
+    if (!reasoningEffort || reasoningEffort === REASONING_EFFORT.off) {
         return null;
     }
 
@@ -1183,6 +1185,12 @@ export function calculateClaudeBudgetTokens(maxTokens, reasoningEffort, stream, 
  * @returns {number|string|null} Budget tokens
  */
 export function calculateGoogleBudgetTokens(maxTokens, reasoningEffort, model) {
+    // https://ai.google.dev/gemini-api/docs/thinking: only a thinking budget of 0 on 2.5 Flash and Flash-Lite turns
+    // thinking off, which is what their `min` sends; every other model's `min` is its lowest level or budget.
+    if (reasoningEffort === REASONING_EFFORT.off) {
+        reasoningEffort = REASONING_EFFORT.min;
+    }
+
     function getFlashBudget() {
         let budgetTokens = 0;
 

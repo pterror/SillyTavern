@@ -732,6 +732,11 @@ export const CHAT_REASONING_EFFORT = setting('chat/reasoning_effort', {
     label: text`Reasoning effort`,
     control: choice([
         option('auto', text`Automatic`),
+        // Backends whose request can turn reasoning off for at least some models (src/chat-completion-generation-data.js
+        // `getReasoningEffort` and the senders in src/endpoints/backends/chat-completions.js); the others get `min`.
+        option('off', text`Off`, text`Models that always reason use their lowest effort.`, {
+            backends: ['openai', 'azure_openai', 'claude', 'openrouter', 'nanogpt', 'deepseek', 'google_ai_studio', 'vertexai', 'openai_compatible'],
+        }),
         option('min', text`Minimum`),
         option('low', text`Low`),
         option('medium', text`Medium`),
@@ -741,7 +746,7 @@ export const CHAT_REASONING_EFFORT = setting('chat/reasoning_effort', {
     tags: ['response', 'reasoning'],
     backends: ['openai', 'claude', 'openrouter', 'perplexity', 'chutes', 'electronhub', 'nanogpt', 'deepseek', 'aimlapi', 'xai', 'pollinations', 'fireworks', 'cometapi', 'google_ai_studio', 'vertexai', 'azure_openai', 'openai_compatible'],
     mode: 'chat',
-    help: text`Less effort is faster and uses fewer tokens. Automatic leaves it to the model.`,
+    help: text`Less effort is faster and uses fewer tokens. Automatic leaves it to the model. Off stops reasoning where the model allows it.`,
     default: 'auto',
 });
 export const CHAT_VERBOSITY = setting('chat/verbosity', {
