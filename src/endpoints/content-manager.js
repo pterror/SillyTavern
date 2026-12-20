@@ -20,6 +20,7 @@ import { writeBackground, writePersonaImage } from '../image-entities.js';
 import { readSettingsFor } from '../settings-reads.js';
 import { FILES_ASIDE, legacySettingsPath, settingsDirPath } from '../settings-store.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
+import { BUNDLED_TYPES } from '../bundled-presets.js';
 
 const contentDirectory = path.join(serverDirectory, 'default/content');
 const scaffoldDirectory = path.join(serverDirectory, 'default/scaffold');
@@ -261,7 +262,11 @@ async function seedContentForUser(contentIndex, directories, forceCategories) {
     }
 
     const contentLogPath = path.join(directories.root, 'content.log');
-    return seedContent(contentIndex, contentLogPath, (type) => getUserTargetByType(type, directories), forceCategories, directories);
+    // Bundled presets and themes are read from the bundle (`bundledPresets`), never copied to a user.
+    /** @type {Set<string>} */
+    const presetTypes = new Set(Object.values(BUNDLED_TYPES));
+    const seeded = contentIndex.filter(item => !presetTypes.has(item.type));
+    return seedContent(seeded, contentLogPath, (type) => getUserTargetByType(type, directories), forceCategories, directories);
 }
 
 /**
