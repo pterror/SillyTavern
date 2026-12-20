@@ -120,6 +120,14 @@ function controlOf(
         case 'pick': {
             const options = () =>
                 (state.pick()?.options ?? []).map((option) => ({ id: option.value, label: text`${option.label}` }));
+            // TODO: a secret's typing is masked and never matched against options; until interact's combobox can
+            // mask its field, a secret pick takes no typed value.
+            const onTyped = (many: boolean) => {
+                const list = state.pick();
+                if (list === undefined || list.secret) return undefined;
+                if (list.edits) return state.create;
+                return many ? (typed: string) => state.set([...asList(state.value()), typed]) : state.set;
+            };
             return control.many ? (
                 <Picker
                     multiple
@@ -127,6 +135,7 @@ function controlOf(
                     value={asList(state.value())}
                     disabled={state.disabled()}
                     onChange={state.set}
+                    onTyped={onTyped(true)}
                 />
             ) : (
                 <Picker
@@ -134,6 +143,7 @@ function controlOf(
                     value={asText(state.value()) === '' ? null : asText(state.value())}
                     disabled={state.disabled()}
                     onChange={state.set}
+                    onTyped={onTyped(false)}
                 />
             );
         }

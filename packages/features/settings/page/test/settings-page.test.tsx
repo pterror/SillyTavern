@@ -247,13 +247,67 @@ test('a pick lists its source’s options by label and sets the chosen value', a
     const model = field.querySelector('[role=combobox]')!;
     expect(nameOf(model)).toBe('Model');
     type(model, 'Qwen');
-    await vi.waitFor(() => expect(byRole(field, 'option').map((option) => option.textContent)).toEqual(['Qwen 7B']));
-    press(model, 'ArrowDown');
+    await vi.waitFor(() =>
+        expect(byRole(field, 'option').map((option) => option.textContent)).toEqual(['Qwen 7B', 'Use “Qwen”']),
+    );
     press(model, 'Enter');
     await vi.waitFor(() =>
         expect(sent.at(-1)).toEqual({
             type: 'settings.set',
             payload: { setting: 'connection/model', level: 'user', value: 'qwen-7b' },
+        }),
+    );
+});
+
+test('a pick takes a typed value: set as it is, saved by a source that edits, never offered for a secret', async () => {
+    const options = [{ value: 'qwen-7b', label: data('Qwen 7B') }];
+    const live: LiveView = {
+        picks: {
+            'connection/model': { options, edits: false, secret: false },
+            'connection/secret': { options: [{ value: 'k1', label: data('Work') }], edits: true, secret: true },
+        },
+        status: null,
+    };
+    const values = { 'connection/type': 'openai_compatible', 'connection/model': 'my-finetune' };
+    const { host, sent } = mount('connection', viewOfSettings({ api: COMPATIBLE, values }), { live });
+    const model = fieldOf(host, 'connection/model').querySelector<HTMLInputElement>('[role=combobox]')!;
+    expect(model.value).toBe('my-finetune');
+    type(model, 'mistral-large');
+    await vi.waitFor(() =>
+        expect(byRole(fieldOf(host, 'connection/model'), 'option').map((option) => option.textContent)).toEqual([
+            'Use “mistral-large”',
+        ]),
+    );
+    press(model, 'ArrowDown');
+    press(model, 'Enter');
+    await vi.waitFor(() =>
+        expect(sent.at(-1)).toEqual({
+            type: 'settings.set',
+            payload: { setting: 'connection/model', level: 'user', value: 'mistral-large' },
+        }),
+    );
+    const key = fieldOf(host, 'connection/secret').querySelector('[role=combobox]')!;
+    type(key, 'sk-abc');
+    await settle();
+    expect(byRole(fieldOf(host, 'connection/secret'), 'option')).toEqual([]);
+});
+
+test('a typed value of a pick whose source edits is saved by the source', async () => {
+    const live: LiveView = {
+        picks: { 'connection/model': { options: [], edits: true, secret: false } },
+        status: null,
+    };
+    const values = { 'connection/type': 'openai_compatible' };
+    const { host, sent } = mount('connection', viewOfSettings({ api: COMPATIBLE, values }), { live });
+    const model = fieldOf(host, 'connection/model').querySelector('[role=combobox]')!;
+    type(model, 'mistral-large');
+    await vi.waitFor(() => expect(byRole(fieldOf(host, 'connection/model'), 'option')).toHaveLength(1));
+    press(model, 'ArrowDown');
+    press(model, 'Enter');
+    await vi.waitFor(() =>
+        expect(sent.at(-1)).toEqual({
+            type: 'settings.pick.create',
+            payload: { setting: 'connection/model', level: 'user', value: 'mistral-large' },
         }),
     );
 });

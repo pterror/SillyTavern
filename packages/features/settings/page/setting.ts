@@ -77,6 +77,8 @@ export function useSetting(name: string, data: ShownSetting) {
         },
         pick: (): PickList | undefined => live()?.picks[name],
         set: (value: unknown) => send('settings.set', { value }),
+        // Saves `value` as a new option of the pick's source, which then sets it.
+        create: (value: string) => send('settings.pick.create', { value }),
         unset: () => send('settings.unset', {}),
         reset: () => send('settings.reset', {}),
     };
