@@ -22,7 +22,7 @@ export async function showWorlds(page) {
  * @param {import('@playwright/test').Page} page
  */
 export async function closeWorlds(page) {
-    await page.locator('#tab_strip .tab-strip-tab.active', { hasText: 'Worlds' }).getByRole('button', { name: 'Close tab' }).click();
+    await page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-tab.active', { hasText: 'Worlds' }).getByRole('button', { name: 'Close tab' }).click();
     await expect(worldsPane(page)).toHaveCount(0);
 }
 

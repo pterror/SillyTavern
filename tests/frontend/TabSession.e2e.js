@@ -17,7 +17,7 @@ async function windowState(page) {
             home: tabSession(),
             old: sessionHeaderValue(),
             chat: newUi().tabs.chatSession(),
-            tabs: [...document.querySelectorAll('#tab_strip .tab-strip > [role=tab]')].map(tab => ({ id: tab.getAttribute('data-tab'), title: tab.textContent })),
+            tabs: [...document.querySelectorAll('#tab_strip .layout-group > .tab-strip > [role=tab]')].map(tab => ({ id: tab.getAttribute('data-tab'), title: tab.textContent })),
         };
     });
 }
@@ -57,14 +57,14 @@ async function openChat(page) {
         // @ts-ignore
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });
-    await expect(page.locator('#tab_strip .tab-strip > [role=tab]').first()).toContainText('Seraphina');
+    await expect(page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]').first()).toContainText('Seraphina');
 }
 
-test('tabSession: a new window gets its own session and one New tab; sessionHeaderValue follows the chat session', async ({ browser, baseURL }) => {
+test('tabSession: a new window gets its own session and one chat tab; sessionHeaderValue follows the chat session', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const first = await freshTab(context);
-        expect((await windowState(first)).tabs.map(tab => tab.title)).toEqual(['New tab']);
+        expect((await windowState(first)).tabs.map(tab => tab.title)).toEqual(['New chat']);
         await openChat(first);
         const before = await windowState(first);
         expect(before.chat).not.toBeNull();
@@ -72,12 +72,12 @@ test('tabSession: a new window gets its own session and one New tab; sessionHead
         expect(before.old).not.toBe(before.home);
 
         const second = await freshTab(context);
-        await expect(second.locator('#tab_strip .tab-strip > [role=tab]')).toHaveCount(1);
+        await expect(second.locator('#tab_strip .layout-group > .tab-strip > [role=tab]')).toHaveCount(1);
         const copied = await windowState(second);
-        expect(copied.tabs.map(tab => tab.title)).toEqual(['New tab']);
+        expect(copied.tabs.map(tab => tab.title)).toEqual(['New chat']);
         expect(copied.home).not.toBe(before.home);
-        expect(copied.chat).toBeNull();
-        expect(copied.old).toBe(copied.home);
+        expect(copied.chat).not.toBe(before.chat);
+        expect(copied.old).toBe(copied.chat);
         expect(await windowState(first)).toEqual(before);
     } finally {
         await context.close();
@@ -92,7 +92,7 @@ test('tabSession: a duplicated window forks the home and chat sessions and keeps
         const before = await windowState(original);
 
         const duplicate = await tabWith(context, await tabStorage(original));
-        await expect(duplicate.locator('#tab_strip .tab-strip > [role=tab]').first()).toContainText('Seraphina');
+        await expect(duplicate.locator('#tab_strip .layout-group > .tab-strip > [role=tab]').first()).toContainText('Seraphina');
         const forked = await windowState(duplicate);
         expect(forked.home).not.toBe(before.home);
         expect(forked.chat).not.toBe(before.chat);

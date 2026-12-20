@@ -196,10 +196,10 @@ test('commandPalette: Favorite acts on the visible tab\'s bulk selection only', 
     await otherRow.locator('input[type=checkbox]').check();
     await expect(page.locator('.characters-page [id$=-bulkSelectedCount]')).toContainText('1');
 
-    await page.locator('#layout_right .tab-strip > [role=tab]').last().click({ button: 'right' });
+    await page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]', { hasText: 'Characters' }).last().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Open another tab of this page' }).click();
-    await expect(page.locator('#layout_right .tab-strip > [role=tab]')).toHaveCount(2);
-    const tab = page.locator('#layout_right .page-tab[data-page="characters"]:not([hidden]) .characters-page');
+    await expect(page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]', { hasText: 'Characters' })).toHaveCount(2);
+    const tab = page.locator('#tab_strip .page-tab[data-page="characters"]:not([hidden]) .characters-page');
     const tabRows = tab.locator('.characters-page-rows .character_select');
     await expect(tabRows.first()).toBeVisible();
     await showSearch(tab);

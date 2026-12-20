@@ -6,8 +6,8 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 }
 
 /** Page layout elements; positioned by design, so not counted as floating */
-const PAGE = '#bg1, #bg_custom, #top-bar, #top-settings-holder, #movingDivs, #sheld, .layout-side, #rail, .drawer-content, #movingDivs > *, body > .draggable';
-const PANELS = '#sheld, .layout-side, #rail, .drawer-content, #movingDivs > *, body > .draggable';
+const PAGE = '#bg1, #bg_custom, #top-bar, #top-settings-holder, #movingDivs, #sheld, #rail, .drawer-content, #movingDivs > *, body > .draggable';
+const PANELS = '#sheld, #rail, .drawer-content, #movingDivs > *, body > .draggable';
 
 /**
  * Visible on-screen elements outside `:popover-open` and `dialog:modal`, not matching PAGE, that are `fixed`,
@@ -108,8 +108,7 @@ test.describe('top-layer floating elements', () => {
         await expect(page.locator('.view_picker_popover')).toBeVisible();
         await sweep('the saved view picker');
         await page.keyboard.press('Escape');
-        // Close the Characters page: while a right-side page is shown, #top-bar moves left, under the drawers it opens.
-        await page.locator('#rail [data-command="page.open.characters"]').click();
+        await page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]', { hasText: 'Characters' }).locator('.tab-strip-close').click();
         await expect(page.locator('.characters-page')).toBeHidden();
 
         const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:has(> .drawer-toggle)')]

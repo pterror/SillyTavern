@@ -4,7 +4,7 @@ import { createPersona, personasPage, testSetup } from './frontent-test-utils.js
 const SERAPHINA = 'default_Seraphina.png';
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip .tab-strip > [role=tab]');
+const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]');
 
 /** @param {import('@playwright/test').Page} page */
 const dialog = page => page.locator('dialog.popup[open]');

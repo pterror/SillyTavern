@@ -53,9 +53,9 @@ async function createCharacters(page, names) {
 const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => `${prefix} ${String(i + 1).padStart(2, '0')}`);
 
 /** @param {import('@playwright/test').Page} page */
-const shown = page => page.locator('#layout_right .page-tab[data-page="characters"]:not([hidden]) .characters-page');
+const shown = page => page.locator('#tab_strip .page-tab[data-page="characters"]:not([hidden]) .characters-page');
 /** @param {import('@playwright/test').Page} page */
-const rightTabs = page => page.locator('#layout_right .tab-strip > [role=tab]');
+const rightTabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]', { hasText: 'Characters' });
 /** @param {import('@playwright/test').Locator} tab */
 const rows = tab => tab.locator('.characters-page-rows .character_select');
 /**
@@ -114,7 +114,7 @@ async function sortBy(page, tab, label) {
 }
 
 /**
- * Runs 'Open another tab of this page' from the last #layout_right tab's menu.
+ * Runs 'Open another tab of this page' from the last Characters tab's menu.
  * @param {import('@playwright/test').Page} page
  */
 async function openAnother(page) {
@@ -128,7 +128,7 @@ test.describe('Characters page', () => {
         await loadApp(page);
     });
 
-    test('opens from #rail into #layout_right with characters.* commands', async ({ page }) => {
+    test('opens from #rail into the focused group with characters.* commands', async ({ page }) => {
         const [avatar] = await createCharacters(page, ['Railway']);
         await openFromRail(page);
         await expect(rightTabs(page)).toHaveCount(1);

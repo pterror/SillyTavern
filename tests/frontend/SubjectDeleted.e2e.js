@@ -6,10 +6,10 @@ import { deleteWorld, makeWorld, openWorld } from './worlds.js';
  * @param {import('@playwright/test').Page} page
  * @param {string} label tab title prefix
  */
-const pageTabs = (page, label) => page.locator(`#tab_strip .tab-strip-tab[title^="${label}"]`);
+const pageTabs = (page, label) => page.locator(`#tab_strip .layout-group > .tab-strip > .tab-strip-tab[title^="${label}"]`);
 
 /** @param {import('@playwright/test').Page} page */
-const homeTab = page => page.locator('#tab_strip .tab-strip-tab').first();
+const homeTab = page => page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-tab').first();
 
 /**
  * @param {import('@playwright/test').Page} page

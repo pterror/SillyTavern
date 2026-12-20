@@ -147,9 +147,9 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     };
 
     // Writes a window holding one layout tab with one group with a chat tab, whose session copies `home`'s
-    // statements.
+    // statements. The chat tab is a preview tab, so the first plain open of a chat is not kept.
     const make = async (user: User, home: string): Promise<Stored> => {
-        const chat: ChatTab = { id: newId(), kind: 'chat', session: ports.newSession() };
+        const chat: ChatTab = { id: newId(), kind: 'chat', session: ports.newSession(), preview: true };
         await ports.copyTabStatements(user, home, chat.session);
         const window = emptyWindow({ root: newId(), layout: newId(), group: newId() }, FIRST_LAYOUT, chat);
         await write(user, home, window);

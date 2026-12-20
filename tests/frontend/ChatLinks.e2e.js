@@ -72,5 +72,5 @@ test('chat links: wraps world entry names in .chat-name, shows .wb-chat-card on 
     await link.click();
     await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro', { timeout: 10000 });
     await expect(worldsPane(page).locator('.wb-switch-name')).toHaveText(book);
-    await expect(page.locator('#tab_strip .tab-strip-tab.active')).toHaveAttribute('title', `Worlds · ${book}`);
+    await expect(page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-tab.active')).toHaveAttribute('title', `Worlds · ${book}`);
 });

@@ -93,8 +93,8 @@ for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'
             await page.locator('#select_chat_cross').click();
 
             setLink(PROFILES.local);
-            const charactersTabs = page.locator('#layout_right .tab-strip > [role=tab]:has-text("Characters") .tab-strip-close');
-            // dispatchEvent: the close buttons may be hidden along with #layout_right
+            const charactersTabs = page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]:has-text("Characters") .tab-strip-close');
+            // dispatchEvent: the close buttons may be in a strip not drawn now
             while (await charactersTabs.count()) await charactersTabs.first().dispatchEvent('click');
             setLink({ ...profile });
             await run({

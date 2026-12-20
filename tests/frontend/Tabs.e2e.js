@@ -4,7 +4,7 @@ import { awaitPowerUserSettingStored, chatBox, testSetup, openCharactersPage } f
 const SERAPHINA = 'default_Seraphina.png';
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip .tab-strip > [role=tab]');
+const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]');
 
 /** @param {import('@playwright/test').Page} page */
 const launcher = page => page.locator('#tab_strip .layout-launcher .launcher');
@@ -13,7 +13,7 @@ const launcher = page => page.locator('#tab_strip .layout-launcher .launcher');
 const launcherRows = page => page.locator('#tab_strip .layout-launcher .recent-history-entry');
 
 /** @param {import('@playwright/test').Page} page */
-const newTab = page => page.locator('#tab_strip .tab-strip > .tab-strip-new').click();
+const newTab = page => page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-new').click();
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -64,13 +64,13 @@ async function launcherWithAChat(page) {
 }
 
 test.describe('tabs', () => {
-    test('starts with one New tab showing the launcher and hiding #send_form', async ({ page }) => {
+    test('starts with one layout tab holding one group with the chat tab', async ({ page }) => {
         await testSetup.awaitST({ page });
+        await expect(page.locator('#tab_strip > .tab-strip > [role=tab]')).toHaveText(['Layout']);
+        await expect(page.locator('#tab_strip .layout-grid > .layout-cell')).toHaveCount(1);
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
-        await expect(tabs(page).first()).toContainText('New tab');
-        await expect(launcher(page)).toBeVisible();
-        await expect(page.locator('#send_form')).toBeHidden();
+        await expect(tabs(page).first()).toContainText('New chat');
 
         await openChat(page, SERAPHINA);
         await expect(tabs(page)).toHaveCount(1);
@@ -163,20 +163,19 @@ test.describe('tabs', () => {
         await expect(chatBox(page)).toBeVisible();
     });
 
-    test('shows the launcher after closing the last tab', async ({ page }) => {
+    test('closing the chat tab leaves no chat open', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openChat(page, SERAPHINA);
         await expect(tabs(page)).toHaveCount(1);
         await tabs(page).first().locator('.tab-strip-close').click();
-        await expect(tabs(page)).toHaveCount(0);
-        await expect(launcher(page)).toBeVisible();
+        await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveCount(0);
         expect(await page.evaluate(() => {
             // @ts-ignore
             return stTest.context().characterId;
         })).toBeUndefined();
     });
 
-    test('closes the tab and shows the launcher after deleteCharacter on the open character', async ({ page }) => {
+    test('closes the chat tab after deleteCharacter on the open character', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Doomed');
         await openChat(page, avatar);
@@ -185,8 +184,7 @@ test.describe('tabs', () => {
             const { deleteCharacter } = await import('/script.js');
             await deleteCharacter(avatar);
         }, avatar);
-        await expect(tabs(page)).toHaveCount(0);
-        await expect(launcher(page)).toBeVisible();
+        await expect(tabs(page).filter({ hasText: 'Doomed' })).toHaveCount(0);
         await expect(page.locator('#send_form')).toBeHidden();
     });
 
@@ -205,8 +203,8 @@ test.describe('tabs', () => {
         await testSetup.awaitST({ page });
         await openCharactersPage(page);
         await page.locator(`.characters-page-rows .character_select[data-avatar="${SERAPHINA}"]`).click();
-        await expect(tabs(page)).toHaveCount(1);
-        await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+        await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveCount(1);
+        await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveAttribute('aria-selected', 'true');
         await expect(page.locator('#chat .mes').first()).toBeVisible();
     });
 
@@ -236,7 +234,7 @@ test.describe('tabs', () => {
         await expect(chat).not.toHaveClass(/\bpreview\b/);
 
         await chatBox(page).fill('');
-        await page.locator('#tab_strip .tab-strip-tab.active .tab-strip-close').click();
+        await page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-tab.active .tab-strip-close').click();
         await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveCount(0);
         await openCharactersPage(page);
         await row.click({ modifiers: ['Control'] });
@@ -295,6 +293,7 @@ test.describe('launcher', () => {
 
     test('starts a new chat from .launcher-new-chat-picker search', async ({ page }) => {
         await testSetup.awaitST({ page });
+        await newTab(page);
         await page.locator('#tab_strip .layout-launcher .launcher-new-chat-kinds .menu_button').first().click();
         await page.locator('#tab_strip .layout-launcher .launcher-new-chat-picker input').fill('Sera');
         await page.locator('#tab_strip .layout-launcher .launcher-new-chat-found .menu_button', { hasText: 'Seraphina' }).click();
@@ -304,7 +303,7 @@ test.describe('launcher', () => {
     });
 });
 
-test.describe('areas', () => {
+test.describe('layouts', () => {
     /**
      * Clicks menu item `name` in the context menu of `tab`.
      * @param {import('@playwright/test').Page} page
@@ -312,70 +311,35 @@ test.describe('areas', () => {
      * @param {string} name
      */
     const fromMenu = async (page, tab, name) => {
-        // dispatchEvent, not click: a drawer the chat opened may cover a side area
+        // dispatchEvent, not click: a drawer the chat opened may cover the strip
         await tab.dispatchEvent('contextmenu', { button: 2 });
         await page.getByRole('menuitem', { name, exact: true }).click();
     };
-    /** @param {import('@playwright/test').Page} page */
-    const openHistory = page => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+    const groups = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#tab_strip .layout-grid .layout-group');
 
-    test('Move to the right area draws #layout_right beside a narrower #sheld and persists across reload', async ({ page }) => {
+    test('Split right puts #chat_tab in a second grid cell; moving it back leaves that group empty, with the launcher', async ({ page }) => {
         await launcherWithAChat(page);
-        await openHistory(page);
-        const history = tabs(page).filter({ hasText: 'Recent history' });
-        await expect(history).toHaveCount(1);
-        const before = await page.locator('#sheld').boundingBox();
-        await fromMenu(page, history, 'Move to the right area');
+        await fromMenu(page, tabs(page).first(), 'Split right');
+        await expect(page.locator('#tab_strip .layout-grid > .layout-cell')).toHaveCount(2);
+        await expect(groups(page).nth(1).locator('#chat_tab')).toBeVisible();
+        await expect(groups(page).nth(1).locator('#chat .last_mes .mes_text')).toHaveText('hello');
+        await expect(groups(page).nth(0).locator('.layout-launcher')).toBeVisible();
 
-        const right = page.locator('#layout_right .tab-strip > [role=tab]');
-        await expect(right).toHaveCount(1);
-        await expect(right.first()).toContainText('Recent history');
-        await expect(tabs(page)).toHaveCount(2);
-        await expect(page.locator('#layout_right .page-tab[data-page]:not([hidden])')).toBeVisible();
-        const after = await page.locator('#sheld').boundingBox();
-        const side = await page.locator('#layout_right').boundingBox();
-        expect(after.width).toBeLessThan(before.width);
-        expect(Math.round(after.x + after.width)).toBeLessThanOrEqual(Math.round(side.x) + 1);
+        await fromMenu(page, groups(page).nth(1).locator('.tab-strip > [role=tab]').first(), 'Move to group 1');
+        await expect(groups(page)).toHaveCount(2);
+        await expect(groups(page).nth(0).locator('#chat_tab')).toBeVisible();
+        await expect(groups(page).nth(1).locator('.layout-launcher')).toBeVisible();
 
         await testSetup.awaitST({ page });
-        await expect(page.locator('#layout_right .tab-strip > [role=tab]')).toHaveCount(1);
-        await expect(tabs(page)).toHaveCount(2);
-
-        await fromMenu(page, page.locator('#layout_right .tab-strip > [role=tab]').first(), 'Close tab');
-        await expect(page.locator('#layout_right .tab-strip')).toHaveCount(0);
-        expect((await page.locator('#sheld').boundingBox()).width).toBeCloseTo(before.width, 0);
+        await expect(page.locator('#tab_strip .layout-grid > .layout-cell')).toHaveCount(2);
     });
 
-    test('Split right adds a .layout-group holding #chat_tab; dragging it back closes the empty group', async ({ page }) => {
+    test('at 800px width draws only the focused group', async ({ page }) => {
         await launcherWithAChat(page);
-        const chat = tabs(page).first();
-        await fromMenu(page, chat, 'Split right');
-        await expect(page.locator('#tab_strip .layout-group')).toHaveCount(2);
-        await expect(page.locator('#tab_strip .layout-split.row')).toHaveCount(1);
-        const groups = page.locator('#tab_strip .layout-group');
-        await expect(groups.nth(1).locator('#chat_tab')).toBeVisible();
-        await expect(groups.nth(1).locator('#chat .last_mes .mes_text')).toHaveText('hello');
-        await expect(groups.nth(0).locator('.layout-launcher')).toBeVisible();
-
-        // Dragging the chat tab back empties the second group, which closes.
-        await groups.nth(1).locator('.tab-strip > [role=tab]').first().dragTo(groups.nth(0).locator('.tab-strip'));
+        await fromMenu(page, tabs(page).first(), 'Split right');
+        await expect(groups(page)).toHaveCount(2);
+        await page.setViewportSize({ width: 800, height: 700 });
         await expect(page.locator('#tab_strip .layout-group')).toHaveCount(1);
         await expect(page.locator('#tab_strip .layout-group #chat_tab')).toBeVisible();
-    });
-
-    test('at 800px width draws one tab body and lists every area\'s tabs in #tab_list', async ({ page }) => {
-        await launcherWithAChat(page);
-        await openHistory(page);
-        await fromMenu(page, tabs(page).filter({ hasText: 'Recent history' }), 'Move to the right area');
-        await expect(page.locator('#layout_right .tab-strip > [role=tab]')).toHaveCount(1);
-        await page.setViewportSize({ width: 800, height: 700 });
-        await expect(page.locator('#layout_right .tab-strip')).toHaveCount(0);
-        await expect(page.locator('.page-tab[data-page]:not([hidden])')).toBeVisible();
-        await page.locator('.tab-list-toggle').click();
-        await expect(page.locator('#tab_list .tab-list-item')).toHaveCount(3);
-        await expect(page.locator('#tab_list .tab-list-area')).toHaveText(['Main area', 'Right area']);
-        await page.locator('#tab_list .tab-list-item', { hasText: 'Seraphina' }).click();
-        await expect(page.locator('#chat_tab')).toBeVisible();
-        await expect(page.locator('.page-tab[data-page]:not([hidden])')).toHaveCount(0);
     });
 });

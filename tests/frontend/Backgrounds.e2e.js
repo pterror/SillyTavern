@@ -5,13 +5,13 @@ import { testSetup } from './frontent-test-utils.js';
 const backgroundsPage = page => page.locator('.page-tab[data-page="backgrounds"]:not([hidden]) .backgrounds-page');
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip .tab-strip > [role=tab]');
+const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]');
 
 /**
  * Clicks .tab-strip-new; the new empty tab resolves background/name at user level.
  * @param {import('@playwright/test').Page} page
  */
-const newTab = page => page.locator('#tab_strip .tab-strip > .tab-strip-new').click();
+const newTab = page => page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-new').click();
 
 /**
  * Runs page.open.backgrounds from #rail.
