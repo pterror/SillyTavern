@@ -584,4 +584,37 @@
         border: var(--st-hairline) solid var(--st-border);
         border-radius: var(--st-radius);
     }
+
+    [data-kit='collection'] [data-part='title'] {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    [data-kit='collection'] > [data-part='error'] {
+        margin: 0;
+        color: var(--st-danger);
+    }
+
+    [data-kit='dialog'] {
+        display: flex;
+        flex-direction: column;
+        gap: var(--st-space-3);
+        min-inline-size: min(30rem, 90vw);
+        max-block-size: 80vh;
+    }
+
+    [data-kit='dialog'] > [data-part='body'] {
+        display: flex;
+        flex-direction: column;
+        gap: var(--st-space-2);
+        overflow: auto;
+    }
+
+    [data-kit='dialog'] > [data-part='actions'] {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: var(--st-space-2);
+    }
 }

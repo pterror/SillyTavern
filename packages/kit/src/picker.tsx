@@ -6,15 +6,17 @@ import type { Data, Text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { held } from './change.ts';
 import { Standalone, failureOf, useControl } from './field.tsx';
+import { Look } from './name.tsx';
 import { Status } from './status.tsx';
 import { TextView, useTextString } from './text.tsx';
 import type { PickerOption, PickerProps } from './api.ts';
 
 export type { PickerOption, PickerSource } from './api.ts';
 
+// `options`: what to show meanwhile; a search keeps the last answer's while it asks again.
 type Loaded =
-    | { readonly state: 'loading' }
-    | { readonly state: 'failed'; readonly why: Text }
+    | { readonly state: 'loading'; readonly options: readonly PickerOption[] }
+    | { readonly state: 'failed'; readonly why: Text; readonly options: readonly PickerOption[] }
     | { readonly state: 'ready'; readonly options: readonly PickerOption[] };
 
 const ROW_HEIGHT = 32;
@@ -32,35 +34,48 @@ export function Picker(props: PickerProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
     const [attempt, setAttempt] = createSignal(0);
-    const [load, setLoad] = createSignal<Loaded>({ state: 'loading' });
+    const [load, setLoad] = createSignal<Loaded>({ state: 'loading', options: [] });
+    const [query, setQuery] = createSignal('');
+    const searched = () => {
+        const source = props.options;
+        return 'search' in source ? source.search : undefined;
+    };
+    let asked = 0;
     createEffect(
         () => {
             attempt();
             const source = props.options;
-            return typeof source === 'function' ? source : undefined;
+            if (typeof source === 'function') return () => source();
+            if ('search' in source) {
+                const now = query();
+                return () => source.search(now);
+            }
+            return undefined;
         },
-        (source) => {
-            if (source === undefined) return;
-            setLoad({ state: 'loading' });
-            source().then(
-                (options) => setLoad({ state: 'ready', options }),
-                (reason: unknown) => setLoad({ state: 'failed', why: failureOf(reason) }),
+        (ask) => {
+            if (ask === undefined) return;
+            const current = ++asked;
+            setLoad((was) => ({ state: 'loading', options: was.options }));
+            ask().then(
+                (options) => {
+                    if (current === asked) setLoad({ state: 'ready', options });
+                },
+                (reason: unknown) => {
+                    if (current === asked)
+                        setLoad((was) => ({ state: 'failed', why: failureOf(reason), options: was.options }));
+                },
             );
         },
     );
     const loaded = createMemo((): Loaded => {
         const source = props.options;
-        return typeof source === 'function' ? load() : { state: 'ready', options: source };
+        return Array.isArray(source) ? { state: 'ready', options: source } : load();
     });
     const failed = () => {
         const now = loaded();
         return now.state === 'failed' ? now.why : undefined;
     };
-    const options = createMemo(() => {
-        const now = loaded();
-        return now.state === 'ready' ? now.options : [];
-    });
-    const [query, setQuery] = createSignal('');
+    const options = createMemo(() => loaded().options);
     const typed = createMemo(() => {
         const trimmed = query().trim();
         if (props.onTyped === undefined || trimmed === '') return null;
@@ -70,9 +85,12 @@ export function Picker(props: PickerProps): JSX.Element {
         props.multiple === true ? props.value : props.value === null ? [] : [props.value];
     const byId = createMemo(() => new Map(options().map((option) => [option.id, option])));
     // The chosen value no option has, as one of its own, so the field shows it.
+    // Options chosen once stay known, so a search that no longer finds them still names them.
+    const known = new Map<string, PickerOption>();
     const unlisted = createMemo((): PickerOption[] => {
+        for (const option of options()) known.set(option.id, option);
         const value = props.multiple === true ? null : props.value;
-        return value === null || byId().has(value) ? [] : [{ id: value, label: theirs(value) }];
+        return value === null || byId().has(value) ? [] : [known.get(value) ?? { id: value, label: theirs(value) }];
     });
     const shown = createMemo((): readonly PickerOption[] => {
         const now = typed();
@@ -95,7 +113,18 @@ export function Picker(props: PickerProps): JSX.Element {
     const remove = (id: string) => {
         if (props.multiple === true) return props.onChange(props.value.filter((each) => each !== id));
     };
-    const labelOf = (id: string) => shown().find((option) => option.id === id)?.label ?? theirs(id);
+    const optionOf = (id: string): PickerOption =>
+        shown().find((option) => option.id === id) ?? known.get(id) ?? { id, label: theirs(id) };
+    const labelOf = (id: string) => optionOf(id).label;
+    const Label = (p: { id: string }) => (
+        <Show when={optionOf(p.id).look} fallback={<TextView text={labelOf(p.id)} />}>
+            {(thing) => (
+                <Look thing={thing()}>
+                    <TextView text={labelOf(p.id)} />
+                </Look>
+            )}
+        </Show>
+    );
     return (
         <Standalone state={control} kit="picker">
             <Show when={props.multiple === true && chosen().length > 0}>
@@ -103,7 +132,7 @@ export function Picker(props: PickerProps): JSX.Element {
                     <For each={chosen()}>
                         {(id) => (
                             <li data-part="chip" data-item={id}>
-                                <TextView text={labelOf(id)} />
+                                <Label id={id} />
                                 <Button
                                     label={text`Remove ${labelOf(id)}`}
                                     icon="clear"
@@ -139,12 +168,12 @@ export function Picker(props: PickerProps): JSX.Element {
                         return props.placeholder === undefined ? null : string(props.placeholder);
                     },
                     get disabled() {
-                        return props.disabled === true || loaded().state !== 'ready';
+                        return props.disabled === true || (searched() === undefined && loaded().state !== 'ready');
                     },
                     get invalid() {
                         return control.failure() !== null;
                     },
-                    item: (id: string | number) => <TextView text={labelOf(String(id))} />,
+                    item: (id: string | number) => <Label id={String(id)} />,
                     onQuery: (effect: { query: string }) => setQuery(effect.query),
                     onValueChange: held(control, (id: string | number | null) =>
                         id === null ? undefined : choose(String(id)),

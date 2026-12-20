@@ -47,8 +47,16 @@ export type Syntax = 'plain' | 'prompt' | 'json' | 'css' | 'yaml' | 'grammar' | 
 export type Tone = 'normal' | 'primary' | 'danger';
 export type StatusTone = 'info' | 'ok' | 'warning' | 'error' | 'busy';
 export type SelectOption = { readonly value: string; readonly label: Text; readonly help?: Text | undefined };
-export type PickerOption = { readonly id: string; readonly label: Text };
-export type PickerSource = readonly PickerOption[] | (() => PromiseLike<readonly PickerOption[]>);
+/** `look`: the thing whose name style draws the label (a tag's, a character's). */
+export type PickerOption = { readonly id: string; readonly label: Text; readonly look?: string | undefined };
+/**
+ * The options: given, loaded once, or searched: `search` is asked for the options matching each query (the server
+ * filters them), the latest answer shown.
+ */
+export type PickerSource =
+    | readonly PickerOption[]
+    | (() => PromiseLike<readonly PickerOption[]>)
+    | { readonly search: (query: string) => PromiseLike<readonly PickerOption[]> };
 export type Stop = { readonly id: string; readonly label: Text };
 
 type Children = { children?: Child };
@@ -220,7 +228,15 @@ export type NoteProps = { text: Text };
 export type Fact = { readonly label: Text; readonly value: Child };
 /** A binding as its parts, each drawn as a key: `[['Ctrl', 'K'], ['Alt', 'Up']]`. */
 export type ShortcutProps = { bindings: readonly (readonly string[])[] };
-export type ItemProps = { readonly title: Text; readonly meta?: Text | undefined };
+/** `look`: the thing whose name style draws the title. `badges`: short labels after it. */
+export type ItemProps = {
+    readonly title: Text;
+    readonly look?: string | undefined;
+    readonly badges?: readonly Text[] | undefined;
+    readonly meta?: Text | undefined;
+};
+/** Where an item moved: next to the item it is now before or after. */
+export type Placement = { readonly before: string } | { readonly after: string };
 export type CollectionProps = {
     label: Text;
     items: readonly string[];
@@ -228,7 +244,15 @@ export type CollectionProps = {
     /** The one item selected, if any; choosing one calls `onSelect`. */
     selected?: string | null | undefined;
     onSelect?: ((id: string) => void) | undefined;
+    /** Given, the items can be reordered; the new order shows while its promise runs and goes back if it rejects. */
+    onReorder?: ((id: string, placement: Placement) => PromiseLike<unknown> | void) | undefined;
+    /** Called when the last item comes into view, for the app to load more. */
+    onLoadMore?: (() => void) | undefined;
 };
+/** `actions`: `Button`s, the dialog's answers; Escape or a press outside calls `onClose`. */
+export type DialogProps = { title: Text; onClose: () => void; actions?: Child; children?: Child };
+/** `thing`: whose name style draws it. */
+export type NameProps = { name: Data; thing: string };
 declare const MARKDOWN: unique symbol;
 /**
  * Markdown written in code, from `markdown`: its static parts are markdown; its holes are words in it, a Text
@@ -273,6 +297,8 @@ export declare const Note: (props: NoteProps) => View;
 export declare const Facts: (props: FactsProps) => View;
 export declare const Shortcut: (props: ShortcutProps) => View;
 export declare const Collection: (props: CollectionProps) => View;
+export declare const Dialog: (props: DialogProps) => View;
+export declare const Name: (props: NameProps) => View;
 export declare const UserText: (props: UserTextProps) => View;
 export declare const markdown: (strings: TemplateStringsArray, ...holes: readonly (Text | Data | number)[]) => Markdown;
 /** A handle a kit part's `focus` prop takes, to focus the part later (a command's action, a choice elsewhere). */

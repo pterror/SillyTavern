@@ -1,0 +1,24 @@
+import type { JSX } from '@solidjs/web';
+import { NAME_BOX_CLASS, nameClass, nameStyleBoxClass } from '@st/protocol/name-styles';
+import type { NameProps } from './api.ts';
+
+/**
+ * Draws `children` (a name) in the name style of `thing`, the classes the page's name style sheet styles
+ * (`@st/protocol/name-styles`), as the page core's `Name` does.
+ */
+export function Look(props: { thing: string; children: JSX.Element }): JSX.Element {
+    return (
+        <span class={`${NAME_BOX_CLASS} ${nameStyleBoxClass(props.thing)}`}>
+            <span class={nameClass({ thing: props.thing, labelKind: 'name' })} data-thing={props.thing}>
+                {props.children}
+            </span>
+        </span>
+    );
+}
+
+/** An entity's name, in its name style. */
+export const Name = (props: NameProps): JSX.Element => (
+    <span data-kit="name">
+        <Look thing={props.thing}>{props.name}</Look>
+    </span>
+);
