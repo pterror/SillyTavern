@@ -81,6 +81,20 @@ async function editText(page, { after = '', remove = 0, type }) {
     await page.keyboard.press('Escape');
 }
 
+/**
+ * Edits the entry's text in `page`, whose pushes are held, so the write is based on a stale version; then releases
+ * the pushes, since an action's answer waits for the pushes sent before it (`client.send`).
+ * @param {import('@playwright/test').Page} page
+ * @param {{ after?: string, remove?: number, type: string }} edit
+ */
+async function staleEdit(page, edit) {
+    const written = page.waitForRequest(request => new URL(request.url()).pathname === '/api/ui/action'
+        && (request.postData() ?? '').includes('"worldbuilding.setEntryText"'));
+    await editText(page, edit);
+    await written;
+    await holdPushes(page, false);
+}
+
 test.describe('two tabs on one entry', () => {
     test.beforeEach(testSetup.awaitST);
 
@@ -123,7 +137,7 @@ test.describe('two tabs on one entry', () => {
 
             await editText(page, { after: 'A ', remove: 5, type: 'brick' });
             await expect.poll(() => storedText(page, name)).toBe('A brick lock on the delta.');
-            await editText(other, { after: 'A ', remove: 5, type: 'iron' });
+            await staleEdit(other, { after: 'A ', remove: 5, type: 'iron' });
             const dialog = other.locator('dialog[open]');
             await expect(dialog).toContainText('Changed in another tab');
             await expect(dialog.locator('.wb-diff-mine', { hasText: 'iron' })).toBeVisible();
@@ -131,7 +145,6 @@ test.describe('two tabs on one entry', () => {
             await choose(dialog, other);
             await expect(other.locator('dialog[open]')).toHaveCount(0);
             await expect.poll(() => storedText(page, name)).toBe(kept);
-            await holdPushes(other, false);
             await expect(pane(other).locator('.wb-text')).toHaveText(kept);
             await expect(pane(page).locator('.wb-text')).toHaveText(kept);
             await other.close();
@@ -147,7 +160,7 @@ test.describe('two tabs on one entry', () => {
 
         await editText(page, { after: 'A ', remove: 5, type: 'brick' });
         await expect.poll(() => storedText(page, name)).toBe('A brick lock on the delta.');
-        await editText(other, { after: 'A ', remove: 5, type: 'iron' });
+        await staleEdit(other, { after: 'A ', remove: 5, type: 'iron' });
         await expect(other.locator('dialog[open]')).toContainText('Changed in another tab');
         await other.close();
 
