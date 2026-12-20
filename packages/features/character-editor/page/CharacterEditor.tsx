@@ -174,8 +174,8 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
     };
     const client: AppClient = {
         view: (name) => tab.client.view(name),
-        send: (type, payload) => {
-            const sent = tab.client.send(type, payload);
+        send: (type, payload, file) => {
+            const sent = tab.client.send(type, payload, file);
             track(sent);
             return sent;
         },

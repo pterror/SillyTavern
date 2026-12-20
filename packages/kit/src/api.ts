@@ -6,6 +6,7 @@ import type { Accessor } from 'solid-js';
 import type { Avatar as Images } from '@st/protocol';
 import type { Declaration, NameStyleState, PictureCrop as PictureCropValue } from '@st/protocol/name-styles';
 import type { Data, Text } from '@st/protocol/text';
+import type { Upload } from '@st/protocol/upload';
 import type { Voice } from '@st/protocol/voice';
 
 declare const VIEW_TYPE: unique symbol;
@@ -505,8 +506,8 @@ export declare const RelativeTime: (props: RelativeTimeProps) => View;
 export declare const Badge: (props: BadgeProps) => View;
 export declare const Link: (props: LinkProps) => View;
 
-/** A file the person chose: its name, and its contents read as text. */
-export type ChosenFile = { readonly name: string; readonly text: () => PromiseLike<string> };
+/** A file the person chose: its name, and its contents read as text; `AppClient.send` sends it with an action. */
+export type ChosenFile = Upload & { readonly text: () => PromiseLike<string> };
 /** Saves `contents` as a file named `name` (the browser's download), of media type `type`. */
 export declare const download: (name: string, contents: string, type: string) => void;
 /**

@@ -112,4 +112,5 @@ export const Link: typeof Api.Link = component(DrawLink);
 
 export const whenShown: typeof Api.whenShown = platformWhenShown;
 export const download: typeof Api.download = platformDownload;
-export const chooseFiles: typeof Api.chooseFiles = platformChooseFiles;
+// A File is the Upload the page's client sends (`@st/protocol/upload`).
+export const chooseFiles: typeof Api.chooseFiles = platformChooseFiles as unknown as typeof Api.chooseFiles;

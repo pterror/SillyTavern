@@ -4,13 +4,14 @@
 
 import type { Accessor } from 'solid-js';
 import type { Data, Text } from '@st/protocol/text';
+import type { Upload } from '@st/protocol/upload';
 
 export type ActionResult = { ok: true; outcome?: unknown } | { ok: false; error: string; outcome?: unknown };
 
 /** One session's views and actions. */
 export type AppClient = {
-    /** Resolves once the window has applied the push carrying the action's result. */
-    send(type: string, payload: unknown): Promise<ActionResult>;
+    /** Resolves once the window has applied the push carrying the action's result. `file`: sent with the action. */
+    send(type: string, payload: unknown, file?: Upload): Promise<ActionResult>;
     view<T>(key: string): Accessor<T | undefined>;
 };
 
