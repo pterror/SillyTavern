@@ -155,8 +155,9 @@
     --drawerBarLeft: var(--railWidth);
     --drawerBarRight: 0px;
     --besideDrawerBarWidth: calc(100dvw - var(--drawerBarLeft) - var(--drawerBarRight));
-    /* Side panel width: what the default chat width (half the space between the drawer bars) leaves on each side */
-    --sidePanelWidth: calc(var(--besideDrawerBarWidth) / 4);
+    /* Side panel width: what the chat column leaves on each side, so a side panel doesn't cover the drawer bar above the
+       chat column */
+    --sidePanelWidth: max(100px, calc((var(--besideDrawerBarWidth) - var(--chatColumnWidth)) / 2));
     /* Height of the pinned formatting bar (chat-text/format-bar.js), 0 when not shown */
     --formatBarHeight: 0px;
     /* Chat column: --sheldWidth capped at the width between the drawer bars, centered there */
