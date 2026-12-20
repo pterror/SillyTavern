@@ -118,7 +118,8 @@ import { LevelSettings, PageLevels, SettingsPage } from '@st/settings/page';
 import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
-import { Activations, activationsCompat } from '@st/activations/page';
+import { Activations } from '@st/activations/page';
+import { activationsCompat } from '@st/activations/old-page';
 import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations/page';
 import { listenToButtons as listenToUsageStatsButtons } from '@st/usage-stats/old-page';
 import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from '@st/usage-stats/old-page';
@@ -714,9 +715,18 @@ export function start(options: StartOptions) {
     const activations = activationsCompat(client, setOpenedPanel);
     const activationsHost = document.createElement('div');
     document.body.append(activationsHost);
-    mount(activationsHost, () => (
-        <Activations openedPanel={openedPanel()} old={options.activations} onClose={() => activations.close()} />
-    ));
+    mount(activationsHost, () =>
+        toElement(
+            viewOf(Activations, {
+                client,
+                get openedPanel() {
+                    return openedPanel();
+                },
+                old: options.activations,
+                onClose: () => activations.close(),
+            }),
+        ),
+    );
 
     pages[USAGE_STATS_PAGE.id] = {
         label: options.t('Usage stats'),

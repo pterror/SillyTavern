@@ -126,13 +126,12 @@ test('.mes_lore: lists the reply\'s activated entries and opens one, across relo
         await reply.locator('.mes_lore').click();
         const panel = page.getByRole('region', { name: 'Worldbuilding entries used for this reply' });
         await expect(panel).toBeVisible();
-        const row = panel.locator('li.activation');
-        await expect(row).toHaveCount(1);
-        await expect(row.locator('.activation-title')).toHaveText('The lantern');
-        await expect(row.locator('.activation-book')).toHaveText(book);
-        await expect(row.locator('.activation-reason')).toHaveText('“lantern” in message #1');
+        const entry = panel.getByRole('button', { name: 'The lantern', exact: true });
+        await expect(entry).toHaveCount(1);
+        await expect(panel.getByText(book, { exact: true })).toBeVisible();
+        await expect(panel.getByText('“lantern” in message #1', { exact: true })).toBeVisible();
 
-        await row.locator('.activation-open').click();
+        await entry.click();
         await expect(panel).toBeHidden();
         await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('The lantern', { timeout: 10000 });
         await expect(worldsPane(page).locator('.wb-switch-name')).toHaveText(book);

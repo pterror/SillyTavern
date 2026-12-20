@@ -7,6 +7,7 @@ import type { View } from './view.ts';
 export { KitProvider } from './text.tsx';
 export type { Kit, KitCommand, UserTextReader } from './text.tsx';
 export { SyntaxProvider } from './syntax.ts';
+export { anchorOf } from './popover.tsx';
 export type { Syntaxes, SyntaxSupport } from './syntax.ts';
 
 /** A View as Solid draws it, to mount under old code or `render`. */

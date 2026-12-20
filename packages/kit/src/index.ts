@@ -5,6 +5,7 @@ import { ChipsField as DrawChipsField } from './chips-field.tsx';
 import { Collection as DrawCollection } from './collection.tsx';
 import { ColorField as DrawColorField } from './color-field.tsx';
 import { Dialog as DrawDialog } from './dialog.tsx';
+import { Popover as DrawPopover } from './popover.tsx';
 import { Facts as DrawFacts, RelativeTime as DrawRelativeTime } from './facts.tsx';
 import { Field as DrawField } from './field.tsx';
 import { focusable as makeFocusable } from './focus.ts';
@@ -81,6 +82,7 @@ export const RelativeTime: typeof Api.RelativeTime = component(DrawRelativeTime)
 export const Shortcut: typeof Api.Shortcut = component(DrawShortcut);
 export const Collection: typeof Api.Collection = component(DrawCollection);
 export const Dialog: typeof Api.Dialog = component(DrawDialog);
+export const Popover: typeof Api.Popover = component(DrawPopover);
 export const Name: typeof Api.Name = component(DrawName);
 export const UserText: typeof Api.UserText = component(DrawUserText);
 export const markdown: typeof Api.markdown = markdownTag;

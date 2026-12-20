@@ -17,7 +17,7 @@ export const type = (element: Element, typed: string): void => {
 };
 
 // The roles here named by their content (WAI-ARIA's "name from content").
-const FROM_CONTENT = new Set(['button', 'link', 'option', 'menuitem', 'tab', 'switch', 'checkbox']);
+const FROM_CONTENT = new Set(['heading', 'button', 'link', 'option', 'menuitem', 'tab', 'switch', 'checkbox']);
 
 // A text input's own role, by its type (HTML-AAM).
 const inputRole = (element: Element): string | null => {
@@ -30,13 +30,18 @@ const inputRole = (element: Element): string | null => {
           : null;
 };
 
-const roleOf = (element: Element): string | null =>
-    element.getAttribute('role') ??
-    (element.localName === 'button'
-        ? 'button'
-        : element.localName === 'a' && element.hasAttribute('href')
-          ? 'link'
-          : inputRole(element));
+// An element's own role (HTML-AAM): a section is a region only while it is named.
+const ownRole = (element: Element): string | null => {
+    const tag = element.localName;
+    if (tag === 'button') return 'button';
+    if (tag === 'a' && element.hasAttribute('href')) return 'link';
+    if (/^h[1-6]$/.test(tag)) return 'heading';
+    if (tag === 'section' && (element.hasAttribute('aria-label') || element.hasAttribute('aria-labelledby')))
+        return 'region';
+    return inputRole(element);
+};
+
+const roleOf = (element: Element): string | null => element.getAttribute('role') ?? ownRole(element);
 
 // The text of `node` but what is aria-hidden.
 const shownText = (node: Node): string => {
@@ -69,7 +74,11 @@ export function byRole(root: ParentNode, role: string, name?: string): HTMLEleme
               ? 'a[href]'
               : role === 'textbox' || role === 'searchbox'
                 ? `[role=${role}], input`
-                : `[role=${role}]`;
+                : role === 'heading'
+                  ? '[role=heading], h1, h2, h3, h4, h5, h6'
+                  : role === 'region'
+                    ? '[role=region], section'
+                    : `[role=${role}]`;
     return [...root.querySelectorAll<HTMLElement>(selector)].filter(
         (element) =>
             roleOf(element) === role &&

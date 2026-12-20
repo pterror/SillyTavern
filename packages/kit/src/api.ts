@@ -212,6 +212,8 @@ export type ButtonProps = {
     onPress?: (() => PromiseLike<unknown> | void) | undefined;
     /** Draws a registered command instead: its label, icon and keys, and runs it. */
     command?: string | undefined;
+    /** The thing whose name style draws the label (a name the button opens). */
+    look?: string | undefined;
 };
 /** A menu item: an action of its own, or a registered command (its label, icon and keys, run when chosen). */
 export type MenuAction =
@@ -269,6 +271,14 @@ export type CollectionProps = {
 };
 /** `actions`: `Button`s, the dialog's answers; Escape or a press outside calls `onClose`. */
 export type DialogProps = { title: Text; onClose: () => void; actions?: Child; children?: Child };
+declare const ANCHOR: unique symbol;
+/** A place on the page a popover is drawn against, which old code holds: from `@st/kit/host`'s `anchorOf`. */
+export type Anchor = { readonly [ANCHOR]: true };
+/**
+ * `anchor`: where it is drawn against (centered without one; a bottom sheet in a narrow window). Escape, its close
+ * button or a press outside calls `onClose`; the app stops drawing it to close it.
+ */
+export type PopoverProps = { title: Text; anchor?: Anchor | undefined; onClose: () => void; children?: Child };
 /** `thing`: whose name style draws it. */
 export type NameProps = { name: Data; thing: string };
 declare const MARKDOWN: unique symbol;
@@ -317,6 +327,7 @@ export declare const Facts: (props: FactsProps) => View;
 export declare const Shortcut: (props: ShortcutProps) => View;
 export declare const Collection: (props: CollectionProps) => View;
 export declare const Dialog: (props: DialogProps) => View;
+export declare const Popover: (props: PopoverProps) => View;
 export declare const Name: (props: NameProps) => View;
 export declare const UserText: (props: UserTextProps) => View;
 export declare const markdown: (strings: TemplateStringsArray, ...holes: readonly (Text | Data | number)[]) => Markdown;

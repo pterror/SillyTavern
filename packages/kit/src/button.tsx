@@ -4,6 +4,7 @@ import { Button as InteractButton } from '@pterror/interact-solid/2/button';
 import type { Text } from '@st/protocol/text';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
+import { Look } from './name.tsx';
 import { TextView, useKit, useTextString } from './text.tsx';
 import type { ButtonProps } from './api.ts';
 
@@ -48,7 +49,13 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                     <Show when={props.iconOnly !== true && label()}>
                         {(shown) => (
                             <span data-part="label">
-                                <TextView text={shown()} />
+                                <Show when={props.look} fallback={<TextView text={shown()} />}>
+                                    {(thing) => (
+                                        <Look thing={thing()}>
+                                            <TextView text={shown()} />
+                                        </Look>
+                                    )}
+                                </Show>
                             </span>
                         )}
                     </Show>
