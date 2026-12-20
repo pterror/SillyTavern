@@ -7,7 +7,7 @@ import * as espree from 'espree';
 
 import { cacheArgument, fileCache, noFileCache } from './file-cache.mjs';
 import { jsFiles } from './public-exports.mjs';
-import { INDEX, declarationModules } from './settings-index.mjs';
+import { INDEX, TABLES, declarationModules } from './settings-index.mjs';
 
 // Checks setting declarations against code:
 // - `undeclared`: an access to a CONTAINERS path (`power_user.x` or the string `'power_user.x'`) outside
@@ -20,8 +20,11 @@ import { INDEX, declarationModules } from './settings-index.mjs';
 
 export const BASELINE = '.settings-access-baseline';
 
-/** These use upstream keys (removed or renamed settings), so their accesses aren't checked. */
-const UPSTREAM_READERS = new Set(['src/settings-model/settings-compat.js', 'src/upstream-import.js']);
+/**
+ * These use upstream keys (removed or renamed settings), so their accesses aren't checked. The tables name every
+ * setting they map, which doesn't read it.
+ */
+const UPSTREAM_READERS = new Set(['src/settings-model/settings-compat.js', 'src/upstream-import.js', 'src/settings-model/upstream-files.js', ...Object.keys(TABLES)]);
 
 /** Identifier in code -> container name. */
 const CONTAINERS = new Map([

@@ -12,7 +12,7 @@ const HELPER = 'packages/areas/settings/setting.js';
 export const INDEX = 'packages/areas/settings/settings-index.js';
 const ROOTS = ['packages', 'public', 'src'];
 // Tables in public/ the index re-exports, so packages read them through the one module allowed to leave the package.
-const TABLES = {
+export const TABLES = {
     'public/scripts/upstream-paths.js': ['PAGE_PATHS', 'PAGE_DEFAULTS'],
     'public/scripts/drawer-fields.js': ['DRAWER_FIELDS', 'DRAWER_GROUPS'],
 };
