@@ -465,6 +465,16 @@
         background: var(--st-selected);
     }
 
+    /* A group's heading: a row of the listbox before the group's first option. */
+    [role='listbox'] [role='group'] > [data-part='header'] {
+        padding-inline: var(--st-space-2);
+        display: flex;
+        align-items: center;
+        color: var(--st-muted);
+        font-size: 0.875em;
+        font-weight: bold;
+    }
+
     [data-part='chips'] {
         display: flex;
         flex-wrap: wrap;

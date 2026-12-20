@@ -160,3 +160,39 @@ test('a searched Picker asks for each query and shows the latest answer, choices
     press(field, 'Enter');
     await vi.waitFor(() => expect(typed).toEqual(['Brand new']));
 });
+
+test('Collection lists items under their groups’ headings, each a group named by its heading', () => {
+    const groupOf: Record<string, Text> = { a: text`Fruit`, b: text`Fruit`, c: text`Roots` };
+    const m = mounted(() => (
+        <Collection
+            label={text`Food`}
+            items={['a', 'b', 'c']}
+            item={(id) => ({ title: named(id), group: groupOf[id] })}
+        />
+    ));
+    const groups = [...m.host.querySelectorAll('[role=group]')];
+    expect(groups.map((group) => [nameOf(group), optionTexts(group)])).toEqual([
+        ['Fruit', ['a', 'b']],
+        ['Roots', ['c']],
+    ]);
+});
+
+test('Picker lists options under their groups’ headings', () => {
+    const m = mounted(() => (
+        <Picker
+            label={text`Start from`}
+            options={[
+                { id: 'mine', label: named('Mine'), group: text`Your presets` },
+                { id: 'llama', label: named('Llama'), group: text`Built-in` },
+            ]}
+            value={null}
+            onChange={() => {}}
+        />
+    ));
+    press(m.host.querySelector('[role=combobox]')!, 'ArrowDown');
+    const groups = [...document.querySelectorAll('[role=group]')];
+    expect(groups.map((group) => [nameOf(group), optionTexts(group)])).toEqual([
+        ['Your presets', ['Mine']],
+        ['Built-in', ['Llama']],
+    ]);
+});

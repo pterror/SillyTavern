@@ -47,8 +47,16 @@ export type Syntax = 'plain' | 'prompt' | 'json' | 'css' | 'yaml' | 'grammar' | 
 export type Tone = 'normal' | 'primary' | 'danger';
 export type StatusTone = 'info' | 'ok' | 'warning' | 'error' | 'busy';
 export type SelectOption = { readonly value: string; readonly label: Text; readonly help?: Text | undefined };
-/** `look`: the thing whose name style draws the label (a tag's, a character's). */
-export type PickerOption = { readonly id: string; readonly label: Text; readonly look?: string | undefined };
+/**
+ * `look`: the thing whose name style draws the label (a tag's, a character's). `group`: the heading it is listed
+ * under; options of one group are given together.
+ */
+export type PickerOption = {
+    readonly id: string;
+    readonly label: Text;
+    readonly look?: string | undefined;
+    readonly group?: Text | undefined;
+};
 /**
  * The options: given, loaded once, or searched: `search` is asked for the options matching each query (the server
  * filters them), the latest answer shown.
@@ -234,9 +242,13 @@ export type NoteProps = { text: Text };
 export type Fact = { readonly label: Text; readonly value: Child };
 /** A binding as its parts, each drawn as a key: `[['Ctrl', 'K'], ['Alt', 'Up']]`. */
 export type ShortcutProps = { bindings: readonly (readonly string[])[] };
-/** `look`: the thing whose name style draws the title. `badges`: short labels after it. */
+/**
+ * `look`: the thing whose name style draws the title. `badges`: short labels after it. `group`: the heading it is
+ * listed under; items of one group are given together.
+ */
 export type ItemProps = {
     readonly title: Text;
+    readonly group?: Text | undefined;
     readonly look?: string | undefined;
     readonly badges?: readonly Text[] | undefined;
     readonly meta?: Text | undefined;
@@ -318,6 +330,19 @@ export declare const useTextMatch: () => (query: string, ...texts: readonly (Tex
 export declare const RelativeTime: (props: RelativeTimeProps) => View;
 export declare const Badge: (props: BadgeProps) => View;
 export declare const Link: (props: LinkProps) => View;
+
+/** A file the person chose: its name, and its contents read as text. */
+export type ChosenFile = { readonly name: string; readonly text: () => PromiseLike<string> };
+/** Saves `contents` as a file named `name` (the browser's download), of media type `type`. */
+export declare const download: (name: string, contents: string, type: string) => void;
+/**
+ * Asks the person for files (the browser's file chooser), of the types `accept` names (as an input's `accept`).
+ * Resolves to those chosen; none if they cancel.
+ */
+export declare const chooseFiles: (options: {
+    readonly accept: string;
+    readonly multiple?: boolean;
+}) => Promise<readonly ChosenFile[]>;
 
 /** Runs `callback` whenever the page is shown again (made visible, or the window focused), until the caller's owner ends. */
 export declare const whenShown: (callback: () => void) => void;

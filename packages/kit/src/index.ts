@@ -33,7 +33,11 @@ import { TextEditor as DrawTextEditor } from './text-editor.tsx';
 import { TextField as DrawTextField } from './text-field.tsx';
 import { UserText as DrawUserText, markdown as markdownTag } from './user-text.tsx';
 import { Badge as DrawBadge, Link as DrawLink, Note as DrawNote } from './note.tsx';
-import { whenShown as platformWhenShown } from './platform.ts';
+import {
+    chooseFiles as platformChooseFiles,
+    download as platformDownload,
+    whenShown as platformWhenShown,
+} from './platform.ts';
 import { useTextMatch as textMatch } from './search.ts';
 import { Shortcut as DrawShortcut } from './shortcut.tsx';
 import { component } from './view.ts';
@@ -86,3 +90,5 @@ export const Badge: typeof Api.Badge = component(DrawBadge);
 export const Link: typeof Api.Link = component(DrawLink);
 
 export const whenShown: typeof Api.whenShown = platformWhenShown;
+export const download: typeof Api.download = platformDownload;
+export const chooseFiles: typeof Api.chooseFiles = platformChooseFiles;

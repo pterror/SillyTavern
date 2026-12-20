@@ -75,6 +75,23 @@ export function Collection(props: CollectionProps): JSX.Element {
     const string = useTextString();
     const control = createSettle();
     const items = createMemo(() => new Map(props.items.map((id) => [id, props.item(id)])));
+    // interact keys a group by a string: its heading as the locale words it.
+    const groups = createMemo(() => {
+        const of: Record<string, string> = {};
+        for (const [id, item] of items()) if (item.group !== undefined) of[id] = string(item.group);
+        return of;
+    });
+    // A group's heading takes a row of its own, before the group's first item.
+    const headings = () => {
+        let count = 0;
+        let last: string | undefined;
+        for (const id of props.items) {
+            const group = groups()[id];
+            if (group !== undefined && group !== last) count++;
+            last = group;
+        }
+        return count;
+    };
     // How many times each item is drawn now: the window draws only those in view.
     const [drawn, setDrawn] = createSignal<ReadonlyMap<string, number>>(new Map(), { equals: false });
     const count = (id: string, by: number) => {
@@ -104,7 +121,7 @@ export function Collection(props: CollectionProps): JSX.Element {
         <div
             data-kit="collection"
             aria-busy={control.busy() ? 'true' : undefined}
-            style={{ '--st-collection-rows': String(props.items.length) }}
+            style={{ '--st-collection-rows': String(props.items.length + headings()) }}
         >
             <FullListbox
                 {...{
@@ -113,6 +130,12 @@ export function Collection(props: CollectionProps): JSX.Element {
                     },
                     get itemLabels() {
                         return Object.fromEntries([...items()].map(([id, item]) => [id, string(item.title)]));
+                    },
+                    get itemGroups() {
+                        return groups();
+                    },
+                    get groupLabels() {
+                        return Object.fromEntries(Object.values(groups()).map((group) => [group, group]));
                     },
                     get selected(): readonly Interval[] {
                         const id = props.selected;

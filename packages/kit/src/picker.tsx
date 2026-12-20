@@ -100,6 +100,11 @@ export function Picker(props: PickerProps): JSX.Element {
         return now === null ? offered : [...offered, { id: TYPED, label: text`Use “${theirs(now)}”` }];
     });
     const labels = createMemo(() => Object.fromEntries(shown().map((option) => [option.id, string(option.label)])));
+    const groups = createMemo(() =>
+        Object.fromEntries(
+            shown().flatMap((option) => (option.group === undefined ? [] : [[option.id, string(option.group)]])),
+        ),
+    );
     const items = createMemo(() => {
         const ids = shown().map((option) => option.id);
         if (props.multiple !== true) return ids;
@@ -153,6 +158,13 @@ export function Picker(props: PickerProps): JSX.Element {
                     },
                     get itemLabels() {
                         return labels();
+                    },
+                    // interact keys a group by a string: its heading as the locale words it.
+                    get itemGroups() {
+                        return groups();
+                    },
+                    get groupLabels() {
+                        return Object.fromEntries(Object.values(groups()).map((group) => [group, group]));
                     },
                     get value() {
                         return props.multiple === true ? null : props.value;
