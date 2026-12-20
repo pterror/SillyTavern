@@ -45,7 +45,7 @@ export const CONNECTION_TYPE = setting('connection/type', {
     tags: ['connection'],
     connection: 'type',
 });
-// 'chat' or 'text'; only matters for types that support both (OpenRouter, OpenAI-compatible).
+// 'chat' or 'text'; only matters for types that support both (`hasModes` in public/scripts/connection-settings.js).
 export const CONNECTION_MODE = setting('connection/mode', {
     label: text`Completion`,
     control: choice([
@@ -53,15 +53,23 @@ export const CONNECTION_MODE = setting('connection/mode', {
         option('text', text`Text completion`),
     ]),
     tags: ['connection'],
+    backends: ['openrouter', 'openai_compatible'],
     help: text`Only services that offer both use this.`,
     default: 'chat',
     connection: 'mode',
 });
-// Empty string means the provider's default endpoint. For KoboldAI, the URL without its `/api` suffix.
+// Empty string means the provider's default endpoint. For KoboldAI, the URL without its `/api` suffix. `backends`: the
+// types `connectionPage` (public/scripts/connection-settings.js) has a URL path for in some mode.
 export const CONNECTION_URL = setting('connection/url', {
     label: text`Server address`,
     control: line(),
     tags: ['connection'],
+    backends: [
+        'openai', 'claude', 'openrouter', 'ai21', 'mistralai', 'cohere', 'perplexity', 'groq', 'chutes', 'siliconflow',
+        'minimax', 'electronhub', 'nanogpt', 'deepseek', 'aimlapi', 'xai', 'pollinations', 'moonshot', 'fireworks',
+        'cometapi', 'google_ai_studio', 'vertexai', 'zai', 'workers_ai', 'azure_openai', 'ollama', 'vllm', 'aphrodite',
+        'tabby', 'llamacpp', 'text_generation_webui', 'huggingface', 'openai_compatible', 'kobold', 'koboldcpp',
+    ],
     help: text`Leave empty for the service’s own address.`,
     default: '',
     connection: 'url',
@@ -75,10 +83,18 @@ export const CONNECTION_SECRET = setting('connection/secret', {
     connection: 'secret',
 });
 // Empty means the type's default model, given per page path in PAGE_DEFAULTS (public/scripts/upstream-paths.js).
+// `backends`: the types `modelPathOf` (public/scripts/connection-settings.js) has a path for in some mode.
 export const CONNECTION_MODEL = setting('connection/model', {
     label: text`Model`,
     control: pick('models'),
     tags: ['connection'],
+    backends: [
+        'openai', 'claude', 'openrouter', 'ai21', 'mistralai', 'cohere', 'perplexity', 'groq', 'chutes', 'siliconflow',
+        'minimax', 'electronhub', 'nanogpt', 'deepseek', 'aimlapi', 'xai', 'pollinations', 'moonshot', 'fireworks',
+        'cometapi', 'google_ai_studio', 'vertexai', 'zai', 'workers_ai', 'azure_openai', 'mancer', 'togetherai',
+        'infermaticai', 'ollama', 'vllm', 'aphrodite', 'dreamgen', 'tabby', 'llamacpp', 'text_generation_webui',
+        'featherless', 'openai_compatible', 'novel',
+    ],
     help: text`Leave empty for the service’s default model.`,
     default: '',
     connection: 'model',

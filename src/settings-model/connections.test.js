@@ -125,3 +125,33 @@ test('secret_id changed at the inactive path wins', () => {
     const made = model({ main_api: 'koboldhorde', oai_settings: { secret_id: 'chosen' }, textgenerationwebui_settings: { secret_id: '' } }, []);
     assert.equal(singlesOf(made.user)['connection/secret'], 'chosen');
 });
+
+test('connection/mode, url and model declare the backends connectionPage has a page path for', async () => {
+    const { connectionOfPage, connectionPage } = await import('../../public/scripts/connection-settings.js');
+    const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_URL } = await import('../../public/scripts/settings.js');
+    /** @type {Record<string, Set<string>>} */
+    const held = { [CONNECTION_MODE.name]: new Set(), [CONNECTION_URL.name]: new Set(), [CONNECTION_MODEL.name]: new Set() };
+    for (const type of Object.keys(CONNECTION_TYPES)) {
+        for (const koboldCpp of type === 'kobold' ? [false, true] : [false]) {
+            const backend = koboldCpp ? 'koboldcpp' : type;
+            if (hasModes(type)) held[CONNECTION_MODE.name].add(backend);
+            for (const mode of ['chat', 'text']) {
+                const stated = { 'connection/type': type, 'connection/mode': mode, 'connection/url': 'http://u', 'connection/model': 'm' };
+                /** @type {Record<string, any>} */
+                const page = {};
+                for (const [path, value] of Object.entries(connectionPage(name => stated[name], () => koboldCpp))) {
+                    const keys = path.split('.');
+                    let into = page;
+                    for (const key of keys.slice(0, -1)) into = into[key] ??= {};
+                    into[/** @type {string} */ (keys.at(-1))] = value;
+                }
+                const back = connectionOfPage(page);
+                if (back[CONNECTION_URL.name] === 'http://u') held[CONNECTION_URL.name].add(backend);
+                if (back[CONNECTION_MODEL.name] === 'm') held[CONNECTION_MODEL.name].add(backend);
+            }
+        }
+    }
+    for (const declared of [CONNECTION_MODE, CONNECTION_URL, CONNECTION_MODEL]) {
+        assert.deepEqual([...(declared.schema.backends ?? [])].sort(), [...held[declared.name]].sort(), declared.name);
+    }
+});
