@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Read-only diagnostic: per user folder, every connection statement (connection/*) at the user level, in presets,
-// at tabs, devices, books, characters, groups, bookmarks and chats; the presets the user level switches on, in read
-// order; and the connection the user level resolves to, with the place giving each setting. Prints values except
-// connection/secret, shown as (set) or "". Reads every user folder under data/ (ST_DATA_ROOT overrides, for tests).
-// Stop the server first.
+// at tabs, devices, books, characters, groups, bookmarks and chats; every theme statement (theme/*) at the same places
+// but chats; the presets the user level switches on, in read order; the connection and theme settings the user level
+// resolves to, with the place giving each; and upstream's theme settings (`originalTheme`), marking those the user
+// level resolves to another value. Prints values except connection/secret, shown as (set) or "". Reads every user
+// folder under data/ (ST_DATA_ROOT overrides, for tests). Stop the server first.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -28,6 +29,10 @@ const { readUserModel } = await import('../src/settings-model/user-store.js');
 const { BOOKMARK_FIELD, DEVICE_FIELDS, PLACE_FIELD } = await import('../src/settings-places.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_SECRET, CONNECTION_TYPE, CONNECTION_URL } = await import('../public/scripts/settings.js');
+const { UPSTREAM_FILES } = await import('../src/settings-model/upstream-files.js');
+const { isAppDefault } = await import('../src/settings-model/settings-compat.js');
+const { schemaOf } = await import('../public/scripts/setting-schemas.js');
+const { originalTheme, sameThemeValue } = await import('./former-choices.mjs');
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
 
@@ -36,6 +41,8 @@ const SWITCH = 'on:preset:';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
 const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
 const CORE = [CONNECTION_TYPE, CONNECTION_MODE, CONNECTION_URL, CONNECTION_MODEL, CONNECTION_SECRET].map(setting => setting.name);
+const THEME = Object.values(UPSTREAM_FILES.theme);
+const PREFIXES = ['connection/', 'theme/'];
 
 /** @param {any} v a stored value */
 const valueOf = v => (v.text !== undefined ? v.text : v.json === undefined ? undefined : JSON.parse(v.json));
@@ -50,21 +57,23 @@ const q = (/** @type {unknown} */ s) => JSON.stringify(String(s));
 function shown(name, value) {
     if (value && typeof value === 'object' && /** @type {any} */ (value).$default === true) return '(app default)';
     if (name === CONNECTION_SECRET.name) return value === '' ? '""' : value === undefined ? '(none)' : '(set)';
-    if (typeof value === 'string') return value === '' ? '""' : value;
+    if (typeof value === 'string') return value === '' || /[\n\r]/.test(value) ? JSON.stringify(value) : value;
     return JSON.stringify(value);
 }
 
 /**
- * Lines for `list`'s connection statements and preset switches, in list order.
+ * Lines for `list`'s statements of settings named with one of `prefixes` and its preset switches, in list order.
  * @param {Statement[]} list
  * @param {(key: string) => string} nameOf
+ * @param {string[]} [prefixes]
  */
-function says(list, nameOf) {
+function says(list, nameOf, prefixes = PREFIXES) {
     const out = [];
     for (const statement of list) {
         const name = singleOf(statement);
-        if (name?.startsWith('connection/') && statement.aspect === 'value') out.push(`${name} ${shown(name, statement.value)}`);
-        else if (name === undefined && JSON.stringify(statement.set).includes('"connection/')) out.push(`${statement.aspect} over ${JSON.stringify(statement.set)}`);
+        const set = JSON.stringify(statement.set);
+        if (name !== undefined && prefixes.some(prefix => name.startsWith(prefix))) out.push(`${name} ${shown(name, statement.value)}`);
+        else if (name === undefined && prefixes.some(prefix => set.includes(`"${prefix}`))) out.push(`${statement.aspect} over ${set}`);
         if (typeof statement.aspect === 'string' && statement.aspect.startsWith(SWITCH)) {
             out.push(`switch ${statement.value === true ? 'on' : 'off'}${statement.set === true ? '' : ' (conditional)'} preset ${q(nameOf(statement.aspect.slice(SWITCH.length)))}`);
         }
@@ -158,15 +167,19 @@ async function diagnose(store, handle) {
     for (const line of says(model.user.statements, nameOf)) console.log(`user: ${line}`);
     const read = readAlong([user], ANY_SETTING, catalog).order.presets;
     for (const key of read) console.log(`user reads preset ${q(nameOf(key))}`);
-    for (const name of CORE) {
+    const original = originalTheme(path.join(dataRoot, handle));
+    for (const name of [...CORE, ...THEME]) {
         const r = resolveField([user], name, catalog);
-        const from = r.from === 'default' ? 'default' : r.level === 'user' ? 'user' : `preset ${q(nameOf(/** @type {string} */ (r.place)))}`;
-        console.log(`resolved at user: ${name} ${shown(name, r.value)} from ${from}`);
+        const from = r.from !== 'override' ? r.from : r.level === 'user' ? 'user' : `preset ${q(nameOf(/** @type {string} */ (r.place)))}`;
+        const value = isAppDefault(r.value) ? /** @type {any} */ (schemaOf(name))?.default : r.value;
+        const differs = Object.hasOwn(original, name) && !sameThemeValue(value, original[name]) ? ' differs from upstream' : '';
+        console.log(`resolved at user: ${name} ${shown(name, r.value)} from ${from}${differs}`);
     }
+    for (const [name, value] of Object.entries(original)) console.log(`upstream: ${name} ${shown(name, value)}`);
 
     for (const preset of [...presets].sort((a, b) => Number(!read.includes(a.key)) - Number(!read.includes(b.key)))) {
         const lines = says(/** @type {Statement[]} */ (Array.isArray(preset.values.statements) ? preset.values.statements : []), nameOf);
-        if (!lines.some(line => line.startsWith('connection/')) && !read.includes(preset.key)) continue;
+        if (!lines.some(line => PREFIXES.some(prefix => line.startsWith(prefix))) && !read.includes(preset.key)) continue;
         for (const line of lines) console.log(`preset ${q(nameOf(preset.key))}: ${line}`);
     }
 
@@ -188,7 +201,7 @@ async function diagnose(store, handle) {
         }
     }
     const chats = await chatLists(store);
-    for (const { list, label } of chats.lists) for (const line of says(list, nameOf)) console.log(`${label}: ${line}`);
+    for (const { list, label } of chats.lists) for (const line of says(list, nameOf, ['connection/'])) console.log(`${label}: ${line}`);
     console.log(`read ${chats.chats} chats, ${chats.messages} messages`);
 }
 
