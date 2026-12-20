@@ -121,6 +121,9 @@ function topPanelCloser() {
  * @property {(id: number) => Promise<void>} showPrompt
  * @property {() => Promise<void>} testMessage
  * @property {() => Promise<void>} authorizeOpenRouter
+ * @property {() => Promise<void>} browseFeatherlessModels
+ * @property {() => Promise<void>} downloadOllamaModel
+ * @property {() => Promise<void>} downloadTabbyModel
  */
 
 /**
@@ -154,6 +157,31 @@ function connectionCommands(actions) {
             icon: 'fa-key',
             page: { tag: 'connection', backends: ['openrouter'] },
             run: () => void actions.authorizeOpenRouter(),
+        },
+        // Backend-specific special cases, each in its own module under connection-extras/.
+        {
+            id: 'connection.browseFeatherlessModels',
+            label: t`Browse Featherless models`,
+            category,
+            icon: 'fa-table-cells',
+            page: { tag: 'connection', backends: ['featherless'] },
+            run: () => void actions.browseFeatherlessModels(),
+        },
+        {
+            id: 'connection.downloadOllamaModel',
+            label: t`Download an Ollama model`,
+            category,
+            icon: 'fa-download',
+            page: { tag: 'connection', backends: ['ollama'] },
+            run: () => void actions.downloadOllamaModel(),
+        },
+        {
+            id: 'connection.downloadTabbyModel',
+            label: t`Download a model into TabbyAPI`,
+            category,
+            icon: 'fa-download',
+            page: { tag: 'connection', backends: ['tabby'] },
+            run: () => void actions.downloadTabbyModel(),
         },
     ];
 }

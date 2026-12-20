@@ -254,11 +254,9 @@ mock.module('../public/scripts/utils.js', () => ({
     extractAllWords: jest.fn(),
     saveBase64AsFile: jest.fn(),
     saveUserImage: jest.fn(),
-    PAGINATION_TEMPLATE: '',
     getBase64Async: jest.fn(),
     resetScrollHeight: jest.fn(),
     initScrollHeight: jest.fn(),
-    localizePagination: jest.fn(),
     waitUntilCondition: jest.fn(),
     uuidv4: jest.fn(),
 }));

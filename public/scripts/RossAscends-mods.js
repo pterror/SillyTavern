@@ -4,6 +4,7 @@ import { recountShownCard, takeCountsOf } from './text-counts.js';
 import { setChatBoxPlaceholder } from './chat-box.js';
 import { initChatPin } from './chat-pin.js';
 import { t } from './i18n.js';
+import { eventSource, event_types } from './events.js';
 import { Bowser } from '../lib.js';
 
 import {
@@ -53,9 +54,7 @@ const observer = new MutationObserver(function (mutations) {
         if (!(mutation.target instanceof HTMLElement)) {
             return;
         }
-        if (mutation.target.classList.contains('online_status_text')) {
-            checkStatusDebounced();
-        } else if (mutation.target.parentNode === SelectedCharacterTab) {
+        if (mutation.target.parentNode === SelectedCharacterTab) {
             countCharTokensWhenVisibleSoon();
         } else if (mutation.target.classList.contains('mes_text')) {
             for (const element of mutation.target.getElementsByTagName('math')) {
@@ -366,10 +365,9 @@ const chatBlock = document.getElementById('chat');
 
 export function initRossMods() {
     checkStatusDebounced();
+    eventSource.on(event_types.ONLINE_STATUS_CHANGED, () => checkStatusDebounced());
 
     RA_autoloadchat();
-
-    $('#api_button').on('click', () => checkStatusDebounced());
 
     $(document).on('click', '.character_select', function () {
         const characterId = $(this).attr('data-avatar');

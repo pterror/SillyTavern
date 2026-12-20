@@ -127,7 +127,6 @@ mock.module('../public/scripts/utils.js', () => ({
 }));
 mock.module('../public/scripts/kai-settings.js', () => ({ kai_settings: { api_server: '' } }));
 mock.module('../public/scripts/textgen-settings.js', () => ({
-    SERVER_INPUTS: { llamacpp: '#llamacpp_api_url_text' },
     textgen_types: { OOBA: 'ooba', TABBY: 'tabby', KOBOLDCPP: 'koboldcpp', LLAMACPP: 'llamacpp', VLLM: 'vllm', APHRODITE: 'aphrodite', OLLAMA: 'ollama', OPENROUTER: 'openrouter', DREAMGEN: 'dreamgen' },
     textgenerationwebui_settings: settings.textgen,
     getTextGenServer: (type) => settings.textgen.server_urls[type ?? settings.textgen.type] ?? '',

@@ -50,8 +50,6 @@ mock.module('../public/scripts/power-user.js', () => ({
 mock.module('../public/scripts/utils.js', () => ({
     debounce: fn => fn,
     delay: async () => {},
-    PAGINATION_TEMPLATE: '',
-    localizePagination: noop,
     includesIgnoreCaseAndAccents: (text, term) => String(text ?? '').toLowerCase().includes(String(term).toLowerCase()),
 }));
 mock.module('../public/scripts/tags.js', () => ({

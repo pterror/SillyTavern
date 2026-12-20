@@ -125,7 +125,6 @@ const PART_VIEWS = {
 export async function itemizedParams(itemizedPrompts, thisPromptSet, incomingMesId) {
     const set = itemizedPrompts[thisPromptSet];
     const total = Number(set.total) || 0;
-    const getFriendlyName = (value) => $(`#rm_api_block select option[value="${value}"]`).first().text() || value;
     const apiUsed = chat[incomingMesId]?.extra?.api;
     const countOf = { chat_history: set.messages_count, examples: set.examples_count };
     const parts = (Array.isArray(set.parts) ? set.parts : [])
@@ -141,9 +140,9 @@ export async function itemizedParams(itemizedPrompts, thisPromptSet, incomingMes
             };
         });
     return {
-        mainApiFriendlyName: set.api ? getFriendlyName(set.api) : '',
+        mainApiFriendlyName: set.api ?? '',
         modelUsed: chat[incomingMesId]?.extra?.model,
-        apiUsed: apiUsed ? getFriendlyName(apiUsed) : apiUsed,
+        apiUsed,
         presetName: set.preset || t`(Unknown)`,
         samplerConfig: JSON.stringify(set.sampler_config ?? {}, null, 2),
         describeTokenizer: set.tokenizer ?? null,

@@ -901,6 +901,24 @@ function rememberCheckedModels(at, check) {
         .catch(error => console.error('[model lists] cannot store model list:', error));
 }
 
+// `koboldFlavorsVersion` as of the last connection status check. A check that detects KoboldCpp or KoboldAI changes
+// the connection's `main_api` (apiOf in src/connection.js), so the settings views change, as `rememberKoboldFlavors`
+// reports for the status routes.
+let koboldFlavorsChecked = koboldFlavorsVersion();
+
+/**
+ * @param {import('@st/settings/server').LiveContext} at
+ * @param {import('./connection-check.js').ConnectionCheck} check
+ */
+function rememberChecked(at, check) {
+    const flavors = koboldFlavorsVersion();
+    if (flavors !== koboldFlavorsChecked) {
+        koboldFlavorsChecked = flavors;
+        ui.changed(at.context.user, SETTINGS_VIEWS);
+    }
+    rememberCheckedModels(at, check);
+}
+
 const settings = settingsFeature(settingsPorts, {
     followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW, PERSONAS_VIEW],
     sources: {
@@ -912,7 +930,7 @@ const settings = settingsFeature(settingsPorts, {
         'openrouter-quantizations': openRouterQuantizationsSource,
         'nanogpt-providers': nanoGptProvidersSource,
     },
-    status: connectionStatus(rememberCheckedModels),
+    status: connectionStatus(rememberChecked),
 });
 
 /** @type {import('@st/presets/server').Ports['scopeOf']} */

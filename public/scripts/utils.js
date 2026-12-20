@@ -21,19 +21,6 @@ import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents } from './util/
 
 
 /**
- * Pagination status string template.
- * @type {string}
- */
-export const PAGINATION_TEMPLATE = '<%= rangeStart %>-<%= rangeEnd %> .. <%= totalNumber %>';
-
-export const localizePagination = function (container) {
-    container.find('[title="Next page"]').attr('title', t`Next page`);
-    container.find('[title="Previous page"]').attr('title', t`Previous page`);
-    container.find('[title="First page"]').attr('title', t`First page`);
-    container.find('[title="Last page"]').attr('title', t`Last page`);
-};
-
-/**
  * Escapes text for safe HTML rendering.
  * @param {string?} str
  * @returns {string}
@@ -54,17 +41,6 @@ export function isValidUrl(value) {
     } catch (_) {
         return false;
     }
-}
-
-/**
- * Checks if a string is a valid UUID (version 1-5).
- * @param {string} value String to check
- * @returns {boolean} True if the string is a valid UUID, false otherwise.
- */
-export function isUuid(value) {
-    // Regular expression to match UUIDs
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    return uuidRegex.test(value);
 }
 
 /**
@@ -1181,83 +1157,6 @@ export async function findCharAsync({ name = null, allowAvatar = true, insensiti
     }
     const { characterRepository } = await import('./character-repository.js');
     return (await characterRepository.full(nameMatches.ids[0])) ?? null;
-}
-
-/**
- * Compares two arrays for equality
- * @param {any[]} a - The first array
- * @param {any[]} b - The second array
- * @returns {boolean} True if the arrays are equal, false otherwise
- */
-export function arraysEqual(a, b) {
-    if (a === b) return true;
-    if (a == null || b == null) return false;
-    if (a.length !== b.length) return false;
-
-    for (let i = 0; i < a.length; i++) {
-        if (a[i] !== b[i]) return false;
-    }
-    return true;
-}
-
-/**
- * Provides a matcher function for select2 that matches both the text and value of options.
- * @param {import('select2').SearchOptions} params
- * @param {import('select2').OptGroupData|import('select2').OptionData} data
- * @return {import('select2').OptGroupData|import('select2').OptionData|null}
- */
-export function textValueMatcher(params, data) {
-    // Always return the object if there is nothing to compare
-    if (params.term == null || params.term.trim() === '') {
-        return data;
-    }
-
-    // Do a recursive check for options with children
-    if (data.children && data.children.length > 0) {
-        // Clone the data object if there are children
-        // This is required as we modify the object to remove any non-matches
-        const match = $.extend(true, {}, data);
-
-        // Check each child of the option
-        for (let c = data.children.length - 1; c >= 0; c--) {
-            const child = data.children[c];
-
-            const matches = textValueMatcher(params, child);
-
-            // If there wasn't a match, remove the object in the array
-            if (matches == null) {
-                match.children.splice(c, 1);
-            }
-        }
-
-        // If any children matched, return the new object
-        if (match.children.length > 0) {
-            return match;
-        }
-
-        // If there were no matching children, check just the plain object
-        return textValueMatcher(params, match);
-    }
-
-    const textMatch = compareIgnoreCaseAndAccents(data.text, params.term, (a, b) => a.indexOf(b) > -1);
-    const valueMatch = data.element instanceof HTMLOptionElement && compareIgnoreCaseAndAccents(data.element.value, params.term, (a, b) => a.indexOf(b) > -1);
-
-    if (textMatch || valueMatch) {
-        return data;
-    }
-
-    // If it doesn't contain the term, don't return anything
-    return null;
-}
-
-/**
- * Compares two version numbers, returning true if srcVersion >= minVersion
- * @param {string} srcVersion The current version.
- * @param {string} minVersion The target version number to test against
- * @returns {boolean} True if srcVersion >= minVersion, false if not
- */
-export function versionCompare(srcVersion, minVersion) {
-    return (srcVersion || '0.0.0').localeCompare(minVersion, undefined, { numeric: true, sensitivity: 'base' }) > -1;
 }
 
 /**

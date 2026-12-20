@@ -1,5 +1,4 @@
 import {
-    recheckConnection,
     saveSettingsDebounced,
 } from '../script.js';
 import { t } from './i18n.js';
@@ -8,10 +7,10 @@ import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
 import { registerDebugFunction } from './power-user.js';
 import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
 import { importBrowserSamplerSelect } from './samplerSelect.js';
-import { SECRET_KEYS, storeChosenSecret, writeSecret } from './secrets.js';
-import { loadAphroditeModels, loadDreamGenModels, loadFeatherlessModels, loadGenericModels, loadInfermaticAIModels, loadLlamaCppModels, loadMancerModels, loadOllamaModels, loadOpenRouterModels, loadTabbyModels, loadTogetherAIModels, loadVllmModels, updateOpenRouterProvidersWarning } from './textgen-models.js';
+import { rememberOpenRouterModels } from './textgen-models.js';
+import { rememberFeatherlessModels } from './connection-extras/featherless-browser.js';
 import { TOKENIZER_SUPPORTED_KEY } from './tokenizers.js';
-import { getSortableDelay, arraysEqual } from './utils.js';
+import { getSortableDelay } from './utils.js';
 import { setting_names } from './textgen-setting-names.js';
 import { textgen_types } from './textgen-types.js';
 import { pageDefaults } from './setting-schemas.js';
@@ -51,53 +50,14 @@ let DREAMGEN_SERVER = 'https://dreamgen.com';
 let OPENROUTER_SERVER = 'https://openrouter.ai/api';
 let FEATHERLESS_SERVER = 'https://api.featherless.ai/v1';
 
-export const SERVER_INPUTS = {
-    [textgen_types.OOBA]: '#textgenerationwebui_api_url_text',
-    [textgen_types.VLLM]: '#vllm_api_url_text',
-    [textgen_types.APHRODITE]: '#aphrodite_api_url_text',
-    [textgen_types.TABBY]: '#tabby_api_url_text',
-    [textgen_types.KOBOLDCPP]: '#koboldcpp_api_url_text',
-    [textgen_types.LLAMACPP]: '#llamacpp_api_url_text',
-    [textgen_types.OLLAMA]: '#ollama_api_url_text',
-    [textgen_types.HUGGINGFACE]: '#huggingface_api_url_text',
-    [textgen_types.GENERIC]: '#generic_api_url_text',
-};
+// Types whose server URL the user enters (`server_urls`).
+const SERVER_URL_TYPES = [OOBA, VLLM, APHRODITE, TABBY, textgen_types.KOBOLDCPP, LLAMACPP, OLLAMA, HUGGINGFACE, GENERIC];
 
 const KOBOLDCPP_ORDER = structuredClone(TEXT_SAMPLER_ORDER.schema.default);
 // Defaults come from the settings schema. `server_urls` holds per-type URLs; the active one is `connection/url`.
 export const textgenerationwebui_settings = strictContainer('textgenerationwebui_settings', { ...pageDefaults('textgenerationwebui_settings'), server_urls: {} });
 
 export { textgen_types };
-
-/**
- * Writes `type` and `server_urls` into the connection inputs.
- * @param {boolean} typeChanged
- */
-export function showTextGenConnection(typeChanged) {
-    for (const [type, selector] of Object.entries(SERVER_INPUTS)) $(selector).val(textgenerationwebui_settings.server_urls[type] ?? '');
-    $('#textgen_type').val(textgenerationwebui_settings.type);
-    if (typeChanged) $('#textgen_type').trigger('change');
-}
-
-
-function validateTextGenUrl() {
-    const selector = SERVER_INPUTS[textgenerationwebui_settings.type];
-
-    if (!selector) {
-        return;
-    }
-
-    const control = $(selector);
-    const url = String(control.val()).trim();
-    const formattedUrl = formatTextGenURL(url);
-
-    if (!formattedUrl) {
-        toastr.error(t`Enter a valid API URL`, 'Text Completion API');
-        return;
-    }
-
-    control.val(formattedUrl);
-}
 
 /**
  * Gets the API URL for the selected text generation type.
@@ -124,21 +84,6 @@ export function getTextGenServer(type = null) {
     }
 }
 
-function formatTextGenURL(value) {
-    try {
-        const noFormatTypes = [MANCER, TOGETHERAI, INFERMATICAI, DREAMGEN, OPENROUTER];
-        if (noFormatTypes.includes(textgenerationwebui_settings.type)) {
-            return value;
-        }
-
-        const url = new URL(value);
-        return url.toString();
-    } catch {
-        // Just using URL as a validation check
-    }
-    return null;
-}
-
 const isServerOwned = (/** @type {string} */ key) => SERVER_OWNED.has(`textgenerationwebui_settings.${key}`);
 
 export async function loadTextGenSettings(loadedSettings) {
@@ -148,18 +93,10 @@ export async function loadTextGenSettings(loadedSettings) {
     }
 
     if (loadedSettings.api_server_textgenerationwebui) {
-        for (const type of Object.keys(SERVER_INPUTS)) {
+        for (const type of SERVER_URL_TYPES) {
             textgenerationwebui_settings.server_urls[type] = loadedSettings.api_server_textgenerationwebui;
         }
         delete loadedSettings.api_server_textgenerationwebui;
-    }
-
-    for (const [type, selector] of Object.entries(SERVER_INPUTS)) {
-        const control = $(selector);
-        control.val(textgenerationwebui_settings.server_urls[type] ?? '').on('input', function () {
-            textgenerationwebui_settings.server_urls[type] = String($(this).val()).trim();
-            saveSettingsDebounced('textgenerationwebui_settings');
-        });
     }
 
     if (loadedSettings.api_use_mancer_webui) {
@@ -172,9 +109,6 @@ export async function loadTextGenSettings(loadedSettings) {
         setSettingByName(i, value);
     }
 
-    $('#textgen_type').val(textgenerationwebui_settings.type);
-    $('#openrouter_providers_text').val(textgenerationwebui_settings.openrouter_providers).trigger('change');
-    $('#openrouter_quantizations_text').val(textgenerationwebui_settings.openrouter_quantizations).trigger('change');
     showSamplerControls(textgenerationwebui_settings.type);
     displayLogitBias(textgenerationwebui_settings.logit_bias, BIAS_KEY, 'textgenerationwebui_settings');
 
@@ -251,29 +185,14 @@ function sortAphroditeItemsByOrder(orderArray) {
     });
 }
 
-/** The drawer's model list loader, by text completion type. */
-const MODEL_LOADERS = Object.freeze({
-    [textgen_types.MANCER]: loadMancerModels,
-    [textgen_types.TOGETHERAI]: loadTogetherAIModels,
-    [textgen_types.OLLAMA]: loadOllamaModels,
-    [textgen_types.INFERMATICAI]: loadInfermaticAIModels,
-    [textgen_types.DREAMGEN]: loadDreamGenModels,
-    [textgen_types.OPENROUTER]: loadOpenRouterModels,
-    [textgen_types.VLLM]: loadVllmModels,
-    [textgen_types.APHRODITE]: loadAphroditeModels,
-    [textgen_types.FEATHERLESS]: loadFeatherlessModels,
-    [textgen_types.TABBY]: loadTabbyModels,
-    [textgen_types.LLAMACPP]: loadLlamaCppModels,
-    [textgen_types.GENERIC]: loadGenericModels,
-});
-
 /**
- * Gives the drawer what the server's status check (`settings.live`) of a text completion server answered: its model
- * list and whether it tokenizes.
+ * Takes what the server's status check (`settings.live`) of a text completion server answered: OpenRouter's model
+ * list for its price, Featherless's for its model browser, and whether the server tokenizes.
  * @param {{ body: any, headers: Record<string, string> }} reply the text completion status route's (src/status-reply.js)
  */
 export function applyTextgenStatus(reply) {
-    MODEL_LOADERS[textgenerationwebui_settings.type]?.(reply.body?.data);
+    if (textgenerationwebui_settings.type === OPENROUTER) rememberOpenRouterModels(reply.body?.data);
+    if (textgenerationwebui_settings.type === FEATHERLESS) rememberFeatherlessModels(reply.body?.data);
     const supportsTokenization = reply.headers['x-supports-tokenization'] === 'true';
     supportsTokenization ? sessionStorage.setItem(TOKENIZER_SUPPORTED_KEY, 'true') : sessionStorage.removeItem(TOKENIZER_SUPPORTED_KEY);
 }
@@ -284,6 +203,7 @@ export function applyTextgenStatus(reply) {
 export function bindTextGenSettings(settings) {
     settings.bind(textgenerationwebui_settings, 'textgenerationwebui_settings');
     settings.watchSamplers(() => showSamplerControls());
+    settings.watch(['textgenerationwebui_settings.type'], () => showSamplerControls());
     showSamplerControls();
     void importBrowserSamplerSelect().catch(error => console.warn('bindTextGenSettings: importBrowserSamplerSelect failed:', error));
 }
@@ -368,22 +288,6 @@ export function initTextGenSettings() {
         saveSettingsDebounced('textgenerationwebui_settings');
     });
 
-    $('#textgen_type').on('change', function () {
-        const type = String($(this).val());
-        textgenerationwebui_settings.type = type;
-
-        showSamplerControls(type);
-
-        $('#main_api').trigger('change');
-
-        if (!SERVER_INPUTS[type] || textgenerationwebui_settings.server_urls[type]) {
-            $('#api_button_textgenerationwebui').trigger('click');
-        }
-
-        saveSettingsDebounced('textgenerationwebui_settings');
-    });
-
-
     for (const i of setting_names) {
         if (isServerOwned(i)) continue;
         $(`#${i}_textgenerationwebui`).attr('x-setting-id', i);
@@ -408,75 +312,6 @@ export function initTextGenSettings() {
     }
 
     $('#textgen_logit_bias_new_entry').on('click', () => createNewLogitBiasEntry(textgenerationwebui_settings.logit_bias, BIAS_KEY, 'textgenerationwebui_settings'));
-
-    $('#openrouter_providers_text').on('change', function () {
-        const selectedProviders = $(this).val();
-
-        // Not a multiple select?
-        if (!Array.isArray(selectedProviders)) {
-            return;
-        }
-
-        const providersChanged = !arraysEqual(selectedProviders, textgenerationwebui_settings.openrouter_providers ?? []);
-        textgenerationwebui_settings.openrouter_providers = selectedProviders;
-
-        updateOpenRouterProvidersWarning('#openrouter_providers_text');
-        if (providersChanged) {
-            saveSettingsDebounced('textgenerationwebui_settings');
-        }
-    });
-
-    $('#openrouter_allow_fallbacks_textgenerationwebui').on('input', function () {
-        updateOpenRouterProvidersWarning('#openrouter_providers_text');
-    });
-
-    $('#openrouter_quantizations_text').on('change', function () {
-        const selectedQuantizations = $(this).val();
-
-        // Not a multiple select?
-        if (!Array.isArray(selectedQuantizations)) {
-            return;
-        }
-
-        const quantizationsChanged = !arraysEqual(selectedQuantizations, textgenerationwebui_settings.openrouter_quantizations ?? []);
-        textgenerationwebui_settings.openrouter_quantizations = selectedQuantizations;
-
-        if (quantizationsChanged) {
-            saveSettingsDebounced('textgenerationwebui_settings');
-        }
-    });
-
-    $('#api_button_textgenerationwebui').on('click', async function (e) {
-        const keys = [
-            { id: 'api_key_mancer', secret: SECRET_KEYS.MANCER },
-            { id: 'api_key_vllm', secret: SECRET_KEYS.VLLM },
-            { id: 'api_key_aphrodite', secret: SECRET_KEYS.APHRODITE },
-            { id: 'api_key_tabby', secret: SECRET_KEYS.TABBY },
-            { id: 'api_key_togetherai', secret: SECRET_KEYS.TOGETHERAI },
-            { id: 'api_key_ooba', secret: SECRET_KEYS.OOBA },
-            { id: 'api_key_infermaticai', secret: SECRET_KEYS.INFERMATICAI },
-            { id: 'api_key_dreamgen', secret: SECRET_KEYS.DREAMGEN },
-            { id: 'api_key_openrouter-tg', secret: SECRET_KEYS.OPENROUTER },
-            { id: 'api_key_koboldcpp', secret: SECRET_KEYS.KOBOLDCPP },
-            { id: 'api_key_llamacpp', secret: SECRET_KEYS.LLAMACPP },
-            { id: 'api_key_featherless', secret: SECRET_KEYS.FEATHERLESS },
-            { id: 'api_key_huggingface', secret: SECRET_KEYS.HUGGINGFACE },
-            { id: 'api_key_generic', secret: SECRET_KEYS.GENERIC },
-        ];
-
-        // Only the active type's key becomes the chosen secret; other typed keys are only written.
-        const inUse = textgenerationwebui_settings.type === OPENROUTER ? 'api_key_openrouter-tg' : `api_key_${textgenerationwebui_settings.type}`;
-        for (const key of keys) {
-            const keyValue = String($(`#${key.id}`).val()).trim();
-            if (keyValue.length) {
-                if (key.id === inUse) await storeChosenSecret(key.secret, keyValue);
-                else await writeSecret(key.secret, keyValue);
-            }
-        }
-
-        validateTextGenUrl();
-        recheckConnection();
-    });
 }
 
 /**
@@ -485,7 +320,7 @@ export function initTextGenSettings() {
  * @returns void
  */
 function showSamplerControls(apiType = null) {
-    $('#textgenerationwebui_api-settings [data-tg-samplers], #textgenerationwebui_api [data-tg-samplers]').each(function (idx, elem) {
+    $('#textgenerationwebui_api-settings [data-tg-samplers]').each(function (idx, elem) {
         const typeSpecificControlled = $(elem).data('tg-type') !== undefined;
 
         if (!typeSpecificControlled) $(this).show();
@@ -499,7 +334,7 @@ function showSamplerControls(apiType = null) {
 
     if (!samplersActivatedManually.length || !prioritizeManualSamplerSelect) return;
 
-    $('#textgenerationwebui_api-settings [data-tg-samplers], #textgenerationwebui_api [data-tg-samplers]').each(function () {
+    $('#textgenerationwebui_api-settings [data-tg-samplers]').each(function () {
         const tgSamplers = $(this).attr('data-tg-samplers').split(',').map(x => x.trim()).filter(str => str !== '');
 
         for (const tgSampler of tgSamplers) {

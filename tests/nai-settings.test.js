@@ -20,10 +20,8 @@ mock.module('../public/script.js', () => ({
     eventSource: { emit: jest.fn() },
     getRequestHeaders: jest.fn(),
     getStoppingStrings: jest.fn(),
-    resultCheckStatus: jest.fn(),
     saveSettingsDebounced: jest.fn(),
     setOnlineStatus: jest.fn(),
-    startStatusLoading: jest.fn(),
 }));
 mock.module('../public/scripts/power-user.js', () => ({
     MAX_CONTEXT_DEFAULT: 8192,
@@ -46,11 +44,6 @@ mock.module('../public/scripts/logit-bias.js', () => ({
     createNewLogitBiasEntry: jest.fn(),
     displayLogitBias: jest.fn(),
     getLogitBiasEntryTexts: jest.fn(),
-}));
-mock.module('../public/scripts/secrets.js', () => ({
-    SECRET_KEYS: {},
-    secret_state: {},
-    writeSecret: jest.fn(),
 }));
 
 let loadNovelPreset;

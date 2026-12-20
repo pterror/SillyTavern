@@ -19,7 +19,6 @@ import {
     loadKoboldSettings,
     koboldFromServer,
     initKoboldSettings,
-    applyKoboldStatus,
 } from './scripts/kai-settings.js';
 
 import {
@@ -28,7 +27,6 @@ import {
     textgen_types,
     initTextGenSettings,
     bindTextGenSettings,
-    showTextGenConnection,
     textGenFromServer,
     applyTextgenStatus,
 } from './scripts/textgen-settings.js';
@@ -101,7 +99,6 @@ import {
     getChatCompletionModel,
     initOpenAI,
     bindChatCompletionSettings,
-    showChatCompletionConnection,
     chatCompletionFromServer,
     testApiConnection,
     applyChatCompletionStatus,
@@ -112,7 +109,6 @@ import {
     nai_settings,
     loadNovelPreset,
     initNovelAISettings,
-    applyNovelStatus,
 } from './scripts/nai-settings.js';
 
 import {
@@ -124,8 +120,6 @@ import {
 import {
     horde_settings,
     loadHordeSettings,
-    getHordeModels,
-    initHorde,
 } from './scripts/horde.js';
 
 import {
@@ -173,7 +167,10 @@ import {
     onEntityTagsChanged,
     characterTagsUi, selectCharacterTags, characterTagIds, onViewTagsListClick,
 } from './scripts/tags.js';
-import { authorizeOpenRouter, checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
+import { authorizeOpenRouter, checkOpenRouterAuth, readSecretState } from './scripts/secrets.js';
+import { browseFeatherlessModels } from './scripts/connection-extras/featherless-browser.js';
+import { downloadOllamaModel } from './scripts/connection-extras/ollama-download.js';
+import { downloadTabbyModel } from './scripts/connection-extras/tabby-download.js';
 import { initAuthorsNote } from './scripts/authors-note.js';
 import { registerPromptManagerMigration } from './scripts/PromptManager.js';
 import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
@@ -181,7 +178,7 @@ import { openRightMenu, closeRightMenu } from './scripts/right-menu-state.js';
 import { initCfg } from './scripts/cfg-scale.js';
 import { instructFromServer } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
-import { countWithConnection, initTokenizers } from './scripts/tokenizers.js';
+import { countWithConnection, followTokenizerConnection, initTokenizers } from './scripts/tokenizers.js';
 import {
     user_avatar,
     getUserAvatar,
@@ -201,7 +198,6 @@ import {
 import { SERVER_OWNED, attachActions, onceStarted, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
-import { initTextGenModels } from './scripts/textgen-models.js';
 import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox, openExternalMediaOverridesDialog } from './scripts/chats.js';
 import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRejected, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
 import { endOwnerOf } from './scripts/chat-box-draft-owner.js';
@@ -236,7 +232,6 @@ import { initOverlayClip } from './scripts/overlay-clip.js';
 import { initSystemPrompts, sysPromptFromServer } from './scripts/sysprompt.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
-import { initServerHistory } from './scripts/server-history.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
 import { initReasoning, PromptReasoning, ReasoningHandler, reasoningFromServer, updateReasoningUI } from './scripts/reasoning.js';
 import { streamDiagnostics } from './scripts/stream-diagnostics.js';
@@ -1327,7 +1322,6 @@ async function firstLoadInit() {
     await getClientVersion();
 
     setStage('Loading secrets');
-    await initSecrets();
     await readSecretState();
 
     setStage('Loading locales');
@@ -1389,7 +1383,6 @@ async function firstLoadInit() {
     }, document.getElementById('macro_colors_button'));
     initCharInfoTab();
     initCharInfoTabDimming(() => greetingPagerState.greetings.some((greeting, i) => i !== greetingPagerState.index && greeting !== ''));
-    initTextGenModels();
     initOpenAI();
     initTextGenSettings();
     initKoboldSettings();
@@ -1445,6 +1438,9 @@ async function firstLoadInit() {
         openChatMedia: openExternalMediaOverridesDialog,
         testMessage: testApiConnection,
         authorizeOpenRouter,
+        browseFeatherlessModels,
+        downloadOllamaModel,
+        downloadTabbyModel,
     });
     const keyBindings = document.getElementById('key_bindings');
     if (!keyBindings) throw new Error('firstLoadInit: #key_bindings is missing');
@@ -1467,6 +1463,7 @@ async function firstLoadInit() {
     setStage('Loading assets');
     bindChatCompletionSettings(newUi().settings);
     bindTextGenSettings(newUi().settings);
+    followTokenizerConnection(newUi().settings);
     bindSharedSettings(newUi().settings);
     await initTokenizers();
     initAuthorsNote();
@@ -1487,12 +1484,10 @@ async function firstLoadInit() {
         t,
     }).catch(error => console.error('initChatBox failed:', error));
     initWorldLinks();
-    initHorde();
     initRossMods();
     initCfg();
     initLogprobs();
     initAutosizeTextareas();
-    initServerHistory();
     initSettingsSearch();
     initReasoning();
 
@@ -1550,65 +1545,33 @@ function initStandaloneMode() {
 }
 
 /**
- * Stops waiting for the status check the user started; the connection counts as lost until the next status.
- * @param {string} reason
- */
-export function cancelStatusCheck(reason) {
-    console.info('Status check cancelled:', reason);
-    setOnlineStatus('no_connection');
-    stopStatusLoading();
-}
-
-/**
- * Checks the connection again past every cache, as the user asked (Connect); its status arrives through
+ * Checks the connection again past every cache, as the user asked; its status arrives through
  * `followConnectionStatus`.
  */
 export function recheckConnection() {
-    startStatusLoading();
-    newUi().settings.refreshConnection().then(sent => sent || stopStatusLoading(), error => {
-        console.error('recheckConnection failed:', error);
-        stopStatusLoading();
-    });
+    newUi().settings.refreshConnection().catch(error => console.error('recheckConnection failed:', error));
 }
 
 /**
  * Keeps `online_status`, which gates generation and the chat box, at the server's connection status
- * (`settings.live`), and gives the drawer of `main_api` the status route's reply it used to fetch itself.
+ * (`settings.live`), and gives the scripts of `main_api` what the status route answered.
  */
 function followConnectionStatus() {
     newUi().settings.followConnection(status => {
-        if (status === undefined) return;
-        if (status.state === 'checking') {
-            startStatusLoading();
-            return;
-        }
+        if (status === undefined || status.state === 'checking') return;
         if (status.state === 'skipped') setOnlineStatus(t`Status check bypassed`);
         else if (status.state === 'failed') {
             console.warn('Not connected:', status.error);
             setOnlineStatus('no_connection');
         } else {
             const reply = /** @type {{ body: any, headers: Record<string, string> } | null} */ (status.answer);
-            let shown = status.model ?? t`Connected`;
             if (reply !== null) {
                 if (main_api === 'openai') applyChatCompletionStatus(reply.body);
                 if (main_api === 'textgenerationwebui') applyTextgenStatus(reply);
-                if (main_api === 'kobold') applyKoboldStatus(reply.body);
-                if (main_api === 'novel') shown = applyNovelStatus(reply.body);
             }
-            setOnlineStatus(shown);
+            setOnlineStatus(status.model ?? t`Connected`);
         }
-        resultCheckStatus();
     });
-}
-
-function displayOnlineStatus() {
-    if (online_status == 'no_connection') {
-        $('.online_status_indicator').removeClass('success');
-        $('.online_status_text').text($('#API-status-top').attr('no_connection_text'));
-    } else {
-        $('.online_status_indicator').addClass('success');
-        $('.online_status_text').text(online_status);
-    }
 }
 
 /**
@@ -1619,21 +1582,6 @@ export function setAnimationDuration(ms = null) {
     animation_duration = ms ?? ANIMATION_DURATION_DEFAULT;
     // Set CSS variable to document
     document.documentElement.style.setProperty('--animation-duration', `${animation_duration}ms`);
-}
-
-export function startStatusLoading() {
-    $('.api_loading').show();
-    $('.api_button').addClass('disabled');
-}
-
-function stopStatusLoading() {
-    $('.api_loading').hide();
-    $('.api_button').removeClass('disabled');
-}
-
-export function resultCheckStatus() {
-    displayOnlineStatus();
-    stopStatusLoading();
 }
 
 /**
@@ -4326,7 +4274,6 @@ export function setCharacterName(value) {
 export function setOnlineStatus(value) {
     const previousStatus = online_status;
     online_status = value;
-    displayOnlineStatus();
     if (online_status !== 'no_connection') void modelIconSvg(getGeneratingApi());
     if (previousStatus !== online_status) {
         eventSource.emitAndWait(event_types.ONLINE_STATUS_CHANGED, online_status);
@@ -4892,14 +4839,13 @@ async function getChatResult({ firstMessage = null } = {}) {
 
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
 
-function changeMainAPI(api = null) {
-    const selectedVal = api ?? $('#main_api').val();
+function changeMainAPI(api = main_api) {
+    const selectedVal = api;
     //console.log(selectedVal);
     const apiElements = {
         'koboldhorde': {
             apiStreaming: $('#NULL_SELECTOR'),
             apiSettings: $('#kobold_api-settings'),
-            apiConnector: $('#kobold_horde'),
             apiRanges: $('#range_block'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4907,7 +4853,6 @@ function changeMainAPI(api = null) {
         'kobold': {
             apiStreaming: $('#streaming_kobold_block'),
             apiSettings: $('#kobold_api-settings'),
-            apiConnector: $('#kobold_api'),
             apiRanges: $('#range_block'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4915,7 +4860,6 @@ function changeMainAPI(api = null) {
         'textgenerationwebui': {
             apiStreaming: $('#streaming_textgenerationwebui_block'),
             apiSettings: $('#textgenerationwebui_api-settings'),
-            apiConnector: $('#textgenerationwebui_api'),
             apiRanges: $('#range_block_textgenerationwebui'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4923,7 +4867,6 @@ function changeMainAPI(api = null) {
         'novel': {
             apiStreaming: $('#streaming_novel_block'),
             apiSettings: $('#novel_api-settings'),
-            apiConnector: $('#novel_api'),
             apiRanges: $('#range_block_novel'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4931,7 +4874,6 @@ function changeMainAPI(api = null) {
         'openai': {
             apiStreaming: $('#NULL_SELECTOR'),
             apiSettings: $('#openai_settings'),
-            apiConnector: $('#openai_api'),
             apiRanges: $('#range_block_openai'),
             maxContextElem: $('#max_context_block'),
             amountGenElem: $('#amount_gen_block'),
@@ -4948,7 +4890,6 @@ function changeMainAPI(api = null) {
             continue;
         }
         apiObj.apiSettings.css('display', 'none');
-        apiObj.apiConnector.css('display', 'none');
         apiObj.apiRanges.css('display', 'none');
         apiObj.apiStreaming.css('display', 'none');
     }
@@ -4959,7 +4900,6 @@ function changeMainAPI(api = null) {
 
     activeItem.apiStreaming.css('display', 'block');
     activeItem.apiSettings.css('display', 'block');
-    activeItem.apiConnector.css('display', 'block');
     activeItem.apiRanges.css('display', 'block');
 
     //custom because streaming has been moved up under response tokens, which exists inside common settings block
@@ -4983,10 +4923,6 @@ function changeMainAPI(api = null) {
     $('body').toggleClass('chat-completion-selected', selectedVal === 'openai');
 
     setMainApi(selectedVal);
-
-    if (main_api == 'koboldhorde') {
-        getHordeModels(true);
-    }
     setupChatCompletionPromptManager(oai_settings);
     markCharacterEditorCountsStale();
 }
@@ -5136,8 +5072,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         }
 
         setMainApi(settings.main_api);
-        $('#main_api').val(main_api);
-        $(`#main_api option[value=${main_api}]`).attr('selected', 'true');
         changeMainAPI();
 
         //Load User's Name and Avatar
@@ -5353,23 +5287,13 @@ function connectionFromServer(values, hashes) {
     const payload = settingsPayload();
     const taken = Object.keys(values).filter(path => JSON.stringify(getAtPath(payload, path)) !== JSON.stringify(values[path]) && !settingsPending([path]));
     if (taken.length === 0) return taken;
-    const under = (/** @type {string} */ top) => taken.filter(path => path.startsWith(`${top}.`));
     const typeBefore = textgen_settings.type;
     for (const path of taken) {
         const value = structuredClone(values[path]);
         if (path === 'main_api') setMainApi(value);
         else setAtPath(payload, path, value);
     }
-    const chat = under('oai_settings');
-    if (chat.length) showChatCompletionConnection(chat.map(path => path.slice('oai_settings.'.length)));
-    if (under('textgenerationwebui_settings').length) showTextGenConnection(textgen_settings.type !== typeBefore);
-    if (under('kai_settings').length) $('#api_url_text').val(kai_settings.api_server);
-    if (under('nai_settings').length) $('#model_novel_select').val(nai_settings.model_novel);
-    if (under('horde_settings').length) loadHordeSettings({});
-    if (taken.includes('main_api')) {
-        $('#main_api').val(main_api);
-        changeMainAPI();
-    }
+    if (taken.includes('main_api') || textgen_settings.type !== typeBefore) changeMainAPI();
     settingsHashesStored(hashes, taken);
     return taken;
 }
@@ -6276,7 +6200,6 @@ function ensureDrawerOpen(drawerId) {
 export function selectRightMenuWithAnimation(selectedMenuId) {
     const displayModes = {
         'rm_group_chats_block': 'flex',
-        'rm_api_block': 'grid',
     };
     const normalizedId = selectedMenuId ? selectedMenuId.replace('#', '') : null;
     $('#result_info').toggle(normalizedId === 'rm_ch_create_block');
@@ -8942,7 +8865,11 @@ jQuery(async function () {
         $('#groupCurrentMemberListToggle .inline-drawer-icon').trigger('click');
     }, 200);
 
-    $(document).on('click', '.api_loading', () => cancelStatusCheck('Canceled because connecting was manually canceled'));
+    $('#API-status-top').on('click', async () => {
+        // The Connection page's id, pageIdOf('connection') in @st/settings/protocol.
+        const opened = await newUi().tabs.openPage('settings-connection');
+        if ('error' in opened) toastr.error(opened.error);
+    });
 
     eventSource.on(event_types.CHAT_CHANGED, () => {
         if (queuedSend && queuedSend.chat !== JSON.stringify(getCurrentChatContext())) {
@@ -8974,10 +8901,6 @@ jQuery(async function () {
 
     //menu buttons setup
 
-    $('#rm_button_settings').on('click', function () {
-        selected_button = 'settings';
-        selectRightMenuWithAnimation('rm_api_block');
-    });
     $('#rm_button_back').on('click', function () {
         if (blockWhileFieldEditing()) {
             return;
@@ -9595,11 +9518,6 @@ jQuery(async function () {
         this_del_mes = -1;
         is_delete_mode = false;
         if (range !== null) await showCut(range, before, { ask: true });
-    });
-
-    $('#main_api').on('change', async function () {
-        changeMainAPI();
-        saveSettingsDebounced('main_api');
     });
 
     ////////////////// OPTIMIZED RANGE SLIDER LISTENERS////////////////

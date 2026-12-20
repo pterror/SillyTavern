@@ -1,48 +1,21 @@
 import {
-    recheckConnection,
     saveSettingsDebounced,
 } from '../script.js';
-import { newUi, newUiStarted } from './new-ui-page.js';
+import { newUiStarted } from './new-ui-page.js';
 import {
     getSortableDelay,
 } from './utils.js';
 import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
-import { SECRET_KEYS, hasChosenSecret, storeChosenSecret } from './secrets.js';
-import { MODEL_CHOICES } from './provider-choices.js';
 import { pageDefaults } from './setting-schemas.js';
 import { NOVEL_ORDER, NOVEL_PREAMBLE } from './settings.js';
 import { strictContainer } from './strict-settings.js';
 
 const default_preamble = NOVEL_PREAMBLE.schema.default;
 const default_order = structuredClone(NOVEL_ORDER.schema.default);
-// Preset applied on selecting each model.
-const default_presets = {
-    'clio-v1': 'Talker-Chat-Clio',
-    'kayra-v1': 'Carefree-Kayra',
-    'llama-3-erato-v1': 'Erato-Dragonfruit',
-};
-
 // Defaults come from the setting schema.
 export const nai_settings = strictContainer('nai_settings', pageDefaults('nai_settings'));
 
-const nai_tiers = {
-    0: 'Paper',
-    1: 'Tablet',
-    2: 'Scroll',
-    3: 'Opus',
-};
-
-let novel_data = null;
 const BIAS_KEY = '#range_block_novel';
-
-function setNovelData(data) {
-    novel_data = data;
-}
-
-function getNovelTier() {
-    return nai_tiers[novel_data?.tier] ?? 'no_connection';
-}
-
 
 export function loadNovelPreset(preset) {
     nai_settings.temperature = preset.temperature;
@@ -75,8 +48,6 @@ export function loadNovelPreset(preset) {
 export function loadNovelSettings(settings) {
     //load the rest of the Novel settings without any checks
     nai_settings.model_novel = settings.model_novel;
-    $('#model_novel_select').val(nai_settings.model_novel);
-    $(`#model_novel_select option[value=${nai_settings.model_novel}]`).prop('selected', true);
 
     if (settings.nai_preamble !== undefined) {
         nai_settings.preamble = settings.nai_preamble;
@@ -339,18 +310,7 @@ $('#nai_preamble_restore').on('click', function () {
     saveSettingsDebounced('nai_settings');
 });
 
-/**
- * Gives the drawer what the server's status check (`settings.live`) of NovelAI answered: the subscription.
- * @param {any} body the NovelAI status route's
- * @returns {string} the subscription tier's name
- */
-export function applyNovelStatus(body) {
-    setNovelData(body);
-    return getNovelTier();
-}
-
 export function initNovelAISettings() {
-    $('#model_novel_select').append(MODEL_CHOICES.novel.map(({ value, label }) => $('<option>', { value, text: label })));
     sliders.forEach(slider => {
         $(document).on('input', slider.sliderId, function () {
             const value = $(this).val();
@@ -359,36 +319,6 @@ export function initNovelAISettings() {
             $(slider.counterId).val(formattedValue);
             saveSettingsDebounced('nai_settings');
         });
-    });
-
-    $('#api_button_novel').on('click', async function (e) {
-        e.stopPropagation();
-        const api_key_novel = String($('#api_key_novel').val()).trim();
-
-        if (api_key_novel.length) {
-            await storeChosenSecret(SECRET_KEYS.NOVEL, api_key_novel);
-        }
-
-        if (!hasChosenSecret()) {
-            console.log('No secret key saved for NovelAI');
-            return;
-        }
-
-        recheckConnection();
-    });
-
-    $('#model_novel_select').on('change', async function () {
-        nai_settings.model_novel = String($('#model_novel_select').find(':selected').val());
-        saveSettingsDebounced('nai_settings');
-
-        const default_preset = default_presets[nai_settings.model_novel];
-        if (default_preset && newUiStarted()) {
-            try {
-                await newUi().presets.switchOn(default_preset);
-            } catch (error) {
-                toastr.warning(error instanceof Error ? error.message : String(error), default_preset);
-            }
-        }
     });
 
     $('#nai_prefix').on('change', function () {

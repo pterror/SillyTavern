@@ -6,13 +6,14 @@ import { power_user } from './power-user.js';
 import { chat_completion_sources, getChatCompletionModel, oai_settings } from './chat-completion-settings.js';
 import { debounce } from './utils.js';
 import { kai_settings } from './kai-settings.js';
-import { SERVER_INPUTS, textgen_types, textgenerationwebui_settings as textgen_settings, getTextGenServer, getTextGenModel } from './textgen-settings.js';
+import { textgen_types, textgenerationwebui_settings as textgen_settings, getTextGenServer, getTextGenModel } from './textgen-settings.js';
 import { horde_settings } from './horde.js';
 import { showTokenizerWarnings } from './tokenizer-notices.js';
 import { getRequestHeaders } from './request-headers.js';
 import { currentChatOwner, takeMessageCounts } from './chat-store.js';
 import { countUnder, shownCard, shownTexts, takeTextCounts } from './text-counts.js';
 import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
+import { PAGE_PATHS } from './upstream-paths.js';
 
 const BYTES_PER_TOKEN = 3.35;
 export const TOKENIZER_SUPPORTED_KEY = 'tokenizationSupported';
@@ -799,6 +800,15 @@ export async function trimCurrentTokens(text, limit, direction) {
     return { text: data.text, tokenizer: data.tokenizer ?? null };
 }
 
+/**
+ * Refreshes the current tokenizer when the connection's type, address or model (Horde's models) changes.
+ * @param {import('/ui/entry.js').NewUi['settings']} settings
+ */
+export function followTokenizerConnection(settings) {
+    const paths = ['connection/type', 'connection/url', 'connection/model', 'connection/horde/models'].flatMap(name => PAGE_PATHS[name]);
+    settings.watch(paths, refreshCurrentTokenizerDebounced);
+}
+
 export async function initTokenizers() {
     TEXTGEN_TOKENIZERS.push(
         textgen_types.OOBA,
@@ -816,8 +826,7 @@ export async function initTokenizers() {
     ]) {
         eventSource.on(event, () => refreshCurrentTokenizer());
     }
-    $(document).on('change', '#main_api, #textgen_type, #model_novel_select, #horde_model, #tokenizer', () => refreshCurrentTokenizer());
-    $(document).on('input', [...Object.values(SERVER_INPUTS), '#custom_api_url_text'].join(', '), refreshCurrentTokenizerDebounced);
+    $(document).on('change', '#tokenizer', () => refreshCurrentTokenizer());
 
     void removeStoredTokenCache();
     void refreshCurrentTokenizer();

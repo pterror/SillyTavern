@@ -534,11 +534,11 @@ label[for="bind_preset_to_connection"]:has(input:checked) {
     padding: 5px 10px;
 }
 
-#top-settings-holder:has(#main_api option[value="openai"]:checked) #advanced-formatting-cc-notice {
+body.chat-completion-selected #advanced-formatting-cc-notice {
     display: flex;
 }
 
-#top-settings-holder:has(#main_api option[value="openai"]:checked) #AdvancedFormatting [data-cc-null] {
+body.chat-completion-selected #AdvancedFormatting [data-cc-null] {
     opacity: 0.5;
     filter: grayscale(0.5);
     cursor: not-allowed;
@@ -554,12 +554,6 @@ label[for="bind_preset_to_connection"]:has(input:checked) {
 
 #adaptive_p_block:has([data-tg-samplers="adaptive_target"][style*="display: none"]):has([data-tg-samplers="adaptive_decay"][style*="display: none"]) {
     display: none;
-}
-
-#openrouter_provider_warning_text,
-#openrouter_provider_warning_chat {
-    color: var(--warning);
-    margin-left: 5px;
 }
 
 .characters-page-rows > :has(> .search_unread_divider) {

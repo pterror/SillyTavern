@@ -1,5 +1,4 @@
 import { registerDebugFunction } from './power-user.js';
-import { updateSecretDisplay } from './secrets.js';
 import { fetchAsset } from './asset-url.js';
 
 const storageKey = 'language';
@@ -257,7 +256,6 @@ export async function initLocales() {
     document.documentElement.lang = localeFile;
     applyLocale();
     addLanguagesToDropdown();
-    updateSecretDisplay();
 
     $('#ui_language_select, #onboarding_ui_language_select').on('change', async function () {
         const language = String($(this).val());

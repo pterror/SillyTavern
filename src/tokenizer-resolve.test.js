@@ -553,7 +553,7 @@ await check('kobold without /extra/version cannot tokenize (probed on first need
     }
 });
 
-await check('kobold version gate matches the client versionCompare', async () => {
+await check('kobold version gate: KoboldCpp, or 1.41 and later', async () => {
     assert.equal(backendStatus.koboldCanUseTokenization('KoboldCpp'), true);
     assert.equal(backendStatus.koboldCanUseTokenization('1.41'), true);
     assert.equal(backendStatus.koboldCanUseTokenization('1.40'), false);

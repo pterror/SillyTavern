@@ -1,9 +1,8 @@
 import {
-    recheckConnection,
     saveSettingsDebounced,
 } from '../script.js';
 
-import { getSortableDelay, versionCompare } from './utils.js';
+import { getSortableDelay } from './utils.js';
 import { pageDefaults } from './setting-schemas.js';
 import { strictContainer } from './strict-settings.js';
 
@@ -14,23 +13,9 @@ const defaultValues = Object.freeze(pageDefaults('kai_settings'));
 
 const KOBOLDCPP_ORDER = [6, 0, 1, 3, 4, 2, 5];
 
-function formatKoboldUrl(value) {
-    try {
-        const url = new URL(value);
-        if (url.pathname === '/') {
-            url.pathname = '/api';
-        }
-        return url.toString();
-    } catch {
-        // Just using URL as a validation check
-    }
-    return null;
-}
-
 export function loadKoboldSettings(preset, settings) {
     kai_settings.api_server = preset.api_server ?? settings.api_server;
     loadKoboldSettingsFromPreset(preset);
-    $('#api_url_text').val(kai_settings.api_server);
 }
 
 /**
@@ -203,15 +188,6 @@ function sortItemsByOrder(orderArray) {
     }
 }
 
-/**
- * Gives the drawer what the server's status check (`settings.live`) of a KoboldAI server answered: whether it is
- * KoboldCpp, for its hint. The server keeps the versions' feature flags itself (koboldFlagsOf in src/backend-status.js).
- * @param {any} body the Kobold status route's
- */
-export function applyKoboldStatus(body) {
-    $('#koboldcpp_hint').toggleClass('displayNone', !versionCompare(body?.koboldCppVersion, '1.0.0'));
-}
-
 export function initKoboldSettings() {
     sliders.forEach(slider => {
         $(document).on('input', slider.sliderId, function () {
@@ -221,25 +197,6 @@ export function initKoboldSettings() {
             $(slider.counterId).val(formattedValue);
             saveSettingsDebounced('kai_settings');
         });
-    });
-
-    $('#api_button').on('click', function (e) {
-        if ($('#api_url_text').val() != '') {
-            const value = formatKoboldUrl(String($('#api_url_text').val()).trim());
-
-            if (!value) {
-                toastr.error('Please enter a valid URL.');
-                return;
-            }
-
-            $('#api_url_text').val(value);
-            const serverChanged = value !== kai_settings.api_server;
-            kai_settings.api_server = value;
-            if (serverChanged) {
-                saveSettingsDebounced('kai_settings');
-            }
-            recheckConnection();
-        }
     });
 
     $('#use_default_badwordsids').on('input', function () {

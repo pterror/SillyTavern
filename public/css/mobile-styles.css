@@ -544,10 +544,6 @@
         overflow-x: hidden;
     }
 
-    #horde_model {
-        height: unset;
-    }
-
     @media screen and (max-width: 1000px) {
         :where(body.drawerBarMobileBottom) #sheld {
             height: calc(100vh - var(--drawerBarBottom));

@@ -175,7 +175,6 @@ mock.module('../public/scripts/utils.js', () => ({
 }));
 mock.module('../public/scripts/kai-settings.js', () => ({ kai_settings: { api_server: '' } }));
 mock.module('../public/scripts/textgen-settings.js', () => ({
-    SERVER_INPUTS: {},
     textgen_types: { LLAMACPP: 'llamacpp', OLLAMA: 'ollama' },
     textgenerationwebui_settings: settings.textgen,
     getTextGenServer: (type) => settings.textgen.server_urls[type ?? settings.textgen.type] ?? '',

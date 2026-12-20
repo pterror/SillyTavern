@@ -650,7 +650,6 @@ export async function loadPowerUserSettings(settings) {
     $('#encode_tags').prop('checked', power_user.encode_tags);
     $('#example_messages_behavior').val(getExampleMessagesBehavior());
     $(`#example_messages_behavior option[value="${getExampleMessagesBehavior()}"]`).prop('selected', true);
-    $('#context_size_derived').prop('checked', !!power_user.context_size_derived);
 
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
     $('#tokenizer').empty().append(TOKENIZER_CHOICES.map(({ value, label }) => new Option(label, value)));
@@ -1177,16 +1176,6 @@ jQuery(() => {
     });
 
     // Settings that go to settings.json
-    $('#context_size_derived').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.context_size_derived = value;
-        saveSettingsDebounced('power_user.context_size_derived');
-    });
-
-    $('#context_size_derived').on('change', function () {
-        $('#context_size_derived').prop('checked', !!power_user.context_size_derived);
-    });
-
     $('#context_story_string_position').on('input', function () {
         $('#context_story_string_inject_settings').toggle($(this).val() === 'in_chat');
     });

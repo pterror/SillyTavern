@@ -63,8 +63,6 @@ mock.module('../public/scripts/power-user.js', () => ({ power_user: {}, showsAva
 mock.module('../public/scripts/utils.js', () => ({
     debounce: fn => fn,
     delay: async () => {},
-    PAGINATION_TEMPLATE: '',
-    localizePagination: noop,
 }));
 mock.module('../public/scripts/tags.js', () => ({
     characterTagFilterUi: () => ({}),
