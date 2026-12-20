@@ -12,7 +12,7 @@ import { Status } from '../src/status.tsx';
 import { Switch as DrawSwitch } from '../src/switch.tsx';
 import { SyntaxProvider, toElement } from '../src/host.ts';
 import type { Syntaxes } from '../src/host.ts';
-import { Field, Select, Switch } from '../src/index.ts';
+import { Field, Select, Switch, TextField as KitTextField } from '../src/index.ts';
 import { TextEditor } from '../src/text-editor.tsx';
 import { TextField } from '../src/text-field.tsx';
 import { deferred, mount, nameOf, press, settle, type, view } from './mount.tsx';
@@ -103,6 +103,53 @@ test('a search TextField sends each edit and clears', async () => {
     const clear = [...m.host.querySelectorAll('button')].find((button) => nameOf(button) === 'Clear')!;
     press(clear, 'Enter');
     await vi.waitFor(() => expect(value()).toBe(''));
+});
+
+test('a secret TextField is masked and empties once what it sent is taken', async () => {
+    const sentKeys: string[] = [];
+    const m = mounted(() => (
+        <TextField
+            label={text`New key`}
+            kind="secret"
+            value=""
+            onChange={(next) => {
+                sentKeys.push(next);
+                return Promise.resolve();
+            }}
+        />
+    ));
+    const field = m.host.querySelector('input')!;
+    expect(field.type).toBe('password');
+    type(field, 'sk-abc');
+    press(field, 'Enter');
+    await vi.waitFor(() => expect(sentKeys).toEqual(['sk-abc']));
+    await vi.waitFor(() => expect(field.value).toBe(''));
+});
+
+test('in a Field, a control with a label of its own is named by it and described by the Field', () => {
+    const m = mounted(() =>
+        toElement(
+            view(Field, {
+                label: text`API key`,
+                help: text`Sent with each request.`,
+                get children() {
+                    return [
+                        view(Switch, { value: false, onChange: () => undefined }),
+                        view(KitTextField, {
+                            label: text`New key`,
+                            kind: 'secret',
+                            value: '',
+                            onChange: () => undefined,
+                        }),
+                    ];
+                },
+            }),
+        ),
+    );
+    expect(nameOf(m.host.querySelector('[role=switch]')!)).toBe('API key');
+    const key = m.host.querySelector('input[type=password]')!;
+    expect(nameOf(key)).toBe('New key');
+    expect(key.getAttribute('aria-describedby')).toContain('help');
 });
 
 test('NumberField and RangeField step by keyboard', async () => {

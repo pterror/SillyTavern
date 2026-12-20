@@ -55,7 +55,8 @@ export function createSettle(): {
 
 /**
  * The frame for one labeled value: its label (with its unit), help, the control, what went wrong, and adornments (where
- * the value comes from, unset, reset). The control inside takes its name and description from the frame.
+ * the value comes from, unset, reset). The control inside takes its name and description from the frame; a second
+ * control beside it (a secret pick's new key) is named by its own `label`.
  */
 export function Field(props: FieldProps): JSX.Element {
     const id = createUniqueId();
@@ -113,7 +114,8 @@ export function Field(props: FieldProps): JSX.Element {
 
 /**
  * How a control is named and reports its changes: by its Field, or else by its own `label` (an accessible name with
- * no visible label), its failures then shown beside it by `Standalone`. A control with neither is refused.
+ * no visible label), its failures then shown beside it by `Standalone`. A control with neither is refused. In a Field,
+ * its own `label` names it instead of the Field's; it is still described and settled by the Field.
  */
 export function useControl(props: { label?: Text | undefined }): {
     outside: Accessor<Readonly<{ [name: string]: string }>>;
@@ -133,9 +135,12 @@ export function useControl(props: { label?: Text | undefined }): {
     }
     if (frame !== null)
         return {
-            outside: () => ({ label: frame.labelId, description: frame.describedBy() }),
+            outside: () =>
+                props.label === undefined
+                    ? { label: frame.labelId, description: frame.describedBy() }
+                    : { description: frame.describedBy() },
             // Not every widget is named by `outside.label` (a switch is named by its content or `label`).
-            name: () => string(frame.label),
+            name: () => string(props.label ?? frame.label),
             framed: true,
             settle: frame.settle,
             failure: () => null,

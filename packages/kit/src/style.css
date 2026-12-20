@@ -163,6 +163,14 @@
     [data-kit='field'] > [data-part='control'] {
         grid-area: control;
         min-inline-size: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--st-space-1);
+    }
+
+    [data-kit='field'] > [data-part='control'] > * {
+        flex: 1 1 12rem;
+        min-inline-size: 0;
     }
 
     [data-kit='field'] > [data-part='adornments'] {

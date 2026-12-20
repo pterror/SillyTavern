@@ -56,7 +56,7 @@ export function ColorField(props: ColorFieldProps): JSX.Element {
         <Standalone state={control} kit="color-field">
             <span data-part="swatch" style={{ 'background-color': draft() }} aria-hidden="true" />
             <TextField
-                label={props.label ?? text`Color`}
+                label={props.label}
                 value={draft()}
                 disabled={props.disabled}
                 onChange={(typed) => (valid(typed) ? send(typed.trim()) : Promise.reject(text`Not a color.`))}

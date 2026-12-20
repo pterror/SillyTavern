@@ -12,7 +12,8 @@ const TYPES = { text: 'text', search: 'search', secret: 'password' } as const;
 
 /**
  * One line of text. `text` and `secret` (masked) send what was typed when it is committed (Enter, or focus leaving);
- * `search` sends each edit, so it filters as typed, and has a clear action.
+ * `search` sends each edit, so it filters as typed, and has a clear action. A `secret` empties once what it sent is
+ * taken: a secret is never shown back.
  */
 export function TextField(props: TextFieldProps): JSX.Element {
     const control = useControl(props);
@@ -22,7 +23,13 @@ export function TextField(props: TextFieldProps): JSX.Element {
     const commit = () => {
         const typed = draft();
         if (typed === props.value) return;
-        sent(control, props.onChange(typed), () => setDraft(props.value));
+        const until = props.onChange(typed);
+        sent(control, until, () => setDraft(props.value));
+        if (kind() === 'secret')
+            void Promise.resolve(until).then(
+                () => setDraft(''),
+                () => {},
+            );
     };
     const edit = (next: string) => {
         setDraft(next);
