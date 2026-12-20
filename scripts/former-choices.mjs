@@ -1,15 +1,18 @@
-// Readers for pre-preset (54a149325) store records, used by convert-settings-statements.mjs and
-// restore-theme-choices.mjs. `FORMER_TYPES` entities: sampler preset `<api>:<name>` (prompts, prompt orders and logit
+// Readers for pre-preset (54a149325) store records and set-aside upstream settings, used by
+// convert-settings-statements.mjs, restore-theme-choices.mjs and restore-theme-colors.mjs. `FORMER_TYPES` entities: sampler preset `<api>:<name>` (prompts, prompt orders and logit
 // bias as part entities), template `<kind>:<name>`, theme `<name>`. Choices referenced them by entity id (`b:<section>`
 // at the user, owner `bundles`) or by key (tab/device/world `bundles`, chat `bundle:<section>`). Connection profiles,
 // per-source connections and model-template bindings were entities too.
 import fs from 'node:fs';
 import path from 'node:path';
 
+import sanitize from 'sanitize-filename';
+
 import { TYPE } from '../src/library-codes.js';
 import { itemField } from '../src/entity-values.js';
 import { singlesOf } from '../src/settings-cascade.js';
-import { SECTION_LABELS, holdsSection, presetsFromFiles } from '../src/settings-model/presets.js';
+import { SECTION_LABELS, holdsSection, presetsFromFiles, sectionStatements } from '../src/settings-model/presets.js';
+import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
 import { BUNDLE_FOLDERS } from '../src/bundle-files.js';
 import { FILES_ASIDE } from '../src/settings-store.js';
 import { apiOfConnectionType } from '../src/settings-model/connection-catalogs.js';
@@ -414,6 +417,68 @@ export function upstreamConnections(settings) {
         }
     }
     return out;
+}
+
+/**
+ * Upstream's theme settings as setting values (`sectionStatements`): `power_user`'s, else those of the theme file
+ * `power_user.theme` names in FILES_ASIDE. Empty without set-aside settings.
+ * @param {string} root user folder
+ * @param {Record<string, any> | undefined} [settings] `asideSettings(root)`
+ * @returns {Record<string, unknown>}
+ */
+export function originalTheme(root, settings = asideSettings(root)) {
+    const power = settings?.power_user;
+    if (!power || typeof power !== 'object') return {};
+    /** @type {Record<string, unknown>} */
+    let file = {};
+    if (typeof power.theme === 'string' && power.theme !== '') {
+        // Upstream saves `${sanitize(name)}.json`.
+        for (const name of new Set([power.theme, sanitize(power.theme)])) {
+            const at = path.join(root, FILES_ASIDE, BUNDLE_FOLDERS.theme, `${name}.json`);
+            try {
+                const read = JSON.parse(fs.readFileSync(at, 'utf8'));
+                if (read && typeof read === 'object') file = read;
+                break;
+            } catch {
+                continue;
+            }
+        }
+    }
+    const own = Object.fromEntries(THEME_FIELDS.filter(key => power[key] !== undefined && power[key] !== null).map(key => [key, power[key]]));
+    return sectionStatements('theme', { ...file, ...own });
+}
+
+/**
+ * [r, g, b, a] of an `rgb()`/`rgba()` or `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` color, alpha 0..1; undefined otherwise.
+ * @param {unknown} color
+ */
+function channels(color) {
+    if (typeof color !== 'string') return undefined;
+    const text = color.trim().toLowerCase();
+    const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(text)?.[1];
+    if (hex) {
+        const pairs = hex.length <= 4 ? [...hex].map(c => c + c) : hex.match(/../g) ?? [];
+        const [r, g, b, a = 'ff'] = pairs;
+        return [r, g, b].map(p => parseInt(p, 16)).concat(parseInt(a, 16) / 255);
+    }
+    const found = /^rgba?\(([^)]*)\)$/.exec(text);
+    if (!found) return undefined;
+    const parts = found[1].split(/[\s,/]+/).filter(Boolean).map(part => (part.endsWith('%') ? Number(part.slice(0, -1)) / 100 : Number(part)));
+    if (parts.length < 3 || parts.length > 4 || parts.some(n => !Number.isFinite(n))) return undefined;
+    return [...parts.slice(0, 3), parts[3] ?? 1];
+}
+
+/**
+ * Same value: colors by channel (as `sameColor` in power-user.js), numbers and numeric strings by number, else JSON.
+ * @param {unknown} a
+ * @param {unknown} b
+ */
+export function sameThemeValue(a, b) {
+    const [x, y] = [channels(a), channels(b)];
+    if (x && y) return x.every((value, i) => Math.abs(value - y[i]) < (i === 3 ? 0.005 : 0.5));
+    const number = (/** @type {unknown} */ v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+    if (Number.isFinite(number(a)) && Number.isFinite(number(b))) return number(a) === number(b);
+    return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /**
