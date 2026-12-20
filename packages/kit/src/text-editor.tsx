@@ -1,9 +1,9 @@
-import { Show, createMemo, createSignal } from 'solid-js';
+import { Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { RichTextField } from '@pterror/interact-solid/2/rich-text-field';
 import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
-import { sent } from './change.ts';
+import { drafted } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { useSyntaxes } from './syntax.ts';
 import type { Syntax } from './syntax.ts';
@@ -32,7 +32,8 @@ const BUILT_IN: Partial<Record<Syntax, (typed: string) => Text | null>> = {
 export function TextEditor(props: TextEditorProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
-    const [draft, setDraft] = createSignal(() => props.value);
+    const own = drafted(control, () => props.value);
+    const draft = own.value;
     const syntaxes = useSyntaxes();
     const support = () => syntaxes(props.syntax ?? 'plain');
     const invalid = createMemo(
@@ -43,8 +44,8 @@ export function TextEditor(props: TextEditorProps): JSX.Element {
             null,
     );
     const commit = () => {
-        if (invalid() !== null || draft() === props.value) return;
-        sent(control, props.onChange(draft()), () => setDraft(props.value));
+        if (invalid() !== null) return;
+        own.send(draft(), props.onChange);
     };
     return (
         <Standalone state={control} kit="text-editor">
@@ -80,7 +81,7 @@ export function TextEditor(props: TextEditorProps): JSX.Element {
                             return invalid() !== null || control.failure() !== null;
                         },
                         onValueChange: (next: string) => {
-                            setDraft(next);
+                            own.set(next);
                         },
                         onCommit: commit,
                     }}

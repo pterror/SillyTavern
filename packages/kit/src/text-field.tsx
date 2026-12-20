@@ -1,9 +1,9 @@
-import { Show, createSignal } from 'solid-js';
+import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { TextField as InteractTextField } from '@pterror/interact-solid/2/text-field';
 import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
-import { sent } from './change.ts';
+import { drafted } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { focusesBy } from './focus.ts';
 import { useTextString } from './text.tsx';
@@ -20,23 +20,26 @@ export function TextField(props: TextFieldProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
     const kind = () => props.kind ?? 'text';
-    const [draft, setDraft] = createSignal(() => props.value);
+    const own = drafted(control, () => props.value);
+    const draft = own.value;
     let field: HTMLSpanElement | undefined;
     focusesBy(props.focus, () => field?.querySelector('input')?.focus());
     const commit = () => {
-        const typed = draft();
-        if (typed === props.value) return;
-        const until = props.onChange(typed);
-        sent(control, until, () => setDraft(props.value));
-        if (kind() === 'secret')
-            void Promise.resolve(until).then(
-                () => setDraft(''),
-                () => {},
-            );
+        own.send(draft(), (typed) => {
+            const until = props.onChange(typed);
+            if (kind() === 'secret')
+                void Promise.resolve(until).then(
+                    () => {
+                        own.set('');
+                    },
+                    () => {},
+                );
+            return until;
+        });
     };
     const edit = (next: string) => {
-        setDraft(next);
-        if (kind() === 'search') sent(control, props.onChange(next), () => setDraft(props.value));
+        if (kind() === 'search') own.send(next, props.onChange);
+        else own.set(next);
     };
     return (
         <Standalone state={control} kit="text-field">

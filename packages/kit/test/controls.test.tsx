@@ -200,6 +200,39 @@ test('RangeField previews each value its slider moves through, then sends the la
     expect(previews).toEqual([5, null]);
 });
 
+test('RangeField keeps quick presses when the value it was given catches up with an earlier one', async () => {
+    const [value, setValue] = createSignal(0.5);
+    const sent: { next: number; saved: ReturnType<typeof deferred> }[] = [];
+    const m = mounted(() => (
+        <RangeField
+            label={text`Talkativeness`}
+            value={value()}
+            min={0}
+            max={1}
+            step={0.05}
+            onChange={(next) => {
+                const saved = deferred();
+                sent.push({ next, saved });
+                return saved.promise.then(() => setValue(next));
+            }}
+        />
+    ));
+    const thumb = m.host.querySelector('[role=slider]')!;
+    press(thumb, 'ArrowRight');
+    press(thumb, 'ArrowRight');
+    press(thumb, 'ArrowRight');
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    sent[0]!.saved.resolve();
+    await settle();
+    expect(thumb.getAttribute('aria-valuenow')).toBe('0.65');
+    press(thumb, 'ArrowRight');
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    expect(sent.map((each) => each.next)).toEqual([0.55, 0.6, 0.65, 0.7]);
+    for (const each of sent) each.saved.resolve();
+    await settle();
+    expect(thumb.getAttribute('aria-valuenow')).toBe('0.7');
+});
+
 test('LevelRange names each thumb by its stop, and sends the stops a thumb is moved to', async () => {
     const sent: (readonly [string, string])[] = [];
     const m = mounted(() => (

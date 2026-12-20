@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { Disclosure } from '@pterror/interact-solid/2/disclosure';
 import { Slider } from '@pterror/interact-solid/2/slider';
 import { text } from '@st/protocol/text';
-import { sent } from './change.ts';
+import { drafted } from './change.ts';
 import { formatColor, parseColor } from './color.ts';
 import type { Oklch } from './color.ts';
 import { Standalone, useControl } from './field.tsx';
@@ -33,16 +33,16 @@ function valid(css: string): boolean {
 export function ColorField(props: ColorFieldProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
-    const [draft, setDraft] = createSignal(() => props.value);
+    const own = drafted(control, () => props.value);
+    const draft = own.value;
     const parsed = createMemo(() => parseColor(draft()));
     // The color the sliders hold while they move: read back from hex or rgb(), it would round, and a gray loses its hue.
     const [held, setHeld] = createSignal<Oklch | null>(null);
     // The slider commits in the batch that moved it, where held() and draft() still read the color before the move.
     let moved: Oklch | null = null;
     const send = (css: string) => {
-        setDraft(css);
         setHeld(null);
-        if (css !== props.value) sent(control, props.onChange(css), () => setDraft(props.value));
+        own.send(css, props.onChange);
     };
     const slide = (channel: keyof Oklch, value: number) => {
         const now = parsed();
@@ -50,7 +50,7 @@ export function ColorField(props: ColorFieldProps): JSX.Element {
         const next = { ...(moved ?? held() ?? now.color), [channel]: value };
         moved = next;
         setHeld(next);
-        setDraft(formatColor(next, now.notation));
+        own.set(formatColor(next, now.notation));
     };
     return (
         <Standalone state={control} kit="color-field">

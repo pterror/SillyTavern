@@ -1,7 +1,6 @@
-import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Slider } from '@pterror/interact-solid/2/slider';
-import { sent } from './change.ts';
+import { drafted } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { NumberEntry } from './number-field.tsx';
 import type { RangeFieldProps } from './api.ts';
@@ -12,19 +11,18 @@ import type { RangeFieldProps } from './api.ts';
  */
 export function RangeField(props: RangeFieldProps): JSX.Element {
     const control = useControl(props);
-    const [draft, setDraft] = createSignal(() => props.value);
-    // The slider commits in the batch that moved it, where draft() still reads the value before the move.
+    const draft = drafted(control, () => props.value);
+    // The slider commits in the batch that moved it, where draft.value() still reads the value before the move.
     let moved: number | null = null;
     const send = (next: number) => {
-        setDraft(next);
-        if (next !== props.value) sent(control, props.onChange(next), () => setDraft(props.value));
+        draft.send(next, props.onChange);
     };
     return (
         <Standalone state={control} kit="range-field">
             <Slider
                 {...{
                     get value() {
-                        return draft();
+                        return draft.value();
                     },
                     get min() {
                         return props.min;
@@ -46,7 +44,7 @@ export function RangeField(props: RangeFieldProps): JSX.Element {
                     },
                     onValueChange: (next: number) => {
                         moved = next;
-                        setDraft(next);
+                        draft.set(next);
                         props.onPreview?.(next);
                     },
                     onValueCommit: () => {
@@ -58,7 +56,7 @@ export function RangeField(props: RangeFieldProps): JSX.Element {
                 }}
             />
             <NumberEntry
-                value={draft()}
+                value={draft.value()}
                 min={props.min}
                 max={props.max}
                 step={props.step}
