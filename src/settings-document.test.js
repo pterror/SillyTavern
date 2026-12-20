@@ -45,14 +45,18 @@ function directoriesFor(root, handle) {
 }
 
 /**
+ * Upstream data: changed copies of four bundled files (an `extensions` key, which the importer drops silently), and
+ * an unchanged copy of a bundled NovelAI preset, which isn't imported.
  * @param {string} handle
  */
 function seedUser(handle) {
     const directories = directoriesFor(dataRoot, handle);
     for (const dir of Object.values(directories)) fs.mkdirSync(dir, { recursive: true });
     for (const [key, file] of [['openAI_Settings', 'presets/openai/Default.json'], ['themes', 'themes/Dark Lite.json'], ['instruct', 'presets/instruct/ChatML.json'], ['textGen_Settings', 'presets/textgen/Default.json']]) {
-        fs.copyFileSync(path.join(CONTENT, file), path.join(directories[key], path.basename(file)));
+        const changed = { ...JSON.parse(fs.readFileSync(path.join(CONTENT, file), 'utf8')), extensions: { changed: true } };
+        fs.writeFileSync(path.join(directories[key], path.basename(file)), JSON.stringify(changed));
     }
+    fs.copyFileSync(path.join(CONTENT, 'presets/novel/Talker-Chat-Clio.json'), path.join(directories.novelAI_Settings, 'Talker-Chat-Clio.json'));
     fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify(SHIPPED));
     return directories;
 }
@@ -193,12 +197,14 @@ test('converts, moves aside and reads the files on open', async () => {
     assert.equal(fs.existsSync(path.join(directories.root, 'settings.json')), false);
     assert.ok(fs.existsSync(path.join(directories.root, settingsStore.FILES_ASIDE, 'settings', 'power_user.json')));
     assert.deepEqual(fs.readdirSync(directories.openAI_Settings), []);
+    assert.equal(presetKey(document, 'preset.novel', 'Talker-Chat-Clio'), undefined, 'unchanged bundled copy not imported');
+    assert.deepEqual(fs.readdirSync(directories.novelAI_Settings), [], 'unchanged bundled copy moved aside');
     const settings = settingsStore.readAllSettings(directories);
     assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'preset.openai', 'Default (Chat Completion)')}`], true, 'upstream chosen preset on at user level');
     assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'theme', SHIPPED.power_user.theme)}`], true, 'upstream chosen theme on at user level');
     assert.equal(settings.power_user.theme, undefined);
     setSettingsDocument(directories, undefined);
-    assert.throws(() => settingsStore.readAllSettings(directories), /settings model/);
+    assert.throws(() => settingsStore.readAllSettings(directories), /converted to the model/);
     await openSettingsDocument(directories, 'fresh');
 });
 
@@ -311,14 +317,17 @@ test('lists, saves and deletes bundles in the store', async () => {
     assert.deepEqual((await listBundles(directories, 'preset.openai')).map(b => b.name), ['Default (Chat Completion)']);
 });
 
-test('imports a newer bundle file on open', async () => {
+test('imports a newer bundle file on open, unless it is an unchanged bundled copy', async () => {
     const directories = seedUser('arrivals');
     await openSettingsDocument(directories, 'arrivals');
     await writeBundle(directories, 'theme', 'Dark Lite', { name: 'Dark Lite', main_text_color: 'rgb(1, 2, 3)' });
-    fs.copyFileSync(path.join(CONTENT, 'themes/Azure.json'), path.join(directories.themes, 'Azure.json'));
+    const azure = JSON.parse(fs.readFileSync(path.join(CONTENT, 'themes/Azure.json'), 'utf8'));
+    fs.writeFileSync(path.join(directories.themes, 'Azure.json'), JSON.stringify({ ...azure, main_text_color: 'rgb(7, 8, 9)' }));
+    fs.copyFileSync(path.join(CONTENT, 'themes/Cappuccino.json'), path.join(directories.themes, 'Cappuccino.json'));
     fs.copyFileSync(path.join(CONTENT, 'themes/Dark Lite.json'), path.join(directories.themes, 'Dark Lite.json'));
     await reopen(directories, 'arrivals');
-    assert.ok(await readBundle(directories, 'theme', 'Azure'));
+    assert.equal((await readBundle(directories, 'theme', 'Azure'))?.main_text_color, 'rgb(7, 8, 9)');
+    assert.equal(await readBundle(directories, 'theme', 'Cappuccino'), null);
     assert.equal((await readBundle(directories, 'theme', 'Dark Lite'))?.main_text_color, 'rgb(1, 2, 3)');
     assert.deepEqual(fs.readdirSync(directories.themes), []);
 });
@@ -691,4 +700,22 @@ test('setting at two page paths: written value wins in either mode', async () =>
     await document.saveIn({}, { from: 'default', to: 'character' }, saved);
     assert.equal(singlesOf(document.model().user)['connection/secret'], 'chosen');
     assert.equal(document.view({}).settings.textgenerationwebui_settings.secret_id, 'chosen');
+});
+
+test('bundledPresetPorts: lists the bundled catalog and stores a preset only when one is made from it', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const { bundledPresetPorts } = await import('./bundled-preset-ports.js');
+    const handle = 'start-from';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const document = /** @type {import('./settings-documents.js').OpenSettingsDocument} */ (settingsDocumentOf(directories));
+    const user = /** @type {any} */ ({ handle, directories });
+    const source = bundledPresetPorts.sources().find(s => s.name === 'Llama 3 Instruct' && s.label === 'Instruct');
+    assert.ok(source);
+    assert.equal(document.presets().some(p => p.name === 'Llama 3 Instruct'), false, 'not stored before');
+    assert.equal(await bundledPresetPorts.createFrom(user, 'My Llama', source.id), null);
+    const made = document.presets().find(p => p.name === 'My Llama');
+    assert.equal(singlesOf(/** @type {any} */ (made))['instruct/input_sequence'], '<|start_header_id|>user<|end_header_id|>\n\n');
+    assert.equal(await bundledPresetPorts.createFrom(user, 'My Llama', source.id), 'A preset with that name already exists.');
+    assert.equal(await bundledPresetPorts.createFrom(user, 'Other', 'template.instruct/Missing'), 'That bundled preset doesn’t exist.');
 });

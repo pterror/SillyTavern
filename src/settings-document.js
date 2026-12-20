@@ -7,6 +7,7 @@ import { userStore } from './user-stores.js';
 import { TYPE } from './library-codes.js';
 import { serverHistoryToUpstream, withServerConnected } from './settings-model/connection-catalogs.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
+import { isBundledCopy } from './bundled-presets.js';
 import { assemble, catalogOf, importUpstream, modelOf, unitOfPath, upstreamBiasKeys } from './settings-model/settings-compat.js';
 import { ANY_SETTING, PRESET_LEVEL, StaleStatements, changed, covers, editField, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
@@ -199,6 +200,7 @@ export function openSettingsDocument(directories, handle) {
 }
 
 /**
+ * Section folder files to import, without unchanged copies of bundled files (`isBundledCopy`).
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string[]} warnings
  * @returns {(section: string) => { name: string, file: Record<string, any> }[]}
@@ -207,7 +209,8 @@ function folderFiles(directories, warnings) {
     const skipped = (/** @type {string} */ file) => warnings.push(`${file} isn't valid JSON; left as it is, not imported`);
     return section => {
         const folder = bundleFolder(directories, section);
-        return folder && fs.existsSync(folder) ? listBundleFiles(directories, section, { order: 'locale', skipped }) : [];
+        if (!folder || !fs.existsSync(folder)) return [];
+        return listBundleFiles(directories, section, { order: 'locale', skipped }).filter(({ name, file }) => !isBundledCopy(section, name, file));
     };
 }
 
