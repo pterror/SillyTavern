@@ -121,7 +121,7 @@
             var(--SmartThemeCheckboxTickColorValue));
 
 
-    --sheldWidth: 50vw;
+    --sheldWidth: min(120ch, var(--besideDrawerBarWidth));
     /* 800px; */
     /*base variable calculated in rems*/
     --fontScale: 1;
@@ -1936,7 +1936,7 @@ input[type="range"].macro-colors-hue {
     bottom: var(--drawerBarBottom);
     left: var(--drawerBarLeft);
     right: var(--drawerBarRight);
-    width: min(var(--besideDrawerBarWidth), var(--chatWidthMax, 120ch));
+    width: min(var(--besideDrawerBarWidth), var(--sheldWidth));
     margin: 0 auto;
     display: flex;
     flex-direction: column;

@@ -138,8 +138,8 @@ body.rounded-avatars .avatar img {
 #char-info-panel.charInfoFullscreen[data-active-menu="rm_ch_create_block"].fillRight {
     left: var(--drawerBarLeft);
     right: var(--drawerBarRight);
-    width: min(var(--besideDrawerBarWidth), var(--chatWidthMax, 120ch));
-    max-width: min(var(--besideDrawerBarWidth), var(--chatWidthMax, 120ch));
+    width: min(var(--besideDrawerBarWidth), var(--sheldWidth));
+    max-width: min(var(--besideDrawerBarWidth), var(--sheldWidth));
     margin: 0 auto;
     top: var(--drawerBarTop);
 }

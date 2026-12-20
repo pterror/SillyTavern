@@ -20,7 +20,7 @@ import { loadInstructMode } from './instruct-mode.js';
 import { getTagsList, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 
-import { debounce, delay, download, getFileText, getSanitizedFilename, resetScrollHeight } from './utils.js';
+import { debounce, download, getFileText, getSanitizedFilename, resetScrollHeight } from './utils.js';
 import { POPUP_TYPE, callGenericPopup, fixToastrForDialogs } from './popup.js';
 import { loadSystemPrompts } from './sysprompt.js';
 import { fuzzySearchCategories } from './filters.js';
@@ -308,29 +308,9 @@ function applyToastrPosition() {
     $(`#toastr_position option[value="${power_user.toastr_position}"]`).prop('selected', true);
 }
 
-function getChatWidthValue() {
-    return `min(calc(var(--besideDrawerBarWidth) * ${power_user.chat_width} / 100), ${power_user.chat_width_max}ch)`;
-}
-
-function applyChatWidth(type) {
-    if (type === 'forced') {
-        let r = document.documentElement;
-        r.style.setProperty('--sheldWidth', getChatWidthValue());
-        r.style.setProperty('--chatWidthMax', `${power_user.chat_width_max}ch`);
-        $('#chat_width_slider').val(power_user.chat_width);
-        $('#chat_width_max').val(power_user.chat_width_max);
-    } else {
-        //this is to prevent the slider from updating page in real time
-        $('#chat_width_slider').off('mouseup touchend').on('mouseup touchend', async () => {
-            // This is a hack for Firefox to let it render before applying the block width.
-            // Otherwise it takes the incorrect slider position with the new value AFTER the resizing.
-            await delay(1);
-            document.documentElement.style.setProperty('--sheldWidth', getChatWidthValue());
-            await delay(1);
-        });
-    }
-
-    $('#chat_width_slider_counter').val(power_user.chat_width);
+function applyChatWidth() {
+    document.documentElement.style.setProperty('--sheldWidth', `min(${power_user.chat_width_max}ch, var(--besideDrawerBarWidth))`);
+    $('#chat_width_max').val(power_user.chat_width_max);
 }
 
 /** @param {string} [type] */
@@ -539,22 +519,12 @@ export function themeFromServer(theme) {
             },
         },
         {
-            key: 'chat_width',
-            action: () => {
-                // If chat width is not set, set it to 50
-                if (!power_user.chat_width) {
-                    power_user.chat_width = 50;
-                }
-                applyChatWidth('forced');
-            },
-        },
-        {
             key: 'chat_width_max',
             action: () => {
                 if (!power_user.chat_width_max) {
                     power_user.chat_width_max = 120;
                 }
-                applyChatWidth('forced');
+                applyChatWidth();
             },
         },
         {
@@ -627,7 +597,7 @@ export function applyPowerUserSettings() {
     applyFontScale('forced');
     applyThemeColor();
     applyMacroColors(macroColorsOf(power_user.macro_colors));
-    applyChatWidth('forced');
+    applyChatWidth();
     applyAvatarStyle();
     applyShadowWidth();
     applyCustomCSS();
@@ -668,10 +638,6 @@ export async function loadPowerUserSettings(settings) {
         power_user.tab_icons_only = false;
     }
 
-    if (typeof power_user.chat_width !== 'number') {
-        power_user.chat_width = 50;
-    }
-
     if (typeof power_user.chat_width_max !== 'number') {
         power_user.chat_width_max = 120;
     }
@@ -699,7 +665,6 @@ export async function loadPowerUserSettings(settings) {
     $(`input[name="avatar_style"][value="${power_user.avatar_style}"]`).prop('checked', true);
     $(`#chat_display option[value=${power_user.chat_display}]`).prop('selected', true).trigger('change');
     $(`#toastr_position option[value="${power_user.toastr_position}"]`).prop('selected', true).trigger('change');
-    $('#chat_width_slider').val(power_user.chat_width);
     $('#chat_width_max').val(power_user.chat_width_max);
     $('#token_padding').val(power_user.token_padding);
     $('#aux_field').val(auxiliaryField());
@@ -1331,16 +1296,9 @@ jQuery(() => {
         saveSettingsDebounced('power_user.drawer_bar_position_mobile');
     });
 
-    $('#chat_width_slider').on('input', function (e, data) {
-        const applyMode = data?.forced ? 'forced' : 'normal';
-        power_user.chat_width = Number($(this).val());
-        applyChatWidth(applyMode);
-        saveSettingsDebounced('power_user.chat_width');
-    });
-
     $('#chat_width_max').on('input', function () {
         power_user.chat_width_max = Number($(this).val());
-        applyChatWidth('forced');
+        applyChatWidth();
         saveSettingsDebounced('power_user.chat_width_max');
     });
 

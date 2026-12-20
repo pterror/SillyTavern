@@ -291,7 +291,6 @@ export const { SETTINGS, PLACES } = collect([
     public_scripts_settings.THEME_DRAWER_BAR_POSITION,
     public_scripts_settings.THEME_DRAWER_BAR_POSITION_MOBILE,
     public_scripts_settings.THEME_CHAT_WIDTH,
-    public_scripts_settings.THEME_CHAT_WIDTH_MAX,
     public_scripts_settings.THEME_CUSTOM_CSS,
     public_scripts_settings.THEME_REDUCED_MOTION,
     public_scripts_settings.THEME_MEDIA_DISPLAY,

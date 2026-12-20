@@ -350,7 +350,6 @@ export const PAGE_PATHS = Object.freeze({
     'theme/toastr_position': ['power_user.toastr_position'],
     'theme/drawer_bar_position': ['power_user.drawer_bar_position'],
     'theme/drawer_bar_position_mobile': ['power_user.drawer_bar_position_mobile'],
-    'theme/chat_width': ['power_user.chat_width'],
     'theme/chat_width_max': ['power_user.chat_width_max'],
     'theme/custom_css': ['power_user.custom_css'],
     'theme/reduced_motion': ['power_user.reduced_motion'],

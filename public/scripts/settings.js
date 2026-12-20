@@ -2397,15 +2397,10 @@ export const THEME_DRAWER_BAR_POSITION_MOBILE = setting('theme/drawer_bar_positi
     tags: ['appearance', 'layout'],
     default: 'top',
 });
-export const THEME_CHAT_WIDTH = setting('theme/chat_width', {
+// The chat column's width, centered in the chat's group. Kept under the name of the former cap, chat_width_max, so its
+// stored values stay; the percentage setting 'theme/chat_width' is gone.
+export const THEME_CHAT_WIDTH = setting('theme/chat_width_max', {
     label: text`Chat width`,
-    control: range(25, 100, 1),
-    tags: ['appearance', 'layout'],
-    unit: text`% of the window`,
-    default: 50,
-});
-export const THEME_CHAT_WIDTH_MAX = setting('theme/chat_width_max', {
-    label: text`Widest chat`,
     control: number(20, 500),
     tags: ['appearance', 'layout'],
     unit: text`characters`,

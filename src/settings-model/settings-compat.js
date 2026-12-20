@@ -112,7 +112,7 @@ export const REMOVED_SETTING_PATHS = Object.freeze([
     'background.title', 'power_user.collapse_newlines', 'power_user.trim_spaces',
     'power_user.sort_field', 'power_user.sort_order', 'power_user.sort_rule', 'power_user.charGalleryGrid',
     'power_user.show_tag_filters', 'power_user.show_tag_filters_group_candidates',
-    'power_user.show_tag_filters_group_members', 'power_user.stacked_drawers',
+    'power_user.show_tag_filters_group_members', 'power_user.stacked_drawers', 'power_user.chat_width',
     ...EXTRAS_KEYS.map(key => `extension_settings.${key}`),
 ]);
 

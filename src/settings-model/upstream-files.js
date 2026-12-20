@@ -217,7 +217,6 @@ export const UPSTREAM_FILES = Object.freeze({
         toastr_position: 'theme/toastr_position',
         drawer_bar_position: 'theme/drawer_bar_position',
         drawer_bar_position_mobile: 'theme/drawer_bar_position_mobile',
-        chat_width: 'theme/chat_width',
         chat_width_max: 'theme/chat_width_max',
         custom_css: 'theme/custom_css',
         reduced_motion: 'theme/reduced_motion',
