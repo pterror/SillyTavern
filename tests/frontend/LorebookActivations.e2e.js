@@ -88,6 +88,19 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
 }
 
+/**
+ * Closes the active Worlds tab and shows chat tab `name`. A closed tab's group shows its right neighbor, which is the
+ * Characters tab when Worlds opened beside the chat.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ */
+async function closeWorldsToChat(page, name) {
+    await closeWorlds(page);
+    const chat = page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-tab', { hasText: name });
+    await chat.click();
+    await expect(chat).toHaveClass(/\bactive\b/);
+}
+
 test('.mes_lore: lists the reply\'s activated entries and opens one, across reload', async ({ page }) => {
     test.setTimeout(120000);
     const book = 'Lore';
@@ -220,8 +233,14 @@ test('.trigger-mark and .chat-name: survive a theme switch, a chat_display chang
         await page.evaluate(async () => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
-            const body = JSON.stringify({ type: 'presets.all.switchOn', payload: { name: 'Celestial Macaron' } });
-            await fetch('/api/ui/action', { method: 'POST', headers, body });
+            for (const action of [
+                { type: 'presets.all.create', payload: { name: 'Celestial Macaron', builtIn: 'theme/Celestial Macaron' } },
+                { type: 'presets.all.switchOn', payload: { name: 'Celestial Macaron' } },
+            ]) {
+                const response = await fetch('/api/ui/action', { method: 'POST', headers, body: JSON.stringify(action) });
+                const done = await response.json();
+                if (!done.ok) throw new Error(`${action.type}: ${done.error}`);
+            }
         });
         await expect(page.locator('body')).toHaveClass(/bubblechat/);
         await expectMarks();
@@ -294,7 +313,7 @@ test('character_book entry: opens from View/Edit Embedded Lore, .trigger-mark an
             releaseOpening();
             await page.unroute('**/api/ui/action', routeOpening);
         }
-        await closeWorlds(page);
+        await closeWorldsToChat(page, 'Embedded');
         await connectLlamaCpp(page, mock.url);
         await chatBox(page).fill('Where is the glowstone?');
         await page.locator('#send_but').click();
@@ -309,7 +328,7 @@ test('character_book entry: opens from View/Edit Embedded Lore, .trigger-mark an
         await expect(preview).toBeHidden();
         await mark.click();
         await expect(worldsPane(page).locator('.wb-entry .wb-entry-name')).toContainText('Embedded lantern');
-        await closeWorlds(page);
+        await closeWorldsToChat(page, 'Embedded');
         await page.locator('#chat .mes[mesid="2"] .mes_lore').click();
         const panel = page.getByRole('region', { name: 'Worldbuilding entries used for this reply' });
         await panel.getByRole('button', { name: 'Embedded lantern', exact: true }).click();
