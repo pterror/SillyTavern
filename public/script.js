@@ -1170,15 +1170,16 @@ export function settingsValueStored(key, value) {
 }
 
 /**
- * A server-owned surface changed these settings. Acknowledge only its paths so unrelated pending edits keep
- * their original conflict checks.
+ * A server-owned surface changed these settings. Acknowledge only its paths, and the hashes `hashes` has of their
+ * ancestors, so unrelated pending edits keep their original conflict checks.
  * @param {Record<string, number>} hashes
  * @param {string[]} paths
  */
 export function settingsHashesStored(hashes, paths) {
     const owned = key => paths.some(path => key === path || key.startsWith(`${path}.`));
+    const ancestor = key => paths.some(path => path.startsWith(`${key}.`));
     for (const key of Object.keys(serverKeyHashes)) if (owned(key)) delete serverKeyHashes[key];
-    for (const [key, hash] of Object.entries(hashes)) if (owned(key)) serverKeyHashes[key] = hash;
+    for (const [key, hash] of Object.entries(hashes)) if (owned(key) || ancestor(key)) serverKeyHashes[key] = hash;
 }
 
 /**

@@ -197,6 +197,10 @@ test('heldOf: returns preset-changed values outside the panel fields', async () 
     const page = pageSettings(document.view({}).settings);
     assert.equal(Object.hasOwn(held.apis.kai_settings, 'streaming_kobold'), true);
     assert.equal(held.hashes.kai_settings, getStringHash(JSON.stringify(page.kai_settings, null, 4)), 'hashes match pageWrite check');
+    for (const object of ['oai_settings', 'textgenerationwebui_settings']) {
+        assert.equal(held.hashes[object], getStringHash(JSON.stringify(page[object], null, 4)), `${object}: a whole-object save is checked against it`);
+    }
+    assert.equal(Object.hasOwn(held.hashes, 'power_user'), false, 'held settings hold only parts of power_user');
 });
 
 test('converts, moves aside and reads the files on open', async () => {
