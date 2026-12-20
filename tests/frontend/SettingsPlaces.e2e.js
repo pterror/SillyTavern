@@ -39,31 +39,24 @@ const drawerSlider = (/** @type {import('@playwright/test').Page} */ page) => pa
 test.describe('settings places', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('lists a preset on a place\'s slider only when it sets that place\'s settings', async ({ page }) => {
+    test('a preset touches the places of the settings its statements set; sliders stop only at levels', async ({ page }) => {
         expect((await act(page, 'presets.all.import', { name: 'Room', settings: {}, overwrite: false })).ok).toBe(true);
         await act(page, 'view.open', { key: 'settings' });
         await expect.poll(async () => (await shownSettings(page))?.levels.map(({ name }) => name)).toContain('Room');
         const room = (await shownSettings(page)).levels.find(({ name }) => name === 'Room').level;
-        expect((await act(page, 'settings.range', { from: 'default', to: room })).ok).toBe(true);
+        // A preset's statements are edited by naming its level: the range's top never rests on a preset.
         const statement = { set: { key: 'name', equals: 'background/name' }, aspect: 'value', value: 'tavern.jpg' };
-        expect(await act(page, 'settings.statements.add', { statement })).toMatchObject({ ok: true });
-        // presets.all.import adds statements for keys the file omits; remove all but the background/name one.
-        await expect.poll(async () => (await shownSettings(page))?.statements[0]).toEqual(statement);
-        for (let shown = (await shownSettings(page)).statements; shown.length > 1; shown = (await shownSettings(page)).statements) {
-            expect(await act(page, 'settings.statements.remove', { at: 1, saw: shown[1] })).toMatchObject({ ok: true });
-        }
-        expect((await act(page, 'settings.range', { from: 'default', to: 'user' })).ok).toBe(true);
-        await expect.poll(async () => (await shownSettings(page))?.touches[room]).toEqual(['backgrounds']);
+        expect(await act(page, 'settings.statements.add', { statement, level: room })).toMatchObject({ ok: true });
+        await expect.poll(async () => (await shownSettings(page))?.touches[room]).toEqual(['backgrounds', 'page/backgrounds']);
         await openDrawer(page);
         const drawer = await levelsOn(drawerSlider(page));
         expect(drawer).toEqual(expect.arrayContaining(['default', 'user', 'tab']));
-        expect(drawer, 'background-only preset absent from #settings_levels').not.toContain(room);
-        expect(drawer.some(level => level?.startsWith('preset:')), 'shipped sampler presets on #settings_levels').toBe(true);
+        expect(drawer.some(level => level?.startsWith('preset:')), 'presets count at the stop switching them on').toBe(false);
 
         await page.locator('#rail [data-command="page.open.backgrounds"]').click();
         const backgrounds = page.locator('.page-tab[data-page="backgrounds"]:not([hidden]) .backgrounds-page .settings_level_range');
         await expect(backgrounds.locator('.settings_level_track')).toBeVisible();
-        await expect.poll(async () => (await levelsOn(backgrounds)).filter(level => level?.startsWith('preset:'))).toEqual([room]);
+        expect((await levelsOn(backgrounds)).some(level => level?.startsWith('preset:'))).toBe(false);
     });
 
     test('edits the top level\'s statements from .settings_statements', async ({ page }) => {
@@ -138,7 +131,7 @@ test.describe('settings places', () => {
         await panel.locator('.settings_pick_all').check();
         await panel.locator('.settings_state_value').fill('0.5');
         await panel.locator('.settings_state').click();
-        await expect(panel.locator('.settings_select_bar .settings_error')).toContainText('Streaming');
+        await expect(panel.locator('.settings_select_bar .settings_error')).toContainText('Stream the reply');
         await panel.locator('.settings_meta_key').fill('note');
         await panel.locator('.settings_meta_value').fill('mine');
         await panel.locator('.settings_meta').click();

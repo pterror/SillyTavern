@@ -67,7 +67,7 @@ test.describe('settings actions', () => {
                 if (!response.ok) throw new Error(`save-partial (source) failed: ${response.status}`);
             });
             await act(page, 'view.open', { key: 'settings' });
-            await expect.poll(async () => (await shownSettings(page))?.ranges.openai_max_context.max).toBe(32767);
+            await expect.poll(async () => (await shownSettings(page))?.ranges['chat/openai_max_context'].max).toBe(32767);
             // chat-completions/status reads the source and oai_settings.reverse_proxy from the saved settings.
             await page.evaluate(async (url) => {
                 // @ts-ignore
@@ -79,7 +79,7 @@ test.describe('settings actions', () => {
                 if (!response.ok) throw new Error(`status failed: ${response.status}`);
             }, mock.url);
             await act(page, 'view.open', { key: 'settings' });
-            await expect.poll(async () => (await shownSettings(page))?.ranges.openai_max_context.max).toBe(20000);
+            await expect.poll(async () => (await shownSettings(page))?.ranges['chat/openai_max_context'].max).toBe(20000);
             expect(await act(page, 'settings.set', { setting: 'chat/openai_max_context', level: 'user', value: 25000 })).toMatchObject({ ok: false });
         } finally {
             await mock.close();
