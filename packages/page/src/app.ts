@@ -12,7 +12,10 @@ const appCommand = (command: Command): Api.AppCommand => ({
     id: command.id,
     label: command.label as Data,
     category: command.category as Data,
-    bindings: displayedBindings(command),
+    bindings: displayedBindings(command).map((parts) => ({
+        parts: parts as readonly Data[],
+        text: parts.join('+') as Data,
+    })),
     hidden: command.hidden === true,
     ...(command.page === undefined ? {} : { page: command.page }),
     ...(command.when === undefined ? {} : { when: command.when }),

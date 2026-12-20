@@ -27,8 +27,8 @@ export type AppCommand = {
     // The registry holds words already translated by old code, so they are drawn as they are.
     readonly label: Data;
     readonly category: Data;
-    /** Its bindings as the help list shows them, each as its parts: `[['Ctrl', 'K']]`. */
-    readonly bindings: readonly (readonly string[])[];
+    /** Its bindings as lists show them: each one's keys (`['Ctrl', 'K']`) and the binding written whole (`Ctrl+K`). */
+    readonly bindings: readonly AppBinding[];
     /** Bound, but left out of lists (guards, alternate bindings). */
     readonly hidden: boolean;
     /** Settings page showing it: page tag `tag`, while one of `backends` is connected if given. */
@@ -36,6 +36,8 @@ export type AppCommand = {
     /** When false, it is neither listed nor run. */
     readonly when?: (() => boolean) | undefined;
 };
+
+export type AppBinding = { readonly parts: readonly Data[]; readonly text: Data };
 
 /** A command a page adds while it is drawn. `keys`: its default bindings; `typing`: they fire in text fields too. */
 export type AppCommandSpec = {

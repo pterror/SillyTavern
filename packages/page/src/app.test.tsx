@@ -37,7 +37,7 @@ test('useCommands registers a page’s commands, worded now, and lists each with
     ]);
     const listed = commands!.all().find((command) => command.id === 'help.search');
     expect(listed).toMatchObject({ label: 'Search help', category: 'Help', hidden: false });
-    expect(listed?.bindings).toEqual([['Ctrl', 'F']]);
+    expect(listed?.bindings).toEqual([{ parts: ['Ctrl', 'F'], text: 'Ctrl+F' }]);
     shared.commands
         .all()
         .find((command) => command.id === 'help.search')
