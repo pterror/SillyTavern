@@ -22,6 +22,7 @@ import { chatContext } from '../chat-request.js';
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
+import { sendReply, statusReply } from '../status-reply.js';
 
 const API_NOVELAI = 'https://api.novelai.net';
 const TEXT_NOVELAI = 'https://text.novelai.net';
@@ -130,12 +131,19 @@ function getRepPenaltyWhitelist(model) {
 
 export const router = express.Router();
 
-router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (req, res) {
-    const api_key_novel = connectionSecret(req.user.directories, (await connectionOfRequest(req)).secret);
+/**
+ * NovelAI status check of `connection`: the subscription, as the status route answers it.
+ * @param {import('../users.js').UserDirectoryList} directories
+ * @param {import('../connection.js').Connection} connection
+ * @returns {Promise<import('../status-reply.js').StatusReply>}
+ */
+export async function novelStatus(directories, connection) {
+    const res = statusReply();
+    const api_key_novel = connectionSecret(directories, connection.secret);
 
     if (!api_key_novel) {
         console.warn('NovelAI Access Token is missing.');
-        return res.sendStatus(400);
+        return res.sendStatus(400).reply;
     }
 
     try {
@@ -149,18 +157,22 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
 
         if (response.ok) {
             const data = await response.json();
-            return res.send(data);
+            return res.send(data).reply;
         } else if (response.status == 401) {
             console.error('NovelAI Access Token is incorrect.');
-            return res.send({ error: true });
+            return res.send({ error: true }).reply;
         } else {
             console.warn('NovelAI returned an error:', response.statusText);
-            return res.send({ error: true });
+            return res.send({ error: true }).reply;
         }
     } catch (error) {
         console.error(error);
-        return res.send({ error: true });
+        return res.send({ error: true }).reply;
     }
+}
+
+router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (req, res) {
+    return sendReply(res, await novelStatus(req.user.directories, await connectionOfRequest(req)));
 });
 
 /**

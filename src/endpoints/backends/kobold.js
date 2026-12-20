@@ -23,6 +23,7 @@ import { chatContext } from '../../chat-request.js';
 import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
+import { sendReply, statusReply } from '../../status-reply.js';
 
 export const router = express.Router();
 
@@ -385,14 +386,23 @@ export const generateKobold = withGenerationStop(async function (request, respon
 });
 
 
-router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
-    const connection = await connectionOfRequest(request);
-    if (connection.type !== 'kobold' || connection.url === '') return response.sendStatus(400);
+/**
+ * KoboldAI status check of `connection`, as the status route answers it.
+ * @param {import('../../connection.js').Connection} connection
+ * @returns {Promise<import('../../status-reply.js').StatusReply>}
+ */
+export async function koboldStatus(connection) {
+    const response = statusReply();
+    if (connection.type !== 'kobold' || connection.url === '') return response.sendStatus(400).reply;
     const api_server = koboldApiOf(connection).replace('localhost', '127.0.0.1');
 
     const result = await fetchKoboldStatus(api_server);
     rememberRemoteTokenization('kobold', undefined, api_server, koboldCanUseTokenization(result.koboldCppVersion));
     if (result.model !== 'no_connection') rememberKoboldFlags(api_server, koboldFlagsOf(result));
 
-    response.send(result);
+    return response.send(result).reply;
+}
+
+router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
+    return sendReply(response, await koboldStatus(await connectionOfRequest(request)));
 });

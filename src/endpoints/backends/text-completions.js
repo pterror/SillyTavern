@@ -39,6 +39,7 @@ import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 import { learnChatTemplate, rememberChatTemplate, rememberServedModel } from '../../model-templates.js';
+import { sendReply, statusReply } from '../../status-reply.js';
 
 export const router = express.Router();
 
@@ -309,12 +310,19 @@ async function abortKoboldCppRequest(request, url) {
 }
 
 //************** Ooba/OpenAI text completions API
-router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
+/**
+ * Text completion status check of `connection`: the loaded model and the server's model list, as the status route
+ * answers them.
+ * @param {import('../../users.js').UserDirectoryList} directories
+ * @param {import('../../connection.js').Connection} connection
+ * @returns {Promise<import('../../status-reply.js').StatusReply>}
+ */
+export async function textCompletionStatus(directories, connection) {
+    const response = statusReply();
     let server = '';
     try {
-        const connection = await connectionOfRequest(request);
         const backend = textServerOf(connection);
-        if (!backend) return response.sendStatus(400);
+        if (!backend) return response.sendStatus(400).reply;
         server = backend.serverUrl;
         const baseUrl = trimV1(server.replace('localhost', '127.0.0.1'));
 
@@ -322,13 +330,13 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
             headers: { 'Content-Type': 'application/json' },
         };
 
-        setAdditionalHeadersByType(args.headers, backend.type, baseUrl, request.user.directories, backend.secretId);
+        setAdditionalHeadersByType(args.headers, backend.type, baseUrl, directories, backend.secretId);
 
         const apiType = backend.type;
         const status = await fetchTextgenStatus(baseUrl, apiType, args);
 
         if (!status.ok) {
-            return response.sendStatus(400);
+            return response.sendStatus(400).reply;
         }
 
         if (apiType === TEXTGEN_TYPES.OOBA) {
@@ -340,15 +348,24 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
         }
 
         rememberServedModel({ ...backend, model: connection.model }, knownModelName(status.result));
-        await learnChatTemplate(request.user.directories, { ...backend, model: connection.model }, { again: true });
+        await learnChatTemplate(directories, { ...backend, model: connection.model }, { again: true });
 
         if (status.supportsTokenization) {
             response.setHeader('x-supports-tokenization', 'true');
         }
 
-        return response.send({ result: status.result, data: status.data });
+        return response.send({ result: status.result, data: status.data }).reply;
     } catch (error) {
         logBackendFailure(server, error, () => console.error(error));
+        return response.sendStatus(500).reply;
+    }
+}
+
+router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
+    try {
+        return sendReply(response, await textCompletionStatus(request.user.directories, await connectionOfRequest(request)));
+    } catch (error) {
+        console.error(error);
         return response.sendStatus(500);
     }
 });

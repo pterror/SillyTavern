@@ -65,6 +65,7 @@ import { writeBack } from '../../token-count-store.js';
 import { connectionOfRequest, readSettingsFor, resolveSettingsFor, settingsContextOf } from '../../settings-reads.js';
 import { carriedSettings } from '../settings.js';
 import { previewNames } from '../macros.js';
+import { sendReply, statusReply } from '../../status-reply.js';
 import { resolveChatCompletionGenerationInput } from '../../chat-completion-generation-input.js';
 import { chatModelOf, chatSourceOf, connectionFor } from '../../connection.js';
 import { read } from '../../../packages/features/settings/setting.js';
@@ -1958,12 +1959,18 @@ async function sendAzureOpenAIRequest(request, response, persist, warnings = nul
 
 export const router = express.Router();
 
-router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, statusResponse) {
+/**
+ * Chat completion status check of `connection`: the service's model list, as the status route answers it.
+ * @param {import('../../users.js').UserDirectoryList} directories
+ * @param {import('../../connection.js').Connection} connection
+ * @param {() => Promise<import('../macros.js').ScopeNames['names']>} namesOf names for macros in the extra headers
+ * @returns {Promise<import('../../status-reply.js').StatusReply>}
+ */
+export async function chatCompletionStatus(directories, connection, namesOf) {
+    const statusResponse = statusReply();
     try {
-        const connection = await connectionOfRequest(request);
         const source = chatSourceOf(connection);
-        if (source === undefined) return statusResponse.status(400).send({ error: true, message: 'Not a chat completion connection.' });
-        statusResponse.locals.chatSource = source;
+        if (source === undefined) return statusResponse.status(400).send({ error: true, message: 'Not a chat completion connection.' }).reply;
         const reverseProxy = connection.url;
 
         let apiUrl = '';
@@ -1973,73 +1980,73 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
 
         if (source === CHAT_COMPLETION_SOURCES.OPENAI) {
             apiUrl = new URL(reverseProxy || API_OPENAI).toString();
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.OPENROUTER) {
             apiUrl = 'https://openrouter.ai/api/v1';
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             // OpenRouter needs to pass the Referer and X-Title: https://openrouter.ai/docs#requests
             headers = { ...OPENROUTER_HEADERS };
         } else if (source === CHAT_COMPLETION_SOURCES.MISTRALAI) {
             apiUrl = new URL(reverseProxy || API_MISTRAL).toString();
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.CUSTOM) {
             apiUrl = connection.url;
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
-            const { names } = await previewNames(request, request.body, { withChat: false });
+            const names = await namesOf();
             mergeObjectWithYaml(headers, substituteNames(String(read(CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, connection.values) ?? ''), names));
             void refreshLlamaCppDetection(apiUrl, { 'Authorization': 'Bearer ' + apiKey, ...headers });
         } else if (source === CHAT_COMPLETION_SOURCES.COHERE) {
             apiUrl = API_COHERE_V1;
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.CHUTES) {
             apiUrl = API_CHUTES;
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.ELECTRONHUB) {
             apiUrl = API_ELECTRONHUB;
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.NANOGPT) {
             apiUrl = API_NANOGPT;
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
             queryParams = { detailed: true };
         } else if (source === CHAT_COMPLETION_SOURCES.DEEPSEEK) {
             apiUrl = new URL(reverseProxy || API_DEEPSEEK.replace('/beta', '')).toString();
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.XAI) {
             apiUrl = new URL(reverseProxy || API_XAI).toString();
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.AIMLAPI) {
             apiUrl = API_AIMLAPI;
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = { ...AIMLAPI_HEADERS };
         } else if (source === CHAT_COMPLETION_SOURCES.POLLINATIONS) {
             const isAnonymous = read(CONNECTION_POLLINATIONS_ENDPOINT, connection.values) === POLLINATIONS_ENDPOINT.ANONYMOUS;
             apiUrl = 'https://gen.pollinations.ai/text';
-            apiKey = isAnonymous ? 'anonymous' : connectionSecret(request.user.directories, connection.secret);
+            apiKey = isAnonymous ? 'anonymous' : connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.GROQ) {
             apiUrl = API_GROQ;
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.COMETAPI) {
             apiUrl = API_COMETAPI;
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
             throw new Error('This provider is temporarily disabled.');
         } else if (source === CHAT_COMPLETION_SOURCES.MOONSHOT) {
             apiUrl = new URL(reverseProxy || API_MOONSHOT).toString();
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
         } else if (source === CHAT_COMPLETION_SOURCES.FIREWORKS) {
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             const modelsUrl = 'https://api.fireworks.ai/v1/accounts/fireworks/models?filter=supports_serverless%3Dtrue&pageSize=200';
 
             try {
@@ -2084,17 +2091,17 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
                         }
                     }
 
-                    return statusResponse.send({ data: models });
+                    return statusResponse.send({ data: models }).reply;
                 } else {
                     console.warn('Fireworks models endpoint failed:', response.status, response.statusText);
-                    return statusResponse.send({ error: true, data: { data: [] } });
+                    return statusResponse.send({ error: true, data: { data: [] } }).reply;
                 }
             } catch (error) {
                 console.error('Error fetching Fireworks models:', error);
-                return statusResponse.send({ error: true, data: { data: [] } });
+                return statusResponse.send({ error: true, data: { data: [] } }).reply;
             }
         } else if (source === CHAT_COMPLETION_SOURCES.MAKERSUITE) {
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             apiUrl = trimTrailingSlash(reverseProxy || API_MAKERSUITE);
             const apiVersion = getConfigValue('gemini.apiVersion', 'v1beta');
             const modelsUrl = !apiKey && reverseProxy
@@ -2103,31 +2110,31 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
 
             if (!apiKey && !reverseProxy) {
                 console.warn('Google AI Studio API key is missing.');
-                return statusResponse.status(400).send({ error: true });
+                return statusResponse.status(400).send({ error: true }).reply;
             }
 
             try {
                 const models = await fetchGoogleModels(modelsUrl);
-                return statusResponse.send({ data: models });
+                return statusResponse.send({ data: models }).reply;
             } catch (error) {
                 if (error instanceof GoogleModelsHttpError) {
                     console.warn('Google AI Studio models endpoint failed:', error.status, error.statusText);
-                    return statusResponse.send({ error: true, bypass: true, data: { data: [] } });
+                    return statusResponse.send({ error: true, bypass: true, data: { data: [] } }).reply;
                 }
 
                 console.error('Error fetching Google AI Studio models:', error);
-                return statusResponse.send({ error: true, bypass: true, data: { data: [] } });
+                return statusResponse.send({ error: true, bypass: true, data: { data: [] } }).reply;
             }
         } else if (source === CHAT_COMPLETION_SOURCES.AZURE_OPENAI) {
             const azure_base_url = connection.url;
             const azure_deployment_name = String(read(CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME, connection.values) ?? '');
             const azure_api_version = String(read(CONNECTION_AZURE_OPENAI_API_VERSION, connection.values) ?? '');
-            const apiKey = connectionSecret(request.user.directories, connection.secret);
+            const apiKey = connectionSecret(directories, connection.secret);
 
             // 1) Validate configuration from the frontend
             if (!apiKey || !azure_base_url || !azure_deployment_name || !azure_api_version) {
                 console.warn('Azure OpenAI status check failed: missing config from frontend.');
-                return statusResponse.status(400).send({ error: true, message: 'Azure configuration is incomplete.' });
+                return statusResponse.status(400).send({ error: true, message: 'Azure configuration is incomplete.' }).reply;
             }
             // 2) Build URLs using the URL API for consistency and robustness.
             const modelsUrl = new URL('/openai/models', azure_base_url);
@@ -2159,7 +2166,7 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
 
                     const defaultMessage = `Azure Models endpoint error: ${apiConfigTest.statusText}`;
                     const message = azureStatusErrorMap[apiConfigTest.status] ?? defaultMessage;
-                    return statusResponse.status(apiConfigTest.status).send({ error: true, message });
+                    return statusResponse.status(apiConfigTest.status).send({ error: true, message }).reply;
                 }
 
                 // ---- B) POST /chat/completions: verify deployment + read underlying model ID ----
@@ -2187,36 +2194,36 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
                 if (!modelId) {
                     console.warn('Azure status check succeeded but could not find a model ID in the response.');
                     // Keep a benign success to avoid UX disruption in the UI
-                    return statusResponse.send({ data: [] });
+                    return statusResponse.send({ data: [] }).reply;
                 }
 
                 console.info(color.green('Azure OpenAI connection successful. Detected model:'), modelId);
                 // Consistent response format: always an array of { id }
-                return statusResponse.send({ data: [{ id: modelId }] });
+                return statusResponse.send({ data: [{ id: modelId }] }).reply;
             } catch (error) {
                 console.error('Azure OpenAI status check connection error:', error);
-                return statusResponse.status(500).send({ error: true, message: 'Failed to connect to the Azure endpoint.' });
+                return statusResponse.status(500).send({ error: true, message: 'Failed to connect to the Azure endpoint.' }).reply;
             }
         } else if (source === CHAT_COMPLETION_SOURCES.SILICONFLOW) {
             const defaultApiUrl = read(CONNECTION_SILICONFLOW_ENDPOINT, connection.values) === SILICONFLOW_ENDPOINT.CN
                 ? API_SILICONFLOW_CN : API_SILICONFLOW;
             apiUrl = defaultApiUrl;
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
             headers = {};
             queryParams = { type: 'text', sub_type: 'chat' };
         } else if (source === CHAT_COMPLETION_SOURCES.WORKERS_AI) {
-            apiKey = connectionSecret(request.user.directories, connection.secret);
+            apiKey = connectionSecret(directories, connection.secret);
 
             if (!apiKey) {
                 console.warn('Cloudflare Workers AI API key is missing.');
-                return statusResponse.status(400).send({ error: true });
+                return statusResponse.status(400).send({ error: true }).reply;
             }
 
             try {
                 const accountId = String(read(CONNECTION_WORKERS_AI_ACCOUNT_ID, connection.values) || '').trim();
                 if (!accountId) {
                     console.warn('Cloudflare Workers AI Account ID is missing.');
-                    return statusResponse.status(400).send({ error: true });
+                    return statusResponse.status(400).send({ error: true }).reply;
                 }
 
                 const modelsUrl = new URL(`${API_WORKERS_AI}/${encodeURIComponent(accountId)}/ai/models/search`);
@@ -2237,23 +2244,23 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
                         ? data.result.map(model => ({ ...model, id: model.name }))
                         : [];
 
-                    return statusResponse.send({ data: models });
+                    return statusResponse.send({ data: models }).reply;
                 } else {
                     console.warn('Cloudflare Workers AI models endpoint failed:', response.status, response.statusText);
-                    return statusResponse.status(response.status).send({ error: true });
+                    return statusResponse.status(response.status).send({ error: true }).reply;
                 }
             } catch (error) {
                 console.error('Error fetching Cloudflare Workers AI models:', error);
-                return statusResponse.status(500).send({ error: true });
+                return statusResponse.status(500).send({ error: true }).reply;
             }
         } else {
             console.warn('This chat completion source is not supported yet.');
-            return statusResponse.status(400).send({ error: true });
+            return statusResponse.status(400).send({ error: true }).reply;
         }
 
         if (!apiKey && !reverseProxy && source !== CHAT_COMPLETION_SOURCES.CUSTOM) {
             console.warn('Chat Completion API key is missing.');
-            return statusResponse.status(400).send({ error: true });
+            return statusResponse.status(400).send({ error: true }).reply;
         }
 
         const modelsUrl = new URL(urlJoin(apiUrl, '/models'));
@@ -2317,6 +2324,19 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
         } else {
             statusResponse.end();
         }
+    }
+    return statusResponse.reply;
+}
+
+router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
+    try {
+        const connection = await connectionOfRequest(request);
+        const source = chatSourceOf(connection);
+        if (source !== undefined) response.locals.chatSource = source;
+        return sendReply(response, await chatCompletionStatus(request.user.directories, connection, async () => (await previewNames(request, request.body, { withChat: false })).names));
+    } catch (error) {
+        console.error(error);
+        return response.send({ error: true });
     }
 });
 

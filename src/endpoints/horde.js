@@ -25,6 +25,7 @@ import {
     writeStoredMessagesFrame,
 } from './backends/llamacpp-compact-stream.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
+import { sendReply, statusReply } from '../status-reply.js';
 
 const ANONYMOUS_KEY = '0000000000';
 const HORDE_TEXT_MODEL_METADATA_URL = 'https://raw.githubusercontent.com/db0/AI-Horde-text-model-reference/main/db.json';
@@ -137,11 +138,17 @@ async function mergeModelsAndMetadata(models, metadata) {
     });
 }
 
-router.post('/text-models', async (request, response) => {
+/**
+ * AI Horde's text models with their metadata, as the text-models route answers them; cached unless `force`.
+ * @param {boolean} force
+ * @returns {Promise<import('../status-reply.js').StatusReply>}
+ */
+export async function hordeTextModels(force) {
+    const response = statusReply();
     try {
         const cachedModels = cache.get('models');
-        if (cachedModels && !request.body.force) {
-            return response.send(cachedModels);
+        if (cachedModels && !force) {
+            return response.send(cachedModels).reply;
         }
 
         const agent = await getClientAgent();
@@ -157,7 +164,7 @@ router.post('/text-models', async (request, response) => {
             const said = (data && typeof data === 'object' && typeof data.message === 'string') ? data.message : fetchResult.statusText;
             const message = `AI Horde did not send a model list (HTTP ${fetchResult.status}${said ? `: ${said}` : ''}).`;
             console.warn(message);
-            return response.status(502).send({ error: true, message });
+            return response.status(502).send({ error: true, message }).reply;
         }
 
         // attempt to fetch and merge models metadata
@@ -173,14 +180,21 @@ router.post('/text-models', async (request, response) => {
         }
 
         cache.set('models', data);
-        return response.send(data);
+        return response.send(data).reply;
     } catch (error) {
         console.error(error);
-        response.sendStatus(500);
+        return response.sendStatus(500).reply;
     }
-});
+}
 
-router.post('/status', async (_, response) => {
+router.post('/text-models', async (request, response) => sendReply(response, await hordeTextModels(Boolean(request.body?.force))));
+
+/**
+ * AI Horde status check: whether the Horde answers, as the status route says it.
+ * @returns {Promise<import('../status-reply.js').StatusReply>}
+ */
+export async function hordeStatus() {
+    const response = statusReply();
     try {
         const agent = await getClientAgent();
         const fetchResult = await fetchOutgoing('https://aihorde.net/api/v2/status/heartbeat', {
@@ -189,12 +203,14 @@ router.post('/status', async (_, response) => {
             },
         });
 
-        return response.send({ ok: fetchResult.ok });
+        return response.send({ ok: fetchResult.ok }).reply;
     } catch (error) {
         console.error(error);
-        response.sendStatus(500);
+        return response.sendStatus(500).reply;
     }
-});
+}
+
+router.post('/status', async (_, response) => sendReply(response, await hordeStatus()));
 
 /**
  * Stops polling a Horde job and cancels it on the Horde.
