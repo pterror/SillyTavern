@@ -35,8 +35,14 @@ const CARD: Card = {
     new: null,
 };
 
-// `outcomes`: the outcome the server answers an action type with, in place of the write as stored.
-function mount(card: Card | null = CARD, fieldTab = 'description', outcomes: Record<string, unknown> = {}) {
+// `outcomes`: the outcome the server answers an action type with, in place of the write as stored. `held`: action
+// types answered only as `release` is called, one per call, in the order sent.
+function mount(
+    card: Card | null = CARD,
+    fieldTab = 'description',
+    outcomes: Record<string, unknown> = {},
+    held: readonly string[] = [],
+) {
     const [cardView] = createSignal<CardView>({ card });
     const [edits, setEdits] = createSignal<EditsView>({ includes: {}, undo: [], redo: [] });
     const [greetings] = createSignal<GreetingsView>({
@@ -57,12 +63,16 @@ function mount(card: Card | null = CARD, fieldTab = 'description', outcomes: Rec
         [IMAGE_VIEW]: () => ({ image: null }),
     };
     const sent: [string, unknown][] = [];
+    const waiting: (() => void)[] = [];
+    const release = () => waiting.shift()?.();
     const client = {
         send: (type: string, payload: unknown) => {
             sent.push([type, payload]);
             const written = payload as { text?: string };
             const outcome = type in outcomes ? outcomes[type] : { stored: written.text ?? '' };
-            return Promise.resolve({ ok: true as const, outcome });
+            const result = { ok: true as const, outcome };
+            if (!held.includes(type)) return Promise.resolve(result);
+            return new Promise((resolve) => waiting.push(() => resolve(result)));
         },
         view: <T,>(name: string) => (views[name] ?? (() => undefined)) as () => T | undefined,
         write: () => {},
@@ -127,7 +137,7 @@ function mount(card: Card | null = CARD, fieldTab = 'description', outcomes: Rec
         dispose();
         host.remove();
     });
-    return { host, sent, actions, setEdits };
+    return { host, sent, actions, setEdits, release };
 }
 
 test('a tab editing no character says so', () => {
@@ -170,6 +180,35 @@ test('Undo acts on the field last focused', async () => {
     await vi.waitFor(() => expect(undo.disabled).toBe(false));
     press(undo, 'Enter');
     await vi.waitFor(() => expect(sent).toContainEqual(['characterEditor.undo', { field: 'description' }]));
+});
+
+test('Undo while a field is still being written is sent once the writes are answered', async () => {
+    const { host, sent, setEdits, release } = mount(CARD, 'description', {}, ['characterEditor.write']);
+    const field = (await vi.waitFor(() => theOne(host, 'textbox', 'Description'))) as HTMLTextAreaElement;
+    const type = (value: string) => {
+        field.value = value;
+        field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    };
+    const types = () => sent.map(([type]) => type);
+    type('A');
+    await vi.waitFor(() => expect(types()).toEqual(['characterEditor.write']));
+    type('A bard.');
+    setEdits({ includes: {}, undo: ['description'], redo: [] });
+    flush();
+    const undo = theOne(host, 'button', 'Undo') as HTMLButtonElement;
+    await vi.waitFor(() => expect(undo.disabled).toBe(false));
+    press(undo, 'Enter');
+    await settle();
+    expect(types()).toEqual(['characterEditor.write']);
+    release();
+    await vi.waitFor(() => expect(types()).toEqual(['characterEditor.write', 'characterEditor.write']));
+    expect(sent[1]![1]).toMatchObject({ text: 'A bard.' });
+    await settle();
+    expect(types()).toHaveLength(2);
+    release();
+    await vi.waitFor(() =>
+        expect(types()).toEqual(['characterEditor.write', 'characterEditor.write', 'characterEditor.undo']),
+    );
 });
 
 test('deleting a greeting asks first, then deletes it', async () => {

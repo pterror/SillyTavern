@@ -133,7 +133,7 @@ export function Greetings(props: {
             redo: props.editing.redo,
             edited: () => props.editing.touched(part()),
             held: setHeld,
-            track: (run) => props.editing.track(run),
+            track: (run) => props.editing.writing(run),
         });
         const slot: Slot = { key: String(made++), id, part, held, writer };
         if (first !== null) slots.set(first, slot);

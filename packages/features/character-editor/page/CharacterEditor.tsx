@@ -161,6 +161,14 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
         busy.add(run);
         void run.finally(() => busy.delete(run));
     };
+    // Field writers' runs. Undo and redo wait for them: the server undoes the stored typing run, and a write still on
+    // its way would land after the undo, rebased onto the undone text.
+    const writes = new Set<Promise<void>>();
+    const writing = (run: Promise<void>) => {
+        track(run);
+        writes.add(run);
+        void run.finally(() => writes.delete(run));
+    };
     const settled = async () => {
         while (busy.size > 0) await Promise.allSettled([...busy]);
     };
@@ -216,6 +224,7 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
     // Nothing happens when the part has nothing to undo or redo, as with a text field's own undo.
     const step = async (which: 'undo' | 'redo') => {
         const field = part();
+        await Promise.allSettled([...writes]);
         if (field === null || !(edits()?.[which] ?? []).includes(field)) return;
         const result = await client.send(`characterEditor.${which}`, { field });
         if (!result.ok) throw text`Not done: ${result.error as Data}`;
@@ -262,6 +271,7 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
         undo: () => void undo().catch(failed),
         redo: () => void redo().catch(failed),
         track,
+        writing,
         failed,
     };
 
@@ -277,7 +287,7 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
             undo: editing.undo,
             redo: editing.redo,
             edited: () => setLastPart(field),
-            track,
+            track: writing,
         });
         writers.set(field, writer);
         createEffect(
