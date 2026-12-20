@@ -53,7 +53,7 @@ const { keyOf } = await import('../src/settings-model/keys.js');
 const { writeDrafts } = await import('../src/settings-model/model-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
-const { schemaOf, settingNames } = await import('../public/scripts/setting-schemas.js');
+const { schemaOf } = await import('../public/scripts/setting-schemas.js');
 const { THEME_FIELDS } = await import('../public/scripts/theme-fields.js');
 const { CHAT_CHOICE, CHOICE, asideConnectionManager, asideSettings, formerBindings, formerConnections, formerProfiles, formerRecords, presetNamed, presetOfRecord, proxiesOf, upstreamConnections } = await import('./former-choices.mjs');
 const { SecretManager } = await import('../src/endpoints/secrets.js');
@@ -70,7 +70,8 @@ const CONVERTER_SESSION = 'convert-settings-statements';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
 const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
 /** Theme color settings (those with a CSS variable), which the page's color pickers wrote when shown. */
-const COLORS = settingNames().filter(name => name.startsWith('theme/') && /** @type {any} */ (schemaOf(name))?.css !== undefined);
+const { THEME_VARIABLES } = await import('../public/scripts/theme-fields.js');
+const COLORS = Object.keys(THEME_VARIABLES);
 
 /** @param {any} v a stored value */
 const valueOf = v => (v.text !== undefined ? v.text : JSON.parse(v.json));

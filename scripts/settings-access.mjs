@@ -96,7 +96,7 @@ export async function settingsAccessProblems(root, options = {}) {
     const derived = options.cache ? fileCache(options.cache, `${read(fileURLToPath(import.meta.url))}\0${espree.version}`) : noFileCache();
     const { modules } = declarationModules(root, options);
     const declarationFiles = new Set(modules.map(({ file }) => file));
-    const { SETTINGS } = await import(path.join(root, INDEX));
+    const { SETTINGS, PAGE_PATHS } = await import(path.join(root, INDEX));
     const { REMOVED_SETTING_PATHS } = await import(path.join(root, 'src/settings-model/settings-compat.js'));
 
     /** @type {Map<string, Map<string, string>>} module -> setting name -> export name */
@@ -132,15 +132,15 @@ export async function settingsAccessProblems(root, options = {}) {
     }
     derived.prune();
 
-    const declared = Object.values(SETTINGS).flatMap(schema => schema.page ?? []);
+    const declared = Object.values(PAGE_PATHS).flat();
     const allowed = [...declared, ...REMOVED_SETTING_PATHS];
     const near = (/** @type {string} */ a, /** @type {string} */ b) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
     const problems = [...accessed].filter(at => !allowed.some(path => near(at, path))).map(at => `undeclared\t${at}`);
-    for (const [name, schema] of Object.entries(SETTINGS)) {
+    for (const name of Object.keys(SETTINGS)) {
         const file = modules.find(module => exportsOf.get(module.file)?.has(name))?.file;
         const exportName = file === undefined ? undefined : exportsOf.get(file)?.get(name);
         const isRead = (file !== undefined && (imported.has(`${file}\t${exportName}`) || imported.has(`${file}\t*`)))
-            || written.has(name) || (schema.page ?? []).some(page => [...accessed].some(at => near(at, page)));
+            || written.has(name) || (PAGE_PATHS[name] ?? []).some(page => [...accessed].some(at => near(at, page)));
         if (!isRead) problems.push(`unread\t${name}`);
     }
     return problems.sort();

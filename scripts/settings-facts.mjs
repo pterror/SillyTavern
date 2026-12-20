@@ -21,7 +21,7 @@ const { singleOf, singlesOf } = await import('../src/settings-cascade.js');
 const { holdsSection } = await import('../src/settings-model/presets.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
-const { schemaOf, settingNames } = await import('../public/scripts/setting-schemas.js');
+const { schemaOf } = await import('../public/scripts/setting-schemas.js');
 const { CONNECTION_TYPES } = await import('../public/scripts/connection-settings.js');
 const { BUNDLE_FOLDERS } = await import('../src/bundle-files.js');
 const { FILES_ASIDE } = await import('../src/settings-store.js');
@@ -38,7 +38,8 @@ const PROFILE_CHOICE = 's:profile';
 const CONVERTER_SESSION = 'convert-settings-statements';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
 const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
-const COLORS = new Set(settingNames().filter(name => name.startsWith('theme/') && /** @type {any} */ (schemaOf(name))?.css !== undefined));
+const { THEME_VARIABLES } = await import('../public/scripts/theme-fields.js');
+const COLORS = new Set(Object.keys(THEME_VARIABLES));
 
 /** @param {any} v */
 const valueOf = v => (v.text !== undefined ? v.text : JSON.parse(v.json));
