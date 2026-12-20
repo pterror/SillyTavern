@@ -1,0 +1,65 @@
+import { For, createContext, createMemo, useContext } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { holesOf, keyOf, segmentsOf, textString } from '@st/protocol/text';
+import type { Segment, Text, TextEnv } from '@st/protocol/text';
+import type { IconName } from './icons.tsx';
+
+/** What the kit asks of the app to draw text: read on each draw, so a change redraws without a reload. */
+export type Kit = {
+    /** The locale's template for a key; undefined: the key itself, in English. */
+    readonly translate: (key: string) => string | undefined;
+    /** A BCP 47 tag, for numbers. */
+    readonly locale: string;
+    /** A command's current binding, formatted (`[keys:command-id]` marks). */
+    readonly keys: (command: string) => string | undefined;
+    /** A registered command, for `Button command`. */
+    readonly command: (command: string) => KitCommand | undefined;
+};
+
+export type KitCommand = {
+    readonly label: Text;
+    readonly icon?: IconName | undefined;
+    readonly run: () => PromiseLike<unknown> | void;
+};
+
+const ENGLISH: Kit = { translate: () => undefined, locale: 'en', keys: () => undefined, command: () => undefined };
+
+const KitContext = createContext<Kit>(ENGLISH);
+
+export const KitProvider = KitContext;
+
+export const useKit = (): Kit => useContext(KitContext);
+
+function envOf(kit: Kit): TextEnv {
+    const numbers = new Intl.NumberFormat(kit.locale);
+    return {
+        translate: (key) => kit.translate(key),
+        number: (value) => numbers.format(value),
+        keys: (command) => kit.keys(command) ?? '',
+    };
+}
+
+/** A Text as a plain string, for what can't hold markup: accessible names, option labels. */
+export function useTextString(): (text: Text) => string {
+    const kit = useKit();
+    return (text) => textString(text, envOf(kit));
+}
+
+/** A Text drawn with its marks: emphasis, code, and a command's keys. */
+export function TextView(props: { text: Text }): JSX.Element {
+    const kit = useKit();
+    const env = createMemo(() => envOf(kit));
+    const segments = createMemo(() => segmentsOf(env().translate?.(keyOf(props.text)) ?? keyOf(props.text)));
+    const draw = (segment: Segment): JSX.Element => {
+        if ('plain' in segment) return segment.plain;
+        if ('keys' in segment) return <kbd data-part="keys">{env().keys?.(segment.keys)}</kbd>;
+        if ('emphasis' in segment) return <em>{segment.emphasis.map(draw)}</em>;
+        if ('code' in segment) return <code>{segment.code.map(draw)}</code>;
+        const hole = holesOf(props.text).at(segment.hole);
+        if (hole === undefined) return null;
+        if (typeof hole === 'number') return env().number?.(hole);
+        if (typeof hole === 'string') return hole;
+        return <TextView text={hole} />;
+    };
+    return <For each={segments()}>{(segment) => draw(segment)}</For>;
+}

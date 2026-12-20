@@ -1,0 +1,106 @@
+import { createSignal } from 'solid-js';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+import { text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
+import { Picker } from '../src/picker.tsx';
+import type { PickerOption } from '../src/picker.tsx';
+import { deferred, mount, nameOf, press, type } from './mount.tsx';
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+const named = (name: string): Text => text`${name as Data}`;
+const options = (count: number): PickerOption[] =>
+    Array.from({ length: count }, (_, at) => ({ id: `m${at}`, label: named(`Model ${at}`) }));
+
+function picker(source: Parameters<typeof Picker>[0]['options']) {
+    const [value, setValue] = createSignal<string | null>(null);
+    const m = mount(() => (
+        <Picker
+            label={text`Model`}
+            options={source}
+            value={value()}
+            onChange={(next) => {
+                setValue(next);
+            }}
+        />
+    ));
+    cleanups.push(m.dispose);
+    return { ...m, value, field: () => m.host.querySelector('[role=combobox]')! };
+}
+
+const drawnOptions = (host: Element) => host.querySelectorAll('[role=option]').length;
+
+test('Picker searches what is typed and chooses by keyboard', async () => {
+    const p = picker(options(30));
+    expect(nameOf(p.field())).toBe('Model');
+    type(p.field(), 'Model 17');
+    await vi.waitFor(() => expect(p.host.querySelector('[role=option]')?.textContent).toBe('Model 17'));
+    press(p.field(), 'ArrowDown');
+    press(p.field(), 'Enter');
+    await vi.waitFor(() => expect(p.value()).toBe('m17'));
+});
+
+test('a Picker with 10 000 options draws a window of them, as one with 10 draws all', async () => {
+    const small = picker(options(10));
+    press(small.field(), 'ArrowDown');
+    await vi.waitFor(() => expect(drawnOptions(small.host)).toBe(10));
+    const started = performance.now();
+    const large = picker(options(10_000));
+    press(large.field(), 'ArrowDown');
+    await vi.waitFor(() => expect(drawnOptions(large.host)).toBeGreaterThan(0));
+    expect(drawnOptions(large.host)).toBeLessThan(100);
+    type(large.field(), 'Model 9876');
+    await vi.waitFor(() => expect(large.host.querySelector('[role=option]')?.textContent).toBe('Model 9876'));
+    expect(drawnOptions(large.host)).toBeLessThan(100);
+    expect(performance.now() - started).toBeLessThan(2000);
+});
+
+test('a Picker loading its options shows it, and a failure offers a retry', async () => {
+    const first = deferred();
+    let loads = 0;
+    const p = picker(() => {
+        loads += 1;
+        return loads === 1 ? first.promise.then(() => options(3)) : Promise.resolve(options(3));
+    });
+    await vi.waitFor(() =>
+        expect(p.host.querySelector('[data-kit=status][data-tone=busy]')?.textContent).toBe('Loading…'),
+    );
+    first.reject(text`The model list is unavailable.`);
+    await vi.waitFor(() =>
+        expect(p.host.querySelector('[data-kit=status][data-tone=error]')?.textContent).toContain(
+            'The model list is unavailable.',
+        ),
+    );
+    const retry = [...p.host.querySelectorAll('button')].find((button) => nameOf(button) === 'Try again')!;
+    press(retry, 'Enter');
+    await vi.waitFor(() => expect(p.host.querySelector('[data-kit=status]')).toBeNull());
+    expect(loads).toBe(2);
+});
+
+test('a multiple Picker shows the chosen as chips, each removable', async () => {
+    const [value, setValue] = createSignal<readonly string[]>(['m1']);
+    const m = mount(() => (
+        <Picker
+            label={text`Models`}
+            multiple
+            options={options(5)}
+            value={value()}
+            onChange={(next) => {
+                setValue(next);
+            }}
+        />
+    ));
+    cleanups.push(m.dispose);
+    expect(m.host.querySelector('[data-part=chip]')?.textContent).toContain('Model 1');
+    const field = m.host.querySelector('[role=combobox]')!;
+    type(field, 'Model 3');
+    press(field, 'ArrowDown');
+    press(field, 'Enter');
+    await vi.waitFor(() => expect(value()).toEqual(['m1', 'm3']));
+    const remove = [...m.host.querySelectorAll('button')].find((button) => nameOf(button) === 'Remove Model 1')!;
+    press(remove, 'Enter');
+    await vi.waitFor(() => expect(value()).toEqual(['m3']));
+});

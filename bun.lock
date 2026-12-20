@@ -398,6 +398,21 @@
         "vite-plus": "1.1.0",
       },
     },
+    "packages/kit": {
+      "name": "@st/kit",
+      "dependencies": {
+        "@pterror/interact-solid": "catalog:",
+        "@solidjs/web": "2.0.0",
+        "@st/protocol": "workspace:*",
+        "solid-js": "2.0.0",
+      },
+      "devDependencies": {
+        "@solidjs/vite-plugin": "3.0.1",
+        "typescript": "5.9.3",
+        "vite": "8.3.4",
+        "vite-plus": "1.1.0",
+      },
+    },
     "packages/lint": {
       "name": "@st/lint",
       "devDependencies": {
@@ -475,6 +490,7 @@
         "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",
         "@st/help": "workspace:*",
+        "@st/kit": "workspace:*",
         "@st/name-styles": "workspace:*",
         "@st/page": "workspace:*",
         "@st/personas": "workspace:*",
@@ -1029,6 +1045,8 @@
     "@st/engine": ["@st/engine@workspace:engine"],
 
     "@st/help": ["@st/help@workspace:packages/features/help"],
+
+    "@st/kit": ["@st/kit@workspace:packages/kit"],
 
     "@st/lint": ["@st/lint@workspace:packages/lint"],
 

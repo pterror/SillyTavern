@@ -10,6 +10,7 @@
         "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",
         "@st/help": "workspace:*",
+        "@st/kit": "workspace:*",
         "@st/name-styles": "workspace:*",
         "@st/page": "workspace:*",
         "@st/personas": "workspace:*",

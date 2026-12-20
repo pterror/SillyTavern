@@ -1,0 +1,28 @@
+{
+    // What app packages (the page core and features' page/) extend: the kit's JSX, no DOM, no renderer. Each
+    // path names a module app code may not import; it resolves to nothing.
+    "extends": "../tsconfig.base.json",
+    "compilerOptions": {
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "lib": ["es2023"],
+        "jsx": "preserve",
+        "jsxImportSource": "@st/kit",
+        "paths": {
+            "@solidjs/web": ["./not-for-app-code.d.ts"],
+            "@solidjs/web/*": ["./not-for-app-code.d.ts"],
+            "solid-js/web": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-dom": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-dom/*": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-solid": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-solid/*": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-text": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-text/*": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-markdown": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-markdown/*": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-menus": ["./not-for-app-code.d.ts"],
+            "@pterror/interact-menus/*": ["./not-for-app-code.d.ts"],
+            "@st/protocol/text-wire": ["./not-for-app-code.d.ts"]
+        }
+    }
+}

@@ -1,0 +1,99 @@
+/* Generated from tokens.ts by packages/kit/scripts/write-tokens-css.ts. */
+
+@property --st-surface {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(23 23 23);
+}
+
+@property --st-raised {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(38 38 38);
+}
+
+@property --st-text {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(220 220 210);
+}
+
+@property --st-muted {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(145 145 145);
+}
+
+@property --st-accent {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(225 138 36);
+}
+
+@property --st-danger {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(220 60 60);
+}
+
+@property --st-warning {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(248 211 0);
+}
+
+@property --st-success {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(88 182 0);
+}
+
+@property --st-border {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(0 0 0 / 50%);
+}
+
+@property --st-focus {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(100 160 255);
+}
+
+@property --st-radius {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 6px;
+}
+
+@property --st-font-scale {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 1;
+}
+
+@property --st-space {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 4px;
+}
+
+@property --st-blur {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 10px;
+}
+
+@layer kit-tokens {
+    :root {
+        --st-surface: var(--SmartThemeBlurTintColor);
+        --st-text: var(--SmartThemeBodyColor);
+        --st-muted: var(--SmartThemeEmColor);
+        --st-accent: var(--SmartThemeQuoteColor);
+        --st-warning: var(--golden);
+        --st-success: var(--active);
+        --st-border: var(--SmartThemeBorderColor);
+        --st-font-scale: var(--fontScale);
+        --st-blur: calc(var(--blurStrength) * 1px);
+    }
+}

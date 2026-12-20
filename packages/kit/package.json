@@ -1,0 +1,27 @@
+{
+    "name": "@st/kit",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts",
+        "./compiled": "./src/compiled.ts",
+        "./host": "./src/host.ts",
+        "./jsx-runtime": "./src/jsx-runtime.ts",
+        "./style.css": "./src/style.css",
+        "./jsx-dev-runtime": "./src/jsx-runtime.ts",
+        "./tokens": "./src/tokens.ts",
+        "./vite": "./src/vite.ts"
+    },
+    "dependencies": {
+        "@pterror/interact-solid": "catalog:",
+        "@solidjs/web": "2.0.0",
+        "@st/protocol": "workspace:*",
+        "solid-js": "2.0.0"
+    },
+    "devDependencies": {
+        "@solidjs/vite-plugin": "3.0.1",
+        "typescript": "5.9.3",
+        "vite": "8.3.4",
+        "vite-plus": "1.1.0"
+    }
+}
