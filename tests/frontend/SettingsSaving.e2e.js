@@ -48,6 +48,8 @@ test('presets.all.switchOn: applies the Azure theme, also after reload', async (
         const { main_text_color, shadow_width } = stTest.context().powerUserSettings;
         return { main_text_color, shadow_width, css: document.documentElement.style.getPropertyValue('--SmartThemeBodyColor') };
     });
+    // Bundled themes are "Start from" sources, not presets a user has (bf469de56): store Azure from its source first.
+    expect((await act(page, 'presets.all.create', { name: 'Azure', builtIn: 'theme/Azure' })).ok).toBe(true);
     expect((await act(page, 'presets.all.switchOn', { name: 'Azure' })).ok).toBe(true);
     const azure = { main_text_color: 'rgba(171, 198, 223, 1)', shadow_width: 5, css: 'rgba(171, 198, 223, 1)' };
     await expect.poll(shownTheme).toEqual(azure);
@@ -96,8 +98,9 @@ test('#af_master_export: exports only the checked formatting files under the giv
     await testSetup.awaitST({ page });
     await page.evaluate(() => { window['$']('#af_master_export').trigger('click'); });
     const instruct = page.locator('dialog[open] input[data-name-for="instruct"]');
-    // The seeded store has instruct mode off, so the instruct template is Plain.
-    await expect(instruct).toHaveValue('Plain');
+    // No preset of the seeded store gives the instruct settings (bundled presets aren't copied to users since
+    // bf469de56), so the file is named by its kind.
+    await expect(instruct).toHaveValue('Instruct Template');
     await page.locator('dialog[open] input[type="checkbox"][value="context"]').uncheck();
     await page.locator('dialog[open] input[type="checkbox"][value="sysprompt"]').uncheck();
     await page.locator('dialog[open] input[type="checkbox"][value="reasoning"]').uncheck();
