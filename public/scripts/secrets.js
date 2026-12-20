@@ -531,7 +531,7 @@ export async function checkOpenRouterAuth() {
                 throw new Error('OpenRouter invalid response');
             }
 
-            await writeSecret(SECRET_KEYS.OPENROUTER, data.key);
+            await storeChosenSecret(SECRET_KEYS.OPENROUTER, data.key);
 
             if (secret_state[SECRET_KEYS.OPENROUTER]) {
                 toastr.success('OpenRouter token saved');
