@@ -105,6 +105,8 @@ test('UserText draws markdown by the root’s reader, its holes escaped; without
     expect(shown).toEqual(['**bold** and \\*not\\*', '_mine_']);
     m.translate({ bold: 'gras' });
     expect(shown.at(-1)).toBe('**gras** and \\*not\\*');
+    const code = mounted(() => <UserText source={markdown`\`${text`a*b`}\` and *${text`a*b`}*`} />);
+    expect(code.host.textContent).toBe('`a*b` and *a\\*b*');
     const plain = mounted(() => <UserText source={markdown`# ${text`Title`}`} />);
     expect(plain.host.textContent).toBe('# Title');
 });

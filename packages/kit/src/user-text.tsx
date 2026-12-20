@@ -26,14 +26,22 @@ export function markdown(strings: TemplateStringsArray, ...holes: readonly Hole[
 const isWritten = (source: unknown): source is Written =>
     typeof source === 'object' && source !== null && Reflect.get(source, MARKDOWN) === true;
 
+// Code (a span or a fence) shows a backslash as itself, so a hole inside one is left as it is: it is inside when the
+// static parts before it open more runs of backticks than they close (each part counted alone, as a hole parts runs).
+const runs = (part: string): number => part.match(/`+/g)?.length ?? 0;
+
 /** The markdown source of `source`, its holes worded by `word`. */
 export function sourceOf(source: Data | Markdown, word: (hole: Text | number) => string): string {
     if (!isWritten(source)) return source as Data;
-    return source.strings.reduce((out, part, at) => {
-        const hole = source.holes[at - 1];
+    let out = source.strings[0] ?? '';
+    let opened = runs(out);
+    for (const [at, part] of source.strings.slice(1).entries()) {
+        const hole = source.holes[at];
         const shown = hole === undefined ? '' : typeof hole === 'string' ? hole : word(hole);
-        return `${out}${escaped(shown)}${part}`;
-    });
+        out += `${opened % 2 === 1 ? shown : escaped(shown)}${part}`;
+        opened += runs(part);
+    }
+    return out;
 }
 
 /**
