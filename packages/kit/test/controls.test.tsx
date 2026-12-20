@@ -337,12 +337,21 @@ test('Status announces errors at once and the rest politely', () => {
     expect(ok?.getAttribute('role')).toBe('status');
 });
 
-test('Help opens by keyboard and shows its text', async () => {
-    const m = mounted(() => <Help about={text`Seed`} text={text`The same seed gives the same reply.`} />);
-    const button = m.host.querySelector('button')!;
+test('Help opens a popup by keyboard with its text, which Escape closes, and describes by its id while closed', async () => {
+    const m = mounted(() => (
+        <Help id="seed-help" about={text`Seed`} text={text`The same seed gives the same reply.`} />
+    ));
+    const button = m.host.querySelector('[role=button], button')!;
     expect(nameOf(button)).toBe('Help: Seed');
     expect(button.getAttribute('aria-expanded')).toBe('false');
+    const popup = m.host.querySelector('#seed-help')!;
+    expect(popup.getAttribute('role')).toBe('dialog');
+    expect(popup.textContent).toBe('The same seed gives the same reply.');
     press(button, 'Enter');
     await vi.waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('true'));
-    expect(m.host.querySelector('[data-part=panel]')?.textContent).toBe('The same seed gives the same reply.');
+    expect(nameOf(popup)).toBe('Help: Seed');
+    await vi.waitFor(() => expect(document.activeElement).toBe(popup));
+    press(popup, 'Escape');
+    await vi.waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('false'));
+    await vi.waitFor(() => expect(document.activeElement).toBe(button));
 });

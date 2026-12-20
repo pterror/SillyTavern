@@ -443,10 +443,23 @@
         animation: st-spin 1s linear infinite;
     }
 
-    [data-kit='help'] [data-part='panel'] {
+    [data-kit='help'] [data-part='content'] {
+        max-inline-size: min(40ch, 90vw);
         padding: var(--st-space-2);
+        border: var(--st-hairline) solid var(--st-border);
         border-radius: var(--st-radius);
         background: var(--st-raised);
+        color: var(--st-text);
+    }
+
+    /* Named for assistive technology, not shown: the icon shows it. */
+    [data-kit='help'] [data-part='name'] {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 
     [data-kit] kbd {

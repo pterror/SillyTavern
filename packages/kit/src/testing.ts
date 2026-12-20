@@ -16,15 +16,37 @@ export const type = (element: Element, typed: string): void => {
     flush();
 };
 
-/** The accessible name: aria-label, else the text of what aria-labelledby names. */
+// The roles here named by their content (WAI-ARIA's "name from content").
+const FROM_CONTENT = new Set(['button', 'link', 'option', 'menuitem', 'tab', 'switch', 'checkbox']);
+
+const roleOf = (element: Element): string | null =>
+    element.getAttribute('role') ??
+    (element.localName === 'button'
+        ? 'button'
+        : element.localName === 'a' && element.hasAttribute('href')
+          ? 'link'
+          : null);
+
+// The text of `node` but what is aria-hidden.
+const shownText = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+    if (node instanceof Element && node.getAttribute('aria-hidden') === 'true') return '';
+    return [...node.childNodes].map(shownText).join('');
+};
+
+/** The accessible name: aria-label, else the text of what aria-labelledby names, else, for a role named by its content, that. */
 export function nameOf(element: Element): string {
     const label = element.getAttribute('aria-label');
     if (label !== null) return label;
-    return (element.getAttribute('aria-labelledby') ?? '')
-        .split(/\s+/)
-        .map((id) => document.getElementById(id)?.textContent ?? '')
-        .join(' ')
-        .trim();
+    const labelledby = element.getAttribute('aria-labelledby');
+    if (labelledby !== null)
+        return labelledby
+            .split(/\s+/)
+            .map((id) => document.getElementById(id)?.textContent ?? '')
+            .join(' ')
+            .trim();
+    const role = roleOf(element);
+    return role !== null && FROM_CONTENT.has(role) ? shownText(element).trim() : '';
 }
 
 /** The elements under `root` with `role` (by attribute, or a button's own), named `name` if given. */
