@@ -4,6 +4,7 @@ import {
     DEFAULT_RANGE,
     FULL_RANGE,
     isLevel,
+    isPresetLevel,
     LIMITS,
     SAMPLER_NAMES,
     actions,
@@ -28,6 +29,7 @@ import type {
     Statement,
 } from './protocol.ts';
 import { SETTINGS } from './settings-index.js';
+import { rangeOnStops } from './sources.ts';
 import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
 import { defineArea } from '@st/server-ui';
@@ -247,23 +249,46 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             ports.viewState(context, RANGE_STATE),
             ownerOf(context).then((owner) => ports.levels(context, owner)),
         ]);
-        const range = rangeWithin(
-            isRange(stated) ? stated : DEFAULT_RANGE,
-            levels.map(({ level }) => level),
+        const range = rangeOnStops(
+            rangeWithin(
+                isRange(stated) ? stated : DEFAULT_RANGE,
+                levels.map(({ level }) => level),
+            ),
+            levels,
         );
         return { range, levels };
     };
-    // Stored range, clamped to levels the tab has.
+    // Per preset the tab reads, the narrowest level, presets read last, whose first statement switching it says on.
+    const switchesOf = async (context: ViewContext, owner: ChatOwner | null, levels: PresentLevel[]) => {
+        const stops = levels.filter(({ level }) => level !== 'default' && !isPresetLevel(level)).reverse();
+        const read = levels.filter(({ level, on }) => isPresetLevel(level) && on === true);
+        const narrowFirst = [...stops, ...read].map(({ level }) => level);
+        const lists = await Promise.all(narrowFirst.map((level) => ports.statements(context, owner, level)));
+        const switches: SettingsView['switches'] = {};
+        for (const { level, on } of levels) {
+            if (!isPresetLevel(level) || on !== true) continue;
+            const aspect = `on:${level}`;
+            const at = narrowFirst.findIndex(
+                (by, index) =>
+                    by !== level && lists[index]?.find((statement) => statement.aspect === aspect)?.value === true,
+            );
+            const by = narrowFirst[at];
+            if (by !== undefined) switches[level] = by;
+        }
+        return switches;
+    };
+    // Stored range, clamped to levels the tab has, its narrow end off presets.
     const tabRange = async (context: ViewContext): Promise<LevelRange> => (await presentRange(context)).range;
 
     const read = async (context: ViewContext): Promise<SettingsView> => {
         const owner = await ownerOf(context);
         const { range, levels } = await presentRange(context);
-        const [settingsView, whole, places, statements] = await Promise.all([
+        const [settingsView, whole, places, statements, switches] = await Promise.all([
             ports.view(context, owner, range),
             ports.view(context, owner, FULL_RANGE),
             ports.places(context, owner),
             range.to === 'default' ? null : ports.statements(context, owner, range.to),
+            switchesOf(context, owner, levels),
         ]);
         const values: SettingsView['values'] = {};
         const sources: SettingsView['sources'] = {};
@@ -287,6 +312,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             levels,
             places: places.members,
             touches: places.touching,
+            switches,
             cycles: places.cycles,
             statements,
             range,
@@ -426,31 +452,31 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     ? written(await ports.write(context, null, USER_RANGE, [[SAMPLER_SELECT, selects]]))
                     : changed;
             },
-            'settings.statements.move': async (context, { from, to, saw }) => {
-                const range = await tabRange(context);
-                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
+            'settings.statements.move': async (context, { from, to, saw, level }) => {
+                const at = level ?? (await tabRange(context)).to;
+                if (at === 'default') return { rejected: 'Defaults can’t be changed.' };
                 return restated(
-                    await ports.editStatements(context, await ownerOf(context), range.to, {
+                    await ports.editStatements(context, await ownerOf(context), at, {
                         list: { move: { from, to, saw } },
                     }),
                 );
             },
-            'settings.statements.remove': async (context, { at, saw }) => {
-                const range = await tabRange(context);
-                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
+            'settings.statements.remove': async (context, { at: index, saw, level }) => {
+                const at = level ?? (await tabRange(context)).to;
+                if (at === 'default') return { rejected: 'Defaults can’t be changed.' };
                 return restated(
-                    await ports.editStatements(context, await ownerOf(context), range.to, {
-                        list: { remove: { at, saw } },
+                    await ports.editStatements(context, await ownerOf(context), at, {
+                        list: { remove: { at: index, saw } },
                     }),
                 );
             },
-            'settings.statements.add': async (context, { statement }) => {
-                const range = await tabRange(context);
-                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
+            'settings.statements.add': async (context, { statement, level }) => {
+                const at = level ?? (await tabRange(context)).to;
+                if (at === 'default') return { rejected: 'Defaults can’t be changed.' };
                 const owner = await ownerOf(context);
                 const error = await statementError(statement, () => ports.covered(context, owner, statement.set));
                 if (error !== null) return { rejected: error };
-                return restated(await ports.editStatements(context, owner, range.to, { put: [statement] }));
+                return restated(await ports.editStatements(context, owner, at, { put: [statement] }));
             },
             'settings.switch': async (context, { level, on }) => {
                 const range = await tabRange(context);

@@ -1,48 +1,33 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { DEFAULT_RANGE, VIEW, isPresetLevel } from '../protocol.ts';
-import type { Level, PresentLevel, SettingsView } from '../protocol.ts';
+import { VIEW } from '../protocol.ts';
+import type { Level, SettingsView } from '../protocol.ts';
+import { rangeOfStops, stopCounts, stopIndexOf, stopsOf } from '../sources.ts';
 import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
 import { Cycles, Statements } from './statements.tsx';
 
+// Stops are the levels that aren't presets; a preset's values count at the stop of the level switching it on.
 // `chat`: for pages acting on a chat, an element naming the chat whose levels are shown, with a picker for another.
-// Each preset position has a switch for it at the range's top level. `place`: id in PLACES; when given, only presets
-// with statements about the place's settings are shown (on or off), plus any preset a range end is on so the handles
-// stay on valid positions.
-export function LevelSlider(props: { chat?: JSX.Element; place?: string }) {
+export function LevelSlider(props: { chat?: JSX.Element }) {
     const { client } = useTab();
     const { t } = useUi();
     const view = client.view<SettingsView>(VIEW);
-    const levels = (): PresentLevel[] => {
-        const current = view();
-        if (!current) return [];
-        if (props.place === undefined) return current.levels;
-        return current.levels.filter(
-            (present) =>
-                !isPresetLevel(present.level) ||
-                current.touches[present.level]?.includes(props.place ?? '') === true ||
-                present.level === current.range.from ||
-                present.level === current.range.to,
+    const stops = () => stopsOf(view()?.levels ?? []);
+    const counts = () => stopCounts(view()?.counts ?? {}, view()?.switches ?? {});
+    const nameOf = (level: Level) => view()?.levels.find((present) => present.level === level)?.name ?? null;
+    const presetsAt = (level: Level) =>
+        Object.entries(view()?.switches ?? {}).flatMap(([preset, by]) =>
+            by === level ? [nameOf(preset as Level) ?? preset] : [],
         );
-    };
-    const index = (level: Level) => levels().findIndex((present) => present.level === level);
-    const from = () => index(view()?.range.from ?? DEFAULT_RANGE.from);
-    const to = () => index(view()?.range.to ?? DEFAULT_RANGE.to);
+    const from = () => Math.max(0, stopIndexOf(stops(), view()?.range.from ?? 'default'));
+    const to = () => Math.max(0, stopIndexOf(stops(), view()?.range.to ?? 'user'));
     const move = (which: 'from' | 'to', position: number, input: HTMLInputElement) => {
-        const settingsView = view();
-        if (!settingsView) return;
-        const level = levels()[position]?.level ?? settingsView.range[which];
-        let next = { ...settingsView.range, [which]: level };
-        if (index(next.from) > index(next.to)) next = { from: next.to, to: next.from };
-        void client.send('settings.range', next).then((result) => {
+        const range = rangeOfStops(stops(), which === 'from' ? position : from(), which === 'to' ? position : to());
+        if (!range) return;
+        void client.send('settings.range', range).then((result) => {
             if (!result.ok) input.value = String(which === 'from' ? from() : to());
         });
-    };
-    const switchPreset = (present: PresentLevel, input: HTMLInputElement) => {
-        const on = input.checked;
-        input.checked = present.on === true;
-        void client.send('settings.switch', { level: present.level, on });
     };
     return (
         <div class="settings_level_range">
@@ -52,7 +37,7 @@ export function LevelSlider(props: { chat?: JSX.Element; place?: string }) {
                     type="range"
                     class="settings_level_from"
                     min={0}
-                    max={levels().length - 1}
+                    max={stops().length - 1}
                     step={1}
                     value={from()}
                     onChange={(event) => move('from', Number(event.currentTarget.value), event.currentTarget)}
@@ -61,36 +46,37 @@ export function LevelSlider(props: { chat?: JSX.Element; place?: string }) {
                     type="range"
                     class="settings_level_to"
                     min={0}
-                    max={levels().length - 1}
+                    max={stops().length - 1}
                     step={1}
                     value={to()}
                     onChange={(event) => move('to', Number(event.currentTarget.value), event.currentTarget)}
                 />
             </div>
             <div class="settings_level_labels">
-                <For each={levels()}>
-                    {(present, position) => (
+                <For each={stops()}>
+                    {(stop, position) => (
                         <span
                             class={[
                                 'settings_level_label',
                                 { settings_level_in_range: position() >= from() && position() <= to() },
                             ]}
-                            data-level={present.level}
+                            data-level={stop.present.level}
+                            title={
+                                stop.present.level === 'model'
+                                    ? (stop.present.name ?? undefined)
+                                    : presetsAt(stop.present.level).length === 0
+                                      ? undefined
+                                      : `${t('Presets switched on here:')} ${presetsAt(stop.present.level).join(', ')}`
+                            }
                         >
-                            <Show when={isPresetLevel(present.level)}>
-                                <input
-                                    type="checkbox"
-                                    class="settings_level_switch"
-                                    checked={present.on === true}
-                                    disabled={view()?.range.to === 'default'}
-                                    title={t('Read at the top of the range')}
-                                    aria-label={`${t('Read at the top of the range')}: ${present.name ?? present.level}`}
-                                    onChange={(event) => switchPreset(present, event.currentTarget)}
-                                />
-                            </Show>
-                            <LevelName level={present.level} name={present.name} />
-                            <Show when={present.level !== 'default' && (view()?.counts[present.level] ?? 0) > 0}>
-                                <small class="settings_level_count">{view()?.counts[present.level]}</small>
+                            {/* The model stop names its template only in the title, keeping the slider narrow. */}
+                            <LevelName
+                                level={stop.present.level}
+                                name={stop.present.level === 'model' ? null : stop.present.name}
+                            />
+
+                            <Show when={stop.present.level !== 'default' && (counts()[stop.present.level] ?? 0) > 0}>
+                                <small class="settings_level_count">{counts()[stop.present.level]}</small>
                             </Show>
                         </span>
                     )}

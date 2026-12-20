@@ -2,7 +2,7 @@ import { defineArea } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
 import { actions, VIEW } from './protocol.ts';
-import type { AnyPreset, PresetsView, UpstreamKind } from './protocol.ts';
+import type { AnyPreset, BuiltIn, PresetsView, UpstreamKind } from './protocol.ts';
 
 // A tab's chat owner and settings-level range, as the settings area resolves them, so a preset applies at the level
 // the tab's settings are written to.
@@ -13,6 +13,8 @@ export type Ports = {
     scopeOf(context: ViewContext): Promise<Scope>;
     all(scope: Scope): Promise<AnyPreset[]>;
     create(scope: Scope, name: string, from: string | null): Promise<string | null>;
+    builtIn(): BuiltIn[];
+    createBuiltIn(user: User, name: string, id: string): Promise<string | null>;
     renamePreset(user: User, name: string, to: string): Promise<string | null>;
     removePreset(user: User, name: string): Promise<string | null>;
     // Replaces preset `name`'s statements with `settings`.
@@ -40,14 +42,18 @@ export function presetsArea(ports: Ports) {
     return defineArea({
         schemas: actions,
         views: {
-            [VIEW]: async (context): Promise<PresetsView> => ({ all: await ports.all(await ports.scopeOf(context)) }),
+            [VIEW]: async (context): Promise<PresetsView> => ({
+                all: await ports.all(await ports.scopeOf(context)),
+                builtIn: ports.builtIn(),
+            }),
         },
         followChat: [VIEW],
         actions: {
-            'presets.all.create': async (context, { name, from }) => {
+            'presets.all.create': async (context, { name, from, builtIn }) => {
                 const scope = await ports.scopeOf(context);
                 if ((await ports.all(scope)).some((preset) => preset.name === name))
                     return { rejected: 'A preset with that name already exists.' };
+                if (builtIn !== undefined) return written(await ports.createBuiltIn(context.user, name, builtIn));
                 return written(await ports.create(scope, name, from ?? null));
             },
             'presets.all.rename': async (context, { name, to }) =>

@@ -68,6 +68,7 @@ import type {
     MenuRow,
 } from '@st/character-browser/page';
 import { PresetList, presetsCompat } from '@st/presets/page';
+import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
 import type { ChatOwner, ViewPush } from '@st/protocol';
 
 export type { ViewPush } from '@st/protocol';
@@ -95,6 +96,7 @@ import {
     CcUtility,
     CommonLengths,
     LevelSlider,
+    PresetStatements,
     TgCfg,
     TgSamplers,
     TgTop,
@@ -102,6 +104,7 @@ import {
     settingsCompat,
 } from '@st/settings/page';
 import type { Support } from '@st/settings/page';
+import type { Statement } from '@st/settings/protocol';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
 import { Activations, activationsCompat } from '@st/activations/page';
@@ -627,7 +630,7 @@ export function start(options: StartOptions) {
         body: () => (
             <Backgrounds
                 options={backgroundsOptions}
-                levels={<LevelSlider place="backgrounds" chat={<ChatTarget home={pageWindow.home} />} />}
+                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
             />
         ),
     };
@@ -651,10 +654,29 @@ export function start(options: StartOptions) {
     });
     mount(settingsLevels, () => (
         <>
-            <LevelSlider place="aiResponse" />
-            <PresetList />
+            <LevelSlider />
+            <button
+                type="button"
+                class="menu_button menu_button_icon settings_open_presets"
+                onClick={() => void tabs.openPage(PRESETS_PAGE.id)}
+            >
+                <i class="fa-solid fa-sliders" aria-hidden="true" />
+                <span>{options.t('Presets')}</span>
+            </button>
         </>
     ));
+    pages[PRESETS_PAGE.id] = {
+        label: options.t('Presets'),
+        icon: 'fa-sliders',
+        body: () => (
+            <PresetList
+                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
+                statements={(level, statements) => (
+                    <PresetStatements level={level} statements={statements as Statement[]} />
+                )}
+            />
+        ),
+    };
     mount(ccContext, () => <CcContext />);
     mount(ccSamplers, () => <CcSamplers />);
     mount(ccUtility, () => <CcUtility />);
@@ -716,7 +738,7 @@ export function start(options: StartOptions) {
         body: () => (
             <Personas
                 old={options.personas}
-                levels={<LevelSlider place="personas" chat={<ChatTarget home={pageWindow.home} />} />}
+                levels={<LevelSlider chat={<ChatTarget home={pageWindow.home} />} />}
                 worlds={() => worldbuilding.worlds()?.map((world) => world.name) ?? []}
                 openWorld={(world) => void worldbuilding.openWorld(world)}
                 openUsageStats={async (open) => {

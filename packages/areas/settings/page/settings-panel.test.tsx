@@ -40,6 +40,7 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
     return {
         places: SHIPPED_PLACES,
         touches: {},
+        switches: {},
         cycles: [],
         statements: null,
         levels: [
@@ -214,34 +215,44 @@ test('sets the default from the restore button', () => {
     expect(sent.at(-1)).toEqual({ type: 'settings.reset', payload: { path: 'oai_settings.wi_format' } });
 });
 
-test('sends the range from the slider, which has a position for each level the tab has', () => {
+test('sends the range from the slider, which has a stop for each level the tab has but no preset', () => {
     const { host, sent } = mount(viewOf(), () => <LevelSlider />);
     expect(
         [...host.querySelectorAll('.settings_level_label')].map((label) => label.getAttribute('data-level')),
-    ).toEqual(['default', 'preset:p1', 'preset:p2', 'user', 'device', 'character', 'chat', 'tab']);
+    ).toEqual(['default', 'user', 'device', 'character', 'chat', 'tab']);
     expect(host.querySelector('[data-level="device"]')?.textContent).toBe('This device (Firefox on Linux)');
     expect(host.querySelector('[data-level="character"] .settings_level_count')?.textContent).toBe('3');
     const to = host.querySelector<HTMLInputElement>('.settings_level_to');
     if (!to) throw new Error('no slider');
-    to.value = '5';
+    to.value = '3';
     to.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
     expect(sent.at(-1)).toEqual({ type: 'settings.range', payload: { from: 'default', to: 'character' } });
 });
 
-test('switches a preset from its position on the slider, showing whether the tab reads it', () => {
-    const { host, sent } = mount(viewOf(), () => <LevelSlider />);
-    const switches = [...host.querySelectorAll<HTMLInputElement>('.settings_level_switch')];
-    expect(switches.map((input) => [input.closest('[data-level]')?.getAttribute('data-level'), input.checked])).toEqual(
-        [
-            ['preset:p1', true],
-            ['preset:p2', false],
-        ],
-    );
-    switches[1]!.click();
+test("shows a preset's values at the stop switching it on, and reads its presets with a stop", () => {
+    const view = viewOf({
+        switches: { 'preset:p1': 'user' },
+        counts: { user: 1, 'preset:p1': 2, character: 3 },
+        sources: { 'oai_settings.temp_openai': 'preset:p1' },
+    });
+    const { host, sent } = mount(view, () => (
+        <>
+            <LevelSlider />
+            <CcSamplers />
+        </>
+    ));
+    expect(host.querySelector('[data-level="user"] .settings_level_count')?.textContent).toBe('3');
+    expect(host.querySelector('[data-level="user"]')?.getAttribute('title')).toBe('Presets switched on here: Warm');
+    const block = host.querySelector('[data-field="temp_openai"]');
+    expect(block?.getAttribute('data-settings-level')).toBe('user');
+    expect(block?.getAttribute('title')).toBe('User · from Warm');
+    const from = host.querySelector<HTMLInputElement>('.settings_level_from');
+    if (!from) throw new Error('no slider');
+    from.value = '1';
+    from.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
-    expect(sent.at(-1)).toEqual({ type: 'settings.switch', payload: { level: 'preset:p2', on: true } });
-    expect(switches[1]!.checked).toBe(false);
+    expect(sent.at(-1)).toEqual({ type: 'settings.range', payload: { from: 'preset:p1', to: 'user' } });
 });
 
 test('rerenders the panel from a new view', () => {
@@ -388,24 +399,6 @@ test('renders every World Info field once with an edit each', async () => {
     );
     flushSync();
     expect(host.querySelector<HTMLInputElement>('#wi_max_recursion_steps')?.value).toBe('0');
-});
-
-test("shows on a place's slider the tab's levels and only the presets stating about its settings", () => {
-    const labels = (host: HTMLElement) =>
-        [...host.querySelectorAll('.settings_level_label')].map((label) => label.getAttribute('data-level'));
-    const touched = viewOf({ touches: { 'preset:p2': ['aiResponse'], 'preset:p1': ['backgrounds'] } });
-    expect(labels(mount(touched, () => <LevelSlider place="aiResponse" />).host)).toEqual([
-        'default',
-        'preset:p2',
-        'user',
-        'device',
-        'character',
-        'chat',
-        'tab',
-    ]);
-    const onEnd = viewOf({ touches: {}, range: { from: 'preset:p1', to: 'user' } });
-    expect(labels(mount(onEnd, () => <LevelSlider place="aiResponse" />).host)).toContain('preset:p1');
-    expect(labels(mount(viewOf(), () => <LevelSlider />).host)).toHaveLength(8);
 });
 
 test("lists the top level's statements, moving and removing one as it was shown", () => {

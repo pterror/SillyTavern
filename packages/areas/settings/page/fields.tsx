@@ -3,6 +3,8 @@ import { Show, createEffect, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { VIEW, fieldOfId, samplerSelectOf } from '../protocol.ts';
 import type { Field, Level, Range, SamplerSelect, SettingsView } from '../protocol.ts';
+import { shownSourceOf, sourceLabel } from '../sources.ts';
+import type { Shown } from '../sources.ts';
 import { useUi } from '@st/page/context';
 
 export function forBackend(rule: Field['textgen'], backend: string): boolean {
@@ -35,6 +37,11 @@ export function useField(id: string) {
     const [error, setError] = createSignal<string | null>(null);
     const value = () => view()?.values[field.path];
     const range = (): Range => view()?.ranges[field.id] ?? { min: field.min, max: field.max, step: field.step };
+    const shown = (): Shown | undefined => {
+        const settingsView = view();
+        const source = settingsView?.sources[field.path];
+        return source === undefined ? undefined : shownSourceOf(source, settingsView?.switches ?? {});
+    };
     return {
         field,
         value,
@@ -50,10 +57,17 @@ export function useField(id: string) {
             const settingsView = view();
             return !!settingsView && isVisible(field, settingsView.api, samplerSelectOf(settingsView));
         },
+        // The slider stop the value comes from; a preset's value comes from the stop switching the preset on.
         level: (): Level | 'unset' | undefined => {
             const settingsView = view();
             if (!settingsView) return undefined;
-            return settingsView.sources[field.path] ?? (settingsView.range.from === 'default' ? undefined : 'unset');
+            return shown()?.level ?? (settingsView.range.from === 'default' ? undefined : 'unset');
+        },
+        source: (t: (text: string) => string): string | undefined => {
+            const at = shown();
+            const levels = view()?.levels ?? [];
+            const nameOf = (level: Level) => levels.find((present) => present.level === level)?.name ?? null;
+            return at === undefined ? undefined : sourceLabel(at, nameOf, t);
         },
         range,
         disabled: () => (view()?.range.to ?? 'default') === 'default',
@@ -87,6 +101,7 @@ export function FieldBlock(props: {
     children: (field: FieldState) => JSX.Element;
 }) {
     const state = useField(props.id);
+    const { t } = useUi();
     return (
         <Show when={state.visible()}>
             <div
@@ -94,6 +109,7 @@ export function FieldBlock(props: {
                 class={props.class ?? 'range-block'}
                 data-field={props.id}
                 data-settings-level={state.level()}
+                title={state.source(t)}
             >
                 {props.children(state)}
                 <Show when={state.error()}>{(text) => <small class="settings_error">{text()}</small>}</Show>

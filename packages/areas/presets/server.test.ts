@@ -4,11 +4,19 @@ import { presetsArea } from './server.ts';
 import type { Ports, Scope } from './server.ts';
 import type { AnyPreset } from './protocol.ts';
 
+const preset = (name: string, settings: Record<string, unknown>): AnyPreset => ({
+    key: name,
+    name,
+    settings,
+    statements: [],
+    group: 'other',
+});
+
 function world() {
     let range = { from: 'default', to: 'user' };
     const scopes: Scope[] = [];
     const applied: string[] = [];
-    let all: AnyPreset[] = [{ name: 'A', settings: { x: 1 } }];
+    let all: AnyPreset[] = [preset('A', { x: 1 })];
     const ports: Ports = {
         scopeOf: async (context) => ({
             ...context,
@@ -17,7 +25,12 @@ function world() {
         }),
         all: async () => structuredClone(all),
         create: async (_scope, name, from) => {
-            all.push({ name, settings: from === null ? {} : { from } });
+            all.push(preset(name, from === null ? {} : { from }));
+            return null;
+        },
+        builtIn: () => [{ id: 'instruct/ChatML', name: 'ChatML', label: 'Instruct' }],
+        createBuiltIn: async (_user, name, id) => {
+            all.push(preset(name, { builtIn: id }));
             return null;
         },
         renamePreset: async (_user, name, to) => {
@@ -31,7 +44,7 @@ function world() {
             return null;
         },
         putPreset: async (_user, name, settings) => {
-            all = [...all.filter((p) => p.name !== name), { name, settings }];
+            all = [...all.filter((p) => p.name !== name), preset(name, settings)];
             return null;
         },
         applyPreset: async (scope, name, show) => {
@@ -42,7 +55,7 @@ function world() {
         },
         importUpstream: async (_user, kind, name, file) => {
             if (kind === 'preset' && Object.keys(file).length === 0) return { refused: 'Empty.' };
-            all = [...all.filter((p) => p.name !== name), { name, settings: { ...file } }];
+            all = [...all.filter((p) => p.name !== name), preset(name, { ...file })];
             return { warnings: name === 'Lossy' ? ['part left out'] : [] };
         },
         exportUpstream: async (_scope, kinds) => Object.fromEntries(kinds.map((kind) => [kind, { name: 'A' }])),
@@ -77,6 +90,8 @@ test('creates, renames, imports and deletes in the list of every preset', async 
         changed: ['presets', 'settings'],
     });
     expect(w.all().find((p) => p.name === 'B')?.settings).toEqual({ from: 'user' });
+    await w.act('presets.all.create', { name: 'D', builtIn: 'instruct/ChatML' });
+    expect(w.all().find((p) => p.name === 'D')?.settings).toEqual({ builtIn: 'instruct/ChatML' });
     await w.act('presets.all.rename', { name: 'B', to: 'C' });
     expect(await w.act('presets.all.import', { name: 'C', settings: { y: 2 }, overwrite: false })).toHaveProperty(
         'rejected',
@@ -84,7 +99,7 @@ test('creates, renames, imports and deletes in the list of every preset', async 
     await w.act('presets.all.import', { name: 'C', settings: { y: 2 }, overwrite: true });
     expect(w.all().find((p) => p.name === 'C')?.settings).toEqual({ y: 2 });
     await w.act('presets.all.delete', { name: 'C' });
-    expect(w.all().map((p) => p.name)).toEqual(['A']);
+    expect(w.all().map((p) => p.name)).toEqual(['A', 'D']);
 });
 
 test("switches a preset on in the tab's chat and range, never at the defaults", async () => {

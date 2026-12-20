@@ -1,6 +1,7 @@
 A preset is a settings level that only applies where something switches it on. This
-area manages the list: `PresetList` creates, renames, deletes, imports and exports presets. Switching a preset on or
-off belongs to the settings level slider (`settings.switch`), at the top of the tab's range.
+area manages the list: `PresetList` is the Presets page, which creates, renames, deletes, imports, exports and edits
+presets, and switches one on or off at the top of the tab's range (`settings.switch`). The level slider has no
+preset positions: a preset's values show at the level switching it on.
 
 `presets.all.switchOn` switches a preset on first at the top of the tab's range; that level's own statements still
 win. The NovelAI model's default preset is switched on this way. `presets.upstream.import` switches its preset on the

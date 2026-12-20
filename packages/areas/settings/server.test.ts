@@ -1,5 +1,6 @@
 import type { ChatOwner } from '@st/protocol';
-import { LEVELS, LIMITS, levelsIn, rangeWithin, samplerSelectOf } from './protocol.ts';
+import * as v from 'valibot';
+import { LEVELS, LIMITS, actions, levelsIn, rangeWithin, samplerSelectOf } from './protocol.ts';
 import type { HeldSettings, Level, LevelRange, PresentLevel, SettingsView, Statement } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { settingsArea } from './server.ts';
@@ -140,11 +141,11 @@ function world() {
     return { levels, writes, batches, switches, models, lists, connection, view, act };
 }
 
-// Tab levels, plus the chat and owner levels when a chat is open.
+// Tab levels, plus the chat and owner levels when a chat is open. The tab reads preset p1.
 function presentLevels(chat: boolean, owner: ChatOwner | null): PresentLevel[] {
     const owners: Level[] = owner === null ? [] : 'avatar' in owner ? ['character'] : ['group'];
     const levels: Level[] = ['default', 'preset:p1', 'user', ...owners, ...(chat ? (['chat'] as const) : []), 'tab'];
-    return levels.map((level) => ({ level, name: null }));
+    return levels.map((level) => (level === 'preset:p1' ? { level, name: null, on: true } : { level, name: null }));
 }
 
 function viewStatePorts(): Pick<Ports, 'viewState' | 'setViewState'> {
@@ -538,4 +539,30 @@ test('moves and removes a statement only on the list as it was shown', async () 
         rejected: 'Defaults can’t be changed.',
     });
     expect((await w.view()).statements).toBeNull();
+});
+
+test('names the narrowest level switching each preset on, and never reads a range ending on a preset', async () => {
+    const w = world();
+    const on = (value: boolean) => ({ set: true, aspect: 'on:preset:p1', value });
+    expect((await w.view()).switches).toEqual({});
+    w.lists['user'] = [on(true)];
+    w.lists['character'] = [on(false)];
+    expect((await w.view()).switches).toEqual({ 'preset:p1': 'user' });
+    w.lists['chat'] = [on(true)];
+    expect((await w.view()).switches).toEqual({ 'preset:p1': 'chat' });
+    await w.act('settings.range', { from: 'default', to: 'preset:p1' });
+    expect((await w.view()).range).toEqual({ from: 'default', to: 'user' });
+});
+
+test("edits a preset's statements when named, not the range's top level", async () => {
+    const w = world();
+    const statement = { set: { key: 'name', equals: 'chat/temperature' }, aspect: 'value', value: 0.5 };
+    expect(await w.act('settings.statements.add', { statement, level: 'preset:p1' })).toEqual({
+        changed: ['settings'],
+    });
+    expect(w.lists['preset:p1']).toEqual([statement]);
+    expect(w.lists['user']).toBeUndefined();
+    await w.act('settings.statements.remove', { at: 0, saw: statement, level: 'preset:p1' });
+    expect(w.lists['preset:p1']).toEqual([]);
+    expect(v.safeParse(actions['settings.statements.add'], { statement, level: 'user' }).success).toBe(false);
 });

@@ -1,0 +1,185 @@
+.presets-page {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    gap: 5px;
+    min-height: 0;
+    padding: 5px;
+    overflow: hidden;
+}
+
+.presets-header,
+.presets-page > .settings_level_range,
+.presets-page > .presets-notice {
+    flex-shrink: 0;
+}
+
+.presets-header,
+.presets-detail-header,
+.presets-detail-switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+}
+
+.presets-notice {
+    color: var(--SmartThemeQuoteColor);
+}
+
+.presets-columns {
+    display: flex;
+    flex-grow: 1;
+    gap: 10px;
+    min-height: 0;
+}
+
+.presets-list-column,
+.presets-open-column {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    min-height: 0;
+}
+
+.presets-list-column {
+    flex: 0 0 clamp(240px, 32%, 380px);
+}
+
+.presets-open-column {
+    flex: 1 1 0;
+    overflow-y: auto;
+}
+
+/* The list scrolls in its own pane, so the page is never taller than the screen. */
+.presets-list {
+    flex-grow: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.presets-section {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 4px;
+}
+
+.presets-section-title {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    width: 100%;
+    padding: 3px 2px;
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: calc(var(--mainFontSize) * 0.85);
+    opacity: 0.8;
+    text-align: start;
+}
+
+.presets-group-toggle {
+    cursor: pointer;
+}
+
+.presets-group-count {
+    margin-left: auto;
+    opacity: 0.7;
+}
+
+.presets-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 2px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.presets-row:hover,
+.presets-row:focus-visible {
+    background-color: var(--white30a);
+}
+
+.presets-row[aria-current='true'] {
+    background-color: var(--white20a);
+}
+
+.presets-row-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.presets-row .settings_level_name {
+    flex-shrink: 0;
+    font-size: calc(var(--mainFontSize) * 0.8);
+    opacity: 0.8;
+}
+
+.presets-detail,
+.presets-create {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.presets-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.preset_statement_list {
+    margin: 0;
+    padding-left: 1.6em;
+}
+
+.preset_statement,
+.preset_statement_add {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+}
+
+.preset_statement_what {
+    flex: 0 1 40%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.preset_statement_value,
+.preset_statement_how,
+.preset_statement_new_setting,
+.preset_statement_new_value {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+}
+
+/* Narrow screens: the open preset stacks under the list, which keeps its own bounded scroll. */
+@media screen and (max-width: 768px) {
+    .presets-page {
+        overflow-y: auto;
+    }
+
+    .presets-columns {
+        flex-direction: column;
+        flex-grow: 0;
+    }
+
+    .presets-list-column {
+        flex: none;
+        max-height: 50vh;
+    }
+
+    .presets-open-column {
+        flex: none;
+        overflow-y: visible;
+    }
+}

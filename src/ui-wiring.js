@@ -9,7 +9,7 @@ import { OPTION_FIELDS, backgroundsArea } from '@st/backgrounds/server';
 import { settingsArea } from '@st/settings/server';
 import { FULL_RANGE, PLACES } from '@st/settings/protocol';
 import { presetsArea } from '@st/presets/server';
-import { VIEW as PRESETS_VIEW } from '@st/presets/protocol';
+import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
 import { heldOf } from './settings-held.js';
 import { coveredBy } from './settings-model/interface-places.js';
@@ -944,6 +944,7 @@ const pageOf = (spec, area) => (area.subject ? { ...spec, subject: area.subject 
 export const tabs = tabsArea(tabPorts, [
     pageOf(RECENT_HISTORY_PAGE, recentHistory.area),
     pageOf(BACKGROUNDS_PAGE, backgrounds),
+    PRESETS_PAGE,
     pageOf(USAGE_STATS_PAGE, usageStats.area),
     pageOf(HELP_PAGE, help),
     pageOf(NAME_STYLES_PAGE, nameStyles.area),

@@ -3,9 +3,11 @@
 }
 
 /* Settings level colors, from the Okabe–Ito palette. Preset, user, character and chat are settled; group reuses
-   character's position and color; device, world, bookmarks and tab are provisional. The default level has no color. */
+   character's position and color; device, world, bookmarks and tab are provisional. Model is provisional and outside
+   the palette, which has no color left. The default level has no color. */
 :root {
     --settings-level-preset: #009e73;
+    --settings-level-model: #8c7ae6;
     --settings-level-user: #0072b2;
     --settings-level-device: #56b4e9;
     --settings-level-world: #f0e442;
@@ -21,6 +23,10 @@
 
 :is([data-level^="preset:"], [data-settings-level^="preset:"]) {
     --settings-level-color: var(--settings-level-preset);
+}
+
+:is([data-level="model"], [data-settings-level="model"]) {
+    --settings-level-color: var(--settings-level-model);
 }
 
 :is([data-level="user"], [data-settings-level="user"]) {

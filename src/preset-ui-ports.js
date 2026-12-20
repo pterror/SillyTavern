@@ -6,7 +6,9 @@ import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 import { connectionAt, templateOf } from './settings-held.js';
 import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
-import { settingAtPage } from '../public/scripts/setting-schemas.js';
+import { schemaOf, settingAtPage } from '../public/scripts/setting-schemas.js';
+import { presetGroupOf } from '@st/presets/protocol';
+import { bundledPresetPorts } from './bundled-preset-ports.js';
 import { valueToUpstream } from '../public/scripts/upstream-values.js';
 
 /** @typedef {import('@st/presets/protocol').UpstreamKind} UpstreamKind */
@@ -85,7 +87,10 @@ function upstreamFileOf(settings, kind) {
 export const presetPorts = {
     async all(scope) {
         return documentOf(scope.user).presets()
-            .map(preset => ({ name: preset.name, settings: structuredClone(singlesOf(preset)) }))
+            .map(preset => {
+                const settings = structuredClone(singlesOf(preset));
+                return { key: preset.key, name: preset.name, settings, statements: structuredClone(preset.statements), group: presetGroupOf(Object.keys(settings), schemaOf) };
+            })
             .sort((a, b) => a.name.localeCompare(b.name));
     },
     async create(scope, name, from) {
@@ -95,6 +100,8 @@ export const presetPorts = {
         await document.writePresets({ put: [{ key: crypto.randomUUID(), name, statements }] });
         return null;
     },
+    builtIn: () => bundledPresetPorts.sources(),
+    createBuiltIn: (user, name, id) => bundledPresetPorts.createFrom(user, name, id),
     async renamePreset(user, name, to) {
         const document = documentOf(user);
         const preset = document.presets().find(p => p.name === name);

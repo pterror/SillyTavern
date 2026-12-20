@@ -1,8 +1,9 @@
-import { For, Show, createSignal } from 'solid-js';
-import { VIEW, isPredicate } from '../protocol.ts';
-import type { Cycle, Predicate, SettingsView, Statement } from '../protocol.ts';
+import { For, Show, createMemo, createSignal } from 'solid-js';
+import { FIELDS, VIEW, fieldOfSetting, isPredicate } from '../protocol.ts';
+import type { Cycle, Field, Predicate, PresetLevel, SettingsView, Statement } from '../protocol.ts';
 import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
+import { levelName } from '@st/protocol/levels';
 import { typedValue } from './place.tsx';
 
 // Display text: a setting name, a comma-separated list of names, or the predicate as JSON.
@@ -148,5 +149,165 @@ export function Statements() {
                 <Show when={error()}>{(text) => <small class="settings_error">{text()}</small>}</Show>
             </div>
         </Show>
+    );
+}
+
+const FAMILY_NAMES: Record<Field['family'], string> = {
+    cc: 'Chat Completion',
+    textgen: 'Text Completion',
+    common: '',
+    worldInfo: 'World Info',
+};
+
+// Setting names of a predicate listing names, else null.
+function namesOf(set: Predicate): string[] | null {
+    if (typeof set === 'object' && 'key' in set && set.key === 'name' && 'equals' in set) return [String(set.equals)];
+    if (typeof set === 'object' && 'or' in set) {
+        const names = set.or.map(namesOf);
+        return names.every((list) => list !== null) ? names.flat() : null;
+    }
+    return null;
+}
+
+const labelOf = (name: string) => fieldOfSetting(name)?.label ?? name;
+const valueText = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
+
+// Editor for a preset's statements, labeled by setting label rather than key. A value edit keeps the statement's
+// place: `settings.statements.add` prepends, so the edited statement is moved back.
+export function PresetStatements(props: { level: PresetLevel; statements: readonly Statement[] }) {
+    const { client } = useTab();
+    const { t } = useUi();
+    const view = client.view<SettingsView>(VIEW);
+    const [error, setError] = createSignal<string | null>(null);
+    const [adding, setAdding] = createSignal('');
+    const [value, setValue] = createSignal('');
+    const nameOf = (level: string) =>
+        view()?.levels.find((present) => present.level === level)?.name ?? t(levelName(level));
+    const choices = createMemo(() =>
+        FIELDS.map((field) => ({
+            setting: field.setting,
+            label:
+                FAMILY_NAMES[field.family] === '' ? field.label : `${field.label} (${t(FAMILY_NAMES[field.family])})`,
+        })),
+    );
+    const listId = `preset-settings-${props.level.replace(/[^A-Za-z0-9]+/g, '-')}`;
+    const send = async (type: string, payload: Record<string, unknown>) => {
+        const result = await client.send(type, { ...payload, level: props.level });
+        setError(result.ok ? null : result.error);
+        return result.ok;
+    };
+    const what = (statement: Statement) => {
+        const names = namesOf(statement.set);
+        if (statement.set === true) return t('Every setting');
+        if (statement.set === false) return t('No setting');
+        return names === null ? t('Settings matching a rule') : names.map(labelOf).join(', ');
+    };
+    const how = (statement: Statement) => {
+        const { aspect, value: stated } = statement;
+        if (aspect.startsWith('on:'))
+            return `${stated === true ? t('Switches on') : t('Switches off')} ${nameOf(aspect.slice('on:'.length))}`;
+        if (aspect === 'order')
+            return `${t('Order')}: ${Array.isArray(stated) ? stated.map((level) => nameOf(String(level))).join(', ') : ''}`;
+        if (aspect.startsWith('meta:')) return `${t('Metadata')}: ${valueText(stated)}`;
+        return null;
+    };
+    const edit = async (index: number, statement: Statement, text: string) => {
+        const next = { ...statement, value: typedValue(text) };
+        if (!(await send('settings.statements.add', { statement: next }))) return;
+        if (index > 0) await send('settings.statements.move', { from: 0, to: index, saw: next });
+    };
+    const add = async () => {
+        const choice = choices().find((option) => option.label === adding().trim());
+        if (!choice) return setError(t('Pick a setting from the list.'));
+        const statement = { set: { key: 'name', equals: choice.setting }, aspect: 'value', value: typedValue(value()) };
+        if (await send('settings.statements.add', { statement })) {
+            setAdding('');
+            setValue('');
+        }
+    };
+    return (
+        <div class="preset_statements">
+            <Show when={props.statements.length > 0} fallback={<small>{t('This preset sets nothing yet.')}</small>}>
+                <ol class="preset_statement_list">
+                    <For each={props.statements}>
+                        {(statement, index) => (
+                            <li class="preset_statement" data-index={index()}>
+                                <span class="preset_statement_what" title={what(statement)}>
+                                    {what(statement)}
+                                </span>
+                                <Show
+                                    when={how(statement)}
+                                    fallback={
+                                        <input
+                                            class="text_pole preset_statement_value"
+                                            aria-label={what(statement)}
+                                            value={valueText(statement.value)}
+                                            onChange={(event) =>
+                                                void edit(index(), statement, event.currentTarget.value)
+                                            }
+                                        />
+                                    }
+                                >
+                                    {(text) => <small class="preset_statement_how">{text()}</small>}
+                                </Show>
+                                <i
+                                    class="fa-solid fa-arrow-up right_menu_button preset_statement_up"
+                                    title={t('Closer')}
+                                    onClick={() =>
+                                        index() > 0 &&
+                                        void send('settings.statements.move', {
+                                            from: index(),
+                                            to: index() - 1,
+                                            saw: statement,
+                                        })
+                                    }
+                                />
+                                <i
+                                    class="fa-solid fa-arrow-down right_menu_button preset_statement_down"
+                                    title={t('Farther')}
+                                    onClick={() =>
+                                        index() < props.statements.length - 1 &&
+                                        void send('settings.statements.move', {
+                                            from: index(),
+                                            to: index() + 1,
+                                            saw: statement,
+                                        })
+                                    }
+                                />
+                                <i
+                                    class="fa-solid fa-trash-can right_menu_button preset_statement_remove"
+                                    title={t('Remove')}
+                                    onClick={() =>
+                                        void send('settings.statements.remove', { at: index(), saw: statement })
+                                    }
+                                />
+                            </li>
+                        )}
+                    </For>
+                </ol>
+            </Show>
+            <div class="preset_statement_add">
+                <input
+                    class="text_pole preset_statement_new_setting"
+                    list={listId}
+                    placeholder={t('Setting')}
+                    value={adding()}
+                    onInput={(event) => setAdding(event.currentTarget.value)}
+                />
+                <datalist id={listId}>
+                    <For each={choices()}>{(choice) => <option value={choice.label} />}</For>
+                </datalist>
+                <input
+                    class="text_pole preset_statement_new_value"
+                    placeholder={t('Value (JSON, or text)')}
+                    value={value()}
+                    onInput={(event) => setValue(event.currentTarget.value)}
+                />
+                <button type="button" class="menu_button preset_statement_new" onClick={() => void add()}>
+                    {t('Add')}
+                </button>
+            </div>
+            <Show when={error()}>{(text) => <small class="settings_error">{text()}</small>}</Show>
+        </div>
     );
 }

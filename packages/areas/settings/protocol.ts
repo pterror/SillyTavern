@@ -124,7 +124,18 @@ export const VIEW = 'settings';
 // Cascade levels, broadest first. `group` and `character` share a position since a tab has
 // at most one chat owner. Each preset is its own level `preset:<key>`, placed where the cascade reads it: by default
 // broader than `user`. A preset no level switches on is placed broader still, so it remains editable.
-export const LEVELS = ['default', 'user', 'device', 'world', 'group', 'character', 'bookmarks', 'chat', 'tab'] as const;
+export const LEVELS = [
+    'default',
+    'model',
+    'user',
+    'device',
+    'world',
+    'group',
+    'character',
+    'bookmarks',
+    'chat',
+    'tab',
+] as const;
 export type PresetLevel = `preset:${string}`;
 export type Level = (typeof LEVELS)[number] | PresetLevel;
 // `from` is the broader end.
@@ -231,6 +242,8 @@ export type SettingsView = {
     places: Record<string, string[]>;
     // Per level, places containing a setting one of its statements is about.
     touches: Partial<Record<Level, string[]>>;
+    // Per preset the tab reads, the narrowest level whose statements switch it on (possibly another preset).
+    switches: Partial<Record<PresetLevel, Level>>;
     // Settings whose order, switches or metadata don't converge, as read at the cycle's first repeat.
     cycles: Cycle[];
     // Statements of `range.to`, closest-wins first; null when `range.to` is `default`.
@@ -253,16 +266,15 @@ export function samplerSelectOf(
     return view.samplerSelects[backend] ?? { manual: false, visible: [] };
 }
 
+const presetLevel = v.custom<PresetLevel>((level) => typeof level === 'string' && isPresetLevel(level));
+
 export const actions = {
     'settings.set': v.object({ path: v.string(), value: v.unknown() }),
     'settings.unset': v.object({ path: v.string() }),
     'settings.reset': v.object({ path: v.string() }),
     'settings.range': v.object({ from: v.custom<Level>(isLevel), to: v.custom<Level>(isLevel) }),
     // At the range's top level. A preset switched on is read before presets that level switched on earlier.
-    'settings.switch': v.object({
-        level: v.custom<PresetLevel>((level) => typeof level === 'string' && isPresetLevel(level)),
-        on: v.boolean(),
-    }),
+    'settings.switch': v.object({ level: presetLevel, on: v.boolean() }),
     'settings.fitContext': v.object({ size: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
     'settings.neutralize': v.object({}),
     'settings.samplers': v.object({
@@ -271,15 +283,20 @@ export const actions = {
         visible: v.optional(v.array(v.picklist(SAMPLER_NAMES))),
     }),
     'settings.samplers.reset': v.object({ backend: v.optional(v.string()) }),
-    // Edit statements of the range's top level. move/remove are rejected unless the statement at the index equals
-    // `saw`. add prepends, replacing any statement with the same set and aspect.
+    // Edit statements of preset `level`, else of the range's top level. move/remove are rejected unless the statement
+    // at the index equals `saw`. add prepends, replacing any statement with the same set and aspect.
     'settings.statements.move': v.object({
         from: v.pipe(v.number(), v.integer()),
         to: v.pipe(v.number(), v.integer()),
         saw: statement,
+        level: v.optional(presetLevel),
     }),
-    'settings.statements.remove': v.object({ at: v.pipe(v.number(), v.integer()), saw: statement }),
-    'settings.statements.add': v.object({ statement }),
+    'settings.statements.remove': v.object({
+        at: v.pipe(v.number(), v.integer()),
+        saw: statement,
+        level: v.optional(presetLevel),
+    }),
+    'settings.statements.add': v.object({ statement, level: v.optional(presetLevel) }),
     'settings.samplers.import': v.record(v.string(), v.object({ manual: v.boolean(), visible: v.array(v.string()) })),
 } satisfies ActionSchemas;
 
