@@ -16,7 +16,10 @@ process.chdir(ROOT);
 const { setConfigFilePath } = await import('../src/util.js');
 setConfigFilePath(path.join(ROOT, 'default', 'config.yaml'));
 const { loadEngine } = await import('../engine/load.js');
-const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('../src/user-stores.js');
+const { STORE_DIR } = await import('../src/user-stores.js');
+const { LibraryEngine } = await import('../src/library-engine.js');
+const { ChatEngine } = await import('../src/chat-engine.js');
+const { libraryPeople } = await import('../src/chat-people.js');
 const { CHAT_STATEMENTS, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { ANY_SETTING, readAlong, resolveField, singleOf } = await import('../src/settings-cascade.js');
 const { presetsIn } = await import('../src/settings-model/presets.js');
@@ -25,7 +28,6 @@ const { readUserModel } = await import('../src/settings-model/user-store.js');
 const { BOOKMARK_FIELD, DEVICE_FIELDS, PLACE_FIELD } = await import('../src/settings-places.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_SECRET, CONNECTION_TYPE, CONNECTION_URL } = await import('../public/scripts/settings.js');
-setStoreEngine(() => loadEngine().binding);
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */
 
@@ -82,29 +84,62 @@ async function* entitiesOf(lib, type) {
     }
 }
 
-/** Chat statement lists: each chat's root and its messages'. @param {any} store */
-async function* chatLists(store) {
+/**
+ * `each` of `items`, `size` at a time, results in order.
+ * @template T, R
+ * @param {T[]} items
+ * @param {number} size
+ * @param {(item: T) => Promise<R>} each
+ * @returns {Promise<R[]>}
+ */
+async function batched(items, size, each) {
+    /** @type {R[]} */
+    const out = [];
+    for (let at = 0; at < items.length; at += size) out.push(...await Promise.all(items.slice(at, at + size).map(each)));
+    return out;
+}
+
+/**
+ * A chat's statement lists: its root's, then its messages', breadth first. No query finds the messages holding a list,
+ * so every message's active changes are read, a depth's together.
+ * @param {any} store
+ * @param {any} owner character or group entity
+ * @returns {Promise<{ lists: { list: Statement[], label: string }[], messages: number }>}
+ */
+async function treeLists(store, owner) {
     const { lib, chats } = store;
-    for (const type of [TYPE.character, TYPE.group]) {
-        for await (const owner of entitiesOf(lib, type)) {
-            const tree = owner.id;
-            const label = `chat ${q(owner.key)}`;
-            const root = JSON.parse((await lib.store.chatQuery('state', { tree })).find((/** @type {any} */ e) => e.field === CHAT_STATEMENTS)?.json ?? 'null');
-            if (Array.isArray(root)) yield { list: root, label };
-            /** @type {(bigint | null)[]} */
-            const queue = [null];
-            while (queue.length) {
-                const parent = /** @type {bigint | null} */ (queue.shift());
-                for (const message of await chats.children(tree, parent)) {
-                    queue.push(message);
-                    const field = chatStatementsAt(message);
-                    if (!(await lib.store.chatQuery('activeChanges', { message })).some((/** @type {{ key: unknown }} */ c) => c.key === field)) continue;
-                    const list = JSON.parse((await lib.store.chatQuery('state', { tree, at: message })).find((/** @type {any} */ e) => e.field === field)?.json ?? 'null');
-                    if (Array.isArray(list)) yield { list, label: `${label} message ${q(chats.externalId((await chats.stored([message])).get(message)))}` };
-                }
-            }
+    const tree = owner.id;
+    const label = `chat ${q(owner.key)}`;
+    const lists = [];
+    let count = 0;
+    const root = JSON.parse((await lib.store.chatQuery('state', { tree })).find((/** @type {any} */ e) => e.field === CHAT_STATEMENTS)?.json ?? 'null');
+    if (Array.isArray(root)) lists.push({ list: root, label });
+    /** @type {(bigint | null)[]} */
+    let level = [null];
+    while (level.length) {
+        const messages = (await batched(level, 64, parent => chats.children(tree, parent))).flat();
+        count += messages.length;
+        const changes = await batched(messages, 64, message => lib.store.chatQuery('activeChanges', { message }));
+        for (const [i, message] of messages.entries()) {
+            const field = chatStatementsAt(message);
+            if (!changes[i].some((/** @type {{ key: unknown }} */ c) => c.key === field)) continue;
+            const list = JSON.parse((await lib.store.chatQuery('state', { tree, at: message })).find((/** @type {any} */ e) => e.field === field)?.json ?? 'null');
+            if (Array.isArray(list)) lists.push({ list, label: `${label} message ${q(chats.externalId((await chats.stored([message])).get(message)))}` });
         }
+        level = messages;
     }
+    return { lists, messages: count };
+}
+
+/**
+ * Every chat's statement lists, by character then group, and the number of chats and messages read.
+ * @param {any} store
+ */
+async function chatLists(store) {
+    const owners = [];
+    for (const type of [TYPE.character, TYPE.group]) for await (const owner of entitiesOf(store.lib, type)) owners.push(owner);
+    const read = await batched(owners, 8, owner => treeLists(store, owner));
+    return { lists: read.flatMap(each => each.lists), chats: owners.length, messages: read.reduce((sum, each) => sum + each.messages, 0) };
 }
 
 /** @param {any} store @param {string} handle */
@@ -152,7 +187,9 @@ async function diagnose(store, handle) {
             if (Array.isArray(list)) for (const line of says(list, nameOf)) console.log(`bookmark ${q(marks.key)} ${value.field}: ${line}`);
         }
     }
-    for await (const { list, label } of chatLists(store)) for (const line of says(list, nameOf)) console.log(`${label}: ${line}`);
+    const chats = await chatLists(store);
+    for (const { list, label } of chats.lists) for (const line of says(list, nameOf)) console.log(`${label}: ${line}`);
+    console.log(`read ${chats.chats} chats, ${chats.messages} messages`);
 }
 
 const handles = fs.readdirSync(dataRoot).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR)));
@@ -161,11 +198,13 @@ if (holders?.length) {
     console.error(`error: stores held by ${holders.join(', ')}; stop the server first`);
     process.exit(1);
 }
-try {
-    for (const handle of handles) {
-        console.log(`user ${handle}`);
-        await diagnose(await userStore({ root: path.join(dataRoot, handle) }, handle), handle);
+// Opened without `userStore`, which resumes worldbuilding jobs (writes) and waits for them on close.
+for (const handle of handles) {
+    console.log(`user ${handle}`);
+    const lib = await LibraryEngine.open(loadEngine().binding, path.join(dataRoot, handle, STORE_DIR));
+    try {
+        await diagnose({ lib, chats: await ChatEngine.open(lib.store, libraryPeople(lib), await lib.nextIds()) }, handle);
+    } finally {
+        await lib.close();
     }
-} finally {
-    await closeUserStores();
 }
