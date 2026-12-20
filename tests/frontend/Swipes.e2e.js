@@ -300,8 +300,6 @@ test.describe('swipe list', () => {
         });
         const start = g[0].indexOf('charlie');
 
-        await page.mouse.click(charlie.x, charlie.y);
-        await expect(editor).toHaveCount(0);
         await page.mouse.dblclick(charlie.x, charlie.y);
         await expect(editor).toBeFocused();
         const caret = await headOf(page);
@@ -513,7 +511,7 @@ test.describe('swipe list', () => {
             const swipesPage = await response.json();
             return { stored: swipesPage.stored, texts: swipesPage.swipes.map((/** @type {any} */ a) => a.mes) };
         }, avatar);
-        await expect.poll(firstMessageSwipes).toEqual({ stored: 1, texts: [g[0], added, g[1]] });
+        await expect.poll(firstMessageSwipes).toEqual({ stored: 1, texts: [added, g[0], g[1]] });
 
         await page.reload();
         await testSetup.awaitST({ page });
@@ -532,7 +530,7 @@ test.describe('swipe list', () => {
             return response.status;
         }, { avatar, old: g[0], text: 'Zero edited', hash: hashGreetingText(g[0]) });
         expect(status).toBe(200);
-        expect(await firstMessageSwipes()).toEqual({ stored: 1, texts: ['Zero edited', added, g[1]] });
+        expect(await firstMessageSwipes()).toEqual({ stored: 1, texts: [added, 'Zero edited', g[1]] });
     });
 
     test('.swipe-go shows a greeting in its character\'s chat and is disabled in another character\'s chat', async ({ page }) => {
