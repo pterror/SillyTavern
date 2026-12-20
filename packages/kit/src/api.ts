@@ -175,6 +175,25 @@ export type ButtonProps = {
     /** Draws a registered command instead: its label, icon and keys, and runs it. */
     command?: string | undefined;
 };
+/** A menu item: an action of its own, or a registered command (its label, icon and keys, run when chosen). */
+export type MenuAction =
+    | {
+          readonly label: Text;
+          readonly icon?: IconName | undefined;
+          readonly tone?: Tone | undefined;
+          readonly disabled?: boolean | undefined;
+          readonly onPress: () => PromiseLike<unknown> | void;
+      }
+    | { readonly command: string };
+export type MenuButtonProps = {
+    /** Always given: the button's accessible name, and its tooltip when icon-only. */
+    label: Text;
+    icon?: IconName | undefined;
+    iconOnly?: boolean | undefined;
+    disabled?: boolean | undefined;
+    /** While a chosen item's promise runs the button is busy and opens no menu; a rejection shows as a note at it. */
+    items: readonly MenuAction[];
+};
 export type StatusProps = {
     tone: StatusTone;
     text: Text;
@@ -208,6 +227,7 @@ export declare const ChipsField: (props: ChipsFieldProps) => View;
 export declare const ColorField: (props: ColorFieldProps) => View;
 
 export declare const Button: (props: ButtonProps) => View;
+export declare const MenuButton: (props: MenuButtonProps) => View;
 export declare const Status: (props: StatusProps) => View;
 export declare const Help: (props: HelpProps) => View;
 export declare const Note: (props: NoteProps) => View;

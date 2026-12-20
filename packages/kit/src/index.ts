@@ -16,6 +16,7 @@ import {
     Stack as DrawStack,
 } from './layout.tsx';
 import { LevelRange as DrawLevelRange } from './level-range.tsx';
+import { MenuButton as DrawMenuButton } from './menu-button.tsx';
 import { NumberField as DrawNumberField } from './number-field.tsx';
 import { Picker as DrawPicker } from './picker.tsx';
 import { RangeField as DrawRangeField } from './range-field.tsx';
@@ -57,6 +58,7 @@ export const ChipsField: typeof Api.ChipsField = component(DrawChipsField);
 export const ColorField: typeof Api.ColorField = component(DrawColorField);
 
 export const Button: typeof Api.Button = component(DrawButton);
+export const MenuButton: typeof Api.MenuButton = component(DrawMenuButton);
 export const Status: typeof Api.Status = component(DrawStatus);
 export const Help: typeof Api.Help = component(DrawHelp);
 export const Note: typeof Api.Note = component(DrawNote);

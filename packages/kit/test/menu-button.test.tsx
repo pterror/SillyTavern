@@ -1,0 +1,64 @@
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+import { text } from '@st/protocol/text';
+import { MenuButton } from '../src/menu-button.tsx';
+import { mount, nameOf, press } from './mount.tsx';
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+const itemsOf = (host: Element) => [...host.querySelectorAll('[role=menuitem]')];
+
+test('MenuButton opens by keyboard on its first item, runs the chosen action or command, and gives focus back', async () => {
+    const renamed = vi.fn();
+    const run = vi.fn();
+    const m = mount(
+        () => (
+            <MenuButton
+                label={text`Actions`}
+                icon="more"
+                iconOnly
+                items={[
+                    { label: text`Rename`, onPress: renamed },
+                    { label: text`Archive`, disabled: true, onPress: () => undefined },
+                    { command: 'chat.new' },
+                ]}
+            />
+        ),
+        { 'chat.new': { label: text`New chat`, icon: 'add', run } },
+    );
+    cleanups.push(m.dispose);
+    const button = m.host.querySelector('button')!;
+    expect(nameOf(button)).toBe('Actions');
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
+    press(button, 'Enter');
+    await vi.waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('true'));
+    expect(itemsOf(m.host).map(nameOf)).toEqual(['Rename', 'Archive', 'New chat']);
+    expect(itemsOf(m.host)[1]!.getAttribute('aria-disabled')).toBe('true');
+    expect(itemsOf(m.host)[2]!.querySelector('kbd')?.textContent).toBe('Ctrl+K');
+    await vi.waitFor(() => expect(document.activeElement).toBe(itemsOf(m.host)[0]));
+    press(document.activeElement!, 'Enter');
+    await vi.waitFor(() => expect(renamed).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(document.activeElement).toBe(button));
+    press(button, 'ArrowUp');
+    await vi.waitFor(() => expect(document.activeElement).toBe(itemsOf(m.host)[2]));
+    press(document.activeElement!, 'Enter');
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+});
+
+test('a MenuButton whose chosen action is refused shows why at the button', async () => {
+    const m = mount(() => (
+        <MenuButton
+            label={text`Actions`}
+            items={[{ label: text`Delete`, tone: 'danger', onPress: () => Promise.reject(text`It is in use.`) }]}
+        />
+    ));
+    cleanups.push(m.dispose);
+    const button = m.host.querySelector('button')!;
+    expect(nameOf(button)).toBe('Actions');
+    press(button, 'ArrowDown');
+    await vi.waitFor(() => expect(document.activeElement).toBe(itemsOf(m.host)[0]));
+    press(document.activeElement!, 'Enter');
+    await vi.waitFor(() => expect(m.host.querySelector('[data-part=note]')?.textContent).toBe('It is in use.'));
+});
