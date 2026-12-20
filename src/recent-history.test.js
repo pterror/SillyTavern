@@ -78,7 +78,7 @@ try {
     const one = await act('recentHistory.open', { of: 'chat' });
     assert.equal(one.of, 'chat');
     assert.deepEqual(entriesOf(one), [['r5', null, 0], ['r3', { number: 1 }, 1]], 'tab position first, then lines left at message 1, excluding last-message swipes');
-    assert.deepEqual(one.entries[0].chat, { owner: { avatar: 'rex.png' }, name: 'Rex' });
+    assert.deepEqual(one.entries[0].chat, { owner: { avatar: 'rex.png' }, name: 'Rex', avatar: { images: [{ url: 'img/ai4.png', still: null }], collage: false } });
     assert.equal(one.entries[0].message.nodeId, id.r5);
     assert.equal(one.more, false);
 
