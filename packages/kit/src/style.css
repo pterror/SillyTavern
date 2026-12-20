@@ -829,4 +829,36 @@
         block-size: 100%;
         object-fit: cover;
     }
+
+    [data-kit='name-sample'] {
+        display: inline-flex;
+        align-items: center;
+    }
+
+    [data-kit='picture-crop'] {
+        display: flex;
+        flex-direction: column;
+        gap: var(--st-space-1);
+    }
+
+    [data-kit='picture-crop'] [data-part='picture'] {
+        position: relative;
+        inline-size: min(100%, 16rem);
+        aspect-ratio: 1;
+        background-size: 100% 100%;
+        border-radius: var(--st-radius);
+        overflow: hidden;
+    }
+
+    [data-kit='picture-crop'] [data-part='frame'] {
+        position: absolute;
+        border: 2px solid var(--st-accent);
+        box-shadow: 0 0 0 100vmax color-mix(in oklab, var(--st-surface) 55%, transparent);
+        cursor: move;
+        touch-action: none;
+    }
+
+    [data-kit='picture-crop'] [data-part='help'] {
+        color: var(--st-muted);
+    }
 }

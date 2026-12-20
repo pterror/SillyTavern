@@ -24,6 +24,8 @@ import {
 import { LevelRange as DrawLevelRange } from './level-range.tsx';
 import { MenuButton as DrawMenuButton } from './menu-button.tsx';
 import { Name as DrawName } from './name.tsx';
+import { NameSample as DrawNameSample } from './name-sample.tsx';
+import { PictureCrop as DrawPictureCrop } from './picture-crop.tsx';
 import { NumberField as DrawNumberField } from './number-field.tsx';
 import { Picker as DrawPicker } from './picker.tsx';
 import { RangeField as DrawRangeField } from './range-field.tsx';
@@ -95,6 +97,8 @@ export const Tabs: typeof Api.Tabs = component(DrawTabs);
 export const Dialog: typeof Api.Dialog = component(DrawDialog);
 export const Popover: typeof Api.Popover = component(DrawPopover);
 export const Name: typeof Api.Name = component(DrawName);
+export const NameSample: typeof Api.NameSample = component(DrawNameSample);
+export const PictureCrop: typeof Api.PictureCrop = component(DrawPictureCrop);
 export const UserText: typeof Api.UserText = component(DrawUserText);
 export const UserTextEditor: typeof Api.UserTextEditor = component(DrawUserTextEditor);
 export const Avatar: typeof Api.Avatar = component(DrawAvatar);

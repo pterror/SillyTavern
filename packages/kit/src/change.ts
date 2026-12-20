@@ -5,9 +5,14 @@ export type { OnChange } from './api.ts';
 /**
  * The value a control shows: what the user changed it to, until `given()` changes, then `given()`. While changes
  * `send` sent are unsettled, `given()` becoming one of them keeps the newest shown, so `given()` catching up with an
- * earlier change can't undo later ones. If the newest change sent is refused, `given()` is shown again.
+ * earlier change can't undo later ones. If the newest change sent is refused, `given()` is shown again. `same`:
+ * whether two values are one value (`given()` may hand out equal copies of what was sent).
  */
-export function drafted<T>(control: { settle: (until: PromiseLike<unknown>) => void }, given: () => T) {
+export function drafted<T>(
+    control: { settle: (until: PromiseLike<unknown>) => void },
+    given: () => T,
+    same: (a: T, b: T) => boolean = Object.is,
+) {
     const [draft, setDraft] = createSignal(() => given());
     // The newest value set while changes were unsettled, and the values sent since none was.
     const [held, setHeld] = createSignal<{ value: T; sent: readonly T[] } | null>(null);
@@ -16,7 +21,7 @@ export function drafted<T>(control: { settle: (until: PromiseLike<unknown>) => v
     const value = (): T => {
         const at = held();
         const now = given();
-        return at !== null && at.sent.some((each) => Object.is(each, now)) ? at.value : draft();
+        return at !== null && at.sent.some((each) => same(each, now)) ? at.value : draft();
     };
     const set = (next: T) => {
         setDraft(() => next);
@@ -25,7 +30,7 @@ export function drafted<T>(control: { settle: (until: PromiseLike<unknown>) => v
     // Shows `next` and sends it with `onChange`, unless it is already the given value and nothing is unsettled.
     const send = (next: T, onChange: (next: T) => PromiseLike<unknown> | void) => {
         set(next);
-        if (count === 0 && Object.is(next, given())) return;
+        if (count === 0 && same(next, given())) return;
         const until = onChange(next);
         if (until === undefined) return;
         const id = ++newest;

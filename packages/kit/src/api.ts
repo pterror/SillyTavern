@@ -4,6 +4,7 @@
 
 import type { Accessor } from 'solid-js';
 import type { Avatar as Images } from '@st/protocol';
+import type { Declaration, NameStyleState, PictureCrop as PictureCropValue } from '@st/protocol/name-styles';
 import type { Data, Text } from '@st/protocol/text';
 import type { Voice } from '@st/protocol/voice';
 
@@ -350,6 +351,25 @@ export type Anchor = { readonly [ANCHOR]: true };
 export type PopoverProps = { title: Text; anchor?: Anchor | undefined; onClose: () => void; children?: Child };
 /** `thing`: whose name style draws it. */
 export type NameProps = { name: Data; thing: string };
+/**
+ * A name in the name style of `thing` as it looks in `state` (default `rest`). `declarations`: CSS drawn over the style,
+ * a change being previewed. `picture`: the URL of the picture shown beside the name where the style shows one.
+ */
+export type NameSampleProps = {
+    name: Data;
+    thing: string;
+    state?: NameStyleState | undefined;
+    declarations?: readonly Declaration[] | undefined;
+    picture?: string | null | undefined;
+};
+/** `image`: the picture's URL. `value`: the part shown, in fractions of the picture's width and height. */
+export type PictureCropProps = {
+    label?: Text | undefined;
+    image: string;
+    value: PictureCropValue;
+    disabled?: boolean | undefined;
+    onChange: OnChange<PictureCropValue>;
+};
 declare const MARKDOWN: unique symbol;
 /**
  * Markdown written in code, from `markdown`: its static parts are markdown; its holes are words in it, a Text
@@ -460,6 +480,8 @@ export declare const Tabs: (props: TabsProps) => View;
 export declare const Dialog: (props: DialogProps) => View;
 export declare const Popover: (props: PopoverProps) => View;
 export declare const Name: (props: NameProps) => View;
+export declare const NameSample: (props: NameSampleProps) => View;
+export declare const PictureCrop: (props: PictureCropProps) => View;
 export declare const UserText: (props: UserTextProps) => View;
 export declare const UserTextEditor: (props: UserTextEditorProps) => View;
 export declare const Avatar: (props: AvatarProps) => View;
