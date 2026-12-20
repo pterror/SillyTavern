@@ -135,7 +135,9 @@
     display: none;
 }
 
+/* `flex: none`: with `overflow` set, its min-height resolves to 0, so a tall page below would shrink it away. */
 .tab-strip {
+    flex: none;
     display: flex;
     gap: 2px;
     overflow-x: auto;
