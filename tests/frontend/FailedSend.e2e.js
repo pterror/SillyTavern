@@ -192,6 +192,12 @@ test.describe('failed send (.failed_send)', () => {
         await chatBox(page).fill(lost);
         await page.locator('#send_but').click();
         await expect(page.locator('#chat .mes .mes_text', { hasText: lost })).toHaveCount(1);
+        // The reload aborts the held generate, and settlePendingSends then posts /api/chats/message/append from the
+        // unloading document. Page and context routes don't see that document's requests, so its fetch holds them.
+        await page.evaluate(() => {
+            const send = window.fetch;
+            window.fetch = (input, init) => (String(input).includes('/api/chats/message/append') ? new Promise(() => {}) : send(input, init));
+        });
         await reopen(page, avatar);
         await page.unroute('**/api/generation/generate');
         await expect(page.locator('#chat .mes.failed_send .mes_text')).toContainText(lost);
