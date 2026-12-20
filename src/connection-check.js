@@ -1,8 +1,9 @@
-import { apiOf } from './connection.js';
+import { apiOf, textTypeOf } from './connection.js';
+import { SERVER_CONTEXT_TYPES } from '@st/settings/model-limits';
 import { CONNECTION_TYPES } from '../public/scripts/connection-settings.js';
 import { knownModelName } from './backend-status.js';
 import { chatCompletionStatus } from './endpoints/backends/chat-completions.js';
-import { textCompletionStatus } from './endpoints/backends/text-completions.js';
+import { textCompletionProps, textCompletionStatus } from './endpoints/backends/text-completions.js';
 import { koboldStatus } from './endpoints/backends/kobold.js';
 import { novelStatus } from './endpoints/novelai.js';
 import { hordeStatus } from './endpoints/horde.js';
@@ -15,11 +16,15 @@ import { hordeStatus } from './endpoints/horde.js';
  * @property {({ id: string } & Record<string, unknown>)[]} models the service's model list; [] when it gives none
  * @property {string | null} error why the check failed; null when `ok`
  * @property {string[]} notes warnings that come with an `ok` check
+ * @property {number | null} context the context size the service reports for the model: a `SERVER_CONTEXT_TYPES`
+ *   server's, NovelAI's Kayra limit for the subscription tier; null when it reports none
  * @property {import('./status-reply.js').StatusReply | null} answer the status route's reply; null when there was no
  *   check
  */
 
 const NO_ANSWER = 'The service didn’t answer the status check.';
+/** NovelAI's Kayra context limit by subscription `tier` (1 Tablet, 2 Scroll, 3 Opus), as upstream's page had it. */
+const KAYRA_TIER_CONTEXT = Object.freeze(/** @type {Record<number, number>} */ ({ 1: 4096, 2: 8192, 3: 8192 }));
 const UNCHECKED = 'This service has no status check: the key is saved, but only a test message shows that it works.';
 const NO_LIST = 'The service didn’t send its model list.';
 const PROXIED = 'Requests go through the reverse proxy. A proxy you don’t run yourself can read your chats.';
@@ -66,6 +71,19 @@ export async function checkConnection(directories, connection, namesOf) {
 }
 
 /**
+ * The context size a `SERVER_CONTEXT_TYPES` server reports; null for other types, or when it reports none.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./connection.js').Connection} connection
+ * @returns {Promise<number | null>}
+ */
+async function serverContext(directories, connection) {
+    if (!SERVER_CONTEXT_TYPES.includes(textTypeOf(connection) ?? '')) return null;
+    const props = await textCompletionProps(directories, connection).catch(() => null);
+    const size = props?.default_generation_settings?.n_ctx;
+    return typeof size === 'number' && size > 0 ? size : null;
+}
+
+/**
  * The status check of `connection`'s backend, as its status route runs it.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./connection.js').Connection} connection
@@ -74,13 +92,13 @@ export async function checkConnection(directories, connection, namesOf) {
  */
 async function serviceCheck(directories, connection, namesOf) {
     /** @param {import('./status-reply.js').StatusReply} reply */
-    const failed = reply => ({ ok: false, model: null, models: [], error: messageOf(reply.body) ?? NO_ANSWER, notes: [], answer: reply });
+    const failed = reply => ({ ok: false, model: null, models: [], error: messageOf(reply.body) ?? NO_ANSWER, notes: [], answer: reply, context: null });
     /**
      * @param {string | null} model
      * @param {unknown} list
      * @param {import('./status-reply.js').StatusReply} reply
      */
-    const passed = (model, list, reply, notes = /** @type {string[]} */ ([])) => ({ ok: true, model, models: modelRecords(list), error: null, notes, answer: reply });
+    const passed = (model, list, reply, notes = /** @type {string[]} */ ([]), context = /** @type {number | null} */ (null)) => ({ ok: true, model, models: modelRecords(list), error: null, notes, answer: reply, context });
     const selected = connection.model === '' ? null : connection.model;
     switch (apiOf(connection)) {
         case 'openai': {
@@ -95,7 +113,7 @@ async function serviceCheck(directories, connection, namesOf) {
             const reply = await textCompletionStatus(directories, connection);
             const { status, body } = reply;
             if (status >= 400 || body === undefined) return failed(reply);
-            return passed(knownModelName(body.result) ?? selected, body.data, reply);
+            return passed(knownModelName(body.result) ?? selected, body.data, reply, [], await serverContext(directories, connection));
         }
         case 'kobold': {
             const reply = await koboldStatus(connection);
@@ -107,7 +125,8 @@ async function serviceCheck(directories, connection, namesOf) {
             const reply = await novelStatus(directories, connection);
             const { status, body } = reply;
             if (status >= 400 || body === undefined || body?.error) return failed(reply);
-            return passed(selected, [], reply);
+            const tierContext = connection.model.includes('kayra') ? KAYRA_TIER_CONTEXT[body.tier] ?? null : null;
+            return passed(selected, [], reply, [], tierContext);
         }
         case 'koboldhorde': {
             const reply = await hordeStatus();
@@ -115,6 +134,6 @@ async function serviceCheck(directories, connection, namesOf) {
             return passed(null, [], reply);
         }
         default:
-            return { ok: false, model: null, models: [], error: 'No service is chosen.', notes: [], answer: null };
+            return { ok: false, model: null, models: [], error: 'No service is chosen.', notes: [], answer: null, context: null };
     }
 }

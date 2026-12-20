@@ -370,40 +370,52 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
     }
 });
 
+/**
+ * The text completion server's `/props` (llama.cpp, KoboldCpp), with `chat_template_hash`; remembers its chat
+ * template. Null when the server has no text completion address or doesn't answer.
+ * @param {import('../../users.js').UserDirectoryList} directories
+ * @param {import('../../connection.js').Connection} connection
+ * @returns {Promise<any>}
+ */
+export async function textCompletionProps(directories, connection) {
+    const backend = textServerOf(connection);
+    if (!backend?.serverUrl) return null;
+    const baseUrl = trimV1(backend.serverUrl);
+    const args = {
+        headers: {},
+    };
+
+    setAdditionalHeadersByType(args.headers, backend.type, baseUrl, directories, backend.secretId);
+
+    const apiType = backend.type;
+    let propsUrl = baseUrl + '/props';
+    if (apiType === TEXTGEN_TYPES.LLAMACPP && connection.model) {
+        propsUrl += `?model=${encodeURIComponent(connection.model)}`;
+    }
+    const propsReply = await fetchOutgoing(propsUrl, args);
+
+    if (!propsReply.ok) {
+        return null;
+    }
+
+    /** @type {any} */
+    const props = await propsReply.json();
+    // TEMPORARY: llama.cpp's /props endpoint has a bug which replaces the last newline with a \0
+    if (apiType === TEXTGEN_TYPES.LLAMACPP && props.chat_template && props.chat_template.endsWith('\u0000')) {
+        props.chat_template = props.chat_template.slice(0, -1) + '\n';
+    }
+    props.chat_template_hash = createHash('sha256').update(props.chat_template).digest('hex');
+    rememberChatTemplate({ ...backend, model: connection.model }, props.chat_template);
+    return props;
+}
+
 router.post('/props', carriedSettings('server properties weren\'t loaded'), async function (request, response) {
     let server = '';
     try {
         const connection = await connectionOfRequest(request);
-        const backend = textServerOf(connection);
-        if (!backend?.serverUrl) return response.sendStatus(400);
-        server = backend.serverUrl;
-        const baseUrl = trimV1(server);
-        const args = {
-            headers: {},
-        };
-
-        setAdditionalHeadersByType(args.headers, backend.type, baseUrl, request.user.directories, backend.secretId);
-
-        const apiType = backend.type;
-        let propsUrl = baseUrl + '/props';
-        if (apiType === TEXTGEN_TYPES.LLAMACPP && connection.model) {
-            propsUrl += `?model=${encodeURIComponent(connection.model)}`;
-        }
-        const propsReply = await fetchOutgoing(propsUrl, args);
-
-        if (!propsReply.ok) {
-            return response.sendStatus(400);
-        }
-
-        /** @type {any} */
-        const props = await propsReply.json();
-        // TEMPORARY: llama.cpp's /props endpoint has a bug which replaces the last newline with a \0
-        if (apiType === TEXTGEN_TYPES.LLAMACPP && props.chat_template && props.chat_template.endsWith('\u0000')) {
-            props.chat_template = props.chat_template.slice(0, -1) + '\n';
-        }
-        props.chat_template_hash = createHash('sha256').update(props.chat_template).digest('hex');
-        rememberChatTemplate({ ...backend, model: connection.model }, props.chat_template);
-        return response.send(props);
+        server = textServerOf(connection)?.serverUrl ?? '';
+        const props = await textCompletionProps(request.user.directories, connection);
+        return props === null ? response.sendStatus(400) : response.send(props);
     } catch (error) {
         logBackendFailure(server, error, () => console.error(error));
         return response.sendStatus(500);

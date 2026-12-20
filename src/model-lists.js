@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { MODEL_SETTING, limitRecord } from '@st/settings/model-limits';
+import { MODEL_SETTING, SERVER_CONTEXT_TYPES, limitRecord } from '@st/settings/model-limits';
+
+/** `reportedContextList` values. */
+const REPORTED_CONTEXT_LISTS = [...SERVER_CONTEXT_TYPES, 'novel'];
 
 /** @typedef {import('@st/settings/model-limits').ModelRecord} ModelRecord */
 
@@ -20,13 +23,16 @@ const userOf = directories => {
  */
 const fileOf = (directories, source) => path.join(directories.root, 'model-lists', `${source}.json`);
 
+/** Chat completion sources, and the lists holding a reported context size (`reportedContextList`). */
+const kept = (/** @type {string} */ source) => Object.hasOwn(MODEL_SETTING, source) || REPORTED_CONTEXT_LISTS.includes(source);
+
 /**
  * @param {{ root: string }} directories
- * @param {string} source
+ * @param {string} source chat completion source, or a `reportedContextList`
  * @returns {readonly ModelRecord[]}
  */
 export function modelListOf(directories, source) {
-    if (!Object.hasOwn(MODEL_SETTING, source)) return [];
+    if (!kept(source)) return [];
     const user = userOf(directories);
     let list = user.lists.get(source);
     if (!list) {
@@ -54,7 +60,7 @@ export const modelListsVersion = directories => userOf(directories).version;
  * @returns {Promise<boolean>}
  */
 export async function rememberModelList(directories, source, records) {
-    if (!Object.hasOwn(MODEL_SETTING, source)) return false;
+    if (!kept(source)) return false;
     const list = records.filter(record => record !== null && typeof record === 'object').map(record => limitRecord(/** @type {ModelRecord} */ (record)));
     const text = JSON.stringify(list);
     if (JSON.stringify(modelListOf(directories, source)) === text) return false;

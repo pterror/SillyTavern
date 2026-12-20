@@ -31,7 +31,7 @@ test('a chat completion check gives the model list and the chosen model', async 
         const connection = connectionOf({ 'connection/type': 'openai_compatible', 'connection/mode': 'chat', 'connection/url': `${backend.url}/v1`, 'connection/model': 'm2' });
         const checked = await checkConnection(directories, connection, namesOf);
         const answer = { data: [{ id: 'm1' }, { id: 'm2', context_length: 9000 }] };
-        assert.deepEqual({ ...checked, answer: checked.answer?.body }, { ok: true, model: 'm2', models: answer.data, error: null, notes: [], answer });
+        assert.deepEqual({ ...checked, answer: checked.answer?.body }, { ok: true, model: 'm2', models: answer.data, error: null, notes: [], answer, context: null });
     } finally {
         await backend.close();
     }
@@ -57,7 +57,7 @@ test('a failed check says why', async () => {
         const checked = await checkConnection(directories, connection, namesOf);
         assert.equal(checked.ok, false);
         assert.equal(typeof checked.error, 'string');
-        assert.deepEqual(await checkConnection(directories, connectionOf({}), namesOf), { ok: false, model: null, models: [], error: 'No service is chosen.', notes: [], answer: null });
+        assert.deepEqual(await checkConnection(directories, connectionOf({}), namesOf), { ok: false, model: null, models: [], error: 'No service is chosen.', notes: [], answer: null, context: null });
     } finally {
         await backend.close();
     }
@@ -92,4 +92,17 @@ test('the proxy password is sent instead of the API key while a reverse proxy is
     assert.equal(connectionOf(values).secret, 'key-id', 'no proxy address');
     assert.equal(connectionOf({ ...values, 'connection/url': 'http://proxy/v1' }).secret, 'proxy-id');
     assert.equal(connectionOf({ ...values, 'connection/type': 'openai_compatible', 'connection/url': 'http://own/v1' }).secret, 'key-id', 'a type whose address is its own server');
+});
+
+test('a llama.cpp check gives the context size the server reports', async () => {
+    const backend = await serve(url => (url.startsWith('/props') ? { default_generation_settings: { n_ctx: 16384 }, chat_template: '' } : url.startsWith('/health') ? { status: 'ok' } : { data: [{ id: 'q' }] }));
+    try {
+        const checked = await checkConnection(directories, connectionOf({ 'connection/type': 'llamacpp', 'connection/url': backend.url }), namesOf);
+        assert.equal(checked.ok, true);
+        assert.equal(checked.context, 16384);
+        const vllm = await checkConnection(directories, connectionOf({ 'connection/type': 'vllm', 'connection/url': backend.url }), namesOf);
+        assert.equal(vllm.context, null, 'only SERVER_CONTEXT_TYPES report one');
+    } finally {
+        await backend.close();
+    }
 });

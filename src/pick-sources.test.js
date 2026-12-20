@@ -68,16 +68,16 @@ test('the status and the model list come from one status check, which a skipped 
         /** @type {boolean[]} */
         const checked = [];
         const models = modelsSource((_at, check) => checked.push(check.ok));
-        const [status, options] = await Promise.all([connectionStatus.run(at(values, 'v')), models.options(at(values, 'v'))]);
+        const [status, options] = await Promise.all([connectionStatus().run(at(values, 'v')), models.options(at(values, 'v'))]);
         assert.deepEqual(status.state === 'ok' && [status.model, status.notes, status.balance], ['m1', [], null], 'the loaded model');
         assert.ok(status.state === 'ok' && Array.isArray(/** @type {any} */ (status.answer)?.body?.data), 'the status route’s reply, for the drawers');
         assert.deepEqual(options, [{ value: 'm1', label: 'Model one' }, { value: 'm2', label: 'm2' }]);
         assert.deepEqual(checked, [true]);
         const checking = requests;
-        assert.notEqual(connectionStatus.key(at(values, 'v')), connectionStatus.key(at({ ...values, 'connection/url': 'http://elsewhere/v1' }, 'v')));
+        assert.notEqual(connectionStatus().key(at(values, 'v')), connectionStatus().key(at({ ...values, 'connection/url': 'http://elsewhere/v1' }, 'v')));
 
         const skipped = { ...values, 'connection/bypass_status_check': true };
-        assert.deepEqual(await connectionStatus.run(at(skipped, 'w')), { state: 'skipped' });
+        assert.deepEqual(await connectionStatus().run(at(skipped, 'w')), { state: 'skipped' });
         assert.deepEqual(await models.options(at(skipped, 'w')), []);
         assert.equal(requests, checking);
     } finally {
@@ -140,7 +140,7 @@ test('OpenRouter: models sorted and grouped by chat/sort_models and chat/group_m
         const id = new SecretManager(/** @type {any} */ ({ root, backups: root })).writeSecret('api_key_openrouter', 'sk-or-test', 'test');
         const values = { 'connection/type': 'openrouter', 'connection/mode': 'chat', 'connection/secret': id, 'chat/sort_models': 'context_length', 'chat/group_models': true };
         const models = modelsSource();
-        const [status, options] = await Promise.all([connectionStatus.run(at(values, 'or')), models.options(at(values, 'or'), /** @type {any} */ ({}))]);
+        const [status, options] = await Promise.all([connectionStatus().run(at(values, 'or')), models.options(at(values, 'or'), /** @type {any} */ ({}))]);
         assert.equal(status.state === 'ok' && status.balance, '$7.50 of $10.00 credits left');
         assert.deepEqual(options, [
             { value: 'a/big', label: 'A: Big', group: 'a' },

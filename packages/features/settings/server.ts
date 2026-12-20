@@ -40,7 +40,14 @@ import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
 import { defineFeature } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
-import { LIMITED, MINUS_ONE_BACKENDS, NO_CONNECTION, limitsOfConnection } from './model-limits.ts';
+import {
+    LIMITED,
+    MINUS_ONE_BACKENDS,
+    NO_CONNECTION,
+    contextCapOf,
+    limitsOfConnection,
+    serverContextOf,
+} from './model-limits.ts';
 import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.ts';
 
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
@@ -171,6 +178,12 @@ function rangesFor(values: Record<string, unknown>, models: ModelLists, connecti
     const ranges: Record<string, Range> = {};
     const unlocked = values['max_context_unlocked'] === true;
     for (const field of LIMITED) ranges[field.setting] = rangeOf(field, unlocked);
+    const server = serverContextOf(values, models, connection);
+    const cap = contextCapOf(models, connection);
+    const context = ranges['max_context'];
+    if (server !== null) ranges['max_context'] = { min: server, max: server, step: 1 };
+    else if (cap !== null && context !== undefined)
+        ranges['max_context'] = { ...context, max: Math.min(context.max ?? cap, cap) };
     const limits = limitsOfConnection(connection, values['chat/max_context_unlocked'] === true, models);
     ranges['chat/openai_max_context'] = { min: 512, max: limits.context, step: 1 };
     ranges['chat/temperature'] = { min: 0, max: limits.temperature, step: 0.01 };

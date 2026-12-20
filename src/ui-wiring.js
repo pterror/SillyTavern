@@ -85,6 +85,7 @@ import { messageScopeOf } from './message-scope.js';
 import { substituteNames } from './name-substitution.js';
 import { nameMacrosIn } from '../public/scripts/name-macros.js';
 import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
+import { reportedContextList } from '@st/settings/model-limits';
 import { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } from './pick-sources.js';
 import { valuesBySetting } from './settings-model/settings-compat.js';
 import { connectionOfPage } from '../public/scripts/connection-settings.js';
@@ -881,14 +882,21 @@ const worldbuildingPorts = {
 };
 
 /**
- * Keeps a chat source's model list from the connection status check, as `rememberModelLists` does for the status route.
+ * Keeps from the connection status check a chat source's model list, as `rememberModelLists` does for the status
+ * route, or the context size the service reports, in its `reportedContextList`.
  * @param {import('@st/settings/server').LiveContext} at
  * @param {import('./connection-check.js').ConnectionCheck} check
  */
 function rememberCheckedModels(at, check) {
-    const source = chatSourceOf(connectionOf(at.values));
-    if (!check.ok || source === undefined || check.models.length === 0) return;
-    rememberModelList(directoriesOf(at.context.user), source, check.models)
+    if (!check.ok) return;
+    const connection = connectionOf(at.values);
+    const source = chatSourceOf(connection);
+    const reported = reportedContextList(limitedConnectionOf(connection));
+    const [list, records] = source !== undefined ? [source, check.models]
+        : reported !== undefined && check.context !== null ? [reported, [{ id: connection.model, max_context_length: check.context }]]
+            : [undefined, []];
+    if (list === undefined || records.length === 0) return;
+    rememberModelList(directoriesOf(at.context.user), list, records)
         .then(changed => changed && ui.changed(at.context.user, SETTINGS_VIEWS))
         .catch(error => console.error('[model lists] cannot store model list:', error));
 }
@@ -904,7 +912,7 @@ const settings = settingsFeature(settingsPorts, {
         'openrouter-quantizations': openRouterQuantizationsSource,
         'nanogpt-providers': nanoGptProvidersSource,
     },
-    status: connectionStatus,
+    status: connectionStatus(rememberCheckedModels),
 });
 
 /** @type {import('@st/presets/server').Ports['scopeOf']} */

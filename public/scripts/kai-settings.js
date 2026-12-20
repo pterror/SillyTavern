@@ -10,29 +10,8 @@ import { strictContainer } from './strict-settings.js';
 // Defaults come from the setting schema.
 export const kai_settings = strictContainer('kai_settings', pageDefaults('kai_settings'));
 
-/**
- * Stable KoboldAI rejects any payload key not in this whitelist.
- * @typedef {Object.<string, boolean>} kai_flags
- */
-const kai_flags = {
-    can_use_tokenization: false,
-    can_use_stop_sequence: false,
-    can_use_streaming: false,
-    can_use_default_badwordsids: false,
-    can_use_mirostat: false,
-    can_use_grammar: false,
-    can_use_min_p: false,
-};
-
 const defaultValues = Object.freeze(pageDefaults('kai_settings'));
 
-const MIN_STOP_SEQUENCE_VERSION = '1.2.2';
-const MIN_UNBAN_VERSION = '1.2.4';
-const MIN_STREAMING_KCPPVERSION = '1.30';
-const MIN_TOKENIZATION_KCPPVERSION = '1.41';
-const MIN_MIROSTAT_KCPPVERSION = '1.35';
-const MIN_GRAMMAR_KCPPVERSION = '1.44';
-const MIN_MIN_P_KCPPVERSION = '1.48';
 const KOBOLDCPP_ORDER = [6, 0, 1, 3, 4, 2, 5];
 
 function formatKoboldUrl(value) {
@@ -213,18 +192,6 @@ const sliders = [
     },
 ];
 
-function setKoboldFlags(koboldUnitedVersion, koboldCppVersion) {
-    kai_flags.can_use_stop_sequence = versionCompare(koboldUnitedVersion, MIN_STOP_SEQUENCE_VERSION);
-    kai_flags.can_use_streaming = versionCompare(koboldCppVersion, MIN_STREAMING_KCPPVERSION);
-    kai_flags.can_use_tokenization = versionCompare(koboldCppVersion, MIN_TOKENIZATION_KCPPVERSION);
-    kai_flags.can_use_default_badwordsids = versionCompare(koboldUnitedVersion, MIN_UNBAN_VERSION);
-    kai_flags.can_use_mirostat = versionCompare(koboldCppVersion, MIN_MIROSTAT_KCPPVERSION);
-    kai_flags.can_use_grammar = versionCompare(koboldCppVersion, MIN_GRAMMAR_KCPPVERSION);
-    kai_flags.can_use_min_p = versionCompare(koboldCppVersion, MIN_MIN_P_KCPPVERSION);
-    const isKoboldCpp = versionCompare(koboldCppVersion, '1.0.0');
-    $('#koboldcpp_hint').toggleClass('displayNone', !isKoboldCpp);
-}
-
 function sortItemsByOrder(orderArray) {
     console.debug('Preset samplers order: ' + orderArray);
     const $draggableItems = $('#kobold_order');
@@ -237,11 +204,12 @@ function sortItemsByOrder(orderArray) {
 }
 
 /**
- * Gives the drawer what the server's status check (`settings.live`) of a KoboldAI server answered: its versions.
+ * Gives the drawer what the server's status check (`settings.live`) of a KoboldAI server answered: whether it is
+ * KoboldCpp, for its hint. The server keeps the versions' feature flags itself (koboldFlagsOf in src/backend-status.js).
  * @param {any} body the Kobold status route's
  */
 export function applyKoboldStatus(body) {
-    if (body?.koboldUnitedVersion) setKoboldFlags(body.koboldUnitedVersion, body.koboldCppVersion);
+    $('#koboldcpp_hint').toggleClass('displayNone', !versionCompare(body?.koboldCppVersion, '1.0.0'));
 }
 
 export function initKoboldSettings() {

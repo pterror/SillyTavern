@@ -39,19 +39,6 @@ function setNovelData(data) {
     novel_data = data;
 }
 
-export function getKayraMaxContextTokens() {
-    switch (novel_data?.tier) {
-        case 1:
-            return 4096;
-        case 2:
-            return 8192;
-        case 3:
-            return 8192;
-    }
-
-    return null;
-}
-
 function getNovelTier() {
     return nai_tiers[novel_data?.tier] ?? 'no_connection';
 }

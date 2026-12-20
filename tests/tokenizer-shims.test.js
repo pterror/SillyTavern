@@ -125,7 +125,7 @@ mock.module('../public/scripts/utils.js', () => ({
     debounce: (fn) => fn,
     getStringHash: (str) => [...String(str)].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) | 0, 7),
 }));
-mock.module('../public/scripts/kai-settings.js', () => ({ kai_flags: {}, kai_settings: { api_server: '' } }));
+mock.module('../public/scripts/kai-settings.js', () => ({ kai_settings: { api_server: '' } }));
 mock.module('../public/scripts/textgen-settings.js', () => ({
     SERVER_INPUTS: { llamacpp: '#llamacpp_api_url_text' },
     textgen_types: { OOBA: 'ooba', TABBY: 'tabby', KOBOLDCPP: 'koboldcpp', LLAMACPP: 'llamacpp', VLLM: 'vllm', APHRODITE: 'aphrodite', OLLAMA: 'ollama', OPENROUTER: 'openrouter', DREAMGEN: 'dreamgen' },

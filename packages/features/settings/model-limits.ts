@@ -448,6 +448,42 @@ export function limitsOfConnection(connection: LimitedConnection, unlocked: bool
 
 export const MINUS_ONE_BACKENDS: readonly string[] = ['vllm', 'aphrodite', 'infermaticai'];
 
+// Text completion types whose server reports its context size (`/props` `default_generation_settings.n_ctx`).
+export const SERVER_CONTEXT_TYPES: readonly string[] = ['koboldcpp', 'llamacpp'];
+
+/**
+ * The model list where the status check keeps the context size the service reports for the connection's model, as
+ * `{ id: <connection/model>, max_context_length }`: a `SERVER_CONTEXT_TYPES` server's own, or NovelAI's for the
+ * subscription tier. Undefined for other connections.
+ */
+export function reportedContextList(connection: LimitedConnection): string | undefined {
+    if (connection.api === 'novel') return 'novel';
+    return SERVER_CONTEXT_TYPES.includes(connection.textType) ? connection.textType : undefined;
+}
+
+function reportedContextOf(models: ModelLists, connection: LimitedConnection): number | null {
+    const list = reportedContextList(connection);
+    return list === undefined ? null : listed(models(list), connection.model, field('max_context_length'));
+}
+
+/**
+ * The context size `max_context` follows: the one a `SERVER_CONTEXT_TYPES` server reported, while
+ * `context_size_derived` is on; else null.
+ */
+export function serverContextOf(
+    values: Record<string, unknown>,
+    models: ModelLists,
+    connection: LimitedConnection,
+): number | null {
+    if (values['context_size_derived'] !== true || !SERVER_CONTEXT_TYPES.includes(connection.textType)) return null;
+    return reportedContextOf(models, connection);
+}
+
+/** The most `max_context` may be: NovelAI's limit for the subscription tier, where it reported one; else null. */
+export function contextCapOf(models: ModelLists, connection: LimitedConnection): number | null {
+    return connection.api === 'novel' ? reportedContextOf(models, connection) : null;
+}
+
 // Settings whose range has a `limit`, drawn as on their generated page.
 export const LIMITED: readonly Field[] = Object.keys(SETTINGS).flatMap((name) => {
     const field = pageFieldOf(name);
@@ -457,7 +493,8 @@ export const LIMITED: readonly Field[] = Object.keys(SETTINGS).flatMap((name) =>
 /**
  * `values` (by setting name) with each value outside what the connection allows moved to the nearest allowed value:
  * chat completion sizes, temperature and penalties to the model's limits, context-limited values to the locked limit
- * until unlocked, and top K's "off" (0 or -1) to the backend's. `values` itself if nothing moves.
+ * until unlocked, `max_context` to the server's context size (`serverContextOf`) or below NovelAI's (`contextCapOf`),
+ * and top K's "off" (0 or -1) to the backend's. `values` itself if nothing moves.
  */
 export function withinAllowed(
     values: Record<string, unknown>,
@@ -475,7 +512,14 @@ export function withinAllowed(
         );
     }
     const unlocked = values['max_context_unlocked'] === true;
-    for (const field of LIMITED) bounds.push([field.setting, -Infinity, rangeOf(field, unlocked).max ?? Infinity]);
+    const server = serverContextOf(values, models, connection);
+    const cap = contextCapOf(models, connection) ?? Infinity;
+    for (const field of LIMITED) {
+        const max = rangeOf(field, unlocked).max ?? Infinity;
+        if (field.setting !== 'max_context') bounds.push([field.setting, -Infinity, max]);
+        else if (server !== null) bounds.push([field.setting, server, server]);
+        else bounds.push([field.setting, -Infinity, Math.min(max, cap)]);
+    }
     const moved: [string, unknown][] = bounds.flatMap(([name, min, max]) => {
         const value = values[name];
         return typeof value === 'number' && (value < min || value > max)

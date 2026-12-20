@@ -104,17 +104,22 @@ async function balanceAt(at) {
     });
 }
 
-/** @type {StatusCheck} */
-export const connectionStatus = {
+/**
+ * The connection's status check, shown on the Connection page.
+ * @param {(at: LiveContext, check: ConnectionCheck) => void} [checked] told of each check's result
+ * @returns {StatusCheck}
+ */
+export const connectionStatus = checked => ({
     tag: 'connection',
     key: at => (bypassed(at) ? 'bypassed' : connectionKey(at)),
     async run(at) {
         if (bypassed(at)) return { state: 'skipped' };
         const check = await connectionCheckAt(at);
         if (!check.ok) return { state: 'failed', error: check.error ?? 'The status check failed.' };
+        checked?.(at, check);
         return { state: 'ok', model: check.model, notes: check.notes, balance: await balanceAt(at), answer: check.answer };
     },
-};
+});
 
 /**
  * @param {unknown} record

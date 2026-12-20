@@ -111,7 +111,6 @@ import {
 } from './scripts/chat-completion-settings.js';
 
 import {
-    getKayraMaxContextTokens,
     loadNovelSettings,
     nai_settings,
     loadNovelPreset,
@@ -1594,7 +1593,7 @@ function followConnectionStatus() {
             let shown = status.model ?? t`Connected`;
             if (reply !== null) {
                 if (main_api === 'openai') applyChatCompletionStatus(reply.body);
-                if (main_api === 'textgenerationwebui') applyTextgenStatus(reply).catch(error => console.error('applyTextgenStatus failed:', error));
+                if (main_api === 'textgenerationwebui') applyTextgenStatus(reply);
                 if (main_api === 'kobold') applyKoboldStatus(reply.body);
                 if (main_api === 'novel') shown = applyNovelStatus(reply.body);
             }
@@ -3934,14 +3933,9 @@ export function getMaxContextTokens() {
         if (nai_settings.model_novel.includes('clio')) {
             this_max_context = Math.min(max_context, 8192);
         }
+        // The subscription tier's limit bounds max_context itself (contextCapOf in @st/settings/model-limits).
         if (nai_settings.model_novel.includes('kayra')) {
             this_max_context = Math.min(max_context, 8192);
-
-            const subscriptionLimit = getKayraMaxContextTokens();
-            if (typeof subscriptionLimit === 'number' && this_max_context > subscriptionLimit) {
-                this_max_context = subscriptionLimit;
-                console.log(`NovelAI subscription limit reached. Max context size is now ${this_max_context}`);
-            }
         }
         if (nai_settings.model_novel.includes('erato')) {
             // subscriber limits coming soon
