@@ -205,7 +205,9 @@ test('commandPalette: Favorite acts on the visible tab\'s bulk selection only', 
     await showSearch(tab);
     await tab.locator('[id$="-character_search_bar"]').fill('Paletted tab');
     await expect(tabRows).toHaveCount(1);
-    // The new tab copies the opener's view, bulk mode included; the search clears its selection.
+    // A tab opened from another doesn't take its bulk selection (`selection` is `copied: false`).
+    await expect(tab.locator('[id$="-bulkEditButton"]')).toHaveAttribute('aria-pressed', 'false');
+    await tab.locator('[id$="-bulkEditButton"]').click();
     await expect(tab.locator('[id$="-bulkSelectedCount"]')).toContainText('0');
     await tabRows.and(tab.locator(`[data-avatar="${avatars[0]}"]`)).locator('input[type=checkbox]').check();
     await expect(tab.locator('[id$="-bulkSelectedCount"]')).toContainText('1');
