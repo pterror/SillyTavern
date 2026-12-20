@@ -183,7 +183,7 @@ export function playMessageSound({ force } = {}) {
 
     const audio = document.getElementById('audio_message_sound');
     if (audio instanceof HTMLAudioElement) {
-        audio.volume = 0.8;
+        audio.volume = mediaVolume();
         audio.pause();
         audio.currentTime = 0;
         audio.play();

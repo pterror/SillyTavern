@@ -2684,7 +2684,7 @@ export const MEDIA_AUTOPLAY = setting('media_autoplay', {
     default: false,
 });
 export const MEDIA_VOLUME = setting('media_volume', {
-    label: text`Media volume`,
+    label: text`Volume`,
     control: range(0, 100, 1),
     tags: ['chat', 'sounds'],
     unit: text`%`,
