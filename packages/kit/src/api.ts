@@ -366,7 +366,7 @@ export type TextDocument = {
 };
 /**
  * User text edited as chat edits a message, by the root's editor. `voice`: whose text it is, for its macros. `find`:
- * offers find and replace (long texts). `onFocus`: focus came into the editor.
+ * offers find and replace (long texts).
  */
 export type UserTextEditorProps = {
     label: Text;
@@ -374,7 +374,17 @@ export type UserTextEditorProps = {
     document: TextDocument;
     voice?: Voice | undefined;
     find?: boolean | undefined;
-    onFocus?: (() => void) | undefined;
+};
+/**
+ * Which undoable part holds focus, from `undoScopes()`: the part of the innermost `UndoScope` given it as `of` that
+ * focus is in, else null. A page's Undo and Redo act on it, as a text field's own undo acts on that field.
+ */
+export type UndoScopes<P> = { readonly focused: Accessor<P | null> };
+/** A region, or one control, belonging to the undoable `part`; it draws no box of its own. */
+export type UndoScopeProps<P> = {
+    of: UndoScopes<P>;
+    part: P;
+    children?: Child;
 };
 /** A character's or group's picture, drawn by the root as the character list draws it; `animated`: the user's setting. */
 export type AvatarProps = { label: Text; of: Images; animated: boolean };
@@ -427,6 +437,8 @@ export declare const Avatar: (props: AvatarProps) => View;
 export declare const markdown: (strings: TemplateStringsArray, ...holes: readonly (Text | Data | number)[]) => Markdown;
 /** A handle a kit part's `focus` prop takes, to focus the part later (a command's action, a choice elsewhere). */
 export declare const focusable: () => Focusable;
+export declare const undoScopes: <P>() => UndoScopes<P>;
+export declare const UndoScope: <P>(props: UndoScopeProps<P>) => View;
 /**
  * Whether `query` (trimmed, ignoring case) is in the texts as the locale words them; empty matches everything. App
  * code never holds a translated string, so searching words on screen goes through this.

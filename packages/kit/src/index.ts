@@ -46,6 +46,7 @@ import {
 } from './platform.ts';
 import { useTextMatch as textMatch } from './search.ts';
 import { Shortcut as DrawShortcut } from './shortcut.tsx';
+import { UndoScope as DrawUndoScope, undoScopes as makeUndoScopes } from './undo-scope.tsx';
 import { component } from './view.ts';
 import type * as Api from './api.ts';
 
@@ -97,6 +98,8 @@ export const UserTextEditor: typeof Api.UserTextEditor = component(DrawUserTextE
 export const Avatar: typeof Api.Avatar = component(DrawAvatar);
 export const markdown: typeof Api.markdown = markdownTag;
 export const focusable: typeof Api.focusable = makeFocusable;
+export const undoScopes: typeof Api.undoScopes = makeUndoScopes;
+export const UndoScope: typeof Api.UndoScope = component(DrawUndoScope) as typeof Api.UndoScope;
 export const useTextMatch: typeof Api.useTextMatch = textMatch;
 export const Badge: typeof Api.Badge = component(DrawBadge);
 export const Link: typeof Api.Link = component(DrawLink);

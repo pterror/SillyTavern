@@ -1,5 +1,5 @@
 /** @jsxImportSource @st/kit */
-import { Field, NumberField, RangeField, Row, Select, Switch } from '@st/kit';
+import { Field, NumberField, RangeField, Row, Select, Switch, UndoScope } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { CARD_VIEW } from '../protocol.ts';
@@ -61,18 +61,22 @@ export function NoteDepth(props: { editing: Editing }) {
     };
     return (
         <Row>
-            <Field label={text`@ Depth`}>
-                <NumberField
-                    value={depth()}
-                    min={0}
-                    max={9999}
-                    step={1}
-                    onChange={(next) => set('depth_prompt_depth', next)}
-                />
-            </Field>
-            <Field label={text`Role`}>
-                <Select value={role()} options={ROLES} onChange={(next) => set('depth_prompt_role', next)} />
-            </Field>
+            <UndoScope of={props.editing.scopes} part="depth_prompt_depth">
+                <Field label={text`@ Depth`}>
+                    <NumberField
+                        value={depth()}
+                        min={0}
+                        max={9999}
+                        step={1}
+                        onChange={(next) => set('depth_prompt_depth', next)}
+                    />
+                </Field>
+            </UndoScope>
+            <UndoScope of={props.editing.scopes} part="depth_prompt_role">
+                <Field label={text`Role`}>
+                    <Select value={role()} options={ROLES} onChange={(next) => set('depth_prompt_role', next)} />
+                </Field>
+            </UndoScope>
         </Row>
     );
 }
@@ -86,9 +90,11 @@ export function Talkativeness(props: { editing: Editing }) {
         return typeof number === 'number' && Number.isFinite(number) ? number : TALKATIVENESS_DEFAULT;
     };
     return (
-        <Field label={text`Talkativeness`} help={text`How often the character speaks in a group chat.`}>
-            <RangeField value={now()} min={0} max={1} step={0.05} onChange={(next) => set('talkativeness', next)} />
-        </Field>
+        <UndoScope of={props.editing.scopes} part="talkativeness">
+            <Field label={text`Talkativeness`} help={text`How often the character speaks in a group chat.`}>
+                <RangeField value={now()} min={0} max={1} step={0.05} onChange={(next) => set('talkativeness', next)} />
+            </Field>
+        </UndoScope>
     );
 }
 

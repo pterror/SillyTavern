@@ -472,12 +472,11 @@ test.describe('character editor page', () => {
         await page.keyboard.type('Bo');
         await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('Bo');
         expect((await storedCard(page, avatar)).data.extensions.talkativeness).toBe(0.8);
-        // Undo acts on the part changed last.
+        // Undo acts on the focused part, though creator changed later.
         await talkativeness.focus();
-        await page.keyboard.press('ArrowRight');
-        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.talkativeness).toBe(0.85);
         await page.keyboard.press('Control+z');
-        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.talkativeness).toBe(0.8);
+        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.talkativeness).not.toBe(0.8);
+        expect((await storedCard(page, avatar)).data.creator).toBe('Bo');
     });
 
     test('header Favorite and rename are saved; the tab title follows the name', async ({ page }) => {
@@ -654,10 +653,9 @@ test.describe('character editor page', () => {
         await caretAtEnd(shownGreeting(page));
         await page.keyboard.type(' Hi.');
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second. Hi.', 'Hello from Rogue.']);
-        await button(pager, 'Move the greeting later').click();
-        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second. Hi.']);
+        await button(pager, 'New greeting').focus();
         await page.keyboard.press('Control+z');
-        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second. Hi.', 'Hello from Rogue.']);
+        await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second. Hi.']);
     });
 
     test('keeps a held greeting\'s unsaved text when the pager returns to it', async ({ page }) => {

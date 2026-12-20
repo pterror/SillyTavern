@@ -30,7 +30,7 @@ export function UserTextEditor(props: UserTextEditorProps): JSX.Element {
         document.attach(drawn);
     };
     return (
-        <div data-kit="user-text-editor" onFocusIn={() => props.onFocus?.()}>
+        <div data-kit="user-text-editor">
             {drawer === undefined ? (
                 <Plain document={document} label={string(props.label)} />
             ) : (

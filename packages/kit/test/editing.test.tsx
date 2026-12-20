@@ -1,10 +1,20 @@
-import { createSignal, flush } from 'solid-js';
+import { createEffect, createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { text } from '@st/protocol/text';
 import { voice } from '@st/protocol/voice';
 import { toElement } from '../src/host.ts';
 import type { UserTextEditing } from '../src/host.ts';
-import { Avatar, Deck, Tabs, ToggleButton, UserTextEditor } from '../src/index.ts';
+import {
+    Avatar,
+    Button,
+    Deck,
+    Stack,
+    Tabs,
+    ToggleButton,
+    UndoScope,
+    UserTextEditor,
+    undoScopes,
+} from '../src/index.ts';
 import type { DocumentEdits, TextDocument } from '../src/index.ts';
 import { deferred, mount, nameOf, press, view } from './mount.tsx';
 
@@ -138,7 +148,6 @@ test('UserTextEditor gives the root’s editor its document, worded label and vo
     };
     const stop = vi.fn();
     const spoken = voice({ card: 'rogue.png' });
-    const focused = vi.fn();
     const m = mounted(
         () =>
             toElement(
@@ -147,7 +156,6 @@ test('UserTextEditor gives the root’s editor its document, worded label and vo
                     placeholder: text`Describe them.`,
                     document,
                     voice: spoken,
-                    onFocus: focused,
                 }),
             ),
         {},
@@ -165,8 +173,6 @@ test('UserTextEditor gives the root’s editor its document, worded label and vo
         { document, voice: spoken, label: 'Description', placeholder: 'Describe them.', find: false },
     ]);
     expect(attached).toHaveLength(1);
-    m.host.querySelector('textarea')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    expect(focused).toHaveBeenCalled();
     setFailure(text`Not saved.`);
     await vi.waitFor(() => expect(m.host.querySelector('[role=alert]')?.textContent).toBe('Not saved.'));
     m.dispose();
@@ -222,4 +228,52 @@ test('Avatar is an image named by its label, drawn by the root’s drawer as its
     await vi.waitFor(() => expect(shown).toEqual([['/thumb/rogue.png', true]]));
     setAnimated(false);
     await vi.waitFor(() => expect(shown.at(-1)).toEqual(['/thumb/rogue.png', false]));
+});
+
+test('undoScopes reports the part of the innermost UndoScope focus is in, and null outside every one', () => {
+    const scopes = undoScopes<string>();
+    const [shown, setShown] = createSignal(true);
+    const button = (label: ReturnType<typeof text>) => view(Button, { label, onPress: () => undefined });
+    const m = mounted(() =>
+        toElement(
+            view(Stack, {
+                get children() {
+                    return [
+                        button(text`Outside`),
+                        view(UndoScope, {
+                            of: scopes,
+                            part: 'list',
+                            children: [
+                                button(text`Move`),
+                                view(UndoScope, {
+                                    of: scopes,
+                                    part: 'text',
+                                    get children() {
+                                        return shown() && button(text`Edit`);
+                                    },
+                                }),
+                            ],
+                        }),
+                    ];
+                },
+            }),
+        ),
+    );
+    const named = (name: string) => [...m.host.querySelectorAll('button')].find((each) => nameOf(each) === name)!;
+    const seen: (string | null)[] = [];
+    createRoot(() => createEffect(scopes.focused, (part) => void seen.push(part)));
+    flush();
+    named('Move').focus();
+    flush();
+    named('Edit').focus();
+    flush();
+    named('Outside').focus();
+    flush();
+    expect(seen).toEqual([null, 'list', 'text', null]);
+    named('Edit').focus();
+    flush();
+    expect(scopes.focused()).toBe('text');
+    setShown(false);
+    flush();
+    expect(scopes.focused()).toBeNull();
 });

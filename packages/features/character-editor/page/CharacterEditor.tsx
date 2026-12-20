@@ -1,6 +1,6 @@
 /** @jsxImportSource @st/kit */
 import { createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
-import { For, Note, Page, Section, Show, Stack, Status, Tabs, UserTextEditor } from '@st/kit';
+import { For, Note, Page, Section, Show, Stack, Status, Tabs, UndoScope, UserTextEditor, undoScopes } from '@st/kit';
 import type { View } from '@st/kit';
 import { useCommands, useTab } from '@st/page/app';
 import type { AppClient } from '@st/page/app';
@@ -180,8 +180,9 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
 
     const fieldTab = props.old.fieldTab();
     const [shown, setShown] = createSignal(DEFAULT_TAB);
-    // The part the user was last at; cleared when a tab is chosen, so undo and redo act on its field.
+    // The part changed last; cleared when a tab is chosen, so undo and redo act on its field.
     const [lastPart, setLastPart] = createSignal<Part | null>(null);
+    const scopes = undoScopes<Part>();
     const show = (value: unknown) => {
         setShown(TABS.some((each) => each.tab === value) ? (value as string) : DEFAULT_TAB);
     };
@@ -206,9 +207,10 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
                   .join('\u0000'),
           ]);
 
-    // Undo and redo act on one part, as a text field's own undo does: the one the user was last at, else the shown
-    // tab's field.
-    const part = (): Part | null => lastPart() ?? TABS.find((each) => each.tab === shown())?.field ?? null;
+    // Undo and redo act on one part, as a text field's own undo does: the one focus is in, else the one changed last,
+    // else the shown tab's field.
+    const part = (): Part | null =>
+        scopes.focused() ?? lastPart() ?? TABS.find((each) => each.tab === shown())?.field ?? null;
     // Greeting for the pager to show after a greeting list undo or redo.
     const [reveal, setReveal] = createSignal<number | null>(null);
     // Nothing happens when the part has nothing to undo or redo, as with a text field's own undo.
@@ -255,6 +257,7 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
         client,
         old: props.old,
         page: PAGE,
+        scopes,
         touched: setLastPart,
         undo: () => void undo().catch(failed),
         redo: () => void redo().catch(failed),
@@ -273,6 +276,7 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
             send: (payload) => client.send('characterEditor.write', { field, ...payload }),
             undo: editing.undo,
             redo: editing.redo,
+            edited: () => setLastPart(field),
             track,
         });
         writers.set(field, writer);
@@ -282,14 +286,15 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
         );
     }
     const editorOf = (field: TextField, kind: CardTextKind, label: Text, placeholder: Text, find = false) => (
-        <UserTextEditor
-            label={label}
-            placeholder={placeholder}
-            document={writers.get(field)!.document}
-            voice={cardVoice(props.avatar, kind)}
-            find={find}
-            onFocus={() => setLastPart(field)}
-        />
+        <UndoScope of={scopes} part={field}>
+            <UserTextEditor
+                label={label}
+                placeholder={placeholder}
+                document={writers.get(field)!.document}
+                voice={cardVoice(props.avatar, kind)}
+                find={find}
+            />
+        </UndoScope>
     );
 
     const image = client.view<ImageView>(IMAGE_VIEW);
@@ -348,7 +353,9 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
         return (
             <Stack>
                 <Show when={field === 'system_prompt' || field === 'post_history_instructions'}>
-                    <Original editing={editing} field={field} />
+                    <UndoScope of={scopes} part={field}>
+                        <Original editing={editing} field={field} />
+                    </UndoScope>
                 </Show>
                 <Show when={counts.field(field)}>{(count) => <Note text={text`~${count()} tokens`} />}</Show>
                 {editorOf(field, each.kind, each.label, each.placeholder, each.find === true)}

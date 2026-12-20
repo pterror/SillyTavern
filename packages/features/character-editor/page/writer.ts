@@ -18,13 +18,15 @@ const editorText = (written: string) => written.replace(/\r\n?/g, '\n');
 // retries. Why a write failed is the document's `failure`, until a write is stored.
 // `page`: prefix for this page's edit ids, so ids from an earlier page in the same tab are never mistaken for its own.
 // `read`: the field's text from the card view, and the edit id the edits view says it includes.
-// `track`: receives each run of writes; it settles once all edits are written or the writer gives up.
+// `track`: receives each run of writes; it settles once all edits are written or the writer gives up. `edited`: the
+// user edited the text.
 export function fieldWriter(options: {
     page: string;
     read(): { text: string; includes: string | undefined } | null;
     send(payload: WritePayload): Promise<ActionResult>;
     undo(): void;
     redo(): void;
+    edited?(): void;
     held?(held: Held): void;
     track?(run: Promise<void>): void;
 }) {
@@ -96,6 +98,7 @@ export function fieldWriter(options: {
         },
         // Schedules a write.
         edited() {
+            options.edited?.();
             if (running) {
                 again = true;
                 return;
