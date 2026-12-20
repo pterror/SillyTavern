@@ -472,7 +472,7 @@ const generateChallenge = (input) => {
 /**
  * Redirects the user to authorize OpenRouter.
  */
-async function authorizeOpenRouter() {
+export async function authorizeOpenRouter() {
     if (secret_state[SECRET_KEYS.OPENROUTER]) {
         const confirmed = await Popup.show.confirm(t`OpenRouter API key already exists`, t`Do you really wish to create a new OpenRouter key? Your existing key will not be deleted.`);
         if (!confirmed) {

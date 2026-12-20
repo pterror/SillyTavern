@@ -104,6 +104,7 @@ import {
     bindChatCompletionSettings,
     showChatCompletionConnection,
     chatCompletionFromServer,
+    testApiConnection,
 } from './scripts/chat-completion-settings.js';
 
 import {
@@ -173,7 +174,7 @@ import {
     onEntityTagsChanged,
     characterTagsUi, selectCharacterTags, characterTagIds, onViewTagsListClick,
 } from './scripts/tags.js';
-import { checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
+import { authorizeOpenRouter, checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
 import { initAuthorsNote } from './scripts/authors-note.js';
 import { registerPromptManagerMigration } from './scripts/PromptManager.js';
 import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
@@ -1442,6 +1443,8 @@ async function firstLoadInit() {
         showPrompt: showMessageItemization,
         openChatLore,
         openChatMedia: openExternalMediaOverridesDialog,
+        testMessage: testApiConnection,
+        authorizeOpenRouter,
     });
     const keyBindings = document.getElementById('key_bindings');
     if (!keyBindings) throw new Error('firstLoadInit: #key_bindings is missing');

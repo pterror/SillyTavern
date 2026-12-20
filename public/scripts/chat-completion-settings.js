@@ -1813,7 +1813,7 @@ function toggleChatCompletionForms() {
     });
 }
 
-async function testApiConnection() {
+export async function testApiConnection() {
     if (is_send_press) {
         toastr.info(t`Please wait for the previous request to complete.`);
         return;

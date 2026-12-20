@@ -118,7 +118,36 @@ function topPanelCloser() {
  * @property {(id: number) => void} attachFile
  * @property {(message: ChatMessage | undefined) => boolean} hasPrompt
  * @property {(id: number) => Promise<void>} showPrompt
+ * @property {() => Promise<void>} testMessage
+ * @property {() => Promise<void>} authorizeOpenRouter
  */
+
+/**
+ * Connection commands, shown as buttons on the Connection page.
+ * @param {MessageActions} actions
+ * @returns {Command[]}
+ */
+function connectionCommands(actions) {
+    const category = t`Connection`;
+    return [
+        {
+            id: 'connection.testMessage',
+            label: t`Send a test message`,
+            category,
+            icon: 'fa-paper-plane',
+            page: { tag: 'connection' },
+            run: () => void actions.testMessage(),
+        },
+        {
+            id: 'connection.authorizeOpenRouter',
+            label: t`Get an OpenRouter key`,
+            category,
+            icon: 'fa-key',
+            page: { tag: 'connection', backends: ['openrouter'] },
+            run: () => void actions.authorizeOpenRouter(),
+        },
+    ];
+}
 
 /**
  * Message commands, used by the context menu and by keys and the palette (for the focused message).
@@ -430,6 +459,7 @@ export function registerPageCommands(actions) {
         ...messageCommands(focusedMessage, actions),
     ]);
     commands.register(mainMenuCommands(actions));
+    commands.register(connectionCommands(actions));
 }
 
 const characterChatOpen = () => !selected_group && typeof getCurrentCharacter()?.avatar === 'string';
