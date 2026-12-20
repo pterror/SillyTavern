@@ -18,16 +18,20 @@ For each converted store under data/ (or --data-root, --user):
 - each pre-preset theme, sampler preset, template and connection profile record, and each set-aside file with no
   record, becomes a preset unless a same-named preset of that kind exists (a template joins the template preset of
   its name); connection presets state upstream's active secret for their type if they name none
+- each connection profile preset an earlier run made states the connection type, mode, URL, model and secret of
+  its upstream profile where it states none or ""
 - each level (user, tab, device, world, character, group, bookmark, chat) that chose a theme, sampler preset or
   template switches it on again, unless it already switches one of that kind on
 - each connection upstream's set-aside settings kept per source becomes a preset unless a preset states it
-- the user switches on its chosen connection profile, removing its own statements of the settings that preset states;
+- the user switches on its chosen connection profile, removing its own statements of the settings that preset states
+  (if already switched on, only those of settings this run gave the preset);
   where the user is then given no connection, the one it had at the conversion, else upstream's in use
 - theme settings nothing gives the user are restored from the list the conversion wrote, else from upstream's,
   and upstream's chosen theme is switched on where the user chose none
 - old chat choice keys are removed
 - theme colors at their default, added since the conversion, are removed
-Prints one change per line, by setting and preset name, never values. Idempotent. Stop the server first.`;
+Prints one change per line, by setting and preset name; values only of connection settings set, never secrets.
+Idempotent. Stop the server first.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, help: { type: 'boolean' } } });
 if (args.help) {
@@ -44,7 +48,7 @@ const { loadEngine } = await import('../engine/load.js');
 const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('../src/user-stores.js');
 const { CHAT_STATEMENTS, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
-const { ORDER, presetId, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
+const { ORDER, VALUE, presetId, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
 const { SECTIONS, SECTION_LABELS, biasPresetNamed, holdsSection, presetDraft, presetsFromFiles, presetsIn, sectionStatements, switchStatement } = await import('../src/settings-model/presets.js');
 const { profilePresets, secretKeyOf } = await import('../src/settings-model/settings-compat.js');
 const { upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
@@ -55,7 +59,7 @@ const { processesHolding } = await import('../src/store-processes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { schemaOf } = await import('../public/scripts/setting-schemas.js');
 const { THEME_FIELDS } = await import('../public/scripts/theme-fields.js');
-const { CHAT_CHOICE, CHOICE, asideConnectionManager, asideSettings, formerBindings, formerConnections, formerProfiles, formerRecords, presetNamed, presetOfRecord, proxiesOf, upstreamConnections } = await import('./former-choices.mjs');
+const { CHAT_CHOICE, CHOICE, asideConnectionManager, asideSettings, formerBindings, formerConnections, formerProfiles, formerRecords, presetNamed, presetOfRecord, proxiesOf, upstreamConnections, withOriginalConnection } = await import('./former-choices.mjs');
 const { SecretManager } = await import('../src/endpoints/secrets.js');
 setStoreEngine(() => loadEngine().binding);
 
@@ -190,6 +194,27 @@ function joined(list, more) {
         else if (JSON.stringify(same.value) !== JSON.stringify(statement.value)) return undefined;
     }
     return out;
+}
+
+/** Settings a profile preset's connection is; `withConnectionOf` fills them. */
+const PROFILE_CONNECTION = Object.freeze([CONNECTION_TYPE, CONNECTION_MODE, CONNECTION_URL, CONNECTION_MODEL, CONNECTION_SECRET].map(setting => setting.name));
+
+/**
+ * `list` stating each PROFILE_CONNECTION setting `from` states other than '' that `list` leaves out or states as '';
+ * `set`: those, by name and value.
+ * @param {Statement[]} list
+ * @param {Statement[]} from
+ * @returns {{ list: Statement[], set: [string, unknown][] }}
+ */
+function withConnectionOf(list, from) {
+    const own = singlesOf({ statements: list });
+    const wanted = singlesOf({ statements: from });
+    /** @type {[string, unknown][]} */
+    const set = PROFILE_CONNECTION.filter(name => wanted[name] !== undefined && wanted[name] !== '' && (own[name] === undefined || own[name] === ''))
+        .map(name => [name, wanted[name]]);
+    if (!set.length) return { list, set };
+    const names = new Set(set.map(([name]) => name));
+    return { list: [...list.filter(statement => statement.aspect !== VALUE || !names.has(String(singleOf(statement)))), ...singles(Object.fromEntries(set))], set };
 }
 
 /**
@@ -508,8 +533,8 @@ async function restore(store, handle, root, say) {
 
     // Former and set-aside connection profiles -> connection presets as the upstream import makes them, with upstream's
     // active secret if none is named. Presets from an earlier run exist under the same key.
-    const profiles = await formerProfiles(lib, entitiesOf);
     const manager = asideConnectionManager(root);
+    const profiles = (await formerProfiles(lib, entitiesOf)).map(profile => withOriginalConnection(profile, manager));
     for (const profile of Array.isArray(manager?.profiles) ? manager.profiles : []) {
         if (profile && typeof profile === 'object' && !(await lib.entity(TYPE.connectionProfile, String(profile.id)))) profiles.push(profile);
     }
@@ -546,6 +571,8 @@ async function restore(store, handle, root, say) {
     };
     /** @type {[any, [string, unknown][], string][]} */
     const writes = [];
+    /** @type {Map<string, Set<string>>} connection settings `withConnectionOf` gave stored profile presets, by key */
+    const gained = new Map();
     const switchesOf = (/** @type {Statement[]} */ statements) => statements.filter(statement => statement.value === true && statement.aspect.startsWith(SWITCH));
     const linked = (/** @type {string} */ from, /** @type {Statement} */ statement) => say(`linked ${q(from)} -> ${q(nameOf(statement.aspect.slice(SWITCH.length)))}`);
     const made = profilePresets({ profiles }, await formerBindings(lib, entitiesOf), view, newKey, proxies, regexPresets);
@@ -558,14 +585,18 @@ async function restore(store, handle, root, say) {
         const switches = switchesOf(draft.values.statements);
         const stored = await lib.entity(TYPE.preset, draft.key);
         if (stored) {
-            // From an earlier run, which omitted switches of presets it couldn't find; add the missing ones.
+            // From an earlier run, which omitted switches of presets it couldn't find and, before
+            // withOriginalConnection, the connection; add the missing ones.
             const list = /** @type {Statement[]} */ (valueAt(stored, 'statements') ?? []);
             const lacking = switches.filter(statement => !list.some(each => each.aspect === statement.aspect));
-            if (!lacking.length) continue;
-            const next = [...list, ...lacking];
+            const filled = withConnectionOf(list, draft.values.statements);
+            if (!lacking.length && !filled.set.length) continue;
+            const next = [...filled.list, ...lacking];
             presets.set(draft.key, next);
+            gained.set(draft.key, new Set(filled.set.map(([name]) => name)));
             writes.push([stored, [['statements', next]], `preset ${q(nameOf(draft.key))}`]);
             for (const statement of lacking) linked(nameOf(draft.key), statement);
+            for (const [name, value] of filled.set) say(`set ${q(nameOf(draft.key))} ${name}${name === CONNECTION_SECRET.name ? '' : ` ${value}`}`);
             continue;
         }
         withActiveSecret(draft);
@@ -776,17 +807,19 @@ async function restore(store, handle, root, say) {
     /**
      * Appends a switch for the connection preset `key` (the chosen profile's, else the in-use connection's) unless the
      * list already switches it. Removes the list's own statements of connection settings that preset states, as applying
-     * a preset does.
+     * a preset does; if the list switched it on already, only those of settings this run gave the preset (`gained`).
      * @param {Statement[]} list
      * @param {string | undefined} key
      */
     const withConnection = (list, key) => {
-        if (key === undefined || !presets.has(key) || list.some(statement => statement.aspect === `${SWITCH}${key}`)) return list;
-        const gives = new Set(Object.keys(singlesOf({ statements: presets.get(key) ?? [] })).filter(name => name.startsWith('connection/')));
+        if (key === undefined || !presets.has(key)) return list;
+        const on = list.some(statement => statement.aspect === `${SWITCH}${key}`);
+        const gives = on ? gained.get(key) ?? new Set() : new Set(Object.keys(singlesOf({ statements: presets.get(key) ?? [] })).filter(name => name.startsWith('connection/')));
         const taken = list.filter(statement => gives.has(String(singleOf(statement))));
+        if (on && !taken.length) return list;
         for (const statement of taken) say(`removed user ${singleOf(statement)}`);
-        say(`switched-on user ${q(nameOf(key))}`);
-        return [...list.filter(statement => !taken.includes(statement)), switchStatement(key)];
+        if (!on) say(`switched-on user ${q(nameOf(key))}`);
+        return [...list.filter(statement => !taken.includes(statement)), ...(on ? [] : [switchStatement(key)])];
     };
 
     /** @type {Map<any, string[]>} skip lines by entity, printed when it is written */

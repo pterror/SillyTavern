@@ -302,6 +302,23 @@ export async function formerProfiles(lib, entitiesOf) {
     return out;
 }
 
+/** Upstream profile fields `profileSettings` reads the connection from. */
+const PROFILE_CONNECTION = Object.freeze(['api', 'model', 'api-url', 'secret-id']);
+
+/**
+ * `profile` with the PROFILE_CONNECTION fields it lacks taken from the upstream profile of its id. A profile entity
+ * names its API by its `connection` ref, which b2e31417f's cutover deleted, so `formerProfiles` gives no `api` then.
+ * @param {Record<string, any>} profile
+ * @param {Record<string, any> | undefined} manager upstream's `connectionManager` (`asideConnectionManager`)
+ * @returns {Record<string, any>}
+ */
+export function withOriginalConnection(profile, manager) {
+    const original = (Array.isArray(manager?.profiles) ? manager.profiles : []).find(each => each && each.id === profile.id);
+    if (!original) return profile;
+    const lacking = PROFILE_CONNECTION.filter(field => profile[field] === undefined && original[field] !== undefined);
+    return lacking.length ? { ...profile, ...Object.fromEntries(lacking.map(field => [field, original[field]])) } : profile;
+}
+
 /**
  * `TYPE.modelTemplateBinding` entities (until 30791c70c) as upstream's `model_templates_mappings`.
  * @param {any} lib
