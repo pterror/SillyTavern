@@ -225,6 +225,7 @@ body.tabIconsOnly .tab-strip-tab {
 }
 
 .tab-strip-close {
+    margin-inline-start: auto;
     padding: 2px;
     border: none;
     background: none;
