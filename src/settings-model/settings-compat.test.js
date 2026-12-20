@@ -12,7 +12,22 @@ import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
 import { foldedPrompts } from './merged-prompts.js';
 
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
-const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
+const SHIPPED_FILE = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
+/** An upstream user's settings: the shipped ones plus the presets, templates and theme upstream shipped selected. */
+const SHIPPED = merged(SHIPPED_FILE, JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../tests/fixtures/upstream-selections.json'), 'utf8')));
+
+/**
+ * @param {Record<string, any>} base
+ * @param {Record<string, any>} over
+ * @returns {Record<string, any>} `base` with `over`'s leaves set, objects merged
+ */
+function merged(base, over) {
+    const out = structuredClone(base);
+    for (const [key, value] of Object.entries(over)) {
+        out[key] = value && typeof value === 'object' && !Array.isArray(value) && out[key] && typeof out[key] === 'object' && key !== 'instruct' && key !== 'context' ? merged(out[key], value) : structuredClone(value);
+    }
+    return out;
+}
 const FOLDERS = {
     'preset.openai': 'presets/openai', 'preset.textgenerationwebui': 'presets/textgen', 'preset.novel': 'presets/novel', 'preset.kobold': 'presets/kobold',
     'template.instruct': 'presets/instruct', 'template.context': 'presets/context', 'template.sysprompt': 'presets/sysprompt', 'template.reasoning': 'presets/reasoning',
@@ -248,6 +263,13 @@ const BIAS_PATHS = ['oai_settings.bias_presets.', 'oai_settings.bias_preset_sele
 
 // Shipped keys that map to no setting; an import drops them.
 const UNKNOWN_SHIPPED = ['api_server', 'preset_settings', 'textgenerationwebui_settings.rep_pen_size'];
+
+test('the shipped settings select no preset, template or theme', () => {
+    const model = imported(structuredClone(SHIPPED_FILE));
+    // Upstream's logit bias lists (`oai_settings.bias_presets`) are presets of chat/logit_bias alone.
+    const on = switchedOn(model.user).map(key => presetOf(/** @type {any} */ (model.entities.find(e => e.key === key))));
+    assert.deepEqual(on.filter(preset => Object.keys(singlesOf(preset)).some(name => name !== 'chat/logit_bias')).map(p => p.name), []);
+});
 
 test('suffixes same-named presets across sections; switches on upstream choices', () => {
     const model = imported(structuredClone(SHIPPED));

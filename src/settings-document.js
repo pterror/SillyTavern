@@ -7,9 +7,9 @@ import { userStore } from './user-stores.js';
 import { TYPE } from './library-codes.js';
 import { serverHistoryToUpstream, withServerConnected } from './settings-model/connection-catalogs.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
-import { isBundledCopy } from './bundled-presets.js';
+import { isBundledCopy, withBundledPresets } from './bundled-presets.js';
 import { assemble, catalogOf, importUpstream, modelOf, unitOfPath, upstreamBiasKeys } from './settings-model/settings-compat.js';
-import { ANY_SETTING, MODEL_LEVEL, PRESET_LEVEL, StaleStatements, changed, covers, editField, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
+import { ANY_SETTING, MODEL_LEVEL, PRESET_LEVEL, StaleStatements, changed, covers, editField, onAspect, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { SECTION_LABELS, biasPresetNamed, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
@@ -224,6 +224,21 @@ function folderFiles(directories, warnings) {
 }
 
 /**
+ * `importUpstream`, where a selection of a bundled preset no stored preset has makes one of it (`withBundledPresets`).
+ * A preset made only by a lookup that selected nothing (a comparison) is dropped.
+ * @param {Record<string, any>} upstream
+ * @param {Parameters<typeof importUpstream>[1]} options
+ * @returns {import('./settings-model/settings-compat.js').UserModel}
+ */
+function importLinkingBundled(upstream, options) {
+    const bundled = withBundledPresets(options.presets, options.newKey);
+    const made = importUpstream(upstream, { ...options, presets: bundled.presets });
+    const stated = JSON.stringify([made.user.statements, made.statements.levels ?? {}, made.entities.filter(e => e.type === TYPE.preset)]);
+    made.entities.push(...bundled.drafts.filter(d => stated.includes(JSON.stringify(onAspect(presetId(d.key))))));
+    return made;
+}
+
+/**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} handle
  */
@@ -250,7 +265,7 @@ async function open(directories, handle) {
         const warnings = [];
         const biasKeys = upstreamBiasKeys(upstream, newKey);
         const files = presetsFromFiles(folderFiles(directories, warnings), newKey, undefined, name => biasKeys.get(name));
-        const made = importUpstream(upstream, { presets: files.presets, newKey, biasKeys, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) });
+        const made = importLinkingBundled(upstream, { presets: files.presets, newKey, biasKeys, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) });
         made.entities.unshift(...files.drafts);
         const written = await writeUserModel(lib, handle, made);
         for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
@@ -835,7 +850,7 @@ async function open(directories, handle) {
                 const presets = presetsIn(current.entities);
                 // The page only sends single-setting values; keep the user's other statements unless importing upstream
                 // settings.
-                const nextModel = upstream ? importUpstream(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
+                const nextModel = upstream ? importLinkingBundled(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
                 // Keep preset and logit bias entities; older stores hold bias lists until their one-off conversion to
                 // presets.
                 nextModel.entities.push(...current.entities.filter(e => (e.type === TYPE.preset || e.type === TYPE.biasList) && !nextModel.entities.some(d => d.type === e.type && d.key === e.key)));

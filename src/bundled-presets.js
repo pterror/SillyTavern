@@ -3,7 +3,10 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { serverDirectory } from './server-directory.js';
-import { presetOf, presetsFromFiles } from './settings-model/presets.js';
+import { contentHash } from './content-hash.js';
+import { SECTION_LABELS, holdsSection, presetDraft, presetOf, presetsFromFiles, presetsIn } from './settings-model/presets.js';
+import { singles, singlesOf } from './settings-cascade.js';
+import { schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
 
 /** `default/content/index.json` type of the bundled files of each preset section (`SECTIONS`). */
 export const BUNDLED_TYPES = Object.freeze({
@@ -53,16 +56,21 @@ export function bundledFile(section, name) {
     return bundledPresets().find(p => p.section === section && p.name === name)?.file;
 }
 
+/** @type {Record<string, string[]> | null} `contentHash`es by `bundledId`; scripts/bundled-preset-history.mjs writes it */
+let history = null;
+
 /**
- * True if `file` equals the bundled file of the same section and name (key order aside): an upstream copy the user
- * never changed.
+ * True if `file` equals, key order aside, the bundled file of the same section and name or any version the bundle
+ * has had of it (deleted files included): an upstream copy the user never changed.
  * @param {string} section
  * @param {string} name
  * @param {unknown} file
  */
 export function isBundledCopy(section, name, file) {
     const bundled = bundledFile(section, name);
-    return bundled !== undefined && isDeepStrictEqual(bundled, file);
+    if (bundled !== undefined && isDeepStrictEqual(bundled, file)) return true;
+    history ??= JSON.parse(fs.readFileSync(new URL('./bundled-preset-history.json', import.meta.url), 'utf8'));
+    return history?.[bundledId(section, name)]?.includes(contentHash(file)) ?? false;
 }
 
 /** Id of a bundled preset for clients: `<section>/<name>`; names can't hold `/`. */
@@ -81,7 +89,34 @@ export function bundledOfId(id) {
 const statementsMemo = new Map();
 
 /**
- * The bundled file's statements, converted as the upstream importer converts a folder file.
+ * Values of every setting stored in `section`'s files that `values` leaves out: a `defaultFrom` setting takes the
+ * value it stands in for, others their default. Stating them all lets a preset override every value of the section
+ * a lower level (the model's) gives.
+ * @param {string} section
+ * @param {Record<string, unknown>} values
+ * @returns {Record<string, unknown>}
+ */
+function leftOut(section, values) {
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    const valueOf = (/** @type {string} */ name, /** @type {string[]} */ seen) => {
+        if (Object.hasOwn(values, name)) return values[name];
+        const meta = schemaOf(name);
+        if (typeof meta?.defaultFrom === 'string' && !seen.includes(meta.defaultFrom)) return valueOf(meta.defaultFrom, [name, ...seen]);
+        return structuredClone(meta?.default);
+    };
+    for (const name of settingNames()) {
+        const meta = schemaOf(name);
+        if (meta?.file === undefined || !(meta.sections ?? []).includes(section) || Object.hasOwn(values, name)) continue;
+        const value = valueOf(name, []);
+        if (value !== undefined) out[name] = value;
+    }
+    return out;
+}
+
+/**
+ * The bundled file's statements, converted as the upstream importer converts a folder file, plus `leftOut`: every
+ * other setting of the section.
  * @param {string} section
  * @param {string} name
  * @returns {import('./settings-cascade.js').Statement[] | undefined} a fresh copy
@@ -92,7 +127,60 @@ export function bundledStatements(section, name) {
         const file = bundledFile(section, name);
         if (file === undefined) return undefined;
         const made = presetsFromFiles(s => (s === section ? [{ name, file }] : []), hint => hint);
-        statementsMemo.set(id, presetOf(made.drafts[0]).statements);
+        const { statements } = presetOf(made.drafts[0]);
+        statementsMemo.set(id, [...statements, ...singles(leftOut(section, singlesOf({ statements })))]);
     }
     return structuredClone(statementsMemo.get(id));
+}
+
+/**
+ * `presets`, plus a stored preset made of a bundled file the first time a lookup names one `presets` lacks; the
+ * importer links (switches on) what it looks up. Same-named templates of different kinds share one preset, as
+ * upstream picked them together. A name a preset already has gets the kind's label (`SECTION_LABELS`).
+ * @param {import('./settings-model/presets.js').Presets} presets
+ * @param {(hint: string) => string} newKey
+ * @returns {{ presets: import('./settings-model/presets.js').Presets, drafts: import('./settings-model/entity-draft.js').EntityDraft[] }}
+ *   `drafts`: the presets made, in the order first looked up
+ */
+export function withBundledPresets(presets, newKey) {
+    /** @type {import('./settings-model/entity-draft.js').EntityDraft[]} */
+    const drafts = [];
+    /** @type {Map<string, string>} preset key by `bundledId` */
+    const made = new Map();
+    /** @type {Map<string, number>} index in `drafts` of the template preset made of templates named so */
+    const templates = new Map();
+    const taken = (/** @type {string} */ name) => presets.has(name) || drafts.some(d => presetOf(d).name === name);
+    const make = (/** @type {string} */ section, /** @type {string} */ name) => {
+        const id = bundledId(section, name);
+        if (made.has(id)) return made.get(id);
+        const statements = bundledStatements(section, name);
+        if (statements === undefined) return undefined;
+        const template = section.startsWith('template.');
+        const at = template ? templates.get(name) ?? -1 : -1;
+        if (at !== -1 && !holdsSection(section, singlesOf(presetOf(drafts[at])))) {
+            const { key, name: named, statements: had } = presetOf(drafts[at]);
+            drafts[at] = presetDraft(key, named, [...had, ...statements]);
+            made.set(id, key);
+            return key;
+        }
+        const base = taken(name) ? `${name} (${SECTION_LABELS[section]})` : name;
+        let unique = base;
+        for (let n = 2; taken(unique); n++) unique = `${base} ${n}`;
+        const key = newKey(`preset:bundled:${id}`);
+        if (template && at === -1) templates.set(name, drafts.length);
+        drafts.push(presetDraft(key, unique, statements));
+        made.set(id, key);
+        return key;
+    };
+    const ours = () => presetsIn(drafts);
+    return {
+        drafts,
+        presets: {
+            statements: key => presets.statements(key) ?? ours().statements(key),
+            values: key => presets.values(key) ?? ours().values(key),
+            named: (section, name) => presets.named(section, name) ?? make(section, name),
+            has: name => taken(name),
+            keys: () => [...presets.keys(), ...ours().keys()],
+        },
+    };
 }

@@ -1,0 +1,1719 @@
+{
+    "preset.kobold/Ace of Spades": [
+        "4ad9cb1c2302308a38a5d7d32db12f804aaefc530406c8eeaae82f949a63e33c",
+        "a8f6b930ec760394b47a177c8b1802738ade56907764529cac230ad1d9075042",
+        "b26f9fd0210cd9eb0c5208c438c661a3804a9b5b4020581de5591fa6f50b1ba5"
+    ],
+    "preset.kobold/Ace of Spades 13B": [
+        "d8d92629ddc1af1203f5d590e5fad84dd71750f636d6a986bbeedf92e768759f"
+    ],
+    "preset.kobold/Adventurer-NeoX-20B-Erebus": [
+        "0d0d285bfffe6d59e12c3d771762a19a55665b8649a5bb3b6d7afe317c0b2524",
+        "64d17bcedbbb29f46da6c2e260723daf0c8a62f37b393ed008b2a39845390c50",
+        "72e5b2858ddf7e1838c0650efd466e1d117add6139d95923332bc247af63a93b",
+        "fcc0073539948a193416483d65855b7687bd35e64d6520fe8777b2206b731758"
+    ],
+    "preset.kobold/Basic Coherence": [
+        "98ecc4680aa9725106252ddd42346a987acb70773a7786678e563cfb282062bd",
+        "aef45bcfc694fa59ffa5d6982033c58e3c8b3ea997d2855b7dd600256350eb6c",
+        "ce586c22284e642348218d3e517fcc5440798eeb0c6180390b836545c1debe30"
+    ],
+    "preset.kobold/Basic Coherence 13B": [
+        "f9266f62d56336333cf79f51717bfb6008e86a9a5740ce0c6704e9656a923aa4"
+    ],
+    "preset.kobold/Best Guess": [
+        "5da099f1b8893adbec788f8680992f36154e630af495fdc6ddf5b9f9f5ffc3e1",
+        "731e41b1cc3cec8cf6b2accc109e94ab037c5d2d31389c6bbf35884f9d2e649f",
+        "c38c7b98220be3556416831a02e3b8c3217c3d86a1cfd406ff96f684249bb392"
+    ],
+    "preset.kobold/Best Guess 6B": [
+        "89fa7e7a275b744422bddbfe469327d409a4a7dab2e5c4e844b9744d5ded78e5"
+    ],
+    "preset.kobold/Calibrated-Pygmalion-6b": [
+        "61c05e2b4feb597692edf4371f8d71ac9c4fb789e5749e25b91babf3decb9014",
+        "a3644fd06c771761fa176396475da6a561ee081b0b8474f25c100dcabf149734",
+        "fb25d7aa0eb9bcc33bcd013fa279e9f846ef647a4ed38588a7a280de9008f153"
+    ],
+    "preset.kobold/Classic-Pygmalion-2.7b": [
+        "1e3fd1f1b3988f5d9e1d389eccec8e98c6da7b5c2ec73108958f5590b58efb32",
+        "6657cc6cfd21816ac3a1c66f4d8c8cd8f61a0584ba8fb8868d84a2231143674c",
+        "887172820925797fe1ba6bd6e423647e897b0f579aea6cf42e162216159f2361",
+        "f797fc72adabb0fae4e4db09c92a2c63f37218aa72aa631450432093e2ada0f5"
+    ],
+    "preset.kobold/Classic-Pygmalion-6b": [
+        "0bd5e3b3b78606f9f7e943c20af0d49cb70a327e06822214ffbb7c1489921757",
+        "368e29ea3891b82a0e17b7df6c1e18a516e266da1f3612f2a5da530c32a11bf5",
+        "4debdbb8c8845696004b5c8dac77ca51da481ae671ebf1bf048c9def2c02fe96",
+        "68081f21c841fcab71f19b9b2e74a1d13b31bed01729a12da28b2b96660020b5",
+        "7db8e2532f7adaaf4126c78aafb35f0a9781e92b805fca352c539c3c925c6f45",
+        "9d5c9ac7f0bc97b4d2a25d1dc45ebca16d6f571efba42f3371c7f371c60ea6c1",
+        "ee2caed7d54d57f2fea0579378d4158670fb6dce7b27026a1df9c3dc46131ce2"
+    ],
+    "preset.kobold/Coherent Creativity": [
+        "4a19bf020575b35dcbaf7aaff7161ecbac30df7df673156af2f3409d20892d12",
+        "6a4ff1d114e45d78a8b805407aeebd05fc393de07b39ed7cfada8ad1d416cd23",
+        "e05186ee6cfcef3799919539e79db6647d997168a94f53f64322e205eecc6a1a"
+    ],
+    "preset.kobold/Coherent Creativity 6B": [
+        "f0f4cdaea6ade36aecce297533c135a8039b2baf20181600f1d1f2b046a660a9"
+    ],
+    "preset.kobold/Default-TavernAI": [
+        "023a37af85209ad64affcc02a89d50f1ee0fd6374f647d49f031e85de90ce068",
+        "4f77db0150e269059da8f4bd39b2d017eeb4f5e836160493e59cb6314fc08e93"
+    ],
+    "preset.kobold/Deterministic": [
+        "0c903d79709e05c99e2ff8e3d2babac61f224880394f6d42894d1029d3f5d8cf",
+        "0fa94b79b581fb8ca51cbcd1b57733fea2dfb544c344c49345143f5e92458cd1",
+        "254f2b9a356066a43bd8fc882558ddfbf4f26d5284db5c93298bf4eda4bc6039",
+        "65e15340a28aec1cf63db7e1ee77ea2662f369865fe544919ad63195def7a70f",
+        "9321929e050e08942e3f1138625d96e9245c8da795dac922639445d610b81970",
+        "a4e0c55baf48535a1dbe0ecaf0004d76e641f5118d0b48ded4b58a0cb2c253ec",
+        "e3c8d430a41793c92e2baba1a996a33d505201689071a33da8075f6ea7aedd47",
+        "f4fd74fbfbbc78554e090c8fd997d1d02eef61e2d717eb153cec8ee302670a59"
+    ],
+    "preset.kobold/DragonSlayer-Pygmalion-6b": [
+        "023a37af85209ad64affcc02a89d50f1ee0fd6374f647d49f031e85de90ce068",
+        "b8e3f5d6dd70531a1eaf4b6561783c054f5853605d17cb3a80591afb86896fa5",
+        "c30a6c1609b608a8cb93dad04639dd6c2467fc5449d9d71bf5aaf1499640a3a8"
+    ],
+    "preset.kobold/GPU Colab-Pygmalion-6b": [
+        "83b3955ab1531d9272e29d4cfbf7f074c350c7a09350263125fbd2eeaa9550e2"
+    ],
+    "preset.kobold/GPU-Pygmalion-6b": [
+        "0c0dc2fa1c123b780ea4a5e5398e169e375eee031b54ac6c74ea51f0a71124de",
+        "98bb524c873f86fec85f83e2ee9e89c74dc80fe9702721671211bbb16e23f2b6"
+    ],
+    "preset.kobold/Genesis": [
+        "6e60f8dfaba82212e45196c41c95434618180dc991c867a0f988308df99a97df",
+        "9f6ae5b836717244fe7f3cbac618c2b3987be5154d7b91871af1346787ca40a4",
+        "ee9a2442796958b53cfa2aae92095302dca62dfa62be79ffed9309a08b4e83e6"
+    ],
+    "preset.kobold/Genesis 13B": [
+        "a0f0b48c97657993a52cebe03b35488b8c20fb9b018df80415f7ffbdc9f5d232"
+    ],
+    "preset.kobold/Godlike": [
+        "480cb52ab52c02b6eb6954c67b95f71688dc5c9b42baa5e30bf4ec841e5f0412",
+        "a3e9d00b33302b4f7bde31cc2e161e0df4207916c5e29af59daae487ed23db51",
+        "b77acb7bc01dd79a4dacfba756ef78cfc30fc8b00082beec1e29497b09c706fe",
+        "f632c53156474ed27a1724a0d64ebc437d53f774667ce115e0d89b6bae98d20f"
+    ],
+    "preset.kobold/Good Winds": [
+        "1b42d6522aa012f373defd144bfafc49781daca57c6ecf32c6371a08a7ddb9e7",
+        "95c631fa29f3798f05e16b3f9a98a8be6b4a3fafea75a417eaaed2241013d98e",
+        "d844e4e9226ac720ca353774acbcde5469c4e7eed0971a102d54a632effa4939",
+        "e2de9d059e7a31f7cdcbfdf6e885e43214da64ae0d8e79f40af59fb633863570"
+    ],
+    "preset.kobold/Lancer-OPT-2.7B-Erebus": [
+        "1ca4269d76875887f0947352d48c9cf556c6c285ea0347c8b64a0933cd4e674b",
+        "b072f53401d8a24ee29ecd31b6e1b7eebfde43988b0c6feb43b561d8cd606bd9",
+        "bc84a7fa32d46725a92891ee372042fce52584f131dd322ced0d57bad68cec35",
+        "fb16d1131ff8c03289075eced164fb3cb44b46a11b4c1670f4fbf1755dc5e386"
+    ],
+    "preset.kobold/Liminal Drift": [
+        "3e286de5a07b100df17b1625df8afea6ca7896412c31e209f6fdef368af3f250",
+        "520f7f0c03e7d6e6a6b30de17f08fe0eb8b895d563443aebc14c16d99a36b7ce",
+        "8cb167011c9a221c08fcec3e20e266f1b165e05410599ccab108b632ec53e0c9",
+        "91dc80e4d2eb79fda7711eec91438dc707e012937c78a6cadf397f9a33d0bd7d"
+    ],
+    "preset.kobold/Low Rider": [
+        "3e5a22ec9332612ea3be7d135d9dd6c73388cf92c69dfe6333865a1df8720cf2",
+        "4a12dc6a64ecb0ba55e0974ae95998f6e7193ff4b11d2f5ea3a9232f34c38045",
+        "7fa79dc4aa3d1e567f50c730ebd3b2d43b0f4a5a46d412fc2da26695e76deed9"
+    ],
+    "preset.kobold/Low Rider 13B": [
+        "275bf69e4f58f8af8b49f31066dc3d895a702ed76ef6c1591bf466d641138a97"
+    ],
+    "preset.kobold/Luna Moth": [
+        "15d5a9d1f2b6ef7f66599d8ad5c0c0661e76b359abd5b217e08373a15e615f5a",
+        "4080f6ac32b78424f5f7b5648d22cbc61c2d5327cdb333a288d34a9fe0232202",
+        "5383948a6bbea328c1877a9426842e12d8e159103fa24843d1cedba0c0132e9f"
+    ],
+    "preset.kobold/Luna Moth 6B": [
+        "c3b89edbc332dad24f1a856e769733f37cd521e24318d0aa007f51b1bc04e24f"
+    ],
+    "preset.kobold/Mayday": [
+        "0f8c9132865d3fceb1c5ab6e36bbd21ec6cdd8a19cf13d12c8c1aa79242accdd",
+        "420c4251eb972cbb771009ec2ae9e706e5949de204845bd3de76807b39ede82d",
+        "9042984e999dca1f2f668400af5bc1d27c643593353d6dc8f5687fd37206a81b",
+        "dab07c6a340c705843ae3d2ecd972569e624dd7922f30cd39f58e8493f43c314"
+    ],
+    "preset.kobold/Merchant-FSD-2.7B-Nerys": [
+        "f8294a61eac7ecace44ac9682f9706a9387a524a6c1e1ff9f95f70ddb9d45362"
+    ],
+    "preset.kobold/Miro Bronze": [
+        "77e9148379b76e8062513508f383aeeb2b415b0d1192ca83263e257f61140728",
+        "9f68ec87c5bdc53e047733673b219a46c0697b7ccc56a0b0dea982b7d35cc4d2"
+    ],
+    "preset.kobold/Miro Gold": [
+        "06172ddd670cfb04c02c961400fbc491666a93fa2b0915fe7d04903f782414b3",
+        "35bf12ec7eab74ff7702d665990ad15310cccd6a15295f7b57a36f14f014ce44"
+    ],
+    "preset.kobold/Miro Silver": [
+        "0f4b401dbe0fd0130bb21156b86aaef66c3c3e2f0f605274b641d090900db57b",
+        "35d143ac1ffe26a16fbdb7382a4e4b2a9126fd740b3edb190f3bb21eb519833d"
+    ],
+    "preset.kobold/Neutral": [
+        "c1b219b39f7aa1f7c161a0309711f864e7cd8a30b6ed1fe6df774999e855fa88"
+    ],
+    "preset.kobold/Ouroboros": [
+        "9226e62e99f502b287852aed3846d520c0e6108298e9ba56fdf5216479550deb",
+        "96b48512c209f0d5a60263a5642dad6cf6732564687aaf5752e779c72f2ceecb",
+        "d0deb238a67b1e69f694ab0e037419c3bd9d30f48976f07307be450e1c04479f",
+        "f6559830603e60b88ebefcd2624132741af6caf370c6f9dfc392d4fafffddea6"
+    ],
+    "preset.kobold/Pleasing Results": [
+        "9b5771ac4e5d8670b82d5bb2cd103ce28c59920e6bca350faf37c92d0ae563f6",
+        "bc36b1fc88e2d27daf62ecc6c28d80e7b0201aba36edc754b0ea8ef87262d7e1",
+        "d6f80ca3a1c5653e7e226a7f46787082656480b413ecbf1c00e55db366f39a57"
+    ],
+    "preset.kobold/Pleasing Results 6B": [
+        "3de93f2a04a2374a33d33244056be766dc5b1328a2ebc34df9f47f1f0e1725c5"
+    ],
+    "preset.kobold/Pro Writer": [
+        "1fb0d149bdd4a342abd2b05805601c9d1e8bcab9bfcb85c1df2370d7660be33f",
+        "ac1794de01cfaea1386f00f06fd0412d7d7ab3a70a99191fa888c3c338ccbaf4",
+        "d077f9d95aa236c7a0c8cf1e40161e1ea0f5d567dcad589b2265d4662e47a588"
+    ],
+    "preset.kobold/Pro Writer 13B": [
+        "cdfe57aad81bc44fad02ce2f371920ae99234d143d1d058b531b6ced9e05acf4"
+    ],
+    "preset.kobold/RA - Pygmalion-1.3b": [
+        "3436a6e2e1ef399e2ec167641ca10579729c27db980b8495ffcfab91e8356e62",
+        "503716a1a6bad5243ff6e772c05d17dab5eb94c3423904f68faa505844e4740b",
+        "6541321d071aa2e522a485ffb5a5108f28c952777d65ac5928ab617f57b57e95"
+    ],
+    "preset.kobold/RecoveredRuins": [
+        "10bc6469dfe60a8940b4a2a4cacd6a73f691f281d66a865d6359db773ad0b021",
+        "137bd37698b3f90bce9896335e6a36de3d7492fc8dc9270177369b9649a7d440",
+        "643193bb0fd5681f99a4d246baa1e1ea83f07c2b02ff28d183896a8d2541106f",
+        "6b99d4b4c108362a1585fd2b27f4d9ec9882b9fa28c4621280f9c315c1ff0754",
+        "727d9c901c38074bf0334ea5d73d72514d64d89104b8a589ac647ee7dcb0fd22",
+        "b9eb3791a27bb9003c3805a2e7dfb606d6deabc0cba6ba13062853e33d17962a"
+    ],
+    "preset.kobold/Space Alien": [
+        "4f658de00c0d555da4dfb56bb1ff97ba0c14fb5f5a2e5c4b4458d48e4c3dd5f7",
+        "68b414741b2fb941c669fa0c021fa8811f45f71760cfda531c125eb64252560b",
+        "8dd344db5ca2db6661a701137a44caada90b0db7cc73296fef4651f1c60ca8e6"
+    ],
+    "preset.kobold/Storywriter": [
+        "2a4bb13e91043e17e9d0b4143af2b910c855574c8181dda814d75f13a48b48d6",
+        "7ee746924c49037ba35812259eb7c8cde9c9c46c1920205ac3ebe27026b56d93",
+        "ed8a35401fec3cbb0b42222c462712402baa830d777c44f6d58f7a07750686b7"
+    ],
+    "preset.kobold/Storywriter 6B": [
+        "de6c6fab2aa5d2dee90869df9af25932f91b9c4cb1b04b75a75f93f22b32087b"
+    ],
+    "preset.kobold/Storywriter-Llama2": [
+        "4f491be69b96f986c3a9157255dbbf21d00d3082c8dc748ab71e6c5a59990644",
+        "7f4a4930d572ae352d76d717a63a63140d322805e58b494ee8ca7f0a7f473951",
+        "9c6a37d5db0a6e78536d8a37373721ad560ad43f406eb39ec3a51b3637729085"
+    ],
+    "preset.kobold/TFS-with-Top-A": [
+        "1c63aa5671a78e729fba3cc55384440cda46d986ac8a85c6ba1cb117609e84ea",
+        "4822a7f46c1185e0c11135fba9e21c247404065a50f169021273241551df0b5f",
+        "e21e169ec17da37501c93f7b71e599c8e5c17373a7f33c9740d4c016c3cb5a64"
+    ],
+    "preset.kobold/Titanic": [
+        "2a2faee2b1f6b1cfe4ff71f04c41fb004807106f295a710ad517a8ef99fcfe3d",
+        "35c93a5c7b8f5c16ad2fa72a6a5f39661d920a236625528b47306bf5ea8d4d9f",
+        "a608b750f4884ea15fbb2fc0ee5f762a224d000fc8f64fcb4551b6587e7bcad6",
+        "a68bdfc34ca0124bb897ba8ed6605f25d54b5940d85a7b2543ec23e3848385d3"
+    ],
+    "preset.kobold/Universal": [
+        "ad7da3844bd12772ad8a6c6413805c2725c54273b9402bcf34917c4675e2b285"
+    ],
+    "preset.kobold/Universal-Creative": [
+        "375974a9add24a4ca889c3516c7836ed9d53db837c0f0f088a48c43fbd25f7ee",
+        "8601b03db804948f984e384b5210e3f80bee4a38c66d0f43c17563b8f9011f26",
+        "d6aa01e5012f81142c0e875871b6434fc6ce3408ba08b2f00a40bc45d9f589f0"
+    ],
+    "preset.kobold/Universal-Light": [
+        "45a067ace814773c50418d561fdedc4f0af816d3a61cd73362fde4f18f12e3cc",
+        "4a70edef3d0d7db5a2f78864d430d230be45391b2a4f122f5a2f2c7260b07d96",
+        "ae5c24cca81517f133a95e05fa72a08b9ddfc3cdeebb042b5ba125579b085f5e"
+    ],
+    "preset.kobold/Universal-Super-Creative": [
+        "0e66fb34a8fc11bf31667f8592aed7a3de477c807dfa8d1cce7dab05c0ea9cc8",
+        "5920db7ac426428d6549443b4988d85e7ff88c39beb8104cbf903a03f923067d",
+        "5ad25f9b5b613e19447375bb0a9d0bdf1dd9243f64a50ded79d97c99b363e3d4"
+    ],
+    "preset.kobold/simple-proxy-for-tavern": [
+        "701f338f01f30f79144d7ee48e40f4acf1451ce275585e665c78f3970a6874ed",
+        "90d9864537d255b86a58cbd92a29b211e7f67c7e3bae75890cc6ce4d5abd020e",
+        "aaaa833c53dc9130d15eb340431330abd08b0e65a593d5fd0d5feea77f86ef3f",
+        "dddc2c4225921d634ca01e48be280fccc5ed67a961fd5afc0a8738795c12f8e5",
+        "e0db33e8a2aa682a68284cc6425e149348dcb0d39f9bdecce0f59804a24ac5d2"
+    ],
+    "preset.novel/Ace_of_Spades-Euterpe": [
+        "6434efa933bd6c5a79beb5095fe236af8fba770cfcb344adcb07d3413f4ac5b1"
+    ],
+    "preset.novel/All_Nighter-Euterpe": [
+        "9232ee11ad9eb8ddcb39c1941edad33c083e2fde360a3cf17c0b0ccc325f356e"
+    ],
+    "preset.novel/Asper-Kayra": [
+        "143d5ce0b1018058122fa4a943870f1f7e72164fe757983e099d2cc45e9462d0",
+        "3700fe76728b14b5e83d67e057bc9854ac0a7b50206603cf406842ef3fecc9fe",
+        "557f4d88d755027f3d71893b8a062d3012f9570f11c9acee7e5809ec20dd81c8",
+        "8b7a056fbf48037c50002ff3e6ecab213113bbbc6260eadcf72af7496e33e395",
+        "934fd4be94bb97fc929329d2a878fbe9e0131d758dc0874a9af52748dc8aae1f",
+        "990bb07ec220ce377cd85785dc40b36ea8d560221e4d3f81ad7d62af313c8638",
+        "a4d25ccf73db7e7efd5718c4201ada974872d29328873b68594d1bc45eac72d5",
+        "b49e46064c279e56c6b93b1a001ce0d53a27ebb51a0856aa336b6dcd03d193ae",
+        "bf1de671c09d54be3a991cc144f0a16e424dc16a2920ca5473c8ad7d44ad0a5d"
+    ],
+    "preset.novel/Basic_Coherence-Euterpe": [
+        "28653d9ab38c10f8948a905886af7cb1b22e71887ddb5833bcb2d550a5386c02"
+    ],
+    "preset.novel/Blended-Coffee-Kayra": [
+        "00293cdf26caed2b50a389c476b2495eeaa3bd20e96fdc047f8f46744c228b68",
+        "11b501e44c98cb4c81220e480218d638d944770fb05f2d68cd8373bfaff86a2f",
+        "5b111ae584e37c1853771a453fd83f8913cedaf7366f85145790c760b1f7eabe",
+        "72e78b51bf346f6ab3607b45f68acd907da8803e84b928eac4b98e62b31d8b09",
+        "f0f4ff8c930464fb95691d7991cd95b03db3a6e4c6f29471270a69cd619c53c5",
+        "f44ee131737a9a83033aa2377ec2e469f710b3458ba9d5f26437c331921ca2b5"
+    ],
+    "preset.novel/Blook-Kayra": [
+        "928047ef8bac1fa322b20e619738b4b6e1b4969b0837dc0e9073318ce2910104",
+        "adf69bf0ab2b8901bd73591451f85a42a0a3bc4090676ff40ee742df59a53e51",
+        "bb40eede4b0c31aa2c2aa76507ae7370fd5af5e0ec44e3f307012854e63e6cae",
+        "be03f1358c31bce0ce0f7fe62061dc62c18dac41ae9421df87f6d96ff06182c4",
+        "f8b130a6a2f419900afcd13b0617ef16165d289abca90f2a084681682207bd29",
+        "fdef489f91972b198f94e5dfd1af3d4cc8bf9d59a916663ed299346e975cf8e7"
+    ],
+    "preset.novel/Carefree-Kayra": [
+        "047fed77c53b581c143a0e61b0a1d1b555ef4cfefbd331037c662a331f5f985c",
+        "05f0ae8842fd80a388d3ca5a78f5c61a0d5394d82d22448183f6e7f715cb022c",
+        "2adb6b8ab9fc9d9cf9a119ccf1952406c9cafdce9fae088a1b829d31c16b4049",
+        "2f8aa91ddc06206a6230afcde8d95f7955c596223e35c4e17c28104533621e8e",
+        "4c592c845993e3de25388eb553dd482568f9a56e87e44f9d58dc0b6e2364f2c9",
+        "4de1fbe4621de6b8ad39a2cc70ac46f8cba9b074997d3d61044298dcc29f9a27",
+        "545b403a30de12f2a0614a234bac17d39c4e8553411ce45f19c48fa3292e5f1c",
+        "98d16ff6ea09e26f73e32bf7dfdaec6281dcc6d9113a35057200c3396cf488b0",
+        "d7de5653efb2096003ed414594e0404aba6be2e69d1b05302b55a9031844a29c"
+    ],
+    "preset.novel/Chat-Clio": [
+        "49cdba0f6b7a22cd2af320e7716da293798c7f4d9ab7d7d90d24fc30c987875c",
+        "78f74fddb36d77c5221220b665eceaa4c63632c3260b363c369e474fa1f3e1eb"
+    ],
+    "preset.novel/Classic-Euterpe": [
+        "4c21cf57b272e9b8b308d73ed15ba08bd9d0ce7ee344d4c3f8e6eea1ae2f7263",
+        "91d27d302e3305b8dd2e0c6e385ad4ddfd03a0960ec96bbe3a48ac6a79cfd501",
+        "9df7d30bf3bac1a2c04e66720b084b09bace794261025c93f0596265c88e3d7f"
+    ],
+    "preset.novel/Classic-Krake": [
+        "36d2b8297bfeee594ed52df5c76116f3cc4522d555cc2eb8c3e06b30c409b22a",
+        "d5d56e1bbfda4efe092e7456cf287cb5ac0a5b544c9c5992a908c64635cbd6ed",
+        "d6f60a16ba5cbfa35e412b5616fd2b57c305602161bba4add156367d2ffcc557",
+        "f9c16aa7e3b6eaccccce792a58a222c4cbf0f2d20db7658188d6b0249247c6e2"
+    ],
+    "preset.novel/CosmicCube-Kayra": [
+        "17f76669fe6bd391b2198357e87565eaa64070fd1f5fac81a6ca850139623a16",
+        "40d30cc76a812900e740dda56d8b574691ddbc235536be0fe05a3505dee50d88",
+        "538bf8a0f4943ae253b6f526094a16951973af510d6107ed742c4ac7d750515f",
+        "a1ecd0aebf31630fb471934af6a1145cb2908594939925b1645f5d1ab856cc8f",
+        "d634079ab52c782d4667525c1e9f9b3029966c4f48c4ed543aadd9d073419801"
+    ],
+    "preset.novel/Edgewise-Clio": [
+        "1b57585e7600b29eea67919491c1fedb336c0e97f7461fff7bb696a215cac34e",
+        "46f8b945a588d8d3b355793c55facc1599ff9a7a28a5825137bbc656acb52d0a",
+        "9bf844959392dbacddb856141f1fb88eac2e4fe3fe4dec38417df016c6a90dc9",
+        "b43e6d89de825f377a8ad2bf29c8b3c97b4e680971f86e2267baa9db76e53fa8",
+        "c1ed7cce9dba33b325e09771765f8362424bc753f4f740e261df2d6ed26ea342",
+        "cbb8460cd1e9b294a05cab3fb0bb659a28606c00220316a27d16d0d983b8035c",
+        "de8f6be268433c8a7cbc75413cadf3a4b583bf4deeea8c6087ec42c13b6d5afc"
+    ],
+    "preset.novel/Erato-Dragonfruit": [
+        "9ea369a48229dff74da4a3ed66004dbd9199f7c9be3e7debf9ccebb8da8196f6"
+    ],
+    "preset.novel/Erato-Golden Arrow": [
+        "9e513b29625a27f58381ebad7d9a10a7504493437170971ae05795bdda0169a6"
+    ],
+    "preset.novel/Erato-Shosetsu": [
+        "6d1ae741ecafe4a3c0a285f6afe6fce7f88dbc7776ddeb4aacc28f490cd7612f"
+    ],
+    "preset.novel/Erato-Wilder": [
+        "135edb0489d8e0b2d16522c3de7ae77c0cb20d7bfae4ea0745a87eda8cbf9d7c"
+    ],
+    "preset.novel/Erato-Zany Scribe": [
+        "6775e3b821b7e7fdc6006e7c539716c8e5aa7281ac0b13dd55ad9529e169b925"
+    ],
+    "preset.novel/Fandango-Euterpe": [
+        "2e5770124e5cd09bc32581d207deb3e134e652b07a1fff466ac644672f3aacc0"
+    ],
+    "preset.novel/Fresh-Coffee-Clio": [
+        "2101c559171b2ba465e6a3d9ba17c81f37e48b8d8d381cb5b242b989f72aed1a",
+        "87e0fc4be8a06571cc82578db4097c9cfa8c0ef50085390509e55c67c4a212b9",
+        "a35e62e5d31b65485429a1ac2d2d642e5538c7ce8d4fb1267e62832893e8e8eb",
+        "b2496f36cf8f44805d4cb6adff154ada3a45880a24f396a2c67ec5e679566088",
+        "e0872783029e5e49e940c66d20816c22a12dba4e998e6bdcc39671794a09b6a7",
+        "ebca67bd4148f408ffafd49be6f7d99485547383613be585f87f72052b503c1d",
+        "ed9f4769cfe22d4289327cd7351a38bdcff427e933156c3d53185d99dba820fa"
+    ],
+    "preset.novel/Fresh-Coffee-Kayra": [
+        "0c4a6e42bfc7f3dbea3eb18b8b6279f0b7c63cf5be4aa185df3a8172310a8486",
+        "4af4894160febb9cc99f54f21115efa0428c356af2982eaa72acf9f5d44bf393",
+        "5cd15029f1fab62785405b9af31400d3be2c8d4273b3b2e0862afc28ac0bbe3e",
+        "ca5f04906b4df42c6823d053abdf0ecb7af49cbf5e6771498d91e5fdc4180bc4",
+        "ccd0be71bc7762e81726c77204e86f89b4aea2ea2b5603bf34beb8c090d1bb0c",
+        "d046fa9e60d5cb4c3ce3b15e726a09003a2400221ba23e158caf75a40131dc46",
+        "d0ebacf56f441e4a6bc0f4cb42b191ff01876460cbb8b401e329ee119cb65b0b"
+    ],
+    "preset.novel/Genesis-Euterpe": [
+        "7469e547fff451256d152977e8fbc9ab7d4cbd2d232c4a31a6d4767c9f1d65a6"
+    ],
+    "preset.novel/Green-Active-Writer-Kayra": [
+        "26b1be831556d1db2840132a98277d0af750ed54cd7e74a7a7557e453dd637c4",
+        "30a7d922ff993b8e94b146f7d76d5deb5296f5ac3c3ebb25daeba28a1a189534",
+        "5b764e4eeff08c765b73ea2b39880fe4c9adb67e1fc0a90fddb58650d8330b8c",
+        "8a758d28923ed913ba6c69c304f65d359b3a92c3b6f7caf2ce14f526a7eb7780",
+        "a83400312f4071535de028ab5ecfbd2bc89c3309e7b927027ff6bc87444fdab4",
+        "c6fd5eac4aead67ccf24fda1c2042285cc217fb340664835ce8880e86120c6f1",
+        "d15eb3065b4f236afb445b8ba0a47c255e4edb6f55bc37b62c61025ce9509ca4"
+    ],
+    "preset.novel/Keelback-Clio": [
+        "062f562368b0e6859fe28f965fb335d8d85419067ff8f5a8c164e8c4dbf1a419",
+        "38cfb3b6c701361458913536914a58445902ccb806a4a2f7c381a20b21d91594",
+        "6b433e370c5ce09f4d1f26acde81c34107d50706f13fd9780b9e4210a8a62327",
+        "87deb2e3dcc3f01332e9d6fc82c59f71044e3c261d515e3cc0c78b5e025a870d",
+        "8f266bdedcf302012d831f3d518e18b533b159b6f50e02e358d6d8ef0bcf48e9",
+        "ba5b4e3cdb95d1dc6ab8426654df0843e573019826aca55206775a1691d46fb3",
+        "ff0db34df7ef1146131cf65c2c0a30cef2b8c3f8052f98b8b24b95df79edcb4f"
+    ],
+    "preset.novel/Long-Press-Clio": [
+        "0feb742ad2472534e183fe7c7f93b22688cd51cd479b3b9524d177e6193704be",
+        "16ba1b8e94e78ca3f396ec380d7d85cccab6e824b4ec17c136bc5ae8a9e11791",
+        "6aca2a1003bdad957613c21b9379a8d7b5f88344595c278359285caee94f3882",
+        "7cd14a56affd87e95f260fe6d497b0d36b8e94187fb3df3db95fbd72538e2b62",
+        "cc33c2592d1ac8b4ed3aceddf28f44dce06f9b6a8a940b111f793e1b19aff7d0",
+        "dee1753bc4e6beb3f83c7192934f85625c053587f916177fb95ef547eefe8ea8",
+        "ef65d02cdf2bc15e0fccbb2bc64e47fc56367d0fada63608def822ad4fba7e73"
+    ],
+    "preset.novel/Low_Rider-Euterpe": [
+        "c73500d09ac594c867cd44817b47cd19811460b9c274cc75d69c3814ba74da53"
+    ],
+    "preset.novel/Moonlit_Chronicler-Euterpe": [
+        "77ef0cf3d4faf39d1427810a74ed9235cce1cf54e975ca9a4c8026f4814092c6"
+    ],
+    "preset.novel/Morpho-Euterpe": [
+        "3de5916d0e7c606031655805696367a65b04af8e6977ccafbbd87bf0330ab3fe"
+    ],
+    "preset.novel/Ouroborous-Euterpe": [
+        "20610e4d1e2b3883bea673e9c7d98a0eab9f13fa0bca0e89230033265293b386"
+    ],
+    "preset.novel/Pilotfish-Kayra": [
+        "0255b5d796f98baf78c4367c588301e16229cfe7e33b5c8b2d0ee685e1a1231b",
+        "2cc4bb1ae083ea9e87466ed0b05435f4235a182680708492223936ea043cc5cb",
+        "598eb218cf51adecf864cd5ab5063e93e57ebf8dcef1f9e45059a1c249967a0c",
+        "9d29cd0b7662522b8f4eacbf3eac3f3cdf76d19bac8b709c6abdefee3a873716",
+        "9e0998dc588a31df76c0a9b0188271a021f5eca694aa9f1ec2c2406b2f3542a0",
+        "a82a15ca0870405a875acdc350e2d20b1e7dbf684d3260421e70765aab14ca23"
+    ],
+    "preset.novel/Pro_Writer-Euterpe": [
+        "3c3a2fec6f0f7d35008a7c92ef977b8e91eeb48ce8f64ba0b1d18e2c85ba6098"
+    ],
+    "preset.novel/Pro_Writer-Kayra": [
+        "06e719836c177a778462baaed56ebacc262342fc269854c0d5c32ef6956e0f10",
+        "45aba7dbd1cf538f4e78731d2cdf991fccd189b46414e318b21435505b9b35d2",
+        "7b5badb8b3ca3488cf930e59e6873d9a59e6453f4b72f38a2bcc7b55c5de2900",
+        "7e4a180e85afaa92441069d52ad8b6dd7597fd787d3ef9dd60601a70d66c95f9",
+        "d4bcbdd59a5422d7ae513e2b0458f9e983bb0bbf972685d00c548e76ceb3dce2",
+        "e7109a3aa9c9e3059c082f804e04c22dcfa1206087cc9ec9232a19c1909977a7"
+    ],
+    "preset.novel/Stelenes-Kayra": [
+        "07a04f07fd2c8c2031bb9fe7700c02c140c39467f40c82d8cee29fa30e4f2aea",
+        "1b7df7d9003ab5b0d5e281a92865c7deb2d5849c3492fb67fe2f14d61a51192b",
+        "81bf41e781c3196917059b26e396bed369d7a5d18f61aae2b99324cffb105e2f",
+        "bed7b58c64b1dd82e186c52f17f22d9c4925404379fc7401c711993ccb4a6913",
+        "c3a9e4019e5a4b521fa1e524b3131c76e04b19e22f082ee3b22b0525727ab95b",
+        "f9662206cf1309a13c05871c2dbcb58513f7c4e2ef85aa42ce9bffe256193be1"
+    ],
+    "preset.novel/Talker-Chat-Clio": [
+        "04876b26dd41440d01703d66b49e78e7f6baf719c704289b28b67f182731effd",
+        "2e07e40b1806914797455b1c524b65a953235bd5c2d61dc6b202608124915bb0",
+        "4058e5173f14adb42e8766c716fad2c16a92d1b8dee60b37dd5dc3928ff564a9",
+        "43ba42adaedf1ea3574878d059af91082531a50f9c435206243b474d002c1b6b",
+        "5d953f0de0da274f2ce6706eb568c0a9acae36f84cc7b3bb188986d7bbf87767",
+        "6f51b88764254bf63e3487a685137d9e8a124f9c556866b45eb1a96655df6073",
+        "8351e5456c4bef543065c60410750de99b1d523b427b98cd652319c1735a094c",
+        "9e6012ff79b7516dcc57bceeb0a26bb182c478302c17861e36870feee67aa4da",
+        "fd5539ba772677936734ea484833e91eb20a81b7544004f569cbdb3b5876a16a"
+    ],
+    "preset.novel/Tea_Time-Kayra": [
+        "254cabe396d506e56d7efcb0fe80ea8a268deeba39862f77863fd16079956def",
+        "5453757cd37a67b9d99773b70d878ff7c2ea7419667ed5d2c85522ec035c990e",
+        "60c29fb78de15ca7e128b4d8d6955dfbbeb34788f007f9d59eada7dd45a557b9",
+        "eaad5f6f042a9df5b9e0939d6b083bd4d92aaf783fc5348859a38bb161a4d827",
+        "eedb5eef55fd08b3cc46a701d670913c927be0eb1c2d6b13f17f9b11d0e4ba2a"
+    ],
+    "preset.novel/Tesseract-Kayra": [
+        "08ac6585aea7c7bf2a18b3096fb80b7006e8cf31a4356dcf58b8f53142c65a33",
+        "35bdde62d303101a3b8583d33821c1a89f7cb67174c13ef87e2a8968280777a6",
+        "43c1204994f040d4cbe6b7f7779de3e7a78b51ef9feffbfe346a5b610580c572",
+        "6a22acab90c66ad5d3d7498977f0dd9e05ed7d56ff32622b660d1708e2f47c63",
+        "a8d78ed351c3dc0a0044278443606ff0380a31318d1311a0bcad0db89d0e64f8",
+        "b6651bcd9da6261e477ae39e9f38fe71c2d8a9a97db4a97a8721142289b0b845"
+    ],
+    "preset.novel/Universal-Erato": [
+        "ba85fd3285dcb46a95881cc39e56d9e1d8cb5990dbe29f5f10035b1925ece3fe",
+        "fe7eef40f2a6b00b10919012f0cb94df2b9bc0ec16bcbb6dafe7f49596aaced8"
+    ],
+    "preset.novel/Vingt-Un-Clio": [
+        "20dfea0f1af34e2521bf4457203e16cf2b1ecba0e1c53d55d36c15ef654f9fda",
+        "6a95adb28abbeda72bf2d22dbf531386ecdee5671567ebebb148306ceb57813c",
+        "70111327c838d1917ac11423ca3326c023d0789c048b73263a93cebe8d22d048",
+        "8d1a11caac278052e3ec6ff977f5a8ea70a4741f2832aa3547849e8ce931eddf",
+        "8d869791812a76a85e0174e8e653711f726b9bb59c84729ccce9d255a424413f",
+        "d8206af0a2adf5298c089d963ce36c94ad1e0c1de8e0f018082b43d703d7a855",
+        "ec303a32c259ab8055f6d86c95a266e8a8f8d5fb2207d7ef10fa81fed86f0c7c"
+    ],
+    "preset.novel/Writers-Daemon-Kayra": [
+        "05f0a7d6352e5d4378597c90b88ad11823398876ed22d6b0fb1c29454f64e474",
+        "0e1473dd63e0c3cc3f0d2ca8c9fc23a5d65bd2119d9f8be239a5e14e89092cdc",
+        "863fa1c1eed271c4756ef810aad5e679671124f5db2ffb1eec944c9279013fe6",
+        "a0ba89b3c3b178976f29fda1f39908f19bb5d6b7402301dff5396e245e853fb9",
+        "b7291c41a5909f4d33a39fc9c61f7348cc53bb1737155ef50c9da48f47aae4b5",
+        "eb9ce26f2f68514d3137dbea1092d5cdd05bc2821c570bb235cb3223d0febb14",
+        "f65babafdcf86fe838015c556dec71e65d038d5c8a311016262c6a66f64b6911"
+    ],
+    "preset.openai/Default": [
+        "019294980021c7477dd7ca9c56a9230fa1762836d836b61bd3316d8d245b91bc",
+        "04b3db1cb636f5970a4d38ad8a4f61500cb55dacee1bf832fbfaf61f1dbe054e",
+        "0514f8857beb66e044a2ef9bc516f3be2ba681cb4fb9d7a284e208f06b8a8d8a",
+        "094f66b8a59f3e9b28baa7fc0741113e4063b31e7a10691aafa711c3e18df566",
+        "1ede1c7852e417740e1ed65f0e9823cf1aa8ac00296f0b5cc886af33d310556c",
+        "20b64cf2ccf29df9f2ce1f13590432f43685047da13ac4ce8d8472d6a2f02b26",
+        "29b4ea76e4a41dec3c1270cc8f8a07427d47eaa2f25d66ffafbb9227e7e5f839",
+        "4a4218263cd2a7c9f8a7711025576c517deb98e023d9862820f66c8938f4fd10",
+        "4d5f3518812951b8b6f0b30e51fa337e51c177e622a5902646a99a57e508bf9c",
+        "5ab620649c3c189b046cf46fee594aa8272f359cb1e631545c3e520ed77ceba2",
+        "611e61d203353173989e0221c12b2ef04d4ed868b38a8ca8e87a235bda966254",
+        "612cad88464d581306faf58e0f15936fb55657b907fa6203b20c9dc2ba6e504d",
+        "65e0021a2ba7f5c2da85e9f6ff1cad153210986fa09990b5e29d32e24b699e67",
+        "65f7276a6a6fabbbd5ead3dade3a1aba193a76618d997ecd39d0540475c39d2a",
+        "6d764adb80b962a1ee87a662f70c9cf7c9dfeb8ab759ff281f1830bf1c05b21c",
+        "6e57ebf75b7bc5f8043e906717004e8cb4326a009224f7c0d0d8aa0e849b9872",
+        "6f1db5e6a20c5b91edb333a3b57f34fe7db06a323aadb7b9425d0a54bae1782b",
+        "701569669bb15e06c6d6eff569ebc0671dabc60acbecc0493fd06277192baf52",
+        "74a147636c17a5227a8f6924ac60eb9356ea454c102523a0196e2c04e7c877c6",
+        "74dff0ef2431b09c9a905f87bbb95eb60537adb34a1a12949693947016e4defe",
+        "790bb96c89d62b8cbae6dce25b615292b8313f3d375dbf9e1c95ebffb153e92c",
+        "8c78b4533b3905a7b1380d04e4e5715171f5502b74e0ece85e96157317919d70",
+        "97543d6b1c2966b6dcfe58affff8436990fee5dcddea07ff4dbe3abc799ed5b4",
+        "a2c3ef12e72a29d01f80aa8226caff7db9cb312e997f3625f569335ad7f1acfc",
+        "a3ca1c5689e31d31f9928eec7600d71c6f393558a7fce8fa26672458b90a5bb5",
+        "a641873507920e4fd0fb03d0e1f979a4687e8dd5b031b47288b13b4bb7057150",
+        "a8b21e5e8cf65f4633999445054b0bfbe0cbefed18b1c32199de7a4f923a04a9",
+        "ada03e0f4bee77a0a272bd01ba8cb43ef62b721ddb44243cb121278e6306d240",
+        "af9c185fdf8087a5102e8efefbbb6bce58bad5936f3135fa0f15dfc51b41a2ff",
+        "b0e4604b7b7c0f3577f5341af944a15b08e13207e367b5a7d2ce481cb689f91f",
+        "c024b5af88c016f473256a9ea9dd9c05d00eeb0ccdb83f7b85691b0ca4c17f17",
+        "da545167e1079f3309bcc9e62c2f73d6c92ac370adc7507296161573b7804ec2",
+        "eff357cd16af9df5020f60889e009b8e79b7ab73d10c5c1e62679cd90e778139",
+        "fff5eb4f336ae2aab0f4529539ab00815ce0971edae4faeb4ce31c243bbedcf7"
+    ],
+    "preset.textgenerationwebui/Asterism": [
+        "3831103bb7e5fdff588366eecd488ea7414e3fced14adcc66198afa4a8f3af36",
+        "5303c98f0c459cc43519b751096bf11ab8ddf9eed2f624363f9220c1b51b6949",
+        "961d516f2c7a4bd33a10c8980a7cd909cbdf0ae0fe6db9388b7ac7a642e047ba",
+        "d92d7729a2a2f276cba1101cab0b2679900404e7206e44be45b38095e6855e03"
+    ],
+    "preset.textgenerationwebui/Beam Search": [
+        "2ea720fd44c6ac235c6957ce99e8c84a9681e1dcf73628672552786e96ef8d59",
+        "3189859f05479fb356eab9267d3edb8b635aad9ab09ed92e43855b7e1f265c2a",
+        "560dbaf861d34668d32af78f31425e3fd969a1e25a24c9ae554190af1b588f3e",
+        "625dc77f99e601372f08cc160a939e2198935a2acedeb9456a2a0f1491e0f433",
+        "b504e913704947e2ae1d6efc1ea69ffcadb2e1589c725d4f3cdf5deaab66be7b",
+        "c72432b259d71c55c451fd5c306e28a09b17d0a17ee70db0b1e0edf4925a5c12"
+    ],
+    "preset.textgenerationwebui/Big O": [
+        "925da0e941ac7984dc226e2556579b122b43c869020055a15f1f71690165da3b",
+        "cf7806eafc4e8bdbf595b3096d79645bd09b0b44242aba050ba02382bfa54e1b",
+        "d5a29ebf9b16802e8c942bdfbe3d12937941d04f29d9d0543731327992e9cafa",
+        "de3c93bd0087dcd837df08bbd3d7a89627f570f3531e2a6bf874d6dee502e60b"
+    ],
+    "preset.textgenerationwebui/Contrastive Search": [
+        "0259208b7ca0793ea3eaaa0e3dc1ac64e1742e3806372e41630d480bde2ad98d",
+        "08bdda9d7b3f5bb0bb45fa93c8f73b4b7190289befeabeeb46ec383cd27f6c40",
+        "3ba5e56f36b3d7773552b196749eef21b6db56714ff93c92e17a3d792d1e042d",
+        "4f0d06aaac49157d703541dd32eccdb76bb4f685a287386aec6235f282489ae1",
+        "92e5f542cde966402df7d0de3163793a04c11cf3681b110dbba9cbda9e10b2cf",
+        "ff37d91e8a2aef58e10b9184d5f87e2eb97c012a445cff26a0eb2ff3084babb7"
+    ],
+    "preset.textgenerationwebui/Default": [
+        "023a1849b4589ef4371b6f014706af376219455d2908495025995765ef368bd9",
+        "07ad3664dd12ec243c0cf9472c9769fb106a84f23b28e47609ddd9ae1cab7a1c",
+        "6c8cf2fe392a74d42a596e7834b93929bec6622e7a3913f375f78152b1a0eab7",
+        "895b40677af870f86da70c587e6c99cd73ed53ae8df789204d8b6253569a6470",
+        "a781dd54e4d798495cd8eed9db47786138aa89da9e755fe0aba56465e1ddbf51",
+        "b8c6793a72004a681ba894e9953699806868fb069d42869b8b1ff7a8c3a64292",
+        "c70cf423ddd91056a294b2991e7ae2280ce88b5ef4187f08d7c601940be2fa4d",
+        "d89d02c63fe9e2ba84f8d5903275ca881e9e193f1f11b12bc6054566734a1f8b",
+        "fe00f244d9e8ab699596ddea68eb7798812b728f32790b06bc3526d2d7f8f8da"
+    ],
+    "preset.textgenerationwebui/Deterministic": [
+        "031b7ed81df49313e6884275dc8cca2d161c078073b119335eef735fa91eb951",
+        "11faaddaaf914120547f66710e990175bfeefcba5cc881365810e160ae756298",
+        "172fad5109fefe251b024ea505068907c08e89278d73f3c563292a617ffb6159",
+        "6a313f2ce59eb0f167ed5b9ce1ce8213657cf695e5f1ea7c06aa128c7eae792f",
+        "6d4743257b52558d5db9014f9d9a1fa8a622d109b9c5e18903420c8ea85a493f",
+        "9ecce51a51dc204885f94f36cee7161455003159e2c0c316fbeb07b87f299b1e",
+        "a49ca946a6156eb8ac7ff551e175ff9b15f1259ec022ef06db05a6b9c9863777",
+        "ab3e3bf20d5b7685350d29b46f1e84ddbaf6ff0e1ba70b615fe603e414b2a4ff",
+        "c24aefec248d884f8c4d2ce64d2f73ef32c9915f39c8776426dfc94d73f28346",
+        "f010bf6766831430cdc687d5ef817beb820fa37c8c9ca4c4e10359e2396ed29c"
+    ],
+    "preset.textgenerationwebui/Divine Intellect": [
+        "81b57bb78a5ae0131f1687d8baab59afde418a5f159dd9891994aa9a17dbbc99",
+        "89f6cece80a22b7b10c79a3a5c5bcc8655204637a114c5f1a0d5cf81e485be89",
+        "d45072ec5f8baf2d15cbbdaa9c9e4c9b0ae7607a48a1062d1090ecfb7d255741",
+        "d4e4650e67ffad6441b33083e12fd4dadf8683cfceccf6dadbaffb87cc1200a5"
+    ],
+    "preset.textgenerationwebui/DreamGen Role-Play V1": [
+        "89f7b751a3a05568ac90477b0557dbf33eadcd004b65b28cdb04cdd6303e6d36"
+    ],
+    "preset.textgenerationwebui/Kobold (Godlike)": [
+        "4b3750df23ce0e6d70c76e2d0a2edbb33d53e3675554eec0e1f7977ead7a7ada",
+        "821288771ab9b5da8cf31099103c58dc941a3ebf4c7ba1adaceb23d6a54cef84",
+        "88fd70d3d144debda9126c607b9c4967e0b2e3df81f361b016d7d53167ed3742",
+        "90cc61e0bc640f98e2227609299738211da5ecb8e0877920bb2ce8db05136cba",
+        "fe4dbeab116e8ceb7e68560dbe0cab41cb30b412cf47b4451e1720be3e75fbde",
+        "fe6d75bb24f0ba6f2cf82eb00b6cd3ad712b6faa8f7f5d3d3456c913462c55b3"
+    ],
+    "preset.textgenerationwebui/Kobold (Liminal Drift)": [
+        "18c51c9e3611ba1b99bc4bc281e59ba65fc05865f65e715ed793b42ef68ddf7e",
+        "206bd0c51863279752dcec2ff3a67f68d7106d736e69e63fab244d69b10f472c",
+        "308d200066ee1e4b9cd2d4e9faaba4457f2d4fd4ebf8931352b9258b4fa287ac",
+        "33624eb7fbdab3249696bb8a6230b461625bf4ce0ad02ffc1b364771b06f6195",
+        "853d334c79abb1d00bec7c2f5c508fc2255945394f56cfe103f3a254fa3ac32b",
+        "b05ac9742ad3a9a3b9a7b6658e9b94ddd3d91c7ff25828bf65cf0c39722a6dd8"
+    ],
+    "preset.textgenerationwebui/LLaMa-Precise": [
+        "316d41d0eec8589e01c8a63bfe4447fa91200dda25eec94d759f6497b678ebf7",
+        "513bf35d56c7c4a574a0cf608662b316710f3a72540f11f2b87bdfba854b8182",
+        "5711c4f135e5c975d7d37f0895b53b0db5f2119818b65adf707c6a07f11dd39d",
+        "7057ff5d7f0ec97f7c5a6654e3957efc6277d6210c3bec4c73b1d80fb3bb698c",
+        "8723d8230549a33fc4afb98c9ce310e5a3441a78ad637b3803856baea636b30d",
+        "f20ca958536b7f26cf32bb40753f37a87ac744ae1c3f267a2a7a7dc515c002ce"
+    ],
+    "preset.textgenerationwebui/Midnight Enigma": [
+        "05ba93324e6b4b8c4410ef60959a466b81a31e60bb519d9f850e0452e50d3740",
+        "85de74b2040e646e70feabab418cb0816f511e6b938c32c3cca2648c0cb5c76e",
+        "9cf981e9bef8781b5d8055fb2839b813519b1c109acb90fba7548719d7689ae4",
+        "d968a3a6d5989a8efcaf1562c654420b8d7a14915c36a17fc729e273972b6f2c"
+    ],
+    "preset.textgenerationwebui/Miro Bronze": [
+        "9418a1e4da6f5863fb36dc22cf90042272ce5da6b1ba9a4d8fafcfe46a6b7a3f",
+        "db08f379bdb7311982630a54fea37c8fe9844f7c9f0c1ce58a0d5ba8e8b610c4"
+    ],
+    "preset.textgenerationwebui/Miro Gold": [
+        "bb829d5239f97ecda986fd84ac4b7bba6ce012ead8a4755fab1ff4af01ab4b8a",
+        "f4372f92dbec758da4db54355ff6d5c9d4d25f87a4380bc75d1018a4904f454c"
+    ],
+    "preset.textgenerationwebui/Miro Silver": [
+        "059616ba0a013c0fe3c9119fc676bcdd6aedfde2bfb37119a02560276e0e35e8",
+        "9a7a23d479a251efd9245556ead175e9461c80a82597e70007ca252dec0249b3"
+    ],
+    "preset.textgenerationwebui/Mirostat": [
+        "14eece4ad79a1ab18a02cbd2042edfdc2bc05c675577fed5333fd6872496b53b",
+        "69f843f72e7bcea1a8fd8bc7afd64845aea706269960917b19309daebc51e2fe",
+        "b40c8e655f615769359129545dc981aeb1c799c8f1611322e851870d5c3da6d3"
+    ],
+    "preset.textgenerationwebui/Naive": [
+        "3bf08dfbcd35e7b2686298af33c306bc1d299a6c816f1c65ca93c0b67621b5d6",
+        "3d374c5ef6c625145b2d80b426e5de54022b5adc03a3c6af330283dc3a749304",
+        "6d47455848cc2e5da0b1de2f1d0ec58fa4c945fcb6b68e8f3d65e55cd9a0cbd3",
+        "a4468fc3455ea8a7ad0aac1bed50012ef957a91b56d4941e9de0d0139e3702a4",
+        "b71cf0ac832a691811387b58ba9775f65b20d515cbce74a803b348bc20fddb20",
+        "c1d9bfa404b201b1acf8b984f7621d1f83a719265c59837e063d9041852757ec"
+    ],
+    "preset.textgenerationwebui/Neutral": [
+        "0a428cab4ea858230371abf47e1dddadcfec5a20ba607a2f34784714f693b6a0",
+        "363c5c8ffa38038cd42d77cab048fb30a26f7e6b5a2adc8c942a2d2300e5d47c",
+        "ecb711cd9aac3e555b49a5592dc52883cb8769e4c168ed204e9545d85245d64a"
+    ],
+    "preset.textgenerationwebui/NovelAI (Best Guess)": [
+        "4ff673c5b5fef2f1115d3a8ffb5167e9c03528a295af0862c681e3c5ef623be7",
+        "c1cf93f41421ec6a3764280cc63425ee83f7fd4cdcef13fa9ae00d387272df36",
+        "c1fa783c446bf990acc7d4e6c4795a0f3296646c323a5cd1c6bc6ce7566bd447",
+        "cde6ef24c0c3b6da0ddf40158d5bcc07593662f8f0bb45115f26f8cda073eb6b",
+        "ea09a18cd033f122c1685bced3a833ef8b41a8ebc3d8e31702486fd5beab5240",
+        "fcc43c9d76dd5e34dc3e9820d2000b53a2c347df02863ed6838e588e7869b693"
+    ],
+    "preset.textgenerationwebui/NovelAI (Decadence)": [
+        "206789305e533c1fbc657ecb776f811b1615bea382c59c0249824e64b0a57a33",
+        "3b4d26454df599bcd342021df303e9d04b964f7a69967e3e8bae75e176123bd4",
+        "86d18d7b40d501bb2bffb36cb747e1ccf12be9616f652c30621f51fdf7fe7e54",
+        "b61f5727cdc3b5dc52db1a26f31f0e645c281335c8a7d8d2f48836b3c11abac7",
+        "c7625772d925fc7431602c37147b5b3ccf64468998f8866e3593d17061831ef8",
+        "dbe1c99d6c5cde3a083906a7b40c0e78cab12fd4ed25777011eb3a8cb977ac0f"
+    ],
+    "preset.textgenerationwebui/NovelAI (Genesis)": [
+        "4ae04b7656e58c6fecc1e58a4cd7f556fb01259f9c3d1276574d0c698ee84daf",
+        "61dfb846b7d6e72d781adf275eef69283c84b71d1705ad5ccad753577a7cd459",
+        "9e1131a089e5e1edb70bdb1c57c7a8cd832c9dfecbef49484f3e2e6a86c5f48d",
+        "b03e982ddacc51e498b5d6f1d07b7d8bc5c2b562b7698da7bf1497ce9434bd36",
+        "ba6771914c4e8e0a0cda17c94ec8b3bcbab36121a8e14d3f3832998fc3b2ef23",
+        "c2d747ca9e5d260cd4aec34ff2254577c3ee35bd339c805886eea1ada09e906b"
+    ],
+    "preset.textgenerationwebui/NovelAI (Lycaenidae)": [
+        "2ff01365f6952e4b50f145a6a746beb7b4dc2a5622fe187e4f74091b5f8bb6de",
+        "3438b581997d8f18e56e26a902a8b72c44916f96070787d85b164c28286cda67",
+        "7419d981711e4750d85c5a525bdc871bc4802d5b8990e219d7d13ee51928a513",
+        "da82107a51b9f5fb8552967c876ac64c5ef27e9b31b0588e79b40d7c3d662420",
+        "e91519845ee9fc6754ea4433e8402789a7454a3d13b58b4180acc157e641fef5",
+        "ff4d1f7b34e0aadebe79c7c453738bb406f2397197e615dcc084c29e98c60063"
+    ],
+    "preset.textgenerationwebui/NovelAI (Ouroboros)": [
+        "0389264a0dc55835362f48ece7ba23ce215e14c619925fe8d47fbe79d0dcc349",
+        "40a1e541aaee12ace6244a286d6dd3e45e48eb0a1e1b08dc6b85994bcb04272a",
+        "590a4763652a05b598975dac96e0e3b7fc2c1efaf42fa56abe608f2fdffdda87",
+        "6c62707a4f600ea0d0e9d30d47085e3185af46b49e0eae27121f8e6aa045b784",
+        "8fdb6b91503a344d4d7da94e025aed435673ac97aa68334aadf53bfc6458e266",
+        "fc35a0dd80bb081ff2146faabfb6c55f8fe6a2576cd2d7834ac94ef8656a9f18"
+    ],
+    "preset.textgenerationwebui/NovelAI (Pleasing Results)": [
+        "15ce5a7eb730e383a185682f4e25610bd9026c0ca359cb27f67f6376f89fac4d",
+        "1d8fc5df640fbce3669d12bc86c7bd92d822e8920dfca72cb4802b5a056c63bd",
+        "280cf8851b779cfc72a8662ef665d5fd2c61077adcb83107b03bb75130caac1a",
+        "b5b9f35ebf47944efcb7ac8ac2c54f0c718dc450910903e39ec92a6ad796c689",
+        "c1d8e3f601e5b4de4f83a97b0497f671b30d1c4ba8e31b635fbf7a8f6e85b56c",
+        "f07d3ed39becf01127fc3c6c0ef66128de1aea54f82fffeb46a000d289f95a62"
+    ],
+    "preset.textgenerationwebui/NovelAI (Sphinx Moth)": [
+        "246470c7b0fadfb77e8eeed34bcb47d1a27d7d3ffc32ee7a84c78e5f6c5027a3",
+        "4101b24f78a9a9b928b49d9b4fa5e4d14da1c85e53c34e92f15cb513ebd2182e",
+        "477ecedf86c5dfec4bc22398908ce49bb0abe03013311d66b0a8d93a5062d2d1",
+        "919fbe2276c4b10b19215e151569255b1fd7eae3f95b8deb9fe8c35d12df7c14",
+        "cff20e10ddb8b9387cb662710949468c4b57b3fc41bb22ce82b1759b2015d297",
+        "ec477a6ec9153b46f7e5c60ee2190d931c972252299373cbe1b8ea1a324df72e"
+    ],
+    "preset.textgenerationwebui/NovelAI (Storywriter)": [
+        "01616b10a172fd5759e9fd5f88c802edf1bb4d0dae9747a0242854e580803792",
+        "12073ac3973fd9cf0d07fdd3d72fac8df9611dabc99395d772431115ff5d9c33",
+        "364898cdbb3ca07feadd5184976842daa96f5613172504853208b8783b1b876f",
+        "3c765bfc16038eeee629ec6d62b59d7b80703726c0a6e5512e5f820ebab004fa",
+        "65b8434e4234143b440e685fbe69ebc142ffaaec20d95df8275ce590375d9673",
+        "ef9f0a89d1aa807cd22576c18091d666842ab248d85a13128b8e306ebb546932"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (Asterism)": [
+        "3831103bb7e5fdff588366eecd488ea7414e3fced14adcc66198afa4a8f3af36"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (Big O)": [
+        "de3c93bd0087dcd837df08bbd3d7a89627f570f3531e2a6bf874d6dee502e60b"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (Divine Intellect)": [
+        "89f6cece80a22b7b10c79a3a5c5bcc8655204637a114c5f1a0d5cf81e485be89"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (Midnight Enigma)": [
+        "d968a3a6d5989a8efcaf1562c654420b8d7a14915c36a17fc729e273972b6f2c"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (Shortwave)": [
+        "7c1e1bc3750dea10eae8019eabadede1f653fd624e77798a1e045dc6ca2a3dc4"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (Space Alien)": [
+        "c574636255b891b7dcdd192584e8eadd2b1d0cccec224a8696e8ce1485677867"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (StarChat)": [
+        "58f0cca7b15d28cd168896fdfdf4b6828fa3fccbafce9702d647ff9e3f4d461c"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (Titanic)": [
+        "507fc43feed1891e1a0399fb516cda2c31f1423edc489d2bbf4e446521bc71cd"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (Yara)": [
+        "bf6d3ce02b3f9e7ba42c09fcb5402ee2fd9c7a192c4f701b22c146df699e4a5f"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (simple-1)": [
+        "a3e8197279a6d72d0f1eeaf57c536b25161882b9713551e0b9386e5c4e7e8704"
+    ],
+    "preset.textgenerationwebui/Prompt Arena (tfs-with-top-a)": [
+        "865cbab893ebe486f80d79e7f1a1eb9afe136362b255c847a29bd789b012c0da"
+    ],
+    "preset.textgenerationwebui/Pygmalion": [
+        "256c9a015d019f4b8caad22ca00770c127fa656ec39159649bf3025df230cfc1",
+        "3b482023c2522ca369fea6217e8ec680b0f2a17461800d827af92f25c75722e0",
+        "64c8c4d531f34b95588cc7937925ea757090a6cee71ff83479aa0be7e81c321c",
+        "6a4def9b083aa0026c9d27b9dbf6de88ad40cca306b5f12d849930e41dc31a39"
+    ],
+    "preset.textgenerationwebui/Shortwave": [
+        "37b72a1e14348d4cb8b0a6a003b459988f8accac5d9109afde1379a1d31fd27d",
+        "4387a8d9ed515619a6fb19410b402b4584576e8625c97378b2e2a675c8e400a7",
+        "7c1e1bc3750dea10eae8019eabadede1f653fd624e77798a1e045dc6ca2a3dc4",
+        "98f9278d76bfda15b7ab76cda4df833c507f05e1a967180ce916abbac63ee8c4"
+    ],
+    "preset.textgenerationwebui/Simple-1": [
+        "5be41173ddce1e36057908afe49f295e58291fd82540348220854c3701b97594",
+        "7f0d5364022f2d62ee776bfedcfadfe4c4f5b3923493e0b8fc6daa9ff2c3b7eb",
+        "a3e8197279a6d72d0f1eeaf57c536b25161882b9713551e0b9386e5c4e7e8704",
+        "d897c49edcb1e539bb3db00509015d20a1072409e28745146fc40e35fe0f53bf",
+        "fd8c637f51f551120ccc975c72a1fc8d11b8e10ee8c7ed3f2d68abd4ef65dd88"
+    ],
+    "preset.textgenerationwebui/Space Alien": [
+        "01d77a77ecd2205937b51d4c4c1b02aff429c7c6e9154e40c59fc8a677e5dafd",
+        "c574636255b891b7dcdd192584e8eadd2b1d0cccec224a8696e8ce1485677867",
+        "db3aecbab87f2d0c67ab35184773e97dafdb735d09222cae5d7c560179596c19",
+        "dbbcee1c8270b55e1d870fd3947abd9cb7afa9f2ba56ce7f184ee916d55b76f3"
+    ],
+    "preset.textgenerationwebui/StarChat": [
+        "0afbda08593ae689f4a5c8023acba74036cc59778c960ba86f828faef1c90038",
+        "18dbe91e2a6f4529a82d5eecdb5f5f388049ce8400b5741cf9af7e4f857a93f9",
+        "58f0cca7b15d28cd168896fdfdf4b6828fa3fccbafce9702d647ff9e3f4d461c",
+        "b85aefaad3c3cc6c7c03b3835029fd3b0f1a98d0b03cfc472d2367987fe13753"
+    ],
+    "preset.textgenerationwebui/TFS-with-Top-A": [
+        "324598287cf194fb6f4602d28753b301c5d29acbd8cb2d324f5398b26f1361c5",
+        "5bfe8b8a58901ad1797e83b6f476777d86697b72d58541f424475afbf5c86014",
+        "865cbab893ebe486f80d79e7f1a1eb9afe136362b255c847a29bd789b012c0da",
+        "93bef5fb93b4bdafefad52331f3684742de3ee62cfcbf0b2b1dd9e1de0d23b14"
+    ],
+    "preset.textgenerationwebui/Titanic": [
+        "3e8a09c21ba0ae423c46f60331372280cb4aeead2595614bf31882036b17c6ad",
+        "507fc43feed1891e1a0399fb516cda2c31f1423edc489d2bbf4e446521bc71cd",
+        "645ef089e401115bfaaec4a6a74afb85122c2bbef2b37f2e45b302a07446c2d3",
+        "f82ca8982f9bbf86189fe31da3629d2e033244efddd12c61a19b5af0c891ef52"
+    ],
+    "preset.textgenerationwebui/Universal": [
+        "4b6cfa28d57a21d4d4bc114c13b511022e01523fced6c77fa088d386457b6cf5",
+        "5613421a6d7cccd518d50c0733f2891fd2bf588ef06b3d6a24e37d112b07fd12"
+    ],
+    "preset.textgenerationwebui/Universal-Creative": [
+        "3a2322120a4c6029367dcc680161a7952d4f5177855c3fbb02ed8d1dacd85c65",
+        "6c7973dacce6a5c8c4c81d308c2dbca129585b3aeba345e959dcc28668d2df37",
+        "9417121006c9bea7553d8c46051b956b81a382d7099088cc8f448abd94cc2bc4",
+        "9acf8f37fec10c1ab00fcdddff54f9de6f208a5646735e7ae8c60b8929366ff5",
+        "dce2523846fa337c5e9a5caaabd19d4aac297503e7471bad966c411ad8eab589",
+        "e6c597f44173a23d419bfdf124d9e365e53b0e4b3d91614801d666333ea19a17",
+        "f79acff82a83d8309d6e93cbce99f8249cf6e48495f1a09538fbc50ea44e0dab"
+    ],
+    "preset.textgenerationwebui/Universal-Light": [
+        "0fbf49c7c86a10406338aff0ef624d9257f07adc9467bb37422be85cb213011a",
+        "31a09a9505dfd8138d0f203c101fe38b6826a8631ce6b4b18398a26b7394fbc3",
+        "79228ae8aee09e8614bc2a2f2d5f7593770dd4aa21bc1192d7eb8f09798af163",
+        "946823fff8c04b93b3f88aaf63d86bcde4e6ca16c6054348a3d27c220bc6886b",
+        "b2dd1f20c17efedcbf58469e8623c3596aef869e4d8f9307fe33a1951ff57005",
+        "b44e6dca1b70a54cedaf473623593956c27c97945f6fa2cc65d6dca4ea7970f7",
+        "d00db98fba89389a3783edb405a9639022527cd18e38cc18ff95c30c141d931c"
+    ],
+    "preset.textgenerationwebui/Universal-Super-Creative": [
+        "25a9e89d04896a0b64238eedd39c4680923fdb1496a75d32a490086e6afe0316",
+        "6b7f1e00b666ff89cea10ddf72970cd1aa53624989585744c212d763cadb4078",
+        "a33d96e722502f359f06cb5fd94036f746225ffe6d7b3c104804682813b5847c",
+        "b2d6e7f924667f5079ee7d4fa927e51cbed57dd13ccfbccc012250ce8d154b2f",
+        "ce1c2dc71da9e946fe4948b8e896e20ec4605e3bf5bfc1b2cf28e34a55a877f3",
+        "ea5faf52c538216d33368128a38938dbc12921e350e83306fc2d5d7e5a6f15d0",
+        "f590e9eedd82305aa1ddc5759febf9d108b2d3fb939d710f2eaff88b77a41b55"
+    ],
+    "preset.textgenerationwebui/Yara": [
+        "5937dd8cfcca1ebf3d73dc0c1cf534e464e621088100e31aa513e39416378a4d",
+        "5d1d94a276eb93f77a5e41c4556a5acba49eed28c926c67318fec607a68ea666",
+        "bf6d3ce02b3f9e7ba42c09fcb5402ee2fd9c7a192c4f701b22c146df699e4a5f",
+        "f1c610bda49ee3a89df53785f8c0c683a78bc8706120e606e30f2043c602ea74"
+    ],
+    "preset.textgenerationwebui/simple-proxy-for-tavern": [
+        "93fc0bd06ee4e7aba1c44e2607120182c58559efd17b128a51e657ac1dcc0843",
+        "f30aaf8e44cb7646b9778706f123969ed76dd5c4e5d8ef58c74508dbeed53136"
+    ],
+    "template.context/Adventure": [
+        "0fa0122dbf1348bc5f5d4829030434b08b4cdab834960581c0bf2a1efa4948e8",
+        "254b87d1f31f33cd0c2766a4867496ebca163fe05a82f1d45be947208c7f5ff1",
+        "29cd01295fd58c156c0b953c3c654edd6f2ebb1fadc505684e72841fd7e1cc1f",
+        "7c45d18f70d523b4ae91099a80b708f609c9ea297512b5cd4f6560d0dcff1d1a",
+        "9cfcd00ac860c5ff670ddce592b059d51019b171c9783b326d50e72b3d50ce24",
+        "a8ef1a4a2b9ab50c1994ca706427bb7e1f174c3bd388f095e545b3649db57fe3",
+        "a8f8760e32e1061228b170d459318ec4548a65abbcb80996211df573191c7cf6",
+        "c2b63da1021eb3e3079bb285cfc3d7fd0304a2e4c8ebc67b55d01487adc2b315",
+        "f495043f229fbaa4dfcff3c9d67e75853e58556f6bdb47bb1252693cffa52456"
+    ],
+    "template.context/Alpaca": [
+        "0f77011701684563fb56c3cce43a74516836c82e11d3d3ce21d38986a8bec243",
+        "69703a02b9d91d8b02eaff72524b7e3afab477a7a5d151fa3a736f8792207419",
+        "6dc69eacfd6736257173f7489a56c780c20e007acf249a300d07512585dfd078",
+        "7dfa2094f4db78fdc8f0e7c7d0bfd85043c657aabfc8b88632c49bd5da55b1f5",
+        "a1f371a8cf6c5d44d044d7966423dd2204e92000823c2e1c0b75f418ca8eca3d",
+        "eeffc7f701613c2ace6c4ad54c0b112aa962a23734d0ee3ff821929f79294ce2"
+    ],
+    "template.context/Alpaca-Roleplay": [
+        "1f89719cbb30bc82b91fe3ea79afcfa0f897c5a2427dec9bb2f1797c2e8b1ab7",
+        "295f837eeaa33c93be1a38c997ac0797807a5f9f5b2d886d12cec88521a1e2fa",
+        "5a580701b623b3826a192040322a25f8c2ae559c23acf5ff4bcf243137e6e5bc",
+        "bf327e7411049993b7378bb6b7285bd91e38e08ba1bd807f60b590884c6e0335"
+    ],
+    "template.context/Alpaca-Single-Turn": [
+        "0852520b40cc1026b23788ab2af323ba09225bda2b8a31a2633db3271f0b2c9c",
+        "0fed40d35888967034ab50284dc129c782d1f82380c17f7324bf26e8b5ddcfce",
+        "5fa1a348ce4e9076676121d5f042e7a7eb416e0e9389602bb924136fef8716d8",
+        "6413013e11b2f10d2fb4642a1af53edb5b016db8be0b6a538e2d0713a6685858",
+        "74d84876dbd2487f3121a07189d38ae802a4cbf79e053a000aa53487da1eed15",
+        "965e6a681e6863b1bbbc32b9071b7778b7f6ed74e8fdd7c98ff76fe3e9724451",
+        "d31c1b25ed1fd731f4280fc0d76a948803a999a10a3f190b5f7b2b846c8a7a19"
+    ],
+    "template.context/ChatML": [
+        "008d9c436de22f256337d1c9b0026b53454b479a73d179d18e39297ee8fe5b11",
+        "2934fe2ac481f5447fa667a2223c16261ab1a922023e9832bd92b67926be3008",
+        "5ccf140c00bd51cd11c5ac340b10a8b10fdd1afbad717bb175d79fc300e1f8a9",
+        "950895e8e859fc2cfbe38ae9bf90f51172b4627bb81c25059504a1eb6db0fb49",
+        "9c8b1c57bc2bb0feed640d3580dcab2bfd48b062b7dbc04f40c04976d2e097c3",
+        "c836130c04fafb249d3b127c8a4800c6fd4288f8cd46533b7827aae75de99973",
+        "ca0f0509082c5958271f0b9b24bc64a808c60b224d3958ad1bbe988b5a62ef19",
+        "cac5eca0881b9f393b7bd964c6e5ab341d9cb03b2a7629010e6d79ff3b7a1044",
+        "f4a2a04777022cf56deeb27a22e8b4a77832dea1064ea300e40ca4bffacd3e6a",
+        "f7f6ae790e8706987c1f5e8659d9ec77657286240d2d30a6c144b3b7a2f9f2b4"
+    ],
+    "template.context/ChatML-Names": [
+        "27b4ff540a368a4374035844c6f5dff7ee495ed0713c337db7f7bf7f68709dbb",
+        "471761a9ac169c6715872e1eb118d7270c49ad8b6037d5a421238cae0a7f08b4",
+        "48cf6f0111c4917a9f6705a96e4a9c7355a6c29c1d6e8545c562e560a07745b7",
+        "59f24aefb6d349a1cbfd23e76f5bd9b016548d6cda2bf34342a546ed90818ce5",
+        "dc1f3337da4717dd385b5b2819e1d5917edf21221af3c05a673614339bf65506",
+        "e24d457028fd1fbd7d884658561881a90db8fe04727b0dab39f455c6a4466883"
+    ],
+    "template.context/Classic": [
+        "440e6abed9e987f72bf162cb0dc3db7505842f050b5bb3b88119a59cfa718c2d",
+        "e65294f3cac99562d864203445ff48b5e16052954fd5b72a8764029cdba05148"
+    ],
+    "template.context/Command R": [
+        "3b6ad4ef32ffed7f545f43cbeedaaff2cd7c3d181bd187fc2c57c861bc4be4db",
+        "477636b5ada7ad4e9ea254a7b0f4e84ff6424e52a9e7bdeef5c7d00aadbce9ad",
+        "80ba79d38817c3b2b80e3d21554ed8768cea699e3ccae79a341e36bd9be09a48",
+        "a2bc17f34d0fb50beccde0b79245b1206d3f57151d802228de87ac12729f0ab5",
+        "d8775b673faac5bf9034fb9a0f90abcecafe5a458554795b3a30fd21af8bd723",
+        "f5052b824f7a73f0f0f89399980db27ca705e59699bdd8dc09ab6b2052acfe45"
+    ],
+    "template.context/DeepSeek-R1": [
+        "976f02b9c5c68f1ab3dbafbc652d980ca1681520a17405f1c15eb4b6693c0f8d"
+    ],
+    "template.context/DeepSeek-V2.5": [
+        "5175416bea003f1fbca2a23c9ff63d45eb4259b0a80f0a8f885ce315151dc90f",
+        "67c50d3a1e01fec2d3f55ba8950a2670d1a1b59193492e8db79e2747e43b9acd",
+        "70bd52bdaa86c9fe8ccf9fbb8678395ef0b4764df852afbf6f32b17f165d2892",
+        "c73617e47a3090c5ea95f5ba05b0b8be9cfa61a58a04ba291eab38c17ef71751",
+        "f3c2958fc8f7ef54b4bd19a1ca9bbc2a1fe91a248bf55113fd2c3a07015503f8"
+    ],
+    "template.context/Default": [
+        "01de6748190a46a98cdd1f1e0e8b311ab6c531792712b0abed265187cee04873",
+        "04cdd9820eec392ef81268d2fe51c719cad2271ee1d5b5c75ef5f1097dd3e647",
+        "139f9f06c7ff38e70e81919843058c06f51726b4a51b64182f67e95b9d82754d",
+        "15a6b4ea084fe2ba8f348512cc45d53f6bdecce678531342028b20c86ad1c553",
+        "1a7385f2d800dd852b5d33f15ac46eaa3f5703bdc743eefd40ccb48a168ce869",
+        "1d90e9a28061b3a3a8ac5cee06532fb1a3a1af4ea60f68b25d867d133319efcf",
+        "1fdd59c8cfd37dbee9af9d840f33de0eea9fc911338b71f47b0ed53160553e08",
+        "3bb9a825baef2bdb28ba50090f2a52091d26422102645bc29fe0a1b5a8f5d54a",
+        "40a6bfa40e32cb03e75bf8339664faa36da73da5b85cd898c5a5758da3b3ceab",
+        "c82d98013ad5add6f3c2ca9bc3115874fb56ca3254f4c37252ce43bb1c3e572a",
+        "d0d9677799fd12655387d3c563cc07474e2c5e51d4d665f15d23dd8350b53af5",
+        "e1655da068139b5a97aeea1501db3a1f9b0077c02402772a324783cad39a6ca8"
+    ],
+    "template.context/Dots1": [
+        "53b1958dc9775e6e4301bf557861e564ef9409d7e577287a70abc4252d80248a",
+        "6c1ce1a92d514fed9173f0c59acc6b7eaeb092c55002103a9c74042d1b124bb6",
+        "c019a3c9b5e4e1d825074f82e2dd000e2abb11fa44be3bfa89bf34f6606f9bd8",
+        "cd154cbaa33333c6d801e7862b388ccabaa51daf6775ac8330440ed0845e54f0"
+    ],
+    "template.context/DreamGen Role-Play V1": [
+        "8935ab746ef2e3a5ba0efd17f3f268ac89a065eb09028f7668f926cc38ad302d",
+        "8998765517c88a0d70e189d7114347a640366fa9d9d2270f6a2599fc88a2e800",
+        "f6c4b5fc239bb0fc90f8f8daa4837b0a6729aec96ce70967c5233870dd5be489"
+    ],
+    "template.context/DreamGen Role-Play V1 ChatML": [
+        "0a743087661988e377b53cf6717f74209ea904d6bee953b60294df9c818f9cff",
+        "34107744c781137131c12381e3bdb8ba98f5dc75363410c676b3d41fde975f7e",
+        "5f168b49c971ea1fb4dd5366b577ed02d5ee5e1d631f0e068d130c8976900868",
+        "78bca98b3796ede5662684131693cf2afcf412ec7dd9166aa1233c7d9e50a0a2"
+    ],
+    "template.context/DreamGen Role-Play V1 Llama3": [
+        "40917774b06c5b3c05cda220b4d4f9b7ebe296532200b55f4d98408daa0d850f",
+        "47e0401324f47e831161afa0a2ec49ca716d331ee48e2fd1367d2435a67a5c3e",
+        "8bcce9c309525205c72af1c8245e8d59c48c9fa1021ba45f63c68ba5d0f04d4b",
+        "ac000e003e7a736e652ac8d58cc0d456dd9a4a2fc20e701dabb9b6aa4621c0fa"
+    ],
+    "template.context/GLM-4": [
+        "1a8cab45bdc1a5a30fda1598c17604125db464e1142d201318bfe2fe6225bcfc",
+        "203328793ab0ed3427dc8e1f43666cf869120ee9b3caa7ec9c7c474d6f15ec0b",
+        "35adeb1060230dbbea34e727ec9707bb9903de065b8a36083dfc60a0b2c5e8dd",
+        "6ac8ae4baf1f449621b6ffc61775af84a863f034e451495455e74ccd98978132",
+        "d1c9ff0e06e5d67745a87433f1ce5f67e798144185f86b63d5d0df8bafa91217",
+        "d28335f9b1fc34009d92e73e877d3936bfbc3f20506786a68a429a3119f307a9"
+    ],
+    "template.context/Gemma 2": [
+        "28b2f6ad179b504755c7fac5e997126ca5efc0c3812e6276580f02cbef097b42",
+        "37390788a280a3c8e9c5067c35a47967c7137832285d1cc34b79f6b97a0e6212",
+        "4f22e939e38c3340787bf6770b46851783c785212c479a3a9365f049dfcae88a",
+        "a516196db39a6c717e1e2e7c9847117ea546090a502cb265b2f74395ff47f85b",
+        "bc4d5e3b4cebd3583ca84ad908789eb736d709ec1eb652b5e77b7e9b0671a8e6",
+        "c2fdc8f6ccf3561c0f08854031c1fb68d748ac332eeb23f4b99c873a195dec07"
+    ],
+    "template.context/Gemma 4": [
+        "0058041485c87a89a9d2707c30ca1d2c1b6ef5cf7abb9821defd39bbeb3aed62",
+        "5416303bb52c35e049cd84c2d8d8984b283734cf866db8ffac935f1cb6a2e7f2",
+        "dbfc0a422b32cc0fc60a8ad3a1ec2ebee02664a4494466c6cde31f6e1fdfe501"
+    ],
+    "template.context/Libra-32B": [
+        "1c2825e4365aa16c91861bfc6e2ac74d5bf28686ebba4f389e931e17afb8411d",
+        "20ae885fad32f681a50b9ce4fba58c765e764d5dbc0ccc1b3f98c2d7cb589096",
+        "2f7d9e06ca47797c1dcdc4f9e157ff98cf397d6e3c08d6f3f2ed16e862bb7158",
+        "465ba63bfa1615320d351d9f5eb5a2af2af546860962bb89413cb628c4709271",
+        "4e36ab96a9482a6538a83d5e0dd412a8fc27e753e080671f1454e5106df507b2",
+        "60f4b1043a97ca6491f7c5ae4ba785b0fd223c6c0f48cb3252ff7e2d5289c9d4",
+        "644db7afdd512046ec409b3efcf1ec2c4a5b0c4ada5ad9a61dfdde343d825401",
+        "d6108d2331eb35deb0a4ac89b7fc537a6564c9ab064c216c5239f9133c2284dd"
+    ],
+    "template.context/Lightning 1.1": [
+        "22e1e56bf81527e37acfb24af714b40d5b1e92b533e22071b0025d1817e2cedd",
+        "369cb7013135ffe8a3fba93b8e45cdcff83f77503760b75ebcf596a86cb416b5",
+        "3a92201e5d89266dbdddd1b6d6ea213aae65b239193fc89e8ca6c30b95f3afc9",
+        "645c19421645c4256fbbe671d02a62573289338e672d6d39485d2fdf5baa4428",
+        "81732eeb9b0ca15e29a54a81abd3b5b47080726e1cf25a9ea0be3d04ef8925d2",
+        "99f20ce85affddfc2845db69c15b6e0170ae92a59edb66edda8ff52a4061db45",
+        "9ea5cc9b5a0a3b5ea15e992815a532bdf8432795afb025c95cece33b6d8d02ae",
+        "a72ffb0b513235c4c3e325b81b81913ba776784e7aa7de9d4cdb3adff6c3f0c0",
+        "e76ed1584e3f359a31c9d5cde45700f07873b7b3110528a3e919da8a7d6b5bbe"
+    ],
+    "template.context/Llama 2 Chat": [
+        "06d28b3cdb778ef9d63fec1d2fcb5f8b6759e0b240ee70f3cd82e258921c426c",
+        "1f207381f8f9dcaf1a22dc004bb2eb1cba61e20a0ea38527f5abe9b4a1168d4a",
+        "283bdf2f4ceadfa89cbc35201b1316f25cc121f413caaab131d17c4182ab403e",
+        "75ef78640161908c56986d9e5b4b42e04a72185f260805863a4ca63c779ccfa8",
+        "b59d7b09f709b4d398902dde23d0458df7894ea59245e4426d74923dfcc5863d",
+        "de40595e025da9fad2c4b97c7b2f1cea43ca55e7cd03b697e702bf278c066227",
+        "fd1d430e01d1eef7ca73b3eda99aad560f4c16f383703f16dc880ad1a9218e85"
+    ],
+    "template.context/Llama 3 Context": [
+        "d7458dd188ae9d7e724e2b29672d22fbf3a0f5a6f6a9d85e1a1635bee9204218"
+    ],
+    "template.context/Llama 3 Instruct": [
+        "4804654edc8a47d630f92e60122edf355da3af3271d3588e35480b033e85054a",
+        "579b515ac2342a5733b39c0fffb148abe07f9bf605daa0c46da7f6d1adf9896c",
+        "59b7677b8f64ff855972017f65be898fedaac53c42c7bc134363d28c163407f4",
+        "64f10c53beb5b9dd16bb716e50c80009aa3621ce3db3bccf2b7fe9141a881902",
+        "74db55230bbf526ec1c6545857c4de089c204195a39b22ad24ab55e82a58c182",
+        "a109e69544de2925b267a166c51ee21f2175faea3dfac351408b8436aa92eeb2",
+        "b87f8489cef6f9ad28e45c57d6485e14642e7b9f0a0a11230b9fd9166d728e49",
+        "d9e3ea1617ce4c23396d454a218315cafe8db4326c216a5bc9fa71849c2b5461",
+        "f9e9872fc2b715fb2415d63210200b30760de7a907941318e62f4ce209c4f779"
+    ],
+    "template.context/Llama 4 Instruct": [
+        "438e303ce9da26c39b5ff48124edef4ce11b920c24b54f7ea81f5c40410662cc",
+        "4bfb8a45c99d585d18b0faa4af95a1db5bef3b99f2c9cb894a74200258112d13",
+        "b31b2f9d23c5877ffbfedec6b9df438f4c1fe90e412e1e08e90a60911f4c8479",
+        "c9a2234b532aad1422cd2c5c5b85d1de791d63854604283a38573b5eb00e0580",
+        "dccf2b79b392e4740a47ec730651bb84f164478d8f0c245d21f4ffe641535308",
+        "e72592169ae5129d259676f9036b54e92ccd7b1b30729e72227f7e7cc1e9494d",
+        "fdde7a6a467de202087096edae5e25e18665ee43fb63123a1eb143b6e23efbbc"
+    ],
+    "template.context/Llama-3-Instruct-Names": [
+        "08b9bd1023c816e8348e377eaecc1b5b25b6db694f81d9fb018757e7a3fbe5ba",
+        "2296c27aca84bb416f6ad16a77494c72c59212cead9026572fa26e270a149099",
+        "9459e4661910575efb54903a11f8256cbd709c541a3e6c3ec3b06d4d54c6ecfa",
+        "9bbbef811322ed048bdbe8a10f7608ee4ffc3f9724d2c8fef2b269bf733bdf92",
+        "ac576da63f0516b74c9d8830234610ea111c4bd6d7f52b82e69d7c8c9d3e6aef",
+        "e1b2c807c2f26ec61957135236ca9847b5433505397df05daf41f23bd2e024dd"
+    ],
+    "template.context/Metharme": [
+        "13e06c04ebb11658f37ba761732ed2672bc7ad5f175b55450eb58e98f4316e95",
+        "35b7fdbfe73375842c6ae9477144d67ef316506af063d775809ecc373dc9709b",
+        "6736b4e20894d99af40c2bfc6c491858f7aa94771359f85e38f986be59e681aa",
+        "f4d2143825e4156a018f19cdabda94f20dbd9c5de487d2238f6aa26522c54f95"
+    ],
+    "template.context/Minimalist": [
+        "0277c3d0958931385c9ac5d36f7828d334f0eacc4a3c18fd157d4baa816b90ad",
+        "093edee7f9c11720633ff1cc9c5250603b30b08ba0d547ab56e1b8001c35ee12",
+        "421938437feb906818e837082ae050e7322786ff4b9c34affb305ed5285c1242",
+        "626e48e2f46d2eef07735bcf168e039361c7d74b4e6a16e6e53d04e41caddb25",
+        "9543e75151f61cb4c6171a619ec144d08144ea68a852a3f2375a7cad3db6927d",
+        "dd920fb4a4e8402a459695833361fd0e13d59d8da442633023d1c50bda97ef33",
+        "dea1f50bc4888f3952b7dd87d722e88c1b7161a054450ae0775f256b36310d65",
+        "fc475357e9bfbabfbf00bc7d3c4cfeeac91f8e632e1fc6504fd188b9192d5a17"
+    ],
+    "template.context/Mistral": [
+        "105f8dc2df82917589c028e17a4e032854932b1dc159798354ca2f8e66f3e6c6",
+        "45b608603295a3568bd049fa5abcb05a7a42ebc44b3b9bcf9f32eebb7eb8dfbd",
+        "529f8b00657774f96e938faf86ccfec91d71c407c011c733e795baa0d11c4eca",
+        "c427fa447b12e2a293d74cf0ee56fbf90d893efc5aa5ab6b3b697e06d33ed339"
+    ],
+    "template.context/Mistral 2411": [
+        "de08b51786a7c203ca0cf17a15fcedf376236bbf674495337a90205f136dbb9e"
+    ],
+    "template.context/Mistral V1": [
+        "12a4cdbb8b8ae7d0f294c8d029bd9710f0af8d3ca8f5eb7fdaf6236c9f694995",
+        "4e29062c4ce93af0c969a080df2edded5a6d668af3d64532d10324610455905b",
+        "5882f513175db80df412b6cdff1bbee405ba5287aabcc014426e4c01fb136fac",
+        "a655c3b3ee1fc3cc4d9d8ade0b3febe32653be10512c17156cd64e577f5f98dc",
+        "c0eb70734168410cd95de0dcf19740be417f1723f8a924ee3783dd4c99c9b68b",
+        "cc5609ecfcf460dfe3ccea02a4b30e7501997311d92363d7cb0af4bd5264c881"
+    ],
+    "template.context/Mistral V2 & V3": [
+        "5a76413b84d02f6057a0c7dd18dfc3e047e0d3a0faab1e08b65ba8fdafaab303",
+        "6028d25db2ad863c6c847f3f13044233fb7cbfd57a6bf02fc4dec31ad19e4ff8",
+        "bc736865a00636b2a4ad7e35de826ec94d0d25fb05921c43ce81365257fcca1f",
+        "c782f4d74bc34b716e48537e97b9bc792a699cf8da2fa5ac275a4e52ead1116c",
+        "ff8bb43fce1b3a7d99587b243cd63ebea5ed3396033fbcb9088a097591779133",
+        "ffe9b30f6e339b2c0a6b417cd04c22f7c0785e1ec87a54a59ecaf74380efc1ea"
+    ],
+    "template.context/Mistral V3-Tekken": [
+        "19ce8dd8d93fa6a486206c48b6cc41d16455880e4a7ec6eddfd337397975eaf1",
+        "28bc56a0e02595662cccc973a890220a141b5f60dac1a1bed34e88734b2769ba",
+        "36f9a7399a3813f50b8928787dc69da2c7fd3258f570158673d63dbc90d0370f",
+        "70ae3963354ad8990a671edbdc5dc012ef74fde8f149be16c356e5d017332290",
+        "a0c3f99c74f318147c2e02467b24b5fb7f1107ecb98fd746a819f2ad1b5530c1",
+        "be3fa3a5df8c1a7caf2c9c1342e1fd7df224f3684df4b7e7602ba96ebf2be692"
+    ],
+    "template.context/Mistral V7": [
+        "a1f7e6fd8b8c288eb7057404f364ea72a799a268a7810047be1eea695d538025",
+        "ab6f543c76340d08a7135e127444dd342b2e6a09c8b3dde093e9d0987f132858",
+        "cfcf600d7028aff3cd61198b3f137e8a52e883758c21356b235d0d4bab8fa8e3",
+        "d8a156c875c13d2e6b7f99161d9ce6b1138f7344e81109c65eb6fd4e9e5d6b73",
+        "f3b1f864e8e09c80c037da33f6604261e34eee864ecf21a28e69ca02c3946577"
+    ],
+    "template.context/Mistral V7-Tekken": [
+        "1415842465ce25cf46e1305d9c8974dc4f9267129604766b80dcf418b124ca95",
+        "6ebf0e84862b92eb435e0cfc978bfcfb5745494709580f95dc7fb2ac12ba5e15",
+        "994d99b96e82e03fa1a2654470199363fa3b1bf7d0daf70f035442ba534d0574",
+        "ff3b7e1ae17ec4df1343b50ba1a79d2cbe617b22939adfc048b75e0058c52d4f"
+    ],
+    "template.context/Moonshot AI": [
+        "8a355889f7cd77aacc5e25e4751958eec1e0b8a8c7cb56d1798369dba55a7d9c",
+        "9c3be061af84fceb0d1dad971a25d68fd419975b4687f5af0fd2f31ed7b04475",
+        "f59b92e4c7bb55fa1bf6ea639e7556b605980a444b19f625778513e06ef16156",
+        "fe8c3c6203e6d8b9b307b1dda0a38e9217d6ead08ea5e1b32126b95d9fdbb0b8"
+    ],
+    "template.context/NovelAI": [
+        "3dd3f513f8f9640c2269d05569247f01cccaefae7923f3ee0ad82047922454d7",
+        "92fbec1111d3dce5b6f0c5ffb13915bca7dc4312ee16a3211824e2855f9d0d77",
+        "a40c7d1ea63d70a4fe710640ac2ff3069e0d41f41b7745685890df41181f2810",
+        "ad6c50eae1512a8ef2f99738584c2ffad55ed9003851ec94e7404b36b4144553",
+        "b7f7b07307cb3a3134d6b0eb495be71332ed9fc06cfaaea110d14dc40ed83ead",
+        "bbebf1f22803803baa75ff83cd78c2b5c3ffba6b228d25c1f466c6ef82533f32",
+        "e80e5caa284517f187b354ac2eed49807a6295966c555507db01124a2adee8d6"
+    ],
+    "template.context/OldDefault": [
+        "00c19e0b0d3724c59fe1f90124b97bed5fb00184470c3be5e6a3ce355cf6cc38",
+        "0b3b3708756998b274d1b6aaa7a33a9dc05956ea7fa7c04116d56814c0ef474d",
+        "1d122a6383ce713077237c09583a450bcc92c9bdcb72a62d3ebd48fb5dd8dcfa",
+        "560a032662a1e05d16bd5b6b259eb4b52658618d8106b5742e903785f0d1ebd3",
+        "94f5831b8bedd28a6c73ee05b3be942e7143328f17eb1ca0923a802d756843ce",
+        "a25f8ea610f682625e5a27b6f7ad165c7916f5b67c6d0fb23856225551e5f7ad",
+        "ec6253f7344371a54970dea7adcd186365296e136ecda38f91ba3a7b9b0756cc"
+    ],
+    "template.context/OpenAI Harmony": [
+        "37aa7bdaf002cfba8e4ea84f66ce9da0cea84a5578966babe0f2cfb1cfc843ab",
+        "c8411fd60f92eac2ffa410446abbf5f35df3a8eaff2f89a8fc85427744730542",
+        "d94882cb870fba237a22db24411d3439d77074362a0a56faee507ffc41fd2b44"
+    ],
+    "template.context/Phi": [
+        "327ce59194c3e5825c1abd884f4aa620ddf7e438843f4fd202d3e6176dc5ecd7",
+        "5abefc9775122eb4336377fcd5498e050cdf299375b51a006c7930990338e0bc",
+        "801be773e5455894e5d9c3deb21aeda9038f8f4436bd68e0cdd60157284d1339",
+        "9e79e8efac0b900930fb180094fe3d008b19c9a87edf53f9a520433b91c5f242",
+        "e62a5ca84ae57f60245720f8a2f9a355f6b6ad8277595e5814f06410ccedea2b",
+        "f67f4ff0098b93c67c80ffafa940ec431d57d70924e2839fc7f1d48462093d8a"
+    ],
+    "template.context/Pygmalion": [
+        "027b1fd543396d376352a0311f0a98008a480f2000e697df8e88f31d6f2041bb",
+        "05ced3fa465bb2613d33542ca237c5fbe2fe58572252c7b28725253992022d43",
+        "28660366d4856d47a4195ea31b82a7030b7c2cb2f1af52956e4dc98195c7abe7",
+        "306f120a3488d392ee40fa92e485c10431e1c2a11890272ef2d34195036bce48",
+        "473c032582591ff0313995fd9407f6f622b309f2b16ca1d76b3a0d0f65dad27b",
+        "47e779ec38cf5566eaa319893cfffc8496365d334336c23d8647bdcccd86bf56",
+        "55457a06c34db43e2fc6e9fa1e1f7301252af18c42cd388c49e0c1d614d0433f",
+        "cbe1cfa342c41b4b168188e06441f0f15f0a7a2c63b74faf9cbaa57bc1fb9d01",
+        "d5401a7e18e9537198358d0790b80bb0445a609b6ad9f0c6d22773ed9e033510",
+        "f10e8a0639bc4ebbe2b5301028b845a8903e1b72a17d53ed2901045f9ecc9e1c"
+    ],
+    "template.context/Roleplay": [
+        "04547467445df53599d5cd05b153fd355209c46d6063943eb4dae7236ae044d8",
+        "21d33e3d49c9213abd0ea4f11265e4d592ff6e8ee925679601ade8a290c2c074",
+        "4f1acc2fccca96eac4e4626012a6fd02e0f0435ff0984af2751197c8a38dcf89",
+        "8318722817a9e92bdd205436edac663a9d4af2f78778a41323c0de5dc897c22b",
+        "d7094ebf73d847cef35e842aef76fc1ef167cd3ecd85668c12f5fd7c89f46890"
+    ],
+    "template.context/Story": [
+        "00ce55d7adbe485e2eef5e3064fb62de6b8ee57f72a2dcdbb926a36abdf9813a",
+        "013abbf97387b8b6d6fc88e79791bce11d74ed6e3a937ae4d36de3b8d213937b",
+        "4cc254766be312b436544e99bddda83330b6e01bf62d2cdf918f9cb4fe174467",
+        "7e0251804cbbfd03e87feb06e0721a4930fbefb7b6725a938fd5a8b8b4b2728e",
+        "7e6de6e2452a073ff729e96a9384ed72d9c9f6bed492d07e79e901ff84ed8c86",
+        "930cb0134ed1a159413b5bccccc5fc2054f3e33c6da24dcd1a667f6f1c945c7f",
+        "e486671a5bcbf4c02e1d9ec302cb4ef4cab7c5b2f345d93e196d959faf74b6f9"
+    ],
+    "template.context/Synthia": [
+        "01c135064c53f6104987fa69f4c6e15dc219f3bbe8d158ccf3ed9a5592b367aa",
+        "33702c644a7b6d47697995e29dd39227b70b927f7db05cda93bbf230b9891b2f",
+        "49306cc304ee34eb1b3d4a46b758b4c8bd18aa267b2c72a2f595d327e6b79584",
+        "8bb223421cb376c36984d82accf25536537a40e15c50611ff15fb7eab3e64689",
+        "b7c8361ea21390cdaa50cb950263a1c947654896683faf6cbb5711177f2a2922",
+        "ca2fbe6dc1b52fd5d7e3cce06e6da23af45c45f8a9ea4f7e3272d0a55d1be7aa"
+    ],
+    "template.context/Tulu": [
+        "200828cef7a11ca17816300411d3a6583cd8f84e2ed8b92f0d855ae6e09624f2",
+        "2e6d3eab4af9f1690cefd73f4618d151a40ce4a17467a4584984f2fa2cd0b7a7",
+        "4ad4cf790c43f5b1a1e3b9b26c25131027ffcd694ec12cc6abf891772677dfe6",
+        "7167230ccf4052ccfe6550170b8f9e0af4829325319c56c48aed96b0d0895ae2",
+        "d0003d3e84ec8ed0f1ca041fc4b3a337deda8b26ac16d36b5a880096e3eee48c"
+    ],
+    "template.context/simple-proxy-for-tavern": [
+        "0468d69744b34a562320997bdbf352bf9238b0f7e1fa07675e113876ec28e23d",
+        "0ce2fab5cb4bed1d5d080b5ab39f22273d19d609236feaedce747dac2af24716",
+        "21b276d879a39c634654e392c1f15a70e8ec422141d8c61a421c942d63da0406",
+        "34e6fdda994734921fd2a4f3f15cb9491e6780b128489f70a1329389fb148fd1",
+        "53cb6fdf50855a709a633d37f6959849196690986f92c60ad1d8f76c3cc51c2e",
+        "7f992feb99c0e16e002c95b9938a354b20f0b6119d472b21f6d790620f291eb6",
+        "bee4873d8a010d0a4dbd608eb48d577a3ba4f136f9122318e005b8b40faaee22",
+        "ce511f39726117900dd70e7912719beac980996bb4a4164700dae301d1b8fdfa",
+        "eb7ec017f5a735d3d8f6df833821bf758e31ba61e34b6a5d2ea1ed255796d88e"
+    ],
+    "template.instruct/! Roleplay": [
+        "2a6bdfd358d7fa04603b2f9bd46431d72bcda7daa4a3d0a3141c1870e4be18c8",
+        "2fe19a7391f560e3c6097aba7f42f3f30e41d5e869463318734a46ba4a37d25e",
+        "a0ad9cdc4d9296dfb5934fde8f71ed411d529050e6a86a3a3ac3783d7ba57338",
+        "cdcf236061d74b7106e7c0dc021ab9c9363b1b9c6a311480ed8be792ac1aaf5d"
+    ],
+    "template.instruct/Adventure": [
+        "3ed35e6858df5bb532643f4837ae4c8456fd0bc3a84a7d1d7c4b4e30fa9ed3dc",
+        "50f887bbeb7730a6e5d083e0a65953077d84591e395b18133f5e151dc1c5da52",
+        "5e9d46fedd54ea6d629c8ef4aa46e2fa3696a1631c996445e5512bbdab4431b2",
+        "8f8db963adcf2fc99e3a950555329af77da6dbd6c62617ddfdb7fd2e964c578d",
+        "d36f8cb697b416b50d96d5228a5e33832b2e3fa80421b997557eaf2a65e30145",
+        "e79a3cc72104bafba7d9fdc4dc4acc972ac7bf7ad965c7111d16567377d9c190"
+    ],
+    "template.instruct/Alpaca": [
+        "0d8479bd122cdbf95eeb218769e026e77d3df33437eeffac06d6598582870d06",
+        "0dec1e33a5b6193e027889a4b75acb6cb9e379a3a1de7cacef89d4ac07da82ab",
+        "2fea883adea40a4a43c727d235470442f8c15ce16238105324a0dbb27c7abd0e",
+        "496121e0303843feef9f129836b95740c3360228d76ea1612b55ff57fda9cb87",
+        "4f8c636cf3127cf594d5a1ce0096f269f907600f0693a0fa12afa5f741e9dc23",
+        "6e0aed227e9b7277bebed176bd2b7ac50b667a7e3789abb98df4804759810e11",
+        "7f87bda0d0a3f6c77d0bd3dc26208f5e2774c92e13af788ecba88dc7f93cef6d",
+        "83c5faa08d0b931732a20154d946defef656913e5382989c0c799e9d6da81702",
+        "a127e39b50b05118d0b8e0618f009ce4badb11dcf56e25631cdb5d032d288029",
+        "a22aee3d7c5f70625a74e73cd157cbc5ade8642a531b2a3fd8532cbd29a23752",
+        "a3230ed9c04393650fd288dc64a74148f683264b987312cfbe79731d6ecdd698",
+        "b67819722abde58e1aa7db66f99cade05acce7a794300bb60e6a3a1d1e4034c9",
+        "c3e8b768c1d44708d11d5bbcc8226b79883a392c8fa11da9d768db0414cc402d",
+        "e362cad7c1683ed28a72b259d912e8aefa71820c0f155b0c15d6406ca4b04f20",
+        "f9855fee6ece7044405836aea2b596cd3f7b0fc46493433ffb5658a159a2c600"
+    ],
+    "template.instruct/Alpaca-Roleplay": [
+        "047687850985eb4216fd5146c6aa8c49e007863aff98b75545690cef24cf55b8",
+        "4e43d26f6d2751d8ac51f7a2186f93f2488a2ba2c035d02b182596c783fb12af",
+        "5b707d1ce94e4b513067b588b6f9de3269148b9543634b1122b274b17bc10628",
+        "865615d36d7b8d895d8cedec5b9d8824a19061b98b8b0f6f7e36b345b391edd7",
+        "aa8bb1004e437fe5977fe5ffb631df8b7f55ca3f51ed9b636730db91b2383628"
+    ],
+    "template.instruct/Alpaca-Single-Turn": [
+        "72600c59c51b46c0558887cac17323e73ca9d05a5e09f494c8c446df77ff049a",
+        "815474e6628a5b383cbfa82c03f0826df23fefaa14faae7152dcff42b28a9d04",
+        "8f2961d016d83b6159366e95ed6895419b5519801fcb226f0f80091733f3339a",
+        "b489a1229ae8cb0d6ea02f9c3b9e535d9db2873ac3040125635e23e692de5ac0",
+        "de8482154af1b7e83162b8e7738355a96c6861344ecdad85cc9eb97157603a60",
+        "eb9d36cddafa41e3c45be60f844b19f5f11b35b89b47ca4efdfabb6ebbf0ddc0"
+    ],
+    "template.instruct/ChatML": [
+        "58f49832822788c0305eb6897453f92397e75003e32198974400ecfaefd4e46f",
+        "64de9fea70c68f708887923bced8cc34181642d2d2d109e83e843a33c3fbb4c4",
+        "6f76444e5e3e71065e58d4ccedc80af23cbdfe30205961f44252df6a962865d1",
+        "82b0649aa3c0f353be4cf352c6ed56a9227cdfe11c8b27303a95a90c50fa3d48",
+        "97b4f695792c9fdce6522799dc9d5d5b7619cb4c338fdb3021f96fdf0d1dbad0",
+        "ae4c3aa44215031f5379ec0033698c36686b9b6934aec991d272ea5e212a56b0",
+        "b045de64e67ab3998b2c842955f60bd147e29d31fa09977169ecd4ea396e8e92",
+        "d31fca76ebd3ead1ad6498b9b4fa25bfa7f9687b162211bd8a2104760017155a",
+        "dc78b5bc31d21619941c43a65405f16ff3dfde0f4ec77cace0b6ce6d7450e486",
+        "fe36ec379c6b88be6502655fb277c38e89e2b91df01cbf86afb9e2c7e1163811"
+    ],
+    "template.instruct/ChatML-Names": [
+        "28556a3287da4f11ad063249ca129df33353aaa965a40a759192650e51ceecef",
+        "4fb10fcb581be2a6835fb958a2a170f759ac386b308fa8b132d0ddbbd537206f",
+        "60dd991bbb6b85b0074fb63d5c826005dff03ad4511a18837584aed568060b95",
+        "cd32d20439eb6a1adc09376f031b6e1cd4a75b247bc5bfa95ffe9e62b2fe4d7f",
+        "ea2a5ad21b47acfbda7ad4b77398cbef3f482b27c099fafecc97c93a55b1de64"
+    ],
+    "template.instruct/Command R": [
+        "2b3e4afb915c6d61cecf46b6b4a4d41f861995b78c94d635c28aad5e9e98f902",
+        "4e4d4ec3ad62bb66896aab41f12ea810ca87f017053144ed7859c361ce105bbb",
+        "7e74a95412394af2cb84ed212ed24520769dd04e5bf309ddb415589c60066251",
+        "8a9bc50739aed5396c8f66ad58404ad6ad8d568c61422ff12c41e404f9bc8190",
+        "a0c61bb88dddc06f8712c1e0fba60166c0b22153fff4dc4e8e6c45c0a5f3469d",
+        "fb1302f1e1deed3c97145a1f7552a2acab9d36408168b0237c941341c9eeabb7"
+    ],
+    "template.instruct/DeepSeek-R1": [
+        "4b49dcd22da9b5e3373306d41ca416e3087db75cf18c3a1376b798c1c74cacba"
+    ],
+    "template.instruct/DeepSeek-V2.5": [
+        "b4a9da780ae06cfd8684bbcd477b6b78746d6a8d14bb0834ce648fcb57343ab6",
+        "b99e286ba2ebd836744c21704eee2d3f3b3d3355c52d0bce6aa5d72414dea739",
+        "d686c7cb432654ead981cb06af36ab064a6390393d917ec2febb0d3e7790e373"
+    ],
+    "template.instruct/Dots1": [
+        "2b40b60f96548bc9e8c691a320a92c441ff0c84d8af385072a0fbb27b8cd000a",
+        "b16c917fa2b57dd3e73a7986ad801074d9ed192b5ff68da86f08c32e0b8392a1",
+        "fbae3eca6486e583c1e114ac2bb77cd15e3b5d224eee87abcefe5484f78f0b40"
+    ],
+    "template.instruct/DreamGen Role-Play V1": [
+        "681ba6309870d40a1c2aa9d126bfc859a87da71296e2310d58bb8890acc30d93",
+        "9b0b89e6125a5b7735d3f228447716ff6c6b08bbc0b5d1cb2b8c9cd24dc041c7",
+        "a032440eb6021271aa0ebcf57b14a8039ff50b6b6d7c0caae2a4555862339ee8"
+    ],
+    "template.instruct/DreamGen Role-Play V1 ChatML": [
+        "5642ff9e932176bf51d4969062d8285a6c1860084c2d60766d83d5fb2d0df552",
+        "acd24a8d1cfe7dd496573eb7082b527e06faac9b9fb8037c8be1ed4238220d02",
+        "cbefdbb58d972a36c2f0ed1842cabecdcd377d8a7f749698302002857afbcf7c",
+        "ce468c983cc757e763416da002de06b09463f1c38db49bdf720fe3c65ee3e8ce"
+    ],
+    "template.instruct/DreamGen Role-Play V1 Llama3": [
+        "27af0cd164223c7fa97e55fa30b8005dd251dbe0bdb27ab34889b6fb90968bc2",
+        "664c860e1a8c85ddffdeb3dfc16f431fa2db08e856b41605b929df37bce2c9d0",
+        "9555aae535fef4bc61a58a03327f27849c42358593d6b44d2117d88c6085b824",
+        "ab74d8b6005bc05624e3614bb13ad9f9ac1eb112e3255815a0c97f1e025ff755"
+    ],
+    "template.instruct/GLM-4": [
+        "04e7254b1d74c407af5829583c822093328364c72bc3b97569c0f1a7c31a7159",
+        "db2a0f0a220ac73b90f54120bc4799046cbfbab77b164936dbaaf32510f4b01c",
+        "f772eded19f3f43ea3dec12369f610487f00042ce4a7ece7a692959e1bb00daf"
+    ],
+    "template.instruct/Gemma 2": [
+        "1a735e6101f9e8c38957d739a26604451e3f6ab3136864820db81f20c7a12278",
+        "91d02ead23a8e4da69a5d185693535e02fef49253948ef35dc6f2cae1df06c5d",
+        "9ef57ddb201ac2922dc6dec2806b28061e5f7a3ba36dcc20cc51602b808559e8",
+        "a2d8a9117b596308ac2706e0948a39999f5051b816b262511bb135d9863e4158",
+        "a9ca5660c7c9a860167997d9f79710fc79a2c5118ea20ccc6b57cf0a7f664745"
+    ],
+    "template.instruct/Gemma 4": [
+        "afca0b6909e3c7aaecd14f339233e9c450f109b28d9ae67b9a40954c7a7e89af"
+    ],
+    "template.instruct/Koala": [
+        "15570016f212e0e01382463d62f25e4607ae759a56d2b80191ce64c9afc385a0",
+        "189b49742a95a0714a4a7482d7c54045f808c7beaeba1a6987693c1e7e56c52e",
+        "33d51613b5fd273982049f0690e475bc83b28f064107a2dacbe10276cfbb6ff9",
+        "4d6396ad80d78cde98490e0a6828a60a57075e724e513e8da6f3364d38f2298f",
+        "8a0ce28615e34182d6d8ab8414d8777f59768f16bf47db50592ef8fda7f1d244",
+        "a362e3a51013173ae2e75f849878efa142dc8afea0681ae9e4ba0d4283612513",
+        "a489e0ec5d09ec76ce76c90bbcd8d845c21fa25ef4b95759b924c68df812adad",
+        "ab889c686c46d55a6152e604f3a55afb62df713d97c52faae488f4cd8f05b97c",
+        "ac8023bc5cda31587f747e81ce2b2fcf59dcc727e42972e3786cd71367e79c6d",
+        "c0db1fdd29a0aa93ff8f3b59d9e1f7298bd8f5375392833dc97ee2385640863f",
+        "c328482215d53c7576837ab9ea03a8a5a0ab9b9bc323a75612620225c3c292b2",
+        "f3b77ff3625eeddec41f8a42ada5baa5587161fdd38ddccbf92b9c621c65af3b",
+        "fcf7fbbd5958d8129b8c5b8ac8c111823cf1a0d83da158dcc9bd5b316c4f3849"
+    ],
+    "template.instruct/KoboldAI": [
+        "3e53a9b74b8d39ba5d66767f3dc61f2cbfe4aca35c6026673ae66b649d4d6c94",
+        "440fca98ba8f2380a6c05ad87b94f856c3ef9538864a4a6195d8b600480318ec",
+        "a146d9d89c9e875a020678486cc6b5025bf9014900cb9d3a5396f8d65d9a08d0",
+        "b72ced49e511706568a69e6b8e64d1ebe9031914e646645ac5da487eedf6dd6b",
+        "c6c4b3a3e707ccd96a57342739ef2f95d4cbb185a60d557461294f6d67df7276"
+    ],
+    "template.instruct/Libra-32B": [
+        "63bfb0253a9f69c2aa66a44e8d0eb5b835f36cae68428fb0b4a3afb526f7fa76",
+        "678a4bec3bc258896e32c51602dbd7515e5d29021985cccd8d2b0f750bf1d593",
+        "6a3e4ef0b5d6babd109ec0d5d4e832fff732d996aa59561b629c3a00235fe4de",
+        "6f009faaa436cad399619910425f597ea82f01906264ee957500de3c6f82e08d",
+        "b6fb5e5911b6be80b89e023d29e784e1b8a9ebc718de77a78600015944f6def8",
+        "e4c791500dac56ba13a5e5720e15610e7806de187863e5ea86abda5d2fbc8af4"
+    ],
+    "template.instruct/Lightning 1.1": [
+        "1013229eab9c7e5a93f25d1ea9981ee762c154e4d41d998c3229be8d450a5742",
+        "2b542e473114c86a5e4345de8762348882ced1f19154a72cd3a3648dde646402",
+        "5fabd982d69ceb95d0e8427f8d6c3df6e5206575b8cd170c52081cb340f65a43",
+        "8153ab9da989d48ac352cd50aeb30afd3a4c1b602414485ade6bd69aa2635186",
+        "8b85fe6dd6250032690eb582e8cd6d021bd3a924f63ba644fc2f5f638128be6c",
+        "93a8402e3c0858ebd2ae46a829cd76228934d785499dbd5225cdd3774efadea5",
+        "f207886cb83fe64554f998073c2ac85b501d65ec7f1159056f720505dc27ecb9"
+    ],
+    "template.instruct/Llama 2 Chat": [
+        "31bb417d4158d8d6439a5f211a43260fdea14630bb5a31e437eea7e63bc915bf",
+        "390b850489f4d23c8a9d452660943104ad8f7e6f6fa4c08a48ba382904ef0259",
+        "4814420fc2bc038b678a04311379e100d00f922388e51269defd4bd910b81101",
+        "59ac6fd82196d973e52bc3cddc199f1221970bada18665122984893d15100fdd",
+        "76de5f9049562d6901aaa7ffa75eccff992ab58316f911a7e72f26408372a355",
+        "7935858919ec6883c67dd3f2e16cda6237e5064f21273bc6bf9c9be10164b804",
+        "7a45fe17359c9a1ff797b5cf084dfe309729ef3e2f5c9091e938321d4c9a00e0",
+        "870e9be31d3328db0a046141bfb64bd120dbd62913d934ab81976f9778b2828c",
+        "ace17ea0aad4407211bf2832b68b760f859b5f9728d37b4002aea10058670787",
+        "bbaf5a598fddd072496f541e9bc45029466a66fe58c826ee42634f6ef728da46",
+        "e1da47e32a5d55443e0397738ec6c294f6229ce8aea6cfe37a478d534cd7f89e"
+    ],
+    "template.instruct/Llama 3": [
+        "12085dc8ff5cbca0cbe63d5791cb14273690714888d37d813bd890ea36414cab"
+    ],
+    "template.instruct/Llama 3 Instruct": [
+        "16b21b487881f9446829b9c83a3b144fae9cd5d091bd408643c788a8d3535fa7",
+        "29351b04ddab77641b9856c3acb994c84c3f170ea2a711654989a545dbd106f3",
+        "2f920c076e42c131021ed2775dc45253483e17e877b536475fb0ca5f4a015ce9",
+        "308f1fd4a88b0ba58e9f92d9cff20e1b7b799c3ad136ba29c9cf17f9065642ce",
+        "41f45b396165124a0aca0a2eedba2aeaa513038c34a1b9031065a1185c8fe57e",
+        "4a91db4762e99c0b9ca25f0ab85e523007a60c13c6cce758709e47eddb30364e",
+        "87738e3a081c04edd3b4ac96e374a7f69523bf2e7cb52baa95ed5fca599bfee2",
+        "942e03b5347525f279021f320a636dc1691e3b9370dffa00d4b263de148ea008",
+        "a703c3274bdf7e023146923bbf1fae735771a53f8ce4a72c2d6cc38ca0ddd74f",
+        "b95d73f5984a3e23b06fa53a90004356dda9fc9fa17fa6e632a40232b4d92ec7",
+        "e0561b17bef487ed94bce8d3f525f2a9481d69917dac59dffe9cc0aaf77dd364"
+    ],
+    "template.instruct/Llama 4 Instruct": [
+        "05689af46384f5dd57184b417ed18fd816e910f8b8019fb1b8339fcc2a809f4c",
+        "16334ae72ddee611673b3d825b0e15ff073739d785260bcf1c8b21f1cea7c649",
+        "4752cd5a615d73d11f658588f497d97ab903d891a624d75c3e5cf66326be5d4f",
+        "6e5690aa6b9a37cac18cccc07eafb1e1cbd45ac2cf73cffa18bc33eefcb1dc97",
+        "8dc3478b259320a7acdcdeaf23daebf7774e6eeb53783659d75aa84197c32771"
+    ],
+    "template.instruct/Llama-3-Instruct-Names": [
+        "6a8a00e987b310e9debfc40d9d3a5040a10956007670cfdc20ff6153d0e3b239",
+        "937a972e6123f1dfbd039ce7cab1dc2fd98b573bf0bad16c506d8533ccaf1f18",
+        "9d083cd37c5b5a41bba3b0222448f4f775a41c0fe8a2afbcbc15e2e369d7e4aa",
+        "c68f511a8de324befe75c775c8c7b371b291b5acc9ee267dc68914b6fb605789",
+        "d33c72106b096365b63d9812408fd08300a3088aa4841fe11109581631b1c7d2"
+    ],
+    "template.instruct/Llama2": [
+        "190ffafb5932f06273c6c04b8c70d2c336a5636111e4f7357262b3b8e237f52b",
+        "249fc355434070d8be3975467c09f70e2143e99cbb0d32d4b1349ca8c8f549c2",
+        "7881ebe2d90970df26a87b1a7fcd7a6cdaca2f043b77e0a731ffb62493cbc7d7",
+        "88b3e145c7330e349ee3df04b9dd7bd3a65f254025a1769a57d9e0151629d8a4",
+        "f369605fcfb32419c9f2a580d6a5886979521271a5bf0118d2c061cb356f56be",
+        "f42f526d5bda1f3c7eb7529d7ba4881c3a55486541c982e4cd3ac842fdbdd0dd"
+    ],
+    "template.instruct/Metharme": [
+        "0ae6b858e55566289cc8060e08d9292f108060b545d8ac42480062c815c2bfb6",
+        "113c74e3a6d9f38c381e6d66b615bf4f684ac27287a9ff771985aa4479c8f6ac",
+        "20dadbf6cbad1762526c342d9b1777a39b87b3f1abf98ac8ed26fdd18fb18a67",
+        "3d8d0d2b4044232fc88e792b045bf08e385d333e8be6373bb0b459c879ec0d7c",
+        "51e3a87db5f0fc71f56523733d449c62b5bb0807d90c5dce62a45c265de77d7f",
+        "707bf22a49f5e63a4a8bfe71ad37a594012ba7b4f4310c6025fcb579c7603ff4",
+        "8d8478da3cfad3a5f02dcf0dc5db5ca71bff4ba157c5b51056e7757e6c74877e",
+        "9299a5786ed5b229f4440123c01db9f4e1e8bf70b74f95bbdaddf5d238cd409c",
+        "cb0037d90e41ab9c7f3e560b37842a9314f4eaaab1f7a7163c418466f8960cae",
+        "d8b8461a8bc8853de70db6b712aa9d8aec418dc7eb980378a56f5e4f0a2eddc6",
+        "dc109ec01051ced19881c8404d1fbe5a1d4cf6705b3b4f43b4aa0a20abc5942c",
+        "e696bfad5261f9b4fdd530d6e042b56be4d7cfb82477fb145da9f9f2f65366da"
+    ],
+    "template.instruct/Mistral": [
+        "0ed053e12adff46a3db87a64e6e33dd89bcef4a409a495cf85951555da6f2d29",
+        "1461619bd55ae7e6e4d63872056fa0d98db3d7235767ff85653619ec34d1fd4d",
+        "3089eed3955a52346d53d7168164846dde1a07df82638631f6976f1cf7ef6f52",
+        "7faf862f787ad7e90ae2209e2bb6e8ad24bf95e054cf52cf659105ed30269d21",
+        "916de6d5a8edd811e30d881ef84749754143051e44f2f43a4fe3b9e3491b8fff",
+        "dee004c1a24957ad3e19e5f99762b43af8be5f997d41998209f4e51a3780c55d"
+    ],
+    "template.instruct/Mistral 2411": [
+        "d179c56799e04fa84ab668302d03a854bb1d9e13e40539553da8342fca105547"
+    ],
+    "template.instruct/Mistral V1": [
+        "38936b42af437f3dc0dbcada56bed140a31e6b876e1021c79c943c3d6321d4ac",
+        "4d2c9803a9f4add03db1174f2ee8021e082f7b8a7497bd1c384c247de4b50b66",
+        "e0ee4127570f17e02db248568968edd25a0a0855d5cc39c8f6c91e6bbc398679"
+    ],
+    "template.instruct/Mistral V2 & V3": [
+        "1d33bc98a6c371466e51dfa0c1afaeed156d568ee4e3c7490d5b9c746859006c",
+        "3550e18b893d32008a00648b6bc4dd09096a378e4d94a6daa20292c33993f2ee",
+        "6e4576f547f471403d795e0d507d99f0307ceb88b057bb27f2314f16b06f8e2d"
+    ],
+    "template.instruct/Mistral V3-Tekken": [
+        "38ed75a3abab61ca3c4d606b0b63c2fb1f5262b60502873439b00b91dd223171",
+        "521be5123ee3570def5b6c81eb889c1c672a65be098540edc7209e8e6080cc98",
+        "892d5a6e4a87ddb812158fe51963d232ccdda1dd68cdf1dca7d94c8b963123af"
+    ],
+    "template.instruct/Mistral V7": [
+        "1c36a384e312ac97bb0e6696dce01caef4fd8709188bf935ca0b5b40879c8d53",
+        "92884836574d908e5609365dbb30ee65b4f1103fcad8e3181e1042390ad52a05",
+        "f1ef5fbf90fcbd306f75d9e324b502072f2c28a4810d54e527b221497b635165"
+    ],
+    "template.instruct/Mistral V7-Tekken": [
+        "04e8150bb5cb40670d725841f04778978274f674a75d3b7221a89c4052404d80",
+        "affd17607e303aa83c9372a679040dbff17c4bcac71ea35902945156ae67c96e",
+        "c07a7198a36491a5fd2483d6395432819dc2bf43a61b639d66d74a2548e8810e"
+    ],
+    "template.instruct/Moonshot AI": [
+        "46f81a7d7715127e99848b73a30fc8b4d7972e92bac98a12fe8d2f97ffcb7566",
+        "a6b472be107cda62f96b9cb7ead31e71bd0e89db45ada4e26732ecf5f2fbb9e8"
+    ],
+    "template.instruct/OpenAI Harmony": [
+        "6bffd396bd93837419fa31129ec7f91814a1438577f253bab52b1e085ffb076d",
+        "bbb998bfbdca41c7dbe1eb7c123da3a859dae79da391c877bc785fff10f5477f"
+    ],
+    "template.instruct/OpenAI Harmony (Thinking)": [
+        "6545f5103a5bf484a3c8d904114746ff9687345685067deba79dc3cab60b2c42",
+        "f2e95bc86887a1c7a70c129963007e6c8b9b83f0aa5d47e258adbed24be4ba3d"
+    ],
+    "template.instruct/OpenOrca-OpenChat": [
+        "01109a7e7b4394bd0b078eca7014bdb557911348b53653f9b85e6d05a57f5fa0",
+        "1ea0ca83d769e58215f3f7c1c8012e2b3b38275631f5f99c40838638efecb38c",
+        "4e907a3e4eb0287be50318a30d25db6b2276d3928c0d4e9176502e08de0c7dc9",
+        "56a5d6a4bb1e32026e689760c6b1e2ca125cc70d0d9b08b5090a52f21f174aaf",
+        "5707086d795cb57d05a396d0d7df5dabf66ee1b7c0c9fb2cebc148e48825c7c9",
+        "7145873b0903e37e37ebe6bace6146455ef78d3c1dcc94c1290cefc12301645c",
+        "90bb54ca238f3c01c80b7444518956068c3e9fe40a56f92730934b32c9412bd4",
+        "bc5a15c38cac04f1fb0229d900ab642f5b5502dcb4fa471d07b52e282bac4643",
+        "c408108270abdb818582d36414b14fdb1b1aabf5e2348ff4e4814f35f8a3cbaa",
+        "d234e3cd9c994832fd72bd95631617353178fef8b6fb0eaccf80242213f027cd",
+        "d382f7640adab083908a55110561a6a2562fba4c4f7a75ea654bb427568d0db4",
+        "d3976ada924a79982c03b8a7214fcec03653e3217c921f7e4a4c97d4bc363635"
+    ],
+    "template.instruct/Phi": [
+        "285f489c157e653b3f800ff7cf11b47f3a09530762c12d79c3755cc12e2433e0",
+        "3f8bc9306844518e37de2fb66b6698c5d02f6fae346198fae0219d321ff9c65e",
+        "56538367c94fc7c592e41fafe59f8c2689220f19cb4841af9d4be33852d23e51",
+        "8d7aca3119ab1861701d4108012200d369b4b0b31c39a0b484b40435903e24d8",
+        "a71db0bee5e56618099fba4b70d1e26f2d8b3443e015ea88bcf2cdfbb1e1cdbd"
+    ],
+    "template.instruct/Plain": [
+        "13d56d69793e3d0a25dd0a82f94946917371ccad5ac64ed0986f0fe7833196c4",
+        "a0ea45dc083c661dd89f0bb16c7b33ba449e8027ee87d841e78b4260ad3a0d7b"
+    ],
+    "template.instruct/Pygmalion": [
+        "0268798c7101ed734d63db62660999cfe66201c82a42d29c4edaeed0c1a2f1e7",
+        "3b54432a9c72b54ee853237c25f8c0262426787e7df3f6d974c6889eb35fa2b3",
+        "5a077d3ddae5763d46d2dd877286bce2b80869e6f05eb70e979d8e38b88eb02d",
+        "65f21337cd472e4d9f90d18dd37011dc6f72f9548978195e4d0f39c1c7c961d5",
+        "68baf0ff6f932049a52bc1db6689fb161885114011145c654738ee0e8116d08c",
+        "f70965592607043eadb4b505a36ef850decfe6067ccb78ee648508345ac87527"
+    ],
+    "template.instruct/Roleplay": [
+        "37d1544debec24e28ca1a93ffbb5a3e7686a169ecbeed5f8217f252852f7a722",
+        "39eefe3fe675a5e2f8e4ddec544961ffa32ab8198011960620f74b57b7c0ba7b",
+        "682ad0e753e8cf7c5fe36709140ef4a846805a98e45e658260c62d133641335f",
+        "83a2c7453974cb1d716d5d9918c86d4b6fe5192d4a5420e1bc9ef4a2457c47d7",
+        "8b19bbd34cfb23386294f0a20c489b872c51e7b194951df96e0f03aa2db55f52",
+        "b674e61ffcda097797041093f52d48300c8976c578470ba1814930efb7b5daa8",
+        "c4a98c1085c4a3c769771cbb79e3c94e6bfafb5ca8ab1351355b61ac1a13ad85",
+        "ef18b5259cf01daf67d906ac90d8fa86527aadd6c693be76824dea7240ead35d",
+        "facb65d14d77e51d106512ca17857d9c10b43ed313c247f9cec4ad8b538dcfee",
+        "fc40b988cce6849f70b72d111e0a482e9ad5465a355855a17eb3553e89e54057"
+    ],
+    "template.instruct/Story": [
+        "3214c2694af6a1fc82dcb4099468cd71fdf598730781ee0c8b73d01c34de4ca1",
+        "4899363a4b11a98471110edad5abd4a5ef6aa31e3972f0ead80f009430959cc3",
+        "5fccb92f3f637981be2510d35ed8d7885f7149e7d6a7abe81f0fc71066dfbbab",
+        "7751e71869d2ce3d6ab0ca1960ebb7f35a65addb07f2fba9cc6726c3ee8c0ca3",
+        "b02011d34728b4e104171047bd83c172e6fedb2794e470ae0b15789ec3e769a7",
+        "db709a57194afce9e83265644d39e51d0b020432d15339f425056ba4ff1b61cd"
+    ],
+    "template.instruct/Synthia": [
+        "059514f1ba50b9d6777fae381390020e5353e7acd49dc24df6bf162f9f19fe4a",
+        "09b34885ba727a38d0f7340a1d0ac0bb0f04feb8e884b07307af622d93b36f2b",
+        "103674087f45d152317123778ed648df58128028332e236c7380d91b81131868",
+        "465056125c1491c5905b3708556c9b894f6b2de5e2e3d21e9ec02987ab9ba346",
+        "4ac8cc23cedecdf380d97ffb9748bfc2805f63bb20a4f818ab7fb7c8e0f9ecd0",
+        "887c586b4f09009c8503528995975354891d71f00d2c6773839a27f9d456ff49",
+        "8e115e7289b66ce1f7cd758e8006955e756100b60abef848da8a5592733f46c8",
+        "f1f5c54547ab112c0241748580ce8984dc6550d61aace3717c1f20c333ed88c9"
+    ],
+    "template.instruct/Tulu": [
+        "6edbaa21314158a20810960a481bb29421cc0552c65fc41a3350c40f02d98132",
+        "b2085a95967733c97f074aa30d18736a1c9fc4b1ce0d10daf390bf80bb64b4a7",
+        "bd5ea7b884a271d1f9c98ee9bad83dd1dc9333261e2b0a87d9fe598004cf1a2f",
+        "e9b90e66aee3426275124b1fdc253f9b78eded11aee00d382d215e0ce142b9e3"
+    ],
+    "template.instruct/Vicuna 1.0": [
+        "0fe73f6928b9249783f193364539c3c2fc9afcd92c96b388906f4e355b490d4c",
+        "453a098993e97a3dfe6cc97869c4d15e27d1871766dd3fb2fae7e1000f56c503",
+        "4a1812df33e78cc7969c6857d537db3e6dc2ed104d732892cfb241b2d644f881",
+        "5c6af5272b062de0b7f91f59590d4d43260e57828a0bf6228f21923d01ac1cb3",
+        "7f07578494cef39a3517dab7d089845b4b553fb36254d3e2714e8d74d62ab334",
+        "8649140a89c31d80c8be1c90e2fa86985153754524a0d58c82f3a1652e7ebd09",
+        "c789fa9250609a2c761010d690cb7b1e80a604ad4803cbcdb657ac6afc961c6b",
+        "da674f110e0e130e3a7a67e2f4443c945ba131e6b7803e2c6c0bab4d9a49f86b",
+        "dea9d71150464832dc8a5096542ce152cd0a5f3c6d065d5b9cdb8ae87b6b82ba",
+        "f352e454296de2b7a343065910a525efef08288a569fb5ed48a840394a9446c8",
+        "fa3ec7bb6814e0433481dc14423c08ac0531edf4eec47ff0efb786e1a91e4f73"
+    ],
+    "template.instruct/Vicuna 1.1": [
+        "01d4b36cbe6c8fc6bb8f8929885072c8310e070d7bee91221d3a6f9d8e481673",
+        "0f8769882953859733682e15fbf9f4fba18326cd8f6a59ab78609a05b3282820",
+        "157165d7c96dfb40b54a4f9a38eb86b715f952158c78335fab8e090e653f46d7",
+        "1b033a81270914a155a274e7af347e70aacacd17b71ea40b3dfd06c90888b54c",
+        "358751a231569254ac097eaa66b3af3fe193acf770240084202cd628805bcc79",
+        "4ba8eb7313aea775a07fd1466a613bcc3ad87959bae0b82eeb2e3bd77c4f4654",
+        "a76528e652009cf06ae3cbb00f52483459e85b146a3d567511e356bb0b99632d",
+        "a8005ef89ed24ba2eee503410ad7f026d20d697838403ca93d7fb1820eb680f8",
+        "aff11092bd7532a2b019b190d7987fd3e8b7d2e26b54e63c9a5656ae477b6073",
+        "b2604b36e039ee877a3c7979df80167551346e4213f5f030e06167cd7146d28d",
+        "c8e691cada9a4c2cbf24c23ac15a905463ed2831f03d114f9cff287afc092f09",
+        "f6db5f794e0d06b0ff77e86224b9cbaa1df4dc99012fd9504db78a05de973207"
+    ],
+    "template.instruct/WizardLM": [
+        "07379af05a02b26f2914f02485bbefc59c0e2c76ab08e31c7a631a06f3cef3a5",
+        "3b5f8381e3b02f3209e4e06fdae2d9e50aa6141febb32445c4453b9a5c327e3a",
+        "4cb018e563924d2d4d28371deb5673ab982b186980c5ffa1865fa58096bfb991",
+        "7447787ebfe51e3079ba0a406b5c19ad6442b5a6380e7ce36ce06bc3de9fd478",
+        "7fd32de9296db3a10e6787a935f75a4e24b56e384943bf03ebe4a3304fb97eb4",
+        "824f670942af823474c83a2e633cbe59061ed1e78552e2378bc9f7869f4ac72d",
+        "88db696ba0943360329b232b0d697ab401a7a7452322d6b6cb081f3bbd690e44",
+        "94659387ec2d0cebb5d20164cf9e490bc02505936e65ec738cb417f01ca225c9",
+        "970e3dea0b294619c27d89e95261e30389eda47ce99b92ad3304d1c04e7f8219",
+        "a57c1397e396b926b5bd9c8d895f9b8c6387ef7acaed8267a14255b3e1779052",
+        "a887979d6b0bc95b595ea545950123a9565581e76576abc3f018eb4554d13f86",
+        "fe48109969d61725d1b6cecff40f2032308502ddac4b88eb66f475a4560b696f"
+    ],
+    "template.instruct/WizardLM-13B": [
+        "189f9f194b81b6477aeb86680cfe4bb49aaee48c81638686b1ed999d5c02c2b9",
+        "2dbd2520f01fa01ffbca5481e66cbdbc97833bf9bd844319f7df8fb808a7e8f3",
+        "402884a482630f008a6e434c171ee7f937bbeced4b934ab4ac89c87343a26354",
+        "4c219c2659c177d3f12ac3920121933c7a31f8be188746b910daea53b37deacb",
+        "63ba3272713d5b4bf657c9d16da59573ea5fe649e125bcb4c627d9019c89d77e",
+        "9dfa39d175c450587f6f7bb63720ba7efc472e0992c4cf0b6fb6e2ce442b633a",
+        "9ef1e3ff676332d41fa30c82477ec28d7998e6cf58f198cfd224b4b2c6565295",
+        "a4aa553a3ebd47e6269e51b4643c3181396f14e5d68cd365d2488cfd366985bc",
+        "ce7221ede4e0ecb6d731dcd424deb30083b49c030472e2c81e141d4bc380796a",
+        "d973277e1c979edc22650d065e66a9f71d18ec8f4e28dc9f083435e790aa7c18"
+    ],
+    "template.instruct/simple-proxy-for-tavern": [
+        "0a4d7158c68f723696b2247028d8122078f1451a3d3c5ce87fae8e8292618296",
+        "481c9d5486be79aaa47cb91b5cc6b6fe0ccd5b8979878071bf2c1c3b929acf3e",
+        "49bf3a9b528600ec6f848e2e40c0482b8099574bb4defdf63e4f419d55a22e8e",
+        "5939e786a9de249354798b90aaa9b07e59badb9fb77d06cdcb8ac7fd172b1017",
+        "5e6f3ab7e3bca138a284fca1966923b8f4b1668e61d8cc32453ee0a9fb86ca56",
+        "98e570a281716cf722d496b49ac19113c6c7de8cb91b46eef345e072ed8e239e",
+        "c57bd2c2dc74d3fd327a0ee5bf6c328d5ece55cac7176eedc6121e3cc59ddfc4",
+        "d426ea47b49e2040ec342b50cddda0e248818a7b937d314d2ee37b90ad01697b",
+        "feb4e8d365296822c165e94d114b0a66bfafddc5031ef73bbda04554c4d58780"
+    ],
+    "template.reasoning/Blank": [
+        "c78a3ca7034c83ca9deb92533478929e4150a5affb0e4000b8def2f8aed3b41c"
+    ],
+    "template.reasoning/DeepSeek": [
+        "2ea83d3c2c287d61414e8947897a0296471ac13340ed7130bf0778566728cdd5"
+    ],
+    "template.reasoning/DeepSeek R1": [
+        "8302aaa647456fd940ea29561b784fe46c97fe5cd8f140102a05159b6cb943fb"
+    ],
+    "template.reasoning/Gemma 4": [
+        "aa6d661f0bab23ac04f641c7fc21031bb760d02b6bb29c76f731664c4b7f5575",
+        "e1fb3d038941493d86e40d7f67ec4dd225d55f10e307faf3e281c708048159f4"
+    ],
+    "template.reasoning/OpenAI Harmony": [
+        "6a58701aa1b51ded33bb3023afc95475c4bd555ad1daaa28b7ca499eb3a662fa"
+    ],
+    "template.reasoning/Think XML": [
+        "543ff2decd15d2ac18798edd52a14ef472979aa3ef35b0afbba52559caca1085"
+    ],
+    "template.sysprompt/Actor": [
+        "3e2bf32dbd99fe3da13a08a3e01fab5f0531df576add00372aef10b8ebb204cd",
+        "8892a641b5f28a09dae136e092f59d3d65e5a3148d3e450b9d2afbaadf0c53d9"
+    ],
+    "template.sysprompt/Assistant - Expert": [
+        "27435a801f3fd7d0432ee82f771c2df58d9072f3a25be1c591e1d9171a390b7e",
+        "afcd18fd5644225b564e56f7ffa441e002ba22d0da531aaa1bdbc1885a6784ff"
+    ],
+    "template.sysprompt/Assistant - Simple": [
+        "5668aedaf2fa472e607852b28b98c7d2d2543aa66cfb2565016357d794bea25f",
+        "a9f28168479a3b0e6fc733507deb0af82a27d4a20bc072911413b38217800a5b"
+    ],
+    "template.sysprompt/Blank": [
+        "2de2dfcbbfeeab867c9b355fda61d0265a6a2e09c4c0626502dcf57ad3c5c366",
+        "b6ee338d8fe2002c0509ee4d607cd2ac22a6419055c8e9fc5c3416ca28940b46"
+    ],
+    "template.sysprompt/Chain of Thought": [
+        "4f12200c1ecaef5c40d1207da603a732c9b025f739398ddc1c2913487f4e65ad",
+        "8e61c4dfb0515f73fd98efc8f089739985824825351c0b76cee43b8ea3131903"
+    ],
+    "template.sysprompt/Lightning 1.1": [
+        "191ac75164b3ab8b44441f9f7bb9d8e9357a1b55e87e5b78da7c438fcd983944",
+        "6ac22286ca744e7546388a79ce276741da4a8c095a1ee65e43c45c93a1c981e4"
+    ],
+    "template.sysprompt/Neutral - Chat": [
+        "8134f6b18ce380e2faca275d413b8b34926cc45bb03cbb0418e9bee2702512f0",
+        "e78325344683b7e359decd3719bbaa68c913899075c95363445b23bc39d9dee4"
+    ],
+    "template.sysprompt/Roleplay - Detailed": [
+        "200788cdcac34371b140056ec85e107d280ed702abee5f77d710c6754d48639a",
+        "cb7c30f1b6f370fee2ba6b481f6617cb0ce8847112104c034300e17c4a521392",
+        "e3ad9a1cb907363a2de4de163084e47a3ec88cbddf8a1ad96d06fda6f5217231"
+    ],
+    "template.sysprompt/Roleplay - Immersive": [
+        "2916094442d0782b44c41ce97d23a45a80833558773246bac557876e96758a3f",
+        "c4c21d8ea994c2f0b32b2f2b2ed82943b23f3b56c942bea91123e8156def8264",
+        "cd9a69ee9a15ad818d6930fa8bf74a054c66e1cef22e3f729d11d61242771a07"
+    ],
+    "template.sysprompt/Roleplay - Simple": [
+        "9fa24783d42350bda2b7a47b91ee1882b8b997523192d6df4786b46e9ae80c5a",
+        "affaf50c57cecf4f8158cf29a21b807c92f904cec625cb2b4ca097bc31c0b144"
+    ],
+    "template.sysprompt/Text Adventure": [
+        "156fb53ceb8f6f6bd36bd6469af30ac6b5cd12390e7bb74d8de4489f7c6f8eef",
+        "c5db9fe74d745cb5d7efffa9755d7cf9bba3365a256f3021b4295505393cfb28",
+        "f9a53e31099f3cb949852a398a0e750ff011b458001bab52824cafe629f60e43"
+    ],
+    "template.sysprompt/Writer - Creative": [
+        "2c1c029fa5956faf9d721540620affb83e719eee6fd9b5727932437d67ee4457",
+        "bf5f6e30624175c2c9f34095153529403fedcdb13aa5cb97555450a10509d516"
+    ],
+    "template.sysprompt/Writer - Realistic": [
+        "1708696ca46f67f7bd3dda41abee0ad106a4846c7f06d9d65984f2a83b37bc90",
+        "a6176a7e8151acec2ed5417eb43a522ef8563a7b0d8a055a7c581aee37d3aea0"
+    ],
+    "theme/Aqua Blue": [
+        "58c3594e2359bdb84960c6ad7c44f5fba9cdf1a3c0a34e8305fdab19eb233675",
+        "6e174d7bd3fa77854de81f9f2445cebdf7f07be58f4b45b7c4c3716af78fef25"
+    ],
+    "theme/Aqua Blue v2": [
+        "1cc895859dd900bd58c527de1a500ca6b8977cfd2ad06437620afd8aab69d7c0"
+    ],
+    "theme/Azure": [
+        "636e88a4ff899dc1e2b65971c8bf81f2ae7e59ea004a5561f0a86e029f6ea2a4",
+        "694630d974fd61a86c7cbe4a4fe343dd8b5e4b2f4cc74df3dacb97e527415787",
+        "738406d8334bd5157d568fb724bd09fef09fb2f257f18e5b1fe9ac4742b65403",
+        "7644e62576e99b8d4888cb04675b24e35e8c6b48730ad84393c057bf052c67a3",
+        "89179ac0dc0ac871c7e111f0e6f21e47599f791769de6c0483714ba581089592",
+        "c7b226860b142f10071e02373cb4a9f44a87507b2cfaf208e88a3224aa3e6c31",
+        "f9e6eacad24cda7b07cb25850ae6ecd9f04e8d93190daf26aff6136ed89b0aa9"
+    ],
+    "theme/Cappuccino": [
+        "077a3546550e4f6429e99281e94f6cde4213ab4dc6bcb02de61de0b75793b45f",
+        "2290efcaab2518742883793d7b64f49a7dc3a7ac6799bd192540b23fae851405",
+        "274504a7f43c4b9b226089ce7c210878ba40731c55c2b05c1a1555c2598e5adc",
+        "443f984553efaee03834a51a56f3dc943504ec8f9f65b296a008c26706061271",
+        "8a87e07f24ac2635674377cdcaeb295add6e5852ddd9bb112fc7d5f111fe5c83",
+        "c22cba74fefe815054eb94b8d3a8a393601d417c472a6d629283ce80ba239350",
+        "e959d305bfdf530b7ce03592efa98d83cdba580f7fae27738455a1e28d2dc72a",
+        "fb6b150972d77d8a455bd51253ccce5ed1bcced936af5c106823d295fbd41211"
+    ],
+    "theme/Celestial Macaron": [
+        "1ec4bdd3bb343688ad96a8395bb4d76591cb23053e1430040fddff71cf5e18bc",
+        "3a5bd0ef34823815d50514221cf208374305bd6a3dcc0a461d4e552c5703873d",
+        "51f0de4d85ab72b4e16638afb8d48bce748dbf35372feee39711db299876bb43",
+        "9d0f1919d4c5ef3e4ed30f2c3f21f8b215eed856bc0bec93de0e10c82c6666ad",
+        "c8782c5daf260c3d6405268ceebab06c136377e0569a33c8dbebf56d0d7221f6",
+        "fdcf7f1e0804e4d2e3528d82976509c2744d8dc0be95b86c40cf98fe983764ab"
+    ],
+    "theme/Dark Lite": [
+        "0c855cc0bdf5ef3dd50ee34c10ab2bf354f0de105dafc3240f66d9fb8fe0f30e",
+        "21b41298168e016f4ad6f8d386b72e7870656a35e983b971cf6bb58a740c3953",
+        "4be0396014a7a2aa01786f6647767865c7be28ba6ef5d5b6744f1cbbd3707f42",
+        "5d531102c7e6bd1c5b05841cd30ffe146b787684d98003bbed384cb06c54b004",
+        "6ac2afdac60b427302dbcffa44d38506af973c97f04f76f246bc94b5d65b906e",
+        "c1c032e051ba99a980e8062b57ddc83bf45f8acb1c4ce1e72fb9fcbefa09be3a",
+        "e688ccf16589eb7dd3088b29e47334827c10a01318907b09daef9952574e5560"
+    ],
+    "theme/Dark V 1.0": [
+        "459e8dc9e5eb3f546ea41d6fb6e57e34f9f702d1657f85563538835625fd7e58",
+        "62be1e8f8c1398b830d8c0fa3ad2561cb79353cb78814573ad3e80e93b3c8179",
+        "95c57f3f9d969f7b2a7ffe658e23dfb10886790bc330788ebb550c7de4b33788",
+        "a339061c1606ca3f58c850f6c42c8b1dd7ed115e4fa25725e5fef42caae288cd",
+        "a75e2d5ca8e9dadfbd81c57e2c0d0df4c7a4fee6ba3ab6a16af14f3194cdd72f",
+        "f5afaa26b7cb7a1f0d5a66f7f212efe4ae5177c0b9250520c33421ae4fd9cf1d"
+    ],
+    "theme/Default (Dark)": [
+        "2180fd4271d9d0ae836be1c386214a9aa37c2e54b23593e61bc989a10ff5a44c",
+        "8dafa1c53291e680a7cc4e957296432c9289061af7efb6884213cf579029bc82"
+    ],
+    "theme/Default (Dark) 1.7.1": [
+        "d30aa183956a3d9f846eb94e2f22e6cf0715bc10cc6bc352850da828f1f8a258",
+        "d9955784f51842198fe6b6b19b2e18903d05793f9aaadfef99ab266d37507804"
+    ],
+    "theme/Default (Minimal Dark) v2": [
+        "61b8dd1d36c17efe434fd592532b6992b4fa5f64fa31884385aa281570679da7"
+    ],
+    "theme/Default (Minimal Light)": [
+        "0efc1559fad084d657945868c3a727463fe83512aff17f47e516632337b03fa0",
+        "41169c3479a9d3a6ef918f6d9b5a39e78412751265d2a0b4cf01b4a70c9bd878"
+    ],
+    "theme/Megumin Red": [
+        "49cbc9036575a1ed2c25e921c399b28caab30e28f24b815e71987c668358b469",
+        "fb73d3e87155c8b46950c74c9fe400b82924e6ba6845e65776efdf2fcef09864"
+    ],
+    "theme/Megumin Red v2": [
+        "8b7b1a0da13b08cbf7c0993ac23d1f3b1b9469fd6c4b0c6289118f1358be66cb"
+    ],
+    "theme/Ross": [
+        "73c55db162a10ec43e5876fe56c22c4cf96fdce4d9402ac7955442548cb9109f"
+    ],
+    "theme/Ross v2": [
+        "123b46ee54afb59d1e7a04388c9f0a8c0648279854185f6890f596c4e26e9f24"
+    ]
+}

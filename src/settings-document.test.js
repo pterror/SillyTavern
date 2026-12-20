@@ -27,7 +27,14 @@ const { holdsSection } = await import('./settings-model/presets.js');
 const on = (key, value = true) => ({ set: true, aspect: `on:preset:${key}`, value });
 
 const CONTENT = path.join(here, '../default/content');
-const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
+const SHIPPED_FILE = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
+/** An upstream user's settings: the shipped ones plus the presets, templates and theme upstream shipped selected. */
+const SHIPPED = (() => {
+    const settings = structuredClone(SHIPPED_FILE);
+    const selections = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../tests/fixtures/upstream-selections.json'), 'utf8'));
+    for (const [key, value] of Object.entries(selections)) settings[key] = typeof value === 'object' ? { ...settings[key], ...value } : value;
+    return settings;
+})();
 setStoreEngine(() => loadEngine().binding);
 const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'settings-document-test-'));
 afterAll(async () => {
@@ -48,8 +55,9 @@ function directoriesFor(root, handle) {
  * Upstream data: changed copies of four bundled files (an `extensions` key, which the importer drops silently), and
  * an unchanged copy of a bundled NovelAI preset, which isn't imported.
  * @param {string} handle
+ * @param {Record<string, any>} [settings] settings.json
  */
-function seedUser(handle) {
+function seedUser(handle, settings = SHIPPED) {
     const directories = directoriesFor(dataRoot, handle);
     for (const dir of Object.values(directories)) fs.mkdirSync(dir, { recursive: true });
     for (const [key, file] of [['openAI_Settings', 'presets/openai/Default.json'], ['themes', 'themes/Dark Lite.json'], ['instruct', 'presets/instruct/ChatML.json'], ['textGen_Settings', 'presets/textgen/Default.json']]) {
@@ -57,7 +65,7 @@ function seedUser(handle) {
         fs.writeFileSync(path.join(directories[key], path.basename(file)), JSON.stringify(changed));
     }
     fs.copyFileSync(path.join(CONTENT, 'presets/novel/Talker-Chat-Clio.json'), path.join(directories.novelAI_Settings, 'Talker-Chat-Clio.json'));
-    fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify(SHIPPED));
+    fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify(settings));
     return directories;
 }
 
@@ -197,8 +205,11 @@ test('converts, moves aside and reads the files on open', async () => {
     assert.equal(fs.existsSync(path.join(directories.root, 'settings.json')), false);
     assert.ok(fs.existsSync(path.join(directories.root, settingsStore.FILES_ASIDE, 'settings', 'power_user.json')));
     assert.deepEqual(fs.readdirSync(directories.openAI_Settings), []);
-    assert.equal(presetKey(document, 'preset.novel', 'Talker-Chat-Clio'), undefined, 'unchanged bundled copy not imported');
+    assert.deepEqual(document.presets().filter(p => p.name.startsWith('Talker-Chat-Clio')).map(p => p.name), ['Talker-Chat-Clio'], 'unchanged bundled copy not imported');
     assert.deepEqual(fs.readdirSync(directories.novelAI_Settings), [], 'unchanged bundled copy moved aside');
+    assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'preset.novel', 'Talker-Chat-Clio')}`], true, 'selected bundled preset made from the bundle and on');
+    const plain = document.presets().find(p => p.name === 'Plain');
+    assert.equal(singlesOf(/** @type {any} */ (plain))['instruct/first_input_sequence'], '', 'a preset made from the bundle states every setting of its kind');
     const settings = settingsStore.readAllSettings(directories);
     assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'preset.openai', 'Default (Chat Completion)')}`], true, 'upstream chosen preset on at user level');
     assert.equal(switchesOf(document.model().user)[`preset:${presetKey(document, 'theme', SHIPPED.power_user.theme)}`], true, 'upstream chosen theme on at user level');
@@ -707,7 +718,7 @@ test('model level: a llama.cpp chat template gives its bundled templates, below 
     const { clearChatTemplateMemory, rememberChatTemplate } = await import('./model-templates.js');
     const { CONNECTION_TYPE, CONNECTION_URL, INSTRUCT_INPUT_SEQUENCE } = await import('../public/scripts/settings.js');
     const handle = 'model-level';
-    const directories = seedUser(handle);
+    const directories = seedUser(handle, SHIPPED_FILE);
     await openSettingsDocument(directories, handle);
     const document = /** @type {import('./settings-documents.js').OpenSettingsDocument} */ (settingsDocumentOf(directories));
     const url = 'http://127.0.0.1:5999';

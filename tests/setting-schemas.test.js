@@ -42,7 +42,7 @@ describe('setting-schemas', () => {
         const shipped = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
         const unknown = pathsOf(shipped).filter(p => unitOfPath(p.split('.')).kind === 'unknown' && !Object.hasOwn(DOCUMENTED_LOSSES, p));
         // Unread keys that an import drops; `rep_pen_size` is upstream's old name for the repetition penalty range.
-        expect(unknown).toEqual(['api_server', 'preset_settings', 'textgenerationwebui_settings.rep_pen_size']);
+        expect(unknown).toEqual(['api_server', 'textgenerationwebui_settings.rep_pen_size']);
         expect(FIELDS.filter(field => settingAtPage(field.path) !== field.setting)).toEqual([]);
         expect(PAGE_SETTINGS.filter(name => schemaOf(name) === undefined)).toEqual([]);
     });

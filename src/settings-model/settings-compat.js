@@ -553,11 +553,14 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     }
 
     // Instruct mode off means PLAIN_TEMPLATE; the stored template values were unused. `always_force_name2` only
-    // applied with instruct mode off and becomes PLAIN_TEMPLATE's `name_reply`.
+    // applied with instruct mode off and becomes PLAIN_TEMPLATE's `name_reply`. Settings without an instruct object
+    // (the shipped ones) choose no template, so the model's applies.
     const instruct = at(settings, 'power_user.instruct');
     const alwaysName = at(settings, 'power_user.always_force_name2');
     drop(settings, 'power_user.always_force_name2');
-    if (!instruct || typeof instruct !== 'object' || instruct.enabled !== true) {
+    if (instruct === undefined) {
+        if (alwaysName === false) put(settings, 'power_user.instruct', { name_reply: false });
+    } else if (typeof instruct !== 'object' || instruct === null || instruct.enabled !== true) {
         put(settings, 'power_user.instruct', alwaysName === false ? { preset: PLAIN_TEMPLATE, name_reply: false } : { preset: PLAIN_TEMPLATE });
     } else {
         delete instruct.enabled;

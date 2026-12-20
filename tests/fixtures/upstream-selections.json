@@ -1,0 +1,196 @@
+{
+    "preset_settings": "RecoveredRuins",
+    "textgenerationwebui_settings": {
+        "preset": "Default"
+    },
+    "power_user": {
+        "theme": "Dark Lite",
+        "instruct": {
+            "enabled": false,
+            "preset": "Alpaca",
+            "input_sequence": "### Instruction:",
+            "output_sequence": "### Response:",
+            "last_output_sequence": "",
+            "system_sequence": "### Input:",
+            "stop_sequence": "",
+            "wrap": true,
+            "macro": true,
+            "names_behavior": "force",
+            "first_output_sequence": "",
+            "skip_examples": false,
+            "output_suffix": "\n\n",
+            "input_suffix": "\n\n",
+            "system_suffix": "\n\n",
+            "user_alignment_message": "",
+            "system_same_as_user": false
+        },
+        "sysprompt": {
+            "name": "Neutral - Chat"
+        },
+        "context": {
+            "preset": "Default",
+            "prompts": [
+                {
+                    "identifier": "anchorBefore",
+                    "name": "Extension Prompts (before)",
+                    "marker": true,
+                    "prefix": "",
+                    "suffix": "\n",
+                    "when": {
+                        "not": {
+                            "empty": "anchorBefore"
+                        }
+                    }
+                },
+                {
+                    "identifier": "main",
+                    "name": "System Prompt",
+                    "marker": true,
+                    "prefix": "",
+                    "suffix": "\n",
+                    "when": {
+                        "not": {
+                            "empty": "main"
+                        }
+                    }
+                },
+                {
+                    "identifier": "worldInfoBefore",
+                    "name": "World Info (before)",
+                    "marker": true,
+                    "prefix": "",
+                    "suffix": "\n",
+                    "when": {
+                        "not": {
+                            "empty": "worldInfoBefore"
+                        }
+                    }
+                },
+                {
+                    "identifier": "charDescription",
+                    "name": "Char Description",
+                    "marker": true,
+                    "prefix": "",
+                    "suffix": "\n",
+                    "when": {
+                        "not": {
+                            "empty": "charDescription"
+                        }
+                    }
+                },
+                {
+                    "identifier": "charPersonality",
+                    "name": "Char Personality",
+                    "marker": true,
+                    "prefix": "{{char}}'s personality: ",
+                    "suffix": "\n",
+                    "when": {
+                        "not": {
+                            "empty": "charPersonality"
+                        }
+                    }
+                },
+                {
+                    "identifier": "scenario",
+                    "name": "Scenario",
+                    "marker": true,
+                    "prefix": "Scenario: ",
+                    "suffix": "\n",
+                    "when": {
+                        "not": {
+                            "empty": "scenario"
+                        }
+                    }
+                },
+                {
+                    "identifier": "worldInfoAfter",
+                    "name": "World Info (after)",
+                    "marker": true,
+                    "prefix": "",
+                    "suffix": "\n",
+                    "when": {
+                        "not": {
+                            "empty": "worldInfoAfter"
+                        }
+                    }
+                },
+                {
+                    "identifier": "personaDescription",
+                    "name": "Persona Description",
+                    "marker": true,
+                    "prefix": "",
+                    "suffix": "\n",
+                    "when": {
+                        "not": {
+                            "empty": "personaDescription"
+                        }
+                    }
+                },
+                {
+                    "identifier": "anchorAfter",
+                    "name": "Extension Prompts (after)",
+                    "marker": true,
+                    "prefix": "",
+                    "suffix": "\n",
+                    "when": {
+                        "not": {
+                            "empty": "anchorAfter"
+                        }
+                    }
+                }
+            ],
+            "prompt_order": [
+                {
+                    "character_id": 100001,
+                    "order": [
+                        {
+                            "identifier": "anchorBefore",
+                            "enabled": true
+                        },
+                        {
+                            "identifier": "main",
+                            "enabled": true
+                        },
+                        {
+                            "identifier": "worldInfoBefore",
+                            "enabled": true
+                        },
+                        {
+                            "identifier": "charDescription",
+                            "enabled": true
+                        },
+                        {
+                            "identifier": "charPersonality",
+                            "enabled": true
+                        },
+                        {
+                            "identifier": "scenario",
+                            "enabled": true
+                        },
+                        {
+                            "identifier": "worldInfoAfter",
+                            "enabled": true
+                        },
+                        {
+                            "identifier": "personaDescription",
+                            "enabled": true
+                        },
+                        {
+                            "identifier": "anchorAfter",
+                            "enabled": true
+                        }
+                    ]
+                }
+            ],
+            "chat_start": "***",
+            "example_separator": "***",
+            "use_stop_strings": true
+        }
+    },
+    "nai_settings": {
+        "preset_settings_novel": "Talker-Chat-Clio"
+    },
+    "oai_settings": {
+        "preset_settings_openai": "Default"
+    }
+}
