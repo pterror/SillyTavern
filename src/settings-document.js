@@ -250,7 +250,8 @@ export function upstreamModel(upstream, directories, { newKey, newSecret, active
     /** @type {string[]} */
     const warnings = [];
     const biasKeys = upstreamBiasKeys(upstream, newKey);
-    const files = presetsFromFiles(folderFiles(/** @type {import('./users.js').UserDirectoryList} */ (directories), warnings), newKey, undefined, name => biasKeys.get(name));
+    const connections = upstream.oai_settings?.bind_preset_to_connection !== false;
+    const files = presetsFromFiles(folderFiles(/** @type {import('./users.js').UserDirectoryList} */ (directories), warnings), newKey, undefined, name => biasKeys.get(name), { connections });
     const made = importLinkingBundled(upstream, { presets: files.presets, newKey, biasKeys, newSecret, activeSecret });
     made.entities.unshift(...files.drafts);
     return { made, warnings: [...warnings, ...files.warnings, ...made.warnings], skipped: files.skipped };

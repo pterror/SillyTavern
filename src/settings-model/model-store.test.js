@@ -43,8 +43,11 @@ test('round-trips a chat completion preset with prompts and orders', async () =>
     const leftOut = [];
     const preset = presetDraft('p1', 'Default', singles(sectionStatements('preset.openai', file, key => leftOut.push(key))));
     // Per-source model list options: no setting holds them.
-    assert.deepEqual(leftOut, ['openrouter_group_models', 'openrouter_sort_models', 'chutes_sort_models', 'electronhub_sort_models', 'electronhub_group_models', 'proxy_password'].filter(key => Object.hasOwn(file, key)));
+    assert.deepEqual(leftOut, ['chutes_sort_models', 'electronhub_sort_models', 'electronhub_group_models', 'proxy_password'].filter(key => Object.hasOwn(file, key)));
     for (const key of leftOut) delete file[key];
+    // `migrateChatCompletionSettings` moves these to the connection keys `sort_models` and `group_models`.
+    delete file.openrouter_group_models;
+    delete file.openrouter_sort_models;
     // Connection keys belong to connection presets; sampler presets drop them silently.
     for (const key of CONNECTION_PRESET_KEYS) delete file[key];
     // `bias_preset_selected` is a switch on its own preset (`withBiasChoice`).

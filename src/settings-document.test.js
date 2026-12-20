@@ -11,13 +11,15 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 const { setStoreEngine, closeUserStores } = await import('./user-stores.js');
 const settingsStore = await import('./settings-store.js');
-const { openSettingsDocument } = await import('./settings-document.js');
+const { openSettingsDocument, upstreamModel } = await import('./settings-document.js');
 const { setSettingsDocument } = await import('./settings-documents.js');
 const { deleteBundle, listBundles, readBundle, writeBundle } = await import('./bundle-store.js');
 const { loadEngine } = await import('../engine/load.js');
 const { presetPorts } = await import('./preset-ui-ports.js');
-const { singleOf, singles, singlesOf, switchesOf } = await import('./settings-cascade.js');
-const { holdsSection } = await import('./settings-model/presets.js');
+const { resolveField, singleOf, singles, singlesOf, switchesOf } = await import('./settings-cascade.js');
+const { holdsSection, presetDraft, presetOf, presetsIn } = await import('./settings-model/presets.js');
+const { catalogOf } = await import('./settings-model/settings-compat.js');
+const { TYPE } = await import('./library-codes.js');
 
 /**
  * Switches preset `key` for all settings.
@@ -756,4 +758,52 @@ test('bundledPresetPorts: lists the bundled catalog and stores a preset only whe
     assert.equal(singlesOf(/** @type {any} */ (made))['instruct/input_sequence'], '<|start_header_id|>user<|end_header_id|>\n\n');
     assert.equal(await bundledPresetPorts.createFrom(user, 'My Llama', source.id), 'A preset with that name already exists.');
     assert.equal(await bundledPresetPorts.createFrom(user, 'Other', 'template.instruct/Missing'), 'That bundled preset doesn’t exist.');
+});
+
+/**
+ * `upstreamModel` of `settings` with one chat completion file, `profiles` as upstream's connection profiles.
+ * @param {Record<string, any>} file
+ * @param {{ bind?: boolean, profiles?: Record<string, any>[] }} [options]
+ */
+function withCcFile(file, { bind, profiles = [] } = {}) {
+    const folder = fs.mkdtempSync(path.join(dataRoot, 'cc-files-'));
+    fs.writeFileSync(path.join(folder, 'Mine.json'), JSON.stringify(file));
+    const settings = { oai_settings: bind === undefined ? {} : { bind_preset_to_connection: bind }, extension_settings: { connectionManager: { profiles } } };
+    let n = 0;
+    const { made } = upstreamModel(settings, { openAI_Settings: folder }, { newKey: hint => `${hint}#${++n}` });
+    const presets = made.entities.filter(e => e.type === TYPE.preset).map(presetOf);
+    return { made, presets, mine: /** @type {any} */ (presets.find(p => p.name === 'Mine')) };
+}
+
+test('upstreamModel: a chat completion file states its connection unless bind_preset_to_connection was off', () => {
+    const file = { chat_completion_source: 'makersuite', google_model: 'gemini-2.5-pro', custom_include_body: 'top_k: 40', temperature: 0.5 };
+    for (const bind of [undefined, true]) {
+        const stated = singlesOf(withCcFile(file, { bind }).mine);
+        assert.equal(stated['connection/type'], 'google_ai_studio');
+        assert.equal(stated['connection/model'], 'gemini-2.5-pro');
+        assert.equal(stated['connection/openai_compatible/include_body'], 'top_k: 40');
+        assert.equal(stated['chat/temperature'], 0.5);
+    }
+    const unbound = singlesOf(withCcFile(file, { bind: false }).mine);
+    assert.deepEqual(Object.keys(unbound).filter(name => name.startsWith('connection/')), []);
+    assert.equal(unbound['chat/temperature'], 0.5);
+});
+
+test('upstreamModel: a chat completion file gets upstream\'s key migrations', () => {
+    const stated = singlesOf(withCcFile({ media_inlining: true, image_inlining: false, claude_use_sysprompt: true }).mine);
+    assert.equal(stated['chat/media_inlining'], false);
+    assert.equal(stated['chat/use_sysprompt'], true);
+});
+
+test('upstreamModel: a connection profile\'s own connection outranks the chat completion preset it switches on', () => {
+    const file = { chat_completion_source: 'makersuite', google_model: 'gemini-2.5-pro', openrouter_middleout: 'off' };
+    const profile = { id: 'p', name: 'Local', mode: 'cc', api: 'custom', model: 'gemma', 'api-url': 'http://127.0.0.1:8081/v1', preset: 'Mine' };
+    const { presets } = withCcFile(file, { profiles: [profile] });
+    const local = /** @type {any} */ (presets.find(p => p.name === 'Local'));
+    const catalog = catalogOf(presetsIn(presets.map(p => presetDraft(p.key, p.name, p.statements))).statements);
+    const at = (/** @type {string} */ name) => resolveField([{ level: 'user', statements: [on(local.key)] }], name, catalog);
+    assert.equal(at('connection/type').value, 'openai_compatible');
+    assert.equal(at('connection/type').place, local.key);
+    assert.equal(at('connection/model').value, 'gemma');
+    assert.equal(at('connection/openrouter/middleout').value, 'off');
 });

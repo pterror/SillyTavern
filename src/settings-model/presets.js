@@ -1,6 +1,7 @@
 import { TYPE } from '../library-codes.js';
 import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
-import { CONNECTION_PRESET_KEYS } from '../../public/scripts/chat-completion-defaults.js';
+import { CONNECTION_PRESET_KEYS, migrateChatCompletionSettings, settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
+import { connectionOfPage } from '../../public/scripts/connection-settings.js';
 import { draft } from './entity-draft.js';
 import { onAspect, presetId, singles, singlesOf, switchesOf } from '../settings-cascade.js';
 import { schemaOf } from '../../public/scripts/setting-schemas.js';
@@ -15,7 +16,8 @@ import { UPSTREAM_FILES, fileKeyOf } from './upstream-files.js';
 /**
  * Upstream preset folders. A setting stored in a section's files lists the section in its schema's `sections` and
  * its file key as `file`; text preset response/context lengths are mapped by key (`lengthsOf`). Connection keys
- * (CONNECTION_PRESET_KEYS) are dropped from chat completion files: connections are separate presets.
+ * (CONNECTION_PRESET_KEYS) of chat completion files are not file settings; `presetsFromFiles` states them as
+ * connection settings only when asked (`connectionOfFile`).
  */
 export const SECTIONS = Object.freeze([
     'preset.openai', 'preset.textgenerationwebui', 'preset.novel', 'preset.kobold',
@@ -160,6 +162,28 @@ export function instructFile(file) {
     return Object.fromEntries(Object.entries(migrated).filter(([key]) => held.has(key)));
 }
 
+/**
+ * A chat completion file's connection keys (CONNECTION_PRESET_KEYS) as connection settings, read as upstream's page
+ * applied them when `bind_preset_to_connection` was on.
+ * @param {Record<string, unknown>} file
+ * @returns {Record<string, unknown>}
+ */
+export function connectionOfFile(file) {
+    const oai = Object.fromEntries(CONNECTION_PRESET_KEYS.filter(key => Object.hasOwn(file, key)).map(key => [settingsToUpdate[key][1], file[key]]));
+    return connectionOfPage({ main_api: 'openai', oai_settings: oai });
+}
+
+/**
+ * A chat completion file with upstream's page migrations of old keys (`migrateChatCompletionSettings`), which
+ * upstream ran on each preset it loaded.
+ * @param {Record<string, unknown>} file
+ */
+function migratedCcFile(file) {
+    const migrated = structuredClone(file);
+    migrateChatCompletionSettings(/** @type {any} */ (migrated));
+    return migrated;
+}
+
 /** Upstream file keys of removed (never read) settings; dropped without a warning. */
 const REMOVED_FILE_KEYS = Object.freeze(['extensions', 'trim_sentences']);
 
@@ -173,7 +197,7 @@ const REMOVED_FILE_KEYS = Object.freeze(['extensions', 'trim_sentences']);
  */
 export function sectionStatements(section, file, leftOut = () => {}) {
     const lengths = lengthsOf(section, file);
-    const folded = section === 'preset.openai' ? foldedCcFile(file) : { file: section === 'template.instruct' ? templateOfFile(file) : file, settings: {} };
+    const folded = section === 'preset.openai' ? foldedCcFile(migratedCcFile(file)) : { file: section === 'template.instruct' ? templateOfFile(file) : file, settings: {} };
     /** @type {Record<string, unknown>} */
     const out = { ...folded.settings };
     for (const [key, value] of Object.entries(folded.file)) {
@@ -268,9 +292,11 @@ export function presetsIn(entities) {
  * @param {(hint: string) => string} newKey
  * @param {Set<string>} [taken] existing preset names
  * @param {(name: string) => string | undefined} [biasKeyOf] `keyOf` for `withBiasChoice`
+ * @param {{ connections?: boolean }} [options] `connections`: chat completion presets also state their file's
+ *   connection (`connectionOfFile`), as upstream applied it with `bind_preset_to_connection` on
  * @returns {{ drafts: EntityDraft[], presets: Presets, warnings: string[], skipped: Skipped[] }}
  */
-export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = () => undefined) {
+export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = () => undefined, { connections = false } = {}) {
     /** @type {EntityDraft[]} */
     const drafts = [];
     /** @type {string[]} */
@@ -300,10 +326,13 @@ export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = ()
         const key = newKey(`preset:${section}:${name}`);
         byFile.set(`${section}/${name}`, key);
         const label = `${SECTION_LABELS[section]} preset ${JSON.stringify(name)}`;
-        const statements = singles(sectionStatements(section, read, leftOut => {
-            warnings.push(`${label}: unknown setting ${JSON.stringify(leftOut)}; dropped`);
-            skipped.push({ of: unique, field: leftOut });
-        }));
+        const statements = singles({
+            ...sectionStatements(section, read, leftOut => {
+                warnings.push(`${label}: unknown setting ${JSON.stringify(leftOut)}; dropped`);
+                skipped.push({ of: unique, field: leftOut });
+            }),
+            ...(section === 'preset.openai' && connections ? connectionOfFile(migratedCcFile(read)) : {}),
+        });
         drafts.push(presetDraft(key, unique, section === 'preset.openai'
             ? withBiasChoice(statements, read, biasKeyOf, [], choice => {
                 warnings.push(`${label}: unknown logit bias list ${JSON.stringify(choice)}; dropped ${CC_BIAS_KEY}`);
