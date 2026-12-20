@@ -57,13 +57,13 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
         ],
         range: { from: 'default', to: 'user' },
         values: {
-            'oai_settings.temp_openai': 1.2,
-            'oai_settings.names_behavior': 'default',
-            'oai_settings.show_thoughts': false,
-            'oai_settings.function_calling': true,
-            'oai_settings.assistant_impersonation': '',
+            'chat/temperature': 1.2,
+            'chat/names_behavior': 'default',
+            'chat/show_thoughts': false,
+            'chat/function_calling': true,
+            'chat/assistant_impersonation': '',
         },
-        sources: { 'oai_settings.temp_openai': 'user' },
+        sources: { 'chat/temperature': 'user' },
         counts: { user: 1, character: 3 },
         ranges: {},
         api: { main: 'openai', source: 'openai', textgen: '', backend: 'openai', mode: 'chat' },
@@ -176,25 +176,31 @@ test('offers an option only for the backends it names, and the one holding the v
 
 test("marks the chat's level and dims what the range leaves unset", () => {
     const character = mount(
-        viewOf({ range: { from: 'default', to: 'character' }, sources: { 'oai_settings.temp_openai': 'character' } }),
+        viewOf({ range: { from: 'default', to: 'character' }, sources: { 'chat/temperature': 'character' } }),
         () => <CcSamplers />,
     );
     const block = character.host.querySelector('[data-field="temp_openai"]');
     expect(block?.getAttribute('data-settings-level')).toBe('character');
     block?.querySelector<HTMLButtonElement>('.settings_unset')?.click();
     flushSync();
-    expect(character.sent.at(-1)).toEqual({ type: 'settings.unset', payload: { path: 'oai_settings.temp_openai' } });
+    expect(character.sent.at(-1)).toEqual({
+        type: 'settings.unset',
+        payload: { setting: 'chat/temperature', level: 'character' },
+    });
 
     const above = mount(viewOf({ range: { from: 'user', to: 'character' }, sources: {} }), () => <CcSamplers />);
     expect(above.host.querySelector('[data-field="temp_openai"]')?.getAttribute('data-settings-level')).toBe('unset');
 
     const chat = mount(
-        viewOf({ range: { from: 'default', to: 'chat' }, sources: { 'oai_settings.temp_openai': 'chat' } }),
+        viewOf({ range: { from: 'default', to: 'chat' }, sources: { 'chat/temperature': 'chat' } }),
         () => <CcSamplers />,
     );
     chat.host.querySelector<HTMLButtonElement>('[data-field="temp_openai"] .settings_unset')?.click();
     flushSync();
-    expect(chat.sent.at(-1)).toEqual({ type: 'settings.unset', payload: { path: 'oai_settings.temp_openai' } });
+    expect(chat.sent.at(-1)).toEqual({
+        type: 'settings.unset',
+        payload: { setting: 'chat/temperature', level: 'chat' },
+    });
 
     const user = mount(viewOf(), () => <CcSamplers />);
     expect(user.host.querySelector('[data-field="temp_openai"] .settings_unset')).toBeNull();
@@ -208,7 +214,9 @@ test('sends an edit and reverts a rejected one with its reason', async () => {
     temp.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
     await settle();
-    expect(sent).toEqual([{ type: 'settings.set', payload: { path: 'oai_settings.temp_openai', value: 1.9 } }]);
+    expect(sent).toEqual([
+        { type: 'settings.set', payload: { setting: 'chat/temperature', level: 'user', value: 1.9 } },
+    ]);
     expect(temp.value).toBe('1.2');
     expect(host.querySelector('.settings_error')?.textContent).toBe('Temperature: at most 2');
 });
@@ -223,7 +231,7 @@ test('updates dependent fields from their source value', () => {
     setCurrent(
         viewOf({
             api: { main: 'openai', source: 'claude', textgen: '', backend: 'claude', mode: 'chat' },
-            values: { ...viewOf().values, 'oai_settings.assistant_impersonation': 'Sure,' },
+            values: { ...viewOf().values, 'chat/assistant_impersonation': 'Sure,' },
         }),
     );
     flushSync();
@@ -241,7 +249,7 @@ test('sets the default from the restore button', () => {
     const { host, sent } = mount(viewOf(), () => <CcUtility />);
     host.querySelector<HTMLElement>('#wi_format_restore')?.click();
     flushSync();
-    expect(sent.at(-1)).toEqual({ type: 'settings.reset', payload: { path: 'oai_settings.wi_format' } });
+    expect(sent.at(-1)).toEqual({ type: 'settings.reset', payload: { setting: 'chat/wi_format', level: 'user' } });
 });
 
 test('sends the range from the slider, which has a stop for each level the tab has but no preset', () => {
@@ -263,7 +271,7 @@ test("shows a preset's values at the stop switching it on, and reads its presets
     const view = viewOf({
         switches: { 'preset:p1': 'user' },
         counts: { user: 1, 'preset:p1': 2, character: 3 },
-        sources: { 'oai_settings.temp_openai': 'preset:p1' },
+        sources: { 'chat/temperature': 'preset:p1' },
     });
     const { host, sent } = mount(view, () => (
         <>
@@ -286,7 +294,7 @@ test("shows a preset's values at the stop switching it on, and reads its presets
 
 test('rerenders the panel from a new view', () => {
     const { host, setCurrent } = mount(viewOf(), () => <CcSamplers />);
-    setCurrent(viewOf({ values: { 'oai_settings.temp_openai': 0.4 } }));
+    setCurrent(viewOf({ values: { 'chat/temperature': 0.4 } }));
     flushSync();
     expect(host.querySelector<HTMLInputElement>('#temp_openai')?.value).toBe('0.4');
 });
@@ -295,10 +303,10 @@ const textgen = (over: Partial<SettingsView> = {}) =>
     viewOf({
         api: { main: 'textgenerationwebui', source: 'openai', textgen: 'llamacpp', backend: 'llamacpp', mode: 'text' },
         values: {
-            'textgenerationwebui_settings.temp': 0.7,
-            'textgenerationwebui_settings.top_a': 0,
-            'textgenerationwebui_settings.min_p': 0,
-            'textgenerationwebui_settings.json_schema': null,
+            'text/temp': 0.7,
+            'text/top_a': 0,
+            'text/min_p': 0,
+            'text/json_schema': null,
         },
         ...over,
     });
@@ -340,7 +348,7 @@ test('sends a JSON schema parsed and keeps invalid text unsent', async () => {
     expect(sent).toEqual([
         {
             type: 'settings.set',
-            payload: { path: 'textgenerationwebui_settings.json_schema', value: { type: 'object' } },
+            payload: { setting: 'text/json_schema', level: 'user', value: { type: 'object' } },
         },
     ]);
 });
@@ -349,7 +357,7 @@ test('shows the shared lengths for the text APIs', () => {
     const view = (main: string, backend: Backend, mode: Mode) =>
         viewOf({
             api: { main, source: 'openai', textgen: 'llamacpp', backend, mode },
-            values: { amount_gen: 300, max_context: 4096, 'power_user.max_context_unlocked': false },
+            values: { amount_gen: 300, max_context: 4096, max_context_unlocked: false },
         });
     const { host, setCurrent } = mount(view('kobold', 'kobold', 'text'), () => <CommonLengths />);
     expect(host.querySelector<HTMLInputElement>('#amount_gen_counter')?.value).toBe('300');
@@ -366,12 +374,12 @@ test('shows the shared lengths for the text APIs', () => {
 const worldInfo = (values: Record<string, unknown> = {}) =>
     viewOf({
         values: {
-            'world_info_settings.world_info_depth': 2,
-            'world_info_settings.world_info_budget': 25,
-            'world_info_settings.world_info_min_activations': 0,
-            'world_info_settings.world_info_max_recursion_steps': 3,
-            'world_info_settings.world_info_character_strategy': 'character_first',
-            'world_info_settings.world_info_recursive': true,
+            'world_info/depth': 2,
+            'world_info/budget': 25,
+            'world_info/min_activations': 0,
+            'world_info/max_recursion_steps': 3,
+            'world_info/character_strategy': 'character_first',
+            'world_info/recursive': true,
             ...values,
         },
     });
@@ -412,18 +420,18 @@ test('renders every World Info field once with an edit each', async () => {
     flushSync();
     await settle();
     expect(sent).toEqual([
-        { type: 'settings.set', payload: { path: 'world_info_settings.world_info_min_activations', value: 4 } },
+        { type: 'settings.set', payload: { setting: 'world_info/min_activations', level: 'user', value: 4 } },
         {
             type: 'settings.set',
-            payload: { path: 'world_info_settings.world_info_character_strategy', value: 'global_first' },
+            payload: { setting: 'world_info/character_strategy', level: 'user', value: 'global_first' },
         },
-        { type: 'settings.set', payload: { path: 'world_info_settings.world_info_overflow_alert', value: true } },
+        { type: 'settings.set', payload: { setting: 'world_info/overflow_alert', level: 'user', value: true } },
     ]);
 
     setCurrent(
         worldInfo({
-            'world_info_settings.world_info_min_activations': 4,
-            'world_info_settings.world_info_max_recursion_steps': 0,
+            'world_info/min_activations': 4,
+            'world_info/max_recursion_steps': 0,
         }),
     );
     flushSync();
@@ -512,7 +520,7 @@ test('draws a setting a place has without presentation from its type', () => {
     const { host, sent } = mount(
         viewOf({
             places,
-            values: { ...viewOf().values, 'kai_settings.gui_settings': true },
+            values: { ...viewOf().values, 'kobold/gui_settings': true },
             api: { main: 'kobold', source: '', textgen: '', backend: 'kobold', mode: 'text' },
         }),
         () => <CcSamplers />,
@@ -522,7 +530,10 @@ test('draws a setting a place has without presentation from its type', () => {
     expect(box?.closest('label')?.textContent).toContain('Use the server’s own settings');
     box?.click();
     flushSync();
-    expect(sent.at(-1)).toEqual({ type: 'settings.set', payload: { path: 'kai_settings.gui_settings', value: false } });
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.set',
+        payload: { setting: 'kobold/gui_settings', level: 'user', value: false },
+    });
 });
 
 test('names the statements that keep settings from settling on an order', () => {
@@ -546,7 +557,7 @@ test('names the statements that keep settings from settling on an order', () => 
     expect(mount(viewOf(), () => <LevelSlider />).host.querySelector('.settings_cycle')).toBeNull();
 });
 
-test("draws a page tag's settings page in sections, under ids of its own, editing by page path", async () => {
+test("draws a page tag's settings page in sections, under ids of its own, editing by setting", async () => {
     const openrouter = {
         main: 'openai',
         source: 'openrouter',
@@ -562,7 +573,7 @@ test("draws a page tag's settings page in sections, under ids of its own, editin
     const ids = [...host.querySelectorAll('[data-field]')].map((block) => block.getAttribute('data-field') ?? '');
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.every((id) => id.startsWith('page_'))).toBe(true);
-    expect(ids).not.toContain('page_connection_type');
+    expect(ids).toContain('page_connection_type');
     expect(host.querySelector('[data-section="service"] h4')?.textContent).toBe('Service options');
 
     const bypass = host.querySelector<HTMLInputElement>('#page_connection_bypass_status_check');
@@ -572,8 +583,55 @@ test("draws a page tag's settings page in sections, under ids of its own, editin
     await settle();
     expect(sent.at(-1)).toEqual({
         type: 'settings.set',
-        payload: { path: 'oai_settings.bypass_status_check', value: true },
+        payload: { setting: 'connection/bypass_status_check', level: 'user', value: true },
     });
+});
+
+test('the Connection page shows the parts its type declares and sets them by setting', async () => {
+    const compatible = {
+        main: 'openai',
+        source: 'custom',
+        textgen: '',
+        backend: 'openai_compatible',
+        mode: 'chat',
+    } as const;
+    const values = { 'connection/type': 'openai_compatible', 'connection/mode': 'chat', 'connection/url': '' };
+    const { host, sent } = mount(viewOf({ api: compatible, range: { from: 'default', to: 'tab' }, values }), () => (
+        <SettingsPage tag="connection" levels={<LevelSlider />} />
+    ));
+    const shown = () => [...host.querySelectorAll('[data-field]')].map((block) => block.getAttribute('data-field'));
+    expect(shown()).toEqual(
+        expect.arrayContaining([
+            'page_connection_type',
+            'page_connection_mode',
+            'page_connection_url',
+            'page_connection_model',
+        ]),
+    );
+    const edit = async (id: string, value: string) => {
+        const area = host.querySelector<HTMLTextAreaElement>(`#${id}`);
+        if (!area) throw new Error(id);
+        area.value = value;
+        area.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+    };
+    await edit('page_connection_url', 'http://local/v1');
+    await edit('page_connection_model', 'qwen');
+    expect(sent.slice(-2)).toEqual([
+        { type: 'settings.set', payload: { setting: 'connection/url', level: 'tab', value: 'http://local/v1' } },
+        { type: 'settings.set', payload: { setting: 'connection/model', level: 'tab', value: 'qwen' } },
+    ]);
+
+    const novel = mount(
+        viewOf({ api: { main: 'novel', source: '', textgen: '', backend: 'novel', mode: 'text' }, values }),
+        () => <SettingsPage tag="connection" levels={<LevelSlider />} />,
+    );
+    const novelShown = [...novel.host.querySelectorAll('[data-field]')].map((block) =>
+        block.getAttribute('data-field'),
+    );
+    expect(novelShown).toContain('page_connection_model');
+    expect(novelShown).not.toContain('page_connection_mode');
+    expect(novelShown).not.toContain('page_connection_url');
 });
 
 test('draws a response page field apart from the drawer field of the same setting', () => {

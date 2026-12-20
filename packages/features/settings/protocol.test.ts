@@ -5,10 +5,10 @@ import {
     PAGE_TAGS,
     PLACES,
     errorOf,
-    fieldAt,
     fieldOfId,
     fieldOfSetting,
     pageFieldOf,
+    settingAtPath,
     placeOfPage,
     rangeOf,
 } from './protocol.ts';
@@ -49,7 +49,7 @@ test('draws a setting without presentation from its type, and checks a value by 
         path: 'kai_settings.gui_settings',
         generic: true,
     });
-    expect(fieldAt('kai_settings.gui_settings')).toBe(gui);
+    expect(settingAtPath('kai_settings.gui_settings')).toBe('kobold/gui_settings');
     expect(errorOf(gui!, 1, { min: undefined, max: undefined, step: undefined })).not.toBeNull();
     expect(errorOf(gui!, false, { min: undefined, max: undefined, step: undefined })).toBeNull();
     expect(fieldOfId(gui!.id)).toBe(gui);
@@ -72,12 +72,19 @@ test('has a page place per page tag, the first tags of the settings', () => {
     for (const tag of PAGE_TAGS) expect(PLACES[placeOfPage(tag)]).toEqual({ key: 'tags', contains: tag });
 });
 
-test('draws a page field under an id of its own, except for connection parts mapped by type', () => {
+test('draws a page field under an id of its own, connection parts included', () => {
     const temperature = pageFieldOf('chat/temperature')!;
     expect(temperature).toMatchObject({ kind: 'range', path: 'oai_settings.temp_openai' });
     expect(temperature.id).not.toBe(fieldOfSetting('chat/temperature')!.id);
     expect(fieldOfId(temperature.id)).toBe(temperature);
     expect(pageFieldOf('connection/bypass_status_check')).toMatchObject({ kind: 'checkbox' });
-    for (const name of ['connection/type', 'connection/mode', 'connection/url', 'connection/model'])
-        expect(pageFieldOf(name), name).toBeUndefined();
+    expect(pageFieldOf('connection/type')).toMatchObject({ kind: 'select', setting: 'connection/type' });
+    expect(pageFieldOf('connection/mode')).toMatchObject({
+        kind: 'select',
+        backends: ['openrouter', 'openai_compatible'],
+    });
+    expect(pageFieldOf('connection/mode')?.path).toBeUndefined();
+    expect(pageFieldOf('connection/url')).toMatchObject({ kind: 'text' });
+    expect(pageFieldOf('connection/model')).toMatchObject({ kind: 'text' });
+    expect(pageFieldOf('connection/secret'), 'no input lists secrets').toBeUndefined();
 });

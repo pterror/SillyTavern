@@ -685,6 +685,28 @@ test('page connection change writes changed connection/* settings', async () => 
     assert.deepEqual([stated()['connection/type'], stated()['connection/mode'], stated()['connection/model'], stated()['connection/url']], ['openai_compatible', 'text', '', ''], 'text completion: model and url empty');
 });
 
+test('writes settings by name at a level; the view resolves them by name', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const directories = seedUser('write-by-name');
+    await openSettingsDocument(directories, 'write-by-name');
+    const document = settingsDocumentOf(directories);
+    const user = { from: 'default', to: 'user' };
+    assert.equal(await document.writeAll({}, user, [['connection/type', 'openai_compatible'], ['connection/mode', 'chat'], ['connection/url', 'http://local/v1'], ['connection/model', 'qwen']]), null);
+    const viewed = document.view({});
+    assert.deepEqual(['connection/type', 'connection/url', 'connection/model'].map(name => [viewed.values[name], viewed.valueSources[name]]), [['openai_compatible', 'user'], ['http://local/v1', 'user'], ['qwen', 'user']]);
+    assert.equal(viewed.settings.oai_settings.custom_url, 'http://local/v1', 'the page format follows');
+    assert.equal(viewed.settings.oai_settings.custom_model, 'qwen');
+
+    const group = { groupId: 'g1' };
+    assert.equal(await document.writeAll(group, { from: 'default', to: 'group' }, [['chat/temperature', 0.3], ['connection/model', 'gemma']]), null);
+    const inGroup = document.view(group);
+    assert.deepEqual([inGroup.values['chat/temperature'], inGroup.valueSources['chat/temperature']], [0.3, 'group']);
+    assert.deepEqual([inGroup.values['connection/model'], inGroup.valueSources['connection/model']], ['gemma', 'group']);
+    assert.equal(document.view({}).values['connection/model'], 'qwen');
+    assert.equal(await document.writeAll(group, { from: 'default', to: 'group' }, [['connection/model', undefined]]), null);
+    assert.equal(document.view(group).values['connection/model'], 'qwen');
+});
+
 test('KoboldAI server shown as KoboldCpp once detected', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { rememberKoboldFlavor } = await import('./backend-status.js');

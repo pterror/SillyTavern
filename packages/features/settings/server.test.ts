@@ -1,12 +1,13 @@
 import type { ChatOwner } from '@st/protocol';
 import * as v from 'valibot';
-import { LEVELS, LIMITS, actions, levelsIn, rangeWithin, samplerSelectOf } from './protocol.ts';
+import { LEVELS, LIMITS, actions, levelsIn, rangeWithin, samplerSelectOf, settingAtPath } from './protocol.ts';
 import type { HeldSettings, Level, LevelRange, PresentLevel, SettingsView, Statement } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { settingsFeature } from './server.ts';
 import type { Ports } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
 import { NO_CONNECTION } from './model-limits.ts';
+import { PAGE_PATHS, SETTINGS } from './settings-index.js';
 import type { LimitedConnection, ModelRecord } from './model-limits.ts';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
@@ -28,13 +29,17 @@ const unswitchable: Pick<Ports, 'switchPreset' | 'held' | 'places' | 'covered' |
     editStatements: async () => 'No.',
 };
 
+// Levels hold setting names and page paths alike: a name is viewed at its first page path, a path as its setting.
+const pathOf = (key: string) => PAGE_PATHS[key]?.[0] ?? key;
+const nameOf = (key: string) => (SETTINGS[key] !== undefined ? key : settingAtPath(key));
+
 function world() {
     type Shipped = (typeof LEVELS)[number];
     const levels: Record<Shipped, Record<string, unknown>> = {
         default: {
             main_api: 'openai',
             'oai_settings.chat_completion_source': 'openai',
-            'oai_settings.temp_openai': 1,
+            'chat/temperature': 1,
             'power_user.max_context_unlocked': false,
         },
         ...(Object.fromEntries(LEVELS.filter((level) => level !== 'default').map((level) => [level, {}])) as Record<
@@ -45,7 +50,7 @@ function world() {
     const models: Record<string, ModelRecord[]> = {};
     // Returned by the `view` port alongside the settings.
     const connection: LimitedConnection = { ...NO_CONNECTION };
-    const writes: { owner: ChatOwner | null; range: LevelRange; path: string; value: unknown }[] = [];
+    const writes: { owner: ChatOwner | null; range: LevelRange; key: string; value: unknown }[] = [];
     const batches: number[] = [];
     const switches: { range: LevelRange; key: string; on: boolean }[] = [];
     const nest = (flat: Record<string, unknown>) => {
@@ -64,21 +69,27 @@ function world() {
             const inRange = levelsIn(range, LEVELS);
             const flat: Record<string, unknown> = {};
             const sources: Record<string, string> = {};
+            const values: Record<string, unknown> = {};
+            const valueSources: Record<string, string> = {};
             for (const level of inRange) {
-                for (const [path, value] of Object.entries(levels[level as Shipped])) {
-                    flat[path] = value;
-                    if (level !== 'default') sources[path] = level;
+                for (const [key, value] of Object.entries(levels[level as Shipped])) {
+                    const name = nameOf(key);
+                    flat[pathOf(key)] = value;
+                    if (name !== undefined) values[name] = value;
+                    if (level === 'default') continue;
+                    sources[pathOf(key)] = level;
+                    if (name !== undefined) valueSources[name] = level;
                 }
             }
-            return { settings: nest(flat), sources, connection: { ...connection } };
+            return { settings: nest(flat), sources, values, valueSources, connection: { ...connection } };
         },
         async write(_context, owner, range, entries) {
             batches.push(entries.length);
-            for (const [path, value] of entries) {
-                writes.push({ owner, range, path, value });
+            for (const [key, value] of entries) {
+                writes.push({ owner, range, key, value });
                 const at = levels[range.to as Shipped];
-                if (value === undefined) delete at[path];
-                else at[path] = value;
+                if (value === undefined) delete at[key];
+                else at[key] = value;
             }
             return null;
         },
@@ -122,8 +133,10 @@ function world() {
         ownerOf: async (_user, chat) => ({ avatar: `${chat.tree}.png` }),
         models: (_user, source) => models[source] ?? [],
         defaults: () => ({
-            oai_settings: { temp_openai: 1, wi_format: '{{worldInfo}}' },
-            world_info_settings: { world_info_depth: 2, world_info_min_activations: 0 },
+            'chat/temperature': 1,
+            'chat/wi_format': '{{worldInfo}}',
+            'world_info/depth': 2,
+            'world_info/min_activations': 0,
         }),
         ...viewStatePorts(),
     };
@@ -161,10 +174,10 @@ function viewStatePorts(): Pick<Ports, 'viewState' | 'setViewState'> {
 test("resolves each field's value, level and deciding API", async () => {
     const w = world();
     Object.assign(w.connection, { api: 'openai', source: 'openai', backend: 'openai', mode: 'chat' });
-    w.levels.user['oai_settings.temp_openai'] = 1.4;
+    w.levels.user['chat/temperature'] = 1.4;
     const view = await w.view();
-    expect(view.values['oai_settings.temp_openai']).toBe(1.4);
-    expect(view.sources['oai_settings.temp_openai']).toBe('user');
+    expect(view.values['chat/temperature']).toBe(1.4);
+    expect(view.sources['chat/temperature']).toBe('user');
     expect(view.range).toEqual({ from: 'default', to: 'user' });
     expect(view.levels.map(({ level }) => level)).toEqual(['default', 'preset:p1', 'user', 'character', 'chat', 'tab']);
     expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '', backend: 'openai', mode: 'chat' });
@@ -172,38 +185,61 @@ test("resolves each field's value, level and deciding API", async () => {
 
 test('counts levels over the whole chat', async () => {
     const w = world();
-    w.levels.character['oai_settings.temp_openai'] = 0.3;
+    w.levels.character['chat/temperature'] = 0.3;
     const view = await w.view();
-    expect(view.values['oai_settings.temp_openai']).toBe(1);
+    expect(view.values['chat/temperature']).toBe(1);
     expect(view.counts.character).toBe(1);
 });
 
 test("writes a set to the range's top level for the tab's chat", async () => {
     const w = world();
     expect(await w.act('settings.range', { from: 'default', to: 'character' })).toEqual({ changed: ['settings'] });
-    await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 0.7 });
+    await w.act('settings.set', { setting: 'chat/temperature', level: 'character', value: 0.7 });
     expect(w.writes.at(-1)).toEqual({
         owner: { avatar: 'cara.png' },
         range: { from: 'default', to: 'character' },
-        path: 'oai_settings.temp_openai',
+        key: 'chat/temperature',
         value: 0.7,
     });
     expect((await w.view('s2')).range).toEqual({ from: 'default', to: 'user' });
-    expect((await w.view('s1')).sources['oai_settings.temp_openai']).toBe('character');
+    expect((await w.view('s1')).sources['chat/temperature']).toBe('character');
+});
+
+test('writes a setting at the level given, falling back within the range, and the view reads it by name', async () => {
+    const w = world();
+    await w.act('settings.range', { from: 'default', to: 'tab' });
+    expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'character', value: 0.4 })).toEqual({
+        changed: ['settings'],
+    });
+    expect(w.writes.at(-1)).toEqual({
+        owner: { avatar: 'cara.png' },
+        range: { from: 'default', to: 'character' },
+        key: 'chat/temperature',
+        value: 0.4,
+    });
+    const view = await w.view();
+    expect(view.values['chat/temperature']).toBe(0.4);
+    expect(view.sources['chat/temperature']).toBe('character');
+    await w.act('settings.range', { from: 'chat', to: 'tab' });
+    await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 0.5 });
+    expect(w.writes.at(-1)).toMatchObject({ range: { from: 'user', to: 'user' } });
+    expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'group', value: 0.6 })).toEqual({
+        rejected: 'This tab has no “Group” level.',
+    });
 });
 
 test('rejects an invalid value without writing', async () => {
     const w = world();
-    expect(await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 'hot' })).toMatchObject({
+    expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 'hot' })).toMatchObject({
         rejected: expect.any(String),
     });
-    expect(await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 99 })).toMatchObject({
+    expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 99 })).toMatchObject({
         rejected: expect.stringMatching(/at most/),
     });
-    expect(await w.act('settings.set', { path: 'oai_settings.names_behavior', value: 7 })).toMatchObject({
+    expect(await w.act('settings.set', { setting: 'chat/names_behavior', level: 'user', value: 7 })).toMatchObject({
         rejected: expect.any(String),
     });
-    expect(await w.act('settings.set', { path: 'nowhere.at_all', value: 1 })).toMatchObject({
+    expect(await w.act('settings.set', { setting: 'nowhere.at_all', level: 'user', value: 1 })).toMatchObject({
         rejected: expect.any(String),
     });
     expect(w.writes).toEqual([]);
@@ -212,21 +248,23 @@ test('rejects an invalid value without writing', async () => {
 test('rejects a context size past the locked limit until unlocked', async () => {
     const w = world();
     const big = LIMITS.context.locked.max + 64;
-    expect(await w.act('settings.set', { path: 'max_context', value: big })).toMatchObject({
+    expect(await w.act('settings.set', { setting: 'max_context', level: 'user', value: big })).toMatchObject({
         rejected: expect.any(String),
     });
     w.levels.user['power_user.max_context_unlocked'] = true;
-    expect(await w.act('settings.set', { path: 'max_context', value: big })).toEqual({ changed: ['settings'] });
+    expect(await w.act('settings.set', { setting: 'max_context', level: 'user', value: big })).toEqual({
+        changed: ['settings'],
+    });
     expect((await w.view()).ranges['max_context']).toEqual(LIMITS.context.unlocked);
 });
 
 test('removes a value at the top level but not from the defaults', async () => {
     const w = world();
-    w.levels.user['oai_settings.temp_openai'] = 1.4;
-    await w.act('settings.unset', { path: 'oai_settings.temp_openai' });
-    expect((await w.view()).values['oai_settings.temp_openai']).toBe(1);
+    w.levels.user['chat/temperature'] = 1.4;
+    await w.act('settings.unset', { setting: 'chat/temperature', level: 'user' });
+    expect((await w.view()).values['chat/temperature']).toBe(1);
     await w.act('settings.range', { from: 'default', to: 'default' });
-    expect(await w.act('settings.unset', { path: 'oai_settings.temp_openai' })).toMatchObject({
+    expect(await w.act('settings.unset', { setting: 'chat/temperature', level: 'default' })).toMatchObject({
         rejected: expect.any(String),
     });
 });
@@ -244,7 +282,7 @@ test("derives ranges from the connection's chat completion source and model", as
     let view = await w.view();
     expect(view.ranges['openai_max_context']?.max).toBe(200_000);
     expect(view.ranges['temp_openai']?.max).toBe(1);
-    expect(await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 1.5 })).toMatchObject({
+    expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 1.5 })).toMatchObject({
         rejected: expect.stringMatching(/at most 1/),
     });
     w.connection.source = 'cohere';
@@ -253,30 +291,36 @@ test("derives ranges from the connection's chat completion source and model", as
     w.models['openrouter'] = [{ id: 'x/y', context_length: 32_000 }];
     view = await w.view();
     expect(view.ranges['openai_max_context']?.max).toBe(32_000);
-    expect(await w.act('settings.set', { path: 'oai_settings.openai_max_context', value: 40_000 })).toMatchObject({
+    expect(
+        await w.act('settings.set', { setting: 'chat/openai_max_context', level: 'user', value: 40_000 }),
+    ).toMatchObject({
         rejected: expect.any(String),
     });
 });
 
 test('rejects a value beyond a named range', async () => {
     const w = world();
-    expect(await w.act('settings.set', { path: 'oai_settings.tool_call_recurse_limit', value: 500 })).toMatchObject({
+    expect(
+        await w.act('settings.set', { setting: 'chat/tool_call_recurse_limit', level: 'user', value: 500 }),
+    ).toMatchObject({
         rejected: expect.any(String),
     });
 });
 
 test("resets to the app default at the range's top", async () => {
     const w = world();
-    w.levels.user['oai_settings.wi_format'] = 'mine {{worldInfo}}';
-    expect(await w.act('settings.reset', { path: 'oai_settings.wi_format' })).toEqual({ changed: ['settings'] });
-    expect(w.writes.at(-1)).toMatchObject({ path: 'oai_settings.wi_format', value: '{{worldInfo}}' });
+    w.levels.user['chat/wi_format'] = 'mine {{worldInfo}}';
+    expect(await w.act('settings.reset', { setting: 'chat/wi_format', level: 'user' })).toEqual({
+        changed: ['settings'],
+    });
+    expect(w.writes.at(-1)).toMatchObject({ key: 'chat/wi_format', value: '{{worldInfo}}' });
 });
 
 test('falls back to the app default when no level sets a field', async () => {
     const w = world();
     const view = await w.view();
-    expect(view.values['oai_settings.wi_format']).toBe('{{worldInfo}}');
-    expect(view.sources['oai_settings.wi_format']).toBeUndefined();
+    expect(view.values['chat/wi_format']).toBe('{{worldInfo}}');
+    expect(view.sources['chat/wi_format']).toBeUndefined();
 });
 
 test('follows the text backend for top K off and mirostat modes', async () => {
@@ -285,11 +329,9 @@ test('follows the text backend for top K off and mirostat modes', async () => {
     let view = await w.view();
     expect(view.ranges['top_k_textgenerationwebui']).toMatchObject({ min: -1 });
     expect(view.ranges['mirostat_mode_textgenerationwebui']).toMatchObject({ step: 2 });
-    expect(await w.act('settings.set', { path: 'textgenerationwebui_settings.mirostat_mode', value: 1 })).toMatchObject(
-        {
-            rejected: expect.any(String),
-        },
-    );
+    expect(await w.act('settings.set', { setting: 'text/mirostat_mode', level: 'user', value: 1 })).toMatchObject({
+        rejected: expect.any(String),
+    });
     w.connection.textType = 'llamacpp';
     view = await w.view();
     expect(view.ranges['top_k_textgenerationwebui']).toMatchObject({ min: 0 });
@@ -370,7 +412,7 @@ test("keeps the sampler select at the range's top level, and imports the page's 
 
 test('answers a write that has no place at the top level with why', async () => {
     const refusing = settingsFeature({
-        view: async () => ({ settings: {}, sources: {} }),
+        view: async () => ({ settings: {}, sources: {}, values: {}, valueSources: {} }),
         write: async () => 'No place.',
         levels: async () => presentLevels(false, null),
         ...unswitchable,
@@ -381,9 +423,9 @@ test('answers a write that has no place at the top level with why', async () => 
     });
     const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
     for (const [type, payload] of [
-        ['settings.set', { path: 'oai_settings.temp_openai', value: 0.5 }],
-        ['settings.unset', { path: 'oai_settings.temp_openai' }],
-        ['settings.reset', { path: 'oai_settings.temp_openai' }],
+        ['settings.set', { setting: 'chat/temperature', level: 'user', value: 0.5 }],
+        ['settings.unset', { setting: 'chat/temperature', level: 'user' }],
+        ['settings.reset', { setting: 'chat/temperature', level: 'user' }],
         ['settings.samplers', { manual: true, backend: 'ooba' }],
     ] as const) {
         expect(await refusing.actions[type]!(context, payload)).toEqual({ rejected: 'No place.' });
@@ -401,47 +443,47 @@ test('fits the context to a model in one write', async () => {
     expect(await w.act('settings.fitContext', { size: 10_000_000 })).toMatchObject({ rejected: expect.any(String) });
 });
 
-const DEPTH = 'world_info_settings.world_info_depth';
-const LEAST = 'world_info_settings.world_info_min_activations';
-const ROUNDS = 'world_info_settings.world_info_max_recursion_steps';
+const DEPTH = 'world_info/depth';
+const LEAST = 'world_info/min_activations';
+const ROUNDS = 'world_info/max_recursion_steps';
 
 test('requires a World Info count to be a whole number in range', async () => {
     const w = world();
-    for (const [path, value] of [
+    for (const [setting, value] of [
         [DEPTH, 1001],
         [DEPTH, -1],
         [DEPTH, 2.5],
-        ['world_info_settings.world_info_budget', 0],
-        ['world_info_settings.world_info_budget', 101],
+        ['world_info/budget', 0],
+        ['world_info/budget', 101],
         [ROUNDS, 11],
-        ['world_info_settings.world_info_character_strategy', 3],
-        ['world_info_settings.world_info_recursive', 1],
+        ['world_info/character_strategy', 3],
+        ['world_info/recursive', 1],
     ] as const)
-        expect(await w.act('settings.set', { path, value }), `${path} ${value}`).toMatchObject({
+        expect(await w.act('settings.set', { setting, level: 'user', value }), `${setting} ${value}`).toMatchObject({
             rejected: expect.any(String),
         });
     expect(w.writes).toEqual([]);
-    await w.act('settings.set', { path: DEPTH, value: 1000 });
-    expect(w.writes.at(-1)).toMatchObject({ path: DEPTH, value: 1000 });
+    await w.act('settings.set', { setting: DEPTH, level: 'user', value: 1000 });
+    expect(w.writes.at(-1)).toMatchObject({ key: DEPTH, value: 1000 });
 });
 
 test('keeps look-back and entry rounds mutually exclusive', async () => {
     const w = world();
     w.levels.user[ROUNDS] = 3;
-    await w.act('settings.set', { path: LEAST, value: 4 });
+    await w.act('settings.set', { setting: LEAST, level: 'user', value: 4 });
     expect(w.batches).toEqual([2]);
     expect((await w.view()).values).toMatchObject({ [LEAST]: 4, [ROUNDS]: 0 });
-    await w.act('settings.set', { path: ROUNDS, value: 2 });
+    await w.act('settings.set', { setting: ROUNDS, level: 'user', value: 2 });
     expect((await w.view()).values).toMatchObject({ [LEAST]: 0, [ROUNDS]: 2 });
-    await w.act('settings.set', { path: ROUNDS, value: 0 });
-    await w.act('settings.set', { path: LEAST, value: 0 });
+    await w.act('settings.set', { setting: ROUNDS, level: 'user', value: 0 });
+    await w.act('settings.set', { setting: LEAST, level: 'user', value: 0 });
     expect(w.batches).toEqual([2, 2, 1, 1]);
 });
 
 test("resends dependent views when a tab's range changes", async () => {
     const feature = settingsFeature(
         {
-            view: async () => ({ settings: {}, sources: {} }),
+            view: async () => ({ settings: {}, sources: {}, values: {}, valueSources: {} }),
             write: async () => null,
             levels: async () => presentLevels(false, null),
             ...unswitchable,
@@ -467,13 +509,13 @@ test('offers only the levels the tab has, and reads a range within them', async 
         rejected: 'This tab has no “Group” level.',
     });
     expect(await w.act('settings.range', { from: 'user', to: 'chat' })).toEqual({ changed: ['settings'] });
-    w.levels.chat['oai_settings.temp_openai'] = 0.2;
+    w.levels.chat['chat/temperature'] = 0.2;
     const view = await w.view();
     expect(view.range).toEqual({ from: 'user', to: 'chat' });
-    expect(view.values['oai_settings.temp_openai']).toBe(0.2);
-    expect(view.sources['oai_settings.temp_openai']).toBe('chat');
+    expect(view.values['chat/temperature']).toBe(0.2);
+    expect(view.sources['chat/temperature']).toBe('chat');
     expect(view.counts.chat).toBe(1);
-    await w.act('settings.unset', { path: 'oai_settings.temp_openai' });
+    await w.act('settings.unset', { setting: 'chat/temperature', level: 'chat' });
     expect(w.writes.at(-1)).toMatchObject({ range: { from: 'user', to: 'chat' }, value: undefined });
 });
 

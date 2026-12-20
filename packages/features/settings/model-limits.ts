@@ -491,7 +491,7 @@ export function withinUnlock<T extends Record<string, unknown>>(settings: T): T 
         (powerUser as Record<string, unknown>)['max_context_unlocked'] === true;
     let out: Record<string, unknown> = settings;
     for (const field of FIELDS) {
-        if (field.limit === undefined) continue;
+        if (field.limit === undefined || field.path === undefined) continue;
         const { max } = rangeOf(field, unlocked);
         const keys = field.path.split('.');
         const parent = keys.length === 1 ? out : out[keys[0] ?? ''];

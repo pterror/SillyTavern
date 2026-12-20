@@ -913,8 +913,8 @@ export function catalogOf(presets) {
  *   places: cascade places other than the user's and the presets'; within: filter for places whose value statements
  *   are read (default all); viewing: presets read without being switched on; koboldCpp: true if the KoboldAI server
  *   at the URL is KoboldCpp, which the page shows as text completion
- * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string>, connection: Record<string, unknown> }}
- *   connection: resolved connection settings by name
+ * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> }}
+ *   connection: resolved connection settings by name; connectionSources: their sources, by name
  */
 export function assemble(model, { places: closer = [], within = () => true, viewing = [], koboldCpp = () => false } = {}) {
     /** @type {string[]} */
@@ -975,7 +975,13 @@ export function assemble(model, { places: closer = [], within = () => true, view
         const id = settingAtPage(path);
         if (id !== undefined && sources[id] !== undefined) sources[path] = sources[id];
     }
-    for (const id of connection.keys()) delete sources[id];
+    for (const id of settingNames()) if (isConnection(id)) connectionValue(id);
+    /** @type {Record<string, string>} */
+    const connectionSources = {};
+    for (const id of connection.keys()) {
+        if (sources[id] !== undefined) connectionSources[id] = sources[id];
+        delete sources[id];
+    }
 
     const { proxies, selected_proxy } = proxiesToUpstream(byType(TYPE.proxy), statements.proxy);
     settings.proxies = proxies;
@@ -1005,7 +1011,29 @@ export function assemble(model, { places: closer = [], within = () => true, view
 
     for (const [path, value] of Object.entries(model.unknown)) put(settings, path, structuredClone(value));
     for (const [key, value] of Object.entries(model.elsewhere)) settings[key] = structuredClone(value);
-    return { settings, warnings, sources, connection: Object.fromEntries(connection) };
+    return { settings, warnings, sources, connection: Object.fromEntries(connection), connectionSources };
+}
+
+/**
+ * Values and sources by setting name of an assembled page: connection settings from `connection`, others from their
+ * first page path.
+ * @param {{ settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> }} page
+ *   settings and sources by page path, as `assemble` gives them; connection and connectionSources by name
+ * @returns {{ values: Record<string, unknown>, valueSources: Record<string, string> }}
+ */
+export function valuesBySetting({ settings, sources, connection, connectionSources }) {
+    /** @type {Record<string, unknown>} */
+    const values = {};
+    /** @type {Record<string, string>} */
+    const valueSources = {};
+    for (const name of settingNames()) {
+        const path = isConnection(name) ? undefined : pagePathsOf(name)[0];
+        const value = path === undefined ? connection[name] : at(settings, path);
+        const source = path === undefined ? connectionSources[name] : sources[path];
+        if (value !== undefined && !isAppDefault(value)) values[name] = value;
+        if (source !== undefined) valueSources[name] = source;
+    }
+    return { values, valueSources };
 }
 
 /** Built by `assemble` from server history entities, for upstream's format only. */

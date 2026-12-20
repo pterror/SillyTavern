@@ -80,7 +80,7 @@ test.describe('settings places', () => {
         const rows = statements.locator('.settings_statement');
         await expect(rows.first().locator('.settings_statement_set')).toHaveText('chat/top_k');
         await expect(rows.nth(1).locator('.settings_statement_set')).toHaveText('chat/top_p');
-        await expect.poll(async () => (await shownSettings(page))?.values['oai_settings.top_p_openai']).toBe(0.42);
+        await expect.poll(async () => (await shownSettings(page))?.values['chat/top_p']).toBe(0.42);
 
         await rows.first().locator('.settings_statement_down').click();
         await expect(rows.first().locator('.settings_statement_set')).toHaveText('chat/top_p');
@@ -94,7 +94,7 @@ test.describe('settings places', () => {
         const before = await rows.count();
         await rows.first().locator('.settings_statement_remove').click();
         await expect(rows).toHaveCount(before - 1);
-        await expect.poll(async () => (await shownSettings(page))?.values['oai_settings.top_p_openai']).not.toBe(0.42);
+        await expect.poll(async () => (await shownSettings(page))?.values['chat/top_p']).not.toBe(0.42);
 
         // settings.statements.move with a stale `saw`, as from a tab showing an older list, is rejected.
         const shown = (await shownSettings(page)).statements;
@@ -121,7 +121,7 @@ test.describe('settings places', () => {
         await panel.locator('.settings_state').click();
         await expect.poll(async () => {
             const shown = await shownSettings(page);
-            return [shown?.values['oai_settings.temp_openai'], shown?.values['oai_settings.top_p_openai']];
+            return [shown?.values['chat/temperature'], shown?.values['chat/top_p']];
         }).toEqual([0.65, 0.65]);
         const stated = (await shownSettings(page)).statements[0];
         expect(stated).toEqual({
@@ -182,7 +182,7 @@ test.describe('settings places', () => {
         await expect(box).toBeAttached();
         const before = await box.isChecked();
         await box.evaluate(input => /** @type {HTMLInputElement} */ (input).click());
-        await expect.poll(async () => (await shownSettings(page))?.values['power_user.auto_swipe']).toBe(!before);
+        await expect.poll(async () => (await shownSettings(page))?.values['auto_swipe']).toBe(!before);
     });
 
     test('lists cyclic order statements in cycles and .settings_cycle', async ({ page }) => {
@@ -215,6 +215,6 @@ test.describe('settings places', () => {
         await expect.poll(async () => (await shownSettings(page))?.touches.tab).toEqual(expect.arrayContaining(['backgrounds', 'personas']));
         const shown = await shownSettings(page);
         expect(shown.places.backgrounds).toEqual(expect.arrayContaining(['background/fitting', 'background/sort_order', 'background/tile_size']));
-        expect(shown.values['background.fitting'], 'no user-level statement').toBe('classic');
+        expect(shown.values['background/fitting'], 'no user-level statement').toBe('classic');
     });
 });

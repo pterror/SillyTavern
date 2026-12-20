@@ -46,14 +46,14 @@ test.describe('settings actions', () => {
         await act(page, 'view.open', { key: 'settings' });
         expect((await act(page, 'settings.range', { from: 'default', to: 'tab' })).ok).toBe(true);
         await expect.poll(async () => (await shownSettings(page))?.range).toEqual({ from: 'default', to: 'tab' });
-        const before = (await shownSettings(page)).values['oai_settings.top_p_openai'];
+        const before = (await shownSettings(page)).values['chat/top_p'];
         const value = before === 0.9 ? 0.8 : 0.9;
-        expect((await act(page, 'settings.set', { path: 'oai_settings.top_p_openai', value })).ok).toBe(true);
-        await expect.poll(async () => (await shownSettings(page))?.sources['oai_settings.top_p_openai']).toBe('tab');
-        expect((await shownSettings(page)).values['oai_settings.top_p_openai']).toBe(value);
+        expect((await act(page, 'settings.set', { setting: 'chat/top_p', level: 'tab', value })).ok).toBe(true);
+        await expect.poll(async () => (await shownSettings(page))?.sources['chat/top_p']).toBe('tab');
+        expect((await shownSettings(page)).values['chat/top_p']).toBe(value);
         expect((await shownSettings(page)).counts.tab).toBe(1);
-        expect((await act(page, 'settings.unset', { path: 'oai_settings.top_p_openai' })).ok).toBe(true);
-        await expect.poll(async () => (await shownSettings(page))?.values['oai_settings.top_p_openai']).toBe(before);
+        expect((await act(page, 'settings.unset', { setting: 'chat/top_p', level: 'tab' })).ok).toBe(true);
+        await expect.poll(async () => (await shownSettings(page))?.values['chat/top_p']).toBe(before);
     });
 
     test('caps openai_max_context at the source model list max_context_length', async ({ page }) => {
@@ -80,7 +80,7 @@ test.describe('settings actions', () => {
             }, mock.url);
             await act(page, 'view.open', { key: 'settings' });
             await expect.poll(async () => (await shownSettings(page))?.ranges.openai_max_context.max).toBe(20000);
-            expect(await act(page, 'settings.set', { path: 'oai_settings.openai_max_context', value: 25000 })).toMatchObject({ ok: false });
+            expect(await act(page, 'settings.set', { setting: 'chat/openai_max_context', level: 'user', value: 25000 })).toMatchObject({ ok: false });
         } finally {
             await mock.close();
         }

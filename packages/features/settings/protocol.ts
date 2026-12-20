@@ -22,14 +22,14 @@ export type { Predicate, Text };
 // `text` as a text area, `json` as a text area holding JSON.
 export type FieldKind = 'range' | 'number' | 'checkbox' | 'select' | 'choice' | 'text' | 'json';
 
-// A shown setting with a page path the drawers' panels can draw, with its drawer bindings (public/scripts/drawer-fields.js).
-// `path`: its first page path. `id`: element id. `excludes`: path of a number field set to 0 in the same write
-// whenever this field is set nonzero. `generic`: the setting has no drawer bindings, so the field has a made-up id
-// (`fieldOfSetting`).
+// A shown setting the panels can draw, with its drawer bindings (public/scripts/drawer-fields.js).
+// `path`: its first page path, for the drawers' bindings; absent if upstream has none. `id`: element id. `excludes`:
+// setting of a number field set to 0 in the same write whenever this field is set nonzero. `generic`: the setting has
+// no drawer bindings, so the field has a made-up id (`fieldOfSetting`).
 export type Field = Omit<DrawerField, 'element'> & {
     id: string;
     setting: string;
-    path: string;
+    path?: string;
     kind: FieldKind;
     label: Text;
     help?: Text;
@@ -98,9 +98,11 @@ function drawn(
             return { kind: 'text' };
         case 'code':
             return control.language === 'json' ? { kind: 'json' } : { kind: 'text', monospace: true };
+        // A model is entered by its id; no input lists what the other picks choose among.
+        case 'pick':
+            return control.from === 'models' ? { kind: 'text' } : undefined;
         case 'color':
         case 'list':
-        case 'pick':
         case 'editor':
             return undefined;
     }
@@ -108,24 +110,23 @@ function drawn(
 
 function fieldOf(setting: string, data: SettingData, drawer: DrawerField | undefined, id: string): Field | undefined {
     const path = PAGE_PATHS[setting]?.[0];
-    if (!isShown(data) || path === undefined) return undefined;
+    if (!isShown(data)) return undefined;
     const how = drawn(data.control, drawer?.inputs !== undefined);
     if (how === undefined) return undefined;
     const { element: _, ...bindings } = drawer ?? { element: id };
-    const excluded = data.excludes === undefined ? undefined : PAGE_PATHS[data.excludes]?.[0];
     return {
         ...bindings,
         ...how,
         id,
         setting,
-        path,
+        ...(path === undefined ? {} : { path }),
         label: data.label,
         tags: data.tags,
         ...(data.help === undefined ? {} : { help: data.help }),
         ...(data.unit === undefined ? {} : { unit: data.unit }),
         ...(data.backends === undefined ? {} : { backends: data.backends }),
         ...(data.mode === undefined ? {} : { mode: data.mode }),
-        ...(excluded === undefined ? {} : { excludes: excluded }),
+        ...(data.excludes === undefined ? {} : { excludes: data.excludes }),
     };
 }
 
@@ -153,9 +154,6 @@ export function fieldOfSetting(setting: string): Field | undefined {
     return generic.get(setting);
 }
 
-// Connection parts that public/scripts/connection-settings.js `connectionPage` maps onto page paths chosen by the
-// connection type, so writing one page path doesn't set them.
-const MAPPED_CONNECTION_PARTS: readonly string[] = ['type', 'mode', 'url', 'model'];
 const onPage = new Map<string, Field | null>();
 
 // A setting's field on its generated settings page: drawn like a setting without drawer bindings, under an id of its
@@ -163,9 +161,8 @@ const onPage = new Map<string, Field | null>();
 export function pageFieldOf(setting: string): Field | undefined {
     if (!onPage.has(setting)) {
         const data = SETTINGS[setting];
-        const mapped = data?.connection !== undefined && MAPPED_CONNECTION_PARTS.includes(data.connection);
         const field =
-            data === undefined || mapped
+            data === undefined
                 ? undefined
                 : fieldOf(setting, data, undefined, `page_${setting.replace(/[^A-Za-z0-9]+/g, '_')}`);
         onPage.set(setting, field ?? null);
@@ -330,9 +327,11 @@ export type SettingsView = {
     statements: Statement[] | null;
     // Within `levels`.
     range: LevelRange;
+    // By setting name: the drawer fields' settings and the place members a field draws.
     values: Record<string, unknown>;
     sources: Record<string, Exclude<Level, 'default'>>;
     counts: Partial<Record<Level, number>>;
+    // By field id.
     ranges: Record<string, Range>;
     // `main`, `source`, `textgen`: upstream's main API, chat completion source and text completion type. `backend`:
     // the connection type, '' for none.
@@ -351,9 +350,11 @@ export function samplerSelectOf(
 const presetLevel = v.custom<PresetLevel>((level) => typeof level === 'string' && isPresetLevel(level));
 
 export const actions = {
-    'settings.set': v.object({ path: v.string(), value: v.unknown() }),
-    'settings.unset': v.object({ path: v.string() }),
-    'settings.reset': v.object({ path: v.string() }),
+    // Write `setting` at `level`, else at the nearest broader level that can hold it, down to the broad end of the tab's
+    // range. `reset` states the default; `unset` removes the statement.
+    'settings.set': v.object({ setting: v.string(), level: v.custom<Level>(isLevel), value: v.unknown() }),
+    'settings.unset': v.object({ setting: v.string(), level: v.custom<Level>(isLevel) }),
+    'settings.reset': v.object({ setting: v.string(), level: v.custom<Level>(isLevel) }),
     'settings.range': v.object({ from: v.custom<Level>(isLevel), to: v.custom<Level>(isLevel) }),
     // At the range's top level. A preset switched on is read before presets that level switched on earlier.
     'settings.switch': v.object({ level: presetLevel, on: v.boolean() }),
@@ -382,18 +383,12 @@ export const actions = {
     'settings.samplers.import': v.record(v.string(), v.object({ manual: v.boolean(), visible: v.array(v.string()) })),
 } satisfies ActionSchemas;
 
-const byPath = new Map(FIELDS.map((field) => [field.path, field]));
 const pathSettings = new Map(
     Object.entries(PAGE_PATHS).flatMap(([name, paths]) => (paths[0] === undefined ? [] : [[paths[0], name] as const])),
 );
 
-// Presented field at `path`, else the generic field of the setting there.
-export const fieldAt = (path: string): Field | undefined => {
-    const own = byPath.get(path);
-    if (own !== undefined) return own;
-    const setting = pathSettings.get(path);
-    return setting === undefined ? undefined : fieldOfSetting(setting);
-};
+// The setting whose first page path is `path`; for the drawers' bindings, which address upstream's objects.
+export const settingAtPath = (path: string): string | undefined => pathSettings.get(path);
 
 export function errorOf(field: Field, value: unknown, range: Range): string | null {
     switch (field.kind) {

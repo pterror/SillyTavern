@@ -41,11 +41,13 @@ export function useField(id: string) {
     const { client } = useUi();
     const view = client.view<SettingsView>(VIEW);
     const [error, setError] = createSignal<string | null>(null);
-    const value = () => view()?.values[field.path];
+    const value = () => view()?.values[field.setting];
+    // The slider's top level, where writes go.
+    const writeLevel = (): Level => view()?.range.to ?? 'default';
     const range = (): Range => view()?.ranges[field.id] ?? { min: field.min, max: field.max, step: field.step };
     const shown = (): Shown | undefined => {
         const settingsView = view();
-        const source = settingsView?.sources[field.path];
+        const source = settingsView?.sources[field.setting];
         return source === undefined ? undefined : shownSourceOf(source, settingsView?.switches ?? {});
     };
     return {
@@ -84,18 +86,22 @@ export function useField(id: string) {
             return (
                 !!settingsView &&
                 settingsView.range.to !== 'user' &&
-                settingsView.sources[field.path] === settingsView.range.to
+                settingsView.sources[field.setting] === settingsView.range.to
             );
         },
         error,
         set: async (next: unknown, showStored: () => void) => {
             setError(null);
-            const result = await client.send('settings.set', { path: field.path, value: next });
+            const result = await client.send('settings.set', {
+                setting: field.setting,
+                level: writeLevel(),
+                value: next,
+            });
             if (!result.ok) setError(result.error);
             showStored();
         },
-        unset: () => void client.send('settings.unset', { path: field.path }),
-        reset: () => void client.send('settings.reset', { path: field.path }),
+        unset: () => void client.send('settings.unset', { setting: field.setting, level: writeLevel() }),
+        reset: () => void client.send('settings.reset', { setting: field.setting, level: writeLevel() }),
     };
 }
 

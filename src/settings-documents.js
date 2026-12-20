@@ -15,8 +15,9 @@ import path from 'node:path';
  * @property {() => Promise<void>} reset restores the shipped (upstream) defaults
  * @property {() => import('./settings-model/settings-compat.js').UserModel} model
  * @property {(context: import('./settings-document.js').SettingsView) => Record<string, any>} settingsFor
- * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string>, connection: import('../packages/features/settings/model-limits.ts').LimitedConnection }} view
- *   `connection`: the resolved connection the model limits are based on
+ * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string>, values: Record<string, unknown>, valueSources: Record<string, string>, connection: import('../packages/features/settings/model-limits.ts').LimitedConnection }} view
+ *   `settings` and `sources` by page path; `values` and `valueSources` by setting name; `connection`: the resolved
+ *   connection the model limits are based on
  * @property {(context: { session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null, world?: bigint | null }) => Promise<import('./settings-cascade.js').Place[]>} placesOf
  *   non-user places for a request; without `tree` the session's line is used; `world` overrides the line's world
  * @property {(places: import('./settings-cascade.js').Place[], names: string[], set?: import('./settings-cascade.js').Predicate) => Record<string, Answer>} resolve

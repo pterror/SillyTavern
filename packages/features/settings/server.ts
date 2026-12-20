@@ -8,7 +8,6 @@ import {
     LIMITS,
     SAMPLER_NAMES,
     actions,
-    fieldAt,
     fieldOfSetting,
     rangeOf,
     rangeWithin,
@@ -40,12 +39,19 @@ import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
 
 export type Ports = {
-    // The cascade reads the tab's own levels (tab, device, line) from `context` in addition to `owner`'s.
+    // The cascade reads the tab's own levels (tab, device, line) from `context` in addition to `owner`'s. `settings`
+    // and `sources` are in upstream's format, by page path; `values` and `valueSources` are by setting name.
     view(
         context: ViewContext,
         owner: ChatOwner | null,
         range: LevelRange,
-    ): Promise<{ settings: Record<string, unknown>; sources: Record<string, string>; connection?: LimitedConnection }>;
+    ): Promise<{
+        settings: Record<string, unknown>;
+        sources: Record<string, string>;
+        values: Record<string, unknown>;
+        valueSources: Record<string, string>;
+        connection?: LimitedConnection;
+    }>;
     // Broadest first.
     levels(context: ViewContext, owner: ChatOwner | null): Promise<PresentLevel[]>;
     // Writes each entry at the range's top level, else at the nearest narrower level in the range that holds it.
@@ -54,7 +60,7 @@ export type Ports = {
         context: ViewContext,
         owner: ChatOwner | null,
         range: LevelRange,
-        entries: [path: string, value: unknown][],
+        entries: [settingOrPath: string, value: unknown][],
     ): Promise<string | null>;
     // Switches preset `key` at the range's top level. Resolves to a rejection reason, or null on success.
     switchPreset(
@@ -68,6 +74,7 @@ export type Ports = {
     held(settings: Record<string, unknown>): HeldSettings;
     ownerOf(user: User, chat: ChatRef): Promise<ChatOwner | null>;
     models(user: User, source: string): readonly ModelRecord[];
+    // By setting name; settings missing have no default of the app's own.
     defaults(): Record<string, unknown>;
     // Per place in PLACES: `members`, settings matched under the tab's resolved metadata (settings-index.js order).
     // `touching`: per level, the places it has statements about. `cycles`: settings whose resolution doesn't converge.
@@ -279,6 +286,15 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
     };
     // Stored range, clamped to levels the tab has, its narrow end off presets.
     const tabRange = async (context: ViewContext): Promise<LevelRange> => (await presentRange(context)).range;
+    // The tab's range narrowed or widened to end at `level`; a rejection reason if the tab lacks `level`.
+    const rangeTo = async (context: ViewContext, level: Level): Promise<LevelRange | string> => {
+        const { range, levels } = await presentRange(context);
+        const present = levels.map((each) => each.level);
+        if (!present.includes(level)) return `This tab has no “${levelName(level)}” level.`;
+        return positionOf(range.from, present) <= positionOf(level, present)
+            ? { from: range.from, to: level }
+            : { from: level, to: level };
+    };
 
     const read = async (context: ViewContext): Promise<SettingsView> => {
         const owner = await ownerOf(context);
@@ -293,19 +309,18 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
         const values: SettingsView['values'] = {};
         const sources: SettingsView['sources'] = {};
         const defaults = ports.defaults();
-        // Generic fields for place members without a field of their own; drawn alongside FIELDS.
-        const generics = [...new Set(Object.values(places.members).flat())].flatMap((name) => {
-            const field = fieldOfSetting(name);
-            return field?.generic === true ? [field] : [];
-        });
-        for (const field of [...FIELDS, ...generics]) {
-            values[field.path] = valueAt(settingsView.settings, field.path) ?? valueAt(defaults, field.path);
-            const level = settingsView.sources[field.path];
-            if (level !== undefined && isSource(level)) sources[field.path] = level;
+        // Place members a field draws; others no page shows.
+        const drawn = Object.values(places.members)
+            .flat()
+            .filter((name) => fieldOfSetting(name) !== undefined);
+        for (const name of new Set([...FIELDS.map((field) => field.setting), ...drawn])) {
+            values[name] = settingsView.values[name] ?? defaults[name];
+            const level = settingsView.valueSources[name];
+            if (level !== undefined && isSource(level)) sources[name] = level;
         }
         const counts: SettingsView['counts'] = {};
         for (const field of FIELDS) {
-            const level = whole.sources[field.path];
+            const level = whole.valueSources[field.setting];
             if (level !== undefined && isSource(level)) counts[level] = (counts[level] ?? 0) + 1;
         }
         return {
@@ -347,11 +362,12 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
         views: { [VIEW]: read },
         followChat: [VIEW],
         actions: {
-            'settings.set': async (context, { path, value }) => {
-                const field = fieldAt(path);
+            'settings.set': async (context, { setting, level, value }) => {
+                const field = fieldOfSetting(setting);
                 if (!field) return { rejected: 'There is no such setting.' };
                 const owner = await ownerOf(context);
-                const range = await tabRange(context);
+                const range = await rangeTo(context, level);
+                if (typeof range === 'string') return { rejected: range };
                 const settingsView = await ports.view(context, owner, range);
                 const ranges = rangesFor(
                     settingsView.settings,
@@ -370,25 +386,25 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
                     MINUS_ONE_BACKENDS.includes((settingsView.connection ?? NO_CONNECTION).textType)
                 )
                     return { rejected: 'Mirostat mode 1 isn’t available on this backend.' };
-                const entries: [string, unknown][] = [[path, value]];
+                const entries: [string, unknown][] = [[setting, value]];
                 if (field.excludes !== undefined && value !== 0) entries.push([field.excludes, 0]);
                 return written(await ports.write(context, owner, range, entries));
             },
-            'settings.unset': async (context, { path }) => {
-                if (!fieldAt(path)) return { rejected: 'There is no such setting.' };
-                const range = await tabRange(context);
-                if (range.to === 'default') return { rejected: 'Defaults can’t be removed.' };
-                return written(await ports.write(context, await ownerOf(context), range, [[path, undefined]]));
+            'settings.unset': async (context, { setting, level }) => {
+                if (!fieldOfSetting(setting)) return { rejected: 'There is no such setting.' };
+                if (level === 'default') return { rejected: 'Defaults can’t be removed.' };
+                const range = await rangeTo(context, level);
+                if (typeof range === 'string') return { rejected: range };
+                return written(await ports.write(context, await ownerOf(context), range, [[setting, undefined]]));
             },
-            'settings.reset': async (context, { path }) => {
-                const field = fieldAt(path);
-                if (!field) return { rejected: 'There is no such setting.' };
-                const owner = await ownerOf(context);
-                const range = await tabRange(context);
-                if (range.to === 'default') return { rejected: 'Already at the default.' };
+            'settings.reset': async (context, { setting, level }) => {
+                if (!fieldOfSetting(setting)) return { rejected: 'There is no such setting.' };
+                if (level === 'default') return { rejected: 'Already at the default.' };
+                const range = await rangeTo(context, level);
+                if (typeof range === 'string') return { rejected: range };
                 return written(
-                    await ports.write(context, owner, range, [
-                        [path, structuredClone(valueAt(ports.defaults(), path))],
+                    await ports.write(context, await ownerOf(context), range, [
+                        [setting, structuredClone(ports.defaults()[setting])],
                     ]),
                 );
             },

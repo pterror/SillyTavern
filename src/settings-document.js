@@ -8,7 +8,7 @@ import { TYPE } from './library-codes.js';
 import { serverHistoryToUpstream, withServerConnected } from './settings-model/connection-catalogs.js';
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
 import { isBundledCopy, withBundledPresets } from './bundled-presets.js';
-import { assemble, catalogOf, importUpstream, modelOf, unitOfPath, upstreamBiasKeys } from './settings-model/settings-compat.js';
+import { assemble, catalogOf, importUpstream, modelOf, unitOfPath, upstreamBiasKeys, valuesBySetting } from './settings-model/settings-compat.js';
 import { ANY_SETTING, MODEL_LEVEL, PRESET_LEVEL, StaleStatements, changed, covers, editField, onAspect, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { SECTION_LABELS, biasPresetNamed, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
@@ -129,11 +129,15 @@ function withinRange(levels, { from, to }) {
 const isConnection = name => schemaOf(name)?.connection !== undefined;
 
 /**
- * `path` is a page path or a connection setting name.
- * @param {string} path
+ * @param {string} path a setting name or a page path; a page path that is also a name is that setting's own
+ */
+const isName = path => schemaOf(path) !== undefined;
+
+/**
+ * @param {string} path a setting name or a page path
  * @returns {ReturnType<typeof unitOfPath>}
  */
-const unitOf = path => (isConnection(path) ? { kind: 'field', field: path, path } : unitOfPath(path.split('.')));
+const unitOf = path => (isName(path) ? { kind: 'field', field: path, path } : unitOfPath(path.split('.')));
 
 const koboldCpp = (/** @type {string} */ url) => koboldCppAt(url) === true;
 
@@ -337,9 +341,9 @@ async function open(directories, handle) {
         const switchedOn = new Set(readAlong([...closer, userPlace()], ANY_SETTING, catalog()).order.presets);
         return [...new Set([range.from, range.to])].filter(level => level.startsWith(`${PRESET_LEVEL}:`)).map(level => level.slice(PRESET_LEVEL.length + 1)).filter(key => !switchedOn.has(key));
     };
-    /** @type {Map<string, { settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown> }>} */
+    /** @type {Map<string, { settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> }>} */
     const contexts = new Map();
-    /** @type {{ sources: Record<string, string>, connection: Record<string, unknown> } | null} */
+    /** @type {{ sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> } | null} */
     let userSourcesMemo = null;
     const userPlace = () => ({ level: 'user', statements: current.user.statements });
     /**
@@ -472,8 +476,7 @@ async function open(directories, handle) {
      * Writes each entry where `routeOf` sends it; all-or-nothing if any entry routes to `none`.
      * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
-     * @param {[string, unknown][]} entries non-user entries must name a whole setting; connection settings may be given
-     *   by name or by page path
+     * @param {[string, unknown][]} entries by setting name or page path; non-user entries must name a whole setting
      * @param {Record<string, any>} [viewed] settings as the range shows them
      * @returns {Promise<string | null>} refusal reason, or null on success
      */
@@ -518,8 +521,8 @@ async function open(directories, handle) {
             });
             await document.writePresets({ put });
         }
-        const named = user.filter(([path]) => isConnection(path));
-        const paths = user.filter(([path]) => !isConnection(path));
+        const named = user.filter(([path]) => isName(path));
+        const paths = user.filter(([path]) => !isName(path));
         if (paths.length) {
             // Clone synchronously before replace() so writes made during the awaits above aren't lost.
             const next = structuredClone(document.settings);
@@ -548,7 +551,7 @@ async function open(directories, handle) {
     /**
      * @param {SettingsView} context
      * @param {{ from: string, to: string }} range
-     * @returns {{ settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown> }}
+     * @returns {{ settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> }}
      */
     const assembledView = (context, range) => {
         const closer = placesIn(context);
@@ -558,19 +561,20 @@ async function open(directories, handle) {
         const viewing = viewedIn(closer, range);
         const top = levels.indexOf(range.to);
         if (closer.length === 0 && range.from === 'default' && top >= levels.indexOf('user') && levels.slice(top + 1).every(level => !level.startsWith(`${PRESET_LEVEL}:`))) {
-            return { settings: document.settings, sources: userSources(), connection: userAssembled().connection };
+            const { connection, connectionSources } = userAssembled();
+            return { settings: document.settings, sources: userSources(), connection, connectionSources };
         }
         const key = JSON.stringify([range.from, range.to, closer, viewing]);
         let found = contexts.get(key);
         if (!found) {
             const assembled = assemble(current, { places: [...closer, ...model], within, viewing, koboldCpp });
-            found = { settings: assembled.settings, sources: assembled.sources, connection: assembled.connection };
+            found = { settings: assembled.settings, sources: assembled.sources, connection: assembled.connection, connectionSources: assembled.connectionSources };
             if (contexts.size >= VIEWS_KEPT) contexts.delete(/** @type {string} */ (contexts.keys().next().value));
             contexts.set(key, found);
         }
         return found;
     };
-    /** @type {WeakMap<object, { version: number, settings: Record<string, any> }>} */
+    /** @type {WeakMap<object, { version: number, settings: Record<string, any>, values: Record<string, unknown>, valueSources: Record<string, string> }>} */
     const bounded = new WeakMap();
     /** Memo of the last `interfaceOf` result, keyed by model and places. */
     /** @type {{ model: object, key: string, members: Record<string, string[]>, touching: Record<string, string[]>, metaOf: (name: string) => Record<string, unknown>, cycles: import('./settings-documents.js').Cycle[] } | null} */
@@ -620,10 +624,11 @@ async function open(directories, handle) {
             const connection = limitedConnectionOf(connectionOf(assembled.connection));
             let memo = bounded.get(assembled.settings);
             if (memo?.version !== version) {
-                memo = { version, settings: withinAllowed(assembled.settings, source => modelListOf(directories, source), connection) };
+                const settings = withinAllowed(assembled.settings, source => modelListOf(directories, source), connection);
+                memo = { version, settings, ...valuesBySetting({ ...assembled, settings }) };
                 bounded.set(assembled.settings, memo);
             }
-            return { settings: memo.settings, sources: assembled.sources, connection };
+            return { settings: memo.settings, sources: assembled.sources, values: memo.values, valueSources: memo.valueSources, connection };
         },
         saveIn(context, range, saved) {
             return saveInContext(context, range, saved);

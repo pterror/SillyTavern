@@ -1,23 +1,32 @@
 import { createEffect, createMemo, createRoot } from 'solid-js';
-import { FIELDS, VIEW, samplerSelectOf } from '../protocol.ts';
+import { FIELDS, VIEW, samplerSelectOf, settingAtPath } from '../protocol.ts';
 import type { HeldSettings, SamplerSelect, SettingsView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
 
-export const SERVER_OWNED = new Set(FIELDS.map((field) => field.path));
+export const SERVER_OWNED = new Set(FIELDS.flatMap((field) => field.path ?? []));
 
+// The drawers' bindings: upstream's scripts address settings by page path; the view and actions by setting name.
 export function settingsCompat(client: Client) {
     const view = client.view<SettingsView>(VIEW);
+    const valueAt = (path: string): unknown => {
+        const setting = settingAtPath(path);
+        return setting === undefined ? undefined : view()?.values[setting];
+    };
+    // At the top of the tab's range, as the level slider sets it.
+    const set = (setting: string, value: unknown) =>
+        client.send('settings.set', { setting, level: view()?.range.to ?? 'default', value });
     return {
         bind(object: Record<string, unknown>, prefix: string) {
             for (const field of FIELDS) {
-                if (!SERVER_OWNED.has(field.path) || !field.path.startsWith(`${prefix}.`)) continue;
-                const key = field.path.slice(prefix.length + 1);
+                const path = field.path;
+                if (path === undefined || !path.startsWith(`${prefix}.`)) continue;
+                const key = path.slice(prefix.length + 1);
                 const loaded = object[key];
                 let pending: { value: unknown } | null = null;
                 const read = () => {
                     if (pending) return pending.value;
                     const settingsView = view();
-                    return settingsView ? settingsView.values[field.path] : loaded;
+                    return settingsView ? settingsView.values[field.setting] : loaded;
                 };
                 Object.defineProperty(object, key, {
                     enumerable: true,
@@ -27,9 +36,9 @@ export function settingsCompat(client: Client) {
                         if (Object.is(value, read())) return;
                         const write = { value };
                         pending = write;
-                        void client.send('settings.set', { path: field.path, value }).then((result) => {
+                        void set(field.setting, value).then((result) => {
                             if (pending === write) pending = null;
-                            if (!result.ok) console.warn(`[settings] ${field.path} not set: ${result.error}`);
+                            if (!result.ok) console.warn(`[settings] ${field.setting} not set: ${result.error}`);
                         });
                     },
                 });
@@ -58,12 +67,15 @@ export function settingsCompat(client: Client) {
             });
         },
         shown: () => view(),
-        value: (path: string): unknown => view()?.values[path],
-        setValue: async (path: string, value: unknown) => (await client.send('settings.set', { path, value })).ok,
+        value: valueAt,
+        setValue: async (path: string, value: unknown) => {
+            const setting = settingAtPath(path);
+            return setting !== undefined && (await set(setting, value)).ok;
+        },
         fitContext: async (size: number) => (await client.send('settings.fitContext', { size })).ok,
         mirror(path: string, apply: (value: unknown) => void) {
             createRoot(() => {
-                const value = createMemo(() => view()?.values[path]);
+                const value = createMemo(() => valueAt(path));
                 createEffect(value, (current) => {
                     if (current !== undefined) apply(current);
                 });
@@ -84,7 +96,7 @@ export function settingsCompat(client: Client) {
         },
         watch(paths: string[], run: () => void) {
             createRoot(() => {
-                const values = paths.map((path) => createMemo(() => view()?.values[path]));
+                const values = paths.map((path) => createMemo(() => valueAt(path)));
                 createEffect(
                     () => values.map((value) => value()),
                     () => {

@@ -85,6 +85,8 @@ import { messageScopeOf } from './message-scope.js';
 import { substituteNames } from './name-substitution.js';
 import { nameMacrosIn } from '../public/scripts/name-macros.js';
 import { connectionOfUpstream, limitedConnectionOf } from './connection.js';
+import { valuesBySetting } from './settings-model/settings-compat.js';
+import { connectionOfPage } from '../public/scripts/connection-settings.js';
 
 /** @typedef {import('@st/server-ui').User} User */
 /** @typedef {import('@st/server-ui').ViewContext} ViewContext */
@@ -329,13 +331,16 @@ export function rememberKoboldFlavors(request, response, next) {
     next();
 }
 
+const SETTING_DEFAULTS = valuesBySetting({ settings: { oai_settings: chatCompletionDefaults, world_info_settings: WORLD_INFO_GLOBAL_DEFAULTS }, sources: {}, connection: {}, connectionSources: {} }).values;
+
 /** @type {import('@st/settings/server').Ports} */
 const settingsPorts = {
     async view(context, owner, range) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) {
             const settings = readAllSettings(directoriesOf(context.user));
-            return { settings, sources: {}, connection: limitedConnectionOf(connectionOfUpstream(settings)) };
+            const { values } = valuesBySetting({ settings, sources: {}, connection: connectionOfPage(settings), connectionSources: {} });
+            return { settings, sources: {}, values, valueSources: {}, connection: limitedConnectionOf(connectionOfUpstream(settings)) };
         }
         return document.view(await settingsContextOf(directoriesOf(context.user), { ...contextOf(owner), tab: context }), range);
     },
@@ -383,7 +388,7 @@ const settingsPorts = {
         return key.type === TYPE.group ? { group: key.key } : { avatar: key.key };
     },
     models: (user, source) => modelListOf(user.directories, source),
-    defaults: () => ({ oai_settings: chatCompletionDefaults, world_info_settings: WORLD_INFO_GLOBAL_DEFAULTS }),
+    defaults: () => SETTING_DEFAULTS,
     async viewState({ user, session, device }, name) {
         const document = settingsDocumentOf(user.directories);
         if (!document) return undefined;
