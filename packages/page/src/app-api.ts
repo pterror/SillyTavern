@@ -3,6 +3,7 @@
 // its declaration here, in the page core's own program.
 
 import type { Accessor } from 'solid-js';
+import type { Data, Text } from '@st/protocol/text';
 
 export type ActionResult = { ok: true; outcome?: unknown } | { ok: false; error: string; outcome?: unknown };
 
@@ -23,16 +24,36 @@ export type AppTab = {
 /** A registered command, as a page lists it; the kit's `Button command` draws and runs it. */
 export type AppCommand = {
     readonly id: string;
+    // The registry holds words already translated by old code, so they are drawn as they are.
+    readonly label: Data;
+    readonly category: Data;
+    /** Its bindings as the help list shows them, each as its parts: `[['Ctrl', 'K']]`. */
+    readonly bindings: readonly (readonly string[])[];
+    /** Bound, but left out of lists (guards, alternate bindings). */
+    readonly hidden: boolean;
     /** Settings page showing it: page tag `tag`, while one of `backends` is connected if given. */
     readonly page?: { readonly tag: string; readonly backends?: readonly string[] } | undefined;
     /** When false, it is neither listed nor run. */
     readonly when?: (() => boolean) | undefined;
 };
 
+/** A command a page adds while it is drawn. `keys`: its default bindings; `typing`: they fire in text fields too. */
+export type AppCommandSpec = {
+    readonly id: string;
+    readonly label: Text;
+    readonly category: Text;
+    readonly keys?: readonly string[] | undefined;
+    readonly typing?: boolean | undefined;
+    readonly when?: (() => boolean) | undefined;
+    readonly run: () => void;
+};
+
 export type AppCommands = {
     all(): readonly AppCommand[];
     /** Calls `listener` when the registry changes; returns the unsubscribe. */
     watch(listener: () => void): () => void;
+    /** Adds `commands` to the registry, worded in the language now; returns their removal. */
+    register(commands: readonly AppCommandSpec[]): () => void;
 };
 
 export declare const useTab: () => AppTab;
