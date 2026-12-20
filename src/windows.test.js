@@ -231,7 +231,7 @@ test('window change reads state left by the previous change, not the caller snap
     assert.deepEqual((await list(home)).tabs.map(tab => tab.page), ['help']);
 });
 
-test('a window kept in an older field reads converted, and is kept in the new field from its next change', async () => {
+test('a window kept in an older field is converted on its first read, which deletes the older field', async () => {
     const { store, user, tabs, act, list } = await newStore();
     const home = '0190a1b2-0000-7000-8000-0000000000c1';
     const group = (/** @type {string} */ id, /** @type {string} */ tab) => ({ type: 'group', id, tabs: [{ id: tab, kind: 'new' }], active: tab });
@@ -249,8 +249,7 @@ test('a window kept in an older field reads converted, and is kept in the new fi
     const view = await list(home);
     assert.deepEqual(view.tabs.map(tab => [tab.id, tab.group]), [['a', 'm'], ['b', 'r']]);
     assert.equal(view.focus, 'r');
+    assert.deepEqual((await store.lib.entity(TYPE.window, home))?.values.map(v => v.field), ['grid']);
     await act(home, 'tabs.activate', { id: 'a' });
-    const kept = (await store.lib.entity(TYPE.window, home))?.values.map(v => v.field).toSorted();
-    assert.deepEqual(kept, ['areas', 'grid']);
     assert.equal((await list(home)).focus, 'm');
 });
