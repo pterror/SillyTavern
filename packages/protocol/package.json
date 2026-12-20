@@ -6,7 +6,9 @@
         ".": "./src/index.ts",
         "./search": "./src/search.ts",
         "./levels": "./src/levels.ts",
-        "./name-styles": "./src/name-styles.ts"
+        "./name-styles": "./src/name-styles.ts",
+        "./text": "./src/text.js",
+        "./text-wire": "./src/text-wire.js"
     },
     "dependencies": {
         "valibot": "1.5.0"
