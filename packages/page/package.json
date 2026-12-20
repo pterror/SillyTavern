@@ -26,9 +26,10 @@
         "./text-box": "./src/text-box.tsx"
     },
     "dependencies": {
-        "@pterror/interact-core": "catalog:",
         "@pterror/interact-keybinds": "catalog:",
+        "@pterror/interact-keybinds-settings": "catalog:",
         "@pterror/interact-list": "catalog:",
+        "@pterror/interact-menus": "catalog:",
         "@pterror/interact-solid": "catalog:",
         "@solidjs/web": "2.0.0",
         "@st/protocol": "workspace:*",

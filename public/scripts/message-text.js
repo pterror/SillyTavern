@@ -21,8 +21,8 @@ import { authorshipLookup, macroAuthorshipOf } from './text-authorship.js';
  * @property {(macroName: string, options: { name?: string }) => import('./macro-pill.js').MacroPerson | null} macroPerson
  * @property {(text: string) => string} substituteNames Expands name macros in settings strings.
  * @property {string} systemName Sender name of app-generated system messages.
- * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} loreMarks
- * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} chatLinks
+ * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-text/viewer').Overlay} loreMarks
+ * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-text/viewer').Overlay} chatLinks
  * @property {() => boolean} mediaAllowed True if external media may load.
  * @property {() => void} mediaBlocked Called when external media was hidden.
  * @property {() => boolean} autoplay
@@ -47,7 +47,7 @@ const speakerOf = message => (message.is_user ? null : String(message.name ?? ''
 
 /**
  * @param {string} styleScope
- * @returns {import('@pterror/interact-markdown/look').Html}
+ * @returns {import('@pterror/interact-markdown/rules').Html}
  */
 const policyFor = styleScope => chatHtmlPolicy({
     mediaAllowed: () => page.mediaAllowed(),
@@ -60,7 +60,7 @@ const policyFor = styleScope => chatHtmlPolicy({
  * Scoping for `<style>` elements in a text.
  * @typedef {object} StyleScope
  * @property {string} selector Prefix applied to their rules; '' for unscoped.
- * @property {import('@pterror/interact-markdown/look').Html} html HTML policy that applies `selector`.
+ * @property {import('@pterror/interact-markdown/rules').Html} html HTML policy that applies `selector`.
  * @property {string} [className] Class to put on the host element when the scope is that element alone.
  */
 
@@ -365,10 +365,10 @@ export function swipeReader({ host, name, isUser, values, authorship = null }) {
     let matches = null;
     /** @type {Set<() => void>} */
     const listeners = new Set();
-    /** @type {import('@pterror/interact-editor/reader').Overlay} */
+    /** @type {import('@pterror/interact-text/viewer').Overlay} */
     const search = {
         ranges() {
-            /** @type {import('@pterror/interact-editor/reader').Range[]} */
+            /** @type {import('@pterror/interact-text/viewer').Range[]} */
             const ranges = [];
             for (let i = 0; matches && i + 1 < matches.length; i += 2) ranges.push({ from: matches[i], to: matches[i + 1], class: 'match' });
             return ranges;
@@ -385,7 +385,7 @@ export function swipeReader({ host, name, isUser, values, authorship = null }) {
         show(text, found) {
             const changed = JSON.stringify(found) !== JSON.stringify(matches);
             matches = found ? [...found] : null;
-            messageReader.show(text);
+            messageReader.setText(text);
             if (changed) for (const listener of listeners) listener();
         },
         stop: messageReader.stop,

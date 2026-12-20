@@ -319,10 +319,13 @@ export function Select(props: { field: FieldState; class?: string; disabled?: bo
                     value: String(option.value),
                     label: t(option.label),
                 }))}
-            onChange={(value, reject) => {
+            onChange={(value) => {
                 const option = field().field.options?.find((option) => String(option.value) === value);
-                void field().set(option ? option.value : value, () => {
-                    if (field().text() !== value) reject();
+                return new Promise<void>((taken, refused) => {
+                    void field().set(option ? option.value : value, () => {
+                        if (field().text() === value) taken();
+                        else refused(new Error('not stored'));
+                    });
                 });
             }}
         />

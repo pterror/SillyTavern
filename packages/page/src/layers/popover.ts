@@ -70,7 +70,7 @@ export function float(element: () => HTMLElement | undefined, options: FloatOpti
         // `side: 'right'` places the corner at the box's right/top, and placedAt returns a zero-size box at the corner.
         const stopDismissing = dismiss({
             elements: [el, ...(options.also?.() ?? []).filter((e): e is Element => e !== undefined)],
-            to: (open) => {
+            setOpen: (open) => {
                 if (!open) options.close();
             },
         });

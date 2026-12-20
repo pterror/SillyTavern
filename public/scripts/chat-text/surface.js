@@ -1,4 +1,4 @@
-import { GFM, markdownParser, reader } from '../../lib.js';
+import { GFM, markdownParser, viewer } from '../../lib.js';
 import { EMOJIS } from '../emojis.js';
 import { handledInside } from '../interactive-content.js';
 import { fadeIn } from './fade-in.js';
@@ -11,10 +11,10 @@ import { authorshipLookup } from '../text-authorship.js';
 import { nameMacrosIn } from '../name-macros.js';
 
 /**
- * @typedef {import('@pterror/interact-editor/reader').Overlay} Overlay
- * @typedef {import('@pterror/interact-editor/reader').Reader} Reader
- * @typedef {import('@pterror/interact-editor/look').Piece} Piece
- * @typedef {import('@pterror/interact-markdown/look').Html} Html
+ * @typedef {import('@pterror/interact-text/viewer').Overlay} Overlay
+ * @typedef {import('@pterror/interact-text/viewer').Viewer} Reader
+ * @typedef {import('@pterror/interact-text/rules').Widget} Piece
+ * @typedef {import('@pterror/interact-markdown/rules').Html} Html
  * @typedef {import('./grammar.js').GrammarOptions} GrammarOptions
  */
 
@@ -26,7 +26,7 @@ import { nameMacrosIn } from '../name-macros.js';
  *   contain a name macro
  * @property {Omit<GrammarOptions, 'emojis'>} grammar
  * @property {Html} html
- * @property {(source: string, from: number) => Piece} macro renders a macro on the reader surface
+ * @property {(source: string, from: number) => Piece} macro renders a macro on the viewer surface
  * @property {(source: string) => string | null | undefined} [macroValue] resolves macros inside HTML attributes; omitted
  *   leaves them as source
  * @property {import('../text-authorship.js').MacroAuthorship | null} [authorship] null when every macro resolves from
@@ -93,9 +93,9 @@ export function grammarOf(options) {
  * @returns {Reader}
  */
 function createReader(setup, overlays) {
-    const made = reader({
+    const made = viewer({
         grammar: grammarOf(setup.grammar),
-        look: lookOf(setup),
+        rules: lookOf(setup),
         overlays: [codeHighlighting, ...overlays],
         textClass: textClasses(setup),
     });
@@ -109,7 +109,7 @@ function createReader(setup, overlays) {
  * @param {(source: string, from: number) => Piece | undefined} [pill] renders a macro in the editor
  * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] defaults to the lookup for
  *   setup.authorship
- * @returns {import('@pterror/interact-editor/look').Look}
+ * @returns {import('@pterror/interact-text/rules').Rules}
  */
 export function lookOf(setup, pill, authorship) {
     const own = authorshipLookup(setup.authorship ?? null);
@@ -418,7 +418,7 @@ export function showText(container, text, setup, { fade = false, keepView } = {}
         containerSurface.fade.added(start, text.length);
     }
     containerSurface.text = text;
-    containerSurface.reader.show(text);
+    containerSurface.reader.setText(text);
     if (container.firstChild !== containerSurface.reader.element || container.childNodes.length !== 1) {
         container.replaceChildren(containerSurface.reader.element);
     }
@@ -443,12 +443,12 @@ export function stopText(container) {
  */
 function literalMacro(source) {
     return {
-        draw() {
+        toDOM() {
             const made = document.createElement('span');
             made.textContent = source;
             return made;
         },
-        same: () => false,
+        eq: () => false,
     };
 }
 
@@ -474,7 +474,7 @@ export function textReader(setup, host = null) {
         current = next;
         made = createReader(next, next.overlays?.() ?? []);
         redraws.set(made.element, redraw);
-        if (text !== null) made.show(text);
+        if (text !== null) made.setText(text);
         was.element.replaceWith(made.element);
         was.stop();
     };
@@ -483,9 +483,9 @@ export function textReader(setup, host = null) {
         get element() {
             return made.element;
         },
-        show(nextText) {
+        setText(nextText) {
             text = nextText;
-            made.show(nextText);
+            made.setText(nextText);
         },
         positionAt: (node, offset) => made.positionAt(node, offset),
         stop: () => made.stop(),
@@ -500,6 +500,6 @@ export function textReader(setup, host = null) {
  */
 export function renderedText(text, setup) {
     const surfaceReader = createReader(setup, setup.overlays?.() ?? []);
-    surfaceReader.show(text);
+    surfaceReader.setText(text);
     return surfaceReader.element;
 }

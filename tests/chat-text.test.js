@@ -11,14 +11,14 @@ mock.module('../public/lib.js', async () => {
     const { default: createDOMPurify } = await import('dompurify');
     const { default: css } = await import('@adobe/css-tools');
     const { default: hljs } = await import('highlight.js');
-    const { reader } = await import('@pterror/interact-editor/reader');
+    const { viewer } = await import('@pterror/interact-text/viewer');
     const { GFM, parser: markdownParser } = await import('@lezer/markdown');
     const { parseMixed } = await import('@lezer/common');
     const { parser: htmlParser } = await import('@lezer/html');
-    const { definitionOf, gfmLook, htmlLook, markdownLook } = await import('@pterror/interact-markdown/look');
+    const { definitionOf, gfmRules, htmlRules, markdownRules } = await import('@pterror/interact-markdown/rules');
     return {
-        DOMPurify: createDOMPurify(/** @type {any} */ (window)), css, hljs, reader,
-        markdownParser, GFM, htmlParser, parseMixed, markdownLook, gfmLook, htmlLook, definitionOf,
+        DOMPurify: createDOMPurify(/** @type {any} */ (window)), css, hljs, viewer,
+        markdownParser, GFM, htmlParser, parseMixed, markdownRules, gfmRules, htmlRules, definitionOf,
     };
 });
 /** @type {import('../public/scripts/macro-pill.js').Translate} */
@@ -47,8 +47,8 @@ beforeAll(async () => {
 });
 
 /**
- * @param {readonly import('@pterror/interact-editor/reader').Range[]} ranges
- * @returns {import('@pterror/interact-editor/reader').Overlay}
+ * @param {readonly import('@pterror/interact-text/viewer').Range[]} ranges
+ * @returns {import('@pterror/interact-text/viewer').Overlay}
  */
 const overlayOf = ranges => ({ ranges: () => ranges, watch: () => () => undefined });
 
@@ -391,7 +391,7 @@ describe('grammarOf name macros', () => {
 describe('macroPills', () => {
     test('draws a pill for known, empty and unknown macros; undefined with rawMacros', () => {
         const pill = macros.macroPills({ get: source => ({ '{{char}}': 'Mac', '{{input}}': null })[source], about: () => undefined }, () => null, translate, () => false);
-        const renderHtml = (/** @type {string} */ source) => /** @type {HTMLElement} */ (pill(source)?.draw());
+        const renderHtml = (/** @type {string} */ source) => /** @type {HTMLElement} */ (pill(source)?.toDOM());
         expect(renderHtml('{{char}}').className).toBe('macro-pill macro-pill-mention');
         expect(renderHtml('{{char}}').textContent).toBe('Mac');
         expect(renderHtml('{{input}}').getAttribute('data-macro-note')).toBe('Filled in when sent');
@@ -553,7 +553,7 @@ describe('textSettingsChanged', () => {
         const holder = document.createElement('div');
         holder.append(own.element);
         document.body.append(holder);
-        own.show('another <b>bold</b> word');
+        own.setText('another <b>bold</b> word');
         expect(container.querySelector('b')).not.toBeNull();
         expect(holder.querySelector('b')).not.toBeNull();
 
@@ -565,7 +565,7 @@ describe('textSettingsChanged', () => {
         expect(holder.firstChild).toBe(own.element);
         expect(holder.textContent).toContain('another <b>bold</b> word');
 
-        own.show('shown <b>after</b>');
+        own.setText('shown <b>after</b>');
         expect(holder.textContent).toContain('shown <b>after</b>');
         own.stop();
         container.remove();

@@ -15,9 +15,10 @@ export function GroupConnections(props: {
         <Show when={props.view().activeChat}>
             <div class="flex-container alignItemsCenter">
                 <div class="flex1">
-                    <label for="group-chat-lorebook">{t('Chat lorebook')}</label>
+                    <label id="group-chat-lorebook-label">{t('Chat lorebook')}</label>
                     <Select
                         id="group-chat-lorebook"
+                        labelledBy="group-chat-lorebook-label"
                         class="text_pole"
                         label={t('Chat lorebook')}
                         value={props.view().lore}
@@ -31,8 +32,7 @@ export function GroupConnections(props: {
                             ].map((name) => ({ value: name, label: name })),
                         ]}
                         disabled={props.busy()}
-                        onChange={(value, reject) => {
-                            reject();
+                        onChange={(value) => {
                             props.run(() => props.old.lore(value));
                         }}
                     />
@@ -46,9 +46,10 @@ export function GroupConnections(props: {
                     onClick={() => props.run(() => props.old.action('openLore'))}
                 />
             </div>
-            <label for="group-media-preference">{t('External media')}</label>
+            <label id="group-media-preference-label">{t('External media')}</label>
             <Select
                 id="group-media-preference"
+                labelledBy="group-media-preference-label"
                 class="text_pole"
                 label={t('External media')}
                 value={props.view().media}
@@ -65,8 +66,7 @@ export function GroupConnections(props: {
                     { value: 'allow', label: t('Allow for this group') },
                     { value: 'forbid', label: t('Forbid for this group') },
                 ]}
-                onChange={(value, reject) => {
-                    reject();
+                onChange={(value) => {
                     if (value === 'global' || value === 'allow' || value === 'forbid')
                         props.run(() => props.old.media(value));
                 }}

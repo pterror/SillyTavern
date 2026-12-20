@@ -233,7 +233,7 @@ export function pastePicker({ shows, clean, t, shortcut }) {
         ...(shortcut ? [pasteShortcut.of(shortcut)] : []),
         addressOverSelection(t, choice => { pending = choice; }),
         markdownPaste({
-            shows,
+            visibleText: shows,
             choose({ html, markdown, plain }) {
                 const texts = { plain, markdown, html: clean(html).trim() };
                 const mode = firstMode(texts);

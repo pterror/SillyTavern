@@ -49,16 +49,16 @@ export const linkedEntry = thing => linked.get(thing) ?? null;
  * `MessageLinks.of`. The listener is dropped once `displayedIn` is detached.
  * @param {Element} displayedIn
  * @param {() => Record<string, any> | undefined} message
- * @returns {import('@pterror/interact-editor/reader').Overlay}
+ * @returns {import('@pterror/interact-text/viewer').Overlay}
  */
 export function chatLinkOverlay(displayedIn, message) {
     return {
-        ranges(from, to, { read }) {
+        ranges(from, to, { slice }) {
             const nodeId = message()?.node_id;
             if (typeof nodeId !== 'string' || !isStoredNodeId(nodeId)) return [];
             const found = linksByNode.get(nodeId);
             if (!found || from !== 0) return [];
-            const text = read(from, to);
+            const text = slice(from, to);
             if (getStringHash(text) !== found.of) return [];
             return found.links.flatMap(([start, end, thing]) => {
                 if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= text.length && start < end)) return [];

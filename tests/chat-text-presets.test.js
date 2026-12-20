@@ -9,12 +9,12 @@ mock.module('../public/lib.js', async () => {
     const { default: createDOMPurify } = await import('dompurify');
     const { default: css } = await import('@adobe/css-tools');
     const { default: hljs } = await import('highlight.js');
-    const { reader } = await import('@pterror/interact-editor/reader');
+    const { viewer } = await import('@pterror/interact-text/viewer');
     const { GFM, parser: markdownParser } = await import('@lezer/markdown');
     const { parseMixed } = await import('@lezer/common');
     const { parser: htmlParser } = await import('@lezer/html');
-    const { definitionOf, gfmLook, htmlLook, markdownLook } = await import('@pterror/interact-markdown/look');
-    return { DOMPurify: createDOMPurify(/** @type {any} */ (window)), css, hljs, reader, markdownParser, GFM, htmlParser, parseMixed, markdownLook, gfmLook, htmlLook, definitionOf };
+    const { definitionOf, gfmRules, htmlRules, markdownRules } = await import('@pterror/interact-markdown/rules');
+    return { DOMPurify: createDOMPurify(/** @type {any} */ (window)), css, hljs, viewer, markdownParser, GFM, htmlParser, parseMixed, markdownRules, gfmRules, htmlRules, definitionOf };
 });
 mock.module('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw({ raw: strings }, ...values) }));
 

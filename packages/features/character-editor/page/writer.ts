@@ -1,7 +1,7 @@
 import type { ActionResult } from '@st/page/client';
 import type { DraftChange, GreetingOutcome, WriteOutcome } from '../protocol.ts';
 
-// The text under a field editor, and the id of the newest editor edit it includes (interact-editor's `Text`).
+// The text under a field editor, and the id of the newest editor edit it includes (interact-text's `Text`).
 export type Heard = { text: string; includes: string | undefined };
 export type TextPort = { get(): Heard; watch(listener: () => void): () => void };
 
@@ -47,7 +47,7 @@ export function fieldWriter(options: {
             return () => listeners.delete(listener);
         },
     };
-    // The editor applies updates in a microtask (interact-editor's `textEditor`), so a microtask queued after the
+    // The editor applies updates in a microtask (interact-text's `textEditor`), so a microtask queued after the
     // notification runs after the update.
     const heard = () => {
         for (const listener of listeners) listener();

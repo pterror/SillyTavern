@@ -7,8 +7,8 @@
  * Chat box text model. `replace` sets the text and drops pending editor edits. `heard` takes the server draft; the
  * editor rebases its edits newer than `includes` onto it.
  * @typedef {object} BoxText
- * @property {import('@pterror/interact-editor/text-editor').Text} port
- * @property {import('@pterror/interact-editor/text-editor').Edit} edited called for each editor edit
+ * @property {import('@pterror/interact-text/text-editor').Text} port
+ * @property {import('@pterror/interact-text/text-editor').Edit} edited called for each editor edit
  * @property {() => string} text the editor's text; the stored text while no editor is bound or a `replace` is pending
  * @property {() => string | undefined} latest id of the latest editor edit
  * @property {(text: string) => void} replace

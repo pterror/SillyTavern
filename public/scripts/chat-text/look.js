@@ -1,21 +1,21 @@
-import { definitionOf, gfmLook, htmlLook, markdownLook } from '../../lib.js';
+import { definitionOf, gfmRules, htmlRules, markdownRules } from '../../lib.js';
 import { htmlAttributeRegex, parseImageSize } from './grammar.js';
 import { nameMacroSpans } from '../name-macros.js';
 
 /**
- * @typedef {import('@pterror/interact-editor/look').Look} Look
- * @typedef {import('@pterror/interact-editor/look').Piece} Piece
- * @typedef {import('@pterror/interact-editor/look').Read} Read
- * @typedef {import('@pterror/interact-editor/look').Rule} Rule
+ * @typedef {import('@pterror/interact-text/rules').Rules} Look
+ * @typedef {import('@pterror/interact-text/rules').Widget} Piece
+ * @typedef {import('@pterror/interact-text/rules').Slice} Read
+ * @typedef {import('@pterror/interact-text/rules').Rule} Rule
  * @typedef {import('@lezer/common').SyntaxNode} SyntaxNode
- * @typedef {import('@pterror/interact-markdown/look').Html} Html
+ * @typedef {import('@pterror/interact-markdown/rules').Html} Html
  */
 
 /**
  * @typedef {object} LookOptions
  * @property {Html} html the HTML policy
  * @property {Readonly<Record<string, string>>} emojis emoji by shortcode
- * @property {(source: string, from: number) => Piece} macro renders a macro on the reader surface
+ * @property {(source: string, from: number) => Piece} macro renders a macro on the viewer surface
  * @property {(source: string, from: number) => Piece | undefined} [pill] renders a macro in the editor; undefined
  *   leaves the source text
  * @property {readonly string[]} [reasoningMarkers] reasoning prefix and suffix; rendered as plain text, not HTML
@@ -38,17 +38,17 @@ function decoded(text) {
 }
 
 /**
- * @param {import('@pterror/interact-markdown/look').HtmlElement} shown
+ * @param {import('@pterror/interact-markdown/rules').HtmlElement} shown
  * @returns {Piece}
  */
 function elementPiece(piece) {
     return {
-        draw() {
+        toDOM() {
             const made = document.createElement(piece.name);
             for (const [name, value] of Object.entries(piece.attributes)) made.setAttribute(name, value);
             return made;
         },
-        same: () => false,
+        eq: () => false,
     };
 }
 
@@ -58,12 +58,12 @@ function elementPiece(piece) {
  */
 function textPiece(text) {
     return {
-        draw() {
+        toDOM() {
             const made = document.createElement('span');
             made.textContent = text;
             return made;
         },
-        same: () => false,
+        eq: () => false,
     };
 }
 
@@ -82,7 +82,7 @@ function childText(node, name, read) {
  * @param {SyntaxNode} block an HTMLMarkdownBlock
  * @param {Read} read
  * @param {Html} html
- * @returns {import('@pterror/interact-markdown/look').HtmlElement | undefined} the policy's element for the open tag
+ * @returns {import('@pterror/interact-markdown/rules').HtmlElement | undefined} the policy's element for the open tag
  */
 function markdownBlockElement(block, read, html) {
     const open = block.getChild('HTMLMarkdownTag');
@@ -109,7 +109,7 @@ function askingAbout(rule, about) {
     if (typeof rule === 'function') return (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule(node, read, surface));
     if (!rule || typeof rule !== 'object') return rule;
     const wrappedRule = { ...rule };
-    if (typeof rule.piece === 'function') wrappedRule.piece = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule.piece(node, read, surface));
+    if (typeof rule.widget === 'function') wrappedRule.widget = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule.widget(node, read, surface));
     if (typeof rule.attributes === 'function') wrappedRule.attributes = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read) => about(node, read, () => rule.attributes(node, read));
     return wrappedRule;
 }
@@ -192,7 +192,7 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
     };
     /** @type {Html} policy, with macros in attributes resolved while inside about() */
     const html = (name, attributes, content) => policy(name, asking && macroValue ? filledAttributes(attributes, asking.node, asking.read, macroValue, authorship()) : attributes, content);
-    const base = Object.fromEntries(Object.entries({ ...markdownLook(html), ...gfmLook(html), ...htmlLook(html) }).map(([selector, rule]) => [selector, askingAbout(rule, about)]));
+    const base = Object.fromEntries(Object.entries({ ...markdownRules(html), ...gfmRules(html), ...htmlRules(html) }).map(([selector, rule]) => [selector, askingAbout(rule, about)]));
     const markers = new Set(reasoningMarkers.map(marker => marker.trim()).filter(Boolean));
     /**
      * @param {SyntaxNode} node an HTML element or one of its tags
@@ -216,7 +216,7 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
     const image = {
         class: 'mark',
         source: 'beside',
-        piece: (node, read) => {
+        widget: (node, read) => {
             const target = node.getChild('URL') ? node : definitionOf(node, read);
             const src = target ? childText(target, 'URL', read) : undefined;
             const [alt, altEnd] = node.getChildren('LinkMark');
@@ -245,7 +245,7 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
         Emoji: {
             class: 'emoji-source',
             source: 'beside',
-            piece: (node, read) => {
+            widget: (node, read) => {
                 const emoji = emojis[read(node.from + 1, node.to - 1)];
                 return emoji === undefined ? undefined : textPiece(emoji);
             },
@@ -261,7 +261,7 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
         ImageSize: MARK,
         Macro: {
             source: 'replaced',
-            piece: (node, read, surface) => (surface === 'reader' ? macro(read(node.from, node.to), node.from) : pill?.(read(node.from, node.to), node.from)),
+            widget: (node, read, surface) => (surface === 'viewer' ? macro(read(node.from, node.to), node.from) : pill?.(read(node.from, node.to), node.from)),
         },
         MacroMark: MARK,
         ReasoningMarkerLine: { block: true, element: 'p' },

@@ -1161,7 +1161,7 @@ body .panelControlBar {
     white-space: normal;
 }
 
-.st-select-option[aria-selected="true"] {
+.st-select-option[data-chosen] {
     font-weight: 600;
     color: var(--SmartThemeQuoteColor);
 }

@@ -9,12 +9,12 @@ mock.module('../public/lib.js', async () => {
     const { default: createDOMPurify } = await import('dompurify');
     const { default: css } = await import('@adobe/css-tools');
     const { default: hljs } = await import('highlight.js');
-    const { reader } = await import('@pterror/interact-editor/reader');
+    const { viewer } = await import('@pterror/interact-text/viewer');
     const { GFM, parser: markdownParser } = await import('@lezer/markdown');
     const { NodeType, Parser, Tree, parseMixed } = await import('@lezer/common');
     const { parser: htmlParser } = await import('@lezer/html');
-    const { definitionOf, gfmLook, htmlLook, markdownLook } = await import('@pterror/interact-markdown/look');
-    return { DOMPurify: createDOMPurify(/** @type {any} */ (window)), css, hljs, reader, markdownParser, GFM, htmlParser, parseMixed, Parser, Tree, NodeType, markdownLook, gfmLook, htmlLook, definitionOf };
+    const { definitionOf, gfmRules, htmlRules, markdownRules } = await import('@pterror/interact-markdown/rules');
+    return { DOMPurify: createDOMPurify(/** @type {any} */ (window)), css, hljs, viewer, markdownParser, GFM, htmlParser, parseMixed, Parser, Tree, NodeType, markdownRules, gfmRules, htmlRules, definitionOf };
 });
 
 /** @type {typeof import('../public/scripts/chat-text/macros.js')} */
@@ -25,14 +25,14 @@ let cmState;
 let cmView;
 /** @type {import('@lezer/common').Parser} */
 let grammar;
-/** @type {typeof import('@pterror/interact-editor/grammar-language')} */
+/** @type {typeof import('@pterror/interact-text/grammar-language')} */
 let language;
 
 beforeAll(async () => {
     macros = await import('../public/scripts/chat-text/macros.js');
     cmState = await import('@codemirror/state');
     cmView = await import('@codemirror/view');
-    language = await import('@pterror/interact-editor/grammar-language');
+    language = await import('@pterror/interact-text/grammar-language');
     const { parser } = await import('@lezer/markdown');
     const { chatMarkdownExtensions } = await import('../public/scripts/chat-text/grammar.js');
     grammar = parser.configure(chatMarkdownExtensions());

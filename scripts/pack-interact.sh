@@ -4,7 +4,7 @@
 set -euo pipefail
 
 commit=${1:?usage: scripts/pack-interact.sh <interact commit>}
-packages=(core editor keybinds list markdown solid)
+packages=(behavior bindings dom keybinds keybinds-settings list markdown menus solid text widgets)
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/vendor/interact"

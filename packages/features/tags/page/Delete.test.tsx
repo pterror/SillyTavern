@@ -42,18 +42,30 @@ function mount(search: DeletePorts['search']) {
         input.dispatchEvent(new Event('input', { bubbles: true }));
         flush();
     };
+    // By keyboard: the select finds what a pointer hits from layout, which happy-dom doesn't have.
     const pick = async (name: string) => {
-        host.querySelector<HTMLButtonElement>('#merge_tag_select')!.click();
-        flush();
-        const option = await vi.waitFor(() => {
-            const found = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-                (element) => element.textContent === name,
+        const trigger = host.querySelector<HTMLButtonElement>('#merge_tag_select')!;
+        const press = (key: string) => {
+            trigger.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            flush();
+        };
+        const at = await vi.waitFor(() => {
+            const names = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+                (element) => element.textContent,
             );
-            expect(found).toBeDefined();
-            return found!;
+            expect(names).toContain(name);
+            return names.indexOf(name);
         });
-        option.click();
-        flush();
+        trigger.focus();
+        press('Home');
+        for (let step = 0; step < at; step++) press('ArrowDown');
+        await vi.waitFor(() =>
+            expect(document.getElementById(trigger.getAttribute('aria-activedescendant') ?? '')?.textContent).toBe(
+                name,
+            ),
+        );
+        press('Enter');
+        await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('false'));
     };
     return { host, input, type, pick, choose };
 }

@@ -11,11 +11,11 @@ import css from '@adobe/css-tools';
 import Bowser from 'bowser';
 import DiffMatchPatch from 'diff-match-patch';
 import { isProbablyReaderable, Readability } from '@mozilla/readability';
-import { reader } from '@pterror/interact-editor/reader';
+import { viewer } from '@pterror/interact-text/viewer';
 import { GFM, parser as markdownParser } from '@lezer/markdown';
 import { parseMixed } from '@lezer/common';
 import { parser as htmlParser } from '@lezer/html';
-import { definitionOf, gfmLook, htmlLook, markdownLook } from '@pterror/interact-markdown/look';
+import { definitionOf, gfmRules, htmlRules, markdownRules } from '@pterror/interact-markdown/rules';
 import moment from 'moment';
 import * as Popper from '@popperjs/core';
 import { gzip } from 'fflate';
@@ -32,14 +32,14 @@ export {
     DiffMatchPatch,
     Readability,
     isProbablyReaderable,
-    reader,
+    viewer,
     markdownParser,
     GFM,
     htmlParser,
     parseMixed,
-    markdownLook,
-    gfmLook,
-    htmlLook,
+    markdownRules,
+    gfmRules,
+    htmlRules,
     definitionOf,
     moment,
     Popper,

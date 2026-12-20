@@ -1,6 +1,6 @@
 /**
  * @typedef {object} SavedText
- * @property {import('@pterror/interact-editor/text-editor').Text} port the last saved text, with the id of the newest edit
+ * @property {import('@pterror/interact-text/text-editor').Text} port the last saved text, with the id of the newest edit
  *   it includes
  * @property {(text: string, id: string | undefined, sent: number) => void} saved call with each save's response
  */

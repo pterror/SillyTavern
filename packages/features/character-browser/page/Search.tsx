@@ -28,8 +28,7 @@ export function SortPicker(props: Props) {
                         options={props.old.sorts
                             .filter((sort) => !sort.search || state().searchSort)
                             .map((sort) => ({ value: sort.value, label: t(sort.label) }))}
-                        onChange={(value, reject) => {
-                            reject();
+                        onChange={(value) => {
                             props.old.sort(value);
                         }}
                     />

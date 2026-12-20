@@ -97,11 +97,11 @@ export function Autocomplete(props: {
     });
     const listId = `${props.id}-suggestions`;
     const movement = move<string>({
-        from: active,
-        step: arrayStep(() => props.options.map((option) => option.value)),
-        to: (value) => {
+        get: active,
+        set: (value) => {
             if (alive && props.open && props.options.some((option) => option.value === value)) setActive(value);
         },
+        step: arrayStep(() => props.options.map((option) => option.value)),
     });
     createEffect(
         () => props.options,

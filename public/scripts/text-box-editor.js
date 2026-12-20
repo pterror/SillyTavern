@@ -114,7 +114,7 @@ export function textBox(textarea) {
 
 /**
  * Widget ports shared by composed prompt and override surfaces; they never discover values through DOM.
- * @param {{kind?: 'notes'|'literal', placeholder?: string, scope?: () => import('./macro-values.js').MacroScope, tab?: boolean, editorClass?: string, label?: string, overlays?: readonly import('@pterror/interact-editor/reader').Overlay[]}} [options]
+ * @param {{kind?: 'notes'|'literal', placeholder?: string, scope?: () => import('./macro-values.js').MacroScope, tab?: boolean, editorClass?: string, label?: string, overlays?: readonly import('@pterror/interact-text/viewer').Overlay[]}} [options]
  *   `scope`: current macro scope; defaults to the open chat's. `overlays`: drawn over the text in both read and edit
  *   modes
  * @returns {Parameters<import('/ui/entry.js').NewUi['textBox']>[3]}

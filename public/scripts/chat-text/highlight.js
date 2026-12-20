@@ -1,8 +1,8 @@
 import { hljs } from '../../lib.js';
 
 /**
- * @typedef {import('@pterror/interact-editor/reader').Overlay} Overlay
- * @typedef {import('@pterror/interact-editor/reader').Range} Range
+ * @typedef {import('@pterror/interact-text/viewer').Overlay} Overlay
+ * @typedef {import('@pterror/interact-text/viewer').Range} Range
  */
 
 /** @type {Map<string, { from: number, to: number, class: string }[]>} */
@@ -57,7 +57,7 @@ function spansOf(code, language) {
  * @type {Overlay}
  */
 export const codeHighlighting = {
-    ranges(from, to, { read, tree }) {
+    ranges(from, to, { slice, tree }) {
         /** @type {Range[]} */
         const ranges = [];
         tree.iterate({
@@ -70,8 +70,8 @@ export const codeHighlighting = {
                 const last = texts.at(-1);
                 if (!first || !last) return false;
                 const info = node.node.getChild('CodeInfo');
-                const language = info ? read(info.from, info.to).trim().split(/\s/)[0] ?? '' : '';
-                for (const span of spansOf(read(first.from, last.to), language)) {
+                const language = info ? slice(info.from, info.to).trim().split(/\s/)[0] ?? '' : '';
+                for (const span of spansOf(slice(first.from, last.to), language)) {
                     ranges.push({ from: first.from + span.from, to: first.from + span.to, class: span.class });
                 }
                 return false;

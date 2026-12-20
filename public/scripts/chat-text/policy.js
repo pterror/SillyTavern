@@ -1,8 +1,8 @@
 import { DOMPurify, css } from '../../lib.js';
 
 /**
- * @typedef {import('@pterror/interact-markdown/look').HtmlElement} HtmlElement
- * @typedef {import('@pterror/interact-markdown/look').Html} Html
+ * @typedef {import('@pterror/interact-markdown/rules').HtmlElement} HtmlElement
+ * @typedef {import('@pterror/interact-markdown/rules').Html} Html
  */
 
 /**

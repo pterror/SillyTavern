@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { textEditor } from '@pterror/interact-editor/text-editor';
+import { textEditor } from '@pterror/interact-text/text-editor';
 import type { ActionResult } from '@st/page/client';
 import type { DraftChange } from '../protocol.ts';
 import { fieldWriter } from './writer.ts';
@@ -54,7 +54,7 @@ function setup(initial: string) {
     });
     writer.attach({
         unincluded() {
-            const composed = made.unincluded();
+            const composed = made.unconfirmed();
             const changes: DraftChange[] = [];
             composed.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
                 changes.push({ from, to, insert: inserted.toString(), deleted: composed.text.slice(from, to) });

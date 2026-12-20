@@ -2,6 +2,8 @@ import { createEffect, createSignal, flush, onCleanup, onSettled } from 'solid-j
 import { drag } from '@pterror/interact-list/drag';
 import type { Dragging, Point } from '@pterror/interact-list/drag';
 
+type Landing = { target: string; after: boolean };
+
 export type Placement = { before: string } | { after: string };
 
 /** Vertical row reordering. Elements supply geometry only; order changes only via new `keys()` from the caller. */
@@ -15,7 +17,7 @@ export function createReorder(options: {
     const drawnListeners = new Set<() => void>();
     const heldListeners = new Set<() => void>();
     const [held, setHeld] = createSignal<string | undefined>(undefined);
-    const [target, setTarget] = createSignal<Dragging<string> | undefined>(undefined);
+    const [target, setTarget] = createSignal<Dragging<string, Landing> | undefined>(undefined);
     const [pending, setPending] = createSignal(false);
     const [error, setError] = createSignal('');
     let list: HTMLElement | undefined;
@@ -103,10 +105,10 @@ export function createReorder(options: {
         frame = undefined;
     };
     const attach = (element: HTMLElement) =>
-        drag<string>({
+        drag<string, Landing>({
             element,
-            drawn: { watch: (listener) => watch(drawnListeners, listener) },
-            held: { get: held, set: hold, watch: (listener) => watch(heldListeners, listener) },
+            rendered: { watch: (listener) => watch(drawnListeners, listener) },
+            dragged: { get: held, set: hold, watch: (listener) => watch(heldListeners, listener) },
             itemOf: (element) => {
                 if (pending() || !(element instanceof Element)) return undefined;
                 for (let at: Element | null = element; at !== null && at !== list; at = at.parentElement) {
@@ -133,8 +135,8 @@ export function createReorder(options: {
                 const last = visibleRows.at(-1);
                 return { target: last?.key ?? pressed.key, after: true };
             },
-            reorder: move,
-            showing: (where, motion) => {
+            drop: (key, { target, after }) => move(key, target, after),
+            onDrag: (where, motion) => {
                 setTarget(where);
                 if (motion.phase === 'moving') {
                     point = motion.point;

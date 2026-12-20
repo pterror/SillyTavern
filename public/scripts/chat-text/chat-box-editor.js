@@ -1,7 +1,7 @@
 import {
     autocomplete as cmAutocomplete,
     commands as cmCommands,
-    lookChanged,
+    rulesChanged,
     overtype,
     state as cmState,
     suggestions,
@@ -65,7 +65,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     const page = editorPage();
     /** @type {View} */
     let view;
-    const opened = openableMacros(() => view, () => view.dispatch({ effects: lookChanged.of(undefined) }));
+    const opened = openableMacros(() => view, () => view.dispatch({ effects: rulesChanged.of(undefined) }));
     let rawMacros = false;
     const valueSource = { get: macroValue, about: (/** @type {string} */ name) => macroValues?.about?.(name), people: (/** @type {string} */ name) => macroValues?.people?.(name) };
     const pill = macroPills(valueSource, name => page.person(name, ''), page.t, () => rawMacros, opened.isOpen);
@@ -76,7 +76,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     parent.append(editorHolder);
     const toggleMacros = () => {
         rawMacros = !rawMacros;
-        view.dispatch({ effects: lookChanged.of(undefined) });
+        view.dispatch({ effects: rulesChanged.of(undefined) });
         return true;
     };
     const byId = new Map([...formatTools(), macroTool(toggleMacros, () => rawMacros), findTool(), ...editTools()].map(tool => [tool.id, tool]));
@@ -100,7 +100,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
             editorTooltips(),
             macroCursorTooltip(valueSource, name => page.person(name, ''), page.t),
             opened.extension,
-            ...(macroValues ? [macroValueRequests({ values: valueSource, requester: macroValues, redraw: () => view.dispatch({ effects: lookChanged.of(undefined) }) })] : []),
+            ...(macroValues ? [macroValueRequests({ values: valueSource, requester: macroValues, redraw: () => view.dispatch({ effects: rulesChanged.of(undefined) }) })] : []),
             escapePastPendingSuggestions(),
             placeholders.of([]),
             formatBarOf(byId),
@@ -123,7 +123,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
         /** @returns {boolean} true while completions are shown; they take Enter and the arrow keys */
         suggesting: () => completionStatus(view.state) === 'active',
         unsaved() {
-            const composed = made.unincluded();
+            const composed = made.unconfirmed();
             /** @type {import('../chat-box-text.js').BoxChange[]} */
             const changes = [];
             const { text: base } = composed;
@@ -136,7 +136,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
             text.rebased(base, made.rebase(base));
         },
         redraw() {
-            view.dispatch({ effects: lookChanged.of(undefined) });
+            view.dispatch({ effects: rulesChanged.of(undefined) });
         },
         placeholder(hint) {
             view.dispatch({ effects: placeholders.reconfigure(hint ? placeholderText(hint) : []) });

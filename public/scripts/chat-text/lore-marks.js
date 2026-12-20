@@ -2,7 +2,7 @@ import { getStringHash } from '../hash-utils.js';
 import { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '/ui/entry.js';
 
 /**
- * @typedef {import('@pterror/interact-editor/reader').Range} Range
+ * @typedef {import('@pterror/interact-text/viewer').Range} Range
  */
 
 /**

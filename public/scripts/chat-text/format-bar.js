@@ -1,4 +1,4 @@
-import { drawButtons, isMac, keyHints, keyboardInset, modifierHeld, showState, view as cmView } from '../../live-editor-lib.js';
+import { renderButtons, isMac, keyHints, keyboardInset, modifierHeld, showState, view as cmView } from '../../live-editor-lib.js';
 
 // A single format bar per window, attached to the focused editor. With a mouse it floats near a non-empty selection.
 // On touch it is pinned above the on-screen keyboard while an editor is focused, away from the OS selection menu.
@@ -7,8 +7,8 @@ const { EditorView, ViewPlugin } = cmView;
 
 /**
  * @typedef {import('@codemirror/view').EditorView} View
- * @typedef {import('@pterror/interact-editor/tool-buttons').Tool} Tool
- * @typedef {import('@pterror/interact-editor/tool-buttons').Drawn} Drawn
+ * @typedef {import('@pterror/interact-text/tool-buttons').Tool} Tool
+ * @typedef {import('@pterror/interact-text/tool-buttons').ToolButton} Drawn
  * @typedef {{ top: number, right: number, bottom: number, left: number }} Box
  */
 
@@ -158,7 +158,7 @@ function attach(view, options) {
         if (element.matches(':popover-open')) element.hidePopover();
         host.append(element);
     }
-    attached = { view, options, buttons: drawButtons(element, view, options.tools()) };
+    attached = { view, options, buttons: renderButtons(element, view, options.tools()) };
     element.setAttribute('aria-label', options.label());
     for (const listener of buttonsChanged) listener();
     revealCaret = touchMode();

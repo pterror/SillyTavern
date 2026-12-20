@@ -159,7 +159,7 @@ export function createCommands() {
                     ...(command.mouse ? { mouse: command.mouse } : {}),
                     run: (event: Event) => (taken(event) ? false : command.run(event)),
                     when: () => pauses === 0 && !outsideModal(target) && command.when?.() !== false,
-                    ...(command.typing === true ? { typing: true } : {}),
+                    ...(command.typing === true ? { allowInInput: true } : {}),
                 })),
                 { target, capture },
             ),

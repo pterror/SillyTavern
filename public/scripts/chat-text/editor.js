@@ -1,8 +1,8 @@
 import {
     commands as cmCommands,
     grammarLanguage,
-    lookChanged,
-    lookDecorations,
+    rulesChanged,
+    ruleDecorations,
     markdownFormat,
     overlays as drawnOverlays,
     overtype,
@@ -38,7 +38,7 @@ const { Compartment, StateField } = cmState;
 
 /**
  * @typedef {import('@codemirror/view').EditorView} View
- * @typedef {import('@pterror/interact-editor/tool-buttons').Tool} Tool
+ * @typedef {import('@pterror/interact-text/tool-buttons').Tool} Tool
  * @typedef {import('./surface.js').TextSetup} TextSetup
  */
 
@@ -178,16 +178,16 @@ const labelOf = id => FORMAT_KEYS.find(key => key.id === id)?.label(page.t) ?? i
 export function formatTools() {
     const { toggleStyle, hasStyle } = markdownFormat;
     return [
-        { id: 'bold', label: labelOf('bold'), icon: icon('fa-bold'), run: toggleStyle('bold'), on: state => hasStyle(state, 'bold') },
-        { id: 'italic', label: labelOf('italic'), icon: icon('fa-italic'), run: toggleStyle('italic'), on: state => hasStyle(state, 'italic') },
-        { id: 'underline', label: labelOf('underline'), icon: icon('fa-underline'), run: toggleStyle('underline'), on: state => hasStyle(state, 'underline') },
-        { id: 'strike', label: labelOf('strike'), icon: icon('fa-strikethrough'), run: toggleStyle('strike'), on: state => hasStyle(state, 'strike') },
-        { id: 'code', label: labelOf('code'), icon: icon('fa-code'), run: toggleStyle('code'), on: state => hasStyle(state, 'code') },
-        { id: 'heading', label: page.t`Heading`, icon: icon('fa-heading'), run: markdownFormat.heading, on: markdownFormat.inHeading },
-        { id: 'link', label: page.t`Link`, icon: icon('fa-link'), run: markdownFormat.link, on: markdownFormat.inLink },
-        { id: 'quote', label: page.t`Quote`, icon: icon('fa-quote-left'), run: markdownFormat.quote, on: markdownFormat.inQuote },
-        { id: 'list', label: page.t`List`, icon: icon('fa-list-ul'), run: markdownFormat.list, on: markdownFormat.inList },
-        { id: 'codeBlock', label: page.t`Code block`, icon: icon('fa-terminal'), run: markdownFormat.codeBlock, on: markdownFormat.inCodeBlock },
+        { id: 'bold', label: labelOf('bold'), icon: icon('fa-bold'), run: toggleStyle('bold'), isPressed: state => hasStyle(state, 'bold') },
+        { id: 'italic', label: labelOf('italic'), icon: icon('fa-italic'), run: toggleStyle('italic'), isPressed: state => hasStyle(state, 'italic') },
+        { id: 'underline', label: labelOf('underline'), icon: icon('fa-underline'), run: toggleStyle('underline'), isPressed: state => hasStyle(state, 'underline') },
+        { id: 'strike', label: labelOf('strike'), icon: icon('fa-strikethrough'), run: toggleStyle('strike'), isPressed: state => hasStyle(state, 'strike') },
+        { id: 'code', label: labelOf('code'), icon: icon('fa-code'), run: toggleStyle('code'), isPressed: state => hasStyle(state, 'code') },
+        { id: 'heading', label: page.t`Heading`, icon: icon('fa-heading'), run: markdownFormat.heading, isPressed: markdownFormat.inHeading },
+        { id: 'link', label: page.t`Link`, icon: icon('fa-link'), run: markdownFormat.link, isPressed: markdownFormat.inLink },
+        { id: 'quote', label: page.t`Quote`, icon: icon('fa-quote-left'), run: markdownFormat.quote, isPressed: markdownFormat.inQuote },
+        { id: 'list', label: page.t`List`, icon: icon('fa-list-ul'), run: markdownFormat.list, isPressed: markdownFormat.inList },
+        { id: 'codeBlock', label: page.t`Code block`, icon: icon('fa-terminal'), run: markdownFormat.codeBlock, isPressed: markdownFormat.inCodeBlock },
         { id: 'image', label: page.t`Image`, icon: icon('fa-image'), run: insertImage },
     ];
 }
@@ -199,7 +199,7 @@ export function formatTools() {
  * @returns {Tool}
  */
 export function macroTool(toggle, on) {
-    return { id: 'macros', label: labelOf('macros'), icon: icon('fa-file-code'), run: toggle, on };
+    return { id: 'macros', label: labelOf('macros'), icon: icon('fa-file-code'), run: toggle, isPressed: on };
 }
 
 /** @returns {Tool} */
@@ -214,8 +214,8 @@ const labelOfEditorKey = id => EDITOR_KEYS.find(key => key.id === id)?.label(pag
  * @returns {Tool[]} search, selection, history and paste mode tools
  */
 export function editTools() {
-    /** @type {(id: string, name: string, run: import('@codemirror/view').Command, applies?: (state: import('@codemirror/state').EditorState) => boolean) => Tool} */
-    const tool = (id, name, run, applies) => ({ id, label: labelOfEditorKey(id), icon: icon(name), run, ...(applies ? { applies } : {}) });
+    /** @type {(id: string, name: string, run: import('@codemirror/view').Command, isEnabled?: (state: import('@codemirror/state').EditorState) => boolean) => Tool} */
+    const tool = (id, name, run, isEnabled) => ({ id, label: labelOfEditorKey(id), icon: icon(name), run, ...(isEnabled ? { isEnabled } : {}) });
     return [
         tool('findNext', 'fa-angle-down', findNext),
         tool('findPrevious', 'fa-angle-up', findPrevious),
@@ -263,7 +263,7 @@ export function focusedTool(id) {
  * Toolbar tools: `page.toolbarChoice()` filtered to the editor's tools; if empty, all format tools plus find (when the
  * editor has it).
  * @param {ReadonlyMap<string, Tool>} byId
- * @returns {import('@pterror/interact-editor/toolbar').Watched<readonly Tool[]>}
+ * @returns {import('@pterror/interact-text/toolbar').Observable<readonly Tool[]>}
  */
 export function visibleTools(byId) {
     return {
@@ -298,14 +298,14 @@ export function formatBarOf(byId) {
 /**
  * Grammar, decorations (macros drawn via `pill`) and content classes for `setup`.
  * @param {TextSetup} setup
- * @param {(source: string, from: number) => import('@pterror/interact-editor/look').Piece | undefined} pill
+ * @param {(source: string, from: number) => import('@pterror/interact-text/rules').Widget | undefined} pill
  * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] model-generated ranges
  * @returns {import('@codemirror/state').Extension}
  */
 export function renderedWith(setup, pill, authorship = () => undefined) {
     return [
         grammarLanguage(grammarOf(setup.grammar)),
-        lookDecorations(lookOf(setup, pill, authorship)),
+        ruleDecorations(lookOf(setup, pill, authorship)),
         EditorView.contentAttributes.of({ class: textClasses(setup) }),
     ];
 }
@@ -378,9 +378,9 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @property {string} initial
  * @property {(text: string) => void} [edited] called with the full text after each edit
  * @property {(text: string) => Promise<unknown>} [save] resolves once stored
- * @property {import('@pterror/interact-editor/text-editor').Text} [text] external text source that reports which
+ * @property {import('@pterror/interact-text/text-editor').Text} [text] external text source that reports which
  *   editor edit it includes; edits newer than that are rebased onto it. When given, `save` is not used.
- * @property {import('@pterror/interact-editor/text-editor').Edit} [edit] called for each edit with its id
+ * @property {import('@pterror/interact-text/text-editor').Edit} [edit] called for each edit with its id
  * @property {boolean} [find] default true
  * @property {readonly Tool[]} [tools] override default tools with the same id (`undo`, `redo`)
  * @property {string} [className] added to the holder element
@@ -388,7 +388,7 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @property {string} [placeholder]
  * @property {() => import('./search.js').PresetContext} [presetContext]
  * @property {import('@codemirror/state').Extension} [extensions]
- * @property {readonly import('@pterror/interact-editor/reader').Overlay[]} [overlays] same overlays the reader draws
+ * @property {readonly import('@pterror/interact-text/viewer').Overlay[]} [overlays] same overlays the reader draws
  */
 
 /**
@@ -433,7 +433,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
 
     /** @type {View} */
     let view;
-    const redraw = () => view.dispatch({ effects: lookChanged.of(undefined) });
+    const redraw = () => view.dispatch({ effects: rulesChanged.of(undefined) });
     const toggleMacros = () => {
         rawMacros = !rawMacros;
         redraw();
@@ -507,7 +507,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         },
         redraw,
         unincluded() {
-            const composed = made.unincluded();
+            const composed = made.unconfirmed();
             /** @type {import('../chat-box-text.js').BoxChange[]} */
             const changes = [];
             composed.changes.iterChanges((from, to, _fromB, _toB, inserted) => {

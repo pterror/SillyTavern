@@ -137,7 +137,8 @@ test('keeps the page-size chooser open during a cache refresh', async () => {
     const s = mount();
     await s.show([row('a.png', 'First')]);
     const trigger = s.host.querySelector<HTMLButtonElement>('#character-page-size')!;
-    trigger.click();
+    trigger.focus();
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     flush();
     await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
     flush(() => {

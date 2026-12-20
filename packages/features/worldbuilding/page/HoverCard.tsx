@@ -177,7 +177,7 @@ export function hoverCards() {
             const pointed = pointedAt(target);
             return pointed ? { key: pointed } : undefined;
         },
-        to: show,
+        onHover: show,
     });
     const moved = (event: PointerEvent) => {
         const at = hovered();

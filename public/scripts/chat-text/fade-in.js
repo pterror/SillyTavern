@@ -1,6 +1,6 @@
 /**
- * @typedef {import('@pterror/interact-editor/reader').Overlay} Overlay
- * @typedef {import('@pterror/interact-editor/reader').Range} Range
+ * @typedef {import('@pterror/interact-text/viewer').Overlay} Overlay
+ * @typedef {import('@pterror/interact-text/viewer').Range} Range
  */
 
 /** ms */

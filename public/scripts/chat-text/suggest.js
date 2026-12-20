@@ -1,6 +1,6 @@
 /**
- * @typedef {import('@pterror/interact-editor/suggestions').Suggest} Suggest
- * @typedef {import('@pterror/interact-editor/suggestions').Option} Option
+ * @typedef {import('@pterror/interact-text/suggestions').Suggest} Suggest
+ * @typedef {import('@pterror/interact-text/suggestions').Option} Option
  * @typedef {import('@codemirror/view').EditorView} EditorView
  */
 

@@ -160,9 +160,10 @@ function Editor(props: EditorProps) {
                         </label>
                         <div id="rm_group_buttons" class="flex-container paddingLeftRight5 flex2">
                             <div class="flex1 flexGap5">
-                                <label for="rm_group_activation_strategy">{t('Group reply strategy')}</label>
+                                <label id="rm_group_activation_strategy-label">{t('Group reply strategy')}</label>
                                 <Select
                                     id="rm_group_activation_strategy"
+                                    labelledBy="rm_group_activation_strategy-label"
                                     class="text_pole"
                                     label={t('Group reply strategy')}
                                     value={String(view().activation_strategy)}
@@ -172,16 +173,16 @@ function Editor(props: EditorProps) {
                                         [1, 'List order'],
                                         [3, 'Pooled order'],
                                     ].map(([value, label]) => ({ value: String(value), label: t(String(label)) }))}
-                                    onChange={(value, reject) => {
-                                        reject();
+                                    onChange={(value) => {
                                         change({ activation_strategy: Number(value) });
                                     }}
                                 />
                             </div>
                             <div class="flex1 flexGap5">
-                                <label for="rm_group_generation_mode">{t('Group generation handling mode')}</label>
+                                <label id="rm_group_generation_mode-label">{t('Group generation handling mode')}</label>
                                 <Select
                                     id="rm_group_generation_mode"
+                                    labelledBy="rm_group_generation_mode-label"
                                     class="text_pole"
                                     label={t('Group generation handling mode')}
                                     value={String(view().generation_mode)}
@@ -190,8 +191,7 @@ function Editor(props: EditorProps) {
                                         'Join character cards (exclude muted)',
                                         'Join character cards (include muted)',
                                     ].map((label, value) => ({ value: String(value), label: t(label) }))}
-                                    onChange={(value, reject) => {
-                                        reject();
+                                    onChange={(value) => {
                                         change({ generation_mode: Number(value) });
                                     }}
                                 />

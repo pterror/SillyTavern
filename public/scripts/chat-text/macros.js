@@ -1,4 +1,4 @@
-import { lookChanged, state as cmState, syntaxTree, view as cmView, walk } from '../../live-editor-lib.js';
+import { rulesChanged, state as cmState, syntaxTree, view as cmView, walk } from '../../live-editor-lib.js';
 import { macroDescription, macroPeopleCards, macroPersonCard, macroPill, macroPillContent, macroTooltipAttributes, memberPeople, withFilledAbout } from '../macro-pill.js';
 
 /** @typedef {import('../text-authorship.js').AuthorshipLookup} AuthorshipLookup */
@@ -7,7 +7,7 @@ const { StateEffect, StateField } = cmState;
 const { EditorView, ViewPlugin, showTooltip } = cmView;
 
 /**
- * @typedef {import('@pterror/interact-editor/look').Piece} Piece
+ * @typedef {import('@pterror/interact-text/rules').Widget} Piece
  * @typedef {import('../macro-pill.js').MacroPerson} MacroPerson
  */
 
@@ -32,10 +32,10 @@ const groupPeople = (values, name) => (name ? memberPeople(values.people?.(name)
  */
 function literalMacroPiece(source) {
     const piece = {
-        same: (/** @type {Piece} */ other) => 'literal' in other && 'source' in other && other.source === source,
+        eq: (/** @type {Piece} */ other) => 'literal' in other && 'source' in other && other.source === source,
         source,
         literal: true,
-        draw() {
+        toDOM() {
             const made = document.createElement('span');
             made.textContent = source;
             return made;
@@ -54,8 +54,8 @@ function macroNameOf(source) {
 }
 
 /**
- * Reader-surface pieces: name macros render as their value, mentions with the person's card on hover. Macros in
- * model-written text (authorship.literal) render as source. `same` ignores the value, so a redraw is needed when values
+ * Viewer-surface pieces: name macros render as their value, mentions with the person's card on hover. Macros in
+ * model-written text (authorship.literal) render as source. `eq` ignores the value, so a redraw is needed when values
  * change.
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
@@ -68,9 +68,9 @@ export function macroValuePieces(values, person, t, authorship) {
         if (authorship?.literal(from, from + source.length)) return literalMacroPiece(source);
         const name = macroNameOf(source);
         return {
-            same: other => 'source' in other && other.source === source && !('literal' in other),
+            eq: other => 'source' in other && other.source === source && !('literal' in other),
             source,
-            draw() {
+            toDOM() {
                 const macro = { source, name, value: values.get(source) };
                 const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
                 const pill = macroPill(macro, { t, person: displayedPerson, people: groupPeople(values, name) });
@@ -102,12 +102,12 @@ export function macroPills(values, person, t, rawMacros, opened = () => false, a
         const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? withFilledAbout(person(name), name, values.about) : null;
         const people = groupPeople(values, name);
         return {
-            same: other => 'source' in other && other.source === source && 'value' in other && other.value === value
+            eq: other => 'source' in other && other.source === source && 'value' in other && other.value === value
                 && JSON.stringify('people' in other ? other.people : null) === JSON.stringify(people),
             source,
             value,
             people,
-            draw: () => macroPill(macro, { t, compact: true, person: displayedPerson, people }),
+            toDOM: () => macroPill(macro, { t, compact: true, person: displayedPerson, people }),
         };
     };
 }
@@ -260,7 +260,7 @@ export function openableMacros(viewOf, redraw) {
             if (!pill) return false;
             const macro = macroAt(view.state, view.posAtDOM(pill));
             if (!macro) return false;
-            view.dispatch({ effects: [openSource.of(macro), lookChanged.of(undefined)], selection: { anchor: macro.to - 2 } });
+            view.dispatch({ effects: [openSource.of(macro), rulesChanged.of(undefined)], selection: { anchor: macro.to - 2 } });
             event.preventDefault();
             return true;
         },

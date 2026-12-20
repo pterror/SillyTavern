@@ -414,6 +414,7 @@ test('renders every World Info field once with an edit each', async () => {
     flushSync();
     const strategy = host.querySelector<HTMLButtonElement>('#wi_character_strategy');
     if (!strategy) throw new Error('no strategy');
+    strategy.focus();
     strategy.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
     flushSync();
     await vi.waitFor(() =>

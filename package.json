@@ -37,12 +37,17 @@
         "@lezer/markdown": "^1.7.2",
         "@mozilla/readability": "^0.6.0",
         "@popperjs/core": "^2.11.8",
-        "@pterror/interact-core": "catalog:",
-        "@pterror/interact-editor": "catalog:",
+        "@pterror/interact-behavior": "catalog:",
+        "@pterror/interact-bindings": "catalog:",
+        "@pterror/interact-dom": "catalog:",
         "@pterror/interact-keybinds": "catalog:",
+        "@pterror/interact-keybinds-settings": "catalog:",
         "@pterror/interact-list": "catalog:",
         "@pterror/interact-markdown": "catalog:",
+        "@pterror/interact-menus": "catalog:",
         "@pterror/interact-solid": "catalog:",
+        "@pterror/interact-text": "catalog:",
+        "@pterror/interact-widgets": "catalog:",
         "@reflink/reflink": "^0.1.19",
         "@st/activations": "workspace:*",
         "@st/swipes": "workspace:*",
@@ -200,16 +205,26 @@
             "tests"
         ],
         "catalog": {
-            "@pterror/interact-core": "file:vendor/interact/pterror-interact-core-0.0.0.tgz",
-            "@pterror/interact-editor": "file:vendor/interact/pterror-interact-editor-0.1.0.tgz",
+            "@pterror/interact-behavior": "file:vendor/interact/pterror-interact-behavior-0.0.0.tgz",
+            "@pterror/interact-bindings": "file:vendor/interact/pterror-interact-bindings-0.0.0.tgz",
+            "@pterror/interact-dom": "file:vendor/interact/pterror-interact-dom-0.0.0.tgz",
             "@pterror/interact-keybinds": "file:vendor/interact/pterror-interact-keybinds-0.1.0.tgz",
+            "@pterror/interact-keybinds-settings": "file:vendor/interact/pterror-interact-keybinds-settings-0.1.0.tgz",
             "@pterror/interact-list": "file:vendor/interact/pterror-interact-list-0.1.0.tgz",
             "@pterror/interact-markdown": "file:vendor/interact/pterror-interact-markdown-0.1.0.tgz",
-            "@pterror/interact-solid": "file:vendor/interact/pterror-interact-solid-0.1.0.tgz"
+            "@pterror/interact-menus": "file:vendor/interact/pterror-interact-menus-0.1.0.tgz",
+            "@pterror/interact-solid": "file:vendor/interact/pterror-interact-solid-0.1.0.tgz",
+            "@pterror/interact-text": "file:vendor/interact/pterror-interact-text-0.1.0.tgz",
+            "@pterror/interact-widgets": "file:vendor/interact/pterror-interact-widgets-0.0.0.tgz"
         }
     },
+    "overrides": {
+        "@pterror/interact-behavior": "catalog:",
+        "@pterror/interact-bindings": "catalog:",
+        "@pterror/interact-dom": "catalog:",
+        "@pterror/interact-widgets": "catalog:"
+    },
     "patchedDependencies": {
-        "@pterror/interact-keybinds@vendor/interact/pterror-interact-keybinds-0.1.0.tgz": "patches/interact-keybinds-row-hook.patch",
         "png-chunks-extract@1.0.0": "patches/png-chunks-extract@1.0.0.patch",
         "@lezer/html@1.3.13": "patches/@lezer__html@1.3.13.patch"
     }

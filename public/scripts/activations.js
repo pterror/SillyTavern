@@ -51,15 +51,15 @@ function chatMarks() {
  * Overlay marking matched lore keys in a message's text. Its listener is dropped once `displayedIn` is disconnected.
  * @param {Element} displayedIn element showing the message text
  * @param {() => Record<string, any> | undefined} message
- * @returns {import('@pterror/interact-editor/reader').Overlay}
+ * @returns {import('@pterror/interact-text/viewer').Overlay}
  */
 export function loreMarks(displayedIn, message) {
     return {
-        ranges(from, to, { read }) {
+        ranges(from, to, { slice }) {
             const chatMessage = message();
             const nodeId = chatMessage?.node_id;
             if (typeof nodeId !== 'string' || !isStoredNodeId(nodeId)) return [];
-            const text = read(from, to);
+            const text = slice(from, to);
             if (from !== 0 || text !== chatMessage.mes) return [];
             return loreMarkRanges(chatMarks(), nodeId, text);
         },

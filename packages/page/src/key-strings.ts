@@ -1,6 +1,10 @@
-import type { Strings } from '@pterror/interact-keybinds/strings';
+import type { Strings as BindingStrings } from '@pterror/interact-keybinds/strings';
+import type { Strings as SettingsStrings } from '@pterror/interact-keybinds-settings/strings';
+import type { Strings as MenuStrings } from '@pterror/interact-menus/strings';
 
-/** Translated strings for keybinds' UI (cheatsheet, settings, palette, menu) */
+export type Strings = BindingStrings & SettingsStrings & MenuStrings;
+
+/** Translated strings for keybinds, its settings panel and the menus (cheatsheet, palette, context menu) */
 export function keyStrings(t: (text: string) => string): Strings {
     return {
         actions: t('Actions'),

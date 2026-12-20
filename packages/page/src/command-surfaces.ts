@@ -1,24 +1,25 @@
 import { bindingParts } from '@pterror/interact-keybinds/binding-parts';
 import { bound } from '@pterror/interact-keybinds/bound';
-import { categoryHeaders } from '@pterror/interact-keybinds/category-headers';
-import { cheatsheetKeys } from '@pterror/interact-keybinds/cheatsheet-keys';
-import { cheatsheetRow } from '@pterror/interact-keybinds/cheatsheet-row';
-import { cheatsheetTrigger } from '@pterror/interact-keybinds/cheatsheet-trigger';
-import { contextMenu } from '@pterror/interact-keybinds/context-menu';
-import { palette } from '@pterror/interact-keybinds/palette';
+import { keybinds } from '@pterror/interact-keybinds/keybinds';
+import { modifierOpens } from '@pterror/interact-keybinds/modifier-opens';
 import { rebindKeys, rebindMouse } from '@pterror/interact-keybinds/rebind-inputs';
-import { settings } from '@pterror/interact-keybinds/settings';
-import type { Input } from '@pterror/interact-keybinds/settings';
-import type { Strings } from '@pterror/interact-keybinds/strings';
-import { cell } from '@pterror/interact-list/cell';
+import { settings } from '@pterror/interact-keybinds-settings/settings';
+import type { Input } from '@pterror/interact-keybinds-settings/settings';
+import { categoryHeaders } from '@pterror/interact-list/category-headers';
 import { dismiss } from '@pterror/interact-list/dismiss';
 import { groupMount } from '@pterror/interact-list/group-mount';
 import { mark } from '@pterror/interact-list/mark';
+import { observable } from '@pterror/interact-list/observable';
 import { popover } from '@pterror/interact-list/popover';
 import { render } from '@pterror/interact-list/render';
+import { cheatsheetKeys } from '@pterror/interact-menus/cheatsheet-keys';
+import { commandRow } from '@pterror/interact-menus/command-row';
+import { contextMenu } from '@pterror/interact-menus/context-menu';
+import { palette } from '@pterror/interact-menus/palette';
 import type { Command, Commands } from './commands.ts';
 import type { FocusActions } from './focus-actions.ts';
 import { keyStrings } from './key-strings.ts';
+import type { Strings } from './key-strings.ts';
 
 export type Anchor = { getBoundingClientRect(): { left: number; top: number; right: number; bottom: number } };
 
@@ -30,6 +31,11 @@ export type SurfaceOptions = {
 
 // Defined in public/style.css
 const FLOATING = 'st-floating';
+
+/** A command's bindings as display parts, e.g. `[['Ctrl', 'K']]` */
+function partsOf(strings: Strings) {
+    return (command: Pick<Command, 'keys' | 'mouse'>) => bindingParts(command, undefined, strings);
+}
 
 function surface(name: string): HTMLElement {
     const element = document.createElement('div');
@@ -47,7 +53,7 @@ function surface(name: string): HTMLElement {
 function cheatsheetOver(
     commands: Commands,
     element: HTMLElement,
-    open: ReturnType<typeof cell<boolean>>,
+    open: ReturnType<typeof observable<boolean>>,
     strings: Strings,
 ) {
     let available = new Set<string>();
@@ -63,13 +69,14 @@ function cheatsheetOver(
         refreshAvailable();
     });
     const bindings = { get: () => current, watch: commands.watch };
-    const keys = cheatsheetKeys({ bindings, open, strings });
-    const headers = categoryHeaders({ categoryOf: keys.groupOf, drawn: keys, prefix: 'commandCheatsheet' });
+    const describe = { get: () => partsOf(strings), watch: () => () => undefined };
+    const keys = cheatsheetKeys({ describe, entries: bindings, open, strings });
+    const headers = categoryHeaders({ categoryOf: keys.groupOf, prefix: 'commandCheatsheet', rendered: keys });
     const rendered = render({
         create: (key) => headers.header(key) ?? document.createElement('div'),
-        drawn: headers.drawn,
+        rendered: headers.rendered,
         facets: [
-            cheatsheetRow({
+            commandRow({
                 entryOf: (id) => bindings.get()[id],
                 parts: (entry) => bindingParts(entry, undefined, strings),
                 watch: bindings.watch,
@@ -93,7 +100,7 @@ function cheatsheetOver(
         stopBindings,
         rendered.stop,
         popover({ anchor: viewport, element, open, side: 'center' }),
-        dismiss({ elements: [element], to: open.set }),
+        dismiss({ elements: [element], setOpen: open.set }),
     ];
     return () => {
         for (const stop of stops) stop();
@@ -136,13 +143,10 @@ function keySettingsIn(commands: Commands, element: HTMLElement, strings: String
 }
 
 // `command-group-start` draws a rule above the first item of a menu group.
-function drawRow(element: Element, command: Command | undefined, startsGroup: boolean) {
-    element.setAttribute(
-        'class',
-        [command?.className ?? '', startsGroup ? 'command-group-start' : ''].join(' ').trim(),
-    );
+function drawRow(element: Element, command: Command, startsGroup: boolean) {
+    element.setAttribute('class', [command.className ?? '', startsGroup ? 'command-group-start' : ''].join(' ').trim());
     const icon = element.querySelector(':scope > .command-icon');
-    if (command?.icon === undefined) {
+    if (command.icon === undefined) {
         icon?.remove();
         return;
     }
@@ -155,35 +159,34 @@ function drawRow(element: Element, command: Command | undefined, startsGroup: bo
 /** Palette, context menu and cheatsheet, plus the commands that open the palette and cheatsheet */
 export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
     const strings = keyStrings(t);
-    let paletteCommands = new Map<string, Command>();
-    let menuCommands = new Map<string, Command>();
     let groupStarts = new Set<string>();
     const paletteElement = surface('commandPalette');
-    const commandPalette = palette({
-        rest: 0,
-        commands: () => {
-            const list = commands
-                .available()
-                .filter((command) => command.id !== 'palette.open' && command.hidden !== true);
-            paletteCommands = new Map(list.map((command) => [command.id, command]));
-            return list;
-        },
-        row: (id, element) => {
-            drawRow(element, paletteCommands.get(id), false);
+    const commandPalette = palette<Command>({
+        hoverDelay: 0,
+        commands: () =>
+            commands.available().filter((command) => command.id !== 'palette.open' && command.hidden !== true),
+        describe: partsOf(strings),
+        decorate: (command, row) => {
+            drawRow(row, command, false);
         },
         element: paletteElement,
         strings,
     });
-    paletteElement.querySelector('input')?.classList.add('text_pole');
+    commandPalette.field.classList.add('text_pole');
     const menuElement = surface('commandMenu');
-    const menu = contextMenu({
+    const menu = contextMenu<Command>({
         element: menuElement,
-        rest: 0,
-        row: (id, element) => {
-            drawRow(element, menuCommands.get(id), groupStarts.has(id));
+        hoverDelay: 0,
+        describe: partsOf(strings),
+        decorate: (command, row) => {
+            drawRow(row, command, groupStarts.has(command.id));
         },
         strings,
     });
+    const stopSurfaceKeys = [
+        keybinds(commandPalette.keys, { target: commandPalette.field }),
+        keybinds(menu.keys, { target: menuElement }),
+    ];
     // Handle Escape here so it doesn't also reach handlers underneath (closing a drawer)
     const stopCancels = [
         focusActions.attach(paletteElement, {
@@ -203,13 +206,13 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
     sheetElement.tabIndex = 0;
     sheetElement.setAttribute('role', 'region');
     sheetElement.setAttribute('aria-label', t('Keyboard shortcuts'));
-    const sheetOpen = cell(false);
+    const sheetOpen = observable(false);
     const stopSheet = cheatsheetOver(commands, sheetElement, sheetOpen, strings);
-    const stopTrigger = cheatsheetTrigger({
+    const stopTrigger = modifierOpens({
         delay: 250,
         open: sheetOpen,
+        setOpen: sheetOpen.set,
         target: globalThis,
-        to: sheetOpen.set,
     });
 
     const stopCommands = commands.register([
@@ -257,7 +260,6 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
         palette: commandPalette.open,
         /** Opens below `anchor`; does nothing if `list` is empty */
         openMenu: (anchor: Anchor, list: readonly Command[], starts: ReadonlySet<string> = new Set()) => {
-            menuCommands = new Map(list.map((command) => [command.id, command]));
             groupStarts = new Set(starts);
             menu.openAt(anchor, list);
         },
@@ -265,7 +267,6 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
         /** Opens menu `name` below `anchor` with its available commands (`Command.menus`) */
         openMenuOf: (anchor: Anchor, name: string) => {
             const placed = commands.placedIn(name);
-            menuCommands = new Map(placed.map(({ command }) => [command.id, command]));
             groupStarts = new Set(placed.filter(({ startsGroup }) => startsGroup).map(({ command }) => command.id));
             menu.openAt(
                 anchor,
@@ -276,6 +277,7 @@ export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
         keySettings: (element: HTMLElement) => keySettingsIn(commands, element, strings),
         stop() {
             for (const stopCancel of stopCancels) stopCancel();
+            for (const stopKeys of stopSurfaceKeys) stopKeys();
             stopCommands();
             stopClose();
             stopTrigger();

@@ -114,9 +114,10 @@ export function PromptEditor(props: {
                     disabled={busy()}
                     onInput={(event) => set('name', event.currentTarget.value)}
                 />
-                <label for={id('role')}>{t('Role')}</label>
+                <label id={id('role-label')}>{t('Role')}</label>
                 <Select
                     id={id('role')}
+                    labelledBy={id('role-label')}
                     label={t('Role')}
                     value={draft().role}
                     disabled={busy()}
@@ -125,7 +126,9 @@ export function PromptEditor(props: {
                         { value: 'user', label: t('User') },
                         { value: 'assistant', label: t('AI Assistant') },
                     ]}
-                    onChange={(value) => set('role', value)}
+                    onChange={(value) => {
+                        set('role', value);
+                    }}
                 />
                 <fieldset disabled={busy()}>
                     <legend>{t('Triggers')}</legend>
@@ -154,9 +157,10 @@ export function PromptEditor(props: {
                 <Show when={draft().injection_trigger.length === 0}>
                     <p class="text_muted">{t('All types (default)')}</p>
                 </Show>
-                <label for={id('injection_position')}>{t('Position')}</label>
+                <label id={id('injection_position-label')}>{t('Position')}</label>
                 <Select
                     id={id('injection_position')}
+                    labelledBy={id('injection_position-label')}
                     label={t('Position')}
                     value={draft().injection_position}
                     disabled={busy()}
@@ -164,7 +168,9 @@ export function PromptEditor(props: {
                         { value: 'relative', label: t('Relative') },
                         { value: 'absolute', label: t('In-chat') },
                     ]}
-                    onChange={(value) => set('injection_position', value === 'absolute' ? 'absolute' : 'relative')}
+                    onChange={(value) => {
+                        set('injection_position', value === 'absolute' ? 'absolute' : 'relative');
+                    }}
                 />
                 <Show when={draft().injection_position === 'absolute'}>
                     <div class="flex-container gap10px">
