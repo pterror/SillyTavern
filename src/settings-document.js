@@ -239,6 +239,24 @@ function importLinkingBundled(upstream, options) {
 }
 
 /**
+ * The model a user's upstream settings and section folder files convert to.
+ * @param {Record<string, any>} upstream
+ * @param {Partial<import('./users.js').UserDirectoryList>} directories read for the section folders only
+ * @param {Pick<Parameters<typeof importUpstream>[1], 'newKey' | 'newSecret' | 'activeSecret'>} options
+ * @returns {{ made: import('./settings-model/settings-compat.js').UserModel, warnings: string[], skipped: import('./settings-model/presets.js').Skipped[] }}
+ *   `skipped`: section file keys dropped, by preset name
+ */
+export function upstreamModel(upstream, directories, { newKey, newSecret, activeSecret }) {
+    /** @type {string[]} */
+    const warnings = [];
+    const biasKeys = upstreamBiasKeys(upstream, newKey);
+    const files = presetsFromFiles(folderFiles(/** @type {import('./users.js').UserDirectoryList} */ (directories), warnings), newKey, undefined, name => biasKeys.get(name));
+    const made = importLinkingBundled(upstream, { presets: files.presets, newKey, biasKeys, newSecret, activeSecret });
+    made.entities.unshift(...files.drafts);
+    return { made, warnings: [...warnings, ...files.warnings, ...made.warnings], skipped: files.skipped };
+}
+
+/**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} handle
  */
@@ -261,14 +279,9 @@ async function open(directories, handle) {
             await saveUpstreamCharLore(lib, upstream);
         }
         await lib.tags.importSettingsTags(directories);
-        /** @type {string[]} */
-        const warnings = [];
-        const biasKeys = upstreamBiasKeys(upstream, newKey);
-        const files = presetsFromFiles(folderFiles(directories, warnings), newKey, undefined, name => biasKeys.get(name));
-        const made = importLinkingBundled(upstream, { presets: files.presets, newKey, biasKeys, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) });
-        made.entities.unshift(...files.drafts);
+        const { made, warnings } = upstreamModel(upstream, directories, { newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) });
         const written = await writeUserModel(lib, handle, made);
-        for (const warning of [...warnings, ...files.warnings, ...made.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
+        for (const warning of [...warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
         model = await readUserModel(lib, handle);
         if (!model) throw new Error(`no settings model for ${handle} after conversion`);
     }
