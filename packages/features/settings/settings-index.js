@@ -30,6 +30,7 @@ export const { SETTINGS, PLACES } = collect([
     public_scripts_settings.CONNECTION_MODE,
     public_scripts_settings.CONNECTION_URL,
     public_scripts_settings.CONNECTION_SECRET,
+    public_scripts_settings.CONNECTION_PROXY_PASSWORD,
     public_scripts_settings.CONNECTION_MODEL,
     public_scripts_settings.CONNECTION_BYPASS_STATUS_CHECK,
     public_scripts_settings.CONNECTION_PROMPT_POST_PROCESSING,

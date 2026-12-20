@@ -6,6 +6,7 @@ import type {
     Backend,
     Control,
     DrawerField,
+    Link,
     Mode,
     Option,
     PageTag,
@@ -35,6 +36,7 @@ export type Field = Omit<DrawerField, 'element'> & {
     kind: FieldKind;
     label: Text;
     help?: Text;
+    links?: readonly Link[];
     unit?: Text;
     tags: readonly Tag[];
     backends?: readonly Backend[];
@@ -48,9 +50,11 @@ export type Field = Omit<DrawerField, 'element'> & {
     monospace?: true;
     excludes?: string;
     generic?: true;
-    // `pick`: where the options come from, and whether the value is a list of them.
+    // `pick`: where the options come from, whether the value is a list of them, and the source's `slot`
+    // (setting.js `pick`).
     source?: Source;
     many?: true;
+    slot?: string;
 };
 
 export type SamplerSelect = { manual: boolean; visible: readonly string[] };
@@ -77,7 +81,10 @@ function drawn(
     control: Control,
     radios: boolean,
 ):
-    | Pick<Field, 'kind' | 'min' | 'max' | 'step' | 'whole' | 'limit' | 'options' | 'monospace' | 'source' | 'many'>
+    | Pick<
+          Field,
+          'kind' | 'min' | 'max' | 'step' | 'whole' | 'limit' | 'options' | 'monospace' | 'source' | 'many' | 'slot'
+      >
     | undefined {
     switch (control.kind) {
         case 'range':
@@ -106,7 +113,12 @@ function drawn(
         case 'code':
             return control.language === 'json' ? { kind: 'json' } : { kind: 'text', monospace: true };
         case 'pick':
-            return { kind: 'pick', source: control.from, ...(control.many ? { many: true } : {}) };
+            return {
+                kind: 'pick',
+                source: control.from,
+                ...(control.many ? { many: true } : {}),
+                ...(control.slot === undefined ? {} : { slot: control.slot }),
+            };
         case 'color':
         case 'list':
         case 'editor':
@@ -129,6 +141,7 @@ function fieldOf(setting: string, data: SettingData, drawer: DrawerField | undef
         label: data.label,
         tags: data.tags,
         ...(data.help === undefined ? {} : { help: data.help }),
+        ...(data.links === undefined ? {} : { links: data.links }),
         ...(data.unit === undefined ? {} : { unit: data.unit }),
         ...(data.backends === undefined ? {} : { backends: data.backends }),
         ...(data.mode === undefined ? {} : { mode: data.mode }),
@@ -206,15 +219,19 @@ export const VIEW = 'settings';
 // What the settings at the tab's range give from outside: `LiveView`.
 export const LIVE_VIEW = 'settings.live';
 
-export type PickOption = { value: string; label: string };
+// `group`: the heading the option is listed under, in the order given.
+export type PickOption = { value: string; label: string; group?: string };
 
 // `options`: none until fetched. `edits`: the source saves a typed value as a new option, and renames and removes
 // options (`settings.pick.*`). `secret`: a typed value is a secret, never drawn or matched against options.
 export type PickList = { options: readonly PickOption[] | null; edits: boolean; secret: boolean };
 
+// `ok`: `notes` are warnings to show with it; `balance` what the service says is left on the account, where it says;
+// `answer` the service's status route answer (`checkConnection` in src/connection-check.js), which drawer code reads
+// model lists from.
 export type ConnectionStatus =
     | { state: 'checking' }
-    | { state: 'ok'; model: string | null }
+    | { state: 'ok'; model: string | null; notes: readonly string[]; balance: string | null; answer: unknown }
     | { state: 'failed'; error: string }
     | { state: 'skipped' };
 
@@ -416,8 +433,9 @@ export const actions = {
         label: v.pipe(v.string(), v.minLength(1)),
     }),
     'settings.pick.remove': v.object({ setting: v.string(), value: v.string() }),
-    // Fetches LIVE_VIEW's options and status again, though the settings they read are unchanged.
-    'settings.live.recheck': v.object({}),
+    // Fetches LIVE_VIEW's options and status again, though the settings they read are unchanged. `force`: asked by the
+    // user; sources fetch past their own caches too.
+    'settings.live.recheck': v.object({ force: v.optional(v.boolean()) }),
 } satisfies ActionSchemas;
 
 const pathSettings = new Map(

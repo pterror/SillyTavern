@@ -8,32 +8,35 @@ import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } fr
 /**
  * Per connection type: `chat` = chat completion source, `text` = text completion type, `api` = `main_api` for types
  * that are neither, `kobold` = KoboldAI API (shown as text completion type `text` when the server is KoboldCpp).
- * @type {Readonly<Record<import('../../packages/features/settings/settings-index.js').ConnectionType, Readonly<{ chat?: string, text?: string, api?: string, kobold?: true }>>>}
+ * `unchecked`: the service has no status check; a chosen key (or reverse proxy) counts as connected.
+ * `optionalCheck`: in that mode a failed status check still connects, with the failure as a note. `proxy`:
+ * `connection/url` is a reverse proxy for the service, which `connection/proxy_password` signs in to.
+ * @type {Readonly<Record<import('../../packages/features/settings/settings-index.js').ConnectionType, Readonly<{ chat?: string, text?: string, api?: string, kobold?: true, unchecked?: true, optionalCheck?: 'chat' | 'text', proxy?: true }>>>}
  */
 export const CONNECTION_TYPES = Object.freeze({
-    openai: { chat: 'openai' },
-    claude: { chat: 'claude' },
+    openai: { chat: 'openai', proxy: true },
+    claude: { chat: 'claude', unchecked: true, proxy: true },
     openrouter: { chat: 'openrouter', text: 'openrouter' },
-    ai21: { chat: 'ai21' },
-    mistralai: { chat: 'mistralai' },
+    ai21: { chat: 'ai21', unchecked: true },
+    mistralai: { chat: 'mistralai', proxy: true },
     cohere: { chat: 'cohere' },
-    perplexity: { chat: 'perplexity' },
+    perplexity: { chat: 'perplexity', unchecked: true },
     groq: { chat: 'groq' },
     chutes: { chat: 'chutes' },
     siliconflow: { chat: 'siliconflow' },
-    minimax: { chat: 'minimax' },
+    minimax: { chat: 'minimax', unchecked: true },
     electronhub: { chat: 'electronhub' },
     nanogpt: { chat: 'nanogpt' },
-    deepseek: { chat: 'deepseek' },
+    deepseek: { chat: 'deepseek', proxy: true },
     aimlapi: { chat: 'aimlapi' },
-    xai: { chat: 'xai' },
+    xai: { chat: 'xai', proxy: true },
     pollinations: { chat: 'pollinations' },
-    moonshot: { chat: 'moonshot' },
+    moonshot: { chat: 'moonshot', proxy: true },
     fireworks: { chat: 'fireworks' },
     cometapi: { chat: 'cometapi' },
-    google_ai_studio: { chat: 'makersuite' },
-    vertexai: { chat: 'vertexai' },
-    zai: { chat: 'zai' },
+    google_ai_studio: { chat: 'makersuite', proxy: true },
+    vertexai: { chat: 'vertexai', unchecked: true, proxy: true },
+    zai: { chat: 'zai', unchecked: true, proxy: true },
     workers_ai: { chat: 'workers_ai' },
     azure_openai: { chat: 'azure_openai' },
     mancer: { text: 'mancer' },
@@ -48,7 +51,7 @@ export const CONNECTION_TYPES = Object.freeze({
     text_generation_webui: { text: 'ooba' },
     featherless: { text: 'featherless' },
     huggingface: { text: 'huggingface' },
-    openai_compatible: { chat: 'custom', text: 'generic' },
+    openai_compatible: { chat: 'custom', text: 'generic', optionalCheck: 'chat' },
     kobold: { kobold: true, text: 'koboldcpp' },
     novel: { api: 'novel' },
     horde: { api: 'koboldhorde' },
@@ -80,6 +83,21 @@ export function secretKeyOfType(type, values) {
     const decider = Object.hasOwn(values, stated.by) ? values[stated.by] : schemaOf(stated.by)?.default;
     return stated.keys[String(decider)] ?? Object.values(stated.keys)[0];
 }
+
+/**
+ * Where a connection type's model records (its status check's list) hold what `chat/sort_models` sorts by and
+ * `chat/group_models` groups by, as dotted paths. `vendor`: the group is the text of `path` before the first of
+ * `splits` it holds, lowercased if `lower`. `only`: records whose `path` is or lists `is` are listed; `skip`: records whose
+ * `path` contains `contains`, case ignored, aren't.
+ * @type {Readonly<Record<string, Readonly<{ name: string, context: string, prompt?: string, reply?: string, vendor: Readonly<{ path: string, splits: readonly string[], lower?: true }>, only?: Readonly<{ path: string, is: string }>, skip?: Readonly<{ path: string, contains: string }> }>>>}
+ */
+export const MODEL_LIST_FIELDS = Object.freeze({
+    openrouter: { name: 'name', context: 'context_length', prompt: 'pricing.prompt', reply: 'pricing.completion', vendor: { path: 'id', splits: ['/'] } },
+    chutes: { name: 'id', context: 'context_length', prompt: 'pricing.input', reply: 'pricing.output', vendor: { path: 'id', splits: ['/'] }, skip: { path: 'id', contains: 'affine' } },
+    electronhub: { name: 'name', context: 'tokens', prompt: 'pricing.input', reply: 'pricing.output', vendor: { path: 'name', splits: [':'] }, only: { path: 'endpoints', is: '/v1/chat/completions' } },
+    nanogpt: { name: 'name', context: 'context_length', prompt: 'pricing.prompt', reply: 'pricing.completion', vendor: { path: 'id', splits: ['/', '-'], lower: true } },
+    aimlapi: { name: 'info.name', context: 'info.contextLength', vendor: { path: 'info.developer', splits: [] }, only: { path: 'type', is: 'chat-completion' } },
+});
 
 /** Model key under `oai_settings`, by chat completion source. */
 const CHAT_MODEL_KEYS = Object.freeze({

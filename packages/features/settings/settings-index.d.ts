@@ -110,6 +110,9 @@ export type Option = {
     readonly backends?: readonly Backend[];
 };
 
+// A page link shown under a setting (`link` in setting.js), for `backends` only if given.
+export type Link = { readonly label: Text; readonly url: string; readonly backends?: readonly Backend[] };
+
 // Lists a `pick` chooses from, filled at run time.
 export type Source =
     | 'models'
@@ -157,7 +160,7 @@ export type Control =
     | { readonly kind: 'code'; readonly language: 'json' | 'css' | 'grammar' | 'yaml' | 'tokens' }
     | { readonly kind: 'color' }
     | { readonly kind: 'list' }
-    | { readonly kind: 'pick'; readonly from: Source; readonly many: boolean }
+    | { readonly kind: 'pick'; readonly from: Source; readonly many: boolean; readonly slot?: string }
     | { readonly kind: 'editor'; readonly of: Editor };
 
 export type ControlKind = Control['kind'];
@@ -188,6 +191,7 @@ export type ShownSetting = Cascade & {
     readonly mode?: Mode;
     readonly unit?: Text;
     readonly help?: Text;
+    readonly links?: readonly Link[];
     readonly view?: undefined;
     readonly state?: undefined;
 };

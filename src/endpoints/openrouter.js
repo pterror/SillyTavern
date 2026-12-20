@@ -39,6 +39,32 @@ router.post('/models/providers', async (req, res) => {
     }
 });
 
+/**
+ * OpenRouter's credits for API key `key`, in US dollars; null when OpenRouter doesn't say.
+ * @param {string} key
+ * @returns {Promise<{ remaining: number, total_credits: number, total_usage: number } | null>}
+ */
+export async function openRouterCredits(key) {
+    const response = await fetchOutgoing(`${API_OPENROUTER}/credits`, {
+        method: 'GET',
+        headers: {
+            'Accept': 'application/json',
+            'Authorization': `Bearer ${key}`,
+        },
+    });
+
+    if (!response.ok) {
+        console.warn('OpenRouter credits request failed', response.statusText);
+        return null;
+    }
+
+    /** @type {any} */
+    const data = await response.json();
+    const totalCredits = data.data?.total_credits ?? 0;
+    const totalUsage = data.data?.total_usage ?? 0;
+    return { remaining: totalCredits - totalUsage, total_credits: totalCredits, total_usage: totalUsage };
+}
+
 router.post('/credits', carriedSettings('credits weren\'t checked'), async (req, res) => {
     try {
         const key = connectionSecret(req.user.directories, (await connectionOfRequest(req)).secret);
@@ -48,26 +74,8 @@ router.post('/credits', carriedSettings('credits weren\'t checked'), async (req,
             return res.sendStatus(400);
         }
 
-        const response = await fetchOutgoing(`${API_OPENROUTER}/credits`, {
-            method: 'GET',
-            headers: {
-                'Accept': 'application/json',
-                'Authorization': `Bearer ${key}`,
-            },
-        });
-
-        if (!response.ok) {
-            console.warn('OpenRouter credits request failed', response.statusText);
-            return res.sendStatus(500);
-        }
-
-        /** @type {any} */
-        const data = await response.json();
-        const totalCredits = data.data?.total_credits ?? 0;
-        const totalUsage = data.data?.total_usage ?? 0;
-        const remaining = totalCredits - totalUsage;
-
-        return res.json({ remaining, total_credits: totalCredits, total_usage: totalUsage });
+        const credits = await openRouterCredits(key);
+        return credits === null ? res.sendStatus(500) : res.json(credits);
     } catch (error) {
         console.error(error);
         return res.sendStatus(500);

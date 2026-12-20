@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createRoot } from 'solid-js';
-import { FIELDS, VIEW, samplerSelectOf, settingAtPath } from '../protocol.ts';
-import type { HeldSettings, SamplerSelect, SettingsView } from '../protocol.ts';
+import { FIELDS, LIVE_VIEW, VIEW, samplerSelectOf, settingAtPath } from '../protocol.ts';
+import type { ConnectionStatus, HeldSettings, LiveView, SamplerSelect, SettingsView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
 
 export const SERVER_OWNED = new Set(FIELDS.flatMap((field) => field.path ?? []));
@@ -8,6 +8,7 @@ export const SERVER_OWNED = new Set(FIELDS.flatMap((field) => field.path ?? []))
 // The drawers' bindings: upstream's scripts address settings by page path; the view and actions by setting name.
 export function settingsCompat(client: Client) {
     const view = client.view<SettingsView>(VIEW);
+    const live = client.view<LiveView>(LIVE_VIEW);
     const valueAt = (path: string): unknown => {
         const setting = settingAtPath(path);
         return setting === undefined ? undefined : view()?.values[setting];
@@ -82,6 +83,21 @@ export function settingsCompat(client: Client) {
             });
         },
         reread: () => client.reread(VIEW),
+        // Checks the connection again (`settings.live.recheck`); `force`, as the user asked, past every source's cache.
+        // Resolves to whether the server took the request.
+        refreshConnection: async (force = true) => (await client.send('settings.live.recheck', { force })).ok,
+        // Calls `run` with the connection status (LIVE_VIEW) now and whenever it changes; undefined until read.
+        followConnection(run: (status: ConnectionStatus | undefined) => void) {
+            createRoot(() => {
+                const status = createMemo(() => {
+                    const current = live()?.status?.status;
+                    return current === undefined ? undefined : JSON.stringify(current);
+                });
+                createEffect(status, (json) => {
+                    run(json === undefined ? undefined : (JSON.parse(json) as ConnectionStatus));
+                });
+            });
+        },
         // Calls `run` with a copy of `held` from the first view and again whenever `held` changes.
         followHeld(run: (held: HeldSettings) => void) {
             createRoot(() => {

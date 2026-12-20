@@ -1,4 +1,4 @@
-import { BACKENDS, choice, code, color, editor, line, list, number, option, pick, prompt, range, setting, text, toggle } from '../../packages/features/settings/setting.js';
+import { BACKENDS, choice, code, color, editor, line, link, list, number, option, pick, prompt, range, setting, text, toggle } from '../../packages/features/settings/setting.js';
 
 // `koboldcpp` is no connection type: the `kobold` type covers it.
 const SERVICES = Object.entries(BACKENDS).filter(([value]) => value !== 'koboldcpp').map(([value, label]) => option(value, label));
@@ -43,6 +43,22 @@ export const CONNECTION_TYPE = setting('connection/type', {
     label: text`Service`,
     control: choice(SERVICES),
     tags: ['connection'],
+    links: [
+        link(text`AI Horde website`, 'https://aihorde.net/', ['horde']),
+        link(text`Privacy statement`, 'https://docs.sillytavern.app/usage/api-connections/horde/', ['horde']),
+        link(text`Contribute your idle GPU to the Horde`, 'https://github.com/Haidra-Org/horde-worker-reGen?tab=readme-ov-file#ai-horde-worker-regen', ['horde']),
+        link(text`NovelAI setup`, 'https://docs.sillytavern.app/usage/api-connections/novelai/', ['novel']),
+        link(text`DreamGen setup`, 'https://docs.sillytavern.app/usage/api-connections/dreamgen/', ['dreamgen']),
+        link(text`OpenAI setup`, 'https://docs.sillytavern.app/usage/api-connections/openai/', ['openai']),
+        link(text`Mancer`, 'https://mancer.tech/', ['mancer']),
+        link(text`Text generation web UI`, 'https://github.com/oobabooga/text-generation-webui', ['text_generation_webui']),
+        link(text`vLLM`, 'https://github.com/vllm-project/vllm', ['vllm']),
+        link(text`Aphrodite`, 'https://github.com/PygmalionAI/aphrodite-engine', ['aphrodite']),
+        link(text`llama.cpp server`, 'https://github.com/ggml-org/llama.cpp/blob/master/README.md#llama-server', ['llamacpp']),
+        link(text`Ollama`, 'https://github.com/ollama/ollama', ['ollama']),
+        link(text`TabbyAPI`, 'https://github.com/theroyallab/tabbyAPI', ['tabby']),
+        link(text`KoboldCpp`, 'https://github.com/LostRuins/koboldcpp', ['kobold', 'koboldcpp']),
+    ],
     connection: 'type',
 });
 // 'chat' or 'text'; only matters for types that support both (`hasModes` in public/scripts/connection-settings.js).
@@ -79,8 +95,35 @@ export const CONNECTION_SECRET = setting('connection/secret', {
     label: text`API key`,
     control: pick('secrets'),
     tags: ['connection'],
+    links: [
+        link(text`Get an API key`, 'https://aihorde.net/register', ['horde']),
+        link(text`Get an API key`, 'https://openrouter.ai/keys/', ['openrouter']),
+        link(text`View remaining credits`, 'https://openrouter.ai/settings/credits', ['openrouter']),
+        link(text`Get an API key`, 'https://console.anthropic.com/account/keys', ['claude']),
+        link(text`View API usage`, 'https://platform.openai.com/account/usage', ['openai']),
+        link(text`View remaining credits`, 'https://playground.electronhub.ai/console', ['electronhub']),
+        link(text`View billing and balance`, 'https://chutes.ai/app/api/billing-balance', ['chutes']),
+        link(text`View remaining credits`, 'https://nano-gpt.com/balance', ['nanogpt']),
+        link(text`Get an API key`, 'https://dash.cloudflare.com/?to=/:account/ai/workers-ai/api-quick-start', ['workers_ai']),
+        link(text`Get an API key`, 'https://api.cometapi.com/', ['cometapi']),
+        link(text`Get an API key`, 'https://console.x.ai/', ['xai']),
+        link(text`Get an API key`, 'https://enter.pollinations.ai/', ['pollinations']),
+        link(text`Get an API key`, 'https://platform.moonshot.ai/console/api-keys', ['moonshot']),
+        link(text`Get an API key`, 'https://z.ai/manage-apikey/apikey-list', ['zai']),
+    ],
     default: '',
     connection: 'secret',
+});
+// Secret id sent instead of `connection/secret` while `connection/url` names a reverse proxy (`proxy` in
+// CONNECTION_TYPES, public/scripts/connection-settings.js). A proxy preset states it with `connection/url`.
+export const CONNECTION_PROXY_PASSWORD = setting('connection/proxy_password', {
+    label: text`Proxy password`,
+    control: pick('secrets', { slot: 'api_key_proxy' }),
+    tags: ['connection', 'service'],
+    backends: ['openai', 'claude', 'mistralai', 'google_ai_studio', 'vertexai', 'deepseek', 'xai', 'zai', 'moonshot'],
+    help: text`Sent instead of the API key while a proxy address is set.`,
+    default: '',
+    connection: 'option',
 });
 // Empty means the type's default model, given per page path in PAGE_DEFAULTS (public/scripts/upstream-paths.js).
 // `backends`: the types `modelPathOf` (public/scripts/connection-settings.js) has a path for in some mode.
@@ -88,6 +131,10 @@ export const CONNECTION_MODEL = setting('connection/model', {
     label: text`Model`,
     control: pick('models'),
     tags: ['connection'],
+    links: [
+        link(text`NovelAI models`, 'https://docs.sillytavern.app/usage/api-connections/novelai/#models', ['novel']),
+        link(text`Featherless models`, 'https://featherless.ai/models/', ['featherless']),
+    ],
     backends: [
         'openai', 'claude', 'openrouter', 'ai21', 'mistralai', 'cohere', 'perplexity', 'groq', 'chutes', 'siliconflow',
         'minimax', 'electronhub', 'nanogpt', 'deepseek', 'aimlapi', 'xai', 'pollinations', 'moonshot', 'fireworks',
@@ -119,6 +166,9 @@ export const CONNECTION_PROMPT_POST_PROCESSING = setting('connection/prompt_post
         option('single', text`One user message, no tools`),
     ]),
     tags: ['connection', 'service'],
+    links: [
+        link(text`About prompt processing`, 'https://docs.sillytavern.app/usage/api-connections/openai/#prompt-post-processing'),
+    ],
     help: text`Reshapes the messages before they are sent, for services that need it.`,
     default: '',
     connection: 'option',
@@ -250,6 +300,10 @@ export const CONNECTION_VERTEXAI_AUTH_MODE = setting('connection/vertexai/auth_m
         option('full', text`Service account`),
     ]),
     tags: ['connection', 'service'],
+    links: [
+        link(text`Express mode`, 'https://cloud.google.com/vertex-ai/generative-ai/docs/start/express-mode/overview'),
+        link(text`Service account sign-in`, 'https://cloud.google.com/vertex-ai/docs/authentication'),
+    ],
     backends: ['vertexai'],
     default: 'express',
     connection: 'option',
@@ -258,6 +312,9 @@ export const CONNECTION_VERTEXAI_REGION = setting('connection/vertexai/region', 
     label: text`Region`,
     control: line(),
     tags: ['connection', 'service'],
+    links: [
+        link(text`Regions and their models`, 'https://cloud.google.com/vertex-ai/generative-ai/docs/learn/locations'),
+    ],
     backends: ['vertexai'],
     default: 'us-central1',
     connection: 'option',
@@ -285,6 +342,9 @@ export const CONNECTION_WORKERS_AI_ACCOUNT_ID = setting('connection/workers_ai/a
     label: text`Account`,
     control: line(),
     tags: ['connection', 'service'],
+    links: [
+        link(text`Find your account ID`, 'https://dash.cloudflare.com/?to=/:account/workers-and-pages'),
+    ],
     backends: ['workers_ai'],
     default: '',
     connection: 'option',

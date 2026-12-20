@@ -642,6 +642,8 @@ test("edits a preset's statements when named, not the range's top level", async 
     expect(v.safeParse(actions['settings.statements.add'], { statement, level: 'user' }).success).toBe(false);
 });
 
+const OK_M = { state: 'ok', model: 'm', notes: [], balance: null, answer: null } as const;
+
 // A source listing `options`, keyed on `connection/url`; counts its fetches. Saves, renames and removes in `options`.
 function fakeSource(options: { value: string; label: string }[]) {
     const fetches: string[] = [];
@@ -700,15 +702,17 @@ test("a pick's options come from its source in the registry, fetched once per ke
 
 test('the status is checked again when the settings it reads change, and a later read of the tab wins', async () => {
     const runs: string[] = [];
+    const forces: boolean[] = [];
     const w = world({
         settleMs: 20,
         status: {
             tag: 'connection',
             key: ({ values }) => String(values['connection/url'] ?? ''),
-            run: async ({ values }) => {
+            run: async ({ values, force }) => {
                 const url = String(values['connection/url'] ?? '');
                 runs.push(url);
-                return url === 'http://down' ? { state: 'failed', error: 'Unreachable.' } : { state: 'ok', model: 'm' };
+                forces.push(force);
+                return url === 'http://down' ? { state: 'failed', error: 'Unreachable.' } : OK_M;
             },
         },
     });
@@ -716,7 +720,7 @@ test('the status is checked again when the settings it reads change, and a later
     const up = await w.parts();
     expect(up.map((part) => part.status)).toEqual([
         { tag: 'connection', status: { state: 'checking' } },
-        { tag: 'connection', status: { state: 'ok', model: 'm' } },
+        { tag: 'connection', status: OK_M },
     ]);
     w.levels.user['connection/url'] = 'http://typing';
     const superseded = w.parts();
@@ -728,14 +732,18 @@ test('the status is checked again when the settings it reads change, and a later
     await w.parts();
     expect(runs, 'a failed check is made again on the next read').toEqual(['http://up', 'http://down', 'http://down']);
     w.levels.user['connection/url'] = 'http://up';
-    expect((await w.parts()).map((part) => part.status?.status)).toEqual([{ state: 'ok', model: 'm' }]);
+    expect((await w.parts()).map((part) => part.status?.status)).toEqual([OK_M]);
     expect(await w.act('settings.live.recheck', {})).toEqual({ changed: ['settings.live'] });
-    expect((await w.parts()).map((part) => part.status?.status)).toEqual([
-        { state: 'checking' },
-        { state: 'ok', model: 'm' },
-    ]);
+    expect((await w.parts()).map((part) => part.status?.status)).toEqual([{ state: 'checking' }, OK_M]);
     expect(runs.at(-1), 'checked again with unchanged settings').toBe('http://up');
     expect(runs).toHaveLength(4);
+    expect(forces, 'no read so far was asked for by the user').not.toContain(true);
+    await w.act('settings.live.recheck', { force: true });
+    await w.parts();
+    expect(forces.at(-1), 'a user’s recheck reaches the sources').toBe(true);
+    await w.act('settings.live.recheck', {});
+    await w.parts();
+    expect(forces.at(-1), 'once').toBe(false);
 });
 
 test('a source that edits saves a typed value and sets it, renames and removes, and its options are fetched again', async () => {
@@ -764,4 +772,23 @@ test('a source that edits saves a typed value and sets it, renames and removes, 
     expect(await w.act('settings.pick.create', { setting: 'connection/model', level: 'user', value: 'm' })).toEqual({
         rejected: 'There is no such list.',
     });
+});
+
+test('a source is given the pick’s field, with the slot its declaration names', async () => {
+    const seen: (string | undefined)[] = [];
+    const w = world({
+        settleMs: 1,
+        sources: {
+            secrets: {
+                key: (_at, field) => field.setting,
+                options: async (_at, field) => {
+                    seen.push(`${field.setting}:${field.slot ?? ''}`);
+                    return [];
+                },
+            },
+        },
+    });
+    Object.assign(w.connection, { api: 'openai', source: 'openai', backend: 'openai', mode: 'chat' });
+    await w.parts();
+    expect(seen.sort()).toEqual(['connection/proxy_password:api_key_proxy', 'connection/secret:']);
 });

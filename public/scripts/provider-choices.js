@@ -1,5 +1,4 @@
-// Choices of the OpenRouter and NanoGPT connection options, shared by the drawers and the server's pick sources
-// (src/pick-sources.js).
+// Fixed choices of connection settings, shared by the drawers and the server's pick sources (src/pick-sources.js).
 
 /**
  * List of OpenRouter providers.
@@ -332,3 +331,15 @@ export const OPENROUTER_QUANTIZATIONS = Object.freeze([
     { value: 'fp32', label: 'Floating point (32 bit)' },
     { value: 'unknown', label: 'Unknown' },
 ]);
+
+/**
+ * `connection/model` choices of connection types whose service lists no models.
+ * @type {Readonly<Record<string, readonly { value: string, label: string }[]>>}
+ */
+export const MODEL_CHOICES = Object.freeze({
+    novel: Object.freeze([
+        { value: 'clio-v1', label: 'Clio' },
+        { value: 'kayra-v1', label: 'Kayra' },
+        { value: 'llama-3-erato-v1', label: 'Erato' },
+    ]),
+});

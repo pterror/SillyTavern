@@ -30,7 +30,8 @@ test('a chat completion check gives the model list and the chosen model', async 
     try {
         const connection = connectionOf({ 'connection/type': 'openai_compatible', 'connection/mode': 'chat', 'connection/url': `${backend.url}/v1`, 'connection/model': 'm2' });
         const checked = await checkConnection(directories, connection, namesOf);
-        assert.deepEqual(checked, { ok: true, model: 'm2', models: [{ id: 'm1' }, { id: 'm2', context_length: 9000 }], error: null });
+        const answer = { data: [{ id: 'm1' }, { id: 'm2', context_length: 9000 }] };
+        assert.deepEqual({ ...checked, answer: checked.answer?.body }, { ok: true, model: 'm2', models: answer.data, error: null, notes: [], answer });
     } finally {
         await backend.close();
     }
@@ -56,8 +57,39 @@ test('a failed check says why', async () => {
         const checked = await checkConnection(directories, connection, namesOf);
         assert.equal(checked.ok, false);
         assert.equal(typeof checked.error, 'string');
-        assert.deepEqual(await checkConnection(directories, connectionOf({}), namesOf), { ok: false, model: null, models: [], error: 'No service is chosen.' });
+        assert.deepEqual(await checkConnection(directories, connectionOf({}), namesOf), { ok: false, model: null, models: [], error: 'No service is chosen.', notes: [], answer: null });
     } finally {
         await backend.close();
     }
+});
+
+test('a service without a status check is connected by a chosen key, and a reverse proxy is noted', async () => {
+    const keyless = await checkConnection(directories, connectionOf({ 'connection/type': 'claude' }), namesOf);
+    assert.deepEqual([keyless.ok, keyless.error], [false, 'No API key is chosen.']);
+    const keyed = await checkConnection(directories, connectionOf({ 'connection/type': 'claude', 'connection/secret': 'some-id', 'connection/model': 'claude-x' }), namesOf);
+    assert.equal(keyed.ok, true);
+    assert.equal(keyed.model, 'claude-x');
+    assert.match(keyed.notes[0], /no status check/);
+    const proxied = await checkConnection(directories, connectionOf({ 'connection/type': 'claude', 'connection/url': 'http://127.0.0.1:9/proxy' }), namesOf);
+    assert.equal(proxied.ok, true, 'a reverse proxy stands in for the key');
+    assert.ok(proxied.notes.some(note => /reverse proxy/.test(note)));
+});
+
+test('an OpenAI-compatible chat check that fails still connects, with the failure as a note', async () => {
+    const backend = await serve(() => ({ error: true }), 500);
+    try {
+        const connection = connectionOf({ 'connection/type': 'openai_compatible', 'connection/mode': 'chat', 'connection/url': `${backend.url}/v1` });
+        const checked = await checkConnection(directories, connection, async () => /** @type {any} */ ({}));
+        assert.equal(checked.ok, true);
+        assert.equal(checked.notes.length, 1);
+    } finally {
+        await backend.close();
+    }
+});
+
+test('the proxy password is sent instead of the API key while a reverse proxy is set', () => {
+    const values = { 'connection/type': 'openai', 'connection/secret': 'key-id', 'connection/proxy_password': 'proxy-id' };
+    assert.equal(connectionOf(values).secret, 'key-id', 'no proxy address');
+    assert.equal(connectionOf({ ...values, 'connection/url': 'http://proxy/v1' }).secret, 'proxy-id');
+    assert.equal(connectionOf({ ...values, 'connection/type': 'openai_compatible', 'connection/url': 'http://own/v1' }).secret, 'key-id', 'a type whose address is its own server');
 });

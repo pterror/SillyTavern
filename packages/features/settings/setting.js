@@ -12,6 +12,8 @@
 /** @typedef {import('./settings-index.js').Control} Control */
 /** @typedef {import('./settings-index.js').Option} Option */
 /** @typedef {import('./settings-index.js').Source} Source */
+/** @typedef {import('./settings-index.js').Link} Link */
+/** @typedef {import('./settings-index.js').Backend} Backend */
 /** @typedef {import('./settings-index.js').Editor} Editor */
 /** @typedef {import('./settings-index.js').SettingData} SettingData */
 /** @typedef {import('./settings-index.js').Predicate} Predicate */
@@ -260,10 +262,22 @@ export const list = () => Object.freeze({ kind: 'list' });
 
 /**
  * @param {Source} from
- * @param {{ many?: boolean }} [options]
+ * @param {{ many?: boolean, slot?: string }} [options] `slot`: for `secrets`, the `SECRET_KEYS` entry
+ *   (public/scripts/secrets.js) listed and saved to, instead of the connection type's
  * @returns {Control}
  */
-export const pick = (from, { many = false } = {}) => Object.freeze({ kind: 'pick', from, many });
+export const pick = (from, { many = false, slot } = {}) =>
+    Object.freeze({ kind: 'pick', from, many, ...(slot === undefined ? {} : { slot }) });
+
+/**
+ * A page link shown under a setting, for `backends` only if given.
+ * @param {Text} label
+ * @param {string} url
+ * @param {readonly Backend[]} [backends]
+ * @returns {Link}
+ */
+export const link = (label, url, backends) =>
+    Object.freeze({ label, url, ...(backends === undefined ? {} : { backends }) });
 
 /**
  * @param {Editor} of

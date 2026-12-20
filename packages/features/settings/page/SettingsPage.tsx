@@ -29,11 +29,23 @@ function PageStatus(props: { tag: PageTag }) {
     };
     return (
         <Show when={status()}>
-            {(shown) => (
-                <div class="settings_status" data-state={shown().state} role="status">
-                    {statusText(shown(), t)}
-                </div>
-            )}
+            {(shown) => {
+                const ok = () => {
+                    const current = shown();
+                    return current.state === 'ok' ? current : undefined;
+                };
+                return (
+                    <div class="settings_status" data-state={shown().state} role="status">
+                        <div class="settings_status_text">{statusText(shown(), t)}</div>
+                        <Show when={ok()?.balance}>
+                            {(balance) => <div class="settings_status_balance">{balance()}</div>}
+                        </Show>
+                        <For each={ok()?.notes ?? []}>
+                            {(note) => <small class="settings_status_note">{note}</small>}
+                        </For>
+                    </div>
+                );
+            }}
         </Show>
     );
 }

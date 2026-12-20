@@ -10,7 +10,7 @@ import { mockOutgoing } from '../tests/util/outgoing-mock.js';
 // The server reaches pick-sources.js through ui-wiring.js, which reads its exports as it loads; entering the import
 // cycle (chat-completions.js -> … -> ui-wiring.js -> pick-sources.js) at pick-sources.js would read them too early.
 await import('./ui-wiring.js');
-const { connectionStatus, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } = await import('./pick-sources.js');
+const { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } = await import('./pick-sources.js');
 const { SecretManager } = await import('./endpoints/secrets.js');
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'pick-sources-test-'));
@@ -21,35 +21,37 @@ afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
  * @param {string} [handle]
  * @returns {import('@st/settings/server').LiveContext}
  */
-const at = (values, handle = 'u') => /** @type {any} */ ({ context: { user: { handle, directories: { root, backups: root } } }, owner: null, values });
+const SECRET_FIELD = /** @type {any} */ ({ setting: 'connection/secret' });
+
+const at = (values, handle = 'u') => /** @type {any} */ ({ context: { user: { handle, directories: { root, backups: root } } }, owner: null, values, force: false });
 
 test('secrets lists the type’s keys by label, saves a typed key under the type’s entry, renames and removes', async () => {
     const custom = at({ 'connection/type': 'openai_compatible', 'connection/mode': 'chat' });
-    assert.deepEqual(await secretsSource.options(custom), []);
-    const made = await secretsSource.create?.(custom, 'sk-0123456789abcdef');
+    assert.deepEqual(await secretsSource.options(custom, SECRET_FIELD), []);
+    const made = await secretsSource.create?.(custom, 'sk-0123456789abcdef', SECRET_FIELD);
     assert.ok(made && 'value' in made);
     const state = new SecretManager(/** @type {any} */ ({ root })).getSecretState();
     assert.equal(state.api_key_custom?.[0]?.id, made.value);
     assert.equal(state.api_key_generic, null, 'text mode keeps its keys apart');
-    const listed = await secretsSource.options(custom);
+    const listed = await secretsSource.options(custom, SECRET_FIELD);
     assert.equal(listed.length, 1);
     assert.ok(!listed[0].label.includes('0123456789'), 'the label holds no part of the key');
-    assert.equal(await secretsSource.rename?.(custom, made.value, 'Work'), null);
-    assert.deepEqual(await secretsSource.options(custom), [{ value: made.value, label: 'Work' }]);
-    assert.equal(await secretsSource.remove?.(at({ 'connection/type': 'openai' }), made.value), 'There is no such key.');
-    assert.equal(await secretsSource.remove?.(custom, made.value), null);
-    assert.deepEqual(await secretsSource.options(custom), []);
+    assert.equal(await secretsSource.rename?.(custom, made.value, 'Work', SECRET_FIELD), null);
+    assert.deepEqual(await secretsSource.options(custom, SECRET_FIELD), [{ value: made.value, label: 'Work' }]);
+    assert.equal(await secretsSource.remove?.(at({ 'connection/type': 'openai' }), made.value, SECRET_FIELD), 'There is no such key.');
+    assert.equal(await secretsSource.remove?.(custom, made.value, SECRET_FIELD), null);
+    assert.deepEqual(await secretsSource.options(custom, SECRET_FIELD), []);
 });
 
 test('a Vertex AI service account is checked before it is saved, and labeled with its client email', async () => {
     const full = at({ 'connection/type': 'vertexai', 'connection/vertexai/auth_mode': 'full' });
-    assert.deepEqual(await secretsSource.create?.(full, '{nope'), { rejected: 'The service account isn’t valid JSON.' });
-    assert.deepEqual(await secretsSource.create?.(full, JSON.stringify({ type: 'service_account', project_id: 'p' })), { rejected: 'The service account lacks private_key, client_email, client_id.' });
+    assert.deepEqual(await secretsSource.create?.(full, '{nope', SECRET_FIELD), { rejected: 'The service account isn’t valid JSON.' });
+    assert.deepEqual(await secretsSource.create?.(full, JSON.stringify({ type: 'service_account', project_id: 'p' }), SECRET_FIELD), { rejected: 'The service account lacks private_key, client_email, client_id.' });
     const account = { type: 'service_account', project_id: 'p', private_key: 'k', client_email: 'bot@p.iam', client_id: '1' };
-    const made = await secretsSource.create?.(full, JSON.stringify(account));
+    const made = await secretsSource.create?.(full, JSON.stringify(account), SECRET_FIELD);
     assert.ok(made && 'value' in made);
-    assert.deepEqual(await secretsSource.options(full), [{ value: made.value, label: 'bot@p.iam' }]);
-    assert.deepEqual(await secretsSource.options(at({ 'connection/type': 'vertexai' })), [], 'express mode lists API keys');
+    assert.deepEqual(await secretsSource.options(full, SECRET_FIELD), [{ value: made.value, label: 'bot@p.iam' }]);
+    assert.deepEqual(await secretsSource.options(at({ 'connection/type': 'vertexai' }), SECRET_FIELD), [], 'express mode lists API keys');
 });
 
 test('the status and the model list come from one status check, which a skipped check doesn’t make', async () => {
@@ -67,7 +69,8 @@ test('the status and the model list come from one status check, which a skipped 
         const checked = [];
         const models = modelsSource((_at, check) => checked.push(check.ok));
         const [status, options] = await Promise.all([connectionStatus.run(at(values, 'v')), models.options(at(values, 'v'))]);
-        assert.deepEqual(status, { state: 'ok', model: 'm1' }, 'the loaded model');
+        assert.deepEqual(status.state === 'ok' && [status.model, status.notes, status.balance], ['m1', [], null], 'the loaded model');
+        assert.ok(status.state === 'ok' && Array.isArray(/** @type {any} */ (status.answer)?.body?.data), 'the status route’s reply, for the drawers');
         assert.deepEqual(options, [{ value: 'm1', label: 'Model one' }, { value: 'm2', label: 'm2' }]);
         assert.deepEqual(checked, [true]);
         const checking = requests;
@@ -112,6 +115,62 @@ test('OpenRouter and NanoGPT providers are those serving the model, fetched by t
         assert.deepEqual(await nanoGptProvidersSource.options(nano('chosen-model')), [{ value: '', label: 'Auto' }, { value: 'akash', label: 'Akash' }, { value: 'new-one', label: 'new-one' }]);
         assert.deepEqual(await nanoGptProvidersSource.options(nano('fixed-model')), [{ value: '', label: 'Auto' }]);
         assert.equal(asked.length, 4);
+    } finally {
+        restore();
+    }
+});
+
+test('OpenRouter: models sorted and grouped by chat/sort_models and chat/group_models, and the balance with the status', async () => {
+    /** @type {string[]} */
+    const asked = [];
+    const restore = await mockOutgoing(async input => {
+        const url = String(input);
+        asked.push(url);
+        if (url.endsWith('/credits')) return Response.json({ data: { total_credits: 10, total_usage: 2.5 } });
+        if (url.includes('/models')) {
+            return Response.json({ data: [
+                { id: 'b/small', name: 'B: Small', context_length: 8000 },
+                { id: 'a/big', name: 'A: Big', context_length: 200000 },
+                { id: 'b/large', name: 'B: Large', context_length: 128000 },
+            ] });
+        }
+        return new Response('', { status: 404 });
+    });
+    try {
+        const id = new SecretManager(/** @type {any} */ ({ root, backups: root })).writeSecret('api_key_openrouter', 'sk-or-test', 'test');
+        const values = { 'connection/type': 'openrouter', 'connection/mode': 'chat', 'connection/secret': id, 'chat/sort_models': 'context_length', 'chat/group_models': true };
+        const models = modelsSource();
+        const [status, options] = await Promise.all([connectionStatus.run(at(values, 'or')), models.options(at(values, 'or'), /** @type {any} */ ({}))]);
+        assert.equal(status.state === 'ok' && status.balance, '$7.50 of $10.00 credits left');
+        assert.deepEqual(options, [
+            { value: 'a/big', label: 'A: Big', group: 'a' },
+            { value: 'b/large', label: 'B: Large', group: 'b' },
+            { value: 'b/small', label: 'B: Small', group: 'b' },
+        ]);
+        assert.notEqual(models.key(at(values), /** @type {any} */ ({})), models.key(at({ ...values, 'chat/sort_models': 'alphabetically' }), /** @type {any} */ ({})), 'sorting is part of the key');
+    } finally {
+        restore();
+    }
+});
+
+test('NovelAI models are the declared table, with no status check', async () => {
+    const options = await modelsSource().options(at({ 'connection/type': 'novel' }), /** @type {any} */ ({}));
+    assert.deepEqual(options.map(option => option.value), ['clio-v1', 'kayra-v1', 'llama-3-erato-v1']);
+});
+
+test('a forced read asks AI Horde again instead of its cached model list', async () => {
+    let asked = 0;
+    const restore = await mockOutgoing(async () => {
+        asked++;
+        return Response.json([{ name: 'm', count: asked }]);
+    });
+    try {
+        await hordeModelsSource.options(at({}), /** @type {any} */ ({}));
+        const first = asked;
+        await hordeModelsSource.options(at({}), /** @type {any} */ ({}));
+        assert.equal(asked, first, 'cached');
+        await hordeModelsSource.options({ ...at({}), force: true }, /** @type {any} */ ({}));
+        assert.ok(asked > first, 'asked again when forced');
     } finally {
         restore();
     }

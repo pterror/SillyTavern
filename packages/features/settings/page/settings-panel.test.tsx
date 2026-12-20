@@ -769,9 +769,19 @@ test('the page whose tag the status check names shows the connection status as i
     );
     const status = () => host.querySelector('.settings_status');
     expect(status()?.getAttribute('data-state')).toBe('checking');
-    setLive({ picks: {}, status: { tag: 'connection', status: { state: 'ok', model: 'qwen' } } });
+    setLive({
+        picks: {},
+        status: {
+            tag: 'connection',
+            status: { state: 'ok', model: 'qwen', notes: ['Through a proxy.'], balance: '$3.00 left', answer: null },
+        },
+    });
     flushSync();
-    expect(status()?.textContent).toBe('Connected: qwen');
+    expect(status()?.querySelector('.settings_status_text')?.textContent).toBe('Connected: qwen');
+    expect(status()?.querySelector('.settings_status_balance')?.textContent).toBe('$3.00 left');
+    expect([...(status()?.querySelectorAll('.settings_status_note') ?? [])].map((note) => note.textContent)).toEqual([
+        'Through a proxy.',
+    ]);
     setLive({ picks: {}, status: { tag: 'connection', status: { state: 'failed', error: 'Unauthorized' } } });
     flushSync();
     expect(status()?.textContent).toBe('Not connected: Unauthorized');
@@ -862,4 +872,57 @@ test('a settings page asks for its options and status again when the window is f
     setActive(true);
     flushSync();
     expect(rechecks()).toBe(2);
+});
+
+test("a field shows its declaration's links for the connected backend", () => {
+    const { host, setCurrent } = mount(
+        viewOf({ api: compatibleChat }),
+        () => <SettingsPage tag="connection" levels={<LevelSlider />} />,
+        { ok: true },
+        NO_LIVE,
+    );
+    const links = () =>
+        [...host.querySelectorAll<HTMLAnchorElement>('.settings_links a')].map((link) => link.getAttribute('href'));
+    expect(links()).not.toContain('https://openrouter.ai/keys/');
+    expect(links()).toContain('https://docs.sillytavern.app/usage/api-connections/openai/#prompt-post-processing');
+    setCurrent(
+        viewOf({ api: { main: 'openai', source: 'openrouter', textgen: '', backend: 'openrouter', mode: 'chat' } }),
+    );
+    flushSync();
+    expect(links()).toContain('https://openrouter.ai/keys/');
+    const link = host.querySelector<HTMLAnchorElement>('.settings_links a[href="https://openrouter.ai/keys/"]');
+    expect([link?.target, link?.rel]).toEqual(['_blank', 'noopener noreferrer']);
+});
+
+test('a pick heads each run of options of one group with the group', () => {
+    const live: LiveView = {
+        picks: {
+            'connection/model': {
+                options: [
+                    { value: 'a/big', label: 'Big', group: 'a' },
+                    { value: 'b/large', label: 'Large', group: 'b' },
+                    { value: 'b/small', label: 'Small', group: 'b' },
+                ],
+                edits: false,
+                secret: false,
+            },
+        },
+        status: null,
+    };
+    const { host } = mount(
+        viewOf({
+            api: compatibleChat,
+            range: { from: 'default', to: 'user' },
+            values: { 'connection/type': 'openai_compatible' },
+        }),
+        () => <SettingsPage tag="connection" levels={<LevelSlider />} />,
+        { ok: true },
+        live,
+    );
+    typeInto(host, 'page_connection_model', '');
+    expect(
+        [...document.querySelectorAll('.settings_pick_option')].map(
+            (option) => option.querySelector('.settings_pick_group')?.textContent ?? null,
+        ),
+    ).toEqual(['a', 'b', null]);
 });

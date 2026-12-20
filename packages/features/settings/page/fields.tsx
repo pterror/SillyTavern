@@ -117,7 +117,15 @@ export function FieldBlock(props: {
     children: (field: FieldState) => JSX.Element;
 }) {
     const state = useField(props.id);
-    const { t } = useUi();
+    const { client, t } = useUi();
+    const view = client.view<SettingsView>(VIEW);
+    // The field's links for the connected backend.
+    const links = () => {
+        const backend = view()?.api.backend ?? '';
+        return (state.field.links ?? []).filter(
+            (each) => each.backends === undefined || (backend !== '' && each.backends.includes(backend)),
+        );
+    };
     return (
         <Show when={state.visible()}>
             <div
@@ -128,6 +136,17 @@ export function FieldBlock(props: {
                 title={state.source(t)}
             >
                 {props.children(state)}
+                <Show when={links().length > 0}>
+                    <div class="settings_links flex-container">
+                        <For each={links()}>
+                            {(each) => (
+                                <a href={each.url} target="_blank" rel="noopener noreferrer">
+                                    {t(each.label)}
+                                </a>
+                            )}
+                        </For>
+                    </div>
+                </Show>
                 <Show when={state.error()}>{(text) => <small class="settings_error">{text()}</small>}</Show>
             </div>
         </Show>
@@ -476,8 +495,18 @@ export function PickBox(props: { field: FieldState }) {
             });
         else set(value === TYPED ? text : value);
     };
+    // An option's group, shown on the first option of each run of the group.
+    const groupHeading = (value: string): string | undefined => {
+        const shown = options();
+        const at = shown.findIndex((option) => option.value === value);
+        const group = list()?.options?.find((option) => option.value === value)?.group;
+        const previous =
+            at > 0 ? list()?.options?.find((option) => option.value === shown[at - 1]!.value)?.group : undefined;
+        return group !== undefined && group !== previous ? group : undefined;
+    };
     const row = (value: string) => (
         <span class="settings_pick_option flex-container alignItemsCenter">
+            <Show when={groupHeading(value)}>{(group) => <small class="settings_pick_group">{group()}</small>}</Show>
             <span class="flex1">{options().find((option) => option.value === value)?.label ?? value}</span>
             <Show when={list()?.edits === true && value !== TYPED && value !== RENAMED}>
                 <button

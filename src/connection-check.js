@@ -1,4 +1,5 @@
 import { apiOf } from './connection.js';
+import { CONNECTION_TYPES } from '../public/scripts/connection-settings.js';
 import { knownModelName } from './backend-status.js';
 import { chatCompletionStatus } from './endpoints/backends/chat-completions.js';
 import { textCompletionStatus } from './endpoints/backends/text-completions.js';
@@ -13,9 +14,15 @@ import { hordeStatus } from './endpoints/horde.js';
  *   `connection/model`; null when unknown
  * @property {({ id: string } & Record<string, unknown>)[]} models the service's model list; [] when it gives none
  * @property {string | null} error why the check failed; null when `ok`
+ * @property {string[]} notes warnings that come with an `ok` check
+ * @property {import('./status-reply.js').StatusReply | null} answer the status route's reply; null when there was no
+ *   check
  */
 
 const NO_ANSWER = 'The service didn’t answer the status check.';
+const UNCHECKED = 'This service has no status check: the key is saved, but only a test message shows that it works.';
+const NO_LIST = 'The service didn’t send its model list.';
+const PROXIED = 'Requests go through the reverse proxy. A proxy you don’t run yourself can read your chats.';
 
 /**
  * @param {unknown} list
@@ -45,36 +52,69 @@ const messageOf = body => (typeof body?.message === 'string' ? body.message : ty
  * @returns {Promise<ConnectionCheck>}
  */
 export async function checkConnection(directories, connection, namesOf) {
-    const failed = (/** @type {any} */ body) => ({ ok: false, model: null, models: [], error: messageOf(body) ?? NO_ANSWER });
+    const known = connection.type === undefined ? undefined : CONNECTION_TYPES[connection.type];
+    const notes = known?.proxy && connection.url !== '' ? [PROXIED] : [];
+    const checked = await serviceCheck(directories, connection, namesOf);
+    if (!checked.ok && known?.unchecked) {
+        const keyed = connection.secret !== null || (known.proxy === true && connection.url !== '');
+        return keyed ? { ...checked, ok: true, error: null, model: connection.model === '' ? null : connection.model, notes: [UNCHECKED, ...notes] } : { ...checked, error: 'No API key is chosen.' };
+    }
+    if (!checked.ok && known?.optionalCheck !== undefined && known.optionalCheck === connection.mode) {
+        return { ...checked, ok: true, error: null, model: connection.model === '' ? null : connection.model, notes: [checked.error ?? NO_ANSWER, ...notes] };
+    }
+    return { ...checked, notes: [...checked.notes, ...notes] };
+}
+
+/**
+ * The status check of `connection`'s backend, as its status route runs it.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./connection.js').Connection} connection
+ * @param {() => Promise<import('./endpoints/macros.js').ScopeNames['names']>} namesOf
+ * @returns {Promise<ConnectionCheck>}
+ */
+async function serviceCheck(directories, connection, namesOf) {
+    /** @param {import('./status-reply.js').StatusReply} reply */
+    const failed = reply => ({ ok: false, model: null, models: [], error: messageOf(reply.body) ?? NO_ANSWER, notes: [], answer: reply });
+    /**
+     * @param {string | null} model
+     * @param {unknown} list
+     * @param {import('./status-reply.js').StatusReply} reply
+     */
+    const passed = (model, list, reply, notes = /** @type {string[]} */ ([])) => ({ ok: true, model, models: modelRecords(list), error: null, notes, answer: reply });
     const selected = connection.model === '' ? null : connection.model;
     switch (apiOf(connection)) {
         case 'openai': {
-            const { status, body } = await chatCompletionStatus(directories, connection, namesOf);
-            if (status >= 400 || body === undefined || body?.error) return failed(body);
-            const list = Array.isArray(body) ? body : Array.isArray(body.data) ? body.data : body.models;
-            return { ok: true, model: selected, models: modelRecords(list), error: null };
+            const reply = await chatCompletionStatus(directories, connection, namesOf);
+            const { status, body } = reply;
+            // `bypass`: the service answers, but its model list couldn't be had.
+            if (status < 400 && body?.bypass === true) return passed(selected, [], reply, [NO_LIST]);
+            if (status >= 400 || body === undefined || body?.error) return failed(reply);
+            return passed(selected, Array.isArray(body) ? body : Array.isArray(body.data) ? body.data : body.models, reply);
         }
         case 'textgenerationwebui': {
-            const { status, body } = await textCompletionStatus(directories, connection);
-            if (status >= 400 || body === undefined) return failed(body);
-            return { ok: true, model: knownModelName(body.result) ?? selected, models: modelRecords(body.data), error: null };
+            const reply = await textCompletionStatus(directories, connection);
+            const { status, body } = reply;
+            if (status >= 400 || body === undefined) return failed(reply);
+            return passed(knownModelName(body.result) ?? selected, body.data, reply);
         }
         case 'kobold': {
-            const { status, body } = await koboldStatus(connection);
-            if (status >= 400 || body === undefined || body.model === 'no_connection') return failed(body);
-            return { ok: true, model: knownModelName(body.model) ?? null, models: [], error: null };
+            const reply = await koboldStatus(connection);
+            const { status, body } = reply;
+            if (status >= 400 || body === undefined || body.model === 'no_connection') return failed(reply);
+            return passed(knownModelName(body.model) ?? null, [], reply);
         }
         case 'novel': {
-            const { status, body } = await novelStatus(directories, connection);
-            if (status >= 400 || body === undefined || body?.error) return failed(body);
-            return { ok: true, model: selected, models: [], error: null };
+            const reply = await novelStatus(directories, connection);
+            const { status, body } = reply;
+            if (status >= 400 || body === undefined || body?.error) return failed(reply);
+            return passed(selected, [], reply);
         }
         case 'koboldhorde': {
-            const { status, body } = await hordeStatus();
-            if (status >= 400 || body?.ok !== true) return failed(body);
-            return { ok: true, model: null, models: [], error: null };
+            const reply = await hordeStatus();
+            if (reply.status >= 400 || reply.body?.ok !== true) return failed(reply);
+            return passed(null, [], reply);
         }
         default:
-            return { ok: false, model: null, models: [], error: 'No service is chosen.' };
+            return { ok: false, model: null, models: [], error: 'No service is chosen.', notes: [], answer: null };
     }
 }

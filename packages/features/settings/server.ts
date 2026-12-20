@@ -113,21 +113,27 @@ export type Ports = {
 };
 
 // The tab's settings at its range (by setting name, defaults included), as pick sources and the status check read them.
-export type LiveContext = { context: ViewContext; owner: ChatOwner | null; values: Record<string, unknown> };
+// `force`: the user asked for a fresh check (`settings.live.recheck` with `force`); sources skip their own caches.
+export type LiveContext = {
+    context: ViewContext;
+    owner: ChatOwner | null;
+    values: Record<string, unknown>;
+    force: boolean;
+};
 
-// Where a `pick` (settings-index.d.ts `Source`) gets its options.
+// Where a `pick` (settings-index.d.ts `Source`) gets its options. `field`: the pick's page field (`slot` and the like).
 export type PickSource = {
     // Equal keys give equal options: they are fetched again only when the key changes.
-    key(at: LiveContext): string;
+    key(at: LiveContext, field: Field): string;
     // Rejects when the options can't be had; none are listed then, and the next read asks again.
-    options(at: LiveContext): Promise<readonly PickOption[]>;
+    options(at: LiveContext, field: Field): Promise<readonly PickOption[]>;
     // Typed values are secrets: drawn masked and never matched against options.
     secret?: true;
     // Saves typed `value` as a new option: the value to set, or a rejection reason.
-    create?(at: LiveContext, value: string): Promise<{ value: string } | { rejected: string }>;
+    create?(at: LiveContext, value: string, field: Field): Promise<{ value: string } | { rejected: string }>;
     // Resolve to a rejection reason, or null on success.
-    rename?(at: LiveContext, value: string, label: string): Promise<string | null>;
-    remove?(at: LiveContext, value: string): Promise<string | null>;
+    rename?(at: LiveContext, value: string, label: string, field: Field): Promise<string | null>;
+    remove?(at: LiveContext, value: string, field: Field): Promise<string | null>;
 };
 
 // The connection's status check, shown on page tag `tag`'s page. Equal keys give equal results, except that a
@@ -394,6 +400,8 @@ export function settingsFeature(
     // Per user, results by job key; a pending fetch keeps its promise so reads share it. A failed fetch isn't kept, so
     // the next read tries again.
     const results = new Map<string, Map<string, { value?: unknown; pending?: Promise<Fetched> }>>();
+    // Users who asked for a forced recheck that no read has done yet.
+    const forced = new Set<string>();
     // Per tab session, the number of its latest LIVE_VIEW read.
     const reads = new Map<string, number>();
     const resultsOf = (user: User) => {
@@ -428,6 +436,7 @@ export function settingsFeature(
             context,
             owner,
             values: { ...ports.defaults(), ...settingsView.values },
+            force: false,
             view: {
                 main: connection.api,
                 source: connection.source,
@@ -438,7 +447,7 @@ export function settingsFeature(
         };
     };
     // Shown picks whose source the app has, by setting name.
-    const picksOf = (api: SettingsView['api']): { name: string; from: Source; source: PickSource }[] =>
+    const picksOf = (api: SettingsView['api']): { name: string; from: Source; source: PickSource; field: Field }[] =>
         Object.keys(SETTINGS).flatMap((name) => {
             const field = pageFieldOf(name);
             const from = field?.source;
@@ -447,7 +456,7 @@ export function settingsFeature(
             if (field.mode !== undefined && field.mode !== api.mode) return [];
             if (field.backends !== undefined && (api.backend === '' || !field.backends.includes(api.backend)))
                 return [];
-            return [{ name, from, source }];
+            return [{ name, from, source, field }];
         });
 
     async function* readLive(context: ViewContext): AsyncGenerator<LiveView> {
@@ -469,12 +478,12 @@ export function settingsFeature(
                         (error: unknown) => ({ value: { state: 'failed', error: failure(error) }, failed: true }),
                     ),
             });
-        const picks = picksOf(at.view).map(({ name, from, source }) => {
-            const key = `${from}\u0000${source.key(at)}`;
+        const picks = picksOf(at.view).map(({ name, from, source, field }) => {
+            const key = `${from}\u0000${name}\u0000${source.key(at, field)}`;
             jobs.push({
                 key,
                 run: () =>
-                    source.options(at).then(
+                    source.options(at, field).then(
                         (value) => ({ value, failed: false }),
                         () => ({ value: [], failed: true }),
                     ),
@@ -505,6 +514,7 @@ export function settingsFeature(
         if (missing.length === 0) return;
         await new Promise((resolve) => setTimeout(resolve, settleMs));
         if (reads.get(context.session) !== read) return;
+        at.force = forced.delete(context.user.handle);
         const pending = new Map(
             missing.map(({ key, run }) => [
                 key,
@@ -684,8 +694,9 @@ export function settingsFeature(
                 );
                 return refused === null ? { changed: [VIEW, LIVE_VIEW, ...followRange] } : { rejected: refused };
             },
-            'settings.live.recheck': async (context) => {
+            'settings.live.recheck': async (context, { force }) => {
                 results.delete(context.user.handle);
+                if (force === true) forced.add(context.user.handle);
                 return { changed: [LIVE_VIEW] };
             },
             'settings.pick.create': async (context, { setting, level, value }) => {
@@ -695,7 +706,7 @@ export function settingsFeature(
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
                 const at = await liveAt(context, range);
-                const created = await pick.source.create(at, value);
+                const created = await pick.source.create(at, value, pick.field);
                 results.delete(context.user.handle);
                 if ('rejected' in created) return { rejected: created.rejected };
                 const current = at.values[setting];
@@ -710,14 +721,14 @@ export function settingsFeature(
                 if (typeof pick === 'string') return { rejected: pick };
                 if (pick.source.rename === undefined) return { rejected: 'This list’s entries can’t be renamed.' };
                 const at = await liveAt(context, await tabRange(context));
-                return edited(context, await pick.source.rename(at, value, label));
+                return edited(context, await pick.source.rename(at, value, label, pick.field));
             },
             'settings.pick.remove': async (context, { setting, value }) => {
                 const pick = pickOf(setting);
                 if (typeof pick === 'string') return { rejected: pick };
                 if (pick.source.remove === undefined) return { rejected: 'This list’s entries can’t be removed.' };
                 const at = await liveAt(context, await tabRange(context));
-                return edited(context, await pick.source.remove(at, value));
+                return edited(context, await pick.source.remove(at, value, pick.field));
             },
             'settings.range': async (context, range) => {
                 const present = await ports.levels(context, await ownerOf(context));
