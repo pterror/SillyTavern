@@ -8,8 +8,10 @@ import { textServerOf } from './textgen-backend-resolve.js';
 import { bundledStatements } from './bundled-presets.js';
 import { MODEL_LEVEL } from './settings-cascade.js';
 
-// Model to bundled template matching, from upstream's `public/scripts/chat-templates.js` (`hash_derivations`,
-// `substr_derivations`; removed here in 30791c70c). Upstream matched instruct and context templates only.
+// Model to bundled template matching. By chat template: upstream's `public/scripts/chat-templates.js`
+// (`hash_derivations`, `substr_derivations`; removed here in 30791c70c), which named instruct and context templates.
+// By model name (BY_NAME): model family naming, for servers that report no chat template. A match also names the
+// reasoning template (`REASONING`); system prompts don't depend on the model.
 
 /**
  * Bundled instruct and context template name by SHA-256 of the model's chat template, as llama.cpp reports it
@@ -68,8 +70,47 @@ const BY_MARKERS = Object.freeze([
     ['ChatML', ['<|im_start|>user', '<|im_start|>assistant', '<|im_end|>']],
 ]);
 
-/** Sections of the bundled templates a match names; a template missing from one gives nothing there. */
-const MATCHED_SECTIONS = Object.freeze(['template.instruct', 'template.context']);
+/**
+ * Bundled instruct and context template by model name (lowercase), first match: model family naming. A name ending
+ * in a digit after a family is a different family (`llama-34b` isn't Llama 3).
+ * @type {readonly (readonly [RegExp, string])[]}
+ */
+const BY_NAME = Object.freeze([
+    [/gpt-?oss/, 'OpenAI Harmony'],
+    [/llama-?3(?![0-9])/, 'Llama 3 Instruct'],
+    [/llama-?4(?![0-9])/, 'Llama 4 Instruct'],
+    [/gemma-?4(?![0-9])/, 'Gemma 4'],
+    [/gemma/, 'Gemma 2'],
+    // Mistral's tokenizer versions: 7B v0.1-v0.3 and Mixtral V1-V3, Nemo V3 Tekken, Large 2411 V7, later models V7
+    // Tekken.
+    [/mixtral|mistral-?7b/, 'Mistral V2 & V3'],
+    [/nemo/, 'Mistral V3-Tekken'],
+    [/mistral-?large-?(instruct-?)?2411|pixtral-?large/, 'Mistral V7'],
+    [/mistral|magistral|devstral|ministral/, 'Mistral V7-Tekken'],
+    [/qwen|qwq/, 'ChatML'],
+    [/deepseek/, 'DeepSeek-V2.5'],
+    [/glm/, 'GLM-4'],
+    [/kimi/, 'Moonshot AI'],
+    [/(^|[^a-z])phi/, 'Phi'],
+]);
+
+/**
+ * Bundled reasoning template of a match not named alike; a match without one gives no reasoning template.
+ * @type {Readonly<Record<string, string>>}
+ */
+const REASONING = Object.freeze({ 'DeepSeek-V2.5': 'DeepSeek' });
+/** Models whose ChatML replies reason in `<think>`, as DeepSeek's do. */
+const THINKS = /qwq|qwen-?3/;
+
+/**
+ * Name of the bundled instruct and context templates matching a model name, or null.
+ * @param {string} model a model id or file path
+ * @returns {string | null}
+ */
+export function templateOfModelName(model) {
+    const name = model.slice(model.lastIndexOf('/') + 1).toLowerCase();
+    return BY_NAME.find(([pattern]) => pattern.test(name))?.[1] ?? null;
+}
 
 /** Text completion types whose server reports the model's chat template at `/props`. */
 const REPORTS_CHAT_TEMPLATE = Object.freeze([TEXTGEN_TYPES.LLAMACPP, TEXTGEN_TYPES.KOBOLDCPP]);
@@ -93,6 +134,8 @@ export function templateOfChatTemplate(chatTemplate) {
 
 /** @type {Map<string, string | null>} chat template by `serverKey`; null if the server reports none */
 const chatTemplates = new Map();
+/** @type {Map<string, string>} the model a server reported serving, by `serverKey` */
+const servedModels = new Map();
 let chatTemplatesChanged = 0;
 
 /** @param {TemplateServer} server */
@@ -117,8 +160,22 @@ export function chatTemplatesVersion() {
     return chatTemplatesChanged;
 }
 
+/**
+ * Records the model a status check found the server serving, for servers whose connection names none.
+ * @param {TemplateServer} server
+ * @param {string | null} model
+ */
+export function rememberServedModel(server, model) {
+    const key = serverKey(server);
+    if ((servedModels.get(key) ?? null) === model) return;
+    if (model === null) servedModels.delete(key);
+    else servedModels.set(key, model);
+    chatTemplatesChanged++;
+}
+
 export function clearChatTemplateMemory() {
     chatTemplates.clear();
+    servedModels.clear();
     chatTemplatesChanged++;
 }
 
@@ -141,17 +198,25 @@ export async function learnChatTemplate(directories, server, { again = false } =
 }
 
 /**
- * The MODEL_LEVEL place for a connection: the bundled templates its server's chat template matches. Null if the
- * chat template isn't known or matches none.
+ * The MODEL_LEVEL place for a text completion connection: the bundled instruct, context and reasoning templates its
+ * server's chat template matches, else those its model name matches (the connection's, else the one the server
+ * reported serving). Null if neither matches.
  * @param {import('./connection.js').Connection} connection
  * @returns {import('./settings-cascade.js').Place | null}
  */
 export function modelPlaceOf(connection) {
     const server = textServerOf(connection);
-    if (!server || !REPORTS_CHAT_TEMPLATE.includes(server.type)) return null;
-    const chatTemplate = chatTemplates.get(serverKey({ ...server, model: connection.model }));
-    const name = typeof chatTemplate === 'string' ? templateOfChatTemplate(chatTemplate) : null;
+    if (!server) return null;
+    const key = serverKey({ ...server, model: connection.model });
+    const chatTemplate = chatTemplates.get(key);
+    const model = connection.model || servedModels.get(key) || '';
+    const name = (typeof chatTemplate === 'string' ? templateOfChatTemplate(chatTemplate) : null) ?? templateOfModelName(model);
     if (name === null) return null;
-    const statements = MATCHED_SECTIONS.flatMap(section => bundledStatements(section, name) ?? []);
+    const reasoning = Object.hasOwn(REASONING, name) ? REASONING[name] : name === 'ChatML' && THINKS.test(model.toLowerCase()) ? 'DeepSeek' : name;
+    const statements = [
+        ...bundledStatements('template.instruct', name) ?? [],
+        ...bundledStatements('template.context', name) ?? [],
+        ...bundledStatements('template.reasoning', reasoning) ?? [],
+    ];
     return statements.length ? { level: MODEL_LEVEL, id: name, statements } : null;
 }

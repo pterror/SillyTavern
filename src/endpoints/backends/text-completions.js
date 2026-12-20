@@ -20,7 +20,7 @@ import { carriedSettings } from '../settings.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createLlamaCppPropsCheck, llamaCppPropsModelName } from '../../llamacpp-props.js';
 import { createStoredCounter, writeBack } from '../../token-count-store.js';
-import { fetchTextgenStatus, lookupBackendModel, rememberRemoteTokenization } from '../../backend-status.js';
+import { fetchTextgenStatus, knownModelName, lookupBackendModel, rememberRemoteTokenization } from '../../backend-status.js';
 import { rememberOpenRouterModels } from '../../openrouter-models.js';
 import { readTextCompletionConnection, resolveTextCompletionGenerationInput } from '../../text-completion-generation-input.js';
 import { createTextCompletionParameters } from '../../text-completion-parameters.js';
@@ -38,7 +38,7 @@ import { chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
-import { learnChatTemplate, rememberChatTemplate } from '../../model-templates.js';
+import { learnChatTemplate, rememberChatTemplate, rememberServedModel } from '../../model-templates.js';
 
 export const router = express.Router();
 
@@ -339,6 +339,7 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
             rememberOpenRouterModels(status.data);
         }
 
+        rememberServedModel({ ...backend, model: connection.model }, knownModelName(status.result));
         await learnChatTemplate(request.user.directories, { ...backend, model: connection.model }, { again: true });
 
         if (status.supportsTokenization) {
