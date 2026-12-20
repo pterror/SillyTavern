@@ -8,6 +8,9 @@
 //   first write of the field. Restored as the import holds it: a user statement, else the import's preset switched on
 //   first at the user level (removing the user's statement), else the default
 // - user-level connection settings that differ are the user's current choice and are left
+// And in every user folder with a store/, originals or not: each stored proxy (the drawer's old proxy list) becomes a
+// preset stating connection/url and connection/proxy_password, as the importer makes them (proxyPresets), unless a
+// preset states it already; the proxy and the drawer's selected proxy are dropped.
 // Reads no chats. Writes as the converter's session. Idempotent. Stop the server first.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,8 +29,9 @@ const { LibraryEngine } = await import('../src/library-engine.js');
 const { STATEMENT_PREFIX, TYPE } = await import('../src/library-codes.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { changed, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
-const { presetDraft, switchStatement } = await import('../src/settings-model/presets.js');
-const { APP_DEFAULT, isAppDefault } = await import('../src/settings-model/settings-compat.js');
+const { presetDraft, presetOf, presetsIn, switchStatement } = await import('../src/settings-model/presets.js');
+const { APP_DEFAULT, isAppDefault, proxyPresets } = await import('../src/settings-model/settings-compat.js');
+const { keyOf } = await import('../src/settings-model/keys.js');
 const { readUserModel, writeUserModel } = await import('../src/settings-model/user-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { FILES_ASIDE } = await import('../src/settings-store.js');
@@ -132,6 +136,27 @@ function historyOf(lib, entity, field) {
             return undefined;
         },
     };
+}
+
+/**
+ * Stored proxies -> presets (`proxyPresets`); the proxies and the selected proxy are dropped.
+ * @param {any} lib
+ * @param {string} handle
+ * @param {(line: string) => void} say
+ */
+async function proxiesToPresets(lib, handle, say) {
+    const model = await readUserModel(lib, handle);
+    if (!model) return;
+    const proxies = model.entities.filter(e => e.type === TYPE.proxy);
+    if (proxies.length === 0 && model.statements.proxy === undefined) return;
+    const drafts = proxyPresets(proxies.map(e => ({ name: e.key, ...e.values })), presetsIn(model.entities), hint => keyOf(handle, hint));
+    for (const draft of drafts) say(`created preset ${q(presetOf(draft).name)}`);
+    for (const proxy of proxies) say(`removed proxy ${q(proxy.key)}`);
+    const statements = { ...model.statements };
+    delete statements.proxy;
+    const next = { ...model, statements, entities: [...model.entities.filter(e => e.type !== TYPE.proxy), ...drafts] };
+    const written = await writeUserModel(lib, handle, next, { previous: model, actor: { user: handle, session: CONVERTER_SESSION } });
+    for (const warning of written.warnings) console.error(`warning: ${warning}`);
 }
 
 /**
@@ -312,13 +337,13 @@ if (holders?.length) {
 }
 for (const handle of handles) {
     const root = path.join(dataRoot, handle);
-    if (!readUpstream(path.join(root, FILES_ASIDE))) continue;
     // Prefixed with the handle when there are several stores, like grep with several files.
     const say = (/** @type {string} */ line) => console.log(handles.length > 1 ? `${handle}: ${line}` : line);
     // Opened without `userStore`, which resumes worldbuilding jobs and waits for them on close.
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, STORE_DIR));
     try {
-        await restore(lib, handle, root, say);
+        await proxiesToPresets(lib, handle, say);
+        if (readUpstream(path.join(root, FILES_ASIDE))) await restore(lib, handle, root, say);
     } finally {
         await lib.close();
     }

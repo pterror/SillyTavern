@@ -14,7 +14,7 @@ import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js'
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, secretKeyOfType, typeOfPickers } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
-import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
+import { connectionTypeOfApi, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { tokenizerOf } from '../tokenizer-ids.js';
 import { personasFromUpstream, personasToUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
@@ -502,7 +502,7 @@ export function proxyPresets(proxies, presets, newKey) {
 }
 
 /**
- * Whether an upstream `proxies` entry is one of `presets` (`proxiesOfPresets`), by address and password.
+ * Whether an upstream `proxies` entry is one of `presets` (`proxyPresets`), by address and password.
  * @param {Presets} presets
  * @returns {(proxy: unknown) => boolean}
  */
@@ -514,24 +514,6 @@ function heldByPreset(presets) {
         const ids = Object.keys(values);
         return statements.length === ids.length && ids.every(id => id === CONNECTION_URL.name || id === CONNECTION_PROXY_PASSWORD.name)
             && values[CONNECTION_URL.name] === url && (values[CONNECTION_PROXY_PASSWORD.name] ?? '') === secretId;
-    });
-}
-
-/**
- * Upstream `proxies` entries for the presets that state `connection/url` and at most `connection/proxy_password`
- * besides: the inverse of `proxyPresets`.
- * @param {EntityDraft[]} presets
- * @returns {{ name: string, url: string, secret_id?: string }[]}
- */
-function proxiesOfPresets(presets) {
-    return presets.flatMap(stored => {
-        const { name, statements } = presetOf(stored);
-        const stated = singlesOf({ statements });
-        const url = stated[CONNECTION_URL.name];
-        const password = stated[CONNECTION_PROXY_PASSWORD.name];
-        const others = Object.keys(stated).filter(id => id !== CONNECTION_URL.name && id !== CONNECTION_PROXY_PASSWORD.name);
-        if (typeof url !== 'string' || others.length > 0 || statements.length !== Object.keys(stated).length) return [];
-        return [{ name, url, ...(typeof password === 'string' && password !== '' ? { secret_id: password } : {}) }];
     });
 }
 
@@ -871,16 +853,6 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     statements.sources = fromCapabilities.connections.map(c => c.key);
     Object.assign(ext, fromCapabilities.settings);
 
-    // The page's `proxies` list proxy presets too (`proxiesOfPresets`); those stay presets.
-    const held = heldByPreset(presets);
-    const ownProxies = Array.isArray(settings.proxies) ? settings.proxies.filter(proxy => !held(proxy)) : settings.proxies;
-    const proxies = proxiesFromUpstream(ownProxies, held(settings.selected_proxy) ? undefined : settings.selected_proxy);
-    entities.push(...proxies.proxies);
-    statements.proxy = proxies.selected;
-    warnings.push(...proxies.warnings);
-    delete settings.proxies;
-    delete settings.selected_proxy;
-
     const servers = serverHistoryFromUpstream(at(settings, SERVER_HISTORY_PATH));
     entities.push(...servers.servers);
     statements.order = { serverHistory: servers.servers.map(e => e.key) };
@@ -1048,13 +1020,6 @@ export function assemble(model, { places: closer = [], within = () => true, view
         delete sources[id];
     }
 
-    const { proxies, selected_proxy } = proxiesToUpstream(byType(TYPE.proxy), statements.proxy);
-    const presetProxies = proxiesOfPresets(byType(TYPE.preset));
-    settings.proxies = [...presetProxies, ...proxies];
-    // Upstream's selected proxy is the one in use.
-    const reverseProxy = at(settings, 'oai_settings.reverse_proxy');
-    const inUse = selected_proxy ?? (reverseProxy ? presetProxies.find(proxy => proxy.url === reverseProxy) : undefined);
-    if (inUse) settings.selected_proxy = inUse;
     const ordered = (/** @type {number} */ type, /** @type {string[] | undefined} */ order) => {
         const all = byType(type);
         return order ? [...all].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) : all;
@@ -1114,7 +1079,7 @@ export const PERSONA_MAP_PATHS = Object.freeze(['power_user.personas', 'power_us
 const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'horde_settings', 'world_info_settings', 'background', 'personas']);
 
 const CATALOG_PATHS = Object.freeze([
-    'proxies', 'selected_proxy', SERVER_HISTORY_PATH, 'power_user.personas',
+    SERVER_HISTORY_PATH, 'power_user.personas',
     'power_user.persona_descriptions', 'power_user.persona_data', 'username',
     'extension_settings.regex',
     'extension_settings.attachments',
@@ -1155,8 +1120,9 @@ function canonicalSame(a, b) {
 // Upstream paths read on import but not written back, with the reason. Only the keys are used (`lostLeaves`).
 /** @type {Readonly<Record<string, string>>} */
 export const DOCUMENTED_LOSSES = Object.freeze({
-    'oai_settings.proxy_password': 'moved to secrets store; connection secret',
-    'selected_proxy.password': 'moved to secrets store; proxy secret_id',
+    'oai_settings.proxy_password': 'moved to secrets store; connection/proxy_password',
+    'proxies': 'become presets of connection/url and connection/proxy_password',
+    'selected_proxy': 'repeats oai_settings.reverse_proxy and its password',
     'power_user.default_persona': 'becomes user persona statement',
     'user_avatar': 'becomes user persona statement',
     'power_user.model_templates_mappings': 'becomes connection profile preset switches',
@@ -1199,9 +1165,8 @@ export function lostLeaves(settings, back) {
             return;
         }
         const after = keys.reduce((v, key) => (v && typeof v === 'object' ? v[key] : undefined), /** @type {any} */ (back));
-        // `main`/`jailbreak` prompt texts move to system prompt settings; proxy passwords move to the secrets store.
-        const kept = dotted === 'oai_settings.prompts' ? foldedPrompts(value).prompts
-            : dotted === 'proxies' && Array.isArray(value) ? value.map(proxy => (proxy && typeof proxy === 'object' ? Object.fromEntries(Object.entries(proxy).filter(([key]) => key !== 'password')) : proxy)) : value;
+        // `main`/`jailbreak` prompt texts move to system prompt settings.
+        const kept = dotted === 'oai_settings.prompts' ? foldedPrompts(value).prompts : value;
         if (!canonicalSame(after, kept)) lost.push({ path: keys, before: value, after });
     };
     walk(settings, []);

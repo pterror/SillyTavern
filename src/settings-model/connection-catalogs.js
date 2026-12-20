@@ -44,42 +44,6 @@ function uniqueKey(key, seen, what, warnings) {
 }
 
 /**
- * @param {Record<string, any>[]} proxies
- * @param {Record<string, any> | undefined} selected
- * @returns {{ proxies: EntityDraft[], selected: string | undefined, warnings: string[] }}
- */
-export function proxiesFromUpstream(proxies, selected) {
-    /** @type {string[]} */
-    const warnings = [];
-    const seen = new Set();
-    const drafts = (Array.isArray(proxies) ? proxies : []).map(proxy => draft(
-        TYPE.proxy, uniqueKey(String(proxy?.name ?? ''), seen, 'proxy', warnings), without(proxy ?? {}, ['name']),
-    ));
-    let selectedKey;
-    if (selected && typeof selected === 'object') {
-        const same = drafts.find(proxy => proxy.key === selected.name && JSON.stringify(proxy.values) === JSON.stringify(without(selected, ['name'])));
-        if (same) {
-            selectedKey = same.key;
-        } else {
-            selectedKey = uniqueKey(String(selected.name ?? ''), seen, 'proxy', warnings);
-            warnings.push(`selected proxy ${JSON.stringify(selected.name)} not saved; kept as ${JSON.stringify(selectedKey)}`);
-            drafts.push(draft(TYPE.proxy, selectedKey, without(selected, ['name'])));
-        }
-    }
-    return { proxies: drafts, selected: selectedKey, warnings };
-}
-
-/**
- * @param {EntityDraft[]} proxies
- * @param {string | undefined} selected
- * @returns {{ proxies: Record<string, unknown>[], selected_proxy: Record<string, unknown> | undefined }}
- */
-export function proxiesToUpstream(proxies, selected) {
-    const entries = proxies.map(proxy => ({ name: proxy.key, ...proxy.values }));
-    return { proxies: entries, selected_proxy: entries.find(entry => entry.name === selected) };
-}
-
-/**
  * @param {Record<string, any>[]} servers
  * @returns {{ servers: EntityDraft[], warnings: string[] }}
  */

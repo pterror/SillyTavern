@@ -874,9 +874,9 @@ async function open(directories, handle) {
                 // The page only sends single-setting values; keep the user's other statements unless importing upstream
                 // settings.
                 const nextModel = upstream ? importLinkingBundled(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
-                // Keep preset and logit bias entities; older stores hold bias lists until their one-off conversion to
-                // presets.
-                nextModel.entities.push(...current.entities.filter(e => (e.type === TYPE.preset || e.type === TYPE.biasList) && !nextModel.entities.some(d => d.type === e.type && d.key === e.key)));
+                // Keep preset and logit bias entities; older stores hold bias lists and proxies until their one-off
+                // conversion to presets (convert-logit-bias-and-last-opened.mjs, restore-lost-settings.mjs).
+                nextModel.entities.push(...current.entities.filter(e => (e.type === TYPE.preset || e.type === TYPE.biasList || e.type === TYPE.proxy) && !nextModel.entities.some(d => d.type === e.type && d.key === e.key)));
                 nextModel.statements.levels = current.statements.levels;
                 await commit({ ...nextModel, elsewhere: {} });
                 if (mine === latest) document.settings = assembleUser();

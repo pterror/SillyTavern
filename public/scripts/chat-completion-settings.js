@@ -43,7 +43,7 @@ import { main_api } from './generation-params.js';
 import { GLOBAL_PROMPT_ORDER_ID } from './prompt-manager-defaults.js';
 import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
 import { strictContainer } from './strict-settings.js';
-import { CHAT_LOGIT_BIAS } from './settings.js';
+import { CHAT_LOGIT_BIAS, CONNECTION_PROXY_PASSWORD, CONNECTION_URL } from './settings.js';
 import {
     default_main_prompt,
     default_nsfw_prompt,
@@ -73,15 +73,6 @@ export let model_list = [];
 
 const oai_settings = strictContainer('oai_settings', structuredClone(default_settings));
 
-// `secret_id` is the id of the proxy password in the secrets store (`SECRET_KEYS.PROXY`).
-export let proxies = [
-    {
-        name: 'None',
-        url: '',
-        secret_id: '',
-    },
-];
-export let selected_proxy = proxies[0];
 
 /** @type {import('./PromptManager.js').PromptManager} */
 export let promptManager = null;
@@ -1988,62 +1979,48 @@ function isAudioInliningSupported() {
     }
 }
 
-export function loadProxyPresets(settings) {
-    let proxyPresets = settings.proxies;
-    selected_proxy = settings.selected_proxy || selected_proxy;
-    if (!Array.isArray(proxyPresets) || proxyPresets.length === 0) {
-        proxyPresets = proxies;
-    } else {
-        proxies = proxyPresets;
-    }
+/**
+ * Proxy presets: the presets stating `connection/url` and at most `connection/proxy_password`, as the importer makes
+ * them of upstream's proxies (proxyPresets in src/settings-model/settings-compat.js).
+ */
+function proxyPresets() {
+    return newUi().presets.all().filter(preset => {
+        const names = Object.keys(preset.settings);
+        return names.includes(CONNECTION_URL.name) && names.every(name => name === CONNECTION_URL.name || name === CONNECTION_PROXY_PASSWORD.name);
+    });
+}
 
-    $('#openai_proxy_preset').empty();
-
-    for (const preset of proxyPresets) {
-        const option = document.createElement('option');
-        option.innerText = preset.name;
-        option.value = preset.name;
-        option.selected = preset.name === 'None';
-        $('#openai_proxy_preset').append(option);
-    }
-    $('#openai_proxy_preset').val(selected_proxy.name);
-    setProxyPreset(selected_proxy.name, selected_proxy.url, selected_proxy.secret_id);
+/** Name of the effective proxy preset, or null if none is on; the last one switched on wins, as for logit bias. */
+function proxyPresetOn() {
+    const names = new Set(proxyPresets().map(preset => preset.name));
+    const on = (newUi().settings.shown()?.levels ?? []).filter(present => present.on === true && names.has(present.name ?? ''));
+    return on.at(-1)?.name ?? null;
 }
 
 /**
- * Selects proxy preset `name` (creating it if needed) and makes its password the connection's proxy password
- * (`oai_settings.proxy_secret_id`).
- * @param {string} name
- * @param {string} url
- * @param {string} [secretId] secrets store id of the proxy password
+ * Fills the proxy dropdown with "None" and the proxy presets, selecting the effective one, and shows its name, the
+ * address and whether a password is stored; a field being typed in is left as it is.
  */
-function setProxyPreset(name, url, secretId) {
-    const preset = proxies.find(p => p.name === name);
-    if (preset) {
-        preset.url = url;
-        preset.secret_id = secretId ?? '';
-        selected_proxy = preset;
-    } else {
-        let new_proxy = { name, url, secret_id: secretId ?? '' };
-        proxies.push(new_proxy);
-        selected_proxy = new_proxy;
-    }
-
-    $('#openai_reverse_proxy_name').val(name);
-    oai_settings.reverse_proxy = url;
-    $('#openai_reverse_proxy').val(oai_settings.reverse_proxy);
-    oai_settings.proxy_secret_id = url ? secretId ?? '' : '';
-    showProxyPassword();
+function showProxy() {
+    if (!newUiStarted()) return;
+    const on = proxyPresetOn();
+    const select = $('#openai_proxy_preset').empty();
+    select.append($('<option>', { value: '', text: t`None`, selected: on === null }));
+    for (const preset of proxyPresets()) select.append($('<option>', { value: preset.name, text: preset.name, selected: preset.name === on }));
+    const idle = (/** @type {string} */ selector) => !$(selector).is(':focus');
+    if (idle('#openai_reverse_proxy_name')) $('#openai_reverse_proxy_name').val(on ?? '');
+    if (idle('#openai_reverse_proxy')) $('#openai_reverse_proxy').val(oai_settings.reverse_proxy);
+    if (idle('#openai_proxy_access_key')) showProxyPassword();
 }
 
-/** Clears the password field; its placeholder shows whether the selected proxy has a stored password. */
+/** Clears the password field; its placeholder shows whether a password is stored for the proxy. */
 function showProxyPassword() {
-    const stored = Boolean(oai_settings.reverse_proxy && selected_proxy?.secret_id && selected_proxy.secret_id === oai_settings.proxy_secret_id);
+    const stored = Boolean(oai_settings.reverse_proxy && oai_settings.proxy_secret_id);
     $('#openai_proxy_access_key').val('').attr('placeholder', stored ? t`Password stored. Type to replace it.` : '');
 }
 
 /**
- * Stores `password` in the secrets store and makes it the selected proxy's and the connection's proxy password.
+ * Stores `password` in the secrets store and makes it the connection's proxy password.
  * @param {string} password
  */
 async function storeProxyPassword(password) {
@@ -2051,67 +2028,55 @@ async function storeProxyPassword(password) {
     const id = await writeSecret(SECRET_KEYS.PROXY, password, String($('#openai_reverse_proxy_name').val() || oai_settings.reverse_proxy || 'Proxy'));
     if (!id) return;
     oai_settings.proxy_secret_id = id;
-    if (selected_proxy && selected_proxy.url === oai_settings.reverse_proxy) selected_proxy.secret_id = id;
+    saveSettingsDebounced('oai_settings.proxy_secret_id');
     showProxyPassword();
 }
 
-function onProxyPresetChange() {
-    const value = String($('#openai_proxy_preset').find(':selected').val());
-    const selectedPreset = proxies.find(preset => preset.name === value);
-
-    if (selectedPreset) {
-        setProxyPreset(selectedPreset.name, selectedPreset.url, selectedPreset.secret_id);
-    } else {
-        console.error(t`Proxy preset '${value}' not found in proxies array.`);
+/** Switches the chosen proxy preset on; "None" clears the proxy address and password. */
+async function onProxyPresetChange() {
+    const name = String($('#openai_proxy_preset').val() ?? '');
+    try {
+        if (name === '') {
+            oai_settings.reverse_proxy = '';
+            oai_settings.proxy_secret_id = '';
+            saveSettingsDebounced('oai_settings.reverse_proxy', 'oai_settings.proxy_secret_id');
+        } else {
+            await newUi().presets.switchOn(name);
+        }
+    } catch (error) {
+        toastr.error(String(error instanceof Error ? error.message : error), t`The proxy wasn't switched on`);
     }
-    saveSettingsDebounced('oai_settings');
+    showProxy();
 }
 
 $('#save_proxy').on('click', async function () {
-    const presetName = $('#openai_reverse_proxy_name').val();
-    const reverseProxy = $('#openai_reverse_proxy').val();
-    await storeProxyPassword(String($('#openai_proxy_access_key').val() ?? ''));
-    const secretId = reverseProxy ? oai_settings.proxy_secret_id : '';
-
-    setProxyPreset(presetName, reverseProxy, secretId);
-    saveSettingsDebounced('oai_settings');
-    toastr.success(t`Proxy Saved`);
-    if ($('#openai_proxy_preset').val() !== presetName) {
-        const option = document.createElement('option');
-        option.text = String(presetName);
-        option.value = String(presetName);
-
-        $('#openai_proxy_preset').append(option);
+    const name = String($('#openai_reverse_proxy_name').val() ?? '').trim();
+    if (name === '') {
+        toastr.warning(t`Name the proxy first.`);
+        return;
     }
-    $('#openai_proxy_preset').val(presetName);
+    await storeProxyPassword(String($('#openai_proxy_access_key').val() ?? ''));
+    const url = String($('#openai_reverse_proxy').val() ?? '');
+    const password = url ? oai_settings.proxy_secret_id : '';
+    try {
+        await newUi().presets.put(name, { [CONNECTION_URL.name]: url, ...(password ? { [CONNECTION_PROXY_PASSWORD.name]: password } : {}) }, true);
+        await newUi().presets.switchOn(name);
+        toastr.success(t`Proxy Saved`);
+    } catch (error) {
+        toastr.error(String(error instanceof Error ? error.message : error), t`The proxy wasn't saved`);
+    }
+    showProxy();
 });
 
 $('#delete_proxy').on('click', async function () {
-    const presetName = $('#openai_reverse_proxy_name').val();
-    const index = proxies.findIndex(preset => preset.name === presetName);
-
-    if (index !== -1) {
-        proxies.splice(index, 1);
-        $('#openai_proxy_preset option[value="' + presetName + '"]').remove();
-
-        if (proxies.length > 0) {
-            const newIndex = Math.max(0, index - 1);
-            selected_proxy = proxies[newIndex];
-        } else {
-            selected_proxy = { name: 'None', url: '', secret_id: '' };
-        }
-
-        $('#openai_reverse_proxy_name').val(selected_proxy.name);
-        oai_settings.reverse_proxy = selected_proxy.url;
-        $('#openai_reverse_proxy').val(selected_proxy.url);
-        oai_settings.proxy_secret_id = selected_proxy.url ? selected_proxy.secret_id ?? '' : '';
-        showProxyPassword();
-
-        saveSettingsDebounced('oai_settings');
-        $('#openai_proxy_preset').val(selected_proxy.name);
-    } else {
-        toastr.error(t`Could not find proxy with name '${presetName}'`);
+    const name = String($('#openai_proxy_preset').val() ?? '');
+    if (name === '') return;
+    try {
+        await newUi().presets.remove(name);
+    } catch (error) {
+        toastr.error(String(error instanceof Error ? error.message : error), t`Could not find proxy with name '${name}'`);
     }
+    showProxy();
 });
 
 function onVertexAIAuthModeChange() {
@@ -2246,7 +2211,12 @@ export function bindChatCompletionSettings(settings) {
     settings.watch(paths('enable_web_search'), () => calculateOpenRouterCost());
     settings.watch(paths('tool_call_recurse_limit'), () => { ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit; });
     settings.watch(paths('media_inlining', 'function_calling'), () => updateFeatureSupportFlags());
-    newUi().presets.watch(() => showBiasPresets());
+    newUi().presets.watch(() => {
+        showBiasPresets();
+        showProxy();
+    });
+    settings.watch(paths('reverse_proxy', 'proxy_secret_id'), () => showProxy());
+    showProxy();
     ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit;
     updateFeatureSupportFlags();
 }

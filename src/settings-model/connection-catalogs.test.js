@@ -1,9 +1,8 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { TYPE } from '../library-codes.js';
 import {
-    apiOfConnectionType, connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream,
+    apiOfConnectionType, connectionTypeOfApi, serverHistoryFromUpstream, serverHistoryToUpstream,
 } from './connection-catalogs.js';
 
 const json = value => JSON.parse(JSON.stringify(value));
@@ -21,20 +20,6 @@ test('selects connection types by upstream /api names', () => {
     assert.equal(apiOfConnectionType('openai:makersuite'), 'google');
 });
 
-
-test('stores proxies by name with the selected one as a ref', () => {
-    const proxies = [{ name: 'None', url: '', password: '' }, { name: 'Mine', url: 'http://p', password: 'pw' }];
-    const saved = proxiesFromUpstream(structuredClone(proxies), { name: 'Mine', url: 'http://p', password: 'pw' });
-    assert.deepEqual(saved.proxies.map(p => [p.type, p.key]), [[TYPE.proxy, 'None'], [TYPE.proxy, 'Mine']]);
-    assert.equal(saved.selected, 'Mine');
-    assert.deepEqual(saved.warnings, []);
-    assert.deepEqual(proxiesToUpstream(json(saved.proxies), saved.selected), { proxies, selected_proxy: proxies[1] });
-
-    const edited = proxiesFromUpstream(structuredClone(proxies), { name: 'Mine', url: 'http://other', password: 'pw' });
-    assert.equal(edited.selected, 'Mine #2');
-    assert.equal(edited.warnings.length, 2);
-    assert.deepEqual(proxiesToUpstream(edited.proxies, edited.selected).selected_proxy, { name: 'Mine #2', url: 'http://other', password: 'pw' });
-});
 
 test('keys server history by label and URL', () => {
     const servers = [

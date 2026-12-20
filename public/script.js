@@ -99,9 +99,6 @@ import {
     loadOpenAISettings,
     oai_settings,
     getChatCompletionModel,
-    proxies,
-    loadProxyPresets,
-    selected_proxy,
     initOpenAI,
     bindChatCompletionSettings,
     showChatCompletionConnection,
@@ -5126,9 +5123,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         // Load character tags
         await loadTagsFromServer();
 
-        // Load proxy presets
-        loadProxyPresets(settings);
-
         // Allow subscribers to mutate settings
 
         //Load which API we are using
@@ -5234,8 +5228,6 @@ function settingsPayload() {
         nai_settings: nai_settings,
         kai_settings: kai_settings,
         oai_settings: oai_settings,
-        proxies: proxies,
-        selected_proxy: selected_proxy,
     };
 }
 
