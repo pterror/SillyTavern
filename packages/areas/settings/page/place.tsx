@@ -55,7 +55,9 @@ function Pick(props: { field: Field }) {
 function Help(props: { field: Field }) {
     const { t } = useUi();
     return (
-        <Show when={props.field.help}>{(help) => <div class="toggle-description justifyLeft">{t(help())}</div>}</Show>
+        <Show when={props.field.help}>
+            {(help) => <i class="fa-solid fa-circle-info opacity50p" title={t(help())} aria-label={t(help())} />}
+        </Show>
     );
 }
 
@@ -71,6 +73,7 @@ function Title(props: { state: FieldState; class?: string | undefined }) {
         <div class={props.class ?? 'range-block-title'}>
             <Pick field={field()} />
             <span>{labelText(field(), t)}</span>
+            <Help field={field()} />
             <Show when={field().maximize}>
                 <i
                     class="editor_maximize fa-solid fa-maximize right_menu_button"
@@ -118,10 +121,13 @@ function ChoiceField(props: { state: FieldState }) {
             <div class="inline-drawer-content">
                 <For each={field().options ?? []}>
                     {(option, index) => (
-                        <label class="checkbox_label flexWrap alignItemsCenter" for={field().inputs?.[index()]}>
+                        <label
+                            class="checkbox_label flexWrap alignItemsCenter"
+                            for={field().inputs?.[index()]}
+                            title={option.help === undefined ? undefined : t(option.help)}
+                        >
                             <Radio field={props.state} index={index()} name={field().inputName ?? field().id} />
                             <span>{t(option.label)}</span>
-                            <Show when={option.help}>{(text) => <small class="flexBasis100p">{t(text())}</small>}</Show>
                         </label>
                     )}
                 </For>
@@ -239,11 +245,11 @@ function FieldView(props: { field: Field; variant: Variant; extras?: Extras | un
                             <Pick field={props.field} />
                             <Checkbox field={state} />
                             <span>{labelText(props.field, t)}</span>
+                            <Help field={props.field} />
                             <Show when={extra()?.after}>{(after) => after()()}</Show>
                             <UnsetButton field={state} />
                         </label>
                     </Show>
-                    <Help field={props.field} />
                     <Show when={props.field.kind !== 'checkbox' && extra()?.after}>{(after) => after()()}</Show>
                 </Show>
             )}
