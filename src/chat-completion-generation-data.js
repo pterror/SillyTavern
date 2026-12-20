@@ -3,7 +3,7 @@ import { substituteNames } from './name-substitution.js';
 import { computeLogitBias } from './endpoints/tokenizers.js';
 import { createStoredEncoder } from './token-count-store.js';
 import { chatSourceOf } from './connection.js';
-import { read } from '../packages/areas/settings/setting.js';
+import { read } from '../packages/features/settings/setting.js';
 import {
     CONNECTION_AZURE_OPENAI_API_VERSION, CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_NANOGPT_PAYG_OVERRIDE,
     CONNECTION_NANOGPT_PROVIDER, CONNECTION_OPENAI_COMPATIBLE_EXCLUDE_BODY, CONNECTION_OPENAI_COMPATIBLE_INCLUDE_BODY,
@@ -191,7 +191,7 @@ export async function createGenerationParameters(settings, model, type, messages
         connection,
     } = context;
     const source = chatSourceOf(connection);
-    /** @type {(declaration: import('../packages/areas/settings/setting.js').SettingDeclaration) => any} */
+    /** @type {(declaration: import('../packages/features/settings/setting.js').SettingDeclaration) => any} */
     const option = declaration => read(declaration, connection.values);
 
     if (!Array.isArray(messages)) {

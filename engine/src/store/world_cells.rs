@@ -17,7 +17,7 @@ use crate::search::Scope;
 use crate::search::query::{CheckFn, Clause, DocCheck, Filter, StatsCache, Tighten};
 
 // Max region heads drawn above each entry in a cell (its grouping relation's target, that target's, ...). Must match
-// `CELL_HEADS_ABOVE` in packages/areas/worldbuilding/protocol.ts.
+// `CELL_HEADS_ABOVE` in packages/features/worldbuilding/protocol.ts.
 const HEADS_ABOVE: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

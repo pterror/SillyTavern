@@ -1,4 +1,4 @@
-import { SETTINGS } from '../packages/areas/settings/settings-index.js';
+import { SETTINGS } from '../packages/features/settings/settings-index.js';
 import { THEME_VARIABLES } from '../public/scripts/theme-fields.js';
 
 /**

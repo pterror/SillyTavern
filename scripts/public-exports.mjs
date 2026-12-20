@@ -183,7 +183,7 @@ function moduleInterface(source) {
 function analyze(root, { cache = null, files: source = workTree } = {}) {
     const publicDirectory = path.join(root, 'public');
     // settings-index.js imports declaration modules under public/ (scripts/settings-index.mjs).
-    const settingsIndex = path.join(root, 'packages', 'areas', 'settings', 'settings-index.js');
+    const settingsIndex = path.join(root, 'packages', 'features', 'settings', 'settings-index.js');
     const files = [
         ...jsFiles(publicDirectory, source), ...jsFiles(path.join(root, 'src'), source), ...jsFiles(path.join(root, 'tests'), source),
         ...(source.exists(settingsIndex) ? [settingsIndex] : []),

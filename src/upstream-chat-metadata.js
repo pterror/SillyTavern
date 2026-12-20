@@ -1,6 +1,6 @@
 import { singles } from './settings-cascade.js';
-import { BACKGROUND_NAME } from '../packages/areas/backgrounds/settings.js';
-import { PERSONA } from '../packages/areas/personas/settings.js';
+import { BACKGROUND_NAME } from '../packages/features/backgrounds/settings.js';
+import { PERSONA } from '../packages/features/personas/settings.js';
 
 /** Upstream's chat metadata key for the chat's locked background, a CSS `url(...)`. */
 export const UPSTREAM_BACKGROUND_KEY = 'custom_background';

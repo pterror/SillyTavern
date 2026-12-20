@@ -14,7 +14,7 @@ import { CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_MODEL, CONNECTION_OPENROUTER
     TEXT_TFS, TEXT_TOP_A, TEXT_TOP_K, TEXT_TOP_P, TEXT_TYPICAL_P, TEXT_XTC_PROBABILITY, TEXT_XTC_THRESHOLD } from './settings.js';
 import { pageKeyOf } from './setting-schemas.js';
 
-const keyOf = (/** @type {import('../../packages/areas/settings/setting.js').SettingDeclaration} */ declaration, /** @type {string | undefined} */ key = undefined) =>
+const keyOf = (/** @type {import('../../packages/features/settings/setting.js').SettingDeclaration} */ declaration, /** @type {string | undefined} */ key = undefined) =>
     pageKeyOf(declaration, 'textgenerationwebui_settings', key);
 
 // Keys of `textgenerationwebui_settings` bound to settings panel controls.

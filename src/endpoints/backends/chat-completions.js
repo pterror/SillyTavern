@@ -67,7 +67,7 @@ import { carriedSettings } from '../settings.js';
 import { previewNames } from '../macros.js';
 import { resolveChatCompletionGenerationInput } from '../../chat-completion-generation-input.js';
 import { chatModelOf, chatSourceOf, connectionFor } from '../../connection.js';
-import { read } from '../../../packages/areas/settings/setting.js';
+import { read } from '../../../packages/features/settings/setting.js';
 import {
     CHAT_LOGIT_BIAS, CONNECTION_AZURE_OPENAI_API_VERSION, CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME, CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS,
     CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_WORKERS_AI_ACCOUNT_ID,

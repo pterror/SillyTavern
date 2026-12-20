@@ -53,7 +53,7 @@ import { FrontendAssets, frontendAssetMiddleware } from './frontend-assets.js';
 import compressionMiddleware from './middleware/compression.js';
 import { serveUi } from '@st/serve-ui';
 import { themeDefaultsCss } from './theme-defaults-css.js';
-import { MODULES as SETTINGS_MODULES } from '../packages/areas/settings/settings-index.js';
+import { MODULES as SETTINGS_MODULES } from '../packages/features/settings/settings-index.js';
 import { STRICT as STRICT_SETTINGS } from '../public/scripts/settings-strictness.js';
 import {
     getVersion,
@@ -309,7 +309,7 @@ if (STRICT_SETTINGS) app.use('/scripts/settings-strictness.js', (request, respon
 app.use(express.static(path.join(serverDirectory, 'public'), {}));
 // Serves the settings declarations at their repo paths, which public/scripts/setting-schemas.js imports via
 // settings-index.js.
-for (const file of ['packages/areas/settings/settings-index.js', 'packages/areas/settings/setting.js', ...SETTINGS_MODULES]) {
+for (const file of ['packages/features/settings/settings-index.js', 'packages/features/settings/setting.js', ...SETTINGS_MODULES]) {
     const served = path.join(serverDirectory, ...file.split('/'));
     app.use(`/${file}`, (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.sendFile(served) : next()));
 }

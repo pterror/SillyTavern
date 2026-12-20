@@ -11,7 +11,7 @@ import { chatContext } from '../chat-request.js';
 import { generationIdFor, onGenerationStop, withGenerationStop } from '../generation-stop.js';
 import { chosenSecretFor, settingsContextOf } from '../settings-reads.js';
 import { connectionFor } from '../connection.js';
-import { read } from '../../packages/areas/settings/setting.js';
+import { read } from '../../packages/features/settings/setting.js';
 import { CONNECTION_HORDE_MODELS, CONNECTION_HORDE_TRUSTED_WORKERS_ONLY } from '../../public/scripts/settings.js';
 import {
     createGenerationRecord,

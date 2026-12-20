@@ -6,7 +6,7 @@ import { pageDefaults, pagePathsOf, schemaOf, settingAtPage, settingNames } from
 import { settingsToUpdate } from '../public/scripts/chat-completion-defaults.js';
 import { setting_names } from '../public/scripts/textgen-setting-names.js';
 import { DOCUMENTED_LOSSES, unitOfPath } from '../src/settings-model/settings-compat.js';
-import { FIELDS } from '../packages/areas/settings/protocol.ts';
+import { FIELDS } from '../packages/features/settings/protocol.ts';
 import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
 
 const CONTENT = path.join(import.meta.dirname, '..', 'default', 'content');

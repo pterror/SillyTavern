@@ -5,7 +5,7 @@ import { flashHighlight } from './utils.js';
 import { newUi } from './new-ui-page.js';
 import { t } from './i18n.js';
 
-// Legacy-page implementation of StartOptions['characters'] for packages/areas/characters: one CharacterList per tab
+// Legacy-page implementation of StartOptions['characters'] for packages/features/characters: one CharacterList per tab
 // session, plus the header button actions.
 
 /** @typedef {import('/ui/entry.js').StartOptions['characters']} CharactersOldPage */

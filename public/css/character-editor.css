@@ -1,4 +1,4 @@
-/* Character editor page tab (packages/areas/character-editor/page). Field tabs are styled in radio-tabs.css. */
+/* Character editor page tab (packages/features/character-editor/page). Field tabs are styled in radio-tabs.css. */
 .character-editor-page {
     display: flex;
     flex-direction: column;

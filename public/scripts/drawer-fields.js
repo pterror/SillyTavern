@@ -1,4 +1,4 @@
-// What the settings panels in the upstream drawers (packages/areas/settings/page) need beyond the declarations: the
+// What the settings panels in the upstream drawers (packages/features/settings/page) need beyond the declarations: the
 // element ids page scripts and stylesheets address, the panels' grouping, and the sampler select entries. Goes with
 // the drawers.
 // - Fields: `element` (the control's id), `block` (its wrapper's), `counter` (a slider's number box), `inputs` (a
@@ -8,7 +8,7 @@
 // - Groups: consecutive fields of a place sharing a group are wrapped in an element with its id, headed by its
 //   `heading` tag's TAGS text; `drawer` makes it collapsible, `parent` nests it.
 
-/** @type {Readonly<Record<string, import('../../packages/areas/settings/settings-index.js').DrawerField>>} */
+/** @type {Readonly<Record<string, import('../../packages/features/settings/settings-index.js').DrawerField>>} */
 export const DRAWER_FIELDS = Object.freeze({
     'background/fitting': { element: 'setting_background_fitting' },
     'background/animated_thumbnails': { element: 'setting_background_animated_thumbnails' },
@@ -138,7 +138,7 @@ export const DRAWER_FIELDS = Object.freeze({
     'world_info/min_activations_depth_max': { element: 'wi_min_activations_depth_max', group: 'wi_recursion' },
 });
 
-/** @type {Readonly<Record<string, import('../../packages/areas/settings/settings-index.js').DrawerGroup>>} */
+/** @type {Readonly<Record<string, import('../../packages/features/settings/settings-index.js').DrawerGroup>>} */
 export const DRAWER_GROUPS = Object.freeze({
     response_length: {},
     context_length: {},

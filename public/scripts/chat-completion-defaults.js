@@ -170,7 +170,7 @@ export function migrateChatCompletionSettings(settings) {
     }
 }
 
-const keyOf = (/** @type {import('../../packages/areas/settings/setting.js').SettingDeclaration} */ declaration, /** @type {string | undefined} */ key = undefined) =>
+const keyOf = (/** @type {import('../../packages/features/settings/setting.js').SettingDeclaration} */ declaration, /** @type {string | undefined} */ key = undefined) =>
     pageKeyOf(declaration, 'oai_settings', key);
 
 /**

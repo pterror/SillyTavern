@@ -372,9 +372,9 @@ export { DRAWER_FIELDS, DRAWER_GROUPS } from '../../../public/scripts/drawer-fie
 
 // Paths the server serves these modules and tables to the page at.
 export const MODULES = Object.freeze([
-    'packages/areas/backgrounds/settings.js',
-    'packages/areas/personas/settings.js',
-    'packages/areas/settings/settings.js',
+    'packages/features/backgrounds/settings.js',
+    'packages/features/personas/settings.js',
+    'packages/features/settings/settings.js',
     'public/scripts/settings.js',
     'public/settings.js',
     'src/settings-model/settings.js',

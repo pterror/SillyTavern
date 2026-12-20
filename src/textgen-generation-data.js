@@ -2,7 +2,7 @@ import { TEXTGEN_TYPES } from './constants.js';
 import { substituteNames } from './name-substitution.js';
 import { computeTextgenLogitBias } from './endpoints/tokenizers.js';
 import { CONNECTION_OPENROUTER_ALLOW_FALLBACKS, CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, TEXT_SAMPLERS_PRIORITIES } from '../public/scripts/settings.js';
-import { read } from '../packages/areas/settings/setting.js';
+import { read } from '../packages/features/settings/setting.js';
 
 function toIntArray(value) {
     if (!value) return [];

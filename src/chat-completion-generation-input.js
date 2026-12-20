@@ -7,7 +7,7 @@ import { getCharacterCardFields, getGroupCharacterDepthPrompts } from './charact
 import { buildChatCompletionMessages, buildChatCompletionMessageExamples, character_names_behavior } from './chat-completion-messages.js';
 import { TokenHandler } from './prompt/chat-message.js';
 import { chatModelOf, chatSourceOf, connectionFor } from './connection.js';
-import { read } from '../packages/areas/settings/setting.js';
+import { read } from '../packages/features/settings/setting.js';
 import { CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, CONNECTION_PROMPT_POST_PROCESSING } from '../public/scripts/settings.js';
 import { tokenizerStateFor } from './connection-counts.js';
 import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';

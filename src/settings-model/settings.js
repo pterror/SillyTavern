@@ -1,4 +1,4 @@
-import { editor, pick, setting, text } from '../../packages/areas/settings/setting.js';
+import { editor, pick, setting, text } from '../../packages/features/settings/setting.js';
 
 // Read by regex.js (REGEX_*) and book-choices.js (WORLD_INFO_BOOKS).
 

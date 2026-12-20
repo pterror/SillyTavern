@@ -12,7 +12,7 @@ export default defineConfig({
         environment: 'happy-dom',
         setupFiles: [path.resolve(import.meta.dirname, 'test/popovers.ts')],
         dir: path.resolve(import.meta.dirname, '..'),
-        include: ['{ui,page}/{src,test}/**/*.test.{ts,tsx}', 'areas/*/page/**/*.test.{ts,tsx}'],
+        include: ['{ui,page}/{src,test}/**/*.test.{ts,tsx}', 'features/*/page/**/*.test.{ts,tsx}'],
         server: { deps: { inline: [/solid-js/, /@solidjs\//, /@pterror\/interact-(core|solid)/] } },
     },
     build: {

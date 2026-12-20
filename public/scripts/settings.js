@@ -1,10 +1,10 @@
-import { BACKENDS, choice, code, color, editor, line, list, number, option, pick, prompt, range, setting, text, toggle } from '../../packages/areas/settings/setting.js';
+import { BACKENDS, choice, code, color, editor, line, list, number, option, pick, prompt, range, setting, text, toggle } from '../../packages/features/settings/setting.js';
 
 // `koboldcpp` is no connection type: the `kobold` type covers it.
 const SERVICES = Object.entries(BACKENDS).filter(([value]) => value !== 'koboldcpp').map(([value, label]) => option(value, label));
 const SIDES = [option('top', text`Top`), option('bottom', text`Bottom`), option('left', text`Left`), option('right', text`Right`)];
 
-// Setting declarations for the page (see packages/areas/settings/setting.js). Declaration order is display order.
+// Setting declarations for the page (see packages/features/settings/setting.js). Declaration order is display order.
 
 // View settings for one character list (character_list, group_candidates, group_members). All are tab-level except
 // search_read_progress, which is per user.

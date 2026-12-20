@@ -1,4 +1,4 @@
-import { setting } from '../packages/areas/settings/setting.js';
+import { setting } from '../packages/features/settings/setting.js';
 
 // Settings read by script.js: first-run flag and side panel state.
 

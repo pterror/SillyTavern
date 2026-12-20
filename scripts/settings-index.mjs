@@ -8,8 +8,8 @@ import * as espree from 'espree';
 import { cacheArgument, fileCache, noFileCache } from './file-cache.mjs';
 import { jsFiles } from './public-exports.mjs';
 
-const HELPER = 'packages/areas/settings/setting.js';
-export const INDEX = 'packages/areas/settings/settings-index.js';
+const HELPER = 'packages/features/settings/setting.js';
+export const INDEX = 'packages/features/settings/settings-index.js';
 const ROOTS = ['packages', 'public', 'src'];
 // Tables in public/ the index re-exports, so packages read them through the one module allowed to leave the package.
 export const TABLES = {

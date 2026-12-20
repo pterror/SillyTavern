@@ -1,4 +1,4 @@
-import { setting } from '../../packages/areas/settings/setting.js';
+import { setting } from '../../packages/features/settings/setting.js';
 
 // Read by the lorebook editor (worldbuilding-worlds.js).
 

@@ -1,7 +1,7 @@
 import { TEXTGEN_TYPES } from './constants.js';
 import { mergeObjectWithYaml, trimV1 } from './util.js';
 import { connectionFor } from './connection.js';
-import { read } from '../packages/areas/settings/setting.js';
+import { read } from '../packages/features/settings/setting.js';
 import { CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS } from '../public/scripts/settings.js';
 import { connectionSecret } from './endpoints/secrets.js';
 import { fetchTextgenStatus, knownModelName } from './backend-status.js';

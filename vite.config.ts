@@ -9,7 +9,7 @@ export default defineConfig({
         globalSetup: ['tests/util/vitest-run-root.js'],
         projects: [
             'packages/ui/vite.config.ts',
-            { extends: false, test: { name: 'node', include: ['packages/**/*.test.ts'], exclude: ['packages/{ui,page}/**', 'packages/areas/*/page/**', '**/node_modules/**'] } },
+            { extends: false, test: { name: 'node', include: ['packages/**/*.test.ts'], exclude: ['packages/{ui,page}/**', 'packages/features/*/page/**', '**/node_modules/**'] } },
         ],
     },
 });

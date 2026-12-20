@@ -1,7 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { PAGE_PATHS, PLACES, SETTINGS } from '../../packages/areas/settings/settings-index.js';
+import { PAGE_PATHS, PLACES, SETTINGS } from '../../packages/features/settings/settings-index.js';
 import { membersOf, touchedBy } from './interface-places.js';
 import * as BACKGROUNDS from '@st/backgrounds/protocol';
 import * as PERSONAS from '@st/personas/protocol';

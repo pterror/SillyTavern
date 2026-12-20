@@ -30,7 +30,7 @@ import { koboldCppAt, koboldFlavorsVersion, rememberKoboldFlavor } from './backe
 import { chatTemplatesVersion, modelPlaceOf } from './model-templates.js';
 import { reading } from '../engine/reads.js';
 import { upstreamActiveSecret, writeSecret } from './endpoints/secrets.js';
-import { read } from '../packages/areas/settings/setting.js';
+import { read } from '../packages/features/settings/setting.js';
 import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from '../public/scripts/settings.js';
 import { strictByName } from '../public/scripts/strict-settings.js';
 

@@ -24,7 +24,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
 
-// Legacy-page implementation of StartOptions['characterEditor'] for packages/areas/character-editor: per-session
+// Legacy-page implementation of StartOptions['characterEditor'] for packages/features/character-editor: per-session
 // field tab state and the shared field editor.
 
 /** @typedef {import('/ui/entry.js').StartOptions['characterEditor']} CharacterEditorOldPage */

@@ -39,7 +39,12 @@ export const lintConfig = {
     },
     overrides: [
         {
-            files: ['packages/ui/**', 'packages/page/**', 'packages/areas/*/page/**', 'packages/lint/fixtures/page/**'],
+            files: [
+                'packages/ui/**',
+                'packages/page/**',
+                'packages/features/*/page/**',
+                'packages/lint/fixtures/page/**',
+            ],
             rules: {
                 'st/props-read-in-place': 'error',
                 'st/no-html-strings': 'error',
@@ -48,13 +53,13 @@ export const lintConfig = {
             },
         },
         {
-            files: ['packages/ui/test/**', 'packages/page/test/**', 'packages/areas/*/page/**/*.test.{ts,tsx}'],
+            files: ['packages/ui/test/**', 'packages/page/test/**', 'packages/features/*/page/**/*.test.{ts,tsx}'],
             rules: { 'no-restricted-globals': 'off' },
         },
         // The page loads these unbundled, by repository path. settings-index.js imports every `settings.js`; each
         // `settings.js` imports only setting.js (checked by scripts/settings-index.mjs).
         {
-            files: ['packages/areas/settings/settings-index.js', 'packages/areas/*/settings.js'],
+            files: ['packages/features/settings/settings-index.js', 'packages/features/*/settings.js'],
             rules: { 'st/declared-imports': 'off' },
         },
         {

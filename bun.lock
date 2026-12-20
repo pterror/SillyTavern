@@ -170,7 +170,7 @@
         "emnapi": "2.0.0-alpha.5",
       },
     },
-    "packages/areas/activations": {
+    "packages/features/activations": {
       "name": "@st/activations",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -184,7 +184,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/backgrounds": {
+    "packages/features/backgrounds": {
       "name": "@st/backgrounds",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -198,7 +198,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/character-browser": {
+    "packages/features/character-browser": {
       "name": "@st/character-browser",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -210,7 +210,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/character-editor": {
+    "packages/features/character-editor": {
       "name": "@st/character-editor",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -225,7 +225,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/characters": {
+    "packages/features/characters": {
       "name": "@st/characters",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -237,7 +237,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/help": {
+    "packages/features/help": {
       "name": "@st/help",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -251,7 +251,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/name-styles": {
+    "packages/features/name-styles": {
       "name": "@st/name-styles",
       "dependencies": {
         "@adobe/css-tools": "^4.4.4",
@@ -266,7 +266,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/personas": {
+    "packages/features/personas": {
       "name": "@st/personas",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -280,7 +280,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/presets": {
+    "packages/features/presets": {
       "name": "@st/presets",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -294,7 +294,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/recent-history": {
+    "packages/features/recent-history": {
       "name": "@st/recent-history",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -308,7 +308,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/settings": {
+    "packages/features/settings": {
       "name": "@st/settings",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -322,7 +322,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/swipes": {
+    "packages/features/swipes": {
       "name": "@st/swipes",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -336,7 +336,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/tabs": {
+    "packages/features/tabs": {
       "name": "@st/tabs",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -350,7 +350,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/tags": {
+    "packages/features/tags": {
       "name": "@st/tags",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -361,7 +361,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/usage-stats": {
+    "packages/features/usage-stats": {
       "name": "@st/usage-stats",
       "dependencies": {
         "@solidjs/web": "2.0.0",
@@ -376,7 +376,7 @@
         "vite-plus": "1.1.0",
       },
     },
-    "packages/areas/worldbuilding": {
+    "packages/features/worldbuilding": {
       "name": "@st/worldbuilding",
       "dependencies": {
         "@codemirror/state": "6.7.6",
@@ -990,53 +990,53 @@
 
     "@solidjs/web": ["@solidjs/web@2.0.0", "", { "dependencies": { "csstype": "3.2.3", "seroval": "1.8.0", "seroval-plugins": "1.8.0" }, "peerDependencies": { "solid-js": "2.0.0" } }, "sha512-R0+JMCD6ukEXaID/sH5PVQe9bCIN9pRzJry+F6Sb6YvtlkAp9DEyVI7AeZYiV0cd6TSL98kpbCyLDiZnaAKGrA=="],
 
-    "@st/activations": ["@st/activations@workspace:packages/areas/activations"],
+    "@st/activations": ["@st/activations@workspace:packages/features/activations"],
 
-    "@st/backgrounds": ["@st/backgrounds@workspace:packages/areas/backgrounds"],
+    "@st/backgrounds": ["@st/backgrounds@workspace:packages/features/backgrounds"],
 
-    "@st/character-browser": ["@st/character-browser@workspace:packages/areas/character-browser"],
+    "@st/character-browser": ["@st/character-browser@workspace:packages/features/character-browser"],
 
-    "@st/character-editor": ["@st/character-editor@workspace:packages/areas/character-editor"],
+    "@st/character-editor": ["@st/character-editor@workspace:packages/features/character-editor"],
 
-    "@st/characters": ["@st/characters@workspace:packages/areas/characters"],
+    "@st/characters": ["@st/characters@workspace:packages/features/characters"],
 
     "@st/engine": ["@st/engine@workspace:engine"],
 
-    "@st/help": ["@st/help@workspace:packages/areas/help"],
+    "@st/help": ["@st/help@workspace:packages/features/help"],
 
     "@st/lint": ["@st/lint@workspace:packages/lint"],
 
     "@st/lint-fixture-page": ["@st/lint-fixture-page@workspace:packages/lint/fixtures/page"],
 
-    "@st/name-styles": ["@st/name-styles@workspace:packages/areas/name-styles"],
+    "@st/name-styles": ["@st/name-styles@workspace:packages/features/name-styles"],
 
     "@st/page": ["@st/page@workspace:packages/page"],
 
-    "@st/personas": ["@st/personas@workspace:packages/areas/personas"],
+    "@st/personas": ["@st/personas@workspace:packages/features/personas"],
 
-    "@st/presets": ["@st/presets@workspace:packages/areas/presets"],
+    "@st/presets": ["@st/presets@workspace:packages/features/presets"],
 
     "@st/protocol": ["@st/protocol@workspace:packages/protocol"],
 
-    "@st/recent-history": ["@st/recent-history@workspace:packages/areas/recent-history"],
+    "@st/recent-history": ["@st/recent-history@workspace:packages/features/recent-history"],
 
     "@st/serve-ui": ["@st/serve-ui@workspace:packages/serve-ui"],
 
     "@st/server-ui": ["@st/server-ui@workspace:packages/server-ui"],
 
-    "@st/settings": ["@st/settings@workspace:packages/areas/settings"],
+    "@st/settings": ["@st/settings@workspace:packages/features/settings"],
 
-    "@st/swipes": ["@st/swipes@workspace:packages/areas/swipes"],
+    "@st/swipes": ["@st/swipes@workspace:packages/features/swipes"],
 
-    "@st/tabs": ["@st/tabs@workspace:packages/areas/tabs"],
+    "@st/tabs": ["@st/tabs@workspace:packages/features/tabs"],
 
-    "@st/tags": ["@st/tags@workspace:packages/areas/tags"],
+    "@st/tags": ["@st/tags@workspace:packages/features/tags"],
 
     "@st/ui": ["@st/ui@workspace:packages/ui"],
 
-    "@st/usage-stats": ["@st/usage-stats@workspace:packages/areas/usage-stats"],
+    "@st/usage-stats": ["@st/usage-stats@workspace:packages/features/usage-stats"],
 
-    "@st/worldbuilding": ["@st/worldbuilding@workspace:packages/areas/worldbuilding"],
+    "@st/worldbuilding": ["@st/worldbuilding@workspace:packages/features/worldbuilding"],
 
     "@testing-library/dom": ["@testing-library/dom@10.4.2", "", { "dependencies": { "@babel/code-frame": "7.29.7", "@babel/runtime": "7.29.10", "@types/aria-query": "5.0.4", "aria-query": "5.3.0", "dom-accessibility-api": "0.5.16", "lz-string": "1.5.0", "picocolors": "1.1.1", "pretty-format": "27.5.1" } }, "sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q=="],
 

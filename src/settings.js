@@ -1,4 +1,4 @@
-import { setting } from '../packages/areas/settings/setting.js';
+import { setting } from '../packages/features/settings/setting.js';
 
 // Settings read by tab-views.js. GREETING: the greeting shown in character info, stated at the character level.
 

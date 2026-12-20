@@ -7976,7 +7976,7 @@ export async function openNewCharacter(event) {
 }
 
 /**
- * Creates a character from the editor page's `MadeCharacter` (packages/areas/character-editor/page/ports.ts) and
+ * Creates a character from the editor page's `MadeCharacter` (packages/features/character-editor/page/ports.ts) and
  * links its extra books. Toasts on failure and on tags the server couldn't assign.
  * @param {import('@st/character-editor/page').MadeCharacter} made
  * @returns {Promise<string | null>} the new avatar; null on failure

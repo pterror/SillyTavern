@@ -3222,7 +3222,7 @@ function compareTagsForSort(a, b, counts = null) {
 }
 
 /**
- * @param {import('../../packages/areas/tags/page/Maintenance.tsx').MaintenanceView} view
+ * @param {import('../../packages/features/tags/page/Maintenance.tsx').MaintenanceView} view
  * @param {number} type
  * @param {import('./popup.js').PopupOptions} [options]
  */

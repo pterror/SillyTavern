@@ -194,7 +194,7 @@
     "workspaces": {
         "packages": [
             "packages/*",
-            "packages/areas/*",
+            "packages/features/*",
             "packages/lint/fixtures/*",
             "engine",
             "tests"

@@ -27,17 +27,17 @@ const LOCK = 'lock';
 const SERVERS = 'servers';
 const LOCK_POLL_MS = 100;
 
-const AREAS = path.resolve(UI_ROOT, '../areas');
+const FEATURES = path.resolve(UI_ROOT, '../features');
 
 export async function sources(): Promise<string[]> {
-    const areas = (await fs.readdir(AREAS)).sort().map((name) => path.join(AREAS, name));
+    const features = (await fs.readdir(FEATURES)).sort().map((name) => path.join(FEATURES, name));
     return [
         ...Object.values(LIBRARIES),
         UI_ROOT,
         path.resolve(UI_ROOT, '../page'),
         path.resolve(UI_ROOT, '../protocol'),
         path.resolve(UI_ROOT, '../tsconfig.base.json'),
-        ...areas,
+        ...features,
         path.resolve(UI_ROOT, '../../vendor/interact'),
         path.resolve(UI_ROOT, '../../bun.lock'),
         // This file: it defines how a build is made and laid out.

@@ -1,6 +1,6 @@
 import { resolveSettingsFor } from './settings-reads.js';
 import { singlesOf } from './settings-cascade.js';
-import { read } from '../packages/areas/settings/setting.js';
+import { read } from '../packages/features/settings/setting.js';
 import { GREETING } from './settings.js';
 import { CHAR_INFO_GREETING } from '../public/scripts/settings.js';
 

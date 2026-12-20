@@ -53,7 +53,7 @@ const { SPACE } = await import('../src/actor-ids.js');
 const { SECRET_KEYS, SecretManager, upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
 const { CONNECTION_TYPES, hasModes, typeOfPickers } = await import('../public/scripts/connection-settings.js');
 const { FOLDED_CC_KEYS, foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
-const { SETTINGS } = await import('../packages/areas/settings/settings-index.js');
+const { SETTINGS } = await import('../packages/features/settings/settings-index.js');
 const { DERIVED_SEQUENCES } = await import('../src/instruct-template-format.js');
 const { valueBefore, withValuesNow } = await import('./setting-values.mjs');
 

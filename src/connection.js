@@ -1,4 +1,4 @@
-import { read } from '../packages/areas/settings/setting.js';
+import { read } from '../packages/features/settings/setting.js';
 import {
     CONNECTION_TYPE, CONNECTION_MODE, CONNECTION_URL, CONNECTION_SECRET, CONNECTION_MODEL, CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_PROMPT_POST_PROCESSING, CONNECTION_OPENROUTER_USE_FALLBACK, CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_OPENROUTER_ALLOW_FALLBACKS, CONNECTION_OPENROUTER_MIDDLEOUT, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_NANOGPT_PROVIDER, CONNECTION_NANOGPT_PAYG_OVERRIDE, CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_OPENAI_COMPATIBLE_INCLUDE_BODY, CONNECTION_OPENAI_COMPATIBLE_EXCLUDE_BODY, CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, CONNECTION_VERTEXAI_AUTH_MODE, CONNECTION_VERTEXAI_REGION, CONNECTION_VERTEXAI_EXPRESS_PROJECT_ID, CONNECTION_ZAI_ENDPOINT, CONNECTION_WORKERS_AI_ACCOUNT_ID, CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME, CONNECTION_AZURE_OPENAI_API_VERSION, CONNECTION_HORDE_MODELS, CONNECTION_HORDE_AUTO_ADJUST_RESPONSE_LENGTH, CONNECTION_HORDE_AUTO_ADJUST_CONTEXT_LENGTH, CONNECTION_HORDE_TRUSTED_WORKERS_ONLY,
 } from '../public/scripts/settings.js';
@@ -80,7 +80,7 @@ export function connectionOfUpstream(settings) {
 /**
  * The fields `@st/settings/model-limits` keys its limits on.
  * @param {Connection} connection
- * @returns {import('../packages/areas/settings/model-limits.ts').LimitedConnection}
+ * @returns {import('../packages/features/settings/model-limits.ts').LimitedConnection}
  */
 export function limitedConnectionOf(connection) {
     return { api: apiOf(connection) ?? '', source: chatSourceOf(connection) ?? '', model: connection.model, textType: textTypeOf(connection) ?? '', backend: backendOf(connection), mode: connection.mode ?? '' };
@@ -88,11 +88,11 @@ export function limitedConnectionOf(connection) {
 
 /**
  * @param {Connection} connection
- * @returns {import('../packages/areas/settings/settings-index.js').Backend | ''}
+ * @returns {import('../packages/features/settings/settings-index.js').Backend | ''}
  */
 function backendOf(connection) {
     if (connection.koboldCpp) return 'koboldcpp';
-    return /** @type {import('../packages/areas/settings/settings-index.js').ConnectionType | undefined} */ (connection.type) ?? '';
+    return /** @type {import('../packages/features/settings/settings-index.js').ConnectionType | undefined} */ (connection.type) ?? '';
 }
 
 /**

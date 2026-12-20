@@ -46,7 +46,7 @@ an area needs that the core lacks is a gap in the core, not a reason to reach ac
 - `protocol`: schemas for actions and views, shared by both sides (the server validates every action against them).
 - `server-ui`: the server side: area registry, tabs and what each shows, what each window holds, pushes.
 - `page`: the page core (Solid): the client (the only module that talks to the server), context, layers.
-- `areas/<name>`: one area: `protocol.ts` (its actions and views), `server.ts` (its `server-ui` area, plus the ports
+- `features/<name>`: one area: `protocol.ts` (its actions and views), `server.ts` (its `server-ui` area, plus the ports
   old code implements), `page/` (its surfaces and the stubs over them, exported from `page/index.ts`).
 - `ui`: the page entry: mounts each area's surfaces into the old page's containers (compiled by vite-plugin-solid).
   The server-side counterpart is `src/ui-wiring.js`.

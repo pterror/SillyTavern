@@ -1,7 +1,7 @@
 import { readSettingsFor } from './settings-reads.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
 import { apiOf, chatModelOf, chatSourceOf, connectionFor, koboldApiOf } from './connection.js';
-import { read } from '../packages/areas/settings/setting.js';
+import { read } from '../packages/features/settings/setting.js';
 import { CONNECTION_HORDE_MODELS } from '../public/scripts/settings.js';
 import { describeTokenizer, tokenizerResponseWarnings } from './tokenizer-resolve.js';
 import { tokenizerOf } from './tokenizer-ids.js';

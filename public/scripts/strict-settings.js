@@ -1,4 +1,4 @@
-import { SETTINGS } from '../../packages/areas/settings/settings-index.js';
+import { SETTINGS } from '../../packages/features/settings/settings-index.js';
 import { PAGE_PATHS } from './upstream-paths.js';
 import { STRICT } from './settings-strictness.js';
 
