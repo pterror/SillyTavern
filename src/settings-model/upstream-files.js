@@ -211,7 +211,6 @@ export const UPSTREAM_FILES = Object.freeze({
         shadow_width: 'theme/shadow_width',
         border_color: 'theme/border_color',
         font_scale: 'theme/font_scale',
-        stacked_drawers: 'theme/stacked_drawers',
         clip_behind_overlays: 'theme/clip_behind_overlays',
         avatar_style: 'theme/avatar_style',
         chat_display: 'theme/chat_display',

@@ -18,7 +18,6 @@ import {
     getBase64Async,
 } from './utils.js';
 import { normalizeFav } from './hash-utils.js';
-import { addLayer } from './drawer-stack.js';
 import { dragElement } from './RossAscends-mods.js';
 import { externalMediaForbidden, invalidateGroupsFuseIndex } from './power-user.js';
 import { debounce_timeout } from './constants.js';
@@ -1609,7 +1608,7 @@ function doCurMemberListPopout() {
     const host = document.createElement('div');
     host.className = 'st-group-member-popout flex-container flexFlowColumn flex1';
     element.append(bar).append(host);
-    addLayer(element[0], document.getElementById('movingDivs') ?? document.body);
+    (document.getElementById('movingDivs') ?? document.body).append(element[0]);
     memberPopoutHost = host;
     drawMemberPopout();
     let closing = false;

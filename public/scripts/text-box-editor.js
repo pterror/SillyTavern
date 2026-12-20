@@ -1,4 +1,3 @@
-import { drawerStackChanged } from './drawer-stack.js';
 import { handleLightboxImage } from './image-lightbox.js';
 import { MacroValues, fetchMacroValues } from './macro-values.js';
 import { attachActions, onceStarted, newUi } from './new-ui-page.js';
@@ -166,7 +165,6 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
                 editor.place(Math.min(at, desired.length));
                 editor.view.focus();
                 detachActions = attachActions(editor.view.dom, { cancel: done });
-                drawerStackChanged();
             }).catch(error => {
                 if (stopped) return;
                 console.error('promptTextPorts: failed to load editor', error);
@@ -185,7 +183,6 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
                     stopped = true;
                     detachActions?.();
                     editor?.stop();
-                    drawerStackChanged();
                 },
             };
         },
@@ -243,7 +240,6 @@ function expandedCssEditor(host, text, at, changed, done) {
         });
         detachActions = attachActions(editor.dom, { cancel: done });
         editor.focus();
-        drawerStackChanged();
     }).catch(error => {
         if (stopped) return;
         console.error('expandedCssEditor: failed to load editor', error);
@@ -329,7 +325,6 @@ export function expandText({ text, kind = 'literal', placeholder = '', css = fal
         } : undefined,
         closed() {
             closed();
-            drawerStackChanged();
         },
     });
 }

@@ -22,9 +22,6 @@ const { EditorView, ViewPlugin } = cmView;
 /** Gap to the selection and to the viewport edges, CSS px */
 const MARGIN = 8;
 
-/** data- attribute telling the drawer stack this popover is a control strip, not an overlay that covers content */
-const COVERS_NOTHING = 'coversNothing';
-
 /** @type {{ view: View, options: FormatBarOptions, buttons: readonly Drawn[] } | null} */
 let attached = null;
 /** @type {'touch' | 'pointer' | null} last pointer type pressed on an editor */
@@ -82,7 +79,6 @@ function made() {
     element.className = 'format-bar';
     element.popover = 'manual';
     element.setAttribute('role', 'toolbar');
-    element.dataset[COVERS_NOTHING] = '';
     /** @type {Set<() => void>} */
     const buttonsChanged = new Set();
     keyHints({

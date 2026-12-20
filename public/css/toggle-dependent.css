@@ -8,16 +8,6 @@
     padding: 5px;
 }
 
-body.stackedDrawers #top-settings-holder > .drawer > .drawer-content {
-    z-index: calc(3000 + var(--drawerOrder, 0));
-}
-
-body.clipBehindOverlays .stackCovered {
-    visibility: hidden;
-    clip-path: inset(50%) !important;
-    transition: visibility 0s !important;
-}
-
 @media not screen and (max-width: 1000px) {
     /* A top or bottom drawer bar spans the chat column. --drawerContainer* are the drawer bar's offsets from the
        window's sides, so drawers from any drawer bar center in the main area. */

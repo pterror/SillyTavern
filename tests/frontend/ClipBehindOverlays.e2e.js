@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterChatFromList, setClipBehindOverlays, setStackedDrawers, stackMismatches } from './frontent-test-utils.js';
+import { testSetup, openCharacterChatFromList, setClipBehindOverlays, stackMismatches, chatBox } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -17,7 +17,7 @@ async function loadApp(page) {
 }
 
 const settle = (/** @type {import('@playwright/test').Page} */ page) => page.waitForTimeout(700);
-const LAYERS = '#sheld, .drawer-content, #movingDivs > *, body > .draggable';
+const LAYERS = '#sheld';
 
 /** @param {import('@playwright/test').Page} page */
 async function openAliceChat(page) {
@@ -37,41 +37,62 @@ async function openAPopoverOverTheChat(page) {
     });
 }
 
-for (const stacked of [false]) {
-    test.describe(`clip_behind_overlays, ${stacked ? 'stacked' : 'default'} drawers`, () => {
-        test.beforeEach(async ({ page }) => {
-            await page.setViewportSize({ width: 1400, height: 900 });
-            await loadApp(page);
-            await setStackedDrawers(page, stacked);
-            await openAliceChat(page);
-        });
-
-        test('clips #sheld under a popover and restores clipPath on hidePopover', async ({ page }) => {
-            await setClipBehindOverlays(page, true);
-            await settle(page);
-            const clip = () => page.locator('#sheld').evaluate(el => el.style.clipPath);
-            const before = await clip();
-            await openAPopoverOverTheChat(page);
-            await settle(page);
-            expect(await stackMismatches(page, { layers: LAYERS, overlays: '#clipTestPopover' })).toEqual([]);
-            expect(await clip()).not.toBe(before);
-            await page.evaluate(() => document.getElementById('clipTestPopover').hidePopover());
-            await expect.poll(clip).toBe(before);
-        });
-
-        test('sets no clipPath while off', async ({ page }) => {
-            await setClipBehindOverlays(page, false);
-            await page.locator('#leftNavDrawerIcon').click();
-            await expect(page.locator('#left-nav-panel')).toHaveClass(/openDrawer/);
-            await openAPopoverOverTheChat(page);
-            await settle(page);
-            expect(await page.evaluate(() => [...document.querySelectorAll('#sheld, .drawer-content')]
-                .filter(el => el instanceof HTMLElement && el.style.clipPath).map(el => el.id))).toEqual([]);
-
-            await setClipBehindOverlays(page, true);
-            await expect.poll(() => page.locator('#sheld').evaluate(el => el.style.clipPath)).not.toBe('');
-            await setClipBehindOverlays(page, false);
-            await expect.poll(() => page.locator('#sheld').evaluate(el => el.style.clipPath)).toBe('');
-        });
+test.describe('clip_behind_overlays', () => {
+    test.beforeEach(async ({ page }) => {
+        await page.setViewportSize({ width: 1400, height: 900 });
+        await loadApp(page);
+        await openAliceChat(page);
     });
-}
+
+    test('clips #sheld under a popover and restores clipPath on hidePopover', async ({ page }) => {
+        await setClipBehindOverlays(page, true);
+        await settle(page);
+        const clip = () => page.locator('#sheld').evaluate(el => el.style.clipPath);
+        const before = await clip();
+        await openAPopoverOverTheChat(page);
+        await settle(page);
+        expect(await stackMismatches(page, { layers: LAYERS, overlays: '#clipTestPopover' })).toEqual([]);
+        expect(await clip()).not.toBe(before);
+        await page.evaluate(() => document.getElementById('clipTestPopover').hidePopover());
+        await expect.poll(clip).toBe(before);
+    });
+
+    test('clips #sheld under the .commandMenu dropdown, then under .format-bar, neither of them registered', async ({ page }) => {
+        await setClipBehindOverlays(page, true);
+        await settle(page);
+        const clip = () => page.locator('#sheld').evaluate(el => el.style.clipPath);
+        const before = await clip();
+        await page.locator('#options_button').click();
+        await expect(page.locator('.commandMenu')).toBeVisible();
+        await settle(page);
+        expect(await stackMismatches(page, { layers: LAYERS, overlays: '.commandMenu' })).toEqual([]);
+        expect(await clip()).not.toBe(before);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.commandMenu')).toBeHidden();
+        await expect.poll(clip).toBe(before);
+
+        // The menu takes focus, and the format bar shows only while the editor has it, so the two never show together.
+        await chatBox(page).click();
+        await page.keyboard.type('behind');
+        await page.keyboard.press('ControlOrMeta+a');
+        await expect(page.locator('.format-bar')).toBeVisible();
+        await settle(page);
+        expect(await stackMismatches(page, { layers: LAYERS, overlays: '.format-bar' })).toEqual([]);
+        expect(await clip()).not.toBe(before);
+    });
+
+    test('sets no clipPath while off', async ({ page }) => {
+        await setClipBehindOverlays(page, false);
+        await page.locator('#leftNavDrawerIcon').click();
+        await expect(page.locator('#left-nav-panel')).toHaveClass(/openDrawer/);
+        await openAPopoverOverTheChat(page);
+        await settle(page);
+        expect(await page.evaluate(() => [...document.querySelectorAll('#sheld, .drawer-content')]
+            .filter(el => el instanceof HTMLElement && el.style.clipPath).map(el => el.id))).toEqual([]);
+
+        await setClipBehindOverlays(page, true);
+        await expect.poll(() => page.locator('#sheld').evaluate(el => el.style.clipPath)).not.toBe('');
+        await setClipBehindOverlays(page, false);
+        await expect.poll(() => page.locator('#sheld').evaluate(el => el.style.clipPath)).toBe('');
+    });
+});

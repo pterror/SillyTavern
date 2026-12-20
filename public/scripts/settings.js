@@ -2345,12 +2345,6 @@ export const THEME_FONT_SCALE = setting('theme/font_scale', {
     tags: ['appearance', 'layout'],
     default: 1,
 });
-export const THEME_STACKED_DRAWERS = setting('theme/stacked_drawers', {
-    label: text`Stack panels`,
-    control: toggle(),
-    tags: ['appearance', 'layout'],
-    default: false,
-});
 export const THEME_CLIP_BEHIND_OVERLAYS = setting('theme/clip_behind_overlays', {
     label: text`Hide what is behind open panels`,
     control: toggle(),
@@ -2757,7 +2751,6 @@ export const ACTIVE_GROUP = setting('active_group', { state: true });
 export const CHAR_INFO_TAB = setting('char_info/tab', { editsAt: 'first', view: true });
 // `{ avatar, id, order }`: greeting shown in the tab's character editor (src/tab-views.js, `showEditorGreeting`).
 export const CHAR_INFO_GREETING = setting('char_info/greeting', { editsAt: 'first', view: true });
-export const DRAWER_ORDER = setting('drawer_order', { default: [], editsAt: 'first', view: true });
 export const CHARACTER_LIST = listView('character_list');
 export const GROUP_CANDIDATES = listView('group_candidates');
 export const GROUP_MEMBERS = listView('group_members', { sortField: 'member' });

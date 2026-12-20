@@ -13,7 +13,7 @@ import { chat } from './chat-state.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { characters } from './character-store.js';
 import { isMobile, countCharTokensWhenVisible } from './RossAscends-mods.js';
-import { drawerStackChanged } from './drawer-stack.js';
+import { overlayClipChanged } from './overlay-clip.js';
 import { groups } from './group-store.js';
 import { loadInstructMode } from './instruct-mode.js';
 
@@ -224,17 +224,11 @@ function switchReducedMotion() {
     $('body').toggleClass('reduced-motion', power_user.reduced_motion);
 }
 
-function switchStackedDrawers() {
-    $('body').toggleClass('stackedDrawers', power_user.stacked_drawers);
-    $('#stackedDrawers').prop('checked', power_user.stacked_drawers);
-    drawerStackChanged();
-}
-
 function switchClipBehindOverlays() {
     $('body').toggleClass('clipBehindOverlays', power_user.clip_behind_overlays);
     $('#clipBehindOverlays').prop('checked', power_user.clip_behind_overlays);
     refreshTagsDrawerUnderlayClip();
-    drawerStackChanged();
+    overlayClipChanged();
 }
 
 // Tab strip shows only icons/images; the tab name remains the tooltip and accessible name.
@@ -253,7 +247,6 @@ function applyDrawerBarPosition() {
     $('body').toggleClass('drawerBarLeft', power_user.drawer_bar_position === 'left');
     $('body').toggleClass('drawerBarRight', power_user.drawer_bar_position === 'right');
     $('#drawer_bar_position').val(power_user.drawer_bar_position);
-    drawerStackChanged();
 }
 
 const drawerBarMobilePositions = ['top', 'bottom'];
@@ -264,7 +257,6 @@ function applyDrawerBarMobilePosition() {
     }
     $('body').toggleClass('drawerBarMobileBottom', power_user.drawer_bar_position_mobile === 'bottom');
     $('#drawer_bar_position_mobile').val(power_user.drawer_bar_position_mobile);
-    drawerStackChanged();
 }
 
 function applyAvatarStyle() {
@@ -327,7 +319,6 @@ function applyChatWidth(type) {
         r.style.setProperty('--chatWidthMax', `${power_user.chat_width_max}ch`);
         $('#chat_width_slider').val(power_user.chat_width);
         $('#chat_width_max').val(power_user.chat_width_max);
-        drawerStackChanged();
     } else {
         //this is to prevent the slider from updating page in real time
         $('#chat_width_slider').off('mouseup touchend').on('mouseup touchend', async () => {
@@ -335,7 +326,6 @@ function applyChatWidth(type) {
             // Otherwise it takes the incorrect slider position with the new value AFTER the resizing.
             await delay(1);
             document.documentElement.style.setProperty('--sheldWidth', getChatWidthValue());
-            drawerStackChanged();
             await delay(1);
         });
     }
@@ -513,12 +503,6 @@ export function themeFromServer(theme) {
             },
         },
         {
-            key: 'stacked_drawers',
-            action: () => {
-                switchStackedDrawers();
-            },
-        },
-        {
             key: 'clip_behind_overlays',
             action: () => {
                 switchClipBehindOverlays();
@@ -676,10 +660,6 @@ export async function loadPowerUserSettings(settings) {
         power_user.chat_display = chat_styles.DEFAULT;
     }
 
-    if (typeof power_user.stacked_drawers !== 'boolean') {
-        power_user.stacked_drawers = false;
-    }
-
     if (typeof power_user.clip_behind_overlays !== 'boolean') {
         power_user.clip_behind_overlays = false;
     }
@@ -752,7 +732,6 @@ export async function loadPowerUserSettings(settings) {
     await loadContextSettings();
     await loadSystemPrompts();
     loadMaxContextUnlocked();
-    switchStackedDrawers();
     switchClipBehindOverlays();
     switchTabIconsOnly();
     applyDrawerBarPosition();
@@ -1293,12 +1272,6 @@ jQuery(() => {
         console.debug('power_user.strip_examples', power_user.strip_examples);
 
         saveSettingsDebounced('power_user.pin_examples', 'power_user.strip_examples');
-    });
-
-    $('#stackedDrawers').on('change', () => {
-        power_user.stacked_drawers = !!$('#stackedDrawers').prop('checked');
-        switchStackedDrawers();
-        saveSettingsDebounced('power_user.stacked_drawers');
     });
 
     $('#clipBehindOverlays').on('change', () => {

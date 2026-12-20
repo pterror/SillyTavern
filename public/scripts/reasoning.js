@@ -2,7 +2,6 @@ import { blockWhileFieldEditing } from './character-field-editor.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { editingIn, messageEditorSetup } from './message-text.js';
-import { drawerStackChanged } from './drawer-stack.js';
 import {
     moment,
 } from '../lib.js';
@@ -721,7 +720,6 @@ function setReasoningEventHandlers() {
         const reasoningElement = messageBlock.find('.mes_reasoning')[0];
         if (reasoningElement) editingIn(reasoningElement, null);
         holder.remove();
-        drawerStackChanged();
     };
 
     function updateReasoningFromValue(messageId, message, value) {
@@ -811,7 +809,6 @@ function setReasoningEventHandlers() {
         }, DEFAULT_SAVE_EDIT_TIMEOUT);
         reasoningEditors.set(holder, { editor, autosave });
         editingIn(reasoningBlock[0], editor);
-        drawerStackChanged();
         editor.place(reasoning.length);
         editor.view.focus();
 

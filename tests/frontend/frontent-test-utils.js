@@ -221,18 +221,6 @@ export async function awaitPowerUserSettingStored(page, key) {
  * @param {import('@playwright/test').Page} page
  * @param {boolean} on
  */
-export async function setStackedDrawers(page, on) {
-    const checkbox = page.locator('#stackedDrawers');
-    if (await checkbox.isChecked() === on) return;
-    await checkbox.evaluate(el => el.click());
-    await awaitPowerUserSettingStored(page, 'stacked_drawers');
-    await page.waitForFunction(expected => document.body.classList.contains('stackedDrawers') === expected, on);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {boolean} on
- */
 export async function setClipBehindOverlays(page, on) {
     const checkbox = page.locator('#clipBehindOverlays');
     if (await checkbox.isChecked() === on) return;
@@ -317,12 +305,10 @@ export function stackMismatches(page, {
     overlays = '',
     step = 17,
 } = {}) {
-    return page.evaluate(async ({ layers, overlays, step }) => {
-        const { drawerOrder } = await import('/scripts/drawer-stack.js');
+    return page.evaluate(({ layers, overlays, step }) => {
         const isDisplayed = (/** @type {HTMLElement} */ el) => getComputedStyle(el).display !== 'none'
             && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
-        const ordered = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(layers)]).filter(isDisplayed)
-            .sort((a, b) => drawerOrder(a) - drawerOrder(b));
+        const ordered = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(layers)]).filter(isDisplayed);
         const all = [...ordered, ...(overlays ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(overlays)]).filter(isDisplayed) : [])];
         const distance = (/** @type {HTMLElement} */ el, x, y) => {
             const r = el.getBoundingClientRect();
@@ -371,7 +357,7 @@ export function stackMismatches(page, {
                     if (own > -2 || above.some(other => Math.abs(distance(other, x, y)) < 2)) continue;
                     const covered = above.some(other => distance(other, x, y) < 0);
                     const shows = modal && !modal.contains(layer)
-                        ? !layer.classList.contains('stackCovered') && inClip(layer, x, y)
+                        ? inClip(layer, x, y)
                         : layer.contains(document.elementFromPoint(x, y));
                     if (shows === covered) out.push(`${x},${y}: ${layer.id || layer.className} ${shows ? 'shows under a cover' : 'cut where uncovered'}`);
                 }

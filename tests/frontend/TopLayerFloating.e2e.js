@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, setStackedDrawers, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -56,7 +56,6 @@ test.describe('top-layer floating elements', () => {
 
     test('nothing floats outside the top layer in chat, popovers, menus, toasts or drawers', async ({ page }) => {
         test.setTimeout(120000);
-        await setStackedDrawers(page, true);
         /** @type {Record<string, string[]>} */
         const found = {};
         const sweep = async (/** @type {string} */ state) => {

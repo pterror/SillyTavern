@@ -13,7 +13,6 @@ import {
     selectCharacterByAvatar,
     menu_type,
     doNavbarIconClick,
-    restoreDrawerOrder,
     readSavedPanelOpenStates,
     isSwipingAllowed,
     cardToGreetingsModel,
@@ -35,7 +34,6 @@ import { selected_group, is_group_generating, openGroupById } from './group-chat
 import { applyTagsOnCharacterSelect } from './tags.js';
 import { SECRET_KEYS, hasChosenSecret } from './secrets.js';
 import { debounce, isValidUrl } from './utils.js';
-import { drawerStackChanged } from './drawer-stack.js';
 import { chat_completion_sources, oai_settings, POLLINATIONS_ENDPOINT } from './chat-completion-settings.js';
 import { renderCountBasis } from './tokenizer-notices.js';
 import { textgen_types, textgenerationwebui_settings as textgen_settings, getTextGenServer } from './textgen-settings.js';
@@ -413,7 +411,6 @@ export function dragElement($elmnt) {
         const top = Math.min(Math.max(0, offset.top + dy), window.innerHeight - $elmnt.outerHeight());
         $elmnt.css({ left: `${left}px`, top: `${top}px`, margin: 'unset' });
         $elmnt.attr('data-dragged', 'true');
-        drawerStackChanged();
     }
 
     function closeDragElement() {
@@ -509,7 +506,6 @@ export function initRossMods() {
             }
         }
     }
-    restoreDrawerOrder();
 
     $(document).on('click', '.character_select', function () {
         const characterId = $(this).attr('data-avatar');

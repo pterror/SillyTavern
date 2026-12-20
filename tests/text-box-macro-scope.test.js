@@ -3,7 +3,6 @@ import { beforeAll, expect, jest, test, mock } from 'bun:test';
 /** @type {{ scope: () => any }[]} */
 const made = [];
 
-mock.module('../public/scripts/drawer-stack.js', () => ({ drawerStackChanged: () => {} }));
 mock.module('../public/scripts/image-lightbox.js', () => ({ handleLightboxImage: () => {} }));
 mock.module('../public/scripts/macro-values.js', () => ({
     MacroValues: class {

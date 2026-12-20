@@ -344,7 +344,6 @@ export const PAGE_PATHS = Object.freeze({
     'theme/shadow_width': ['power_user.shadow_width'],
     'theme/border_color': ['power_user.border_color'],
     'theme/font_scale': ['power_user.font_scale'],
-    'theme/stacked_drawers': ['power_user.stacked_drawers'],
     'theme/clip_behind_overlays': ['power_user.clip_behind_overlays'],
     'theme/avatar_style': ['power_user.avatar_style'],
     'theme/chat_display': ['power_user.chat_display'],

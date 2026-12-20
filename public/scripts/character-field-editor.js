@@ -6,7 +6,6 @@ import { registerCommands } from './new-ui-page.js';
 import { cardTextSetup, ownStyleScope, styleScopeOf } from './message-text.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { editPosition, showText, stopText } from './chat-text/surface.js';
-import { drawerStackChanged, addLayer } from './drawer-stack.js';
 import { withFilledAbout } from './macro-pill.js';
 import { handleLightboxImage } from './image-lightbox.js';
 import { textCount } from './text-count.js';
@@ -235,7 +234,6 @@ export function beginEdit(id, at = 0) {
     }
     const text = getValue(id);
     activeEdit = { id, original: text, userText: text, saving: false, at };
-    drawerStackChanged();
     deps.onEditStart?.(id);
     projectOriginal(id);
     publishField(id);
@@ -313,7 +311,6 @@ function endEdit() {
     unmountFieldEditor();
     activeEdit = null;
     publishField(id);
-    drawerStackChanged();
     deps.onEditEnd?.(id);
     refreshFieldPreview(id);
 }
@@ -491,7 +488,6 @@ async function confirmEdit() {
     const edit = activeEdit;
     edit.saving = true;
     publishField(edit.id);
-    drawerStackChanged();
     cancelAutoSave();
     if (autoSaveInFlight) {
         await autoSaveInFlight;
@@ -504,8 +500,6 @@ async function confirmEdit() {
     if (saved) edit.original = value;
     if (saved && activeEdit === edit) {
         endEdit();
-    } else {
-        drawerStackChanged();
     }
     if (saved) clearDraft(edit.id);
 }
@@ -598,7 +592,6 @@ function toggleMaximize(id) {
     const layer = newUi().characterFields.expand(panel, () => !isFieldInEdit(id), () => {
         maximizedPanels.delete(id);
         publishField(id);
-        drawerStackChanged();
         focusEditing(id);
     });
     maximizedPanels.set(id, layer);
@@ -738,7 +731,7 @@ export function characterFieldsUi() {
         hosts,
         ready() { for (const id of Object.keys(FIELDS)) refreshFieldPreview(id); },
         remember: keepViewState,
-        attach(element) { addLayer(element, document.getElementById('movingDivs') ?? document.body); drawerStackChanged(); },
+        attach(element) { (document.getElementById('movingDivs') ?? document.body).append(element); },
         ports: {
             action(id, action, at = 0) {
                 if (action === 'edit') beginEdit(id, at);

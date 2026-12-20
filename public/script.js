@@ -233,9 +233,7 @@ import { initDynamicStyles } from './scripts/dynamic-styles.js';
 import { autosizeTextareas, initAutosizeTextareas } from './scripts/autosize-textareas.js';
 import { AbortReason } from './scripts/util/AbortReason.js';
 import { initWidgetPopovers } from './scripts/widget-popovers.js';
-import {
-    initDrawerStack, isDrawerCovered, raiseDrawer, drawerStackChanged, addLayer, restoreLayerOrder,
-} from './scripts/drawer-stack.js';
+import { initOverlayClip } from './scripts/overlay-clip.js';
 import { initSystemPrompts, sysPromptFromServer } from './scripts/sysprompt.js';
 import { ToolManager } from './scripts/tool-calling.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
@@ -5598,7 +5596,6 @@ function stopMessageEditor() {
     if (textElement) editingIn(textElement, null);
     messageEditing.editor.stop();
     messageEditing = null;
-    drawerStackChanged();
 }
 
 /**
@@ -5807,7 +5804,6 @@ export async function messageEdit(editMessageId, selection) {
         editor,
     };
     editingIn(messageText[0], editor);
-    drawerStackChanged();
     const from = Math.min(selection?.from ?? text.length, text.length);
     editor.place(from, Math.min(selection?.to ?? from, text.length));
     editor.view.focus();
@@ -6161,7 +6157,6 @@ export function readSavedPanelOpenStates() {
 }
 
 function onDrawersChanged() {
-    drawerStackChanged();
     if (panelOpenStatesRead) {
         for (const [id, name] of Object.entries(PANEL_OPEN_STATES)) {
             setViewState(name, Boolean(document.getElementById(id)?.classList.contains('openDrawer')));
@@ -6179,16 +6174,10 @@ function onDrawerVisibilityChanged() {
  * @param {string} contentId
  */
 export function frontDrawer(contentId) {
-    const content = document.getElementById(contentId);
-    if (content) raiseDrawer(content);
     onDrawersChanged();
     autosizeTextareas(document.getElementById(contentId) ?? document);
 }
 
-export function restoreDrawerOrder() {
-    restoreLayerOrder();
-    onDrawersChanged();
-}
 
 function closeDrawerContent(content) {
     content.classList.replace('openDrawer', 'closedDrawer');
@@ -6286,7 +6275,6 @@ export function selectRightMenuWithAnimation(selectedMenuId) {
     const targetPanel = targetMenu?.closest('#char-info-panel');
     if (targetPanel) {
         targetPanel.setAttribute('data-active-menu', normalizedId || '');
-        drawerStackChanged();
     }
     const charInfoMenus = ['rm_ch_create_block', 'rm_group_chats_block'];
     if (charInfoMenus.includes(normalizedId)) {
@@ -8884,10 +8872,6 @@ export async function doNavbarIconClick() {
 
         frontDrawer(targetDrawerID);
     } else if (drawerWasOpenAlready) {
-        if (isDrawerCovered(drawer[0])) {
-            bringOpenDrawerForward(drawer[0]);
-            return;
-        }
         icon.toggleClass('closedIcon openIcon');
         closeDrawerContent(drawer[0]);
     }
@@ -10034,7 +10018,7 @@ jQuery(async function () {
             newElement.addClass('draggable');
             newElement.find('.drag-grabber').attr('id', `zoomFor_${charname}header`);
 
-            addLayer(newElement[0]);
+            document.body.append(newElement[0]);
             newElement.fadeIn(animation_duration);
             const zoomedAvatarImgElement = $(`.zoomed_avatar[forChar="${charname}"] img`);
             if (messageElement.attr('is_user') == 'true' || (messageElement.attr('is_system') == 'true' && !isValidCharacter)) {
@@ -10227,7 +10211,7 @@ jQuery(async function () {
         }
     });
 
-    initDrawerStack(onDrawerVisibilityChanged, content => frontDrawer(content.id));
+    initOverlayClip();
     initWidgetPopovers();
 
     $('#charInfoFullscreenToggle').on('click', () => {
