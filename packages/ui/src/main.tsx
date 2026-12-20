@@ -115,8 +115,9 @@ import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
 import { Activations, activationsCompat } from '@st/activations/page';
 import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations/page';
-import { UsageStats, listenToButtons as listenToUsageStatsButtons } from '@st/usage-stats/page';
-import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from '@st/usage-stats/page';
+import { listenToButtons as listenToUsageStatsButtons } from '@st/usage-stats/old-page';
+import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from '@st/usage-stats/old-page';
+import { UsageStats } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { Characters } from '@st/characters/page';
 import type { OldPage as CharactersOldPage } from '@st/characters/page';
@@ -730,7 +731,7 @@ export function start(options: StartOptions) {
     pages[USAGE_STATS_PAGE.id] = {
         label: options.t('Usage stats'),
         icon: 'fa-ranking-star',
-        body: () => <UsageStats />,
+        body: () => toElement(viewOf(UsageStats, {})),
     };
     listenToUsageStatsButtons(
         options.containers.usageStats,

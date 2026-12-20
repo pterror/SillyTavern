@@ -2,6 +2,7 @@ import { actions, queries, VIEW } from './protocol.ts';
 import type { Counts, StatsOf, StatsView, Stats } from './protocol.ts';
 import { defineFeature, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
+import type { Data } from '@st/protocol/text';
 
 // Store counts: `charMsgs` counts every swipe of a reply, `swipes` every swipe past the first. Times are milliseconds
 // since the epoch; `genMs` is milliseconds.
@@ -20,7 +21,7 @@ export type Ports = {
     totals(user: User): Promise<Stored>;
     // Zero counts for an unknown `avatar`.
     character(user: User, avatar: string): Promise<Stored>;
-    oldStatsFile(user: User): Promise<string | null>;
+    oldStatsFile(user: User): Promise<Data | null>;
 };
 
 export const countsOf = (stored: Stored): Counts => ({

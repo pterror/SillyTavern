@@ -20,10 +20,10 @@ test.describe('usageStats page', () => {
         await personasPage(page).getByRole('button', { name: 'Usage Stats' }).click();
         await expect(statsTabs(page)).toHaveText('Usage stats');
         await expect(statsTabs(page)).toHaveAttribute('aria-selected', 'true');
-        await expect(stats(page).locator('h3')).toHaveText('User Stats');
+        await expect(stats(page).getByRole('heading')).toHaveText('User Stats');
 
         await page.locator('.rm_stats_button').evaluate(button => /** @type {HTMLElement} */ (button).click());
-        await expect(stats(page).locator('h3')).toHaveText('Character Stats');
+        await expect(stats(page).getByRole('heading')).toHaveText('Character Stats');
         await expect(statsTabs(page)).toHaveCount(1);
     });
 
@@ -36,10 +36,10 @@ test.describe('usageStats page', () => {
         });
         await expect(chatBox(page)).toBeVisible();
         await page.locator('.rm_stats_button').evaluate(button => /** @type {HTMLElement} */ (button).click());
-        await expect(stats(page).locator('h3')).toHaveText('Character Stats');
+        await expect(stats(page).getByRole('heading')).toHaveText('Character Stats');
 
         await testSetup.awaitST({ page });
         await expect(statsTabs(page)).toHaveAttribute('aria-selected', 'true');
-        await expect(stats(page).locator('h3')).toHaveText('Character Stats');
+        await expect(stats(page).getByRole('heading')).toHaveText('Character Stats');
     });
 });

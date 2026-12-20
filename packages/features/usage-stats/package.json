@@ -5,14 +5,15 @@
     "exports": {
         "./protocol": "./protocol.ts",
         "./server": "./server.ts",
+        "./old-page": "./old-page.ts",
         "./page": "./page/index.ts"
     },
     "dependencies": {
         "@solidjs/web": "2.0.0",
+        "@st/kit": "workspace:*",
         "@st/page": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/server-ui": "workspace:*",
-        "moment": "2.31.0",
         "solid-js": "2.0.0",
         "valibot": "1.5.0"
     },

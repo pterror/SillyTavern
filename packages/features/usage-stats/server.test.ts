@@ -5,6 +5,7 @@ import type { StatsView } from './protocol.ts';
 import { usageStatsFeature } from './server.ts';
 import type { Ports, Stored } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
+import { data } from '@st/protocol/test-data';
 
 const stored = (over: Partial<Stored> = {}): Stored => ({
     userMsgs: 3,
@@ -29,7 +30,7 @@ function stand() {
             statsQueries.push(avatar);
             return avatar === 'rex.png' ? stored({ userMsgs: 1, charMsgs: 1, swipes: 0 }) : stored({ userMsgs: 0 });
         },
-        oldStatsFile: async () => 'stats.pre-derived.json',
+        oldStatsFile: async () => data('stats.pre-derived.json'),
     };
     const { feature } = usageStatsFeature(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };

@@ -1,117 +1,76 @@
-import { Show } from 'solid-js';
-import moment from 'moment';
-import { useTab, useUi } from '@st/page/context';
+/** @jsxImportSource @st/kit */
+import { Facts, Note, RelativeTime, Section, Show } from '@st/kit';
+import type { Child, View } from '@st/kit';
+import { useTab } from '@st/page/app';
+import { text } from '@st/protocol/text';
+import type { Text } from '@st/protocol/text';
 import { VIEW } from '../protocol.ts';
-import type { Counts, Stats, StatsOf, StatsView } from '../protocol.ts';
+import type { Counts, Stats, StatsView } from '../protocol.ts';
 
-export type OldPage = {
-    // Avatar of the character open in the character panel.
-    currentCharacter(): string | null;
-    failed(message: string): void;
-};
+const SECOND = 1000;
 
-export type Buttons = { character: HTMLElement };
-
-// Wires the old page's button to show the current character's stats. `show` resolves to an error message, or null.
-// Returns an unsubscribe function.
-export function listenToButtons(
-    buttons: Buttons,
-    old: OldPage,
-    show: (of: StatsOf) => Promise<string | null>,
-    t: (text: string) => string,
-): () => void {
-    const showCharacter = () => {
-        const avatar = old.currentCharacter();
-        if (avatar === null) return;
-        void show({ of: 'character', avatar }).then((rejected) => {
-            if (rejected !== null) old.failed(t('Couldn’t load stats. Reload the page.'));
-        });
-    };
-    buttons.character.addEventListener('click', showCharacter);
-    return () => {
-        buttons.character.removeEventListener('click', showCharacter);
-    };
-}
-
-export function UsageStats() {
-    const { client } = useTab();
-    const view = client.view<StatsView>(VIEW);
-    const shown = (): Stats | null => {
-        const current = view();
-        return current === undefined || current.of === null ? null : current;
-    };
-    return (
-        <section class="usage-stats">
-            <Show when={shown()}>{(report) => <Report report={report()} />}</Show>
-        </section>
-    );
-}
-
-export function generationTime(ms: number, t: (text: string) => string): string {
-    let rest = Math.floor(ms / 1000);
+/** A duration as its whole days, hours, minutes and seconds, leaving out the larger units that are zero. */
+export function generationTime(ms: number): Text {
+    let rest = Math.floor(ms / SECOND);
     const seconds = rest % 60;
     rest = Math.floor(rest / 60);
     const minutes = rest % 60;
     rest = Math.floor(rest / 60);
     const hours = rest % 24;
     const days = Math.floor(rest / 24);
-    const unit = (n: number, one: string, other: string) => t(n === 1 ? one : other).replace('${0}', String(n));
     const parts = [
-        days > 0 ? unit(days, '${0} day', '${0} days') : null,
-        hours > 0 ? unit(hours, '${0} hour', '${0} hours') : null,
-        minutes > 0 ? unit(minutes, '${0} minute', '${0} minutes') : null,
-        unit(seconds, '${0} second', '${0} seconds'),
-    ];
-    return parts.filter((part) => part !== null).join(', ');
+        days > 0 ? (days === 1 ? text`${days} day` : text`${days} days`) : null,
+        hours > 0 ? (hours === 1 ? text`${hours} hour` : text`${hours} hours`) : null,
+        minutes > 0 ? (minutes === 1 ? text`${minutes} minute` : text`${minutes} minutes`) : null,
+        seconds === 1 ? text`${seconds} second` : text`${seconds} seconds`,
+    ].filter((part) => part !== null);
+    return parts.reduce((list, part) => text`${list}, ${part}`);
 }
 
-function Block(props: { name: string; value: string | number }) {
-    return (
-        <div class="rm_stat_block">
-            <div class="rm_stat_name">{props.name}:</div>
-            <div class="rm_stat_value">{props.value}</div>
-        </div>
-    );
-}
-
-function Report(props: { report: Stats }) {
-    const { t } = useUi();
+function Report(props: { report: Stats }): View {
     const counts = (): Counts => props.report.counts;
     const isAll = () => props.report.of === 'all';
-    const kind = () => (isAll() ? t('User', 'stats_header_User') : t('Character', 'stats_header_Character'));
-    const since = () => {
+    const since = (): Child => {
         const first = counts().firstChat;
-        return first !== null && first > 0 && first < Date.now() ? moment(first).fromNow() : t('Never');
+        return first !== null && first > 0 && first < Date.now() ? <RelativeTime at={first} /> : text`Never`;
     };
-    const time = () => {
-        const text = generationTime(counts().generationMs, t);
+    const time = (): Text => {
+        const spent = generationTime(counts().generationMs);
         const unknown = counts().repliesWithoutTime;
-        return unknown > 0
-            ? `${text} ${t('(+${0} replies without generation time)').replace('${0}', String(unknown))}`
-            : text;
+        return unknown > 0 ? text`${spent} (+${unknown} replies without generation time)` : spent;
     };
     const oldStatsFile = () => (props.report.of === 'all' ? props.report.oldStatsFile : null);
     return (
-        <>
-            <h3>{t('${0} Stats').replace('${0}', kind())}</h3>
-            <Block name={isAll() ? t('Chatting Since') : t('First Interaction')} value={since()} />
-            <Block name={t('Chat Time')} value={time()} />
-            <Block name={t('User Messages')} value={counts().userMessages} />
-            <Block name={t('Character Messages')} value={counts().characterMessages} />
-            <Block name={t('User Words')} value={counts().userWords} />
-            <Block name={t('Character Words')} value={counts().characterWords} />
-            <Block name={t('Swipes')} value={counts().swipes} />
+        <Section title={isAll() ? text`User Stats` : text`Character Stats`}>
+            <Facts
+                facts={[
+                    { label: isAll() ? text`Chatting Since` : text`First Interaction`, value: since() },
+                    { label: text`Chat Time`, value: time() },
+                    { label: text`User Messages`, value: text`${counts().userMessages}` },
+                    { label: text`Character Messages`, value: text`${counts().characterMessages}` },
+                    { label: text`User Words`, value: text`${counts().userWords}` },
+                    { label: text`Character Words`, value: text`${counts().characterWords}` },
+                    { label: text`Swipes`, value: text`${counts().swipes}` },
+                ]}
+            />
             <Show when={oldStatsFile()}>
                 {(file) => (
-                    <p>
-                        <small>
-                            {t(
-                                'Your stats from before they were counted from your chats are kept in ${0} in your data folder.',
-                            ).replace('${0}', file())}
-                        </small>
-                    </p>
+                    <Note
+                        text={text`Your stats from before they were counted from your chats are kept in ${file()} in your data folder.`}
+                    />
                 )}
             </Show>
-        </>
+        </Section>
     );
+}
+
+/** The stats the tab's view names: the user's, or a character's. */
+export function UsageStats(): View {
+    const { client } = useTab();
+    const view = client.view<StatsView>(VIEW);
+    const shown = (): Stats | null => {
+        const current = view();
+        return current === undefined || current.of === null ? null : current;
+    };
+    return <Show when={shown()}>{(report) => <Report report={report()} />}</Show>;
 }

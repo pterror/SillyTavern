@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
+import type { Data } from '@st/protocol/text';
 
 export const PAGE: PageSpec = { id: 'usageStats', actsOnChat: false };
 
@@ -22,7 +23,7 @@ export type Counts = {
 // user's folder, of the legacy stats file kept from before stats were counted from stored messages.
 export type StatsView =
     | { of: null }
-    | { of: 'all'; counts: Counts; oldStatsFile: string | null }
+    | { of: 'all'; counts: Counts; oldStatsFile: Data | null }
     | { of: 'character'; avatar: string; counts: Counts };
 
 const of = v.variant('of', [
