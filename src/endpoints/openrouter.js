@@ -7,26 +7,32 @@ import { fetchOutgoing } from '../outgoing-fetch.js';
 export const router = express.Router();
 const API_OPENROUTER = 'https://openrouter.ai/api/v1';
 
+/**
+ * Names of the OpenRouter providers serving `model` (`author/slug`); [] when OpenRouter doesn't say.
+ * @param {string} model
+ * @returns {Promise<string[]>}
+ */
+export async function openRouterModelProviders(model) {
+    const response = await fetchOutgoing(`${API_OPENROUTER}/models/${model}/endpoints`, {
+        method: 'GET',
+        headers: {
+            'Accept': 'application/json',
+        },
+    });
+
+    if (!response.ok) {
+        return [];
+    }
+
+    /** @type {any} */
+    const data = await response.json();
+    const endpoints = data?.data?.endpoints || [];
+    return endpoints.map(e => e.provider_name);
+}
+
 router.post('/models/providers', async (req, res) => {
     try {
-        const { model } = req.body;
-        const response = await fetchOutgoing(`${API_OPENROUTER}/models/${model}/endpoints`, {
-            method: 'GET',
-            headers: {
-                'Accept': 'application/json',
-            },
-        });
-
-        if (!response.ok) {
-            return res.json([]);
-        }
-
-        /** @type {any} */
-        const data = await response.json();
-        const endpoints = data?.data?.endpoints || [];
-        const providerNames = endpoints.map(e => e.provider_name);
-
-        return res.json(providerNames);
+        return res.json(await openRouterModelProviders(req.body.model));
     } catch (error) {
         console.error(error);
         return res.sendStatus(500);

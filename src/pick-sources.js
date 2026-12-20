@@ -3,8 +3,12 @@ import { DECLARATIONS, connectionOf } from './connection.js';
 import { checkConnection } from './connection-check.js';
 import { SecretManager, connectionSecret } from './endpoints/secrets.js';
 import { hordeTextModels } from './endpoints/horde.js';
+import { openRouterModelProviders } from './endpoints/openrouter.js';
+import { nanoGptModelProviders } from './endpoints/nanogpt.js';
 import { scopeNamesOf } from './endpoints/macros.js';
 import { secretKeyOfType } from '../public/scripts/connection-settings.js';
+import { NANOGPT_PROVIDERS, OPENROUTER_PROVIDERS, OPENROUTER_QUANTIZATIONS } from '../public/scripts/provider-choices.js';
+import { TOKENIZER_CHOICES } from '../public/scripts/tokenizer-choices.js';
 import { CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_SECRET, CONNECTION_TYPE } from '../public/scripts/settings.js';
 import { read } from '../packages/features/settings/setting.js';
 
@@ -39,7 +43,7 @@ const bypassed = at => read(CONNECTION_BYPASS_STATUS_CHECK, at.values) === true;
 const lastChecks = new Map();
 
 /**
- * `checkConnection` at the settings `at`; the status check and the `models` source share a user's latest.
+ * `checkConnection` at the settings `at`; the status check and the `models` source share a user's running one.
  * @param {LiveContext} at
  * @returns {Promise<ConnectionCheck>}
  */
@@ -57,9 +61,9 @@ function connectionCheckAt(at) {
     const handle = at.context.user.handle;
     const entry = { key, check };
     lastChecks.set(handle, entry);
-    // A failed check is shared only while it runs, so the next read checks again.
+    // Shared only while it runs: settingsFeature keeps the results, and drops them to check again.
     const forget = () => lastChecks.get(handle) === entry && lastChecks.delete(handle);
-    void check.then(result => result.ok || forget(), forget);
+    void check.then(forget, forget);
     return check;
 }
 
@@ -141,6 +145,7 @@ function savedKeysAt(at) {
  * @type {PickSource}
  */
 export const secretsSource = {
+    secret: true,
     key: at => JSON.stringify([secretKeyAt(at), savedKeysAt(at).map(secret => [secret.id, secret.label])]),
     async options(at) {
         return savedKeysAt(at).map(secret => ({ value: secret.id, label: secret.label || 'Unlabeled' }));
@@ -177,5 +182,52 @@ export const hordeModelsSource = {
         const reply = await hordeTextModels(false);
         if (reply.status >= 400 || !Array.isArray(reply.body)) throw new Error('AI Horde sent no model list.');
         return reply.body.flatMap(model => (typeof model?.name === 'string' ? [{ value: model.name, label: typeof model.count === 'number' ? `${model.name} (${model.count})` : model.name }] : []));
+    },
+};
+
+/**
+ * A source of fixed choices.
+ * @param {readonly { value: string, label: string }[]} choices
+ * @returns {PickSource}
+ */
+const fixedSource = choices => ({ key: () => '', options: async () => choices });
+
+/** `tokenizers` */
+export const tokenizersSource = fixedSource(TOKENIZER_CHOICES);
+
+/** `openrouter-quantizations` */
+export const openRouterQuantizationsSource = fixedSource(OPENROUTER_QUANTIZATIONS);
+
+/** @param {LiveContext} at */
+const modelAt = at => connectionOf(at.values).model;
+
+/**
+ * `openrouter-providers`: the providers serving the connection's model, or every provider when OpenRouter names none
+ * for it, as the drawer offers them.
+ * @type {PickSource}
+ */
+export const openRouterProvidersSource = {
+    key: modelAt,
+    async options(at) {
+        const model = modelAt(at);
+        const serving = model.includes('/') ? await openRouterModelProviders(model) : [];
+        return (serving.length > 0 ? serving : OPENROUTER_PROVIDERS).map(name => ({ value: name, label: name }));
+    },
+};
+
+/**
+ * `nanogpt-providers`: Auto, then the providers NanoGPT lets a request choose for the connection's model (every
+ * provider when no model is set), as the drawer offers them.
+ * @type {PickSource}
+ */
+export const nanoGptProvidersSource = {
+    key: modelAt,
+    async options(at) {
+        const model = modelAt(at);
+        const labelOf = (/** @type {string} */ id) => NANOGPT_PROVIDERS.find(provider => provider.id === id)?.label ?? id;
+        const auto = { value: '', label: 'Auto' };
+        if (model === '') return [auto, ...NANOGPT_PROVIDERS.map(provider => ({ value: provider.id, label: provider.label }))];
+        const { supportsProviderSelection, providers } = await nanoGptModelProviders(model);
+        return [auto, ...(supportsProviderSelection ? providers.map(id => ({ value: id, label: labelOf(id) })) : [])];
     },
 };

@@ -103,6 +103,36 @@ router.post('/credits', carriedSettings('credits weren\'t checked'), async (req,
     }
 });
 
+/**
+ * Whether NanoGPT lets a request choose `model`'s provider, and the ids of its available providers.
+ * @param {string} model
+ * @returns {Promise<{ supportsProviderSelection: boolean, providers: string[] }>}
+ */
+export async function nanoGptModelProviders(model) {
+    const encodedModel = encodeURIComponent(model);
+    const response = await fetchOutgoing(`${API_NANOGPT}/models/${encodedModel}/providers`, {
+        method: 'GET',
+        headers: {
+            'Accept': 'application/json',
+        },
+    });
+
+    if (!response.ok) {
+        return { supportsProviderSelection: false, providers: [] };
+    }
+
+    /** @type {any} */
+    const data = await response.json();
+    const providers = Array.isArray(data?.providers)
+        ? data.providers.filter(p => p?.available !== false).map(p => p.provider).filter(Boolean)
+        : [];
+
+    return {
+        supportsProviderSelection: Boolean(data?.supportsProviderSelection),
+        providers,
+    };
+}
+
 router.post('/models/providers', async (req, res) => {
     try {
         const { model } = req.body;
@@ -111,28 +141,7 @@ router.post('/models/providers', async (req, res) => {
             return res.status(400).json({ supportsProviderSelection: false, providers: [] });
         }
 
-        const encodedModel = encodeURIComponent(model);
-        const response = await fetchOutgoing(`${API_NANOGPT}/models/${encodedModel}/providers`, {
-            method: 'GET',
-            headers: {
-                'Accept': 'application/json',
-            },
-        });
-
-        if (!response.ok) {
-            return res.json({ supportsProviderSelection: false, providers: [] });
-        }
-
-        /** @type {any} */
-        const data = await response.json();
-        const providers = Array.isArray(data?.providers)
-            ? data.providers.filter(p => p?.available !== false).map(p => p.provider).filter(Boolean)
-            : [];
-
-        return res.json({
-            supportsProviderSelection: Boolean(data?.supportsProviderSelection),
-            providers,
-        });
+        return res.json(await nanoGptModelProviders(model));
     } catch (error) {
         console.error(error);
         return res.sendStatus(500);

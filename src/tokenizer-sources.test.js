@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spyOn } from 'bun:test';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { mockOutgoing } from '../tests/util/outgoing-mock.js';
+import { TOKENIZER_CHOICES } from '../public/scripts/tokenizer-choices.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -334,7 +335,7 @@ await testCase('every registry entry has its `tokenizers` value, its key lowerca
     ];
     const clientEnum = fs.readFileSync(path.join(__dirname, '..', 'public', 'scripts', 'tokenizers.js'), 'utf8');
     const official = clientEnum.slice(clientEnum.indexOf('const OFFICIAL_FILE_TOKENIZERS = {'), clientEnum.indexOf('};', clientEnum.indexOf('const OFFICIAL_FILE_TOKENIZERS = {')));
-    const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const choices = new Map(TOKENIZER_CHOICES.map(choice => [choice.value, choice.label]));
     const registryKeys = new Set();
     for (const entry of TOKENIZER_SOURCES) {
         const key = entry.id.toUpperCase().replace(/[^A-Z0-9]/g, '_');
@@ -343,7 +344,7 @@ await testCase('every registry entry has its `tokenizers` value, its key lowerca
         assert.equal(value, key.toLowerCase(), `${entry.id}: tokenizers.${key}`);
         assert.equal(TOKENIZER_TYPE_KEYS[value], entry.id, `${entry.id}: TOKENIZER_TYPE_KEYS`);
         assert.ok(official.includes(`\n    ${key}: '${value}',\n`), `${entry.id}: browser tokenizers.${key} is an official file`);
-        assert.ok(indexHtml.includes(`<option value="${value}">${getTokenizerDisplayName(entry)}</option>`), `${entry.id}: #tokenizer option`);
+        assert.equal(choices.get(value), getTokenizerDisplayName(entry), `${entry.id}: TOKENIZER_CHOICES`);
     }
     assert.deepEqual([...registryKeys].sort(), [...expected].sort());
     assert.deepEqual([...official.matchAll(/^ {4}([A-Z0-9_]+):/gm)].map(m => m[1]).sort(), [...expected].sort(), 'browser official files are the registry entries');

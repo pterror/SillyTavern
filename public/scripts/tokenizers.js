@@ -12,6 +12,7 @@ import { showTokenizerWarnings } from './tokenizer-notices.js';
 import { getRequestHeaders } from './request-headers.js';
 import { currentChatOwner, takeMessageCounts } from './chat-store.js';
 import { countUnder, shownCard, shownTexts, takeTextCounts } from './text-counts.js';
+import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 
 const BYTES_PER_TOKEN = 3.35;
 export const TOKENIZER_SUPPORTED_KEY = 'tokenizationSupported';
@@ -509,7 +510,7 @@ function toFriendlyTokenizer(api, tokenizer) {
     }
 
     const tokenizerId = tokenizer?.id ?? tokenizers.NONE;
-    const tokenizerName = tokenizer?.name ?? $('#tokenizer option[value="none"]').text();
+    const tokenizerName = tokenizer?.name ?? TOKENIZER_CHOICES.find(choice => choice.value === tokenizers.NONE)?.label ?? '';
     return { tokenizerName, tokenizerKey: tokenizerId, tokenizerId };
 }
 

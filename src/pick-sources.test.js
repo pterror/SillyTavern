@@ -5,11 +5,12 @@ import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 import './fetch-patch.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { mockOutgoing } from '../tests/util/outgoing-mock.js';
 
 // The server reaches pick-sources.js through ui-wiring.js, which reads its exports as it loads; entering the import
 // cycle (chat-completions.js -> … -> ui-wiring.js -> pick-sources.js) at pick-sources.js would read them too early.
 await import('./ui-wiring.js');
-const { connectionStatus, modelsSource, secretsSource } = await import('./pick-sources.js');
+const { connectionStatus, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } = await import('./pick-sources.js');
 const { SecretManager } = await import('./endpoints/secrets.js');
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'pick-sources-test-'));
@@ -70,8 +71,6 @@ test('the status and the model list come from one status check, which a skipped 
         assert.deepEqual(options, [{ value: 'm1', label: 'Model one' }, { value: 'm2', label: 'm2' }]);
         assert.deepEqual(checked, [true]);
         const checking = requests;
-        await connectionStatus.run(at(values, 'v'));
-        assert.equal(requests, checking, 'the same settings share the check');
         assert.notEqual(connectionStatus.key(at(values, 'v')), connectionStatus.key(at({ ...values, 'connection/url': 'http://elsewhere/v1' }, 'v')));
 
         const skipped = { ...values, 'connection/bypass_status_check': true };
@@ -80,5 +79,40 @@ test('the status and the model list come from one status check, which a skipped 
         assert.equal(requests, checking);
     } finally {
         await new Promise(resolve => server.close(resolve));
+    }
+});
+
+test('tokenizers and OpenRouter quantizations are their declared choices', async () => {
+    const tokenizers = await tokenizersSource.options(at({}));
+    assert.deepEqual(tokenizers[0], { value: 'best_match', label: 'Best match (recommended)' });
+    assert.ok(tokenizers.some(choice => choice.value === 'api_current'));
+    assert.deepEqual((await openRouterQuantizationsSource.options(at({}))).map(choice => choice.value), ['int4', 'int8', 'fp4', 'fp6', 'fp8', 'fp16', 'bf16', 'fp32', 'unknown']);
+});
+
+test('OpenRouter and NanoGPT providers are those serving the model, fetched by the server', async () => {
+    /** @type {string[]} */
+    const asked = [];
+    const restore = await mockOutgoing(async input => {
+        const url = String(input);
+        asked.push(url);
+        if (url.endsWith('/models/meta/llama/endpoints')) return Response.json({ data: { endpoints: [{ provider_name: 'Groq' }, { provider_name: 'Together' }] } });
+        if (url.endsWith('/models/meta/none/endpoints')) return Response.json({ data: { endpoints: [] } });
+        if (url.endsWith('/models/chosen-model/providers')) return Response.json({ supportsProviderSelection: true, providers: [{ provider: 'akash' }, { provider: 'gone', available: false }, { provider: 'new-one' }] });
+        if (url.endsWith('/models/fixed-model/providers')) return Response.json({ supportsProviderSelection: false, providers: [] });
+        return new Response('', { status: 404 });
+    });
+    try {
+        const router = (/** @type {string} */ model) => at({ 'connection/type': 'openrouter', 'connection/model': model });
+        assert.deepEqual(await openRouterProvidersSource.options(router('meta/llama')), [{ value: 'Groq', label: 'Groq' }, { value: 'Together', label: 'Together' }]);
+        assert.notEqual(openRouterProvidersSource.key(router('meta/llama')), openRouterProvidersSource.key(router('meta/none')));
+        const every = await openRouterProvidersSource.options(router('meta/none'));
+        assert.ok(every.length > 10 && every.some(choice => choice.value === 'Anthropic'), 'every provider when OpenRouter names none');
+
+        const nano = (/** @type {string} */ model) => at({ 'connection/type': 'nanogpt', 'connection/model': model });
+        assert.deepEqual(await nanoGptProvidersSource.options(nano('chosen-model')), [{ value: '', label: 'Auto' }, { value: 'akash', label: 'Akash' }, { value: 'new-one', label: 'new-one' }]);
+        assert.deepEqual(await nanoGptProvidersSource.options(nano('fixed-model')), [{ value: '', label: 'Auto' }]);
+        assert.equal(asked.length, 4);
+    } finally {
+        restore();
     }
 });

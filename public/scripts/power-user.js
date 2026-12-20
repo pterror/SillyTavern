@@ -159,6 +159,7 @@ power_user.reasoning.name = DEFAULT_REASONING_SETTINGS.name;
 /** @type {(ContextSettings & { name: string })[]} */
 
 import { CONTEXT_PROMPT_KEYS, contextControls } from './formatting-template-fields.js';
+import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 
 let browser_has_focus = true;
 const debug_functions = [];
@@ -652,6 +653,7 @@ export async function loadPowerUserSettings(settings) {
     $('#context_size_derived').prop('checked', !!power_user.context_size_derived);
 
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
+    $('#tokenizer').empty().append(TOKENIZER_CHOICES.map(({ value, label }) => new Option(label, value)));
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     showSendOnEnter();
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);

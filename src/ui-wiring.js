@@ -85,7 +85,7 @@ import { messageScopeOf } from './message-scope.js';
 import { substituteNames } from './name-substitution.js';
 import { nameMacrosIn } from '../public/scripts/name-macros.js';
 import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
-import { connectionStatus, hordeModelsSource, modelsSource, secretsSource } from './pick-sources.js';
+import { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } from './pick-sources.js';
 import { valuesBySetting } from './settings-model/settings-compat.js';
 import { connectionOfPage } from '../public/scripts/connection-settings.js';
 
@@ -895,7 +895,15 @@ function rememberCheckedModels(at, check) {
 
 const settings = settingsFeature(settingsPorts, {
     followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW, PERSONAS_VIEW],
-    sources: { models: modelsSource(rememberCheckedModels), secrets: secretsSource, 'horde-models': hordeModelsSource },
+    sources: {
+        models: modelsSource(rememberCheckedModels),
+        secrets: secretsSource,
+        'horde-models': hordeModelsSource,
+        tokenizers: tokenizersSource,
+        'openrouter-providers': openRouterProvidersSource,
+        'openrouter-quantizations': openRouterQuantizationsSource,
+        'nanogpt-providers': nanoGptProvidersSource,
+    },
     status: connectionStatus,
 });
 
