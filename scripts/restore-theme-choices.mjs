@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Repair for stores already converted by convert-settings-statements.mjs: makes presets of pre-preset (54a149325)
+// Repair for stores already converted by convert-settings-statements.mjs: merges template presets made of same-named
+// upstream templates into one preset of that name, makes presets of pre-preset (54a149325)
 // theme, sampler preset, template and connection profile entities (and set-aside files with no entity) that no
 // conversion read, re-applies each level's choice of them, and removes default theme colors the page wrote only because
 // its color pickers showed defaults (fixed in 069468333). Run with the server stopped; repair-converted-settings.mjs
@@ -12,9 +13,11 @@ import { parseArgs } from 'node:util';
 
 const USAGE = `Usage: bun scripts/restore-theme-choices.mjs
 For each converted store under data/ (or --data-root, --user):
+- template presets the conversion or this script named "<name> (<template label>)" are merged into one preset
+  named "<name>", and switches and orders naming them name it instead
 - each pre-preset theme, sampler preset, template and connection profile record, and each set-aside file with no
-  record, becomes a preset unless a same-named preset of that kind exists; connection presets state upstream's
-  active secret for their type if they name none
+  record, becomes a preset unless a same-named preset of that kind exists (a template joins the template preset of
+  its name); connection presets state upstream's active secret for their type if they name none
 - each level (user, tab, device, world, character, group, bookmark, chat) that chose a theme, sampler preset or
   template switches it on again, unless it already switches one of that kind on
 - the user switches on its chosen connection profile, removing its own statements of the settings that preset states
@@ -37,8 +40,8 @@ const { loadEngine } = await import('../engine/load.js');
 const { STORE_DIR, closeUserStores, setStoreEngine, userStore } = await import('../src/user-stores.js');
 const { CHAT_STATEMENTS, TYPE, chatStatementsAt } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
-const { singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
-const { biasPresetNamed, holdsSection, presetDraft, presetsIn, switchStatement } = await import('../src/settings-model/presets.js');
+const { ORDER, presetId, singleOf, singles, singlesOf } = await import('../src/settings-cascade.js');
+const { SECTIONS, SECTION_LABELS, biasPresetNamed, holdsSection, presetDraft, presetsFromFiles, presetsIn, switchStatement } = await import('../src/settings-model/presets.js');
 const { profilePresets, secretKeyOf } = await import('../src/settings-model/settings-compat.js');
 const { upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
 const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_SECRET, CONNECTION_TYPE, CONNECTION_URL } = await import('../public/scripts/settings.js');
@@ -138,6 +141,230 @@ async function fieldsOf(lib, entity) {
     }
 }
 
+/**
+ * @param {any} lib
+ * @param {{ user: string, session: string }} actor
+ * @param {any} entity
+ * @param {[string, unknown][]} changes JSON values by field
+ */
+async function commitJson(lib, actor, entity, changes) {
+    /** @type {object[]} */
+    const records = [];
+    const stamped = historyWrites(await lib.stamper(actor, records));
+    for (const [field, value] of changes) {
+        const was = entity.values.find((/** @type {any} */ v) => v.field === field);
+        records.push(...basedOn(entity, stamped.json(entity.id, field, JSON.stringify(value), was?.json)));
+    }
+    await lib.store.commit(records);
+}
+
+const TEMPLATES = SECTIONS.filter(section => section.startsWith('template.'));
+
+/**
+ * True if every statement sets one template setting's value.
+ * @param {Statement[]} statements
+ */
+const templateOnly = statements => statements.length > 0 && statements.every(statement => {
+    const name = singleOf(statement);
+    return name !== undefined && TEMPLATES.some(section => holdsSection(section, { [name]: true }));
+});
+
+/**
+ * `list` then the statements of `more` it lacks; undefined if `more` gives a setting of `list` another value.
+ * Both are `templateOnly`.
+ * @param {Statement[]} list
+ * @param {Statement[]} more
+ * @returns {Statement[] | undefined}
+ */
+function joined(list, more) {
+    const out = [...list];
+    for (const statement of more) {
+        const same = out.find(each => singleOf(each) === singleOf(statement));
+        if (!same) out.push(statement);
+        else if (JSON.stringify(same.value) !== JSON.stringify(statement.value)) return undefined;
+    }
+    return out;
+}
+
+/**
+ * `list` with its switches and orders of `moved` presets pointing at the presets they moved into, less statements
+ * that become duplicates; `list` itself if it names none. `to`: the target keys it now names instead.
+ * @param {Statement[]} list
+ * @param {Map<string, string>} moved preset key -> target preset key
+ * @returns {{ list: Statement[], to: string[] }}
+ */
+function repointed(list, moved) {
+    const ids = new Map([...moved].map(([from, to]) => [presetId(from), presetId(to)]));
+    const targetIds = new Map([...moved].map(([from, to]) => [presetId(from), to]));
+    /** @type {Set<string>} */
+    const rewritten = new Set();
+    const mapped = list.map(statement => {
+        let next = statement;
+        const from = statement.aspect.startsWith(SWITCH) ? statement.aspect.slice(SWITCH.length) : undefined;
+        if (from !== undefined && moved.has(from)) next = { ...statement, aspect: `${SWITCH}${moved.get(from)}` };
+        else if (statement.aspect === ORDER && Array.isArray(statement.value) && statement.value.some(id => ids.has(id))) {
+            next = { ...statement, value: [...new Set(statement.value.map(id => ids.get(id) ?? id))] };
+        }
+        if (next !== statement) rewritten.add(JSON.stringify(next));
+        return next;
+    });
+    if (!rewritten.size) return { list, to: [] };
+    /** @type {Set<string>} */
+    const emitted = new Set();
+    const out = mapped.filter(statement => {
+        const json = JSON.stringify(statement);
+        if (!rewritten.has(json)) return true;
+        if (emitted.has(json)) return false;
+        emitted.add(json);
+        return true;
+    });
+    return { list: out, to: [...new Set(list.flatMap(statement => {
+        if (statement.aspect.startsWith(SWITCH)) return moved.get(statement.aspect.slice(SWITCH.length)) ?? [];
+        return statement.aspect === ORDER && Array.isArray(statement.value) ? statement.value.flatMap(id => targetIds.get(id) ?? []) : [];
+    }))] };
+}
+
+/**
+ * Statement lists of every chat root and message that has its own.
+ * @param {any} store
+ * @returns {AsyncGenerator<{ tree: bigint, key: string | null, field: string, list: Statement[], label: string }>}
+ */
+async function* chatLists(store) {
+    const { lib, chats } = store;
+    for (const type of [TYPE.character, TYPE.group]) {
+        for await (const owner of entitiesOf(lib, type)) {
+            const tree = owner.id;
+            const label = `chat ${q(owner.key)}`;
+            const root = JSON.parse((await lib.store.chatQuery('state', { tree })).find((/** @type {any} */ e) => e.field === CHAT_STATEMENTS)?.json ?? 'null');
+            if (Array.isArray(root)) yield { tree, key: null, field: CHAT_STATEMENTS, list: root, label };
+            /** @type {(bigint | null)[]} */
+            const queue = [null];
+            while (queue.length) {
+                const parent = /** @type {bigint | null} */ (queue.shift());
+                for (const message of await chats.children(tree, parent)) {
+                    queue.push(message);
+                    const field = chatStatementsAt(message);
+                    if (!(await lib.store.chatQuery('activeChanges', { message })).some((/** @type {{ key: unknown }} */ c) => c.key === field)) continue;
+                    const list = JSON.parse((await lib.store.chatQuery('state', { tree, at: message })).find((/** @type {any} */ e) => e.field === field)?.json ?? 'null');
+                    if (!Array.isArray(list)) continue;
+                    const key = chats.externalId((await chats.stored([message])).get(message));
+                    yield { tree, key, field, list, label: `${label} message=${q(key)}` };
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Merges the template presets the conversion or an earlier run of this script made of same-named upstream templates,
+ * named `<name> (<template label>)`, into the template-only preset named `<name>` (the first of them, renamed, if
+ * there is none), points every switch and order at it, and removes them.
+ * @param {any} store
+ * @param {string} handle
+ * @param {bigint} session converter session id
+ * @param {{ user: string, session: string }} actor
+ * @param {(line: string) => void} say
+ */
+async function mergeLabeled(store, handle, session, actor, say) {
+    const { lib, chats } = store;
+    /** @type {{ entity: any, key: string, name: string, statements: Statement[] }[]} */
+    const all = [];
+    for await (const entity of entitiesOf(lib, TYPE.preset)) {
+        all.push({ entity, key: entity.key, name: String(valueAt(entity, 'name') ?? entity.key), statements: valueAt(entity, 'statements') ?? [] });
+    }
+    const byName = new Map(all.map(preset => [preset.name, preset]));
+    /** @type {Map<string, (typeof all[number] & { section: string })[]>} */
+    const groups = new Map();
+    for (const preset of all) {
+        const found = /^(.*) \(([^()]*)\)$/.exec(preset.name);
+        const section = found ? TEMPLATES.find(each => SECTION_LABELS[/** @type {keyof typeof SECTION_LABELS} */ (each)] === found[2]) : undefined;
+        if (!found || !section || preset.key !== keyOf(handle, `preset:${section}:${found[1]}`) || !templateOnly(preset.statements)) continue;
+        // A user's own preset of such a name is left alone.
+        if ((await changesOf(lib, preset.entity.id, 'name')).at(-1)?.session !== session) continue;
+        groups.set(found[1], [...(groups.get(found[1]) ?? []), { ...preset, section }]);
+    }
+    /** @type {Map<string, string>} */
+    const moved = new Map();
+    /** @type {Map<string, string>} */
+    const targetNames = new Map();
+    /** @type {typeof all} */
+    const gone = [];
+    for (const [name, labeled] of groups) {
+        labeled.sort((a, b) => TEMPLATES.indexOf(a.section) - TEMPLATES.indexOf(b.section));
+        let target = byName.get(name);
+        if (target && !templateOnly(target.statements)) {
+            console.error(`skipped preset ${q(name)} not_template`);
+            continue;
+        }
+        const lines = target ? [] : [`renamed ${q(labeled[0].name)} -> ${q(name)}`];
+        target ??= labeled.shift();
+        if (!target) continue;
+        let statements = target.statements;
+        for (const preset of labeled) {
+            const next = joined(statements, preset.statements);
+            if (!next) {
+                console.error(`skipped preset ${q(preset.name)} conflicts_with=${q(name)}`);
+                continue;
+            }
+            statements = next;
+            moved.set(preset.key, target.key);
+            gone.push(preset);
+            lines.push(`merged ${q(preset.name)} -> ${q(name)}`);
+        }
+        if (!lines.length) continue;
+        await writeDrafts(lib, [presetDraft(target.key, name, statements)], { actor });
+        targetNames.set(target.key, name);
+        for (const line of lines) say(line);
+    }
+    if (!moved.size) return;
+
+    const linked = (/** @type {string} */ subject, /** @type {string[]} */ to) => {
+        for (const key of to) say(`linked ${subject} -> ${q(targetNames.get(key))}`);
+    };
+    /**
+     * @param {any} entity
+     * @param {string} field
+     * @param {string} subject
+     */
+    const repoint = async (entity, field, subject) => {
+        const list = valueAt(entity, field);
+        if (!Array.isArray(list)) return;
+        const next = repointed(list, moved);
+        if (next.list === list) return;
+        await commitJson(lib, actor, entity, [[field, next.list]]);
+        linked(subject, next.to);
+    };
+    for (const preset of all) {
+        if (!gone.includes(preset) && !targetNames.has(preset.key)) await repoint(preset.entity, 'statements', q(preset.name));
+    }
+    const user = await lib.entity(TYPE.user, handle);
+    if (user) await repoint(user, LIST, 'user');
+    for (const type of PLACE_TYPES) {
+        for await (const entity of entitiesOf(lib, type)) await repoint(entity, LIST, `${TYPE_NAMES.get(type)} ${q(entity.key)}`);
+    }
+    for await (const marks of entitiesOf(lib, TYPE.bookmarkSettings)) {
+        for (const field of await fieldsOf(lib, marks.id)) {
+            if (typeof field !== 'string' || !field.startsWith(BOOKMARK_LIST)) continue;
+            // Each write changes the entity's version, which the next write is based on.
+            await repoint(await lib.entity(TYPE.bookmarkSettings, marks.key), field, `bookmarks ${q(marks.key)} ${field}`);
+        }
+    }
+    for await (const { tree, key, field, list, label } of chatLists(store)) {
+        const next = repointed(list, moved);
+        if (next.list === list) continue;
+        const done = await chats.mergeMetadata({ tree, at: key, set: { [field]: next.list }, unset: [], actor: { user: handle, session: null } });
+        if (!done.ok) throw new Error(`${label}: ${done.reason}`);
+        linked(label, next.to);
+    }
+
+    /** @type {object[]} */
+    const records = [];
+    const stamp = await lib.stamper(actor, records);
+    for (const preset of gone) records.push({ kind: 'histEntityDelete', entity: preset.entity.id, ...stamp() });
+    await lib.store.commit(records);
+    for (const preset of gone) say(`removed ${q(preset.name)}`);
+}
+
 /** @param {any} lib @param {bigint} entity @param {string} field @param {bigint} id */
 async function valueAfter(lib, entity, field, id) {
     const found = await lib.store.worldQuery('historyValue', { entity, field, id });
@@ -201,6 +428,7 @@ async function restore(store, handle, root, say) {
         return;
     }
     const actor = { user: handle, session: CONVERTER_SESSION };
+    await mergeLabeled(store, handle, session, actor, say);
 
     /** @type {Map<string, Statement[]>} */
     const presets = new Map();
@@ -229,11 +457,37 @@ async function restore(store, handle, root, say) {
         names.delete(found.name);
         into.taken.delete(found.name);
     };
+    /** @type {Map<string, Statement[]>} stored presets a former template joined, by key */
+    const joinedStored = new Map();
+    /**
+     * `presetOfRecord`, except that a template no preset holds joins the template-only preset of its name, as
+     * `mergeLabeled` would.
+     * @param {import('./former-choices.mjs').FormerRecord} record
+     * @returns {ReturnType<typeof presetOfRecord>}
+     */
+    const presetFor = record => {
+        const target = names.get(record.name);
+        if (!TEMPLATES.includes(record.section) || target === undefined || presetNamed(record.section, record.name, into) !== undefined
+            || !templateOnly(presets.get(target) ?? [])) return presetOfRecord(record, into);
+        const made = presetsFromFiles(each => (each === record.section ? [{ name: record.name, file: record.file }] : []), newKey);
+        const statements = /** @type {Statement[]} */ (made.drafts[0].values.statements);
+        const next = holdsSection(record.section, singlesOf({ statements })) ? joined(presets.get(target) ?? [], statements) : undefined;
+        if (!next) return presetOfRecord(record, into);
+        presets.set(target, next);
+        const pending = drafts.find(each => each.key === target);
+        if (pending) pending.values.statements = next;
+        else {
+            joinedStored.set(target, next);
+            say(`merged ${record.section} ${q(record.name)} -> ${q(record.name)}`);
+        }
+        for (const skip of made.skipped) say(skippedLine(`preset ${q(record.name)}`, skip));
+        return { key: target, warnings: made.warnings, skipped: [] };
+    };
 
     // Make presets from former records and set-aside files unless a same-named preset holds the section. Switches are
     // added below by `choosing`.
     for (const record of former.all) {
-        const found = presetOfRecord(record, into);
+        const found = presetFor(record);
         if (!found.draft) continue;
         // A preset not holding its section would be made again on every run.
         if (!holds(record.section, found.key)) {
@@ -292,6 +546,9 @@ async function restore(store, handle, root, say) {
     let createdProfile = false;
     for (const [index, draft] of made.drafts.entries()) {
         const of = String(profiles[index].name ?? profiles[index].id ?? index + 1);
+        // Same-named templates are one preset, which the profile names once per kind.
+        draft.values.statements = draft.values.statements.filter((/** @type {Statement} */ statement, /** @type {number} */ at, /** @type {Statement[]} */ all) =>
+            !statement.aspect.startsWith(SWITCH) || all.findIndex(each => each.aspect === statement.aspect) === at);
         const switches = switchesOf(draft.values.statements);
         const stored = await lib.entity(TYPE.preset, draft.key);
         if (stored) {
@@ -381,7 +638,7 @@ async function restore(store, handle, root, say) {
                 notes.push(`skipped ${label} ${section}=${q(former.nameOf(ref))}`);
                 continue;
             }
-            const found = presetOfRecord(record, into);
+            const found = presetFor(record);
             // A preset not holding its section would be made again on every run.
             if (!holds(section, found.key)) {
                 forget(found);
@@ -536,6 +793,7 @@ async function restore(store, handle, root, say) {
     }
 
     if (drafts.length) await writeDrafts(lib, drafts, { actor });
+    for (const [key, list] of joinedStored) writes.push([await lib.entity(TYPE.preset, key), [['statements', list]], `preset ${q(nameOf(key))}`]);
     for (const [entity, changes, label] of writes) {
         const kept = changes.filter(([field, value]) => value !== undefined || entity.values.some((/** @type {any} */ v) => v.field === field));
         if (!kept.length) continue;
