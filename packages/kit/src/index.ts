@@ -38,6 +38,7 @@ import { Avatar as DrawAvatar } from './avatar.tsx';
 import { Deck as DrawDeck } from './deck.tsx';
 import { Tabs as DrawTabs } from './tabs.tsx';
 import { ToggleButton as DrawToggleButton } from './toggle-button.tsx';
+import { Toolbar as DrawToolbar } from './toolbar.tsx';
 import { Badge as DrawBadge, Link as DrawLink, Note as DrawNote } from './note.tsx';
 import {
     chooseFiles as platformChooseFiles,
@@ -80,6 +81,7 @@ export const ColorField: typeof Api.ColorField = component(DrawColorField);
 
 export const Button: typeof Api.Button = component(DrawButton);
 export const ToggleButton: typeof Api.ToggleButton = component(DrawToggleButton);
+export const Toolbar: typeof Api.Toolbar = component(DrawToolbar);
 export const MenuButton: typeof Api.MenuButton = component(DrawMenuButton);
 export const Status: typeof Api.Status = component(DrawStatus);
 export const Help: typeof Api.Help = component(DrawHelp);

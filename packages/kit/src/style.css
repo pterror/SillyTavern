@@ -296,6 +296,29 @@
         color: var(--st-danger);
     }
 
+    [data-kit='toolbar'] [role='toolbar'] {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--st-space-1);
+    }
+
+    [data-kit='toolbar'] [role='toolbar'] button {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: var(--st-space-1);
+        cursor: pointer;
+    }
+
+    [data-kit='toolbar'] [role='toolbar'] button[aria-pressed='true'] {
+        background: var(--st-selected);
+        color: var(--st-accent);
+    }
+
+    [data-kit='toolbar'] button:is(:hover, :focus-visible) [data-part='tooltip'] {
+        opacity: 1;
+    }
+
     :is([data-kit='button'], [data-kit='toggle-button'], [data-kit='menu-button']) > span {
         position: relative;
         display: inline-flex;
@@ -544,8 +567,9 @@
         color: var(--st-text);
     }
 
-    /* Named for assistive technology, not shown: the icon shows it. */
-    [data-kit='help'] [data-part='name'] {
+    /* Named for assistive technology, not shown: the icon or sample shows it. */
+    [data-kit='help'] [data-part='name'],
+    [data-kit='toolbar'] [data-part='label'][data-hidden] {
         position: absolute;
         inline-size: 1px;
         block-size: 1px;

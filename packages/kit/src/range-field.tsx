@@ -6,7 +6,10 @@ import { Standalone, useControl } from './field.tsx';
 import { NumberEntry } from './number-field.tsx';
 import type { RangeFieldProps } from './api.ts';
 
-/** A bounded number: a slider and a number entry on one value. The slider sends its value once it is let go. */
+/**
+ * A bounded number: a slider and a number entry on one value. The slider sends its value once it is let go, telling
+ * `onPreview` each value it moves through meanwhile.
+ */
 export function RangeField(props: RangeFieldProps): JSX.Element {
     const control = useControl(props);
     const [draft, setDraft] = createSignal(() => props.value);
@@ -44,9 +47,12 @@ export function RangeField(props: RangeFieldProps): JSX.Element {
                     onValueChange: (next: number) => {
                         moved = next;
                         setDraft(next);
+                        props.onPreview?.(next);
                     },
                     onValueCommit: () => {
-                        if (moved !== null) send(moved);
+                        if (moved === null) return;
+                        props.onPreview?.(null);
+                        send(moved);
                         moved = null;
                     },
                 }}

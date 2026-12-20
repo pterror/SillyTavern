@@ -10,6 +10,7 @@ import {
     Deck,
     Stack,
     Tabs,
+    Toolbar,
     ToggleButton,
     UndoScope,
     UserTextEditor,
@@ -276,4 +277,42 @@ test('undoScopes reports the part of the innermost UndoScope focus is in, and nu
     setShown(false);
     flush();
     expect(scopes.focused()).toBeNull();
+});
+
+test('Toolbar is one tab stop of named tools: a press runs an action, or asks a toggle for its other state', async () => {
+    const [bold, setBold] = createSignal(false);
+    const saving = deferred();
+    const pressed = vi.fn();
+    const m = mounted(() =>
+        toElement(
+            view(Toolbar, {
+                label: text`Format`,
+                get items() {
+                    return [
+                        {
+                            id: 'bold',
+                            label: text`Bold`,
+                            sample: text`B`,
+                            pressed: bold(),
+                            onChange: (next: boolean) => saving.promise.then(() => setBold(next)),
+                        },
+                        { id: 'clear', label: text`Clear`, icon: 'clear' as const, iconOnly: true, onPress: pressed },
+                    ];
+                },
+            }),
+        ),
+    );
+    expect(nameOf(m.host.querySelector('[role=toolbar]')!)).toBe('Format');
+    const tools = [...m.host.querySelectorAll('[role=toolbar] button')] as HTMLElement[];
+    expect(tools.map((tool) => nameOf(tool))).toEqual(['Bold', 'Clear']);
+    expect(tools.map((tool) => tool.tabIndex)).toEqual([0, -1]);
+    expect(tools[0]!.getAttribute('aria-pressed')).toBe('false');
+    press(tools[0]!, 'Enter');
+    await vi.waitFor(() => expect(tools[0]!.getAttribute('aria-pressed')).toBe('true'));
+    saving.resolve();
+    await vi.waitFor(() => expect(bold()).toBe(true));
+    press(tools[0]!, 'ArrowRight');
+    await vi.waitFor(() => expect(document.activeElement).toBe(tools[1]));
+    press(tools[1]!, 'Enter');
+    await vi.waitFor(() => expect(pressed).toHaveBeenCalledTimes(1));
 });

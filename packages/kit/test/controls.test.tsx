@@ -180,6 +180,26 @@ test('NumberField and RangeField step by keyboard', async () => {
     await vi.waitFor(() => expect(numbers.at(-1)).toBeCloseTo(0.7));
 });
 
+test('RangeField previews each value its slider moves through, then sends the last as it is let go', async () => {
+    const previews: (number | null)[] = [];
+    const sent: number[] = [];
+    const m = mounted(() => (
+        <RangeField
+            label={text`Size`}
+            value={4}
+            min={1}
+            max={20}
+            step={1}
+            onPreview={(value) => void previews.push(value)}
+            onChange={(next) => void sent.push(next)}
+        />
+    ));
+    const thumb = m.host.querySelector('[role=slider]')!;
+    press(thumb, 'ArrowUp');
+    await vi.waitFor(() => expect(sent).toEqual([5]));
+    expect(previews).toEqual([5, null]);
+});
+
 test('LevelRange names each thumb by its stop, and sends the stops a thumb is moved to', async () => {
     const sent: (readonly [string, string])[] = [];
     const m = mounted(() => (

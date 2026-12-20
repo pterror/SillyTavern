@@ -164,6 +164,11 @@ export type RangeFieldProps = {
     step: number;
     disabled?: boolean | undefined;
     onChange: OnChange<number>;
+    /**
+     * While the slider moves, each value it moves through, for the app to show what it would do; null once it is let
+     * go, just before `onChange` is given the value.
+     */
+    onPreview?: ((value: number | null) => void) | undefined;
 };
 export type LevelRangeProps = {
     label?: Text | undefined;
@@ -239,6 +244,23 @@ export type ToggleButtonProps = {
     value: boolean;
     onChange: OnChange<boolean>;
 };
+/**
+ * A tool in a `Toolbar`: an action (`onPress`), or, with `pressed`, a pressed or unpressed tool whose press asks
+ * `onChange` for the other state. `sample`: drawn in the tool in place of its icon and label (what the tool does,
+ * shown); the label still names it, and shows as its tooltip.
+ */
+export type ToolbarItem = {
+    readonly id: string;
+    readonly label: Text;
+    readonly icon?: IconName | undefined;
+    readonly iconOnly?: boolean | undefined;
+    readonly disabled?: boolean | undefined;
+    readonly sample?: Child;
+} & (
+    | { readonly pressed?: undefined; readonly onPress: () => PromiseLike<unknown> | void }
+    | { readonly pressed: boolean; readonly onChange: OnChange<boolean> }
+);
+export type ToolbarProps = { label: Text; items: readonly ToolbarItem[] };
 /** A menu item: an action of its own, or a registered command (its label, icon and keys, run when chosen). */
 export type MenuAction =
     | {
@@ -419,6 +441,7 @@ export declare const ColorField: (props: ColorFieldProps) => View;
 
 export declare const Button: (props: ButtonProps) => View;
 export declare const ToggleButton: (props: ToggleButtonProps) => View;
+export declare const Toolbar: (props: ToolbarProps) => View;
 export declare const MenuButton: (props: MenuButtonProps) => View;
 export declare const Status: (props: StatusProps) => View;
 export declare const Help: (props: HelpProps) => View;
