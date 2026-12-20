@@ -832,8 +832,9 @@ test.describe('character editor page: new character', () => {
         await editor(page).locator('.character-editor-create').click();
         const avatar = await (await created).text();
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Well met!');
-        await expect(editor(page).locator('.character-editor-name')).toHaveText('Bard');
         await expect(editorTabs(page)).toHaveCount(1);
+        await editorTab(page, 'Bard').click();
+        await expect(editor(page).locator('.character-editor-name')).toHaveText('Bard');
         const card = await storedCard(page, avatar);
         expect(card.data.description).toBe('A loud bard.');
         expect(await storedGreetings(page, avatar)).toEqual(['Well met!', 'Again.']);
