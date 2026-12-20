@@ -7,26 +7,18 @@ import { shownSourceOf, sourceLabel } from '../sources.ts';
 import type { Shown } from '../sources.ts';
 import { useUi } from '@st/page/context';
 
-export function forBackend(rule: Field['textgen'], backend: string): boolean {
-    if (rule === undefined) return true;
-    const types = 'only' in rule ? rule.only : rule.except;
-    const listed = types.includes(backend) || types.includes('all');
-    return 'only' in rule ? listed : !listed;
-}
-
 export function bySamplerSelect(names: readonly string[] | undefined, select: SamplerSelect): boolean | undefined {
     if (names === undefined || !select.manual || select.visible.length === 0) return undefined;
     return names.some((name) => select.visible.includes(name));
 }
 
+// A text completion field with sampler select entries follows the sampler select when it decides; otherwise a field
+// shows for its mode, backends and upstream main APIs.
 export function isVisible(field: Field, api: SettingsView['api'], samplers?: SamplerSelect): boolean {
-    if (field.api && !field.api.includes(api.main)) return false;
-    if (field.family === 'cc' && field.sources && !field.sources.includes(api.source)) return false;
-    if (field.family === 'textgen') {
-        const chosen = samplers ? bySamplerSelect(field.samplers, samplers) : undefined;
-        return chosen ?? forBackend(field.textgen, api.textgen);
-    }
-    return true;
+    if (field.mode !== undefined && field.mode !== api.mode) return false;
+    if (field.api !== undefined && !field.api.includes(api.main)) return false;
+    const chosen = field.mode === 'text' && samplers ? bySamplerSelect(field.samplers, samplers) : undefined;
+    return chosen ?? (field.backends === undefined || (api.backend !== '' && field.backends.includes(api.backend)));
 }
 
 export function useField(id: string) {
@@ -268,12 +260,7 @@ export function Checkbox(props: { field: FieldState }) {
     );
 }
 
-export function Select(props: {
-    field: FieldState;
-    class?: string;
-    keys?: Record<string, string>;
-    disabled?: boolean | undefined;
-}) {
+export function Select(props: { field: FieldState; class?: string; disabled?: boolean | undefined }) {
     const { t } = useUi();
     const field = () => props.field;
     return (
@@ -285,7 +272,7 @@ export function Select(props: {
             disabled={field().disabled() || props.disabled === true}
             options={(field().field.options ?? []).map((option) => ({
                 value: String(option.value),
-                label: t(option.label, props.keys?.[String(option.value)]),
+                label: t(option.label),
             }))}
             onChange={(value, reject) => {
                 const option = field().field.options?.find((option) => String(option.value) === value);

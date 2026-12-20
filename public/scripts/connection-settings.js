@@ -1,4 +1,4 @@
-import { pagePathsOf, schemaOf, settingAtPage, settingNames } from './setting-schemas.js';
+import { pageDefaultAt, pagePathsOf, schemaOf, settingAtPage, settingNames } from './setting-schemas.js';
 import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from './settings.js';
 
 // Maps connection settings (`connection/type`, `connection/mode`, `connection/url`, `connection/model`, options) to
@@ -8,7 +8,7 @@ import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } fr
 /**
  * Per connection type: `chat` = chat completion source, `text` = text completion type, `api` = `main_api` for types
  * that are neither, `kobold` = KoboldAI API (shown as text completion type `text` when the server is KoboldCpp).
- * @type {Readonly<Record<string, Readonly<{ chat?: string, text?: string, api?: string, kobold?: true }>>>}
+ * @type {Readonly<Record<import('../../packages/areas/settings/settings-index.js').Backend, Readonly<{ chat?: string, text?: string, api?: string, kobold?: true }>>>}
  */
 export const CONNECTION_TYPES = Object.freeze({
     openai: { chat: 'openai' },
@@ -197,14 +197,12 @@ const koboldApiOf = url => (url ? `${url.replace(/\/+$/, '')}/api` : '');
 const koboldServerOf = api => api.replace(/\/+$/, '').replace(/\/api$/, '');
 
 /**
- * Default for page path `path`: the schema's `pageDefaults[path]` if present, else the setting's `default`.
  * @param {string} path
  * @returns {unknown}
  */
 function pageDefaultOf(path) {
     const name = settingAtPage(path);
-    const meta = name === undefined ? undefined : schemaOf(name);
-    return meta?.pageDefaults && Object.hasOwn(meta.pageDefaults, path) ? meta.pageDefaults[path] : meta?.default;
+    return name === undefined ? undefined : pageDefaultAt(name, path);
 }
 
 /**

@@ -6,6 +6,7 @@ import { expect, test, vi } from 'vite-plus/test';
 import { FIELDS, PLACES } from '../protocol.ts';
 import type { Predicate, SettingsView } from '../protocol.ts';
 import { SETTINGS } from '../settings-index.js';
+import type { Backend, Mode } from '../settings-index.js';
 import type { Client } from '@st/page/client';
 import { TabProvider, UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
@@ -64,7 +65,7 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
         sources: { 'oai_settings.temp_openai': 'user' },
         counts: { user: 1, character: 3 },
         ranges: {},
-        api: { main: 'openai', source: 'openai', textgen: '' },
+        api: { main: 'openai', source: 'openai', textgen: '', backend: 'openai', mode: 'chat' },
         samplerSelects: {},
         held: {
             connection: {},
@@ -139,13 +140,28 @@ const settle = async () => {
     await Promise.resolve();
 };
 
-test('shows a field for the sources, backends and APIs it names', () => {
-    const api = { main: 'openai', source: 'claude', textgen: 'llamacpp' };
-    expect(isVisible(field('temp_openai'), api)).toBe(true);
-    expect(isVisible(field('freq_pen_openai'), api)).toBe(false);
-    expect(isVisible(field('dry_multiplier_textgenerationwebui'), api)).toBe(true);
-    expect(isVisible(field('top_k_textgenerationwebui'), { ...api, textgen: 'generic' })).toBe(false);
-    expect(isVisible(field('amount_gen'), api)).toBe(false);
+test('shows a field for the mode and backends it names', () => {
+    const claude = { main: 'openai', source: 'claude', textgen: '', backend: 'claude', mode: 'chat' } as const;
+    const llamacpp = {
+        main: 'textgenerationwebui',
+        source: '',
+        textgen: 'llamacpp',
+        backend: 'llamacpp',
+        mode: 'text',
+    } as const;
+    expect(isVisible(field('temp_openai'), claude)).toBe(true);
+    expect(isVisible(field('freq_pen_openai'), claude)).toBe(false);
+    expect(isVisible(field('dry_multiplier_textgenerationwebui'), claude)).toBe(false);
+    expect(isVisible(field('dry_multiplier_textgenerationwebui'), llamacpp)).toBe(true);
+    expect(
+        isVisible(field('top_k_textgenerationwebui'), {
+            ...llamacpp,
+            textgen: 'generic',
+            backend: 'openai_compatible',
+        }),
+    ).toBe(false);
+    expect(isVisible(field('amount_gen'), claude)).toBe(false);
+    expect(isVisible(field('amount_gen'), llamacpp)).toBe(true);
 });
 
 test("marks the chat's level and dims what the range leaves unset", () => {
@@ -188,21 +204,24 @@ test('sends an edit and reverts a rejected one with its reason', async () => {
 });
 
 test('updates dependent fields from their source value', () => {
-    const { host, setCurrent } = mount(viewOf({ api: { main: 'openai', source: 'claude', textgen: '' } }), () => (
-        <CcOptions support={support} />
-    ));
+    const { host, setCurrent } = mount(
+        viewOf({ api: { main: 'openai', source: 'claude', textgen: '', backend: 'claude', mode: 'chat' } }),
+        () => <CcOptions support={support} />,
+    );
     expect(host.querySelector<HTMLSelectElement>('#tool_reasoning_mode')).toBeNull();
     expect(host.querySelector('#claude_function_prefill_warning')).toBeNull();
     setCurrent(
         viewOf({
-            api: { main: 'openai', source: 'claude', textgen: '' },
+            api: { main: 'openai', source: 'claude', textgen: '', backend: 'claude', mode: 'chat' },
             values: { ...viewOf().values, 'oai_settings.assistant_impersonation': 'Sure,' },
         }),
     );
     flushSync();
     expect(host.querySelector('#claude_function_prefill_warning')).not.toBeNull();
 
-    setCurrent(viewOf({ api: { main: 'openai', source: 'openrouter', textgen: '' } }));
+    setCurrent(
+        viewOf({ api: { main: 'openai', source: 'openrouter', textgen: '', backend: 'openrouter', mode: 'chat' } }),
+    );
     flushSync();
     expect(host.querySelector<HTMLSelectElement>('#tool_reasoning_mode')?.disabled).toBe(true);
     expect(host.querySelector('#openrouter_interleaved_thinking_disabled_hint')).not.toBeNull();
@@ -264,7 +283,7 @@ test('rerenders the panel from a new view', () => {
 
 const textgen = (over: Partial<SettingsView> = {}) =>
     viewOf({
-        api: { main: 'textgenerationwebui', source: 'openai', textgen: 'llamacpp' },
+        api: { main: 'textgenerationwebui', source: 'openai', textgen: 'llamacpp', backend: 'llamacpp', mode: 'text' },
         values: {
             'textgenerationwebui_settings.temp': 0.7,
             'textgenerationwebui_settings.top_a': 0,
@@ -317,19 +336,19 @@ test('sends a JSON schema parsed and keeps invalid text unsent', async () => {
 });
 
 test('shows the shared lengths for the text APIs', () => {
-    const view = (main: string) =>
+    const view = (main: string, backend: Backend, mode: Mode) =>
         viewOf({
-            api: { main, source: 'openai', textgen: 'llamacpp' },
+            api: { main, source: 'openai', textgen: 'llamacpp', backend, mode },
             values: { amount_gen: 300, max_context: 4096, 'power_user.max_context_unlocked': false },
         });
-    const { host, setCurrent } = mount(view('kobold'), () => <CommonLengths />);
+    const { host, setCurrent } = mount(view('kobold', 'kobold', 'text'), () => <CommonLengths />);
     expect(host.querySelector<HTMLInputElement>('#amount_gen_counter')?.value).toBe('300');
     expect(host.querySelector('#streaming_kobold')).not.toBeNull();
     expect(host.querySelector('#streaming_novel')).toBeNull();
-    setCurrent(view('novel'));
+    setCurrent(view('novel', 'novel', 'text'));
     flushSync();
     expect(host.querySelector('#streaming_novel')).not.toBeNull();
-    setCurrent(view('openai'));
+    setCurrent(view('openai', 'openai', 'chat'));
     flushSync();
     expect(host.querySelector('#amount_gen')).toBeNull();
 });
@@ -353,7 +372,7 @@ test('renders every World Info field once with an edit each', async () => {
         (block) => block.getAttribute('data-field') ?? '',
     );
     expect(renderedFields.toSorted((one, other) => one.localeCompare(other))).toEqual(
-        FIELDS.filter((f) => f.family === 'worldInfo')
+        FIELDS.filter((f) => f.tags[0] === 'lorebooks')
             .map((f) => f.id)
             .toSorted((one, other) => one.localeCompare(other)),
     );
@@ -467,13 +486,13 @@ test("states for the settings selected: the place's predicate for all shown, els
     expect(set.or.map((p) => p.equals)).not.toContain('chat/top_p');
     expect(set.or.map((p) => p.equals)).toContain('chat/temperature');
     const key = host.querySelector<HTMLInputElement>('.settings_meta_key')!;
-    key.value = 'category';
+    key.value = 'tags';
     key.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
     host.querySelector<HTMLElement>('.settings_meta')?.click();
     flushSync();
     expect((sent.at(-1)!.payload as { statement: { aspect: string; value: unknown } }).statement).toMatchObject({
-        aspect: 'meta:category',
+        aspect: 'meta:tags',
         value: '',
     });
 });
@@ -481,12 +500,16 @@ test("states for the settings selected: the place's predicate for all shown, els
 test('draws a setting a place has without presentation from its type', () => {
     const places = { ...SHIPPED_PLACES, ccSamplers: [...SHIPPED_PLACES['ccSamplers']!, 'kobold/gui_settings'] };
     const { host, sent } = mount(
-        viewOf({ places, values: { ...viewOf().values, 'kai_settings.gui_settings': true } }),
+        viewOf({
+            places,
+            values: { ...viewOf().values, 'kai_settings.gui_settings': true },
+            api: { main: 'kobold', source: '', textgen: '', backend: 'kobold', mode: 'text' },
+        }),
         () => <CcSamplers />,
     );
     const box = host.querySelector<HTMLInputElement>('#setting_kobold_gui_settings');
     expect(box?.checked).toBe(true);
-    expect(box?.closest('label')?.textContent).toContain('kobold/gui_settings');
+    expect(box?.closest('label')?.textContent).toContain('Use the server’s own settings');
     box?.click();
     flushSync();
     expect(sent.at(-1)).toEqual({ type: 'settings.set', payload: { path: 'kai_settings.gui_settings', value: false } });

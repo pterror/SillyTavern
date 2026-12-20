@@ -1,48 +1,250 @@
-// Setting declarations live next to the code that reads them. A `settings.js`
-// module exports `export const X = setting('<name>', { ...metadata })`; scripts/settings-index.mjs generates
-// settings-index.js, collecting all such modules (by path, declarations in module order) into `SETTINGS`, `GROUPS` and
-// `PLACES`. Declaration modules import only this file, so the server and the page (by repository path, as the server
-// serves it) can both load them. Setting names are opaque: no code parses them.
+// Setting declarations live next to the code that reads them. A `settings.js` module exports
+// `export const X = setting('<name>', { ...metadata })`; scripts/settings-index.mjs generates settings-index.js,
+// collecting all such modules (by path, declarations in module order) into `SETTINGS` and `PLACES`. Declaration
+// modules import only this file, so the server and the page (by repository path, as the server serves it) can both
+// load them. Setting names are opaque: no code parses them. Metadata types: settings-index.d.ts `SettingData`.
 //
-// Metadata keys besides the cascade's own (`default`, `combine`, `order`, `editsAt`):
-// - `page`: paths in the page's settings object (upstream's shape) holding the setting; omitted if the page doesn't
-//   hold it as one value.
-// - `sections`: upstream preset kinds whose files hold the setting, e.g. `preset.openai`, `template.instruct`, `theme`.
-//   `file`: the key holding it in those files, for a setting one kind stores under a key of its own.
-// - `family`: API family of a preset setting: `cc`, `textgen`, `novel` or `kobold`; `worldInfo` for lorebooks.
-// - `connection`: connection part (`type`, `mode`, `url`, `model`, `secret`, or a type's `option`), mapped to page
-//   paths by public/scripts/connection-settings.js. `pageDefaults`: per-path defaults where a path has its own (a
-//   type's model).
-// - `regex`: scope of the regex scripts the setting lists: `global`, `scoped` or `preset`.
-// - `sources`: chat completion sources using the setting (all if absent). `textgen`: text completion backends (`only`
-//   or `except`). `api`: `main_api` values using it.
-// - `samplers`: `sampler_select` entries; the setting shows only if one of them is shown.
-// - `css`: CSS variable the setting sets; the variable's default comes from here.
-// - `view: true`: page view state (open panels, page size, filters, sorts), stated where edited (`editsAt: 'first'`:
-//   the tab, unless an order overrides). `copied: false`: a tab opened from another doesn't inherit this statement.
-// - `category` (generation settings): `length` (context and response size), `streaming`, `replies` (count requested),
-//   `sampling`, `seed`, `request` (other request parameters), `prompt` (text inserted into the prompt), `prefill`,
-//   `constraint` (grammars, schemas, banned tokens), `guidance` (CFG), or `activation` (lorebook entries).
-//   `subject`: other topic: `background`, `persona`.
-// - Field presentation: `label` (`i18n` key), `kind` (`range`, `number`, `checkbox`, `select`, `choice`, `text` or
-//   `json`), `min`, `max`, `step`, `whole` (integers only), `limits` (`context` or `response` range, widened by the
-//   unlock), `options` (`{ value, label, i18n?, description? }`), `inputs` (a choice's radio elements), `tip` and
-//   `description` (`tipI18n`, `descriptionI18n`), `hints` (text for some chat completion `sources`, or all `except`
-//   them), `link`, `placeholder`, `rows`, `inputName`, `monospace`, `maximize` (editor button), `restore` (reset
-//   button), `display` (a choice's selected label), `excludes` (setting forced to 0 when this one is set nonzero),
-//   `group` (a `group` declaration's id), and element ids used by page scripts and stylesheets: `element`, `block`,
-//   `counter`.
-// A `place` shows every setting with a field that its predicate matches, in settings-index.js order.
+// Declarations name nothing of upstream or the page: upstream paths are in public/scripts/upstream-paths.js and
+// src/settings-model/upstream-files.js, the drawers' element ids in public/scripts/drawer-fields.js.
 
+/** @typedef {import('./settings-index.js').Text} Text */
+/** @typedef {import('./settings-index.js').Tag} Tag */
+/** @typedef {import('./settings-index.js').Control} Control */
+/** @typedef {import('./settings-index.js').Option} Option */
+/** @typedef {import('./settings-index.js').Source} Source */
+/** @typedef {import('./settings-index.js').Editor} Editor */
 /** @typedef {import('./settings-index.js').SettingData} SettingData */
-/** @typedef {import('./settings-index.js').GroupData} GroupData */
 /** @typedef {import('./settings-index.js').Predicate} Predicate */
 
 /**
+ * Makes on-screen text: plain words in sentence case, American spelling, no internal terms.
+ * @param {TemplateStringsArray} strings
+ * @param {...(Text | number)} values
+ * @returns {Text}
+ */
+export const text = (strings, ...values) =>
+    /** @type {Text} */ (strings.reduce((out, part, i) => `${out}${String(values[i - 1])}${part}`));
+
+/**
+ * Heading of each tag's page or section. Pages are queries over tags: a page is its page tag, a section the page tag
+ * and a section tag.
+ * @type {Readonly<Record<Tag, Text>>}
+ */
+export const TAGS = Object.freeze({
+    // Connection page: the service, its address, key and model.
+    connection: text`Connection`,
+    // Response page: how replies are generated.
+    response: text`Response`,
+    // Prompts page: what is sent besides the chat.
+    prompts: text`Prompts`,
+    // Formatting page: templates that lay out the prompt and read the reply.
+    formatting: text`Formatting`,
+    // Lorebooks page: which books are active and how entries activate.
+    lorebooks: text`Lorebooks`,
+    // Chat page: sending, editing and reading messages.
+    chat: text`Chat`,
+    // Appearance page: colors, layout and custom CSS.
+    appearance: text`Appearance`,
+    // Characters page: the character list and tags.
+    characters: text`Characters`,
+    // Personas page.
+    personas: text`Personas`,
+    // Backgrounds page.
+    backgrounds: text`Backgrounds`,
+    // Regex page: find-and-replace scripts.
+    regex: text`Regex`,
+    // Connection page: options of the chosen service.
+    service: text`Service options`,
+    // Connection page: how the model list is shown.
+    'model-list': text`Model list`,
+    // Response page: context and reply size, and token counting.
+    length: text`Length`,
+    // Response page: streaming; Chat page: how streamed text appears.
+    streaming: text`Streaming`,
+    // Response page: samplers.
+    sampling: text`Sampling`,
+    // Response page, within sampling.
+    dry: text`DRY repetition penalty`,
+    // Response page, within sampling.
+    xtc: text`Exclude top choices`,
+    // Response page, within sampling.
+    mirostat: text`Mirostat`,
+    // Response page, within sampling.
+    'dynamic-temperature': text`Dynamic temperature`,
+    // Response page, within sampling.
+    smoothing: text`Smooth sampling`,
+    // Response page, within sampling.
+    'adaptive-p': text`Adaptive P`,
+    // Response page, within sampling.
+    'beam-search': text`Beam search`,
+    // Response page, within sampling.
+    'contrastive-search': text`Contrastive search`,
+    // Response page: the order samplers run in, and which are shown.
+    'sampler-order': text`Sampler order`,
+    // Response page: grammars, schemas, banned and biased tokens, stop strings.
+    constraints: text`Constraints`,
+    // Response page: classifier-free guidance.
+    guidance: text`Guidance`,
+    // Response page: asking for reasoning; Formatting page: reading it from replies; Chat page: showing it.
+    reasoning: text`Reasoning`,
+    // Response page: function calling and web search.
+    tools: text`Tools`,
+    // Response page: media sent and requested; Chat page: media in messages.
+    media: text`Media`,
+    // Response page: other request options.
+    request: text`Request`,
+    // Prompts page: the system prompt and post-history instructions.
+    'system-prompt': text`System prompt`,
+    // Prompts page: the prompts sent and their order.
+    'prompt-list': text`Prompt list`,
+    // Prompts page: prompts for impersonation, nudges and the like.
+    'utility-prompts': text`Utility prompts`,
+    // Prompts page and Formatting page: example messages.
+    examples: text`Examples`,
+    // Formatting page: instruct sequences.
+    instruct: text`Instruct template`,
+    // Formatting page: story string and separators.
+    'context-template': text`Context template`,
+    // Lorebooks page: what is scanned for keys.
+    'lorebook-scan': text`Scanning`,
+    // Lorebooks page: how much of the context entries may take.
+    'lorebook-budget': text`Budget`,
+    // Lorebooks page: entries activating other entries.
+    'lorebook-recursion': text`Recursion`,
+    // Chat page: swiping replies automatically.
+    'auto-swipe': text`Auto-swipe`,
+    // Chat page: sounds and media playback.
+    sounds: text`Sounds`,
+    // Chat page: writing and editing messages.
+    editing: text`Editing`,
+    // Appearance page.
+    colors: text`Colors`,
+    // Appearance page.
+    layout: text`Layout`,
+    // Appearance page.
+    'custom-css': text`Custom CSS`,
+});
+
+/**
+ * Display name of each connection type.
+ * @type {Readonly<Record<import('./settings-index.js').Backend, Text>>}
+ */
+export const BACKENDS = Object.freeze({
+    openai: text`OpenAI`,
+    claude: text`Claude`,
+    openrouter: text`OpenRouter`,
+    ai21: text`AI21`,
+    mistralai: text`Mistral AI`,
+    cohere: text`Cohere`,
+    perplexity: text`Perplexity`,
+    groq: text`Groq`,
+    chutes: text`Chutes`,
+    siliconflow: text`SiliconFlow`,
+    minimax: text`MiniMax`,
+    electronhub: text`Electron Hub`,
+    nanogpt: text`NanoGPT`,
+    deepseek: text`DeepSeek`,
+    aimlapi: text`AI/ML API`,
+    xai: text`xAI`,
+    pollinations: text`Pollinations`,
+    moonshot: text`Moonshot AI`,
+    fireworks: text`Fireworks AI`,
+    cometapi: text`CometAPI`,
+    google_ai_studio: text`Google AI Studio`,
+    vertexai: text`Google Vertex AI`,
+    zai: text`Z.AI`,
+    workers_ai: text`Cloudflare Workers AI`,
+    azure_openai: text`Azure OpenAI`,
+    mancer: text`Mancer`,
+    togetherai: text`Together AI`,
+    infermaticai: text`Infermatic AI`,
+    ollama: text`Ollama`,
+    vllm: text`vLLM`,
+    aphrodite: text`Aphrodite`,
+    dreamgen: text`DreamGen`,
+    tabby: text`TabbyAPI`,
+    llamacpp: text`llama.cpp`,
+    text_generation_webui: text`Text Generation WebUI`,
+    featherless: text`Featherless`,
+    huggingface: text`Hugging Face`,
+    openai_compatible: text`OpenAI-compatible`,
+    kobold: text`KoboldAI`,
+    novel: text`NovelAI`,
+    horde: text`AI Horde`,
+});
+
+/**
+ * @param {number} min
+ * @param {number} max
+ * @param {number} step
+ * @param {'context' | 'response'} [limit]
+ * @returns {Control}
+ */
+export const range = (min, max, step, limit) =>
+    Object.freeze(limit === undefined ? { kind: 'range', min, max, step } : { kind: 'range', min, max, step, limit });
+
+/**
+ * @param {number} min
+ * @param {number} [max]
+ * @param {number} [step]
+ * @returns {Control}
+ */
+export const number = (min, max, step = 1) =>
+    Object.freeze(max === undefined ? { kind: 'number', min, step } : { kind: 'number', min, max, step });
+
+/** @returns {Control} */
+export const toggle = () => Object.freeze({ kind: 'toggle' });
+
+/**
+ * @param {readonly Option[]} options
+ * @returns {Control}
+ */
+export const choice = (options) => Object.freeze({ kind: 'choice', options: Object.freeze(options) });
+
+/**
+ * @param {string | number} value
+ * @param {Text} label
+ * @param {Text} [help]
+ * @returns {Option}
+ */
+export const option = (value, label, help) =>
+    Object.freeze(help === undefined ? { value, label } : { value, label, help });
+
+/** @returns {Control} */
+export const line = () => Object.freeze({ kind: 'text' });
+
+/** @returns {Control} */
+export const prompt = () => Object.freeze({ kind: 'prompt' });
+
+/**
+ * @param {'json' | 'css' | 'grammar' | 'yaml' | 'tokens'} language
+ * @returns {Control}
+ */
+export const code = (language) => Object.freeze({ kind: 'code', language });
+
+/** @returns {Control} */
+export const color = () => Object.freeze({ kind: 'color' });
+
+/** @returns {Control} */
+export const list = () => Object.freeze({ kind: 'list' });
+
+/**
+ * @param {Source} from
+ * @param {{ many?: boolean }} [options]
+ * @returns {Control}
+ */
+export const pick = (from, { many = false } = {}) => Object.freeze({ kind: 'pick', from, many });
+
+/**
+ * @param {Editor} of
+ * @returns {Control}
+ */
+export const editor = (of) => Object.freeze({ kind: 'editor', of });
+
+/**
  * @typedef {{ readonly kind: 'setting', readonly name: string, readonly schema: SettingData }} SettingDeclaration
- * @typedef {{ readonly kind: 'group', readonly id: string, readonly data: GroupData }} GroupDeclaration
  * @typedef {{ readonly kind: 'place', readonly id: string, readonly predicate: Predicate }} PlaceDeclaration
- * @typedef {SettingDeclaration | GroupDeclaration | PlaceDeclaration} Declaration
+ * @typedef {SettingDeclaration | PlaceDeclaration} Declaration
  */
 
 /**
@@ -62,15 +264,6 @@ export const setting = (name, schema) => Object.freeze({ kind: /** @type {const}
 export const read = (declaration, values) => values[declaration.name];
 
 /**
- * Groups a place's settings that share a `group`. `label` is the heading (with `tip` and `link`), `drawer: true` makes
- * it collapsible, `parent` nests it in another group. `id` is also the element id.
- * @param {string} id
- * @param {GroupData} data
- * @returns {GroupDeclaration}
- */
-export const group = (id, data) => Object.freeze({ kind: /** @type {const} */ ('group'), id, data });
-
-/**
  * UI location showing the settings whose resolved metadata matches `predicate`.
  * @param {string} id
  * @param {Predicate} predicate
@@ -79,26 +272,29 @@ export const group = (id, data) => Object.freeze({ kind: /** @type {const} */ ('
 export const place = (id, predicate) => Object.freeze({ kind: /** @type {const} */ ('place'), id, predicate });
 
 /**
- * Builds `SETTINGS`, `GROUPS` and `PLACES` in declaration order. An entry may be an array of declarations.
- * @throws on a duplicate setting name, group id or place id.
+ * Settings tagged `tag`.
+ * @param {Tag} tag
+ * @returns {Predicate}
+ */
+export const tagged = (tag) => Object.freeze({ key: 'tags', contains: tag });
+
+/**
+ * Builds `SETTINGS` and `PLACES` in declaration order. An entry may be an array of declarations.
+ * @throws on a duplicate setting name or place id.
  * @param {readonly (Declaration | readonly Declaration[])[]} declarations
  */
 export function collect(declarations) {
     /** @type {Record<string, SettingData>} */
     const settings = {};
-    /** @type {Record<string, GroupData>} */
-    const groups = {};
     /** @type {Record<string, Predicate>} */
     const places = {};
     for (const declaration of declarations.flat()) {
         const [into, key, value] =
             declaration.kind === 'setting'
                 ? [settings, declaration.name, declaration.schema]
-                : declaration.kind === 'group'
-                  ? [groups, declaration.id, declaration.data]
-                  : [places, declaration.id, declaration.predicate];
-        if (Object.hasOwn(into, key)) throw new Error(`duplicate ${declaration.kind}: ${key}`);
+                : [places, declaration.id, declaration.predicate];
+        if (Object.hasOwn(into, key)) throw new Error(`collect: duplicate ${declaration.kind} ${key}`);
         /** @type {Record<string, unknown>} */ (into)[key] = value;
     }
-    return { SETTINGS: Object.freeze(settings), GROUPS: Object.freeze(groups), PLACES: Object.freeze(places) };
+    return { SETTINGS: Object.freeze(settings), PLACES: Object.freeze(places) };
 }

@@ -1,55 +1,47 @@
-import { setting } from '../settings/setting.js';
+import { choice, number, option, pick, setting, text, toggle } from '../settings/setting.js';
 
 // Backgrounds page settings, in display order.
 
-export const BACKGROUND_NAME = setting('background/name', { page: ['background.name'], subject: 'background' });
+export const BACKGROUND_NAME = setting('background/name', {
+    label: text`Background`,
+    control: pick('backgrounds'),
+    tags: ['backgrounds'],
+});
 // Values must match FITTINGS, SORT_ORDERS and TILE_SIZE in @st/backgrounds.
 export const BACKGROUND_FITTING = setting('background/fitting', {
-    page: ['background.fitting'],
-    subject: 'background',
+    label: text`Fitting`,
+    control: choice([
+        option('classic', text`Classic`),
+        option('cover', text`Cover`),
+        option('contain', text`Contain`),
+        option('stretch', text`Stretch`),
+        option('center', text`Center`),
+    ]),
+    tags: ['backgrounds'],
     default: 'classic',
-    label: 'Fitting',
-    kind: 'select',
-    element: 'setting_background_fitting',
-    options: [
-        { value: 'classic', label: 'Classic' },
-        { value: 'cover', label: 'Cover' },
-        { value: 'contain', label: 'Contain' },
-        { value: 'stretch', label: 'Stretch' },
-        { value: 'center', label: 'Center' },
-    ],
 });
 export const BACKGROUND_ANIMATED_THUMBNAILS = setting('background/animated_thumbnails', {
-    page: ['background.animatedThumbnails'],
-    subject: 'background',
+    label: text`Animated thumbnails`,
+    control: toggle(),
+    tags: ['backgrounds'],
     default: true,
-    label: 'Animated thumbnails',
-    kind: 'checkbox',
-    element: 'setting_background_animated_thumbnails',
 });
 export const BACKGROUND_SORT_ORDER = setting('background/sort_order', {
-    page: ['background.sortOrder'],
-    subject: 'background',
+    label: text`Sort order`,
+    control: choice([
+        option('az', text`A to Z`),
+        option('za', text`Z to A`),
+        option('newest', text`Newest`),
+        option('oldest', text`Oldest`),
+    ]),
+    tags: ['backgrounds'],
     default: 'az',
-    label: 'Sort order',
-    kind: 'select',
-    element: 'setting_background_sort_order',
-    options: [
-        { value: 'az', label: 'A-Z' },
-        { value: 'za', label: 'Z-A' },
-        { value: 'newest', label: 'Newest' },
-        { value: 'oldest', label: 'Oldest' },
-    ],
 });
 // Unset: tiles fit the page width.
 export const BACKGROUND_TILE_SIZE = setting('background/tile_size', {
-    page: ['background.tileSize'],
-    subject: 'background',
-    label: 'Tile size (px)',
-    kind: 'number',
-    element: 'setting_background_tile_size',
-    min: 60,
-    max: 480,
-    step: 1,
-    whole: true,
+    label: text`Tile size`,
+    control: number(60, 480),
+    tags: ['backgrounds'],
+    unit: text`px`,
+    help: text`Leave unset to fit tiles to the page width.`,
 });

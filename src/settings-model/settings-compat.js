@@ -6,6 +6,7 @@ import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scri
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, readAlong, resolveField, singleOf, singles, singlesOf } from '../settings-cascade.js';
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
+import { sectionsOf } from './upstream-files.js';
 import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { BIAS_SUFFIX, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
@@ -768,7 +769,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     for (const place of along.map(index => order.read[index]).filter(place => place.level === PRESET_LEVEL)) {
         for (const id of Object.keys(singlesOf(place))) {
             // A file setting missing from the page was the default; state APP_DEFAULT only if a preset overrides it.
-            if (schemaOf(id)?.file === undefined || seen.has(id) || !presetDiffers(id)) continue;
+            if (sectionsOf(id).length === 0 || seen.has(id) || !presetDiffers(id)) continue;
             values[id] = APP_DEFAULT;
         }
     }
@@ -1068,9 +1069,9 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'power_user.instruct.system_same_as_user': 'system sequence and suffix left unstated (fall back to user\'s)',
     ...Object.fromEntries(Object.keys(DERIVED_SEQUENCES).map(key => [`power_user.instruct.${key}`, '\'\' fallback becomes unstated; null becomes stated empty'])),
     ...Object.fromEntries(Object.keys(FOLDED_CC_KEYS).map(key => [`oai_settings.${key}`, 'folded into the shared setting when main_api was openai'])),
-    ...Object.fromEntries([CONNECTION_MODEL, CONNECTION_URL].flatMap(declared => declared.schema.page ?? []).map(path => [path, 'connection setting; read for the active type only'])),
+    ...Object.fromEntries([CONNECTION_MODEL, CONNECTION_URL].flatMap(declared => pagePathsOf(declared.name)).map(path => [path, 'connection setting; read for the active type only'])),
     ...Object.fromEntries(['oai_settings.chat_completion_source', 'textgenerationwebui_settings.type'].map(path => [path, 'connection type; read for the active main API only'])),
-    ...Object.fromEntries([CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_OPENROUTER_ALLOW_FALLBACKS].map(declared => [declared.schema.page?.[1], 'shared with the chat completion path; read from the active mode'])),
+    ...Object.fromEntries([CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_OPENROUTER_ALLOW_FALLBACKS].map(declared => [pagePathsOf(declared.name)[1], 'shared with the chat completion path; read from the active mode'])),
 });
 
 /**

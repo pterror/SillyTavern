@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 import { FIELDS, LIMITS, errorOf, fieldAt, fieldOfId, fieldOfSetting, rangeOf } from './protocol.ts';
-import { SETTINGS } from './settings-index.js';
+import { DRAWER_FIELDS, PAGE_PATHS, SETTINGS } from './settings-index.js';
 
 test('gives each control kind its inputs', () => {
     for (const field of FIELDS) {
@@ -33,7 +33,7 @@ test('draws a setting without presentation from its type, and checks a value by 
     const gui = fieldOfSetting('kobold/gui_settings');
     expect(gui).toMatchObject({
         kind: 'checkbox',
-        label: 'kobold/gui_settings',
+        label: SETTINGS['kobold/gui_settings']?.label,
         path: 'kai_settings.gui_settings',
         generic: true,
     });
@@ -42,12 +42,14 @@ test('draws a setting without presentation from its type, and checks a value by 
     expect(errorOf(gui!, false, { min: undefined, max: undefined, step: undefined })).toBeNull();
     expect(fieldOfId(gui!.id)).toBe(gui);
     expect(fieldOfSetting('chat/temperature')?.generic).toBeUndefined();
-    const list = Object.entries(SETTINGS).find(
-        ([, data]) =>
-            Array.isArray(data.default) && data.page !== undefined && data.kind === undefined && data.view !== true,
+    const unbound = Object.entries(SETTINGS).find(
+        ([name, data]) =>
+            data.control?.kind === 'toggle' && PAGE_PATHS[name] !== undefined && DRAWER_FIELDS[name] === undefined,
     )?.[0];
-    const listField = fieldOfSetting(list!)!;
-    expect(listField.kind).toBe('json');
-    expect(errorOf(listField, [], { min: undefined, max: undefined, step: undefined })).toBeNull();
-    expect(errorOf(listField, {}, { min: undefined, max: undefined, step: undefined })).not.toBeNull();
+    const toggle = fieldOfSetting(unbound!)!;
+    expect(toggle).toMatchObject({ kind: 'checkbox', generic: true, path: PAGE_PATHS[unbound!]![0] });
+    expect(errorOf(toggle, true, { min: undefined, max: undefined, step: undefined })).toBeNull();
+    expect(errorOf(toggle, 'on', { min: undefined, max: undefined, step: undefined })).not.toBeNull();
+    const list = Object.entries(SETTINGS).find(([, data]) => data.control?.kind === 'list')?.[0];
+    expect(fieldOfSetting(list!), 'no drawer input draws a list').toBeUndefined();
 });

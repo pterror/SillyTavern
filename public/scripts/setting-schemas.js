@@ -1,7 +1,8 @@
 import { SETTINGS } from '../../packages/areas/settings/settings-index.js';
+import { PAGE_DEFAULTS, PAGE_PATHS } from './upstream-paths.js';
 
-// Lookups over SETTINGS from packages/areas/settings/settings-index.js. Shared by
-// server and page. A name missing from SETTINGS is not a setting.
+// Lookups over SETTINGS from packages/areas/settings/settings-index.js and over the page paths of upstream-paths.js.
+// Shared by server and page. A name missing from SETTINGS is not a setting.
 
 /** @typedef {import('../../packages/areas/settings/settings-index.js').SettingData} SettingData */
 
@@ -38,7 +39,7 @@ export function settingNames() {
     return NAMES;
 }
 
-const BY_PAGE = new Map(Object.entries(SETTINGS).flatMap(([name, data]) => (data.page ?? []).map(path => /** @type {[string, string]} */ ([path, name]))));
+const BY_PAGE = new Map(Object.entries(PAGE_PATHS).flatMap(([name, paths]) => paths.map(path => /** @type {[string, string]} */ ([path, name]))));
 
 /**
  * Maps a page settings path (e.g. `power_user.theme`) to its setting name.
@@ -54,7 +55,7 @@ export function settingAtPage(path) {
  * @returns {readonly string[]}
  */
 export function pagePathsOf(name) {
-    return schemaOf(name)?.page ?? [];
+    return Object.hasOwn(PAGE_PATHS, name) ? PAGE_PATHS[name] : [];
 }
 
 /**
@@ -67,19 +68,19 @@ export function pagePathsOf(name) {
  * @returns {string}
  */
 export function pageKeyOf(declaration, container, key) {
-    const keys = (declaration.schema.page ?? []).filter(path => path.startsWith(`${container}.`)).map(path => path.slice(container.length + 1));
+    const keys = pagePathsOf(declaration.name).filter(path => path.startsWith(`${container}.`)).map(path => path.slice(container.length + 1));
     if (key === undefined ? keys.length !== 1 : !keys.includes(key)) throw new Error(`pageKeyOf: ${declaration.name} has no key ${key ?? '(unique)'} in ${container}`);
     return key ?? keys[0];
 }
 
 /**
- * Default for one page path: `data.pageDefaults[path]` if present (e.g. per-API-type model), else `data.default`.
- * @param {SettingData} data
+ * Default for one page path: PAGE_DEFAULTS[path] if present (e.g. per-API-type model), else the setting's `default`.
+ * @param {string} name
  * @param {string} path
  * @returns {unknown}
  */
-function defaultAt(data, path) {
-    return data.pageDefaults && Object.hasOwn(data.pageDefaults, path) ? data.pageDefaults[path] : data.default;
+export function pageDefaultAt(name, path) {
+    return Object.hasOwn(PAGE_DEFAULTS, path) ? PAGE_DEFAULTS[path] : schemaOf(name)?.default;
 }
 
 /**
@@ -90,14 +91,14 @@ function defaultAt(data, path) {
 export function pageDefaults(container) {
     /** @type {Record<string, any>} */
     const out = {};
-    for (const data of Object.values(SETTINGS)) {
-        for (const path of data.page ?? []) {
-            if (!path.startsWith(`${container}.`) || defaultAt(data, path) === undefined) continue;
+    for (const [name, paths] of Object.entries(PAGE_PATHS)) {
+        for (const path of paths) {
+            if (!path.startsWith(`${container}.`) || pageDefaultAt(name, path) === undefined) continue;
             const keys = path.slice(container.length + 1).split('.');
             const last = /** @type {string} */ (keys.pop());
             let into = out;
             for (const key of keys) into = into[key] ??= {};
-            into[last] = structuredClone(defaultAt(data, path));
+            into[last] = structuredClone(pageDefaultAt(name, path));
         }
     }
     return out;
@@ -118,8 +119,7 @@ const isPlainObject = value => value !== null && typeof value === 'object' && !A
  */
 export function withPageDefaults(path, stored) {
     const name = settingAtPage(path);
-    const data = name === undefined ? undefined : schemaOf(name);
-    if (data !== undefined) return stored === undefined ? structuredClone(defaultAt(data, path)) : stored;
+    if (name !== undefined) return stored === undefined ? structuredClone(pageDefaultAt(name, path)) : stored;
     const defaults = pageDefaults(path);
     if (stored !== undefined && !isPlainObject(stored)) return stored;
     if (!Object.keys(defaults).length) return stored;

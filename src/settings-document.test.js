@@ -651,18 +651,18 @@ test('members follow resolved metadata; touching lists places per level', async 
     const document = settingsDocumentOf(directories);
     await document.writePresets({ put: [{ key: 'warm', name: 'Warm', statements: singles({ 'chat/temperature': 1.6 }) }] });
     let shown = await document.interfaceOf({}, PLACES);
-    assert.ok(shown.members.ccUtility.includes('chat/seed'));
+    assert.ok(shown.members.ccUtility.includes('chat/impersonation_prompt'));
     assert.ok(shown.touching['preset:warm'].includes('ccSamplers'), 'off preset still touches its places');
     assert.ok(!shown.touching['preset:warm'].includes('backgrounds'));
-    const seed = { set: { key: 'name', equals: 'chat/seed' }, aspect: 'meta:category', value: 'sampling' };
+    const seed = { set: { key: 'name', equals: 'chat/impersonation_prompt' }, aspect: 'meta:tags', value: ['response', 'sampling'] };
     assert.equal(await document.editAt({}, 'user', { put: [seed] }), null);
     shown = await document.interfaceOf({}, PLACES);
-    assert.ok(!shown.members.ccUtility.includes('chat/seed'), 'metadata statement moves chat/seed out of ccUtility');
-    assert.equal(shown.members.ccSamplers.at(-1), 'chat/seed', 'and in');
+    assert.ok(!shown.members.ccUtility.includes('chat/impersonation_prompt'), 'metadata statement moves chat/impersonation_prompt out of ccUtility');
+    assert.ok(shown.members.ccSamplers.includes('chat/impersonation_prompt'), 'and in');
     assert.deepEqual((await document.listAt({}, 'user'))?.[0], seed, 'new statement first');
     assert.match(String(await document.editAt({}, 'user', { list: { remove: { at: 0, saw: { ...seed, value: 'x' } } } })), /changed/);
     assert.equal(await document.editAt({}, 'user', { list: { remove: { at: 0, saw: seed } } }), null);
-    assert.ok((await document.interfaceOf({}, PLACES)).members.ccUtility.includes('chat/seed'));
+    assert.ok((await document.interfaceOf({}, PLACES)).members.ccUtility.includes('chat/impersonation_prompt'));
     assert.equal(await document.editAt({}, 'default', { put: [seed] }), 'Defaults can’t be changed.');
 });
 

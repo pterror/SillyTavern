@@ -1,11 +1,9 @@
 import { createEffect, createMemo, createRoot } from 'solid-js';
-import { FIELDS, SERVER_FAMILIES, VIEW, samplerSelectOf } from '../protocol.ts';
+import { FIELDS, VIEW, samplerSelectOf } from '../protocol.ts';
 import type { HeldSettings, SamplerSelect, SettingsView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
 
-export const SERVER_OWNED = new Set(
-    FIELDS.filter((field) => SERVER_FAMILIES.includes(field.family)).map((field) => field.path),
-);
+export const SERVER_OWNED = new Set(FIELDS.map((field) => field.path));
 
 export function settingsCompat(client: Client) {
     const view = client.view<SettingsView>(VIEW);

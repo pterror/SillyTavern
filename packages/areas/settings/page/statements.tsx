@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import { FIELDS, VIEW, fieldOfSetting, isPredicate } from '../protocol.ts';
+import { FIELDS, VIEW, isPredicate } from '../protocol.ts';
+import { BACKENDS, SETTINGS } from '../settings-index.js';
 import type { Cycle, Field, Predicate, PresetLevel, SettingsView, Statement } from '../protocol.ts';
 import { useTab, useUi } from '@st/page/context';
 import { LevelName } from '@st/page/level';
@@ -152,12 +153,13 @@ export function Statements() {
     );
 }
 
-const FAMILY_NAMES: Record<Field['family'], string> = {
-    cc: 'Chat Completion',
-    textgen: 'Text Completion',
-    common: '',
-    worldInfo: 'World Info',
-};
+const MODE_NAMES = { chat: 'Chat completion', text: 'Text completion' } as const;
+
+// Tells apart fields with the same label, such as the temperatures of each mode and of NovelAI's own samplers.
+function qualifier(field: Field): string | undefined {
+    if (field.backends?.length === 1 && field.backends[0] !== undefined) return BACKENDS[field.backends[0]];
+    return field.mode === undefined ? undefined : MODE_NAMES[field.mode];
+}
 
 // Setting names of a predicate listing names, else null.
 function namesOf(set: Predicate): string[] | null {
@@ -169,7 +171,6 @@ function namesOf(set: Predicate): string[] | null {
     return null;
 }
 
-const labelOf = (name: string) => fieldOfSetting(name)?.label ?? name;
 const valueText = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
 
 // Editor for a preset's statements, labeled by setting label rather than key. A value edit keeps the statement's
@@ -186,8 +187,7 @@ export function PresetStatements(props: { level: PresetLevel; statements: readon
     const choices = createMemo(() =>
         FIELDS.map((field) => ({
             setting: field.setting,
-            label:
-                FAMILY_NAMES[field.family] === '' ? field.label : `${field.label} (${t(FAMILY_NAMES[field.family])})`,
+            label: qualifier(field) === undefined ? t(field.label) : `${t(field.label)} (${t(qualifier(field) ?? '')})`,
         })),
     );
     const listId = `preset-settings-${props.level.replace(/[^A-Za-z0-9]+/g, '-')}`;
@@ -200,7 +200,12 @@ export function PresetStatements(props: { level: PresetLevel; statements: readon
         const names = namesOf(statement.set);
         if (statement.set === true) return t('Every setting');
         if (statement.set === false) return t('No setting');
-        return names === null ? t('Settings matching a rule') : names.map(labelOf).join(', ');
+        // Names of settings no menu shows have no label; a statement naming only those reads as a rule.
+        const labels = (names ?? []).flatMap((name) => {
+            const label = SETTINGS[name]?.label;
+            return label === undefined ? [] : [t(label)];
+        });
+        return labels.length === 0 ? t('Settings matching a rule') : labels.join(', ');
     };
     const how = (statement: Statement) => {
         const { aspect, value: stated } = statement;

@@ -117,7 +117,7 @@ const valueAt = (settings: Record<string, unknown>, path: string): unknown =>
 function rangesFor(settings: Record<string, unknown>, models: ModelLists, connection: LimitedConnection) {
     const ranges: Record<string, Range> = {};
     const unlocked = valueAt(settings, 'power_user.max_context_unlocked') === true;
-    for (const field of FIELDS) if (field.limits !== undefined) ranges[field.id] = rangeOf(field, unlocked);
+    for (const field of FIELDS) if (field.limit !== undefined) ranges[field.id] = rangeOf(field, unlocked);
     const limits = limitsOfConnection(
         connection,
         valueAt(settings, 'oai_settings.max_context_unlocked') === true,
@@ -328,6 +328,8 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 main: (settingsView.connection ?? NO_CONNECTION).api,
                 source: (settingsView.connection ?? NO_CONNECTION).source,
                 textgen: (settingsView.connection ?? NO_CONNECTION).textType,
+                backend: (settingsView.connection ?? NO_CONNECTION).type,
+                mode: (settingsView.connection ?? NO_CONNECTION).mode,
             },
             samplerSelects: samplerSelectsOf(settingsView.settings),
             held: ports.held(settingsView.settings),

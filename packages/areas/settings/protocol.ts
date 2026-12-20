@@ -1,31 +1,53 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
-import { PLACES, SETTINGS } from './settings-index.js';
+import { DRAWER_FIELDS, PAGE_PATHS, PLACES, SETTINGS } from './settings-index.js';
 
-import type { FieldHint, FieldKind, FieldOption, Predicate, SettingData } from './settings-index.js';
+import type {
+    Backend,
+    Control,
+    DrawerField,
+    Mode,
+    Option,
+    Predicate,
+    SettingData,
+    ShownSetting,
+    Tag,
+    Text,
+} from './settings-index.js';
 
-export type { FieldKind, Predicate };
+export type { Predicate, Text };
 
-// Built from a setting's metadata (settings-index.js). `path`: its first `page` path. `id`: element id. `family`:
-// API family whose visibility rules apply; `common` if none.
-export type Field = {
+// How the drawers draw a field: `choice` as radio buttons (a drawer field with `inputs`), `select` as a list,
+// `text` as a text area, `json` as a text area holding JSON.
+export type FieldKind = 'range' | 'number' | 'checkbox' | 'select' | 'choice' | 'text' | 'json';
+
+// A shown setting with a page path the drawers' panels can draw, with its drawer bindings (public/scripts/drawer-fields.js).
+// `path`: its first page path. `id`: element id. `excludes`: path of a number field set to 0 in the same write
+// whenever this field is set nonzero. `generic`: the setting has no drawer bindings, so the field has a made-up id
+// (`fieldOfSetting`).
+export type Field = Omit<DrawerField, 'element'> & {
     id: string;
     setting: string;
     path: string;
     kind: FieldKind;
-    label: string;
-    family: 'cc' | 'textgen' | 'common' | 'worldInfo';
-    // Path of a number field set to 0 in the same write whenever this field is set nonzero.
+    label: Text;
+    help?: Text;
+    unit?: Text;
+    tags: readonly Tag[];
+    backends?: readonly Backend[];
+    mode?: Mode;
+    min?: number;
+    max?: number;
+    step?: number;
+    whole?: true;
+    limit?: 'context' | 'response';
+    options?: readonly Option[];
+    monospace?: true;
     excludes?: string;
-    options?: readonly FieldOption[];
-    hints?: readonly FieldHint[];
-    // Derived from the default's type because the setting has no presentation metadata (`genericField`).
     generic?: true;
-} & Omit<SettingData, 'kind' | 'label' | 'family' | 'excludes' | 'options' | 'hints'>;
+};
 
 export type SamplerSelect = { manual: boolean; visible: readonly string[] };
-
-export const SERVER_FAMILIES: readonly Field['family'][] = ['cc', 'textgen', 'common', 'worldInfo'];
 
 export const LIMITS = {
     context: { locked: { min: 512, max: 8192, step: 64 }, unlocked: { min: 512, max: 512 * 1024, step: 512 } },
@@ -35,71 +57,97 @@ export const LIMITS = {
 export type Range = { min: number | undefined; max: number | undefined; step: number | undefined };
 
 export function rangeOf(field: Field, unlocked: boolean): Range {
-    if (field.limits === undefined) return { min: field.min, max: field.max, step: field.step };
-    const limit = LIMITS[field.limits][unlocked ? 'unlocked' : 'locked'];
-    if (field.limits === 'context' && field.id !== 'max_context')
+    if (field.limit === undefined) return { min: field.min, max: field.max, step: field.step };
+    const limit = LIMITS[field.limit][unlocked ? 'unlocked' : 'locked'];
+    if (field.limit === 'context' && field.id !== 'max_context')
         return { min: field.min, max: limit.max, step: field.step };
     return { ...limit };
 }
 
-const FAMILIES: readonly string[] = ['cc', 'textgen', 'worldInfo'];
+const isShown = (data: SettingData): data is ShownSetting => data.label !== undefined;
 
-function fieldOf(setting: string, data: SettingData): Field | undefined {
-    const path = data.page?.[0];
-    if (data.kind === undefined || path === undefined) return undefined;
-    const { kind, label = setting, element = setting, family, excludes, ...rest } = data;
-    const excluded = excludes === undefined ? undefined : SETTINGS[excludes]?.page?.[0];
+// Drawn as the drawers draw `control`; undefined for controls they have no input for.
+function drawn(
+    control: Control,
+    radios: boolean,
+): Pick<Field, 'kind' | 'min' | 'max' | 'step' | 'whole' | 'limit' | 'options' | 'monospace'> | undefined {
+    switch (control.kind) {
+        case 'range':
+            return {
+                kind: 'range',
+                min: control.min,
+                max: control.max,
+                step: control.step,
+                ...(control.limit === undefined ? {} : { limit: control.limit }),
+            };
+        case 'number':
+            return {
+                kind: 'number',
+                min: control.min,
+                ...(control.max === undefined ? {} : { max: control.max }),
+                step: control.step,
+                ...(Number.isInteger(control.step) ? { whole: true } : {}),
+            };
+        case 'toggle':
+            return { kind: 'checkbox' };
+        case 'choice':
+            return { kind: radios ? 'choice' : 'select', options: control.options };
+        case 'text':
+        case 'prompt':
+            return { kind: 'text' };
+        case 'code':
+            return control.language === 'json' ? { kind: 'json' } : { kind: 'text', monospace: true };
+        case 'color':
+        case 'list':
+        case 'pick':
+        case 'editor':
+            return undefined;
+    }
+}
+
+function fieldOf(setting: string, data: SettingData, drawer: DrawerField | undefined, id: string): Field | undefined {
+    const path = PAGE_PATHS[setting]?.[0];
+    if (!isShown(data) || path === undefined) return undefined;
+    const how = drawn(data.control, drawer?.inputs !== undefined);
+    if (how === undefined) return undefined;
+    const { element: _, ...bindings } = drawer ?? { element: id };
+    const excluded = data.excludes === undefined ? undefined : PAGE_PATHS[data.excludes]?.[0];
     return {
-        ...rest,
-        id: element,
+        ...bindings,
+        ...how,
+        id,
         setting,
         path,
-        kind,
-        label,
-        family: family !== undefined && FAMILIES.includes(family) ? (family as Field['family']) : 'common',
+        label: data.label,
+        tags: data.tags,
+        ...(data.help === undefined ? {} : { help: data.help }),
+        ...(data.unit === undefined ? {} : { unit: data.unit }),
+        ...(data.backends === undefined ? {} : { backends: data.backends }),
+        ...(data.mode === undefined ? {} : { mode: data.mode }),
         ...(excluded === undefined ? {} : { excludes: excluded }),
     };
 }
 
-// Settings with presentation metadata, in settings-index.js order.
-export const FIELDS: readonly Field[] = Object.entries(SETTINGS).flatMap(([name, data]) => fieldOf(name, data) ?? []);
-
-const kindOfValue = (value: unknown): FieldKind =>
-    typeof value === 'boolean'
-        ? 'checkbox'
-        : typeof value === 'number'
-          ? 'number'
-          : typeof value === 'string'
-            ? 'text'
-            : 'json';
-
-// Field for a setting without presentation metadata (e.g. moved into a place by a `meta:` statement): labeled by
-// name, kind from its default's type. Undefined for view settings and settings without a `page` path.
-function genericField(setting: string, data: SettingData): Field | undefined {
-    const path = data.page?.[0];
-    if (path === undefined || data.view === true) return undefined;
-    return {
-        ...fieldOf(setting, {
-            ...data,
-            kind: kindOfValue(data.default),
-            label: setting,
-            element: `setting_${setting.replace(/[^A-Za-z0-9]+/g, '_')}`,
-        }),
-        generic: true,
-    } as Field;
-}
+// Settings with drawer bindings, in settings-index.js order.
+export const FIELDS: readonly Field[] = Object.entries(SETTINGS).flatMap(([name, data]) => {
+    const drawer = DRAWER_FIELDS[name];
+    return drawer === undefined ? [] : (fieldOf(name, data, drawer, drawer.element) ?? []);
+});
 
 const presented = new Map(FIELDS.map((field) => [field.setting, field]));
 const generic = new Map<string, Field>();
 
-// Presented field, else a cached generic field, else undefined.
+// A setting moved into a place by a `meta:` statement may have no drawer bindings; its field gets an id from its name.
 export function fieldOfSetting(setting: string): Field | undefined {
     const own = presented.get(setting);
     if (own !== undefined) return own;
     if (!generic.has(setting)) {
         const data = SETTINGS[setting];
-        const field = data === undefined ? undefined : genericField(setting, data);
-        if (field !== undefined) generic.set(setting, field);
+        const field =
+            data === undefined
+                ? undefined
+                : fieldOf(setting, data, undefined, `setting_${setting.replace(/[^A-Za-z0-9]+/g, '_')}`);
+        if (field !== undefined) generic.set(setting, { ...field, generic: true });
     }
     return generic.get(setting);
 }
@@ -110,7 +158,7 @@ export const fieldOfId = (id: string): Field | undefined =>
 
 export const SAMPLER_NAMES: readonly string[] = [
     ...new Set([
-        ...FIELDS.flatMap((field) => (field.family === 'textgen' ? (field.samplers ?? []) : [])),
+        ...FIELDS.flatMap((field) => (field.mode === 'text' ? (field.samplers ?? []) : [])),
         'logit_bias',
         'sampler_order',
         'sampler_priority',
@@ -254,7 +302,9 @@ export type SettingsView = {
     sources: Record<string, Exclude<Level, 'default'>>;
     counts: Partial<Record<Level, number>>;
     ranges: Record<string, Range>;
-    api: { main: string; source: string; textgen: string };
+    // `main`, `source`, `textgen`: upstream's main API, chat completion source and text completion type. `backend`:
+    // the connection type, '' for none.
+    api: { main: string; source: string; textgen: string; backend: Backend | ''; mode: Mode | '' };
     samplerSelects: Record<string, SamplerSelect>;
     held: HeldSettings;
 };
@@ -302,9 +352,7 @@ export const actions = {
 
 const byPath = new Map(FIELDS.map((field) => [field.path, field]));
 const pathSettings = new Map(
-    Object.entries(SETTINGS).flatMap(([name, data]) =>
-        data.page?.[0] === undefined ? [] : [[data.page[0], name] as const],
-    ),
+    Object.entries(PAGE_PATHS).flatMap(([name, paths]) => (paths[0] === undefined ? [] : [[paths[0], name] as const])),
 );
 
 // Presented field at `path`, else the generic field of the setting there.
@@ -314,8 +362,6 @@ export const fieldAt = (path: string): Field | undefined => {
     const setting = pathSettings.get(path);
     return setting === undefined ? undefined : fieldOfSetting(setting);
 };
-
-const shapeOf = (value: unknown) => (Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value);
 
 export function errorOf(field: Field, value: unknown, range: Range): string | null {
     switch (field.kind) {
@@ -332,12 +378,6 @@ export function errorOf(field: Field, value: unknown, range: Range): string | nu
         case 'text':
             return typeof value === 'string' ? null : `${field.label} must be text.`;
         case 'json':
-            if (field.generic === true) {
-                const shipped = SETTINGS[field.setting]?.default;
-                return shipped === undefined || shipped === null || shapeOf(shipped) === shapeOf(value)
-                    ? null
-                    : `${field.label} must be of type ${shapeOf(shipped)}.`;
-            }
             return value === null || (typeof value === 'object' && !Array.isArray(value))
                 ? null
                 : `${field.label} must be a JSON object or empty.`;

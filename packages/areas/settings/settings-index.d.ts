@@ -1,84 +1,205 @@
 // Types for settings-index.js, which scripts/settings-index.mjs generates as plain JavaScript so the page can load it
-// unbundled.
+// unbundled, and for the declarations in setting.js.
 
-export type FieldKind = 'range' | 'number' | 'checkbox' | 'select' | 'text' | 'choice' | 'json';
+declare const TEXT: unique symbol;
+// On-screen text. Only setting.js `text` makes one.
+export type Text = string & { readonly [TEXT]: true };
 
-export type FieldOption = {
-    readonly value: string | number;
-    readonly label: string;
-    readonly i18n?: string;
-    readonly description?: string;
-    readonly descriptionI18n?: string;
-};
+// Pages, in the order a settings menu lists them. A setting's first tag. Headings: setting.js TAGS.
+export type PageTag =
+    | 'connection'
+    | 'response'
+    | 'prompts'
+    | 'formatting'
+    | 'lorebooks'
+    | 'chat'
+    | 'appearance'
+    | 'characters'
+    | 'personas'
+    | 'backgrounds'
+    | 'regex';
 
-// Text shown under a field for the listed chat completion `sources` (all if omitted), or all others with `except`.
-export type FieldHint = {
-    readonly text: string;
-    readonly i18n?: string;
-    readonly sources?: readonly string[];
-    readonly except?: true;
-};
+// Sections within pages. A section tag may appear on more than one page; a page's section is the pair.
+export type SectionTag =
+    | 'service'
+    | 'model-list'
+    | 'length'
+    | 'streaming'
+    | 'sampling'
+    | 'dry'
+    | 'xtc'
+    | 'mirostat'
+    | 'dynamic-temperature'
+    | 'smoothing'
+    | 'adaptive-p'
+    | 'beam-search'
+    | 'contrastive-search'
+    | 'sampler-order'
+    | 'constraints'
+    | 'guidance'
+    | 'reasoning'
+    | 'tools'
+    | 'media'
+    | 'request'
+    | 'system-prompt'
+    | 'prompt-list'
+    | 'utility-prompts'
+    | 'examples'
+    | 'instruct'
+    | 'context-template'
+    | 'lorebook-scan'
+    | 'lorebook-budget'
+    | 'lorebook-recursion'
+    | 'auto-swipe'
+    | 'sounds'
+    | 'editing'
+    | 'colors'
+    | 'layout'
+    | 'custom-css';
 
-export type SettingData = {
-    readonly page?: readonly string[];
-    readonly sections?: readonly string[];
-    readonly file?: string;
-    readonly family?: string;
-    readonly connection?: 'type' | 'mode' | 'url' | 'model' | 'secret' | 'option';
-    readonly pageDefaults?: Readonly<Record<string, unknown>>;
-    readonly regex?: string;
+export type Tag = PageTag | SectionTag;
+
+// Connection types: the keys of public/scripts/connection-settings.js CONNECTION_TYPES, which is typed against this.
+export type Backend =
+    | 'openai'
+    | 'claude'
+    | 'openrouter'
+    | 'ai21'
+    | 'mistralai'
+    | 'cohere'
+    | 'perplexity'
+    | 'groq'
+    | 'chutes'
+    | 'siliconflow'
+    | 'minimax'
+    | 'electronhub'
+    | 'nanogpt'
+    | 'deepseek'
+    | 'aimlapi'
+    | 'xai'
+    | 'pollinations'
+    | 'moonshot'
+    | 'fireworks'
+    | 'cometapi'
+    | 'google_ai_studio'
+    | 'vertexai'
+    | 'zai'
+    | 'workers_ai'
+    | 'azure_openai'
+    | 'mancer'
+    | 'togetherai'
+    | 'infermaticai'
+    | 'ollama'
+    | 'vllm'
+    | 'aphrodite'
+    | 'dreamgen'
+    | 'tabby'
+    | 'llamacpp'
+    | 'text_generation_webui'
+    | 'featherless'
+    | 'huggingface'
+    | 'openai_compatible'
+    | 'kobold'
+    | 'novel'
+    | 'horde';
+
+// Completion mode of a connection (connection-settings.js `modeOf`).
+export type Mode = 'chat' | 'text';
+
+export type Option = { readonly value: string | number; readonly label: Text; readonly help?: Text };
+
+// Lists a `pick` chooses from, filled at run time.
+export type Source =
+    | 'models'
+    | 'secrets'
+    | 'characters'
+    | 'personas'
+    | 'backgrounds'
+    | 'lorebooks'
+    | 'tokenizers'
+    | 'openrouter-providers'
+    | 'openrouter-quantizations'
+    | 'nanogpt-providers'
+    | 'horde-models';
+
+// Settings whose value only a dedicated editor can change.
+export type Editor =
+    | 'prompts'
+    | 'prompt-order'
+    | 'sampler-order'
+    | 'sampler-select'
+    | 'logit-bias'
+    | 'regex-scripts'
+    | 'keybindings'
+    | 'toolbar'
+    | 'macro-colors'
+    | 'auto-continue';
+
+// `range`: a bounded number; `limit` widens `max` to the context or response limit, which the unlock raises.
+// `number`: whole if `step` is. `text`: one line. `prompt`: text sent to the model, may hold macros. `code`: `json`
+// stores the parsed value, the others a string; `tokens` is one banned token or string per line. `list`: short texts.
+// `pick`: one entry of `from`, or several if `many`.
+export type Control =
+    | {
+          readonly kind: 'range';
+          readonly min: number;
+          readonly max: number;
+          readonly step: number;
+          readonly limit?: 'context' | 'response';
+      }
+    | { readonly kind: 'number'; readonly min: number; readonly max?: number; readonly step: number }
+    | { readonly kind: 'toggle' }
+    | { readonly kind: 'choice'; readonly options: readonly Option[] }
+    | { readonly kind: 'text' }
+    | { readonly kind: 'prompt' }
+    | { readonly kind: 'code'; readonly language: 'json' | 'css' | 'grammar' | 'yaml' | 'tokens' }
+    | { readonly kind: 'color' }
+    | { readonly kind: 'list' }
+    | { readonly kind: 'pick'; readonly from: Source; readonly many: boolean }
+    | { readonly kind: 'editor'; readonly of: Editor };
+
+export type ControlKind = Control['kind'];
+
+// Read by the cascade (src/settings-cascade.js `Schema`) and the connection mapping.
+// - `editsAt: 'first'`: an edit is stated at the first level of the setting's order (the tab, unless an order
+//   overrides) rather than at `user`. `copied: false`: a tab opened from another doesn't inherit the statement.
+// - `defaultFrom`: setting whose value is the default when none is stated.
+// - `connection`: connection part (`type`, `mode`, `url`, `model`, `secret`, or a type's `option`), mapped to page
+//   paths by public/scripts/connection-settings.js.
+// - `excludes`: setting set to 0 in the same write whenever this one is set nonzero.
+type Cascade = {
+    readonly default?: unknown;
     readonly combine?: 'first' | 'merge' | 'union' | 'all';
     readonly editsAt?: 'user' | 'first';
-    readonly sources?: readonly string[];
-    readonly textgen?: { readonly only: readonly string[] } | { readonly except: readonly string[] };
-    readonly samplers?: readonly string[];
-    readonly api?: readonly string[];
-    readonly css?: string;
-    readonly view?: true;
     readonly copied?: false;
-    readonly default?: unknown;
-    readonly category?: string;
-    readonly subject?: string;
-    readonly label?: string;
-    readonly i18n?: string;
-    readonly kind?: FieldKind;
-    readonly element?: string;
-    readonly block?: string;
-    readonly counter?: string;
-    readonly min?: number;
-    readonly max?: number;
-    readonly step?: number;
-    readonly whole?: true;
-    readonly limits?: 'context' | 'response';
-    readonly options?: readonly FieldOption[];
-    readonly inputs?: readonly string[];
+    readonly defaultFrom?: string;
+    readonly connection?: 'type' | 'mode' | 'url' | 'model' | 'secret' | 'option';
     readonly excludes?: string;
-    readonly tip?: string;
-    readonly tipI18n?: string;
-    readonly description?: string;
-    readonly descriptionI18n?: string;
-    readonly hints?: readonly FieldHint[];
-    readonly link?: string;
-    readonly placeholder?: string;
-    readonly placeholderI18n?: string;
-    readonly rows?: number;
-    readonly inputName?: string;
-    readonly monospace?: true;
-    readonly maximize?: true;
-    readonly restore?: string;
-    readonly display?: string;
-    readonly group?: string;
 };
 
-export type GroupData = {
-    readonly label?: string;
-    readonly i18n?: string;
-    readonly tip?: string;
-    readonly tipI18n?: string;
-    readonly link?: string;
-    readonly drawer?: true;
-    readonly parent?: string;
+// A setting pages show. `tags`: its page, then its sections. `backends`, `mode`: where it applies; all if absent.
+export type ShownSetting = Cascade & {
+    readonly label: Text;
+    readonly control: Control;
+    readonly tags: readonly [PageTag, ...SectionTag[]];
+    readonly backends?: readonly Backend[];
+    readonly mode?: Mode;
+    readonly unit?: Text;
+    readonly help?: Text;
+    readonly view?: undefined;
+    readonly state?: undefined;
 };
+
+// A setting no page shows. `view: true`: page view state (open panels, page size, filters, sorts), resolved per tab
+// session. `state: true`: other state the app keeps (current character, first run).
+export type HiddenSetting = Cascade &
+    ({ readonly view: true; readonly state?: undefined } | { readonly state: true; readonly view?: undefined }) & {
+        readonly label?: undefined;
+        readonly control?: undefined;
+        readonly tags?: undefined;
+    };
+
+export type SettingData = ShownSetting | HiddenSetting;
 
 export type Predicate =
     | boolean
@@ -89,8 +210,32 @@ export type Predicate =
     | { readonly or: readonly Predicate[] }
     | { readonly not: Predicate };
 
+// Element ids and layout the upstream drawers' panels need (public/scripts/drawer-fields.js).
+export type DrawerField = {
+    readonly element: string;
+    readonly block?: string;
+    readonly counter?: string;
+    readonly inputs?: readonly string[];
+    readonly inputName?: string;
+    readonly display?: string;
+    readonly restore?: string;
+    readonly maximize?: true;
+    readonly rows?: number;
+    readonly group?: string;
+    readonly samplers?: readonly string[];
+    readonly api?: readonly string[];
+};
+export type DrawerGroup = { readonly heading?: Tag; readonly drawer?: true; readonly parent?: string };
+
+export declare const TAGS: Readonly<Record<Tag, Text>>;
+export declare const BACKENDS: Readonly<Record<Backend, Text>>;
 export declare const SETTINGS: Readonly<Record<string, SettingData>>;
-export declare const GROUPS: Readonly<Record<string, GroupData>>;
 export declare const PLACES: Readonly<Record<string, Predicate>>;
-// Repository paths of the declaration modules.
+// public/scripts/upstream-paths.js
+export declare const PAGE_PATHS: Readonly<Record<string, readonly string[]>>;
+export declare const PAGE_DEFAULTS: Readonly<Record<string, unknown>>;
+// public/scripts/drawer-fields.js
+export declare const DRAWER_FIELDS: Readonly<Record<string, DrawerField>>;
+export declare const DRAWER_GROUPS: Readonly<Record<string, DrawerGroup>>;
+// Repository paths of the declaration modules and the tables above.
 export declare const MODULES: readonly string[];

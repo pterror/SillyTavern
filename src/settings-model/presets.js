@@ -3,13 +3,14 @@ import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
 import { CONNECTION_PRESET_KEYS } from '../../public/scripts/chat-completion-defaults.js';
 import { draft } from './entity-draft.js';
 import { onAspect, presetId, singles, singlesOf, switchesOf } from '../settings-cascade.js';
-import { schemaOf, settingNames } from '../../public/scripts/setting-schemas.js';
+import { schemaOf } from '../../public/scripts/setting-schemas.js';
 import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { foldedCcFile, unfoldedCcFile } from './merged-prompts.js';
 import { fileOfTemplate, templateOfFile } from '../instruct-template-format.js';
 import { CHAT_LOGIT_BIAS, KOBOLD_GUI_SETTINGS } from '../../public/scripts/settings.js';
 import { valueFromUpstream, valueToUpstream } from '../../public/scripts/upstream-values.js';
+import { UPSTREAM_FILES, fileKeyOf } from './upstream-files.js';
 
 /**
  * Upstream preset folders. A setting stored in a section's files lists the section in its schema's `sections` and
@@ -129,21 +130,12 @@ export function withBiasChoice(statements, file, keyOf, bias = [], unknown = () 
 }
 
 
-/** Setting name by section, then file key. @type {Map<string, Map<string, string>>} */
-const BY_FILE_KEY = new Map();
-for (const name of settingNames()) {
-    const { file, sections = [] } = schemaOf(name) ?? {};
-    if (file === undefined) continue;
-    for (const section of sections) BY_FILE_KEY.set(section, (BY_FILE_KEY.get(section) ?? new Map()).set(file, name));
-}
-
 /**
  * @param {string} section
  * @param {string} field
  */
 function ofSection(section, field) {
-    const meta = schemaOf(field);
-    return meta?.file !== undefined && (meta.sections ?? []).includes(section);
+    return fileKeyOf(section, field) !== undefined;
 }
 
 /**
@@ -187,7 +179,7 @@ export function sectionStatements(section, file, leftOut = () => {}) {
     for (const [key, value] of Object.entries(folded.file)) {
         // CC_BIAS_KEY becomes a preset switch (`withBiasChoice`).
         if (key === 'name' || REMOVED_FILE_KEYS.includes(key) || (section === 'preset.openai' && (CONNECTION_PRESET_KEYS.includes(key) || key === CC_BIAS_KEY))) continue;
-        const setting = lengths[key] ?? BY_FILE_KEY.get(section)?.get(key);
+        const setting = lengths[key] ?? (Object.hasOwn(UPSTREAM_FILES[section] ?? {}, key) ? UPSTREAM_FILES[section][key] : undefined);
         if (setting === undefined || schemaOf(setting) === undefined) leftOut(key);
         else out[setting] = valueFromUpstream(setting, value);
     }
@@ -205,7 +197,10 @@ export function sectionStatements(section, file, leftOut = () => {}) {
 export function sectionFile(section, overrides) {
     /** @type {Record<string, unknown>} */
     const file = {};
-    for (const [field, value] of Object.entries(overrides)) if (ofSection(section, field)) file[/** @type {string} */ (schemaOf(field)?.file)] = valueToUpstream(field, value);
+    for (const [field, value] of Object.entries(overrides)) {
+        const key = fileKeyOf(section, field);
+        if (key !== undefined) file[key] = valueToUpstream(field, value);
+    }
     for (const [key, setting] of Object.entries(lengthsOf(section, file))) if (Object.hasOwn(overrides, setting)) file[key] = overrides[setting];
     if (section === 'template.instruct') return fileOfTemplate(file);
     return section === 'preset.openai' ? unfoldedCcFile(file, overrides) : file;

@@ -17,36 +17,26 @@ export const GROUP_LABELS: Record<PresetGroup, string> = {
     mixed: 'Mixed',
 };
 
-// The parts of a setting's metadata (settings-index.js) that decide its group.
+// What decides a setting's group: its declaration's `connection` and `tags` (settings-index.js), and `files`, the
+// sections of the upstream preset, template and theme files holding it (src/settings-model/upstream-files.js).
 export type GroupMeta = {
-    readonly page?: readonly string[];
-    readonly sections?: readonly string[];
-    readonly connection?: string;
-    readonly category?: string;
-    readonly family?: string;
+    readonly connection?: string | undefined;
+    readonly tags?: readonly string[] | undefined;
+    readonly files: readonly string[];
 };
 
-// Chat completion's prompt list and order carry no `category`.
-const PROMPT_SETTINGS: readonly string[] = ['chat/prompts', 'chat/prompt_order'];
-const SAMPLING_FAMILIES: readonly string[] = ['cc', 'textgen', 'novel', 'kobold'];
-
-export function settingGroupOf(name: string, meta: GroupMeta | undefined): Exclude<PresetGroup, 'mixed'> {
+export function settingGroupOf(meta: GroupMeta | undefined): Exclude<PresetGroup, 'mixed'> {
     if (meta === undefined) return 'other';
     if (meta.connection !== undefined) return 'connection';
-    const sections = meta.sections ?? [];
-    if (
-        sections.some((section) => section.startsWith('template.')) ||
-        /^power_user\.(instruct|context|sysprompt|reasoning)\./.test(meta.page?.[0] ?? '')
-    )
-        return 'template';
-    if (sections.includes('theme')) return 'theme';
-    if (meta.category === 'prompt' || PROMPT_SETTINGS.includes(name)) return 'prompt';
-    if (sections.some((section) => section.startsWith('preset.'))) return 'sampling';
-    return meta.family !== undefined && SAMPLING_FAMILIES.includes(meta.family) ? 'sampling' : 'other';
+    if (meta.files.some((section) => section.startsWith('template.'))) return 'template';
+    if (meta.files.includes('theme')) return 'theme';
+    const page = meta.tags?.[0];
+    if (page === 'prompts') return 'prompt';
+    return page === 'response' || meta.files.some((section) => section.startsWith('preset.')) ? 'sampling' : 'other';
 }
 
 export function presetGroupOf(names: readonly string[], metaOf: (name: string) => GroupMeta | undefined): PresetGroup {
-    const groups = new Set(names.map((name) => settingGroupOf(name, metaOf(name))));
+    const groups = new Set(names.map((name) => settingGroupOf(metaOf(name))));
     const [only] = groups;
     return groups.size === 1 && only !== undefined ? only : 'mixed';
 }

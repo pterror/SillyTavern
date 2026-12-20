@@ -2,7 +2,7 @@ import { For, Show, createContext, createSignal, useContext } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { PLACES, VIEW, fieldOfSetting, isPresetLevel, samplerSelectOf } from '../protocol.ts';
 import type { Field, Predicate, SettingsView, Statement } from '../protocol.ts';
-import { GROUPS } from '../settings-index.js';
+import { DRAWER_GROUPS, TAGS } from '../settings-index.js';
 import { useUi } from '@st/page/context';
 import {
     Checkbox,
@@ -35,17 +35,6 @@ type Selection = {
 };
 const SelectionContext = createContext<Selection>({ active: () => false, picked: () => false, pick: () => {} });
 
-function useSource() {
-    const { client } = useUi();
-    const view = client.view<SettingsView>(VIEW);
-    return () => view()?.api.source ?? '';
-}
-
-function Info(props: { tip: string; i18n?: string | undefined }) {
-    const { t } = useUi();
-    return <span class="fa-solid fa-circle-info opacity50p margin5" title={t(props.tip, props.i18n)} />;
-}
-
 function Pick(props: { field: Field }) {
     const selection = useContext(SelectionContext);
     const { t } = useUi();
@@ -55,7 +44,7 @@ function Pick(props: { field: Field }) {
                 type="checkbox"
                 class="settings_pick"
                 data-pick={props.field.setting}
-                aria-label={`${t('Select')}: ${t(props.field.label, props.field.i18n)}`}
+                aria-label={`${t('Select')}: ${t(props.field.label)}`}
                 checked={selection.picked(props.field.setting) === true}
                 onChange={(event) => selection.pick(props.field.setting, event.currentTarget.checked)}
             />
@@ -63,25 +52,16 @@ function Pick(props: { field: Field }) {
     );
 }
 
-function Hints(props: { field: Field }) {
+function Help(props: { field: Field }) {
     const { t } = useUi();
-    const source = useSource();
-    const shown = () =>
-        (props.field.hints ?? []).filter((hint) => {
-            if (hint.sources === undefined) return true;
-            const listed = hint.sources.includes(source());
-            return hint.except === true ? !listed : listed;
-        });
     return (
-        <Show when={props.field.description !== undefined || shown().length > 0}>
-            <div class="toggle-description justifyLeft">
-                <Show when={props.field.description}>
-                    {(text) => <span>{t(text(), props.field.descriptionI18n)} </span>}
-                </Show>
-                <For each={shown()}>{(hint) => <strong>{t(hint.text, hint.i18n)} </strong>}</For>
-            </div>
-        </Show>
+        <Show when={props.field.help}>{(help) => <div class="toggle-description justifyLeft">{t(help())}</div>}</Show>
     );
+}
+
+// The label, with the unit in parentheses.
+function labelText(field: Field, t: (text: string) => string): string {
+    return field.unit === undefined ? t(field.label) : `${t(field.label)} (${t(field.unit)})`;
 }
 
 function Title(props: { state: FieldState; class?: string | undefined }) {
@@ -90,11 +70,7 @@ function Title(props: { state: FieldState; class?: string | undefined }) {
     return (
         <div class={props.class ?? 'range-block-title'}>
             <Pick field={field()} />
-            <span>{t(field().label, field().i18n)}</span>
-            <Show when={field().tip}>{(tip) => <Info tip={tip()} i18n={field().tipI18n} />}</Show>
-            <Show when={field().link}>
-                {(link) => <a href={link()} target="_blank" class="opacity50p fa-solid fa-circle-question" />}
-            </Show>
+            <span>{labelText(field(), t)}</span>
             <Show when={field().maximize}>
                 <i
                     class="editor_maximize fa-solid fa-maximize right_menu_button"
@@ -124,17 +100,14 @@ function ChoiceField(props: { state: FieldState }) {
     const field = () => props.state.field;
     const chosen = () => {
         const option = field().options?.find((o) => o.value === props.state.value());
-        return option ? t(option.label, option.i18n) : '';
+        return option ? t(option.label) : '';
     };
     return (
         <div class="inline-drawer wide100p flexFlowColumn">
             <div class="inline-drawer-toggle inline-drawer-header">
                 <div class="flex-container alignItemsCenter">
                     <Pick field={field()} />
-                    <b>{t(field().label, field().i18n)}</b>
-                    <Show when={field().tip}>
-                        {(tip) => <span title={t(tip(), field().tipI18n)} class="opacity50p fa-solid fa-circle-info" />}
-                    </Show>
+                    <b>{labelText(field(), t)}</b>
                     <small class="flexBasis100p">
                         (<span id={field().display}>{chosen()}</span>)
                     </small>
@@ -147,10 +120,8 @@ function ChoiceField(props: { state: FieldState }) {
                     {(option, index) => (
                         <label class="checkbox_label flexWrap alignItemsCenter" for={field().inputs?.[index()]}>
                             <Radio field={props.state} index={index()} name={field().inputName ?? field().id} />
-                            <span>{t(option.label, option.i18n)}</span>
-                            <Show when={option.description}>
-                                {(text) => <small class="flexBasis100p">{t(text(), option.descriptionI18n)}</small>}
-                            </Show>
+                            <span>{t(option.label)}</span>
+                            <Show when={option.help}>{(text) => <small class="flexBasis100p">{t(text())}</small>}</Show>
                         </label>
                     )}
                 </For>
@@ -160,12 +131,7 @@ function ChoiceField(props: { state: FieldState }) {
 }
 
 function Control(props: { state: FieldState; variant: Variant; disabled?: boolean | undefined }) {
-    const { t } = useUi();
     const field = () => props.state.field;
-    const placeholder = () => {
-        const text = field().placeholder;
-        return text === undefined ? undefined : t(text, field().placeholderI18n);
-    };
     switch (field().kind) {
         case 'range':
             return (
@@ -195,16 +161,11 @@ function Control(props: { state: FieldState; variant: Variant; disabled?: boolea
                 <Select
                     field={props.state}
                     class={props.variant === 'wi' ? 'text_pole wi-settings-select' : 'text_pole'}
-                    keys={Object.fromEntries(
-                        (field().options ?? []).flatMap((o) =>
-                            o.i18n === undefined ? [] : [[String(o.value), o.i18n]],
-                        ),
-                    )}
                     disabled={props.disabled === true}
                 />
             );
         case 'json':
-            return <JsonArea field={props.state} placeholder={placeholder()} />;
+            return <JsonArea field={props.state} />;
         case 'text':
             return (
                 <TextArea
@@ -216,7 +177,6 @@ function Control(props: { state: FieldState; variant: Variant; disabled?: boolea
                     }
                     rows={field().rows}
                     name={field().inputName}
-                    placeholder={placeholder()}
                 />
             );
         case 'choice':
@@ -251,12 +211,16 @@ function FieldView(props: { field: Field; variant: Variant; extras?: Extras | un
                 <Show
                     when={props.variant !== 'wi'}
                     fallback={
-                        <label class="wi-settings-label" for={props.field.id} title={t(props.field.tip ?? '')}>
+                        <label
+                            class="wi-settings-label"
+                            for={props.field.id}
+                            title={props.field.help === undefined ? undefined : t(props.field.help)}
+                        >
                             <Pick field={props.field} />
                             <span class="wi-settings-control">
                                 <Control state={state} variant="wi" />
                             </span>
-                            <span class="wi-settings-name">{t(props.field.label, props.field.i18n)}</span>
+                            <span class="wi-settings-name">{labelText(props.field, t)}</span>
                         </label>
                     }
                 >
@@ -274,18 +238,12 @@ function FieldView(props: { field: Field; variant: Variant; extras?: Extras | un
                         <label class="checkbox_label widthFreeExpand flexWrap" for={props.field.id}>
                             <Pick field={props.field} />
                             <Checkbox field={state} />
-                            <span
-                                title={
-                                    props.field.tip === undefined ? undefined : t(props.field.tip, props.field.tipI18n)
-                                }
-                            >
-                                {t(props.field.label, props.field.i18n)}
-                            </span>
+                            <span>{labelText(props.field, t)}</span>
                             <Show when={extra()?.after}>{(after) => after()()}</Show>
                             <UnsetButton field={state} />
                         </label>
                     </Show>
-                    <Hints field={props.field} />
+                    <Help field={props.field} />
                     <Show when={props.field.kind !== 'checkbox' && extra()?.after}>{(after) => after()()}</Show>
                 </Show>
             )}
@@ -299,7 +257,7 @@ function groupsOf(field: Field): string[] {
     let group = field.group;
     while (group !== undefined && !chain.includes(group)) {
         chain.unshift(group);
-        group = (GROUPS[group] as { parent?: string } | undefined)?.parent;
+        group = DRAWER_GROUPS[group]?.parent;
     }
     return chain;
 }
@@ -329,23 +287,19 @@ const fieldsIn = (node: Node): Field[] => ('field' in node ? [node.field] : node
 
 function GroupView(props: { group: string; children: Node[]; variant: Variant; extras?: Extras | undefined }) {
     const { t } = useUi();
-    const data = () => GROUPS[props.group] ?? {};
+    const data = () => DRAWER_GROUPS[props.group] ?? {};
+    const heading = () => {
+        const tag = data().heading;
+        return tag === undefined ? undefined : TAGS[tag];
+    };
     const visibleField = useVisibility();
     const visible = () => fieldsIn({ group: props.group, children: props.children }).some(visibleField);
     const content = () => <Nodes nodes={props.children} variant={props.variant} extras={props.extras} />;
     const header = () => (
-        <Show when={data().label}>
-            {(label) => (
+        <Show when={heading()}>
+            {(text) => (
                 <h4 class="wide100p textAlignCenter">
-                    <span>{t(label(), data().i18n)}</span>
-                    <Show when={data().tip}>{(tip) => <Info tip={tip()} i18n={data().tipI18n} />}</Show>
-                    <Show when={data().link}>
-                        {(link) => (
-                            <a href={link()} target="_blank">
-                                <span class="fa-solid fa-up-right-from-square note-link-span" />
-                            </a>
-                        )}
-                    </Show>
+                    <span>{t(text())}</span>
                 </h4>
             )}
         </Show>
@@ -383,7 +337,7 @@ function GroupView(props: { group: string; children: Node[]; variant: Variant; e
             >
                 <div id={props.group} class="inline-drawer wide100p">
                     <div class="inline-drawer-toggle inline-drawer-header">
-                        <b>{t(data().label ?? '', data().i18n)}</b>
+                        <b>{t(heading() ?? '')}</b>
                         <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down" />
                     </div>
                     <div class="inline-drawer-content wide100p">{content()}</div>

@@ -160,14 +160,14 @@ function viewStatePorts(): Pick<Ports, 'viewState' | 'setViewState'> {
 
 test("resolves each field's value, level and deciding API", async () => {
     const w = world();
-    Object.assign(w.connection, { api: 'openai', source: 'openai' });
+    Object.assign(w.connection, { api: 'openai', source: 'openai', type: 'openai', mode: 'chat' });
     w.levels.user['oai_settings.temp_openai'] = 1.4;
     const view = await w.view();
     expect(view.values['oai_settings.temp_openai']).toBe(1.4);
     expect(view.sources['oai_settings.temp_openai']).toBe('user');
     expect(view.range).toEqual({ from: 'default', to: 'user' });
     expect(view.levels.map(({ level }) => level)).toEqual(['default', 'preset:p1', 'user', 'character', 'chat', 'tab']);
-    expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '' });
+    expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '', backend: 'openai', mode: 'chat' });
 });
 
 test('counts levels over the whole chat', async () => {
@@ -309,10 +309,22 @@ test("names the API in use as the connection settings resolve it, not by the pag
     const w = world();
     w.levels.user['main_api'] = 'openai';
     w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
-    Object.assign(w.connection, { api: 'textgenerationwebui', textType: 'koboldcpp' });
-    expect((await w.view()).api).toEqual({ main: 'textgenerationwebui', source: '', textgen: 'koboldcpp' });
-    Object.assign(w.connection, { api: 'openai', source: 'claude', textType: '' });
-    expect((await w.view()).api).toEqual({ main: 'openai', source: 'claude', textgen: '' });
+    Object.assign(w.connection, { api: 'textgenerationwebui', textType: 'koboldcpp', type: 'kobold', mode: 'text' });
+    expect((await w.view()).api).toEqual({
+        main: 'textgenerationwebui',
+        source: '',
+        textgen: 'koboldcpp',
+        backend: 'kobold',
+        mode: 'text',
+    });
+    Object.assign(w.connection, { api: 'openai', source: 'claude', textType: '', type: 'claude', mode: 'chat' });
+    expect((await w.view()).api).toEqual({
+        main: 'openai',
+        source: 'claude',
+        textgen: '',
+        backend: 'claude',
+        mode: 'chat',
+    });
     expect(await w.act('settings.neutralize', {}), 'no text completion backend to neutralize for').toMatchObject({
         rejected: expect.any(String),
     });
@@ -512,11 +524,11 @@ test("states for a set at the range's top level, refusing a value one of its set
     expect(
         await w.act('settings.statements.add', { statement: { set, aspect: 'meta:name', value: 'x' } }),
     ).toMatchObject({ rejected: expect.any(String) });
-    expect(await w.act('settings.statements.add', { statement: { set, aspect: 'meta:category', value: 'x' } })).toEqual(
-        { changed: ['settings'] },
-    );
+    expect(await w.act('settings.statements.add', { statement: { set, aspect: 'meta:tags', value: ['x'] } })).toEqual({
+        changed: ['settings'],
+    });
     const view = await w.view();
-    expect(view.statements?.map((s) => s.aspect)).toEqual(['meta:category', 'value']);
+    expect(view.statements?.map((s) => s.aspect)).toEqual(['meta:tags', 'value']);
     expect(view.places).toEqual({ ccSamplers: ['chat/temperature', 'chat/top_p'] });
     expect(view.touches).toEqual({ user: ['ccSamplers'] });
 });

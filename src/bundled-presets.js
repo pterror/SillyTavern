@@ -7,6 +7,7 @@ import { contentHash } from './content-hash.js';
 import { SECTION_LABELS, holdsSection, presetDraft, presetOf, presetsFromFiles, presetsIn } from './settings-model/presets.js';
 import { singles, singlesOf } from './settings-cascade.js';
 import { schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
+import { fileKeyOf } from './settings-model/upstream-files.js';
 
 /** `default/content/index.json` type of the bundled files of each preset section (`SECTIONS`). */
 export const BUNDLED_TYPES = Object.freeze({
@@ -106,8 +107,7 @@ function leftOut(section, values) {
         return structuredClone(meta?.default);
     };
     for (const name of settingNames()) {
-        const meta = schemaOf(name);
-        if (meta?.file === undefined || !(meta.sections ?? []).includes(section) || Object.hasOwn(values, name)) continue;
+        if (fileKeyOf(section, name) === undefined || Object.hasOwn(values, name)) continue;
         const value = valueOf(name, []);
         if (value !== undefined) out[name] = value;
     }

@@ -1,10 +1,10 @@
-import { FIELDS, SERVER_FAMILIES } from '@st/settings/protocol';
+import { FIELDS } from '@st/settings/protocol';
 import { getAtPath, getStringHash, setAtPath } from '../public/scripts/hash-utils.js';
 import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
 import { pagePathsOf } from '../public/scripts/setting-schemas.js';
 import { PERSONA_MAP_PATHS, SERVER_HISTORY_PATH } from './settings-model/settings-compat.js';
 
-export const SERVER_OWNED_PATHS = ['background', ...FIELDS.filter(field => SERVER_FAMILIES.includes(field.family)).map(field => field.path)];
+export const SERVER_OWNED_PATHS = ['background', ...FIELDS.map(field => field.path)];
 
 // Written only by server actions, never by a page save: global worlds, personas (owned by the personas area) and the
 // server history.

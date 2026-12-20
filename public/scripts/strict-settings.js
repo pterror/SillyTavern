@@ -1,11 +1,12 @@
 import { SETTINGS } from '../../packages/areas/settings/settings-index.js';
+import { PAGE_PATHS } from './upstream-paths.js';
 import { STRICT } from './settings-strictness.js';
 
 // With STRICT (settings-strictness.js), page settings objects and resolved settings throw on any get or set of an
 // undeclared key, so a misspelled setting name fails at the read instead of yielding undefined. Symbols,
 // Object.prototype keys and PROBES are always allowed, since serializing, awaiting and inspecting read them.
 
-const PAGE_PATHS = Object.values(SETTINGS).flatMap(schema => schema.page ?? []);
+const ALL_PAGE_PATHS = Object.values(PAGE_PATHS).flat();
 
 /** Read by JSON.stringify (`toJSON`) and await (`then`) on any object. */
 const PROBES = new Set(['toJSON', 'then']);
@@ -51,7 +52,7 @@ export function strictContainer(container, object) {
     /** @type {Map<string, boolean>} */
     const known = new Map();
     const declared = (/** @type {string} */ key) => {
-        if (!known.has(key)) known.set(key, PAGE_PATHS.some(path => path === `${container}.${key}` || path.startsWith(`${container}.${key}.`)));
+        if (!known.has(key)) known.set(key, ALL_PAGE_PATHS.some(path => path === `${container}.${key}` || path.startsWith(`${container}.${key}.`)));
         return /** @type {boolean} */ (known.get(key));
     };
     return strict(object, declared, container);

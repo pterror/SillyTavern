@@ -1,4 +1,5 @@
 import { FIELDS, rangeOf } from './protocol.ts';
+import type { Backend, Mode } from './settings-index.js';
 
 const K = 1000;
 const MAX = {
@@ -424,11 +425,18 @@ export function limitRecord(record: ModelRecord): ModelRecord {
 
 /**
  * Current connection, derived from `connection/type`, `mode` and `model`: main API, chat completion source and model,
- * and text completion type. Each is '' when not applicable.
+ * text completion type, and the type and mode themselves. Each is '' when not applicable.
  */
-export type LimitedConnection = { api: string; source: string; model: string; textType: string };
+export type LimitedConnection = {
+    api: string;
+    source: string;
+    model: string;
+    textType: string;
+    type: Backend | '';
+    mode: Mode | '';
+};
 
-export const NO_CONNECTION: LimitedConnection = { api: '', source: '', model: '', textType: '' };
+export const NO_CONNECTION: LimitedConnection = { api: '', source: '', model: '', textType: '', type: '', mode: '' };
 
 /** Limits for chat completion settings. Without a chat completion source, returns the unlocked defaults. */
 export function limitsOfConnection(connection: LimitedConnection, unlocked: boolean, models: ModelLists): ModelLimits {
@@ -483,7 +491,7 @@ export function withinUnlock<T extends Record<string, unknown>>(settings: T): T 
         (powerUser as Record<string, unknown>)['max_context_unlocked'] === true;
     let out: Record<string, unknown> = settings;
     for (const field of FIELDS) {
-        if (field.limits === undefined) continue;
+        if (field.limit === undefined) continue;
         const { max } = rangeOf(field, unlocked);
         const keys = field.path.split('.');
         const parent = keys.length === 1 ? out : out[keys[0] ?? ''];

@@ -4,6 +4,7 @@ import {
 } from '../public/scripts/settings.js';
 import { CONNECTION_TYPES, connectionOfPage, modeOf, modelPathOf, pickersOf } from '../public/scripts/connection-settings.js';
 import { schemaOf } from '../public/scripts/setting-schemas.js';
+import { PAGE_DEFAULTS } from '../public/scripts/upstream-paths.js';
 import { settingsDocumentOf } from './settings-documents.js';
 import { readAllSettings } from './settings-store.js';
 import { koboldCppAt } from './backend-status.js';
@@ -37,7 +38,7 @@ export function connectionOf(values, koboldCppOf = koboldCppAt) {
     const url = String(read(CONNECTION_URL, values) ?? '');
     const model = String(read(CONNECTION_MODEL, values) ?? '');
     const modelPath = modelPathOf(type, mode);
-    const defaultModel = modelPath === undefined ? '' : String(schemaOf(CONNECTION_MODEL.name)?.pageDefaults?.[modelPath] ?? '');
+    const defaultModel = modelPath === undefined ? '' : String(PAGE_DEFAULTS[modelPath] ?? '');
     const secret = read(CONNECTION_SECRET, values);
     return {
         type,
@@ -82,7 +83,7 @@ export function connectionOfUpstream(settings) {
  * @returns {import('../packages/areas/settings/model-limits.ts').LimitedConnection}
  */
 export function limitedConnectionOf(connection) {
-    return { api: apiOf(connection) ?? '', source: chatSourceOf(connection) ?? '', model: connection.model, textType: textTypeOf(connection) ?? '' };
+    return { api: apiOf(connection) ?? '', source: chatSourceOf(connection) ?? '', model: connection.model, textType: textTypeOf(connection) ?? '', type: /** @type {import('../packages/areas/settings/settings-index.js').Backend | undefined} */ (connection.type) ?? '', mode: connection.mode ?? '' };
 }
 
 /**

@@ -1,30 +1,24 @@
-import { setting } from '../settings/setting.js';
+import { choice, number, option, pick, setting, text } from '../settings/setting.js';
 
 // Persona settings, in display order.
 
-export const PERSONA = setting('persona', { page: ['persona'], subject: 'persona' });
+export const PERSONA = setting('persona', {
+    label: text`Persona`,
+    control: pick('personas'),
+    tags: ['personas'],
+});
 // Personas page options; values follow @st/personas' SORT_ORDERS and TILE_SIZE.
 export const PERSONA_SORT_ORDER = setting('persona/sort_order', {
-    page: ['personas.sortOrder'],
-    subject: 'persona',
+    label: text`Sort order`,
+    control: choice([option('az', text`A to Z`), option('za', text`Z to A`)]),
+    tags: ['personas'],
     default: 'az',
-    label: 'Sort order',
-    kind: 'select',
-    element: 'setting_persona_sort_order',
-    options: [
-        { value: 'az', label: 'A-Z' },
-        { value: 'za', label: 'Z-A' },
-    ],
 });
 // Unset: one column.
 export const PERSONA_TILE_SIZE = setting('persona/tile_size', {
-    page: ['personas.tileSize'],
-    subject: 'persona',
-    label: 'Tile size (px)',
-    kind: 'number',
-    element: 'setting_persona_tile_size',
-    min: 80,
-    max: 480,
-    step: 1,
-    whole: true,
+    label: text`Tile size`,
+    control: number(80, 480),
+    tags: ['personas'],
+    unit: text`px`,
+    help: text`Leave unset for one column.`,
 });

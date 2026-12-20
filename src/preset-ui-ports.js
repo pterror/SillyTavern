@@ -10,6 +10,16 @@ import { schemaOf, settingAtPage } from '../public/scripts/setting-schemas.js';
 import { presetGroupOf } from '@st/presets/protocol';
 import { bundledPresetPorts } from './bundled-preset-ports.js';
 import { valueToUpstream } from '../public/scripts/upstream-values.js';
+import { sectionsOf } from './settings-model/upstream-files.js';
+
+/**
+ * @param {string} name
+ * @returns {import('@st/presets/protocol').GroupMeta | undefined}
+ */
+function groupMetaOf(name) {
+    const meta = schemaOf(name);
+    return meta === undefined ? undefined : { connection: meta.connection, tags: meta.tags, files: sectionsOf(name) };
+}
 
 /** @typedef {import('@st/presets/protocol').UpstreamKind} UpstreamKind */
 
@@ -89,7 +99,7 @@ export const presetPorts = {
         return documentOf(scope.user).presets()
             .map(preset => {
                 const settings = structuredClone(singlesOf(preset));
-                return { key: preset.key, name: preset.name, settings, statements: structuredClone(preset.statements), group: presetGroupOf(Object.keys(settings), schemaOf) };
+                return { key: preset.key, name: preset.name, settings, statements: structuredClone(preset.statements), group: presetGroupOf(Object.keys(settings), groupMetaOf) };
             })
             .sort((a, b) => a.name.localeCompare(b.name));
     },

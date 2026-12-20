@@ -2,23 +2,22 @@ import { expect, test } from 'vite-plus/test';
 import { presetGroupOf, settingGroupOf } from './protocol.ts';
 import type { GroupMeta } from './protocol.ts';
 
-// Shapes of settings-index.js entries.
 const META: Record<string, GroupMeta> = {
-    'chat/temperature': { page: ['oai_settings.temp_openai'], sections: ['preset.openai'], family: 'cc' },
-    'text/temp': { page: ['textgenerationwebui_settings.temp'], sections: ['preset.textgenerationwebui'] },
-    'chat/logit_bias': { page: ['oai_settings.logit_bias'], family: 'cc' },
-    'instruct/wrap': { page: ['power_user.instruct.wrap'], sections: ['template.instruct'] },
-    'sysprompt/enabled': { page: ['power_user.sysprompt.enabled'] },
-    'chat/prompts': { page: ['oai_settings.prompts'], sections: ['preset.openai'], family: 'cc' },
-    'chat/impersonation_prompt': { sections: ['preset.openai'], family: 'cc', category: 'prompt' },
-    'connection/model': { page: ['oai_settings.openai_model'], connection: 'model' },
-    'theme/main_text_color': { page: ['power_user.main_text_color'], sections: ['theme'] },
-    'world_info/depth': { page: ['world_info_settings.world_info_depth'], category: 'activation' },
+    'chat/temperature': { tags: ['response', 'sampling'], files: ['preset.openai'] },
+    'text/temp': { tags: ['response', 'sampling'], files: ['preset.textgenerationwebui'] },
+    'chat/logit_bias': { tags: ['response', 'request'], files: [] },
+    'instruct/wrap': { tags: ['formatting', 'instruct'], files: ['template.instruct'] },
+    'sysprompt/enabled': { tags: ['prompts', 'system-prompt'], files: ['template.sysprompt'] },
+    'chat/prompts': { tags: ['prompts', 'prompt-list'], files: ['preset.openai'] },
+    'chat/impersonation_prompt': { tags: ['prompts', 'utility-prompts'], files: ['preset.openai'] },
+    'connection/model': { connection: 'model', tags: ['connection', 'service'], files: [] },
+    'theme/main_text_color': { tags: ['appearance', 'colors'], files: ['theme'] },
+    'world_info/depth': { tags: ['lorebooks', 'lorebook-scan'], files: [] },
 };
 const metaOf = (name: string) => META[name];
 
 test('groups a setting by what its metadata says it is', () => {
-    const groups = Object.keys(META).map((name) => [name, settingGroupOf(name, metaOf(name))]);
+    const groups = Object.keys(META).map((name) => [name, settingGroupOf(metaOf(name))]);
     expect(Object.fromEntries(groups)).toEqual({
         'chat/temperature': 'sampling',
         'text/temp': 'sampling',
@@ -31,7 +30,7 @@ test('groups a setting by what its metadata says it is', () => {
         'theme/main_text_color': 'theme',
         'world_info/depth': 'other',
     });
-    expect(settingGroupOf('gone', undefined)).toBe('other');
+    expect(settingGroupOf(undefined)).toBe('other');
 });
 
 test('groups a preset by its settings, mixed when they differ or there are none', () => {
