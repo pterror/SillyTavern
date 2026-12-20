@@ -1,15 +1,15 @@
 import type { JSX } from '@solidjs/web';
 import { Disclosure } from '@pterror/interact-solid/2/disclosure';
 import { text } from '@st/protocol/text';
-import type { Text } from '@st/protocol/text';
 import { Icon } from './icons.tsx';
 import { TextView, useTextString } from './text.tsx';
+import type { HelpProps } from './api.ts';
 
 /**
  * An info button that shows a Text: the one way to attach help, reachable by keyboard and touch. The panel's id is
  * `id` where given, for a control's description. Until interact has a non-modal popup, the panel opens in place.
  */
-export function Help(props: { id?: string | undefined; about: Text; text: Text }): JSX.Element {
+export function Help(props: HelpProps & { id?: string | undefined }): JSX.Element {
     const string = useTextString();
     return (
         <span data-kit="help">

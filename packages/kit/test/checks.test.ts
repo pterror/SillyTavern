@@ -9,7 +9,8 @@ import { kit } from '../src/vite.ts';
 
 const APP = path.join(import.meta.dirname, 'fixtures/app');
 
-function diagnostics(): Map<string, string[]> {
+// Per fixture file, and the program's other files: the kit's own sources must not be compiled as app code.
+function diagnostics(): { found: Map<string, string[]>; elsewhere: string[] } {
     const config = ts.getParsedCommandLineOfConfigFile(
         path.join(APP, 'tsconfig.json'),
         {},
@@ -30,11 +31,16 @@ function diagnostics(): Map<string, string[]> {
             all.map((diagnostic) => `TS${diagnostic.code}`),
         );
     }
-    return found;
+    const elsewhere = program
+        .getSourceFiles()
+        .filter((source) => !config.fileNames.includes(source.fileName) && !source.isDeclarationFile)
+        .flatMap((source) => program.getSemanticDiagnostics(source))
+        .map((diagnostic) => `${path.relative(APP, diagnostic.file?.fileName ?? '')}: TS${diagnostic.code}`);
+    return { found, elsewhere };
 }
 
 describe('types', () => {
-    const found = diagnostics();
+    const { found, elsewhere } = diagnostics();
     test.each([
         ['element.tsx', 'TS2339'],
         ['string-child.tsx', 'TS2747'],
@@ -50,6 +56,9 @@ describe('types', () => {
     });
     test('good.tsx type-checks', () => {
         expect(found.get('good.tsx')).toEqual([]);
+    });
+    test('the kit reaches app code only through its DOM-free declarations', () => {
+        expect(elsewhere).toEqual([]);
     });
 });
 

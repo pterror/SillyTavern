@@ -1,21 +1,13 @@
 import type { JSX } from '@solidjs/web';
 import { Spinbutton } from '@pterror/interact-solid/2/spinbutton';
-import type { Text } from '@st/protocol/text';
 import { held } from './change.ts';
 import type { OnChange } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { useKit } from './text.tsx';
+import type { NumberFieldProps } from './api.ts';
 
 /** A number, bounded where `min` and `max` are given, moved by `step`; written and read in the locale's digits. */
-export function NumberField(props: {
-    label?: Text | undefined;
-    value: number;
-    min?: number | undefined;
-    max?: number | undefined;
-    step?: number | undefined;
-    disabled?: boolean | undefined;
-    onChange: OnChange<number>;
-}): JSX.Element {
+export function NumberField(props: NumberFieldProps): JSX.Element {
     const control = useControl(props);
     return (
         <Standalone state={control} kit="number-field">

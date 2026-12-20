@@ -4,11 +4,11 @@ import { RichTextField } from '@pterror/interact-solid/2/rich-text-field';
 import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
 import { sent } from './change.ts';
-import type { OnChange } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { useSyntaxes } from './syntax.ts';
 import type { Syntax } from './syntax.ts';
 import { TextView, useTextString } from './text.tsx';
+import type { TextEditorProps } from './api.ts';
 
 export type { Syntax };
 
@@ -29,15 +29,7 @@ const BUILT_IN: Partial<Record<Syntax, (typed: string) => Text | null>> = {
  * its error, which is shown and not sent, as does the check the composition root gives for the syntax. The root's
  * SyntaxProvider gives each syntax's highlighting and suggestions; without one, every syntax edits as plain text.
  */
-export function TextEditor(props: {
-    label?: Text | undefined;
-    value: string;
-    syntax?: Syntax | undefined;
-    placeholder?: Text | undefined;
-    disabled?: boolean | undefined;
-    validate?: ((typed: string) => Text | null) | undefined;
-    onChange: OnChange<string>;
-}): JSX.Element {
+export function TextEditor(props: TextEditorProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
     const [draft, setDraft] = createSignal(() => props.value);

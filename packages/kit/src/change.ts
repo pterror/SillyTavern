@@ -1,8 +1,4 @@
-// Every control takes `value` and `onChange(next)`: a returned promise keeps the new value shown until it settles,
-// and reverts it with a visible "not saved" state if it rejects (interact's `change.wait`). A change the app neither
-// returns a promise for nor takes into `value` is refused.
-
-export type OnChange<T> = (next: T) => PromiseLike<unknown> | void;
+export type { OnChange } from './api.ts';
 
 type Change = { wait: (until: PromiseLike<unknown>) => void };
 

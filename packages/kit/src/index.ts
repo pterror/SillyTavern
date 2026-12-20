@@ -1,6 +1,5 @@
 // The kit as app code sees it: every component hands out a View, and every prop that reaches the screen is a Text.
 import { Button as DrawButton } from './button.tsx';
-import type { ButtonProps } from './button.tsx';
 import { ChipsField as DrawChipsField } from './chips-field.tsx';
 import { ColorField as DrawColorField } from './color-field.tsx';
 import { Field as DrawField } from './field.tsx';
@@ -26,42 +25,35 @@ import { Switch as DrawSwitch } from './switch.tsx';
 import { TextEditor as DrawTextEditor } from './text-editor.tsx';
 import { TextField as DrawTextField } from './text-field.tsx';
 import { component } from './view.ts';
-import type { View } from './view.ts';
-import type { Text } from '@st/protocol/text';
+import type * as Api from './api.ts';
 
-export type { Child, View } from './view.ts';
-export type { OnChange } from './change.ts';
-export type { IconName } from './icons.tsx';
-export type { ButtonProps, Tone } from './button.tsx';
-export type { StatusTone } from './status.tsx';
-export type { SelectOption } from './select.tsx';
-export type { PickerOption, PickerSource } from './picker.tsx';
-export type { Stop } from './level-range.tsx';
-export type { Syntax } from './syntax.ts';
+// Each export is assigned its declaration in api.ts (what app code is checked against), so the two can't drift.
+
+export type * from './api.ts';
 export { For, Show } from './flow.ts';
 
-export const Stack = component(DrawStack);
-export const Row = component(DrawRow);
-export const Push = component(DrawPush);
-export const Grid = component(DrawGrid);
-export const Split = component(DrawSplit);
-export const Scroll = component(DrawScroll);
-export const Page = component(DrawPage);
-export const Section = component(DrawSection);
-export const Form = component(DrawForm);
+export const Stack: typeof Api.Stack = component(DrawStack);
+export const Row: typeof Api.Row = component(DrawRow);
+export const Push: typeof Api.Push = component(DrawPush);
+export const Grid: typeof Api.Grid = component(DrawGrid);
+export const Split: typeof Api.Split = component(DrawSplit);
+export const Scroll: typeof Api.Scroll = component(DrawScroll);
+export const Page: typeof Api.Page = component(DrawPage);
+export const Section: typeof Api.Section = component(DrawSection);
+export const Form: typeof Api.Form = component(DrawForm);
 
-export const Field = component(DrawField);
-export const Switch = component(DrawSwitch);
-export const TextField = component(DrawTextField);
-export const NumberField = component(DrawNumberField);
-export const RangeField = component(DrawRangeField);
-export const LevelRange = component(DrawLevelRange);
-export const TextEditor = component(DrawTextEditor);
-export const Select = component(DrawSelect);
-export const Picker = component(DrawPicker);
-export const ChipsField = component(DrawChipsField);
-export const ColorField = component(DrawColorField);
+export const Field: typeof Api.Field = component(DrawField);
+export const Switch: typeof Api.Switch = component(DrawSwitch);
+export const TextField: typeof Api.TextField = component(DrawTextField);
+export const NumberField: typeof Api.NumberField = component(DrawNumberField);
+export const RangeField: typeof Api.RangeField = component(DrawRangeField);
+export const LevelRange: typeof Api.LevelRange = component(DrawLevelRange);
+export const TextEditor: typeof Api.TextEditor = component(DrawTextEditor);
+export const Select: typeof Api.Select = component(DrawSelect);
+export const Picker: typeof Api.Picker = component(DrawPicker);
+export const ChipsField: typeof Api.ChipsField = component(DrawChipsField);
+export const ColorField: typeof Api.ColorField = component(DrawColorField);
 
-export const Button: (props: ButtonProps) => View = component(DrawButton);
-export const Status = component(DrawStatus);
-export const Help: (props: { about: Text; text: Text }) => View = component(DrawHelp);
+export const Button: typeof Api.Button = component(DrawButton);
+export const Status: typeof Api.Status = component(DrawStatus);
+export const Help: typeof Api.Help = component(DrawHelp);

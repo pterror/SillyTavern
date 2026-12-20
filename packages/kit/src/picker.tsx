@@ -5,14 +5,12 @@ import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { held } from './change.ts';
-import type { OnChange } from './change.ts';
 import { Standalone, failureOf, useControl } from './field.tsx';
 import { Status } from './status.tsx';
 import { TextView, useTextString } from './text.tsx';
+import type { PickerOption, PickerProps } from './api.ts';
 
-export type PickerOption = { readonly id: string; readonly label: Text };
-
-export type PickerSource = readonly PickerOption[] | (() => PromiseLike<readonly PickerOption[]>);
+export type { PickerOption, PickerSource } from './api.ts';
 
 type Loaded =
     | { readonly state: 'loading' }
@@ -26,17 +24,7 @@ const ROW_HEIGHT = 32;
  * what 10 do. `options` may be a load, shown loading and, if it fails, failed with a retry. `multiple` shows the
  * chosen options as chips before the field.
  */
-export function Picker(
-    props: {
-        label?: Text | undefined;
-        options: PickerSource;
-        placeholder?: Text | undefined;
-        disabled?: boolean | undefined;
-    } & (
-        | { multiple?: false | undefined; value: string | null; onChange: OnChange<string> }
-        | { multiple: true; value: readonly string[]; onChange: OnChange<readonly string[]> }
-    ),
-): JSX.Element {
+export function Picker(props: PickerProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
     const [attempt, setAttempt] = createSignal(0);

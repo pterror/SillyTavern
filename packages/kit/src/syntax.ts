@@ -2,7 +2,9 @@ import { createContext, useContext } from 'solid-js';
 import type { RichTextField } from '@pterror/interact-solid/2/rich-text-field';
 import type { Text } from '@st/protocol/text';
 
-export type Syntax = 'plain' | 'prompt' | 'json' | 'css' | 'yaml' | 'grammar' | 'tokens';
+import type { Syntax } from './api.ts';
+
+export type { Syntax };
 
 type FieldProps = Parameters<typeof RichTextField>[0];
 

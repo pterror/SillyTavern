@@ -3,14 +3,13 @@ import type { JSX } from '@solidjs/web';
 import { Disclosure } from '@pterror/interact-solid/2/disclosure';
 import { Slider } from '@pterror/interact-solid/2/slider';
 import { text } from '@st/protocol/text';
-import type { Text } from '@st/protocol/text';
 import { sent } from './change.ts';
-import type { OnChange } from './change.ts';
 import { formatColor, parseColor } from './color.ts';
 import type { Oklch } from './color.ts';
 import { Standalone, useControl } from './field.tsx';
 import { TextField } from './text-field.tsx';
 import { useTextString } from './text.tsx';
+import type { ColorFieldProps } from './api.ts';
 
 const CHANNELS = [
     { key: 'l', label: text`Lightness`, max: 1, step: 0.005 },
@@ -31,12 +30,7 @@ function valid(css: string): boolean {
  * A color: a swatch, its CSS (any CSS color may be typed), and lightness, chroma, hue and opacity sliders, which write
  * it in the notation it was in (hex, rgb(), rgba() or oklch()). Composed in the kit until interact has a color widget.
  */
-export function ColorField(props: {
-    label?: Text | undefined;
-    value: string;
-    disabled?: boolean | undefined;
-    onChange: OnChange<string>;
-}): JSX.Element {
+export function ColorField(props: ColorFieldProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
     const [draft, setDraft] = createSignal(() => props.value);

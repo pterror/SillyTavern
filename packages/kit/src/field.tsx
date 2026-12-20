@@ -6,7 +6,7 @@ import type { Text } from '@st/protocol/text';
 import { Help } from './help.tsx';
 import { TextView, useTextString } from './text.tsx';
 import { drawChild } from './view.ts';
-import type { Child } from './view.ts';
+import type { FieldProps } from './api.ts';
 
 const NOT_SAVED = text`Not saved.`;
 
@@ -57,14 +57,7 @@ export function createSettle(): {
  * The frame for one labeled value: its label (with its unit), help, the control, what went wrong, and adornments (where
  * the value comes from, unset, reset). The control inside takes its name and description from the frame.
  */
-export function Field(props: {
-    label: Text;
-    unit?: Text | undefined;
-    help?: Text | undefined;
-    error?: Text | undefined;
-    adornments?: Child;
-    children: Child;
-}): JSX.Element {
+export function Field(props: FieldProps): JSX.Element {
     const id = createUniqueId();
     const { busy, failure, settle } = createSettle();
     const shown = () => props.error ?? failure() ?? undefined;

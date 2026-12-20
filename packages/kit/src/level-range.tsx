@@ -1,22 +1,15 @@
 import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { MultiThumbSlider } from '@pterror/interact-solid/2/multi-thumb-slider';
-import type { Text } from '@st/protocol/text';
 import { sent } from './change.ts';
-import type { OnChange } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { TextView, useTextString } from './text.tsx';
+import type { LevelRangeProps } from './api.ts';
 
-export type Stop = { readonly id: string; readonly label: Text };
+export type { Stop } from './api.ts';
 
 /** A range over named stops (the settings levels): two thumbs, sent once let go. */
-export function LevelRange(props: {
-    label?: Text | undefined;
-    stops: readonly Stop[];
-    value: readonly [string, string];
-    disabled?: boolean | undefined;
-    onChange: OnChange<readonly [string, string]>;
-}): JSX.Element {
+export function LevelRange(props: LevelRangeProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
     const indexOf = (id: string) =>

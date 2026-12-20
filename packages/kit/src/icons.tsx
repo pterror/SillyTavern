@@ -1,4 +1,5 @@
 import type { JSX } from '@solidjs/web';
+import type { IconName } from './api.ts';
 
 // The icons the kit draws, by name: app code names one of these, never a font class.
 const ICONS = {
@@ -23,9 +24,9 @@ const ICONS = {
     search: 'fa-magnifying-glass',
     settings: 'fa-gear',
     warning: 'fa-triangle-exclamation',
-} as const;
+} as const satisfies Record<IconName, string>;
 
-export type IconName = keyof typeof ICONS;
+export type { IconName };
 
 export const Icon = (props: { name: IconName }): JSX.Element => (
     <span data-part="icon" data-icon={props.name} class={`fa-solid ${ICONS[props.name]}`} aria-hidden="true" />

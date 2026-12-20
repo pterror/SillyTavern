@@ -1,17 +1,11 @@
 import type { JSX } from '@solidjs/web';
 import { Switch as InteractSwitch } from '@pterror/interact-solid/2/switch';
-import type { Text } from '@st/protocol/text';
 import { Standalone, useControl } from './field.tsx';
 import { held } from './change.ts';
-import type { OnChange } from './change.ts';
+import type { SwitchProps } from './api.ts';
 
 /** An on/off that takes effect at once. */
-export function Switch(props: {
-    label?: Text | undefined;
-    value: boolean;
-    disabled?: boolean | undefined;
-    onChange: OnChange<boolean>;
-}): JSX.Element {
+export function Switch(props: SwitchProps): JSX.Element {
     const control = useControl(props);
     return (
         <Standalone state={control} kit="switch">

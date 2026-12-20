@@ -1,14 +1,11 @@
 import { DEV, createComponent } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isText } from '@st/protocol/text';
-import type { Text } from '@st/protocol/text';
 import { TextView } from './text.tsx';
 
-declare const VIEW_TYPE: unique symbol;
-/** What a JSX expression is in app code: only kit components make one. */
-export type View = { readonly [VIEW_TYPE]: true };
-/** What app code may put on screen. */
-export type Child = View | Text | readonly Child[] | null | undefined | false;
+import type { View } from './api.ts';
+
+export type { Child, View } from './api.ts';
 
 // Symbol.for, so a second copy of the kit still recognizes a View.
 const VIEW = Symbol.for('st.view');

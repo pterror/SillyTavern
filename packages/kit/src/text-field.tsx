@@ -2,12 +2,11 @@ import { Show, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { TextField as InteractTextField } from '@pterror/interact-solid/2/text-field';
 import { text } from '@st/protocol/text';
-import type { Text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { sent } from './change.ts';
-import type { OnChange } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { useTextString } from './text.tsx';
+import type { TextFieldProps } from './api.ts';
 
 const TYPES = { text: 'text', search: 'search', secret: 'password' } as const;
 
@@ -15,14 +14,7 @@ const TYPES = { text: 'text', search: 'search', secret: 'password' } as const;
  * One line of text. `text` and `secret` (masked) send what was typed when it is committed (Enter, or focus leaving);
  * `search` sends each edit, so it filters as typed, and has a clear action.
  */
-export function TextField(props: {
-    label?: Text | undefined;
-    kind?: 'text' | 'search' | 'secret' | undefined;
-    value: string;
-    placeholder?: Text | undefined;
-    disabled?: boolean | undefined;
-    onChange: OnChange<string>;
-}): JSX.Element {
+export function TextField(props: TextFieldProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
     const kind = () => props.kind ?? 'text';

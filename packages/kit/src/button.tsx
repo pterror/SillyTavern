@@ -4,23 +4,10 @@ import { Button as InteractButton } from '@pterror/interact-solid/2/button';
 import type { Text } from '@st/protocol/text';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
-import type { IconName } from './icons.tsx';
 import { TextView, useKit, useTextString } from './text.tsx';
+import type { ButtonProps } from './api.ts';
 
-export type Tone = 'normal' | 'primary' | 'danger';
-
-export type ButtonProps = {
-    /** Always given: an icon-only button's accessible name and tooltip. */
-    label?: Text | undefined;
-    icon?: IconName | undefined;
-    iconOnly?: boolean | undefined;
-    tone?: Tone | undefined;
-    disabled?: boolean | undefined;
-    /** While its promise runs the button is busy and ignores presses; a rejection shows as a note at the button. */
-    onPress?: (() => PromiseLike<unknown> | void) | undefined;
-    /** Draws a registered command instead: its label, icon and keys, and runs it. */
-    command?: string | undefined;
-};
+export type { ButtonProps, Tone } from './api.ts';
 
 type Settled = ReturnType<typeof createSettle>;
 

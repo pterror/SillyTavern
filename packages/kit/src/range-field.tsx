@@ -1,22 +1,13 @@
 import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Slider } from '@pterror/interact-solid/2/slider';
-import type { Text } from '@st/protocol/text';
 import { sent } from './change.ts';
-import type { OnChange } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { NumberEntry } from './number-field.tsx';
+import type { RangeFieldProps } from './api.ts';
 
 /** A bounded number: a slider and a number entry on one value. The slider sends its value once it is let go. */
-export function RangeField(props: {
-    label?: Text | undefined;
-    value: number;
-    min: number;
-    max: number;
-    step: number;
-    disabled?: boolean | undefined;
-    onChange: OnChange<number>;
-}): JSX.Element {
+export function RangeField(props: RangeFieldProps): JSX.Element {
     const control = useControl(props);
     const [draft, setDraft] = createSignal(() => props.value);
     // The slider commits in the batch that moved it, where draft() still reads the value before the move.

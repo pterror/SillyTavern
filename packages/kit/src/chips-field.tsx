@@ -2,12 +2,11 @@ import { Show, createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { FullListbox } from '@pterror/interact-solid/2/full-listbox';
 import { text } from '@st/protocol/text';
-import type { Text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { held, sent } from './change.ts';
-import type { OnChange } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { TextField } from './text-field.tsx';
+import type { ChipsFieldProps } from './api.ts';
 
 type Interval = Readonly<{ selected: boolean; from: string | number | null; to: string | number | null }>;
 
@@ -34,12 +33,7 @@ export const entriesIn = (typed: string): string[] =>
  * A list of short texts (tags, keys): added by typing (a comma or a line break separates them), removed, reordered by
  * Alt+arrows or by drag. Each text is in the list once.
  */
-export function ChipsField(props: {
-    label?: Text | undefined;
-    value: readonly string[];
-    disabled?: boolean | undefined;
-    onChange: OnChange<readonly string[]>;
-}): JSX.Element {
+export function ChipsField(props: ChipsFieldProps): JSX.Element {
     const control = useControl(props);
     const items = createMemo(() => [...new Set(props.value)]);
     const [selected, setSelected] = createSignal<readonly Interval[]>([]);

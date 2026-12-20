@@ -4,12 +4,12 @@ import type { JSX } from '@solidjs/web';
 import { createDisclosure } from '@pterror/interact-solid/2/disclosure';
 import type { Headless } from '@pterror/interact-solid/ready';
 import { text } from '@st/protocol/text';
-import type { Text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { createSettle } from './field.tsx';
 import { TextView } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { Child } from './view.ts';
+import type { FormProps, GridProps, PageProps, SectionProps, SplitProps } from './api.ts';
 
 // Layout takes no spacing, sizes or alignment: every gap comes from the tokens by the container's role, and narrow
 // containers rearrange by container queries in style.css.
@@ -32,7 +32,7 @@ export const Push = (props: { children?: Child }): JSX.Element => (
 );
 
 /** Items in as many equal columns as fit; an item's least width is a token by its kind. */
-export const Grid = (props: { of?: 'card' | 'thumbnail' | undefined; children?: Child }): JSX.Element => (
+export const Grid = (props: GridProps): JSX.Element => (
     <div data-kit="grid" data-of={props.of ?? 'card'}>
         {drawChild(props.children)}
     </div>
@@ -47,7 +47,7 @@ export const Scroll = (props: { children?: Child }): JSX.Element => (
  * A list pane and a detail pane side by side; in a narrow container one at a time: the detail while there is one,
  * with a back action that calls `onBack`.
  */
-export const Split = (props: { list: Child; detail?: Child; onBack?: (() => void) | undefined }): JSX.Element => {
+export const Split = (props: SplitProps): JSX.Element => {
     const showing = () =>
         props.detail === undefined || props.detail === null || props.detail === false ? 'list' : 'detail';
     return (
@@ -68,7 +68,7 @@ export const Split = (props: { list: Child; detail?: Child; onBack?: (() => void
 };
 
 /** One page: its heading is level 1, and sections inside count down from it. */
-export function Page(props: { title: Text; actions?: Child; status?: Child; children?: Child }): JSX.Element {
+export function Page(props: PageProps): JSX.Element {
     return (
         <section data-kit="page">
             <header data-part="header">
@@ -98,13 +98,7 @@ const partsIn = (part: Part): readonly Part[] =>
  * A titled part of a page or dialog; its heading level follows its nesting. `collapsible` makes its heading a
  * disclosure button (open as `open` says, else its own state, open at first).
  */
-export function Section(props: {
-    title: Text;
-    collapsible?: boolean | undefined;
-    open?: boolean | undefined;
-    onOpenChange?: ((open: boolean) => void) | undefined;
-    children?: Child;
-}): JSX.Element {
+export function Section(props: SectionProps): JSX.Element {
     const level = useContext(LevelContext) + 1;
     const tag = heading(level);
     const body = () => <LevelContext value={level}>{drawChild(props.children)}</LevelContext>;
@@ -150,12 +144,7 @@ export function Section(props: {
  * Fields submitted together, where values aren't saved as typed (dialogs): Enter in a one-line field submits, the
  * submit button shows the submission running and failing, and an invalid field stops it and takes focus.
  */
-export function Form(props: {
-    submitLabel: Text;
-    onSubmit: () => PromiseLike<unknown> | void;
-    actions?: Child;
-    children?: Child;
-}): JSX.Element {
+export function Form(props: FormProps): JSX.Element {
     const state = createSettle();
     let form: HTMLFormElement | undefined;
     const submit = () => {

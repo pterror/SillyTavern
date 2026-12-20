@@ -2,14 +2,13 @@ import { For, Show, createMemo, untrack } from 'solid-js';
 import { createSelect } from '@pterror/interact-solid/2/select';
 import type { Headless } from '@pterror/interact-solid/ready';
 import type { JSX } from '@solidjs/web';
-import type { Text } from '@st/protocol/text';
 import { held } from './change.ts';
-import type { OnChange } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { TextView, useTextString } from './text.tsx';
+import type { SelectProps } from './api.ts';
 
-export type SelectOption = { readonly value: string; readonly label: Text; readonly help?: Text | undefined };
+export type { SelectOption } from './api.ts';
 
 type Part = Parameters<Headless['propsOf']>[0];
 
@@ -27,13 +26,7 @@ function itemIn(part: Part): string | undefined {
 }
 
 /** One of a closed, short set. An option's help shows in the list, and the chosen one's under the field. */
-export function Select(props: {
-    label?: Text | undefined;
-    value: string;
-    options: readonly SelectOption[];
-    disabled?: boolean | undefined;
-    onChange: OnChange<string>;
-}): JSX.Element {
+export function Select(props: SelectProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
     const optionOf = (value: string) => props.options.find((option) => option.value === value);
