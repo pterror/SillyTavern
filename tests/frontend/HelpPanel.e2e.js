@@ -34,6 +34,12 @@ const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role
 const helpTab = page => tabs(page).filter({ hasText: 'Help' });
 /** @param {import('@playwright/test').Page} page */
 const panel = page => page.locator('.page-tab[data-page="help"]');
+/** @param {import('@playwright/test').Page} page */
+const search = page => panel(page).getByRole('searchbox', { name: 'Search all help', includeHidden: true });
+/** @param {import('@playwright/test').Page} page */
+const topics = page => panel(page).getByRole('listbox', { name: 'Help topics' });
+/** @param {import('@playwright/test').Page} page */
+const heading = (page, name) => panel(page).getByRole('heading', { name, exact: true });
 
 test.describe('Help', () => {
     test.beforeEach(testSetup.awaitST);
@@ -43,10 +49,10 @@ test.describe('Help', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('help.open opens a Help tab; .tab-strip-close closes it', async ({ page }) => {
+    test('help.open opens a Help tab on its topic; .tab-strip-close closes it', async ({ page }) => {
         await openHelp(page, 'hotkeys');
         await expect(helpTab(page)).toHaveAttribute('aria-selected', 'true');
-        await expect(panel(page).locator('.hotkeyList')).toBeVisible();
+        await expect(heading(page, 'Hotkeys')).toBeVisible();
         await helpTab(page).locator('.tab-strip-close').click();
         await expect(helpTab(page)).toHaveCount(0);
         await expect(panel(page)).toHaveCount(0);
@@ -56,12 +62,12 @@ test.describe('Help', () => {
         await openChat(page);
         await openHelp(page);
         await page.keyboard.press('Control+f');
-        await expect(panel(page).locator('.helpSearch')).toBeFocused();
+        await expect(search(page)).toBeFocused();
 
         await tabs(page).filter({ hasText: 'Seraphina' }).click();
         await chatBox(page).click();
         await page.keyboard.press('Control+f');
-        await expect(panel(page).locator('.helpSearch')).not.toBeFocused();
+        await expect(search(page)).not.toBeFocused();
         await expect(panel(page)).toBeHidden();
     });
 
@@ -72,22 +78,22 @@ test.describe('Help', () => {
         await openHelp(page, 'format');
         await expect(helpTab(page)).toHaveCount(1);
         await expect(helpTab(page)).toHaveAttribute('aria-selected', 'true');
-        await expect(panel(page).locator('.helpTopic.active')).toHaveAttribute('data-topic', 'format');
+        await expect(topics(page).getByRole('option', { name: 'Formatting' })).toHaveAttribute('aria-selected', 'true');
+        await expect(heading(page, 'Formatting')).toBeVisible();
     });
 
-    test('hides .helpNav behind .helpMenuButton at 800px width', async ({ page }) => {
-        await page.setViewportSize({ width: 800, height: 900 });
+    test('hides the topic list behind its menu button at 600px width', async ({ page }) => {
+        await page.setViewportSize({ width: 600, height: 900 });
         await openHelp(page);
-        const nav = panel(page).locator('.helpNav');
-        const button = panel(page).locator('.helpMenuButton');
-        await expect(nav).toBeHidden();
+        const button = panel(page).getByRole('button', { name: 'Help topics' });
+        await expect(topics(page)).toBeHidden();
         await expect(button).toBeVisible();
         await button.click();
-        await expect(nav).toBeVisible();
-        await expect(panel(page).locator('.helpSearch')).toBeVisible();
-        await panel(page).locator('.helpTopic[data-topic="hotkeys"]').click();
-        await expect(nav).toBeHidden();
-        await expect(panel(page).locator('.hotkeyList')).toBeVisible();
+        await expect(topics(page)).toBeVisible();
+        await expect(search(page)).toBeVisible();
+        await topics(page).getByRole('option', { name: 'Hotkeys' }).click();
+        await expect(topics(page)).toBeHidden();
+        await expect(heading(page, 'Hotkeys')).toBeVisible();
     });
 });
 

@@ -1,271 +1,216 @@
-import { elementSetup } from '@st/page/element';
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+/** @jsxImportSource @st/kit */
+import { createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { Accessor } from 'solid-js';
-import type { JSX } from '@solidjs/web';
-import { displayedBindings } from '@st/page/commands';
-import type { Command } from '@st/page/commands';
-import { useTab, useUi } from '@st/page/context';
+import {
+    Collection,
+    Facts,
+    For,
+    Note,
+    Scroll,
+    Section,
+    Shortcut,
+    Show,
+    Split,
+    Stack,
+    TextField,
+    focusable,
+    useTextMatch,
+} from '@st/kit';
+import type { Focusable, View } from '@st/kit';
+import { useCommands, useTab } from '@st/page/app';
+import type { AppCommand } from '@st/page/app';
+import { text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
 import { PANEL_VIEW, TOPICS } from '../protocol.ts';
 import type { PanelView, Topic } from '../protocol.ts';
-import { Formatting, Overview, TITLES, said, overviewLines, formattingLines, matchingLines } from './content.tsx';
-import type { T } from './content.tsx';
+import { TITLES, formattingLines, overviewLines } from './content.tsx';
+import type { HelpLine } from './content.tsx';
 
-export function Help() {
+/** The Help tab: the topic its view names, a list of the topics, and search across them. */
+export function Help(): View {
     const { client } = useTab();
     const panel = client.view<PanelView>(PANEL_VIEW);
-    return <Show when={panel()}>{(view) => <Panel view={view} />}</Show>;
+    return <Show when={panel()}>{(view) => <Panel topic={view().topic} />}</Show>;
 }
 
-type HotkeyGroup = { category: string; hotkeys: { label: string; bindings: readonly (readonly string[])[] }[] };
+type Match = (query: string, ...texts: readonly (Text | Data)[]) => boolean;
 
-/** Non-hidden registry commands; unsubscribes when the calling owner is cleaned up. */
-function registeredCommands(): Accessor<readonly Command[]> {
-    const { commands } = useUi();
-    const listed = () => commands.all().filter((command) => command.hidden !== true);
+/** Listed registry commands, as they change; unsubscribes when the calling owner is cleaned up. */
+function listedCommands(): Accessor<readonly AppCommand[]> {
+    const commands = useCommands();
+    const listed = () => commands.all().filter((command) => !command.hidden);
     const [all, setAll] = createSignal(listed());
     onCleanup(commands.watch(() => setAll(listed())));
     return all;
 }
 
-/**
- * Bound commands whose label, category or displayed keys contain `query` (case-insensitive), grouped by category
- * in first-seen order. An empty query returns all bound commands.
- */
-function hotkeysMatching(commands: readonly Command[], query: string): HotkeyGroup[] {
-    const needle = query.trim().toLowerCase();
-    const groups = new Map<string, HotkeyGroup>();
+type HotkeyGroup = { readonly category: Data; readonly commands: readonly AppCommand[] };
+
+/** Bound commands `query` finds in their label, category or bindings, by category in first-seen order. */
+function hotkeysMatching(commands: readonly AppCommand[], query: string, match: Match): HotkeyGroup[] {
+    const groups = new Map<string, AppCommand[]>();
     for (const command of commands) {
-        const bindings = displayedBindings(command);
-        if (bindings.length === 0) continue;
-        const keys = bindings.map((parts) => parts.join('+'));
-        if (needle !== '' && ![command.label, command.category, ...keys].join(' ').toLowerCase().includes(needle))
-            continue;
-        let group = groups.get(command.category);
-        if (!group) {
-            group = { category: command.category, hotkeys: [] };
-            groups.set(command.category, group);
-        }
-        group.hotkeys.push({ label: command.label, bindings });
+        if (command.bindings.length === 0) continue;
+        const keys = command.bindings.map((binding) => binding.text);
+        if (!match(query, command.label, command.category, ...keys)) continue;
+        const group = groups.get(command.category) ?? [];
+        group.push(command);
+        groups.set(command.category, group);
     }
-    return [...groups.values()];
+    return [...groups].map(([category, listed]) => ({ category: category as Data, commands: listed }));
 }
 
-function HotkeyList(props: { query: string }) {
-    const commands = registeredCommands();
+function Hotkeys(props: { groups: readonly HotkeyGroup[] }): View {
     return (
-        <div class="hotkeyList">
-            <For each={hotkeysMatching(commands(), props.query)}>
+        <Stack>
+            <For each={props.groups}>
                 {(group) => (
-                    <div class="hotkeyGroup">
-                        <div class="hotkeyGroupTitle">{group.category}</div>
-                        <ul>
-                            <For each={group.hotkeys}>
-                                {(hotkey) => (
-                                    <li class="hotkeyItem">
-                                        <span class="hotkeyKeys">
-                                            <For each={hotkey.bindings}>
-                                                {(parts) => (
-                                                    <span>
-                                                        <For each={parts}>{(part) => <kbd>{part}</kbd>}</For>
-                                                    </span>
-                                                )}
-                                            </For>
-                                        </span>
-                                        <span class="hotkeyLabel">{hotkey.label}</span>
-                                    </li>
-                                )}
-                            </For>
-                        </ul>
-                    </div>
+                    <Section title={text`${group.category}`}>
+                        <Facts
+                            facts={group.commands.map((command) => ({
+                                label: text`${command.label}`,
+                                value: <Shortcut bindings={command.bindings.map((binding) => binding.parts)} />,
+                            }))}
+                        />
+                    </Section>
                 )}
             </For>
-        </div>
+        </Stack>
     );
 }
 
-type Found = { topic: Topic; element: JSX.Element; count: Accessor<number> };
+const Lines = (props: { lines: readonly HelpLine[] }): View => (
+    <Stack>
+        <For each={props.lines}>{(line) => line.body()}</For>
+    </Stack>
+);
 
-/** Side-menu entry; `count` is the number of matching lines while searching. */
-type Listed = { topic: Topic; count?: number };
-
-const EVERY_TOPIC: Listed[] = TOPICS.map((topic) => ({ topic }));
-
-function Panel(props: { view: Accessor<PanelView> }) {
-    const { commands, focusActions, t } = useUi();
+function Panel(props: { topic: Topic }): View {
     const { client, active } = useTab();
+    const commands = useCommands();
+    const match = useTextMatch();
+    const listed = listedCommands();
+    const search = focusable();
+    const sections = Object.fromEntries(TOPICS.map((topic) => [topic, focusable()])) as Record<Topic, Focusable>;
     const [navOpen, setNavOpen] = createSignal(false);
     // Client-only: search filters the loaded panel without a server round trip.
     const [typed, setTyped] = createSignal('');
-
-    const topic = () => props.view().topic;
     createEffect(
-        topic,
+        () => props.topic,
         () => {
             setTyped('');
         },
         { defer: true },
     );
     const query = () => typed().trim();
-    const searching = createMemo(() => query() !== '');
+    const searching = () => query() !== '';
     const show = (next: Topic) => {
         setTyped('');
         void client.send('help.setTopic', { topic: next });
     };
-
-    let content: HTMLDivElement | undefined;
-    let searchField: HTMLInputElement | undefined;
-    createEffect(
-        () => [topic(), query()] as const,
-        () => {
-            if (content) content.scrollTop = 0;
-        },
-    );
-
-    const found = createMemo(() => (searching() ? search(t, query, show) : null));
-    const matched = () => (found() ?? []).filter((f) => f.count() > 0);
-    const listed = createMemo<Listed[]>(() =>
-        searching() ? matched().map((f) => ({ topic: f.topic, count: f.count() })) : EVERY_TOPIC,
-    );
-
+    const overview = overviewLines(show);
+    const formatting = formattingLines();
+    const linesOf = (topic: Exclude<Topic, 'hotkeys'>) => (topic === 'overview' ? overview : formatting);
+    const found = createMemo(() => ({
+        overview: overview.filter((line) => match(query(), ...line.words)),
+        format: formatting.filter((line) => match(query(), ...line.words)),
+        hotkeys: hotkeysMatching(listed(), query(), match),
+    }));
+    const countOf = (topic: Topic): number =>
+        topic === 'hotkeys'
+            ? found().hotkeys.reduce((sum, group) => sum + group.commands.length, 0)
+            : found()[topic].length;
+    const shownTopics = () => (searching() ? TOPICS.filter((topic) => countOf(topic) > 0) : TOPICS);
     const pick = (next: Topic) => {
         setNavOpen(false);
-        if (searching()) {
-            content?.querySelector(`.helpSection[data-topic="${next}"]`)?.scrollIntoView({ block: 'start' });
-            return;
-        }
-        show(next);
+        if (searching()) sections[next].focus();
+        else show(next);
     };
-    const activates = (act: () => void) =>
-        elementSetup<HTMLElement>((element) => focusActions.attach(element, { activate: act }));
 
-    const TopicItem = (item: { topic: Topic; count?: number }) => (
-        <li
-            class={['helpTopic', { active: item.count === undefined && item.topic === topic() }]}
-            data-topic={item.topic}
-            tabindex={0}
-            role="button"
-            onClick={() => pick(item.topic)}
-            ref={activates(() => pick(item.topic))}
-        >
-            {said(t, TITLES[item.topic])}
-            <Show when={item.count !== undefined}>
-                <span class="helpTopicCount">{String(item.count)}</span>
-            </Show>
-        </li>
+    // Registered after drawing, as the registry tells its watchers, which may write their own state; the effect's
+    // cleanup removes it.
+    createEffect(
+        () => active,
+        (when) =>
+            commands.register([
+                {
+                    id: 'help.search',
+                    label: text`Search help`,
+                    category: text`Help`,
+                    keys: ['ctrl+f'],
+                    typing: true,
+                    when,
+                    run: () => search.focus(),
+                },
+            ]),
     );
 
-    onCleanup(
-        commands.register([
-            {
-                id: 'help.search',
-                label: t('Search help'),
-                category: t('Help'),
-                keys: ['ctrl+f'],
-                typing: true,
-                when: active,
-                run: () => searchField?.focus(),
-            },
-        ]),
-    );
+    const topicBody = (topic: Topic, lines: () => readonly HelpLine[] | null): View =>
+        topic === 'hotkeys' ? (
+            <Hotkeys groups={found().hotkeys} />
+        ) : (
+            <Stack>
+                {topic === 'overview' ? text`Choose a topic:` : text`Text formatting commands:`}
+                <Lines lines={lines() ?? linesOf(topic)} />
+            </Stack>
+        );
 
     return (
-        <div class={['helpPanel', { helpNavOpen: navOpen() }]}>
-            <div class="helpHeader">
-                <div
-                    class="helpMenuButton menu_button fa-solid fa-bars"
-                    role="button"
-                    tabindex={0}
-                    title={t('Help topics')}
-                    onClick={() => setNavOpen((now) => !now)}
-                    ref={activates(() => setNavOpen((now) => !now))}
-                />
-                <span class="helpHeaderTitle">{searching() ? t('Search results') : said(t, TITLES[topic()])}</span>
-            </div>
-            <div class="helpMain">
-                <nav class="helpNav">
-                    <input
-                        type="search"
-                        ref={(element) => {
-                            searchField = element;
-                        }}
-                        class="helpSearch text_pole"
-                        placeholder={t('Search all help')}
-                        aria-label={t('Search all help')}
+        <Split
+            narrow={navOpen() ? 'list' : 'detail'}
+            backLabel={text`Help topics`}
+            onBack={() => {
+                setNavOpen(true);
+            }}
+            list={
+                <Stack>
+                    <TextField
+                        kind="search"
+                        label={text`Search all help`}
+                        placeholder={text`Search all help`}
                         value={typed()}
-                        onInput={(event) => setTyped(event.currentTarget.value)}
+                        focus={search}
+                        onChange={(next) => {
+                            setTyped(next);
+                        }}
                     />
-                    <ul class="helpTopics">
-                        <For each={listed()}>{(item) => <TopicItem {...item} />}</For>
-                    </ul>
-                </nav>
-                <div class="helpContent" ref={(el: HTMLDivElement) => (content = el)}>
+                    <Collection
+                        label={text`Help topics`}
+                        items={shownTopics()}
+                        item={(id) => ({
+                            title: TITLES[id as Topic],
+                            ...(searching() ? { meta: text`${countOf(id as Topic)}` } : {}),
+                        })}
+                        selected={searching() ? null : props.topic}
+                        onSelect={(id) => pick(id as Topic)}
+                    />
+                </Stack>
+            }
+            detail={
+                <Scroll resetOn={`${props.topic}\n${query()}`}>
                     <Show
-                        when={found()}
-                        fallback={
-                            <Show when={topic()} keyed>
-                                {(openTopic) => <TopicSection topic={openTopic} onTopic={show} />}
-                            </Show>
-                        }
+                        when={searching()}
+                        fallback={<Section title={TITLES[props.topic]}>{topicBody(props.topic, () => null)}</Section>}
                     >
-                        {(results) => (
-                            <div>
-                                {results().map((f) => f.element)}
-                                <Show when={matched().length === 0}>
-                                    <div class="helpNoResults">{t('No results.')}</div>
-                                </Show>
-                            </div>
-                        )}
+                        <Section title={text`Search results`}>
+                            <For each={shownTopics()}>
+                                {(topic) => (
+                                    <Section title={TITLES[topic]} focus={sections[topic]}>
+                                        {topic === 'hotkeys' ? (
+                                            <Hotkeys groups={found().hotkeys} />
+                                        ) : (
+                                            <Lines lines={found()[topic]} />
+                                        )}
+                                    </Section>
+                                )}
+                            </For>
+                            <Show when={shownTopics().length === 0}>
+                                <Note text={text`No results.`} />
+                            </Show>
+                        </Section>
                     </Show>
-                </div>
-            </div>
-        </div>
+                </Scroll>
+            }
+        />
     );
-}
-
-function TopicSection(props: { topic: Topic; onTopic: (topic: Topic) => void }) {
-    const { t } = useUi();
-    return (
-        <div class="helpSection" data-topic={props.topic}>
-            <Switch>
-                <Match when={props.topic === 'overview'}>
-                    <Overview t={t} onTopic={props.onTopic} />
-                </Match>
-                <Match when={props.topic === 'format'}>
-                    <Formatting t={t} />
-                </Match>
-                <Match when={props.topic === 'hotkeys'}>
-                    <HotkeyList query="" />
-                </Match>
-            </Switch>
-        </div>
-    );
-}
-
-/** Per-topic sections filtered by `query`, each with its matching line count. */
-function search(t: T, query: Accessor<string>, onTopic: (topic: Topic) => void): Found[] {
-    const section = (topic: Topic, count: Accessor<number>, body: () => JSX.Element) => (
-        <div class="helpSection" data-topic={topic} hidden={count() === 0}>
-            <h3 class="helpSectionTitle">{said(t, TITLES[topic])}</h3>
-            {body()}
-        </div>
-    );
-    return TOPICS.map((topic): Found => {
-        if (topic === 'overview' || topic === 'format') {
-            const lines = topic === 'overview' ? overviewLines(t, onTopic) : formattingLines(t);
-            const matching = createMemo(() => matchingLines(lines, query()));
-            const count = () => matching().length;
-            return {
-                topic,
-                count,
-                element: section(topic, count, () => (
-                    <ul>
-                        <For each={matching()}>{(line) => line.body()}</For>
-                    </ul>
-                )),
-            };
-        }
-        const commands = registeredCommands();
-        const count = () => hotkeysMatching(commands(), query()).reduce((sum, group) => sum + group.hotkeys.length, 0);
-        return { topic, count, element: section(topic, count, () => <HotkeyList query={query()} />) };
-    });
 }

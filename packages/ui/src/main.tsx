@@ -849,7 +849,11 @@ export function start(options: StartOptions) {
         ),
     };
 
-    pages[HELP_PAGE.id] = { label: options.t('Help'), icon: 'fa-circle-question', body: () => <Help /> };
+    pages[HELP_PAGE.id] = {
+        label: options.t('Help'),
+        icon: 'fa-circle-question',
+        body: () => toElement(viewOf(Help, {})),
+    };
 
     const recentHistoryOld: RecentHistoryOldPage = {
         ...options.recentHistory,
