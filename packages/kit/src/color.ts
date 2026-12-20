@@ -3,6 +3,14 @@
 
 export type Oklch = { readonly l: number; readonly c: number; readonly h: number; readonly alpha: number };
 
+/** How a color was written, so an adjusted one is written the same way: settings store each in their own notation. */
+export type Notation =
+    | { readonly kind: 'hex' }
+    | { readonly kind: 'rgb'; readonly name: 'rgb' | 'rgba'; readonly commas: boolean }
+    | { readonly kind: 'oklch' };
+
+export type Parsed = { readonly color: Oklch; readonly notation: Notation };
+
 const NUMBER = String.raw`[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?`;
 const FUNCTION = new RegExp(
     String.raw`^(rgba?|oklch)\(\s*(${NUMBER}%?)[\s,]+(${NUMBER}%?)[\s,]+(${NUMBER}(?:deg)?%?)(?:\s*[,/]\s*(${NUMBER}%?))?\s*\)$`,
@@ -43,24 +51,51 @@ export function oklchToRgb(color: Oklch): readonly [number, number, number] {
     return [clamp(channels[0]), clamp(channels[1]), clamp(channels[2])];
 }
 
-/** A stored color as OKLCH; null for a form the field can't take apart (a name, `var()`): only typed then. */
-export function parseColor(css: string): Oklch | null {
+/** A stored color as OKLCH, and its notation; null for a form the field can't take apart (a name, `var()`). */
+export function parseColor(css: string): Parsed | null {
     const value = css.trim();
     const hex = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.exec(value)?.[1];
     if (hex !== undefined) {
         const digits = hex.length <= 4 ? hex.split('').map((digit) => digit + digit) : (hex.match(/../g) ?? []);
         const [r = 0, g = 0, b = 0, a = 255] = digits.map((pair) => parseInt(pair, 16));
-        return rgbToOklch(r / 255, g / 255, b / 255, a / 255);
+        return { color: rgbToOklch(r / 255, g / 255, b / 255, a / 255), notation: { kind: 'hex' } };
     }
     const match = FUNCTION.exec(value);
     if (match === null) return null;
     const [, kind = '', x = '', y = '', z = '', a] = match;
     const alpha = a === undefined ? 1 : amount(a, 1);
-    if (kind.toLowerCase() === 'oklch') return { l: amount(x, 1), c: amount(y, 0.4), h: parseFloat(z), alpha };
-    return rgbToOklch(amount(x, 255) / 255, amount(y, 255) / 255, amount(z, 255) / 255, alpha);
+    const name = kind.toLowerCase();
+    if (name === 'oklch') {
+        return { color: { l: amount(x, 1), c: amount(y, 0.4), h: parseFloat(z), alpha }, notation: { kind: 'oklch' } };
+    }
+    return {
+        color: rgbToOklch(amount(x, 255) / 255, amount(y, 255) / 255, amount(z, 255) / 255, alpha),
+        notation: { kind: 'rgb', name: name === 'rgba' ? 'rgba' : 'rgb', commas: value.includes(',') },
+    };
 }
 
 const round = (value: number, digits: number) => Number(value.toFixed(digits));
 
-export const formatOklch = (color: Oklch): string =>
-    `oklch(${round(color.l, 3)} ${round(color.c, 3)} ${round(color.h, 1)}${color.alpha < 1 ? ` / ${round(color.alpha, 2)}` : ''})`;
+const byte = (channel: number) => Math.round(channel * 255);
+
+/** `color` written in `notation`; hex and rgb() are sRGB, so a color outside it is clamped into it. */
+export function formatColor(color: Oklch, notation: Notation): string {
+    const opaque = color.alpha >= 1;
+    switch (notation.kind) {
+        case 'oklch':
+            return `oklch(${round(color.l, 3)} ${round(color.c, 3)} ${round(color.h, 1)}${opaque ? '' : ` / ${round(color.alpha, 2)}`})`;
+        case 'hex': {
+            const bytes = [...oklchToRgb(color).map(byte), ...(opaque ? [] : [byte(color.alpha)])];
+            return `#${bytes.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
+        }
+        case 'rgb': {
+            const channels = oklchToRgb(color).map(byte);
+            // rgba() always names its alpha; rgb() names it only when it isn't opaque.
+            const alpha = notation.name === 'rgba' || !opaque ? round(color.alpha, 2) : null;
+            if (notation.commas) {
+                return `${notation.name}(${[...channels, ...(alpha === null ? [] : [alpha])].join(', ')})`;
+            }
+            return `${notation.name}(${channels.join(' ')}${alpha === null ? '' : ` / ${alpha}`})`;
+        }
+    }
+}

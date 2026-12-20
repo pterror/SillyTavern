@@ -6,9 +6,11 @@ import type { Text } from '@st/protocol/text';
 import { sent } from './change.ts';
 import type { OnChange } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
+import { useSyntaxes } from './syntax.ts';
+import type { Syntax } from './syntax.ts';
 import { TextView, useTextString } from './text.tsx';
 
-export type Syntax = 'plain' | 'prompt' | 'json' | 'css' | 'yaml' | 'grammar' | 'tokens';
+export type { Syntax };
 
 const BUILT_IN: Partial<Record<Syntax, (typed: string) => Text | null>> = {
     json: (typed) => {
@@ -24,8 +26,8 @@ const BUILT_IN: Partial<Record<Syntax, (typed: string) => Text | null>> = {
 
 /**
  * Several lines of text, sent when committed (focus leaving). `validate` (and `json`'s own check) refuses a text with
- * its error, which is shown and not sent. A syntax's highlighting is the app's to give; until it does, every syntax
- * edits as plain text, the code ones monospaced.
+ * its error, which is shown and not sent, as does the check the composition root gives for the syntax. The root's
+ * SyntaxProvider gives each syntax's highlighting and suggestions; without one, every syntax edits as plain text.
  */
 export function TextEditor(props: {
     label?: Text | undefined;
@@ -39,7 +41,15 @@ export function TextEditor(props: {
     const control = useControl(props);
     const string = useTextString();
     const [draft, setDraft] = createSignal(() => props.value);
-    const invalid = createMemo(() => props.validate?.(draft()) ?? BUILT_IN[props.syntax ?? 'plain']?.(draft()) ?? null);
+    const syntaxes = useSyntaxes();
+    const support = () => syntaxes(props.syntax ?? 'plain');
+    const invalid = createMemo(
+        () =>
+            props.validate?.(draft()) ??
+            BUILT_IN[props.syntax ?? 'plain']?.(draft()) ??
+            support()?.validate?.(draft()) ??
+            null,
+    );
     const commit = () => {
         if (invalid() !== null || draft() === props.value) return;
         sent(control, props.onChange(draft()), () => setDraft(props.value));
@@ -50,6 +60,15 @@ export function TextEditor(props: {
                 <RichTextField
                     {...{
                         multiline: true,
+                        get rules() {
+                            return support()?.rules;
+                        },
+                        get words() {
+                            return support()?.words;
+                        },
+                        get implementations() {
+                            return support()?.implementations;
+                        },
                         get value() {
                             return draft();
                         },

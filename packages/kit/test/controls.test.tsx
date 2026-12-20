@@ -1,4 +1,4 @@
-import { createSignal, flush } from 'solid-js';
+import { Errored, createSignal } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { text } from '@st/protocol/text';
 import { Button } from '../src/button.tsx';
@@ -10,7 +10,8 @@ import { NumberField } from '../src/number-field.tsx';
 import { RangeField } from '../src/range-field.tsx';
 import { Status } from '../src/status.tsx';
 import { Switch as DrawSwitch } from '../src/switch.tsx';
-import { toElement } from '../src/host.ts';
+import { SyntaxProvider, toElement } from '../src/host.ts';
+import type { Syntaxes } from '../src/host.ts';
 import { Field, Select, Switch } from '../src/index.ts';
 import { TextEditor } from '../src/text-editor.tsx';
 import { TextField } from '../src/text-field.tsx';
@@ -64,7 +65,18 @@ test('Field names its control and shows the change running, then refused', async
 });
 
 test('a control with neither a Field nor a label is refused', () => {
-    expect(() => mount(() => <DrawSwitch value={false} onChange={() => undefined} />)).toThrow(TypeError);
+    let caught: unknown;
+    mounted(() => (
+        <Errored
+            fallback={(error) => {
+                caught = error();
+                return null;
+            }}
+        >
+            <DrawSwitch value={false} onChange={() => undefined} />
+        </Errored>
+    ));
+    expect(caught).toBeInstanceOf(TypeError);
 });
 
 test('TextField sends what was typed when committed, and takes it back if refused', async () => {
@@ -117,6 +129,8 @@ test('NumberField and RangeField step by keyboard', async () => {
     expect(nameOf(entry!)).toBe('Temperature');
     press(entry!, 'ArrowUp');
     await vi.waitFor(() => expect(numbers.at(-1)).toBeCloseTo(0.6));
+    press(thumb, 'ArrowUp');
+    await vi.waitFor(() => expect(numbers.at(-1)).toBeCloseTo(0.7));
 });
 
 test('LevelRange names each thumb by its stop', () => {
@@ -202,6 +216,26 @@ test('TextEditor shows JSON that doesn’t parse and doesn’t send it', async (
     expect(m.host.querySelector('[data-part=note]')?.textContent).toBe('Not valid JSON.');
     expect(m.host.querySelector('[role=textbox]')?.getAttribute('aria-invalid')).toBe('true');
     expect(sent).toEqual([]);
+});
+
+test('TextEditor takes its syntax’s check from the SyntaxProvider', () => {
+    const none = {};
+    const syntaxes: Syntaxes = {
+        prompt: none,
+        json: { validate: () => text`Never shown.` },
+        css: { validate: (typed) => (typed.includes('{') ? null : text`Not a rule.`) },
+        yaml: none,
+        grammar: none,
+        tokens: none,
+    };
+    const m = mounted(() => (
+        <SyntaxProvider value={syntaxes}>
+            <TextEditor label={text`Custom CSS`} syntax="css" value="color: red" onChange={() => undefined} />
+            <TextEditor label={text`Extra body`} syntax="json" value="{bad" onChange={() => undefined} />
+        </SyntaxProvider>
+    ));
+    const notes = [...m.host.querySelectorAll('[data-part=note]')].map((note) => note.textContent);
+    expect(notes).toEqual(['Not a rule.', 'Not valid JSON.']);
 });
 
 test('Button is busy while its press runs, ignores presses meanwhile, and shows a refusal', async () => {

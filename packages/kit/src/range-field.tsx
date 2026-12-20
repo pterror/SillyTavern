@@ -19,6 +19,8 @@ export function RangeField(props: {
 }): JSX.Element {
     const control = useControl(props);
     const [draft, setDraft] = createSignal(() => props.value);
+    // The slider commits in the batch that moved it, where draft() still reads the value before the move.
+    let moved: number | null = null;
     const send = (next: number) => {
         setDraft(next);
         if (next !== props.value) sent(control, props.onChange(next), () => setDraft(props.value));
@@ -49,10 +51,12 @@ export function RangeField(props: {
                         return props.disabled === true;
                     },
                     onValueChange: (next: number) => {
+                        moved = next;
                         setDraft(next);
                     },
                     onValueCommit: () => {
-                        send(draft());
+                        if (moved !== null) send(moved);
+                        moved = null;
                     },
                 }}
             />

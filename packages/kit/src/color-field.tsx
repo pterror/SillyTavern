@@ -6,7 +6,7 @@ import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
 import { sent } from './change.ts';
 import type { OnChange } from './change.ts';
-import { formatOklch, parseColor } from './color.ts';
+import { formatColor, parseColor } from './color.ts';
 import type { Oklch } from './color.ts';
 import { Standalone, useControl } from './field.tsx';
 import { TextField } from './text-field.tsx';
@@ -29,7 +29,7 @@ function valid(css: string): boolean {
 
 /**
  * A color: a swatch, its CSS (any CSS color may be typed), and lightness, chroma, hue and opacity sliders, which write
- * it as `oklch()`. Composed in the kit until interact has a color widget.
+ * it in the notation it was in (hex, rgb(), rgba() or oklch()). Composed in the kit until interact has a color widget.
  */
 export function ColorField(props: {
     label?: Text | undefined;
@@ -41,13 +41,22 @@ export function ColorField(props: {
     const string = useTextString();
     const [draft, setDraft] = createSignal(() => props.value);
     const parsed = createMemo(() => parseColor(draft()));
+    // The color the sliders hold while they move: read back from hex or rgb(), it would round, and a gray loses its hue.
+    const [held, setHeld] = createSignal<Oklch | null>(null);
+    // The slider commits in the batch that moved it, where held() and draft() still read the color before the move.
+    let moved: Oklch | null = null;
     const send = (css: string) => {
         setDraft(css);
+        setHeld(null);
         if (css !== props.value) sent(control, props.onChange(css), () => setDraft(props.value));
     };
     const slide = (channel: keyof Oklch, value: number) => {
         const now = parsed();
-        if (now !== null) setDraft(formatOklch({ ...now, [channel]: value }));
+        if (now === null) return;
+        const next = { ...(moved ?? held() ?? now.color), [channel]: value };
+        moved = next;
+        setHeld(next);
+        setDraft(formatColor(next, now.notation));
     };
     return (
         <Standalone state={control} kit="color-field">
@@ -84,7 +93,7 @@ export function ColorField(props: {
                                         return channel.step;
                                     },
                                     get value() {
-                                        return color()[channel.key];
+                                        return (held() ?? color().color)[channel.key];
                                     },
                                     get disabled() {
                                         return props.disabled === true;
@@ -93,7 +102,9 @@ export function ColorField(props: {
                                         slide(channel.key, value);
                                     },
                                     onValueCommit: () => {
-                                        send(draft());
+                                        const now = parsed();
+                                        if (moved !== null && now !== null) send(formatColor(moved, now.notation));
+                                        moved = null;
                                     },
                                 }}
                             />

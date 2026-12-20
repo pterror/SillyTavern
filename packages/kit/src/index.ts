@@ -37,7 +37,7 @@ export type { StatusTone } from './status.tsx';
 export type { SelectOption } from './select.tsx';
 export type { PickerOption, PickerSource } from './picker.tsx';
 export type { Stop } from './level-range.tsx';
-export type { Syntax } from './text-editor.tsx';
+export type { Syntax } from './syntax.ts';
 export { For, Show } from './flow.ts';
 
 export const Stack = component(DrawStack);
