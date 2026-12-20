@@ -3,7 +3,7 @@ import { Field, NumberField, RangeField, Row, Select, Switch, UndoScope } from '
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { CARD_VIEW } from '../protocol.ts';
-import type { CardValue, CardView, TextField, ValueField } from '../protocol.ts';
+import type { CardValue, CardView, SetOutcome, TextField, ValueField } from '../protocol.ts';
 import type { Editing } from './editing.ts';
 
 // Shown for values the card lacks; must match the defaults in public/script.js (`talkativeness_default` etc.).
@@ -39,6 +39,10 @@ function useSet(editing: Editing) {
             if (!result.ok) {
                 setHere.delete(field);
                 throw text`Not saved: ${result.error as Data}`;
+            }
+            if ('stale' in (result.outcome as SetOutcome)) {
+                setHere.delete(field);
+                throw text`Not saved: it was changed elsewhere.`;
             }
             setHere.set(field, { value: next, over: value(field) });
         });

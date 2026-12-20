@@ -35,7 +35,8 @@ const CARD: Card = {
     new: null,
 };
 
-function mount(card: Card | null = CARD, fieldTab = 'description') {
+// `outcomes`: the outcome the server answers an action type with, in place of the write as stored.
+function mount(card: Card | null = CARD, fieldTab = 'description', outcomes: Record<string, unknown> = {}) {
     const [cardView] = createSignal<CardView>({ card });
     const [edits, setEdits] = createSignal<EditsView>({ includes: {}, undo: [], redo: [] });
     const [greetings] = createSignal<GreetingsView>({
@@ -60,7 +61,8 @@ function mount(card: Card | null = CARD, fieldTab = 'description') {
         send: (type: string, payload: unknown) => {
             sent.push([type, payload]);
             const written = payload as { text?: string };
-            return Promise.resolve({ ok: true as const, outcome: { stored: written.text ?? '' } });
+            const outcome = type in outcomes ? outcomes[type] : { stored: written.text ?? '' };
+            return Promise.resolve({ ok: true as const, outcome });
         },
         view: <T,>(name: string) => (views[name] ?? (() => undefined)) as () => T | undefined,
         write: () => {},
@@ -193,4 +195,15 @@ test('values set in a row are each based on the one set before, until the card s
             { field: 'talkativeness', value: 0.6, base: 0.55 },
         ]),
     );
+});
+
+test('a value refused as changed elsewhere says so at its control and shows the stored value again', async () => {
+    const { host } = mount(CARD, 'description', { 'characterEditor.set': { stale: 0.9 } });
+    press(theOne(host, 'button', 'Creator, version and talkativeness'), 'Enter');
+    const slider = await vi.waitFor(() => theOne(host, 'slider', 'Talkativeness'));
+    press(slider, 'ArrowRight');
+    await vi.waitFor(() =>
+        expect(host.querySelector('[data-part=error]')?.textContent).toBe('Not saved: it was changed elsewhere.'),
+    );
+    expect(slider.getAttribute('aria-valuenow')).toBe('0.5');
 });
