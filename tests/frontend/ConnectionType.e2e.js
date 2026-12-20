@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { connectWith, testSetup } from './frontent-test-utils.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
 /**
@@ -41,19 +41,13 @@ function resolved(page, names) {
 }
 
 test.describe('connection/type', () => {
-    test('matches #main_api and #chat_completion_source, with connection/model and connection/url', async ({ page }) => {
+    test('follows main_api and oai_settings.chat_completion_source, with connection/model and connection/url', async ({ page }) => {
         const mock = await startOpenAICompat();
         try {
             await testSetup.awaitST({ page });
             await connectOpenAICompat(page, mock.url, 'qwen');
             await expect.poll(() => resolved(page, ['connection/type', 'connection/mode', 'connection/model', 'connection/url']))
                 .toEqual(['openai_compatible', 'chat', 'qwen', mock.url]);
-            await page.reload();
-            await testSetup.awaitST({ page });
-            await expect(page.locator('#main_api')).toHaveValue('openai');
-            await expect(page.locator('#chat_completion_source')).toHaveValue('custom');
-            await expect(page.locator('#custom_api_url_text')).toHaveValue(mock.url);
-            await expect(page.locator('#custom_model_id')).toHaveValue('qwen');
         } finally {
             await mock.close();
         }
@@ -63,16 +57,12 @@ test.describe('connection/type', () => {
         const kobold = await startKoboldCpp();
         try {
             await testSetup.awaitST({ page });
-            await page.locator('#API-status-top').click();
-            await page.locator('#main_api').waitFor({ state: 'visible' });
-            await page.selectOption('#main_api', 'kobold', { force: true });
-            await page.locator('#api_url_text').fill(kobold.url);
-            await page.locator('#api_url_text').blur();
-            await page.locator('#api_button').click();
+            await connectWith(page, { main_api: 'kobold', 'kai_settings.api_server': kobold.url }, {
+                main_api: 'textgenerationwebui',
+                'textgenerationwebui_settings.type': 'koboldcpp',
+                'textgenerationwebui_settings.server_urls.koboldcpp': kobold.url,
+            });
             await expect.poll(() => resolved(page, ['connection/type', 'connection/url'])).toEqual(['kobold', kobold.url]);
-            await expect(page.locator('#main_api')).toHaveValue('textgenerationwebui', { timeout: 15000 });
-            await expect(page.locator('#textgen_type')).toHaveValue('koboldcpp');
-            await expect(page.locator('#koboldcpp_api_url_text')).toHaveValue(kobold.url);
             expect(await resolved(page, ['connection/type']), 'connection/type stays kobold after the UI switches to koboldcpp').toEqual(['kobold']);
         } finally {
             await kobold.close();

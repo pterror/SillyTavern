@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -77,32 +78,6 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} url
- * @param {boolean} streaming
- */
-async function connectLlamaCpp(page, url, streaming) {
-    if (!(await page.locator('#main_api').isVisible())) {
-        await page.locator('#API-status-top').click();
-        await page.locator('#main_api').waitFor({ state: 'visible' });
-    }
-    await page.selectOption('#main_api', 'textgenerationwebui', { force: true });
-    await page.locator('#textgen_type').selectOption('llamacpp');
-    await page.locator('#llamacpp_api_url_text').fill(url);
-    await page.locator('#llamacpp_api_url_text').blur();
-    await page.locator('#api_button_textgenerationwebui').click();
-    // @ts-ignore
-    await expect.poll(() => page.evaluate(() => stTest.context().onlineStatus), { timeout: 15000 }).not.toBe('no_connection');
-    await page.locator('#API-status-top').click();
-    await page.evaluate(async (streaming) => {
-        // @ts-ignore
-        stTest.context().textCompletionSettings.streaming = streaming;
-        await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
-    }, streaming);
-    await page.waitForTimeout(2500);
-}
-
 test.describe('quiet generation and backend errors', () => {
     /** @type {{ url: string, state: { prompts: string[], reject: boolean }, close: () => Promise<void> }} */
     let mock;
@@ -114,7 +89,7 @@ test.describe('quiet generation and backend errors', () => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'SysgenInstruct');
         await openCharacter(page, avatar);
-        await connectLlamaCpp(page, mock.url, false);
+        await connectLlamaCpp(page, mock.url, { streaming: false });
         await page.evaluate(async () => {
             // @ts-ignore
             Object.assign(stTest.context().powerUserSettings.instruct, {
@@ -126,7 +101,7 @@ test.describe('quiet generation and backend errors', () => {
                 sequences_as_stop_strings: true, activation_regex: '',
             });
             const { saveSettings } = await import('/script.js');
-            await saveSettings();
+            await saveSettings('power_user.instruct');
         });
         const before = mock.state.prompts.length;
         await page.evaluate(async () => {
@@ -143,7 +118,7 @@ test.describe('quiet generation and backend errors', () => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'Unnamed');
         await openCharacter(page, avatar);
-        await connectLlamaCpp(page, mock.url, false);
+        await connectLlamaCpp(page, mock.url, { streaming: false });
         const generate = async () => {
             const before = mock.state.prompts.length;
             // @ts-ignore
@@ -165,7 +140,7 @@ test.describe('quiet generation and backend errors', () => {
             await testSetup.awaitST({ page });
             const avatar = await createCharacter(page, 'Refused');
             await openCharacter(page, avatar);
-            await connectLlamaCpp(page, mock.url, streaming);
+            await connectLlamaCpp(page, mock.url, { streaming });
             mock.state.reject = true;
             await page.evaluate(async () => {
                 // @ts-ignore

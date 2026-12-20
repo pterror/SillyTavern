@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, chatBox } from './frontent-test-utils.js';
+import { testSetup, chatBox, connectWith, setTextStreaming } from './frontent-test-utils.js';
 import { createCharacter, openCharacter } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -47,21 +47,14 @@ for (const type of ['koboldcpp', 'generic']) {
             const avatar = await createCharacter(page, `ReplyModel-${type}`);
             await openCharacter(page, avatar);
 
-            if (!(await page.locator('#main_api').isVisible())) {
-                await page.locator('#API-status-top').click();
-                await page.locator('#main_api').waitFor({ state: 'visible' });
-            }
-            await page.selectOption('#main_api', 'textgenerationwebui', { force: true });
-            await page.locator('#textgen_type').selectOption(type);
-            await page.locator(`#${type}_api_url_text`).fill(mock.url);
-            await page.locator(`#${type}_api_url_text`).blur();
-            await page.locator('#api_button_textgenerationwebui').click();
+            await connectWith(page, {
+                main_api: 'textgenerationwebui',
+                'textgenerationwebui_settings.type': type,
+                [`textgenerationwebui_settings.server_urls.${type}`]: mock.url,
+            });
+            await setTextStreaming(page, false);
             // @ts-ignore
             await expect.poll(() => page.evaluate(() => stTest.context().onlineStatus), { timeout: 15000 }).toBe(MODEL);
-            await page.locator('#API-status-top').click();
-            // @ts-ignore
-            await page.evaluate(async () => { stTest.context().textCompletionSettings.streaming = false; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); });
-            await page.waitForTimeout(2500);
 
             await chatBox(page).fill('Question');
             await page.locator('#send_but').click();

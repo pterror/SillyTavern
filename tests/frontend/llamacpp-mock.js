@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { expect } from './fixtures.js';
-import { openCharactersPage } from './frontent-test-utils.js';
+import { connectWith, openCharactersPage, setTextStreaming } from './frontent-test-utils.js';
 
 /**
  * @typedef {object} LlamaCppMockState
@@ -120,20 +120,13 @@ export async function openCharacter(page, avatar) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} url
+ * @param {{ streaming?: boolean }} [options] `streaming`: `textgenerationwebui_settings.streaming`, else as stored
  */
-export async function connectLlamaCpp(page, url) {
-    if (!(await page.locator('#main_api').isVisible())) {
-        await page.locator('#API-status-top').click();
-        await page.locator('#main_api').waitFor({ state: 'visible' });
-    }
-    await page.selectOption('#main_api', 'textgenerationwebui', { force: true });
-    await page.locator('#textgen_type').selectOption('llamacpp');
-    await page.locator('#llamacpp_api_url_text').fill(url);
-    // Blur cancels the pending server-history search; its autocomplete menu would cover #api_button_textgenerationwebui
-    await page.locator('#llamacpp_api_url_text').blur();
-    await page.locator('#api_button_textgenerationwebui').click();
-    // @ts-ignore
-    await expect.poll(() => page.evaluate(() => stTest.context().onlineStatus), { timeout: 15000 }).not.toBe('no_connection');
-    await page.locator('#API-status-top').click();
-    await page.waitForTimeout(2500);
+export async function connectLlamaCpp(page, url, { streaming } = {}) {
+    await connectWith(page, {
+        main_api: 'textgenerationwebui',
+        'textgenerationwebui_settings.type': 'llamacpp',
+        'textgenerationwebui_settings.server_urls.llamacpp': url,
+    });
+    if (streaming !== undefined) await setTextStreaming(page, streaming);
 }

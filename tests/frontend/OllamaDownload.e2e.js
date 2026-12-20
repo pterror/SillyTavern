@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { connectWith, testSetup } from './frontent-test-utils.js';
 
 /**
  * Mock Ollama server: `/api/tags` lists one model; `/api/pull` bodies are recorded in `pulls`.
@@ -31,19 +31,21 @@ function startOllama() {
     });
 }
 
-test('ollama/download: pulls from the edited #ollama_api_url_text before it is saved', async ({ page }) => {
+test('the Connection page\'s Download an Ollama model pulls into the connected Ollama server', async ({ page }) => {
     const ollama = await startOllama();
     try {
         await testSetup.awaitST({ page });
+        await connectWith(page, {
+            main_api: 'textgenerationwebui',
+            'textgenerationwebui_settings.type': 'ollama',
+            'textgenerationwebui_settings.server_urls.ollama': ollama.url,
+        });
         await page.locator('#API-status-top').click();
-        await page.locator('#main_api').waitFor({ state: 'visible' });
-        await page.selectOption('#main_api', 'textgenerationwebui', { force: true });
-        await page.locator('#textgen_type').selectOption('ollama');
-        await page.locator('#ollama_api_url_text').fill(ollama.url);
-        await page.locator('#ollama_api_url_text').blur();
+        const download = page.locator('.settings-page[data-page="connection"] [data-command="connection.downloadOllamaModel"]');
+        await expect(page.locator('.settings-page[data-page="connection"] [data-command="connection.downloadTabbyModel"]')).toHaveCount(0);
 
         const downloaded = page.waitForResponse(response => response.url().endsWith('/api/backends/text-completions/ollama/download'));
-        await page.locator('#ollama_download_model').click();
+        await download.click();
         await page.locator('dialog[open] .popup-input').fill('llama2:latest');
         await page.locator('dialog[open] .popup-button-ok').click();
         expect((await downloaded).ok()).toBe(true);

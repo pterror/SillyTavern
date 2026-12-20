@@ -1,13 +1,13 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, saveSettingsKeys } from './frontent-test-utils.js';
 
 // In chat completion, #main_prompt_quick_edit_textarea and #jailbreak_prompt_quick_edit_textarea edit
 // power_user.sysprompt.content and .post_history, which text completion reads too.
 async function setup(page) {
     await testSetup.awaitST({ page });
     await page.locator('#leftNavDrawerIcon').click();
-    await page.evaluate(() => window['$']('#main_api').val('openai').trigger('change'));
-    await page.evaluate(async () => (await import('/script.js')).saveSettings('main_api'));
+    await saveSettingsKeys(page, { main_api: 'openai' });
+    await expect(page.locator('body')).toHaveClass(/chat-completion-selected/);
     await page.locator('.inline-drawer-toggle', { hasText: 'Quick Prompts Edit' }).first().click();
     await expect(page.locator('#main_prompt_quick_edit_textarea + .text_box')).toBeVisible();
     return page.locator('#main_prompt_quick_edit_textarea');

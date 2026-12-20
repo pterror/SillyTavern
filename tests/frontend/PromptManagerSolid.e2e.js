@@ -1,10 +1,11 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, saveSettingsKeys } from './frontent-test-utils.js';
 
 async function setup(page) {
     await testSetup.awaitST({ page });
     await page.locator('#leftNavDrawerIcon').click();
-    await page.evaluate(() => window['$']('#main_api').val('openai').trigger('change'));
+    await saveSettingsKeys(page, { main_api: 'openai' });
+    await expect(page.locator('body')).toHaveClass(/chat-completion-selected/);
     await expect(page.locator('#completion_prompt_manager_list')).toBeVisible();
 }
 async function editText(page, text) {

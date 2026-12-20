@@ -498,3 +498,55 @@ export async function createCharacterWithInfoOpen(page, name) {
     await expect(panel).toHaveClass(/openDrawer/);
     return avatar;
 }
+
+/**
+ * Saves settings `keys`, by upstream path as /api/settings/save-partial takes them, and waits until the server's push
+ * of them reached the page: a page save before that is checked against the old hashes and refused.
+ * @param {import('@playwright/test').Page} page
+ * @param {Record<string, unknown>} keys
+ * @param {Record<string, unknown>} [shown] the values, by the same paths, the page then holds, when the server changes
+ *   them (a KoboldCpp server's `main_api: 'kobold'` shows as text completion)
+ */
+export async function saveSettingsKeys(page, keys, shown = keys) {
+    await page.evaluate(async (keys) => {
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
+        if (!response.ok) throw new Error(`save-partial: ${response.status}`);
+    }, keys);
+    await expect.poll(() => page.evaluate(async (keys) => {
+        // @ts-ignore
+        const context = stTest.context();
+        const { kai_settings } = await import('/scripts/kai-settings.js');
+        const objects = { main_api: context.mainApi, oai_settings: context.chatCompletionSettings, textgenerationwebui_settings: context.textCompletionSettings, kai_settings, power_user: context.powerUserSettings };
+        const at = (/** @type {string} */ path) => path.split('.').reduce((/** @type {any} */ value, key) => value?.[key], objects);
+        return Object.keys(keys).filter(path => JSON.stringify(at(path)) !== JSON.stringify(keys[path]));
+    }, shown), { timeout: 15000 }).toEqual([]);
+}
+
+/**
+ * Sets `textgenerationwebui_settings.streaming` (the field `text/streaming`, which /api/settings/save-partial doesn't
+ * write by path) and saves it as the page does.
+ * @param {import('@playwright/test').Page} page
+ * @param {boolean} streaming
+ */
+export async function setTextStreaming(page, streaming) {
+    await page.evaluate(async (streaming) => {
+        // @ts-ignore
+        stTest.context().textCompletionSettings.streaming = streaming;
+        await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
+    }, streaming);
+}
+
+/**
+ * Saves the connection settings `keys` (`saveSettingsKeys`) and waits until the server's status check of the new
+ * connection passes.
+ * @param {import('@playwright/test').Page} page
+ * @param {Record<string, unknown>} keys
+ * @param {Record<string, unknown>} [shown] as `saveSettingsKeys` takes it
+ */
+export async function connectWith(page, keys, shown = keys) {
+    await saveSettingsKeys(page, keys, shown);
+    // @ts-ignore
+    await expect.poll(() => page.evaluate(() => stTest.context().onlineStatus), { timeout: 15000 }).not.toBe('no_connection');
+}
