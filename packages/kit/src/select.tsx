@@ -33,7 +33,9 @@ function itemIn(part: Part): string | undefined {
 export function Select(props: SelectProps): JSX.Element {
     const control = useControl(props);
     const string = useTextString();
-    const optionOf = (value: string) => props.options.find((option) => option.value === value);
+    // In a memo, so an option's sample is drawn in the component, not in the tracked effect that reads the items.
+    const given = createMemo(() => props.options);
+    const optionOf = (value: string) => given().find((option) => option.value === value);
     // `onValueChange` is read by name, so the generated props type doesn't list it.
     const options = {
         get outside() {
@@ -43,10 +45,10 @@ export function Select(props: SelectProps): JSX.Element {
             return control.name() ?? null;
         },
         get items() {
-            return props.options.map((option) => option.value);
+            return given().map((option) => option.value);
         },
         get itemLabels() {
-            return Object.fromEntries(props.options.map((option) => [option.value, string(option.label)]));
+            return Object.fromEntries(given().map((option) => [option.value, string(option.label)]));
         },
         get value() {
             return props.value;

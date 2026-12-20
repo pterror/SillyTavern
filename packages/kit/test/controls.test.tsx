@@ -293,10 +293,13 @@ test('Select draws an option’s sample in the list, hidden from its name', () =
             view(Select, {
                 label: text`Motion`,
                 value: 'a',
-                options: [
-                    { value: 'a', label: text`Shimmer`, sample: view(Badge, { text: text`~` }) },
-                    { value: 'b', label: text`Still` },
-                ],
+                // Made as they are read, as app JSX makes them.
+                get options() {
+                    return [
+                        { value: 'a', label: text`Shimmer`, sample: view(Badge, { text: text`~` }) },
+                        { value: 'b', label: text`Still` },
+                    ];
+                },
                 onChange: () => {},
             }),
         ),
