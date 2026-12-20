@@ -73,14 +73,37 @@
         min-block-size: 0;
     }
 
+    /* In a flex column (a page tab) the split fills it and each pane scrolls on its own, so the list stays in view
+       while the detail scrolls; elsewhere it is as tall as its content. */
     [data-kit='split'] {
         container-type: inline-size;
+        flex: 1;
+        min-block-size: 0;
+        display: flex;
+        flex-direction: column;
     }
 
     [data-kit='split'] > [data-part='panes'] {
+        flex: 1;
+        min-block-size: 0;
         display: grid;
         grid-template-columns: minmax(var(--st-card), 1fr) 2fr;
+        grid-auto-rows: minmax(0, 1fr);
         gap: var(--st-space-3);
+    }
+
+    [data-kit='split'] > [data-part='panes'] > [data-part='list'] {
+        overflow: auto;
+    }
+
+    [data-kit='split'] > [data-part='panes'] > [data-part='detail'] {
+        display: flex;
+        flex-direction: column;
+        overflow: auto;
+    }
+
+    [data-kit='split'] > [data-part='panes'] > [data-part='detail'] > [data-kit='scroll'] {
+        flex: 1;
     }
 
     [data-kit='split'] > [data-part='panes'] > [data-part='detail'] > [data-part='back'] {
