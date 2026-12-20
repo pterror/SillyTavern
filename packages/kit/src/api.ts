@@ -201,6 +201,10 @@ export type StatusProps = {
 };
 export type HelpProps = { about: Text; text: Text };
 export type NoteProps = { text: Text };
+export type Fact = { readonly label: Text; readonly value: Child };
+export type FactsProps = { facts: readonly Fact[] };
+/** `at`: milliseconds since the epoch. */
+export type RelativeTimeProps = { at: number };
 export type BadgeProps = { text: Text; of?: string | undefined };
 export type LinkProps = { label: Text; url: string };
 
@@ -231,6 +235,8 @@ export declare const MenuButton: (props: MenuButtonProps) => View;
 export declare const Status: (props: StatusProps) => View;
 export declare const Help: (props: HelpProps) => View;
 export declare const Note: (props: NoteProps) => View;
+export declare const Facts: (props: FactsProps) => View;
+export declare const RelativeTime: (props: RelativeTimeProps) => View;
 export declare const Badge: (props: BadgeProps) => View;
 export declare const Link: (props: LinkProps) => View;
 

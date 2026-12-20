@@ -502,6 +502,25 @@
         white-space: nowrap;
     }
 
+    [data-kit='facts'] {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: var(--st-space-1) var(--st-space-3);
+        margin: 0;
+    }
+
+    [data-kit='facts'] > [data-part='fact'] {
+        display: contents;
+    }
+
+    [data-kit='facts'] dt {
+        color: var(--st-muted);
+    }
+
+    [data-kit='facts'] dd {
+        margin: 0;
+    }
+
     [data-kit] kbd {
         font: inherit;
         padding-inline: var(--st-space-1);

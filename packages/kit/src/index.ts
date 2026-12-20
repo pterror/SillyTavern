@@ -2,6 +2,7 @@
 import { Button as DrawButton } from './button.tsx';
 import { ChipsField as DrawChipsField } from './chips-field.tsx';
 import { ColorField as DrawColorField } from './color-field.tsx';
+import { Facts as DrawFacts, RelativeTime as DrawRelativeTime } from './facts.tsx';
 import { Field as DrawField } from './field.tsx';
 import { Help as DrawHelp } from './help.tsx';
 import {
@@ -62,6 +63,8 @@ export const MenuButton: typeof Api.MenuButton = component(DrawMenuButton);
 export const Status: typeof Api.Status = component(DrawStatus);
 export const Help: typeof Api.Help = component(DrawHelp);
 export const Note: typeof Api.Note = component(DrawNote);
+export const Facts: typeof Api.Facts = component(DrawFacts);
+export const RelativeTime: typeof Api.RelativeTime = component(DrawRelativeTime);
 export const Badge: typeof Api.Badge = component(DrawBadge);
 export const Link: typeof Api.Link = component(DrawLink);
 
