@@ -34,6 +34,11 @@ export type Command = {
     icon?: string;
     /** Menus listing the command; see `placedIn` */
     menus?: readonly MenuPlace[];
+    /**
+     * Settings page showing the command as a button: the page of page tag `tag`, while one of `backends` (connection
+     * backends) is connected if given
+     */
+    page?: { tag: string; backends?: readonly string[] };
 };
 
 /**

@@ -84,7 +84,8 @@ import { scopeMacroValues } from './message-macros.js';
 import { messageScopeOf } from './message-scope.js';
 import { substituteNames } from './name-substitution.js';
 import { nameMacrosIn } from '../public/scripts/name-macros.js';
-import { connectionOfUpstream, limitedConnectionOf } from './connection.js';
+import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
+import { connectionStatus, hordeModelsSource, modelsSource, secretsSource } from './pick-sources.js';
 import { valuesBySetting } from './settings-model/settings-compat.js';
 import { connectionOfPage } from '../public/scripts/connection-settings.js';
 
@@ -879,7 +880,24 @@ const worldbuildingPorts = {
     },
 };
 
-const settings = settingsFeature(settingsPorts, { followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW, PERSONAS_VIEW] });
+/**
+ * Keeps a chat source's model list from the connection status check, as `rememberModelLists` does for the status route.
+ * @param {import('@st/settings/server').LiveContext} at
+ * @param {import('./connection-check.js').ConnectionCheck} check
+ */
+function rememberCheckedModels(at, check) {
+    const source = chatSourceOf(connectionOf(at.values));
+    if (!check.ok || source === undefined || check.models.length === 0) return;
+    rememberModelList(directoriesOf(at.context.user), source, check.models)
+        .then(changed => changed && ui.changed(at.context.user, SETTINGS_VIEWS))
+        .catch(error => console.error('[model lists] cannot store model list:', error));
+}
+
+const settings = settingsFeature(settingsPorts, {
+    followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW, PERSONAS_VIEW],
+    sources: { models: modelsSource(rememberCheckedModels), secrets: secretsSource, 'horde-models': hordeModelsSource },
+    status: connectionStatus,
+});
 
 /** @type {import('@st/presets/server').Ports['scopeOf']} */
 const presetScopeOf = async context => ({

@@ -1,5 +1,6 @@
 import {
     FIELDS,
+    LIVE_VIEW,
     VIEW,
     DEFAULT_RANGE,
     FULL_RANGE,
@@ -12,14 +13,19 @@ import {
     rangeOf,
     rangeWithin,
     errorOf,
+    pageFieldOf,
     positionOf,
 } from './protocol.ts';
 import type {
+    ConnectionStatus,
     Cycle,
     Field,
     HeldSettings,
     Level,
     LevelRange,
+    LiveView,
+    PageTag,
+    PickOption,
     Predicate,
     PresentLevel,
     Range,
@@ -28,6 +34,7 @@ import type {
     Statement,
 } from './protocol.ts';
 import { SETTINGS } from './settings-index.js';
+import type { Source } from './settings-index.js';
 import { rangeOnStops } from './sources.ts';
 import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
@@ -104,6 +111,44 @@ export type Ports = {
     viewState(context: ViewContext, name: string): Promise<unknown>;
     setViewState(context: ViewContext, name: string, value: unknown): Promise<void>;
 };
+
+// The tab's settings at its range (by setting name, defaults included), as pick sources and the status check read them.
+export type LiveContext = { context: ViewContext; owner: ChatOwner | null; values: Record<string, unknown> };
+
+// Where a `pick` (settings-index.d.ts `Source`) gets its options.
+export type PickSource = {
+    // Equal keys give equal options: they are fetched again only when the key changes.
+    key(at: LiveContext): string;
+    // Rejects when the options can't be had; none are listed then, and the next read asks again.
+    options(at: LiveContext): Promise<readonly PickOption[]>;
+    // Saves typed `value` as a new option: the value to set, or a rejection reason.
+    create?(at: LiveContext, value: string): Promise<{ value: string } | { rejected: string }>;
+    // Resolve to a rejection reason, or null on success.
+    rename?(at: LiveContext, value: string, label: string): Promise<string | null>;
+    remove?(at: LiveContext, value: string): Promise<string | null>;
+};
+
+// The connection's status check, shown on page tag `tag`'s page. Equal keys give equal results, except that a
+// `failed` one is checked again on the next read.
+export type StatusCheck = {
+    tag: PageTag;
+    key(at: LiveContext): string;
+    run(at: LiveContext): Promise<Exclude<ConnectionStatus, { state: 'checking' }>>;
+};
+
+export type LiveOptions = {
+    sources?: Partial<Record<Source, PickSource>>;
+    status?: StatusCheck;
+    // How long a read of LIVE_VIEW waits for the settings to settle before it fetches, in ms. A later read of the same
+    // tab supersedes it.
+    settleMs?: number;
+};
+
+// Results kept per user.
+const KEPT = 128;
+
+// `failed`: shown to this read, not kept for the next.
+type Fetched = { value: unknown; failed: boolean };
 
 const RANGE_STATE = 'settings_panel/range';
 
@@ -239,7 +284,10 @@ const isSource = (value: string): value is Exclude<Level, 'default'> => isLevel(
 
 // `followRange`: views of other features that read the range via `tabRange`; they are marked changed when it changes.
 // The range is stored as tab view state.
-export function settingsFeature(ports: Ports, { followRange = [] }: { followRange?: string[] } = {}) {
+export function settingsFeature(
+    ports: Ports,
+    { followRange = [], sources = {}, status, settleMs = 500 }: { followRange?: string[] } & LiveOptions = {},
+) {
     const ownerOf = async (context: ViewContext) => (context.chat ? ports.ownerOf(context.user, context.chat) : null);
     const presentRange = async (context: ViewContext) => {
         const [stated, levels] = await Promise.all([
@@ -341,16 +389,156 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
         };
     };
 
-    const changed: ActionResult = { changed: [VIEW] };
+    // Per user, results by job key; a pending fetch keeps its promise so reads share it. A failed fetch isn't kept, so
+    // the next read tries again.
+    const results = new Map<string, Map<string, { value?: unknown; pending?: Promise<Fetched> }>>();
+    // Per tab session, the number of its latest LIVE_VIEW read.
+    const reads = new Map<string, number>();
+    const resultsOf = (user: User) => {
+        let kept = results.get(user.handle);
+        if (kept === undefined) results.set(user.handle, (kept = new Map()));
+        return kept;
+    };
+    const fetched = (user: User, key: string, run: () => Promise<Fetched>): Promise<Fetched> => {
+        const kept = resultsOf(user);
+        const entry = kept.get(key);
+        if (entry !== undefined) return entry.pending ?? Promise.resolve({ value: entry.value, failed: false });
+        const fresh: { value?: unknown; pending?: Promise<Fetched> } = {};
+        fresh.pending = run().then((done) => {
+            if (done.failed) kept.delete(key);
+            else fresh.value = done.value;
+            delete fresh.pending;
+            return done;
+        });
+        kept.set(key, fresh);
+        if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+        return fresh.pending;
+    };
+    const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    const liveAt = async (
+        context: ViewContext,
+        range: LevelRange,
+    ): Promise<LiveContext & { view: SettingsView['api'] }> => {
+        const owner = await ownerOf(context);
+        const settingsView = await ports.view(context, owner, range);
+        const connection = settingsView.connection ?? NO_CONNECTION;
+        return {
+            context,
+            owner,
+            values: { ...ports.defaults(), ...settingsView.values },
+            view: {
+                main: connection.api,
+                source: connection.source,
+                textgen: connection.textType,
+                backend: connection.backend,
+                mode: connection.mode,
+            },
+        };
+    };
+    // Shown picks whose source the app has, by setting name.
+    const picksOf = (api: SettingsView['api']): { name: string; from: Source; source: PickSource }[] =>
+        Object.keys(SETTINGS).flatMap((name) => {
+            const field = pageFieldOf(name);
+            const from = field?.source;
+            const source = from === undefined ? undefined : sources[from];
+            if (field === undefined || from === undefined || source === undefined) return [];
+            if (field.mode !== undefined && field.mode !== api.mode) return [];
+            if (field.backends !== undefined && (api.backend === '' || !field.backends.includes(api.backend)))
+                return [];
+            return [{ name, from, source }];
+        });
+
+    async function* readLive(context: ViewContext): AsyncGenerator<LiveView> {
+        const read = (reads.get(context.session) ?? 0) + 1;
+        reads.set(context.session, read);
+        const at = await liveAt(context, await tabRange(context));
+        const kept = resultsOf(context.user);
+        const jobs: { key: string; run: () => Promise<Fetched> }[] = [];
+        // This read's results, failed ones included.
+        const done = new Map<string, unknown>();
+        const resultOf = (key: string) => (done.has(key) ? done.get(key) : kept.get(key)?.value);
+        const statusKey = status === undefined ? '' : `status\u0000${status.key(at)}`;
+        if (status !== undefined)
+            jobs.push({
+                key: statusKey,
+                run: () =>
+                    status.run(at).then(
+                        (value) => ({ value, failed: value.state === 'failed' }),
+                        (error: unknown) => ({ value: { state: 'failed', error: failure(error) }, failed: true }),
+                    ),
+            });
+        const picks = picksOf(at.view).map(({ name, from, source }) => {
+            const key = `${from}\u0000${source.key(at)}`;
+            jobs.push({
+                key,
+                run: () =>
+                    source.options(at).then(
+                        (value) => ({ value, failed: false }),
+                        () => ({ value: [], failed: true }),
+                    ),
+            });
+            return { name, source, key };
+        });
+        const view = (): LiveView => ({
+            picks: Object.fromEntries(
+                picks.map(({ name, source, key }) => [
+                    name,
+                    {
+                        options: (resultOf(key) as readonly PickOption[] | undefined) ?? null,
+                        edits: source.create !== undefined,
+                    },
+                ]),
+            ),
+            status:
+                status === undefined
+                    ? null
+                    : {
+                          tag: status.tag,
+                          status: (resultOf(statusKey) as ConnectionStatus | undefined) ?? { state: 'checking' },
+                      },
+        });
+        yield view();
+        const missing = jobs.filter(({ key }) => !Object.hasOwn(kept.get(key) ?? {}, 'value'));
+        if (missing.length === 0) return;
+        await new Promise((resolve) => setTimeout(resolve, settleMs));
+        if (reads.get(context.session) !== read) return;
+        const pending = new Map(
+            missing.map(({ key, run }) => [
+                key,
+                fetched(context.user, key, run).then((result) => {
+                    done.set(key, result.value);
+                    return key;
+                }),
+            ]),
+        );
+        while (pending.size > 0) {
+            pending.delete(await Promise.race(pending.values()));
+            yield view();
+        }
+    }
+
+    // The pick field and source of `setting`; a rejection reason if it isn't a pick whose source the app has.
+    const pickOf = (setting: string): { field: Field; source: PickSource } | string => {
+        const field = pageFieldOf(setting);
+        const source = field?.kind === 'pick' && field.source !== undefined ? sources[field.source] : undefined;
+        return field === undefined || source === undefined ? 'There is no such list.' : { field, source };
+    };
+    const edited = (context: ViewContext, refused: string | null): ActionResult => {
+        if (refused !== null) return { rejected: refused };
+        results.delete(context.user.handle);
+        return { changed: [VIEW, LIVE_VIEW] };
+    };
+
+    const changed: ActionResult = { changed: [VIEW, LIVE_VIEW] };
     const written = (refused: string | null): ActionResult => (refused === null ? changed : { rejected: refused });
     // Statement edits can switch presets and move settings between places, so `followRange` views change too.
     const restated = (refused: string | null): ActionResult =>
-        refused === null ? { changed: [VIEW, ...followRange] } : { rejected: refused };
+        refused === null ? { changed: [VIEW, LIVE_VIEW, ...followRange] } : { rejected: refused };
 
     const feature = defineFeature({
         schemas: actions,
-        views: { [VIEW]: read },
-        followChat: [VIEW],
+        views: { [VIEW]: read, [LIVE_VIEW]: readLive },
+        followChat: [VIEW, LIVE_VIEW],
         actions: {
             'settings.set': async (context, { setting, level, value }) => {
                 const field = fieldOfSetting(setting);
@@ -491,7 +679,38 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
                     level.slice('preset:'.length),
                     on,
                 );
-                return refused === null ? { changed: [VIEW, ...followRange] } : { rejected: refused };
+                return refused === null ? { changed: [VIEW, LIVE_VIEW, ...followRange] } : { rejected: refused };
+            },
+            'settings.pick.create': async (context, { setting, level, value }) => {
+                const pick = pickOf(setting);
+                if (typeof pick === 'string') return { rejected: pick };
+                if (pick.source.create === undefined) return { rejected: 'This list takes no new entries.' };
+                const range = await rangeTo(context, level);
+                if (typeof range === 'string') return { rejected: range };
+                const at = await liveAt(context, range);
+                const created = await pick.source.create(at, value);
+                results.delete(context.user.handle);
+                if ('rejected' in created) return { rejected: created.rejected };
+                const current = at.values[setting];
+                const next =
+                    pick.field.many === true
+                        ? [...(Array.isArray(current) ? current : []), created.value]
+                        : created.value;
+                return written(await ports.write(context, at.owner, range, [[setting, next]]));
+            },
+            'settings.pick.rename': async (context, { setting, value, label }) => {
+                const pick = pickOf(setting);
+                if (typeof pick === 'string') return { rejected: pick };
+                if (pick.source.rename === undefined) return { rejected: 'This list’s entries can’t be renamed.' };
+                const at = await liveAt(context, await tabRange(context));
+                return edited(context, await pick.source.rename(at, value, label));
+            },
+            'settings.pick.remove': async (context, { setting, value }) => {
+                const pick = pickOf(setting);
+                if (typeof pick === 'string') return { rejected: pick };
+                if (pick.source.remove === undefined) return { rejected: 'This list’s entries can’t be removed.' };
+                const at = await liveAt(context, await tabRange(context));
+                return edited(context, await pick.source.remove(at, value));
             },
             'settings.range': async (context, range) => {
                 const present = await ports.levels(context, await ownerOf(context));
@@ -501,7 +720,7 @@ export function settingsFeature(ports: Ports, { followRange = [] }: { followRang
                 if (positionOf(range.from, levels) > positionOf(range.to, levels))
                     return { rejected: 'The range must go from a broader level to a narrower one.' };
                 await ports.setViewState(context, RANGE_STATE, range);
-                return { changed: [VIEW, ...followRange] };
+                return { changed: [VIEW, LIVE_VIEW, ...followRange] };
             },
         },
     });

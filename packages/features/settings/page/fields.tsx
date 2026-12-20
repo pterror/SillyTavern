@@ -1,8 +1,10 @@
+import { Autocomplete } from '@st/page/autocomplete';
+import type { Suggestion } from '@st/page/autocomplete';
 import { Select as PageSelect } from '@st/page/select';
-import { Show, createEffect, createSignal } from 'solid-js';
+import { For, Show, createEffect, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { VIEW, fieldOfId, samplerSelectOf } from '../protocol.ts';
-import type { Field, Level, Range, SamplerSelect, SettingsView } from '../protocol.ts';
+import { LIVE_VIEW, VIEW, fieldOfId, samplerSelectOf } from '../protocol.ts';
+import type { Field, Level, LiveView, Range, SamplerSelect, SettingsView } from '../protocol.ts';
 import type { Option } from '../settings-index.js';
 import { shownSourceOf, sourceLabel } from '../sources.ts';
 import type { Shown } from '../sources.ts';
@@ -53,6 +55,7 @@ export function useField(id: string) {
     return {
         field,
         value,
+        writeLevel,
         number: () => {
             const current = value();
             return typeof current === 'number' ? current : Number(current ?? 0);
@@ -392,5 +395,163 @@ export function JsonArea(props: {
                 <small class="settings_error">{t('Invalid JSON.')}</small>
             </Show>
         </>
+    );
+}
+
+// Most options a pick lists at once; typing narrows the rest.
+export const PICK_SHOWN = 12;
+// Option values the pick adds for the typed text, set apart from the source's by a NUL no option holds.
+const TYPED = '\u0000typed';
+const RENAMED = '\u0000renamed';
+
+// A `pick` field: a searchable list of its source's options (LIVE_VIEW) that also takes the typed text. A source that
+// `edits` saves the typed text as a new option, and offers to rename and remove each option.
+export function PickBox(props: { field: FieldState }) {
+    const { client, t } = useUi();
+    const live = client.view<LiveView>(LIVE_VIEW);
+    const field = () => props.field.field;
+    const list = () => live()?.picks[field().setting];
+    const [query, setQuery] = createSignal('');
+    const [open, setOpen] = createSignal(false);
+    const [renaming, setRenaming] = createSignal<string | null>(null);
+    const [error, setError] = createSignal<string | null>(null);
+    const chosen = (): string[] => {
+        const value = props.field.value();
+        if (field().many === true) return Array.isArray(value) ? value.filter((each) => typeof each === 'string') : [];
+        return typeof value === 'string' && value !== '' ? [value] : [];
+    };
+    const labelOf = (value: string) => list()?.options?.find((option) => option.value === value)?.label ?? value;
+    const typed = () => query().trim();
+    const matching = () => {
+        const words = typed().toLowerCase();
+        return (list()?.options ?? []).filter(
+            (option) =>
+                !(field().many === true && chosen().includes(option.value)) &&
+                (words === '' ||
+                    option.label.toLowerCase().includes(words) ||
+                    option.value.toLowerCase().includes(words)),
+        );
+    };
+    const options = (): Suggestion[] => {
+        if (renaming() !== null)
+            return typed() === '' ? [] : [{ value: RENAMED, label: `${t('Rename to')} “${typed()}”` }];
+        const shown: Suggestion[] = matching().slice(0, PICK_SHOWN);
+        if (typed() !== '' && !shown.some((option) => option.value === typed()))
+            shown.push({
+                value: TYPED,
+                label: list()?.edits === true ? t('Save what you typed as a new entry') : `${t('Use')} “${typed()}”`,
+            });
+        return shown;
+    };
+    const send = async (type: string, payload: unknown) => {
+        setError(null);
+        const result = await client.send(type, payload);
+        if (!result.ok) setError(result.error);
+    };
+    const set = (value: string) => void props.field.set(field().many === true ? [...chosen(), value] : value, () => {});
+    const done = () => {
+        setQuery('');
+        setRenaming(null);
+        setOpen(false);
+    };
+    const choose = (value: string) => {
+        const text = typed();
+        const was = renaming();
+        done();
+        if (value === RENAMED && was !== null)
+            void send('settings.pick.rename', { setting: field().setting, value: was, label: text });
+        else if (value === TYPED && list()?.edits === true)
+            void send('settings.pick.create', {
+                setting: field().setting,
+                level: props.field.writeLevel(),
+                value: text,
+            });
+        else set(value === TYPED ? text : value);
+    };
+    const row = (value: string) => (
+        <span class="settings_pick_option flex-container alignItemsCenter">
+            <span class="flex1">{options().find((option) => option.value === value)?.label ?? value}</span>
+            <Show when={list()?.edits === true && value !== TYPED && value !== RENAMED}>
+                <button
+                    type="button"
+                    class="settings_pick_rename fa-solid fa-pen"
+                    title={t('Rename')}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        setRenaming(value);
+                        setQuery(labelOf(value));
+                    }}
+                />
+                <button
+                    type="button"
+                    class="settings_pick_remove fa-solid fa-trash-can"
+                    title={t('Remove')}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        void send('settings.pick.remove', { setting: field().setting, value });
+                    }}
+                />
+            </Show>
+        </span>
+    );
+    return (
+        <div class="settings_pick flex-container flexFlowColumn wide100p" data-source={field().source}>
+            <Show when={field().many === true}>
+                <div class="settings_pick_chosen flex-container">
+                    <For each={chosen()}>
+                        {(value) => (
+                            <span class="tag" data-value={value}>
+                                {labelOf(value)}
+                                <button
+                                    type="button"
+                                    class="settings_unset fa-solid fa-xmark"
+                                    title={t('Remove')}
+                                    disabled={props.field.disabled()}
+                                    onClick={() =>
+                                        void props.field.set(
+                                            chosen().filter((each) => each !== value),
+                                            () => {},
+                                        )
+                                    }
+                                />
+                            </span>
+                        )}
+                    </For>
+                </div>
+            </Show>
+            <Autocomplete
+                id={field().id}
+                label={t(field().label)}
+                placeholder={renaming() !== null ? t('New name') : t('Search, or type a value')}
+                class="text_pole"
+                value={
+                    open() || field().many === true ? query() : chosen()[0] === undefined ? '' : labelOf(chosen()[0]!)
+                }
+                open={open()}
+                options={options()}
+                status={
+                    renaming() !== null
+                        ? ''
+                        : list()?.options === null
+                          ? t('Loading…')
+                          : matching().length > PICK_SHOWN
+                            ? t('More match; type to narrow.')
+                            : ''
+                }
+                onInput={(value) => {
+                    setQuery(value);
+                    setOpen(true);
+                }}
+                onOpen={(next) => {
+                    if (!next) done();
+                    else setOpen(true);
+                }}
+                onChoose={choose}
+                renderItem={row}
+            />
+            <Show when={error()}>{(text) => <small class="settings_error">{text()}</small>}</Show>
+        </div>
     );
 }

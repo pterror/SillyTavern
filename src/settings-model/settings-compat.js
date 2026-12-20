@@ -12,7 +12,7 @@ import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { BIAS_SUFFIX, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
-import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, typeOfPickers } from '../../public/scripts/connection-settings.js';
+import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, secretKeyOfType, typeOfPickers } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { tokenizerOf } from '../tokenizer-ids.js';
@@ -261,18 +261,17 @@ const PROFILE_FAMILY = Object.freeze({ cc: 'preset.openai', tc: 'preset.textgene
  */
 const isConnection = name => schemaOf(name)?.connection !== undefined;
 
-/** Secret keys for types whose key isn't `api_key_<type>`. */
-const SECRET_KEY_OF_TYPE = Object.freeze({ openai_compatible: 'api_key_custom', kobold: 'api_key_koboldcpp', google_ai_studio: 'api_key_makersuite', text_generation_webui: 'api_key_ooba' });
-
 /**
  * Upstream's secret key for a connection type.
  * @param {string} type
- * @param {Record<string, any>} settings upstream's; read for Vertex AI's auth mode
+ * @param {Record<string, any>} settings upstream's; read for the mode and Vertex AI's auth mode
  */
 export function secretKeyOf(type, settings) {
-    if (type === 'vertexai' && at(settings, 'oai_settings.vertexai_auth_mode') === 'full') return 'vertexai_service_account_json';
-    if (type === 'openai_compatible' && settings.main_api === 'textgenerationwebui') return 'api_key_generic';
-    return SECRET_KEY_OF_TYPE[type] ?? `api_key_${type}`;
+    const authMode = at(settings, 'oai_settings.vertexai_auth_mode');
+    return secretKeyOfType(type, {
+        'connection/mode': settings.main_api === 'textgenerationwebui' ? 'text' : 'chat',
+        ...(authMode === undefined ? {} : { 'connection/vertexai/auth_mode': authMode }),
+    });
 }
 
 /** Chat completion sources whose `api-url` maps to an option other than `connection/url`. */

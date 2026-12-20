@@ -1,10 +1,10 @@
 import type { ChatOwner } from '@st/protocol';
 import * as v from 'valibot';
 import { LEVELS, LIMITS, actions, levelsIn, rangeWithin, samplerSelectOf, settingAtPath } from './protocol.ts';
-import type { HeldSettings, Level, LevelRange, PresentLevel, SettingsView, Statement } from './protocol.ts';
+import type { HeldSettings, LiveView, Level, LevelRange, PresentLevel, SettingsView, Statement } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { settingsFeature } from './server.ts';
-import type { Ports } from './server.ts';
+import type { LiveOptions, PickSource, Ports } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
 import { NO_CONNECTION } from './model-limits.ts';
 import { PAGE_PATHS, SETTINGS } from './settings-index.js';
@@ -33,7 +33,7 @@ const unswitchable: Pick<Ports, 'switchPreset' | 'held' | 'places' | 'covered' |
 const pathOf = (key: string) => PAGE_PATHS[key]?.[0] ?? key;
 const nameOf = (key: string) => (SETTINGS[key] !== undefined ? key : settingAtPath(key));
 
-function world() {
+function world(live: LiveOptions = {}) {
     type Shipped = (typeof LEVELS)[number];
     const levels: Record<Shipped, Record<string, unknown>> = {
         default: {
@@ -140,7 +140,7 @@ function world() {
         }),
         ...viewStatePorts(),
     };
-    const feature = settingsFeature(ports);
+    const feature = settingsFeature(ports, live);
     const context = (session = 's1', chat: { tree: string } | null = { tree: 'cara' }): ActionContext => ({
         user,
         session,
@@ -151,7 +151,13 @@ function world() {
     });
     const view = (session?: string) => feature.views['settings']!(context(session)) as Promise<SettingsView>;
     const act = (type: string, payload: unknown, session?: string) => feature.actions[type]!(context(session), payload);
-    return { levels, writes, batches, switches, models, lists, connection, view, act };
+    const parts = async (session?: string) => {
+        const seen: LiveView[] = [];
+        for await (const part of feature.views['settings.live']!(context(session)) as AsyncIterable<LiveView>)
+            seen.push(part);
+        return seen;
+    };
+    return { levels, writes, batches, switches, models, lists, connection, view, act, parts };
 }
 
 // Tab levels, plus the chat and owner levels when a chat is open. The tab reads preset p1.
@@ -193,7 +199,9 @@ test('counts levels over the whole chat', async () => {
 
 test("writes a set to the range's top level for the tab's chat", async () => {
     const w = world();
-    expect(await w.act('settings.range', { from: 'default', to: 'character' })).toEqual({ changed: ['settings'] });
+    expect(await w.act('settings.range', { from: 'default', to: 'character' })).toEqual({
+        changed: ['settings', 'settings.live'],
+    });
     await w.act('settings.set', { setting: 'chat/temperature', level: 'character', value: 0.7 });
     expect(w.writes.at(-1)).toEqual({
         owner: { avatar: 'cara.png' },
@@ -209,7 +217,7 @@ test('writes a setting at the level given, falling back within the range, and th
     const w = world();
     await w.act('settings.range', { from: 'default', to: 'tab' });
     expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'character', value: 0.4 })).toEqual({
-        changed: ['settings'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.writes.at(-1)).toEqual({
         owner: { avatar: 'cara.png' },
@@ -253,7 +261,7 @@ test('rejects a context size past the locked limit until unlocked', async () => 
     });
     w.levels.user['max_context_unlocked'] = true;
     expect(await w.act('settings.set', { setting: 'max_context', level: 'user', value: big })).toEqual({
-        changed: ['settings'],
+        changed: ['settings', 'settings.live'],
     });
     expect((await w.view()).ranges['max_context']).toEqual(LIMITS.context.unlocked);
 });
@@ -311,7 +319,7 @@ test("resets to the app default at the range's top", async () => {
     const w = world();
     w.levels.user['chat/wi_format'] = 'mine {{worldInfo}}';
     expect(await w.act('settings.reset', { setting: 'chat/wi_format', level: 'user' })).toEqual({
-        changed: ['settings'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.writes.at(-1)).toMatchObject({ key: 'chat/wi_format', value: '{{worldInfo}}' });
 });
@@ -340,7 +348,7 @@ test('follows the text backend for top K off and mirostat modes', async () => {
 test('writes every sampler at once on neutralize', async () => {
     const w = world();
     w.connection.textType = 'vllm';
-    expect(await w.act('settings.neutralize', {})).toEqual({ changed: ['settings'] });
+    expect(await w.act('settings.neutralize', {})).toEqual({ changed: ['settings', 'settings.live'] });
     expect(w.batches).toEqual([expect.any(Number)]);
     expect(w.batches[0]).toBeGreaterThan(40);
     expect(w.levels.user['text/top_k']).toBe(-1);
@@ -434,7 +442,7 @@ test('answers a write that has no place at the top level with why', async () => 
 
 test('fits the context to a model in one write', async () => {
     const w = world();
-    expect(await w.act('settings.fitContext', { size: 4096 })).toEqual({ changed: ['settings'] });
+    expect(await w.act('settings.fitContext', { size: 4096 })).toEqual({ changed: ['settings', 'settings.live'] });
     expect(w.levels.user['max_context']).toBe(4096);
     expect(w.levels.user['max_context_unlocked']).toBeUndefined();
     await w.act('settings.fitContext', { size: 32768 });
@@ -497,7 +505,7 @@ test("resends dependent views when a tab's range changes", async () => {
     const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
     expect(await feature.tabRange(context)).toEqual({ from: 'default', to: 'user' });
     expect(await feature.actions['settings.range']!(context, { from: 'default', to: 'tab' })).toEqual({
-        changed: ['settings', 'presets'],
+        changed: ['settings', 'settings.live', 'presets'],
     });
     expect(await feature.tabRange(context)).toEqual({ from: 'default', to: 'tab' });
     expect(await feature.tabRange({ ...context, session: 's2' })).toEqual({ from: 'default', to: 'user' });
@@ -508,7 +516,9 @@ test('offers only the levels the tab has, and reads a range within them', async 
     expect(await w.act('settings.range', { from: 'default', to: 'group' })).toMatchObject({
         rejected: 'This tab has no “Group” level.',
     });
-    expect(await w.act('settings.range', { from: 'user', to: 'chat' })).toEqual({ changed: ['settings'] });
+    expect(await w.act('settings.range', { from: 'user', to: 'chat' })).toEqual({
+        changed: ['settings', 'settings.live'],
+    });
     w.levels.chat['chat/temperature'] = 0.2;
     const view = await w.view();
     expect(view.range).toEqual({ from: 'user', to: 'chat' });
@@ -537,7 +547,9 @@ test('places each preset level below the level that has it above, and leaves a g
 test("switches a preset at the range's top level, resending the views that follow the range", async () => {
     const w = world();
     await w.act('settings.range', { from: 'default', to: 'character' });
-    expect(await w.act('settings.switch', { level: 'preset:p1', on: true })).toEqual({ changed: ['settings'] });
+    expect(await w.act('settings.switch', { level: 'preset:p1', on: true })).toEqual({
+        changed: ['settings', 'settings.live'],
+    });
     expect(w.switches).toEqual([{ range: { from: 'default', to: 'character' }, key: 'p1', on: true }]);
     expect(await w.act('settings.switch', { level: 'preset:gone', on: true })).toEqual({
         rejected: 'The preset no longer exists.',
@@ -563,7 +575,7 @@ test("states for a set at the range's top level, refusing a value one of its set
         await w.act('settings.statements.add', { statement: { set, aspect: 'value', value: 'warm' } }),
     ).toMatchObject({ rejected: expect.any(String) });
     expect(await w.act('settings.statements.add', { statement: { set, aspect: 'value', value: 0.9 } })).toEqual({
-        changed: ['settings'],
+        changed: ['settings', 'settings.live'],
     });
     expect(
         await w.act('settings.statements.add', { statement: { set, aspect: 'on:preset:p1', value: 'yes' } }),
@@ -572,7 +584,7 @@ test("states for a set at the range's top level, refusing a value one of its set
         await w.act('settings.statements.add', { statement: { set, aspect: 'meta:name', value: 'x' } }),
     ).toMatchObject({ rejected: expect.any(String) });
     expect(await w.act('settings.statements.add', { statement: { set, aspect: 'meta:tags', value: ['x'] } })).toEqual({
-        changed: ['settings'],
+        changed: ['settings', 'settings.live'],
     });
     const view = await w.view();
     expect(view.statements?.map((s) => s.aspect)).toEqual(['meta:tags', 'value']);
@@ -589,9 +601,13 @@ test('moves and removes a statement only on the list as it was shown', async () 
     expect(await w.act('settings.statements.move', { from: 0, to: 1, saw: second })).toMatchObject({
         rejected: expect.any(String),
     });
-    expect(await w.act('settings.statements.move', { from: 0, to: 1, saw: first })).toEqual({ changed: ['settings'] });
+    expect(await w.act('settings.statements.move', { from: 0, to: 1, saw: first })).toEqual({
+        changed: ['settings', 'settings.live'],
+    });
     expect(w.lists.user).toEqual([second, first]);
-    expect(await w.act('settings.statements.remove', { at: 1, saw: first })).toEqual({ changed: ['settings'] });
+    expect(await w.act('settings.statements.remove', { at: 1, saw: first })).toEqual({
+        changed: ['settings', 'settings.live'],
+    });
     expect(w.lists.user).toEqual([second]);
     await w.act('settings.range', { from: 'default', to: 'default' });
     expect(await w.act('settings.statements.remove', { at: 0, saw: second })).toEqual({
@@ -617,11 +633,127 @@ test("edits a preset's statements when named, not the range's top level", async 
     const w = world();
     const statement = { set: { key: 'name', equals: 'chat/temperature' }, aspect: 'value', value: 0.5 };
     expect(await w.act('settings.statements.add', { statement, level: 'preset:p1' })).toEqual({
-        changed: ['settings'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.lists['preset:p1']).toEqual([statement]);
     expect(w.lists['user']).toBeUndefined();
     await w.act('settings.statements.remove', { at: 0, saw: statement, level: 'preset:p1' });
     expect(w.lists['preset:p1']).toEqual([]);
     expect(v.safeParse(actions['settings.statements.add'], { statement, level: 'user' }).success).toBe(false);
+});
+
+// A source listing `options`, keyed on `connection/url`; counts its fetches. Saves, renames and removes in `options`.
+function fakeSource(options: { value: string; label: string }[]) {
+    const fetches: string[] = [];
+    const source: PickSource = {
+        key: ({ values }) => String(values['connection/url'] ?? ''),
+        options: async ({ values }) => {
+            fetches.push(String(values['connection/url'] ?? ''));
+            return [...options];
+        },
+        create: async (_at, value) => {
+            if (value === 'bad') return { rejected: 'Not a key.' };
+            options.push({ value: `id-${value}`, label: `Key ${value}` });
+            return { value: `id-${value}` };
+        },
+        rename: async (_at, value, label) => {
+            const found = options.find((option) => option.value === value);
+            if (!found) return 'No such key.';
+            found.label = label;
+            return null;
+        },
+        remove: async (_at, value) => {
+            options.splice(
+                options.findIndex((option) => option.value === value),
+                1,
+            );
+            return null;
+        },
+    };
+    return { source, fetches };
+}
+
+const COMPATIBLE = { api: 'openai', source: 'custom', backend: 'openai_compatible', mode: 'chat' } as const;
+
+test("a pick's options come from its source in the registry, fetched once per key after the settings settle", async () => {
+    const { source, fetches } = fakeSource([{ value: 'm1', label: 'Model one' }]);
+    const w = world({ sources: { models: source }, settleMs: 1 });
+    Object.assign(w.connection, COMPATIBLE);
+    w.levels.user['connection/url'] = 'http://a';
+    const first = await w.parts();
+    expect(first[0]!.picks['connection/model']).toEqual({ options: null, edits: true });
+    expect(first.at(-1)!.picks['connection/model']).toEqual({
+        options: [{ value: 'm1', label: 'Model one' }],
+        edits: true,
+    });
+    expect(first.at(-1)!.picks['connection/secret'], 'no secrets source in this registry').toBeUndefined();
+    expect(await w.parts()).toHaveLength(1);
+    w.levels.user['connection/url'] = 'http://b';
+    await w.parts();
+    expect(fetches).toEqual(['http://a', 'http://b']);
+    Object.assign(w.connection, { ...COMPATIBLE, backend: 'claude' });
+    expect((await w.parts())[0]!.picks['connection/model'], 'a pick its backend doesn’t show').toBeDefined();
+    Object.assign(w.connection, { api: 'novel', source: '', backend: 'horde', mode: 'text' });
+    expect((await w.parts())[0]!.picks['connection/model']).toBeUndefined();
+});
+
+test('the status is checked again when the settings it reads change, and a later read of the tab wins', async () => {
+    const runs: string[] = [];
+    const w = world({
+        settleMs: 20,
+        status: {
+            tag: 'connection',
+            key: ({ values }) => String(values['connection/url'] ?? ''),
+            run: async ({ values }) => {
+                const url = String(values['connection/url'] ?? '');
+                runs.push(url);
+                return url === 'http://down' ? { state: 'failed', error: 'Unreachable.' } : { state: 'ok', model: 'm' };
+            },
+        },
+    });
+    w.levels.user['connection/url'] = 'http://up';
+    const up = await w.parts();
+    expect(up.map((part) => part.status)).toEqual([
+        { tag: 'connection', status: { state: 'checking' } },
+        { tag: 'connection', status: { state: 'ok', model: 'm' } },
+    ]);
+    w.levels.user['connection/url'] = 'http://typing';
+    const superseded = w.parts();
+    w.levels.user['connection/url'] = 'http://down';
+    const latest = await w.parts();
+    expect((await superseded).map((part) => part.status?.status)).toEqual([{ state: 'checking' }]);
+    expect(latest.at(-1)!.status).toEqual({ tag: 'connection', status: { state: 'failed', error: 'Unreachable.' } });
+    expect(runs, 'the superseded read checked nothing').toEqual(['http://up', 'http://down']);
+    await w.parts();
+    expect(runs, 'a failed check is made again on the next read').toEqual(['http://up', 'http://down', 'http://down']);
+    w.levels.user['connection/url'] = 'http://up';
+    expect((await w.parts()).map((part) => part.status?.status)).toEqual([{ state: 'ok', model: 'm' }]);
+});
+
+test('a source that edits saves a typed value and sets it, renames and removes, and its options are fetched again', async () => {
+    const { source, fetches } = fakeSource([{ value: 'id-a', label: 'Key a' }]);
+    const w = world({ sources: { secrets: source }, settleMs: 1 });
+    Object.assign(w.connection, COMPATIBLE);
+    await w.parts();
+    expect(await w.act('settings.pick.create', { setting: 'connection/secret', level: 'user', value: 'b' })).toEqual({
+        changed: ['settings', 'settings.live'],
+    });
+    expect(w.writes.at(-1)).toMatchObject({ key: 'connection/secret', value: 'id-b' });
+    expect(await w.act('settings.pick.create', { setting: 'connection/secret', level: 'user', value: 'bad' })).toEqual({
+        rejected: 'Not a key.',
+    });
+    expect(await w.act('settings.pick.rename', { setting: 'connection/secret', value: 'id-a', label: 'Home' })).toEqual(
+        {
+            changed: ['settings', 'settings.live'],
+        },
+    );
+    expect(await w.act('settings.pick.rename', { setting: 'connection/secret', value: 'id-x', label: 'X' })).toEqual({
+        rejected: 'No such key.',
+    });
+    await w.act('settings.pick.remove', { setting: 'connection/secret', value: 'id-b' });
+    expect((await w.parts()).at(-1)!.picks['connection/secret']?.options).toEqual([{ value: 'id-a', label: 'Home' }]);
+    expect(fetches).toHaveLength(2);
+    expect(await w.act('settings.pick.create', { setting: 'connection/model', level: 'user', value: 'm' })).toEqual({
+        rejected: 'There is no such list.',
+    });
 });

@@ -1,10 +1,10 @@
 import { flush as flushSync } from 'solid-js';
-import { createRoot, createSignal } from 'solid-js';
+import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { render } from '@solidjs/web';
 import { expect, test, vi } from 'vite-plus/test';
-import { FIELDS, PLACES } from '../protocol.ts';
-import type { Predicate, SettingsView } from '../protocol.ts';
+import { FIELDS, LIVE_VIEW, PLACES } from '../protocol.ts';
+import type { LiveView, Predicate, SettingsView } from '../protocol.ts';
 import { SETTINGS } from '../settings-index.js';
 import type { Backend, Mode } from '../settings-index.js';
 import type { Client } from '@st/page/client';
@@ -80,52 +80,59 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
     };
 }
 
-function stand(view: SettingsView, settingChange: { ok: true } | { ok: false; error: string } = { ok: true }) {
+const NO_LIVE: LiveView = { picks: {}, status: null };
+
+function stand(
+    view: SettingsView,
+    settingChange: { ok: true } | { ok: false; error: string } = { ok: true },
+    liveView: LiveView = NO_LIVE,
+) {
     const [current, setCurrent] = createSignal<SettingsView>(view);
+    const [live, setLive] = createSignal<LiveView>(liveView);
     const sent: { type: string; payload: unknown }[] = [];
     const client: Client = {
         send: async (type, payload) => {
             sent.push({ type, payload });
             return settingChange;
         },
-        view: <T,>() => current as unknown as () => T | undefined,
+        view: <T,>(name: string) => (name === LIVE_VIEW ? live : current) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
         sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,
     };
-    return { client, sent, setCurrent };
+    return { client, sent, setCurrent, setLive };
 }
 
 function mount(
     view: SettingsView,
     surface: () => JSX.Element,
     settingChange: { ok: true } | { ok: false; error: string } = { ok: true },
+    liveView: LiveView = NO_LIVE,
+    commands = testCommands(),
 ) {
-    const stood = stand(view, settingChange);
+    const stood = stand(view, settingChange, liveView);
     const host = document.createElement('div');
     host.id = 'openai_settings';
     document.body.append(host);
-    createRoot(() =>
-        render(
-            () => (
-                <UiProvider value={{ client: stood.client, ...testCommands(), t: (text) => text }}>
-                    <TabProvider
-                        value={{
-                            id: 'old',
-                            session: () => 's',
-                            client: stood.client,
-                            active: () => true,
-                            openPage: async () => ({ error: 'no tabs' }),
-                        }}
-                    >
-                        {surface()}
-                    </TabProvider>
-                </UiProvider>
-            ),
-            host,
+    render(
+        () => (
+            <UiProvider value={{ client: stood.client, ...commands, t: (text) => text }}>
+                <TabProvider
+                    value={{
+                        id: 'old',
+                        session: () => 's',
+                        client: stood.client,
+                        active: () => true,
+                        openPage: async () => ({ error: 'no tabs' }),
+                    }}
+                >
+                    {surface()}
+                </TabProvider>
+            </UiProvider>
         ),
+        host,
     );
     return { host, ...stood };
 }
@@ -616,7 +623,10 @@ test('the Connection page shows the parts its type declares and sets them by set
         await settle();
     };
     await edit('page_connection_url', 'http://local/v1');
-    await edit('page_connection_model', 'qwen');
+    typeInto(host, 'page_connection_model', 'qwen');
+    expect(optionTexts()).toEqual(['Use “qwen”']);
+    clickOption(0);
+    await settle();
     expect(sent.slice(-2)).toEqual([
         { type: 'settings.set', payload: { setting: 'connection/url', level: 'tab', value: 'http://local/v1' } },
         { type: 'settings.set', payload: { setting: 'connection/model', level: 'tab', value: 'qwen' } },
@@ -638,4 +648,171 @@ test('draws a response page field apart from the drawer field of the same settin
     const { host } = mount(viewOf(), () => <SettingsPage tag="response" levels={<LevelSlider />} />);
     expect(host.querySelector('#page_chat_temperature')).not.toBeNull();
     expect(host.querySelector('#temp_openai')).toBeNull();
+});
+
+const typeInto = (host: HTMLElement, id: string, text: string) => {
+    const input = host.querySelector<HTMLInputElement>(`#${id}`);
+    if (!input) throw new Error(id);
+    input.focus();
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+};
+const optionTexts = () =>
+    [...document.querySelectorAll<HTMLElement>('.st-autocomplete-menu [role="option"]')].map(
+        (option) => option.textContent,
+    );
+const clickOption = (at: number) => {
+    document.querySelectorAll<HTMLElement>('.st-autocomplete-menu [role="option"]')[at]!.click();
+    flushSync();
+};
+const compatibleChat = {
+    main: 'openai',
+    source: 'custom',
+    textgen: '',
+    backend: 'openai_compatible',
+    mode: 'chat',
+} as const;
+
+test("a pick lists its source's options by label, narrows them as typed, and sets the chosen value", async () => {
+    const live: LiveView = {
+        picks: {
+            'connection/model': {
+                options: [
+                    { value: 'qwen-7b', label: 'Qwen 7B' },
+                    { value: 'llama-8b', label: 'Llama 8B' },
+                ],
+                edits: false,
+            },
+        },
+        status: null,
+    };
+    const values = { 'connection/type': 'openai_compatible', 'connection/model': 'llama-8b' };
+    const { host, sent } = mount(
+        viewOf({ api: compatibleChat, range: { from: 'default', to: 'user' }, values }),
+        () => <SettingsPage tag="connection" levels={<LevelSlider />} />,
+        { ok: true },
+        live,
+    );
+    expect(host.querySelector<HTMLInputElement>('#page_connection_model')?.value).toBe('Llama 8B');
+    typeInto(host, 'page_connection_model', 'qwen');
+    expect(optionTexts()).toEqual(['Qwen 7B', 'Use “qwen”']);
+    clickOption(0);
+    await settle();
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.set',
+        payload: { setting: 'connection/model', level: 'user', value: 'qwen-7b' },
+    });
+});
+
+test('a pick whose source edits saves typed text as a new entry, and renames and removes entries', async () => {
+    const live: LiveView = {
+        picks: { 'connection/secret': { options: [{ value: 'id-1', label: 'Work key' }], edits: true } },
+        status: null,
+    };
+    const values = { 'connection/type': 'openai_compatible', 'connection/secret': 'id-1' };
+    const { host, sent } = mount(
+        viewOf({ api: compatibleChat, range: { from: 'default', to: 'user' }, values }),
+        () => <SettingsPage tag="connection" levels={<LevelSlider />} />,
+        { ok: true },
+        live,
+    );
+    const input = host.querySelector<HTMLInputElement>('#page_connection_secret')!;
+    expect(input.value, 'the label, never the id').toBe('Work key');
+    typeInto(host, 'page_connection_secret', 'sk-new');
+    expect(optionTexts(), 'the typed key is not echoed').toEqual(['Save what you typed as a new entry']);
+    clickOption(0);
+    await settle();
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.pick.create',
+        payload: { setting: 'connection/secret', level: 'user', value: 'sk-new' },
+    });
+
+    typeInto(host, 'page_connection_secret', '');
+    document.querySelector<HTMLElement>('.st-autocomplete-menu .settings_pick_rename')!.click();
+    flushSync();
+    typeInto(host, 'page_connection_secret', 'Home key');
+    expect(optionTexts()).toEqual(['Rename to “Home key”']);
+    clickOption(0);
+    await settle();
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.pick.rename',
+        payload: { setting: 'connection/secret', value: 'id-1', label: 'Home key' },
+    });
+
+    typeInto(host, 'page_connection_secret', '');
+    document.querySelector<HTMLElement>('.st-autocomplete-menu .settings_pick_remove')!.click();
+    await settle();
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.pick.remove',
+        payload: { setting: 'connection/secret', value: 'id-1' },
+    });
+});
+
+test('the page whose tag the status check names shows the connection status as it updates', () => {
+    const values = { 'connection/type': 'openai_compatible' };
+    const { host, setLive } = mount(
+        viewOf({ api: compatibleChat, values }),
+        () => <SettingsPage tag="connection" levels={<LevelSlider />} />,
+        { ok: true },
+        { picks: {}, status: { tag: 'connection', status: { state: 'checking' } } },
+    );
+    const status = () => host.querySelector('.settings_status');
+    expect(status()?.getAttribute('data-state')).toBe('checking');
+    setLive({ picks: {}, status: { tag: 'connection', status: { state: 'ok', model: 'qwen' } } });
+    flushSync();
+    expect(status()?.textContent).toBe('Connected: qwen');
+    setLive({ picks: {}, status: { tag: 'connection', status: { state: 'failed', error: 'Unauthorized' } } });
+    flushSync();
+    expect(status()?.textContent).toBe('Not connected: Unauthorized');
+    const response = mount(
+        viewOf(),
+        () => <SettingsPage tag="response" levels={<LevelSlider />} />,
+        { ok: true },
+        {
+            picks: {},
+            status: { tag: 'connection', status: { state: 'checking' } },
+        },
+    );
+    expect(response.host.querySelector('.settings_status')).toBeNull();
+});
+
+test('a page shows as buttons the commands declaring its tag and the connected backend, and runs them', () => {
+    const commands = testCommands();
+    const ran: string[] = [];
+    commands.commands.register([
+        {
+            id: 'test.any',
+            label: 'Any backend',
+            category: 'Connection',
+            page: { tag: 'connection' },
+            run: () => void ran.push('any'),
+        },
+        {
+            id: 'test.router',
+            label: 'OpenRouter only',
+            category: 'Connection',
+            page: { tag: 'connection', backends: ['openrouter'] },
+            run: () => void ran.push('router'),
+        },
+        { id: 'test.response', label: 'Elsewhere', category: 'Chat', page: { tag: 'response' }, run: () => {} },
+        { id: 'test.unplaced', label: 'Palette only', category: 'Chat', run: () => {} },
+    ]);
+    const { host, setCurrent } = mount(
+        viewOf({ api: compatibleChat }),
+        () => <SettingsPage tag="connection" levels={<LevelSlider />} />,
+        { ok: true },
+        NO_LIVE,
+        commands,
+    );
+    const buttons = () =>
+        [...host.querySelectorAll<HTMLElement>('[data-command]')].map((button) => button.dataset['command']);
+    expect(buttons()).toEqual(['test.any']);
+    setCurrent(
+        viewOf({ api: { main: 'openai', source: 'openrouter', textgen: '', backend: 'openrouter', mode: 'chat' } }),
+    );
+    flushSync();
+    expect(buttons()).toEqual(['test.any', 'test.router']);
+    host.querySelector<HTMLElement>('[data-command="test.router"]')!.click();
+    expect(ran).toEqual(['router']);
 });

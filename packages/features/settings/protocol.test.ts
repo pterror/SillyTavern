@@ -83,6 +83,13 @@ test('draws a page field under an id of its own, connection parts included', () 
     });
     expect(pageFieldOf('connection/mode')?.path).toBeUndefined();
     expect(pageFieldOf('connection/url')).toMatchObject({ kind: 'text' });
-    expect(pageFieldOf('connection/model')).toMatchObject({ kind: 'text' });
-    expect(pageFieldOf('connection/secret'), 'no input lists secrets').toBeUndefined();
+    expect(pageFieldOf('connection/model')).toMatchObject({ kind: 'pick', source: 'models' });
+    expect(pageFieldOf('connection/secret')).toMatchObject({ kind: 'pick', source: 'secrets' });
+    expect(pageFieldOf('connection/horde/models')).toMatchObject({ kind: 'pick', source: 'horde-models', many: true });
+    const model = pageFieldOf('connection/model')!;
+    const none = { min: undefined, max: undefined, step: undefined };
+    expect(errorOf(model, 'gpt-4o', none)).toBeNull();
+    expect(errorOf(model, 4, none)).not.toBeNull();
+    expect(errorOf(pageFieldOf('connection/horde/models')!, ['a'], none)).toBeNull();
+    expect(errorOf(pageFieldOf('connection/horde/models')!, 'a', none)).not.toBeNull();
 });

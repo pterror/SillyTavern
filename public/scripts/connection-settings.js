@@ -54,6 +54,33 @@ export const CONNECTION_TYPES = Object.freeze({
     horde: { api: 'koboldhorde' },
 });
 
+/**
+ * `SECRET_KEYS` entry (public/scripts/secrets.js) holding a connection type's keys, for types whose entry isn't
+ * `api_key_<type>`: the entry, or the setting that decides it and the entry per value of that setting.
+ * @type {Readonly<Record<string, string | Readonly<{ by: string, keys: Readonly<Record<string, string>> }>>>}
+ */
+const SECRET_KEYS_OF_TYPE = Object.freeze({
+    openai_compatible: { by: 'connection/mode', keys: { chat: 'api_key_custom', text: 'api_key_generic' } },
+    vertexai: { by: 'connection/vertexai/auth_mode', keys: { express: 'api_key_vertexai', full: 'vertexai_service_account_json' } },
+    kobold: 'api_key_koboldcpp',
+    google_ai_studio: 'api_key_makersuite',
+    text_generation_webui: 'api_key_ooba',
+});
+
+/**
+ * `SECRET_KEYS` entry holding connection type `type`'s keys.
+ * @param {string} type
+ * @param {Record<string, unknown>} values by setting name; a missing setting reads as its default
+ * @returns {string}
+ */
+export function secretKeyOfType(type, values) {
+    const stated = SECRET_KEYS_OF_TYPE[type];
+    if (stated === undefined) return `api_key_${type}`;
+    if (typeof stated === 'string') return stated;
+    const decider = Object.hasOwn(values, stated.by) ? values[stated.by] : schemaOf(stated.by)?.default;
+    return stated.keys[String(decider)] ?? Object.values(stated.keys)[0];
+}
+
 /** Model key under `oai_settings`, by chat completion source. */
 const CHAT_MODEL_KEYS = Object.freeze({
     openai: 'openai_model', claude: 'claude_model', openrouter: 'openrouter_model', ai21: 'ai21_model',

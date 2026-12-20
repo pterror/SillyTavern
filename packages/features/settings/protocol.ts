@@ -12,6 +12,7 @@ import type {
     Predicate,
     SettingData,
     ShownSetting,
+    Source,
     Tag,
     Text,
 } from './settings-index.js';
@@ -19,8 +20,9 @@ import type {
 export type { Predicate, Text };
 
 // How the drawers draw a field: `choice` as radio buttons (a drawer field with `inputs`), `select` as a list,
-// `text` as a text area, `json` as a text area holding JSON.
-export type FieldKind = 'range' | 'number' | 'checkbox' | 'select' | 'choice' | 'text' | 'json';
+// `text` as a text area, `json` as a text area holding JSON, `pick` as a searchable list of its source's options
+// that also takes a typed value.
+export type FieldKind = 'range' | 'number' | 'checkbox' | 'select' | 'choice' | 'text' | 'json' | 'pick';
 
 // A shown setting the panels can draw, with its drawer bindings (public/scripts/drawer-fields.js).
 // `path`: its first page path, for the drawers' bindings; absent if upstream has none. `id`: element id. `excludes`:
@@ -46,6 +48,9 @@ export type Field = Omit<DrawerField, 'element'> & {
     monospace?: true;
     excludes?: string;
     generic?: true;
+    // `pick`: where the options come from, and whether the value is a list of them.
+    source?: Source;
+    many?: true;
 };
 
 export type SamplerSelect = { manual: boolean; visible: readonly string[] };
@@ -71,7 +76,9 @@ const isShown = (data: SettingData): data is ShownSetting => data.label !== unde
 function drawn(
     control: Control,
     radios: boolean,
-): Pick<Field, 'kind' | 'min' | 'max' | 'step' | 'whole' | 'limit' | 'options' | 'monospace'> | undefined {
+):
+    | Pick<Field, 'kind' | 'min' | 'max' | 'step' | 'whole' | 'limit' | 'options' | 'monospace' | 'source' | 'many'>
+    | undefined {
     switch (control.kind) {
         case 'range':
             return {
@@ -98,9 +105,8 @@ function drawn(
             return { kind: 'text' };
         case 'code':
             return control.language === 'json' ? { kind: 'json' } : { kind: 'text', monospace: true };
-        // A model is entered by its id; no input lists what the other picks choose among.
         case 'pick':
-            return control.from === 'models' ? { kind: 'text' } : undefined;
+            return { kind: 'pick', source: control.from, ...(control.many ? { many: true } : {}) };
         case 'color':
         case 'list':
         case 'editor':
@@ -197,6 +203,27 @@ export const SAMPLER_NAMES: readonly string[] = [
 ].sort();
 
 export const VIEW = 'settings';
+// What the settings at the tab's range give from outside: `LiveView`.
+export const LIVE_VIEW = 'settings.live';
+
+export type PickOption = { value: string; label: string };
+
+// `options`: none until fetched. `edits`: the source saves a typed value as a new option, and renames and removes
+// options (`settings.pick.*`).
+export type PickList = { options: readonly PickOption[] | null; edits: boolean };
+
+export type ConnectionStatus =
+    | { state: 'checking' }
+    | { state: 'ok'; model: string | null }
+    | { state: 'failed'; error: string }
+    | { state: 'skipped' };
+
+// `picks`: by setting name, for the picks shown under the tab's connection. `status`: the connection's, shown on page
+// tag `tag`'s page; null when the app has no status check.
+export type LiveView = {
+    picks: Record<string, PickList>;
+    status: { tag: string; status: ConnectionStatus } | null;
+};
 
 // Cascade levels, broadest first. `group` and `character` share a position since a tab has
 // at most one chat owner. Each preset is its own level `preset:<key>`, placed where the cascade reads it: by default
@@ -381,6 +408,14 @@ export const actions = {
     }),
     'settings.statements.add': v.object({ statement, level: v.optional(presetLevel) }),
     'settings.samplers.import': v.record(v.string(), v.object({ manual: v.boolean(), visible: v.array(v.string()) })),
+    // A typed value of pick `setting` saved by its source as a new option, which is then set like `settings.set`.
+    'settings.pick.create': v.object({ setting: v.string(), level: v.custom<Level>(isLevel), value: v.string() }),
+    'settings.pick.rename': v.object({
+        setting: v.string(),
+        value: v.string(),
+        label: v.pipe(v.string(), v.minLength(1)),
+    }),
+    'settings.pick.remove': v.object({ setting: v.string(), value: v.string() }),
 } satisfies ActionSchemas;
 
 const pathSettings = new Map(
@@ -413,5 +448,10 @@ export function errorOf(field: Field, value: unknown, range: Range): string | nu
             return (field.options ?? []).some((option) => option.value === value)
                 ? null
                 : `${field.label} isn’t a valid choice.`;
+        case 'pick':
+            if (field.many !== true) return typeof value === 'string' ? null : `${field.label} must be text.`;
+            return Array.isArray(value) && value.every((each) => typeof each === 'string')
+                ? null
+                : `${field.label} must be a list of texts.`;
     }
 }

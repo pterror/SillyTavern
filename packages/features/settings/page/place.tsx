@@ -10,6 +10,7 @@ import {
     FieldBlock,
     JsonArea,
     NumberBox,
+    PickBox,
     Radio,
     Select,
     Slider,
@@ -188,6 +189,8 @@ function Control(props: { state: FieldState; variant: Variant; disabled?: boolea
             );
         case 'choice':
             return <ChoiceField state={props.state} />;
+        case 'pick':
+            return <PickBox field={props.state} />;
     }
 }
 
