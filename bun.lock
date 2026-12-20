@@ -918,7 +918,7 @@
 
     "@pterror/interact-bindings": ["@pterror/interact-bindings@vendor/interact/pterror-interact-bindings-0.0.0.tgz", {}, "sha512-1Y8AdzlDQw4eXn6G4jjWKMzkxiWTz+WvX9tk7bDZXzwfSuYg/OHa9Ne7HrbDTeYtB1T4/xCHAwR7nmkoCX010w=="],
 
-    "@pterror/interact-dom": ["@pterror/interact-dom@vendor/interact/pterror-interact-dom-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-9gnvGTSBjaPJmA54Rzj7+5U19eN9Qx1BTIqykcP33VoUTZkks4W2fMZ9s6/4lBKyRDteQh5fB5Ncc0Ujbk9PLA=="],
+    "@pterror/interact-dom": ["@pterror/interact-dom@vendor/interact/pterror-interact-dom-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-dYEPgNkFmRCATItMwQ8YAYzKVOt1Oyjn4pifMuiClMlulKfQ5lAlkhxfqvZ/xmxFlc/voelYszMSCQiANlTnAg=="],
 
     "@pterror/interact-keybinds": ["@pterror/interact-keybinds@vendor/interact/pterror-interact-keybinds-0.1.0.tgz", {}, "sha512-Yv6hF4qM02TxVEtMXaTAlo+XpIkaWX6MMJf6otdJtZ/SKLZ/DLmEaGXyblev782sTQnLemcBLjWPmLK8SrcmTg=="],
 
