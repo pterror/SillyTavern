@@ -7,7 +7,7 @@ import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsFeature } from '@st/backgrounds/server';
 import { settingsFeature } from '@st/settings/server';
-import { FULL_RANGE, PLACES, SETTINGS_PAGES } from '@st/settings/protocol';
+import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, VIEW } from '@st/settings/protocol';
 import { presetsFeature } from '@st/presets/server';
 import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
@@ -285,9 +285,35 @@ const backgroundPorts = {
     range: context => settings.tabRange(context),
 };
 
-export const SETTINGS_VIEWS = ['settings', 'presets'];
+// LIVE_VIEW holds the connection status check, which a settings write outside the settings feature's actions changes
+// too; its results are kept by settings key, so a re-read with unchanged settings checks nothing again.
+export const SETTINGS_VIEWS = [VIEW, LIVE_VIEW, PRESETS_VIEW];
 
-export const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
+const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
+
+/** Settings routes outside the UI actions, with the views their writes change. @type {[RegExp, string[]][]} */
+const OLD_WRITES = [
+    [/^\/api\/presets\/(save|rename|delete|save-partial)$/, SETTINGS_VIEWS],
+    [/^\/api\/settings\/(save|save-partial)$/, [...SETTINGS_VIEWS, ...WORLD_LIST_VIEWS]],
+];
+
+/**
+ * Middleware: marks the views a settings write changes, for the settings routes outside the UI actions and for
+ * settings changes a request carried (`carriedSettings`, reported in `X-ST-Settings-Saved`).
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @param {import('express').NextFunction} next
+ */
+export function markSettingsWrites(request, response, next) {
+    if (request.method !== 'POST' || !request.user) return next();
+    const written = OLD_WRITES.find(([route]) => route.test(request.path))?.[1];
+    response.on('finish', () => {
+        if (response.statusCode >= 400) return;
+        const views = written ?? (response.getHeader('X-ST-Settings-Saved') === undefined ? undefined : SETTINGS_VIEWS);
+        if (views) ui.changed(uiUser(request), views);
+    });
+    next();
+}
 
 /**
  * @param {import('@st/protocol').ChatOwner | null} owner

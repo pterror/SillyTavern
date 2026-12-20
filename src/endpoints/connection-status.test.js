@@ -8,7 +8,7 @@ const { router: chatCompletionsRouter } = await import('./backends/chat-completi
 const { router: textCompletionsRouter } = await import('./backends/text-completions.js');
 const { router: koboldRouter } = await import('./backends/kobold.js');
 const { router: tokenizersRouter } = await import('./tokenizers.js');
-const { rememberModelLists } = await import('../ui-wiring.js');
+const { markSettingsWrites, rememberModelLists, ui } = await import('../ui-wiring.js');
 const { modelListOf } = await import('../model-lists.js');
 const { koboldCppAt, rememberKoboldFlavor } = await import('../backend-status.js');
 const { writeAllSettings, readAllSettings } = await import('../settings-store.js');
@@ -185,5 +185,38 @@ test('KoboldAI pick saved as shown until detection overrides', async () => {
         assert.equal(koboldCppAt(url), true, 'unchanged pick keeps detected type');
     } finally {
         await user.close();
+    }
+});
+
+test('markSettingsWrites: a settings write outside the UI actions marks settings.live, which holds the status check', async () => {
+    // The page shows the status of the connection it last read settings.live for; unmarked, a connection saved by
+    // /api/settings/save-partial keeps the previous connection's status.
+    const marked = [];
+    const changed = ui.changed;
+    ui.changed = (_user, keys) => { marked.push([...keys]); };
+    const writes = express();
+    writes.use((req, _res, next) => {
+        // @ts-ignore
+        req.user = { directories, profile: { handle: 'u' } };
+        next();
+    });
+    writes.use(markSettingsWrites);
+    writes.post('/api/settings/save-partial', (_req, res) => res.send({ result: 'ok' }));
+    writes.post('/carried', (_req, res) => res.setHeader('X-ST-Settings-Saved', '{}').send({}));
+    writes.post('/plain', (_req, res) => res.send({}));
+    const server = writes.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    const address = /** @type {import('node:net').AddressInfo} */ (server.address());
+    try {
+        for (const route of ['/api/settings/save-partial', '/carried', '/plain']) {
+            await fetch(`http://127.0.0.1:${address.port}${route}`, { method: 'POST' });
+        }
+        await new Promise(resolve => setTimeout(resolve, 50));
+        assert.equal(marked.length, 2, 'only the two settings writes');
+        for (const keys of marked) assert.ok(keys.includes('settings.live') && keys.includes('settings'), JSON.stringify(keys));
+    } finally {
+        ui.changed = changed;
+        server.closeAllConnections?.();
+        await new Promise(resolve => server.close(resolve));
     }
 });
