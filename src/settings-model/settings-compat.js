@@ -7,7 +7,8 @@ import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, readAlong, resolveField, singleOf, singles, singlesOf } from '../settings-cascade.js';
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
 import { sectionsOf } from './upstream-files.js';
-import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
+import { CONVERTED_SETTINGS, choiceByName, valueFromUpstream } from '../../public/scripts/upstream-values.js';
+import { sameColor } from '../../public/scripts/css-color.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { BIAS_SUFFIX, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
 import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
@@ -194,11 +195,16 @@ function drop(object, path) {
 }
 
 /**
+ * Whether two values of setting `id` mean the same: a color setting's by color value, a coded choice's by name
+ * (upstream's number or ours), anything else by JSON. So a notation never makes a statement of its own.
+ * @param {string} id
  * @param {unknown} a
  * @param {unknown} b
  */
-function same(a, b) {
-    return a === b || JSON.stringify(a) === JSON.stringify(b);
+export function same(id, a, b) {
+    if (a === b) return true;
+    if (schemaOf(id)?.control?.kind === 'color' && typeof a === 'string' && typeof b === 'string') return sameColor(a, b);
+    return JSON.stringify(choiceByName(id, a)) === JSON.stringify(choiceByName(id, b));
 }
 
 /**
@@ -778,8 +784,8 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         const paths = pagePathsOf(name);
         if (paths.length > 1 && schemaOf(name)?.connection !== 'model' && schemaOf(name)?.connection !== 'url' && schemaOf(name)?.connection !== 'type') {
             const was = statedBefore[name] ?? schemaOf(name)?.default;
-            const changed = paths.map(path => at(settings, path)).find(value => value !== undefined && !same(value, was));
-            if (changed !== undefined && same(connection[name], was)) connection[name] = changed;
+            const changed = paths.map(path => at(settings, path)).find(value => value !== undefined && !same(name, value, was));
+            if (changed !== undefined && same(name, connection[name], was)) connection[name] = changed;
         }
         for (const path of paths) drop(settings, path);
     }
@@ -790,7 +796,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     /** True if `value` needs no user statement: a switched-on preset gives it, or it's the default and the user hadn't stated it. */
     const given = (/** @type {string} */ id, /** @type {unknown} */ value) => {
         const resolved = resolveField(places, id, catalog);
-        return same(resolved.value, value) && (resolved.level === PRESET_LEVEL || (resolved.from === 'default' && !Object.hasOwn(stated, id)));
+        return same(id, resolved.value, value) && (resolved.level === PRESET_LEVEL || (resolved.from === 'default' && !Object.hasOwn(stated, id)));
     };
     /** @type {Set<string>} */
     const seen = new Set();
@@ -810,7 +816,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     const presetDiffers = (/** @type {string} */ id) => {
         const resolved = resolveField(places, id, catalog);
         const shipped = schemaOf(id)?.default;
-        return resolved.level === PRESET_LEVEL && (shipped === undefined || !same(resolved.value, shipped));
+        return resolved.level === PRESET_LEVEL && (shipped === undefined || !same(id, resolved.value, shipped));
     };
     const { order, along } = readAlong(places, ANY_SETTING, catalog);
     for (const place of along.map(index => order.read[index]).filter(place => place.level === PRESET_LEVEL)) {
@@ -922,7 +928,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
     const user = /** @type {UserModel['user']} */ ({
         level: 'user',
         statements: changed(kept, {
-            set: Object.fromEntries(Object.entries(values).filter(([id, value]) => !Object.hasOwn(had, id) || !same(had[id], value))),
+            set: Object.fromEntries(Object.entries(values).filter(([id, value]) => !Object.hasOwn(had, id) || !same(id, had[id], value))),
             delete: Object.keys(had).filter(id => !Object.hasOwn(values, id) && !(schemaOf(id)?.view === true && pagePathsOf(id).length === 0) && !UNCONVERTED_SETTINGS.includes(id)),
         }),
     });

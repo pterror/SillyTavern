@@ -34,6 +34,7 @@ import { PAGE_SETTINGS } from './page-setting-names.js';
 import { pageDefaults, pagePathsOf } from './setting-schemas.js';
 import { THEME_TOASTR_POSITION } from './settings.js';
 import { strictContainer } from './strict-settings.js';
+import { sameColor } from './css-color.js';
 
 const MESSAGE_SOUND = 'play_message_sound';
 const MESSAGE_SOUND_UNFOCUSED = 'play_sound_unfocused';
@@ -556,25 +557,6 @@ export function themeFromServer(theme) {
         if (type) applyThemeColor(type);
         if (action) action(oldValue, newValue);
     }
-}
-
-/**
- * Compares two CSS colors. rgb()/rgba() compare by channel, with missing alpha as 1; other forms compare as strings.
- * @param {unknown} a
- * @param {unknown} b
- * @returns {boolean}
- */
-function sameColor(a, b) {
-    const parts = (/** @type {unknown} */ color) => {
-        const match = typeof color === 'string' ? /^\s*rgba?\(([^)]*)\)\s*$/i.exec(color) : null;
-        if (!match) return null;
-        const values = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
-        if (values.length < 3 || values.length > 4 || values.some(Number.isNaN)) return null;
-        return [values[0], values[1], values[2], values[3] ?? 1];
-    };
-    const [x, y] = [parts(a), parts(b)];
-    if (!x || !y) return a === b;
-    return x.every((value, i) => Math.abs(value - y[i]) < (i === 3 ? 0.005 : 0.5));
 }
 
 /**

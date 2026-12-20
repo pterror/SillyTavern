@@ -2351,25 +2351,25 @@ export const THEME_MAIN_TEXT_COLOR = setting('theme/main_text_color', {
     label: text`Text`,
     control: color(),
     tags: ['appearance', 'colors'],
-    default: 'rgb(220, 220, 210)',
+    default: 'rgba(220, 220, 210, 1)',
 });
 export const THEME_ITALICS_TEXT_COLOR = setting('theme/italics_text_color', {
     label: text`Italics`,
     control: color(),
     tags: ['appearance', 'colors'],
-    default: 'rgb(145, 145, 145)',
+    default: 'rgba(145, 145, 145, 1)',
 });
 export const THEME_UNDERLINE_TEXT_COLOR = setting('theme/underline_text_color', {
     label: text`Underlined text`,
     control: color(),
     tags: ['appearance', 'colors'],
-    default: 'rgb(188, 231, 207)',
+    default: 'rgba(188, 231, 207, 1)',
 });
 export const THEME_QUOTE_TEXT_COLOR = setting('theme/quote_text_color', {
     label: text`Quotes`,
     control: color(),
     tags: ['appearance', 'colors'],
-    default: 'rgb(225, 138, 36)',
+    default: 'rgba(225, 138, 36, 1)',
 });
 export const THEME_MACRO_COLORS = setting('theme/macro_colors', {
     label: text`Macros`,
@@ -2393,19 +2393,19 @@ export const THEME_USER_MES_BLUR_TINT_COLOR = setting('theme/user_mes_blur_tint_
     label: text`Your messages`,
     control: color(),
     tags: ['appearance', 'colors'],
-    default: 'rgba(0, 0, 0, 0.3)',
+    default: 'rgba(30, 30, 30, 0.9)',
 });
 export const THEME_BOT_MES_BLUR_TINT_COLOR = setting('theme/bot_mes_blur_tint_color', {
     label: text`Character messages`,
     control: color(),
     tags: ['appearance', 'colors'],
-    default: 'rgba(60, 60, 60, 0.3)',
+    default: 'rgba(30, 30, 30, 0.9)',
 });
 export const THEME_SHADOW_COLOR = setting('theme/shadow_color', {
     label: text`Text shadow`,
     control: color(),
     tags: ['appearance', 'colors'],
-    default: 'rgba(0, 0, 0, 0.5)',
+    default: 'rgba(0, 0, 0, 1)',
 });
 export const THEME_SHADOW_WIDTH = setting('theme/shadow_width', {
     label: text`Text shadow width`,

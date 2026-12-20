@@ -123,13 +123,24 @@ const withPositions = (prompts, position) => (Array.isArray(prompts)
     : prompts);
 
 /**
+ * A setting value of a coded choice (UPSTREAM_CODES) by its name: upstream's code becomes ours. Other settings' values
+ * pass through.
+ * @param {string} name setting name
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+export function choiceByName(name, value) {
+    return Object.hasOwn(UPSTREAM_CODES, name) ? codeFromUpstream(UPSTREAM_CODES[name], value) : value;
+}
+
+/**
  * Converts a setting value from upstream's encoding to ours. Values already ours, or unknown, pass through.
  * @param {string} name setting name
  * @param {unknown} value
  * @returns {unknown}
  */
 export function valueFromUpstream(name, value) {
-    if (Object.hasOwn(UPSTREAM_CODES, name)) return codeFromUpstream(UPSTREAM_CODES[name], value);
+    if (Object.hasOwn(UPSTREAM_CODES, name)) return choiceByName(name, value);
     if (name === CHAT_PROMPT_ORDER.name || name === CONTEXT_PROMPT_ORDER.name) return promptsFromUpstream(orderFromUpstream(value));
     if (name === CHAT_PROMPTS.name) return promptsFromUpstream(withPositions(value, position => codeFromUpstream(UPSTREAM_INJECTION_POSITIONS, position)));
     if (name === CONTEXT_PROMPTS.name) return promptsFromUpstream(value);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { TYPE } from '../library-codes.js';
-import { DEAD_PATHS, assemble, catalogOf, importUpstream, lostLeaves, modelOf, unitOfPath, upstreamBiasKeys } from './settings-compat.js';
+import { DEAD_PATHS, assemble, catalogOf, importUpstream, lostLeaves, modelOf, same, unitOfPath, upstreamBiasKeys } from './settings-compat.js';
 import { holdsSection, presetOf, presetsFromFiles, presetsIn, switchStatement } from './presets.js';
 import { nameIs, resolveField, singlesOf, switchesOf } from '../settings-cascade.js';
 import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
@@ -286,6 +286,30 @@ test('the shipped settings select no preset, template or theme', () => {
     assert.deepEqual(on.filter(preset => Object.keys(singlesOf(preset)).some(name => name !== 'chat/logit_bias')).map(p => p.name), []);
 });
 
+test('same compares a color setting by color, a coded choice by name, others by JSON', () => {
+    assert.ok(same('theme/main_text_color', 'rgba(220, 220, 210, 1)', 'rgb(220, 220, 210)'));
+    assert.ok(same('theme/main_text_color', '#dcdcd2', 'rgb(220 220 210 / 100%)'));
+    assert.ok(!same('theme/main_text_color', 'rgba(220, 220, 210, 0.5)', 'rgb(220, 220, 210)'));
+    assert.ok(same('theme/avatar_style', 0, 'circle'));
+    assert.ok(same('theme/avatar_style', '0', 'circle'));
+    assert.ok(!same('theme/avatar_style', 1, 'circle'));
+    assert.ok(same('theme/border_color', { $default: true }, { $default: true }));
+    assert.ok(same('theme/macro_colors', { scheme: 'spread' }, { scheme: 'spread' }));
+    assert.ok(!same('chat/temperature', '1', 1));
+});
+
+test('the shipped settings and a page in another notation state no theme setting', () => {
+    const model = imported(structuredClone(SHIPPED_FILE));
+    const theme = (/** @type {{ statements: any[] }} */ user) => Object.keys(singlesOf(user)).filter(name => name.startsWith('theme/'));
+    assert.deepEqual(theme(model.user), []);
+    const files = model.entities.filter(e => e.type === TYPE.preset);
+    const { settings } = assemble(model);
+    settings.power_user.main_text_color = 'rgba(220, 220, 210, 1)';
+    settings.power_user.avatar_style = 0;
+    const saved = modelOf(settings, { presets: presetsIn(files), newKey: keys(), statements: model.user.statements });
+    assert.deepEqual(theme(saved.user), []);
+});
+
 test('suffixes same-named presets across sections; switches on upstream choices', () => {
     const model = imported(structuredClone(SHIPPED));
     const names = model.entities.filter(e => e.type === TYPE.preset).map(e => presetOf(e).name);
@@ -334,6 +358,7 @@ test('stores live values the preset lacks as overrides', () => {
 test('drops selection of missing preset; values kept as overrides', () => {
     const settings = structuredClone(SHIPPED);
     settings.power_user.theme = 'Gone';
+    settings.power_user.main_text_color = 'rgba(1, 2, 3, 1)';
     const { model, back } = roundTrip(settings);
     assert.equal(selected(model).theme, undefined);
     assert.ok(model.warnings.some(w => w.includes('"Gone"')));
