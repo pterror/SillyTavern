@@ -35,6 +35,7 @@ export async function sources(): Promise<string[]> {
         ...Object.values(LIBRARIES),
         UI_ROOT,
         path.resolve(UI_ROOT, '../page'),
+        path.resolve(UI_ROOT, '../kit'),
         path.resolve(UI_ROOT, '../protocol'),
         path.resolve(UI_ROOT, '../tsconfig.base.json'),
         ...features,

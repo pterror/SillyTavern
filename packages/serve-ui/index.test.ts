@@ -271,6 +271,7 @@ test('hashes every build input and no installed, built or test file', async () =
             'tsconfig.base.json',
             'ui/tsconfig.json',
             'page/tsconfig.json',
+            'kit/src/style.css',
             'protocol/package.json',
             'serve-ui/index.ts',
         ]),
