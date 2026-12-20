@@ -173,10 +173,6 @@
     margin-inline-end: calc(-1 * var(--tags-gap));
 }
 
-#tagList.tags {
-    margin: 5px 0;
-}
-
 .tags.tags_inline {
     opacity: 0.6;
     column-gap: 0.2rem;

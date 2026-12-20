@@ -1,4 +1,4 @@
-import { chooseTag, openTagManager, retype, tagList, tagRow } from './tag-manager-utils.js';
+import { chooseTag, openTagManager, retype, tagList, tagRow, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
@@ -235,7 +235,7 @@ test.describe('/api/tags/changes from another tab', () => {
             const tagged = await createTaggedCharacter(other, 'TagOtherTabsRetry', [first, second]);
             await loadApp(page);
             await selectCharacter(page, tagged);
-            await expect(page.locator('#tagList')).toBeAttached();
+            await expect(tagsField(page)).toBeAttached();
             let failed = 0;
             await page.route('**/api/tags/changes', async (route) => {
                 if (failed === 0) {
