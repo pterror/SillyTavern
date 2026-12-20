@@ -49,9 +49,9 @@ test.describe('world tools', () => {
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: 'Activation settings…' }).click();
         const panel = pane(page).getByRole('dialog', { name: 'Activation settings' });
-        const control = panel.getByRole('combobox', { name: 'Insertion strategy' });
+        const control = panel.getByRole('combobox', { name: 'Insertion order' });
         await expect(control).toHaveAttribute('id', 'wi_character_strategy');
-        await panel.locator('.wi-settings-name').getByText('Insertion strategy', { exact: true }).click();
+        await panel.locator('.wi-settings-name').getByText('Insertion order', { exact: true }).click();
         await expect(control).toBeFocused();
         await expect(control).toHaveAttribute('aria-expanded', 'true');
         await control.press('g');
