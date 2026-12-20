@@ -9,7 +9,12 @@ import type { View } from '../src/view.ts';
 export { nameOf, press, settle, type } from '../src/testing.ts';
 
 /** Mounts kit content with a translation the test can switch. */
-export function mount(draw: () => JSX.Element, commands: Readonly<Record<string, KitCommand>> = {}) {
+// `services`: what the root gives the kit besides words and commands (`userText`).
+export function mount(
+    draw: () => JSX.Element,
+    commands: Readonly<Record<string, KitCommand>> = {},
+    services: Pick<Kit, 'userText'> = {},
+) {
     const host = document.createElement('div');
     document.body.append(host);
     const [translations, setTranslations] = createSignal<Readonly<Record<string, string>>>({});
@@ -18,6 +23,7 @@ export function mount(draw: () => JSX.Element, commands: Readonly<Record<string,
         locale: 'en',
         keys: (command) => (command in commands ? 'Ctrl+K' : undefined),
         command: (command) => commands[command],
+        ...services,
     };
     const dispose = render(() => <KitProvider value={kit}>{draw()}</KitProvider>, host);
     flush();

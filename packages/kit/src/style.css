@@ -502,6 +502,37 @@
         white-space: nowrap;
     }
 
+    [data-kit='shortcut'] {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: var(--st-space-2);
+    }
+
+    [data-kit='shortcut'] [data-part='binding'] {
+        display: inline-flex;
+        gap: 0.2em;
+    }
+
+    [data-kit='collection'] [data-part='item'] {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        gap: var(--st-space-2);
+    }
+
+    [data-kit='collection'] [data-part='meta'] {
+        margin-inline-start: auto;
+        color: var(--st-muted);
+    }
+
+    [data-kit='user-text'][data-plain] {
+        white-space: pre-wrap;
+    }
+
+    [data-kit='section'] > [data-part='title']:focus {
+        outline: none;
+    }
+
     [data-kit='facts'] {
         display: grid;
         grid-template-columns: max-content 1fr;

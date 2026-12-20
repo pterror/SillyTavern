@@ -3,7 +3,7 @@
 // assigns each implementation to its declaration here, so the kit's program checks that they agree.
 
 import type { Accessor } from 'solid-js';
-import type { Text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
 
 declare const VIEW_TYPE: unique symbol;
 /** What a JSX expression is in app code: only kit components make one. */
@@ -32,6 +32,7 @@ export type IconName =
     | 'error'
     | 'help'
     | 'info'
+    | 'menu'
     | 'more'
     | 'ok'
     | 'refresh'
@@ -53,10 +54,24 @@ export type Stop = { readonly id: string; readonly label: Text };
 type Children = { children?: Child };
 
 export type GridProps = { of?: 'card' | 'thumbnail' | undefined; children?: Child };
-export type SplitProps = { list: Child; detail?: Child; onBack?: (() => void) | undefined };
+export type SplitProps = {
+    list: Child;
+    detail?: Child;
+    /** The pane a narrow container shows; by default the detail while there is one. */
+    narrow?: 'list' | 'detail' | undefined;
+    /** In a narrow container showing the detail, a button that calls this; labeled `backLabel` (default "Back"). */
+    onBack?: (() => void) | undefined;
+    backLabel?: Text | undefined;
+};
+/** `resetOn`: when it changes, the region scrolls back to its top. */
+export type ScrollProps = { resetOn?: unknown; children?: Child };
+/** Where a kit part takes focus when asked, from `focusable()`: given to the part's `focus` prop. */
+export type Focusable = { readonly focus: () => void };
 export type PageProps = { title: Text; actions?: Child; status?: Child; children?: Child };
 export type SectionProps = {
     title: Text;
+    /** Focusing it focuses the heading and scrolls the section into view. */
+    focus?: Focusable | undefined;
     collapsible?: boolean | undefined;
     open?: boolean | undefined;
     onOpenChange?: ((open: boolean) => void) | undefined;
@@ -90,6 +105,7 @@ export type SwitchProps = {
 export type TextFieldProps = {
     label?: Text | undefined;
     kind?: 'text' | 'search' | 'secret' | undefined;
+    focus?: Focusable | undefined;
     value: string;
     placeholder?: Text | undefined;
     disabled?: boolean | undefined;
@@ -202,6 +218,25 @@ export type StatusProps = {
 export type HelpProps = { about: Text; text: Text };
 export type NoteProps = { text: Text };
 export type Fact = { readonly label: Text; readonly value: Child };
+/** A binding as its parts, each drawn as a key: `[['Ctrl', 'K'], ['Alt', 'Up']]`. */
+export type ShortcutProps = { bindings: readonly (readonly string[])[] };
+export type ItemProps = { readonly title: Text; readonly meta?: Text | undefined };
+export type CollectionProps = {
+    label: Text;
+    items: readonly string[];
+    item: (id: string) => ItemProps;
+    /** The one item selected, if any; choosing one calls `onSelect`. */
+    selected?: string | null | undefined;
+    onSelect?: ((id: string) => void) | undefined;
+};
+declare const MARKDOWN: unique symbol;
+/**
+ * Markdown written in code, from `markdown`: its static parts are markdown; its holes are words in it, a Text
+ * translated, Data as it is, a number by the locale, each escaped so it reads as text, not markup.
+ */
+export type Markdown = { readonly [MARKDOWN]: true };
+/** `source`: markdown, drawn as chat draws a message: user content (Data), or markdown written in code. */
+export type UserTextProps = { source: Data | Markdown };
 export type FactsProps = { facts: readonly Fact[] };
 /** `at`: milliseconds since the epoch. */
 export type RelativeTimeProps = { at: number };
@@ -213,7 +248,7 @@ export declare const Row: (props: Children) => View;
 export declare const Push: (props: Children) => View;
 export declare const Grid: (props: GridProps) => View;
 export declare const Split: (props: SplitProps) => View;
-export declare const Scroll: (props: Children) => View;
+export declare const Scroll: (props: ScrollProps) => View;
 export declare const Page: (props: PageProps) => View;
 export declare const Section: (props: SectionProps) => View;
 export declare const Form: (props: FormProps) => View;
@@ -236,6 +271,17 @@ export declare const Status: (props: StatusProps) => View;
 export declare const Help: (props: HelpProps) => View;
 export declare const Note: (props: NoteProps) => View;
 export declare const Facts: (props: FactsProps) => View;
+export declare const Shortcut: (props: ShortcutProps) => View;
+export declare const Collection: (props: CollectionProps) => View;
+export declare const UserText: (props: UserTextProps) => View;
+export declare const markdown: (strings: TemplateStringsArray, ...holes: readonly (Text | Data | number)[]) => Markdown;
+/** A handle a kit part's `focus` prop takes, to focus the part later (a command's action, a choice elsewhere). */
+export declare const focusable: () => Focusable;
+/**
+ * Whether `query` (trimmed, ignoring case) is in the texts as the locale words them; empty matches everything. App
+ * code never holds a translated string, so searching words on screen goes through this.
+ */
+export declare const useTextMatch: () => (query: string, ...texts: readonly (Text | Data)[]) => boolean;
 export declare const RelativeTime: (props: RelativeTimeProps) => View;
 export declare const Badge: (props: BadgeProps) => View;
 export declare const Link: (props: LinkProps) => View;

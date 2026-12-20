@@ -1,9 +1,11 @@
 // The kit as app code sees it: every component hands out a View, and every prop that reaches the screen is a Text.
 import { Button as DrawButton } from './button.tsx';
 import { ChipsField as DrawChipsField } from './chips-field.tsx';
+import { Collection as DrawCollection } from './collection.tsx';
 import { ColorField as DrawColorField } from './color-field.tsx';
 import { Facts as DrawFacts, RelativeTime as DrawRelativeTime } from './facts.tsx';
 import { Field as DrawField } from './field.tsx';
+import { focusable as makeFocusable } from './focus.ts';
 import { Help as DrawHelp } from './help.tsx';
 import {
     Form as DrawForm,
@@ -26,8 +28,11 @@ import { Status as DrawStatus } from './status.tsx';
 import { Switch as DrawSwitch } from './switch.tsx';
 import { TextEditor as DrawTextEditor } from './text-editor.tsx';
 import { TextField as DrawTextField } from './text-field.tsx';
+import { UserText as DrawUserText, markdown as markdownTag } from './user-text.tsx';
 import { Badge as DrawBadge, Link as DrawLink, Note as DrawNote } from './note.tsx';
 import { whenShown as platformWhenShown } from './platform.ts';
+import { useTextMatch as textMatch } from './search.ts';
+import { Shortcut as DrawShortcut } from './shortcut.tsx';
 import { component } from './view.ts';
 import type * as Api from './api.ts';
 
@@ -65,6 +70,12 @@ export const Help: typeof Api.Help = component(DrawHelp);
 export const Note: typeof Api.Note = component(DrawNote);
 export const Facts: typeof Api.Facts = component(DrawFacts);
 export const RelativeTime: typeof Api.RelativeTime = component(DrawRelativeTime);
+export const Shortcut: typeof Api.Shortcut = component(DrawShortcut);
+export const Collection: typeof Api.Collection = component(DrawCollection);
+export const UserText: typeof Api.UserText = component(DrawUserText);
+export const markdown: typeof Api.markdown = markdownTag;
+export const focusable: typeof Api.focusable = makeFocusable;
+export const useTextMatch: typeof Api.useTextMatch = textMatch;
 export const Badge: typeof Api.Badge = component(DrawBadge);
 export const Link: typeof Api.Link = component(DrawLink);
 

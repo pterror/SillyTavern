@@ -5,6 +5,7 @@ import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { sent } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
+import { focusesBy } from './focus.ts';
 import { useTextString } from './text.tsx';
 import type { TextFieldProps } from './api.ts';
 
@@ -20,6 +21,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
     const string = useTextString();
     const kind = () => props.kind ?? 'text';
     const [draft, setDraft] = createSignal(() => props.value);
+    let field: HTMLSpanElement | undefined;
+    focusesBy(props.focus, () => field?.querySelector('input')?.focus());
     const commit = () => {
         const typed = draft();
         if (typed === props.value) return;
@@ -37,7 +40,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
     };
     return (
         <Standalone state={control} kit="text-field">
-            <span data-kind={kind()}>
+            <span data-kind={kind()} ref={(element) => (field = element)}>
                 <InteractTextField
                     {...{
                         get value() {

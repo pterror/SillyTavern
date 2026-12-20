@@ -1,0 +1,61 @@
+import { createEffect, onCleanup } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { isText } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
+import { useKit, useTextString } from './text.tsx';
+import type { UserTextReader } from './text.tsx';
+import type { Markdown, UserTextProps } from './api.ts';
+
+export type { Markdown } from './api.ts';
+
+const MARKDOWN = Symbol.for('st.markdown');
+
+type Written = { readonly [MARKDOWN]: true; readonly strings: readonly string[]; readonly holes: readonly Hole[] };
+type Hole = Text | Data | number;
+
+// Markdown's punctuation, escaped so a word reads as itself (CommonMark: any ASCII punctuation may be escaped).
+const PUNCTUATION = /[!-/:-@[-`{-~]/g;
+const escaped = (word: string): string => word.replaceAll(PUNCTUATION, '\\$&');
+
+/** Markdown written in code; each hole is escaped where it is drawn. */
+export function markdown(strings: TemplateStringsArray, ...holes: readonly Hole[]): Markdown {
+    const written: Written = { [MARKDOWN]: true, strings: [...strings], holes: [...holes] };
+    return Object.freeze(written) as unknown as Markdown;
+}
+
+const isWritten = (source: unknown): source is Written =>
+    typeof source === 'object' && source !== null && Reflect.get(source, MARKDOWN) === true;
+
+/** The markdown source of `source`, its holes worded by `word`. */
+export function sourceOf(source: Data | Markdown, word: (hole: Text | number) => string): string {
+    if (!isWritten(source)) return source as Data;
+    return source.strings.reduce((out, part, at) => {
+        const hole = source.holes[at - 1];
+        const shown = hole === undefined ? '' : typeof hole === 'string' ? hole : word(hole);
+        return `${out}${escaped(shown)}${part}`;
+    });
+}
+
+/**
+ * Markdown drawn for reading, as chat draws a message: by the root's reader (`Kit.userText`), so chat's grammar,
+ * rules and HTML policy apply; without one, the source as it is.
+ */
+export function UserText(props: UserTextProps): JSX.Element {
+    const kit = useKit();
+    const string = useTextString();
+    const numbers = () => new Intl.NumberFormat(kit.locale);
+    const source = () => sourceOf(props.source, (hole) => (isText(hole) ? string(hole) : numbers().format(hole)));
+    const reader = kit.userText;
+    if (reader === undefined)
+        return (
+            <div data-kit="user-text" data-plain="">
+                {source()}
+            </div>
+        );
+    let drawn: UserTextReader | undefined;
+    createEffect(source, (now) => {
+        drawn?.show(now);
+    });
+    onCleanup(() => drawn?.stop());
+    return <div data-kit="user-text" ref={(element) => (drawn = reader(element))} />;
+}

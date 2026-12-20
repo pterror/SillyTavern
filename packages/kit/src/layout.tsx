@@ -1,4 +1,4 @@
-import { Show, createContext, createMemo, createUniqueId, untrack, useContext } from 'solid-js';
+import { Show, createContext, createEffect, createMemo, createUniqueId, untrack, useContext } from 'solid-js';
 import { Dynamic } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { createDisclosure } from '@pterror/interact-solid/2/disclosure';
@@ -6,10 +6,11 @@ import type { Headless } from '@pterror/interact-solid/ready';
 import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { createSettle } from './field.tsx';
+import { focusesBy } from './focus.ts';
 import { TextView } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { Child } from './view.ts';
-import type { FormProps, GridProps, PageProps, SectionProps, SplitProps } from './api.ts';
+import type { FormProps, GridProps, PageProps, ScrollProps, SectionProps, SplitProps } from './api.ts';
 
 // Layout takes no spacing, sizes or alignment: every gap comes from the tokens by the container's role, and narrow
 // containers rearrange by container queries in style.css.
@@ -38,18 +39,34 @@ export const Grid = (props: GridProps): JSX.Element => (
     </div>
 );
 
-/** A region that scrolls; the browser's scroll anchoring keeps what is in view in place as content changes above it. */
-export const Scroll = (props: { children?: Child }): JSX.Element => (
-    <div data-kit="scroll">{drawChild(props.children)}</div>
-);
+/**
+ * A region that scrolls; the browser's scroll anchoring keeps what is in view in place as content changes above it.
+ * When `resetOn` changes, it scrolls back to its top.
+ */
+export function Scroll(props: ScrollProps): JSX.Element {
+    let region: HTMLDivElement | undefined;
+    createEffect(
+        () => props.resetOn,
+        () => {
+            if (region !== undefined) region.scrollTop = 0;
+        },
+        { defer: true },
+    );
+    return (
+        <div data-kit="scroll" ref={(element) => (region = element)}>
+            {drawChild(props.children)}
+        </div>
+    );
+}
 
 /**
- * A list pane and a detail pane side by side; in a narrow container one at a time: the detail while there is one,
- * with a back action that calls `onBack`.
+ * A list pane and a detail pane side by side; in a narrow container one at a time: `narrow`'s, else the detail while
+ * there is one, with a back action that calls `onBack`.
  */
 export const Split = (props: SplitProps): JSX.Element => {
     const showing = () =>
-        props.detail === undefined || props.detail === null || props.detail === false ? 'list' : 'detail';
+        props.narrow ??
+        (props.detail === undefined || props.detail === null || props.detail === false ? 'list' : 'detail');
     return (
         <div data-kit="split" data-showing={showing()}>
             <div data-part="list">{drawChild(props.list)}</div>
@@ -57,7 +74,11 @@ export const Split = (props: SplitProps): JSX.Element => {
                 <Show when={props.onBack}>
                     {(back) => (
                         <span data-part="back">
-                            <Button label={text`Back`} icon="back" onPress={back()} />
+                            <Button
+                                label={props.backLabel ?? text`Back`}
+                                icon={props.backLabel === undefined ? 'back' : 'menu'}
+                                onPress={back()}
+                            />
                         </span>
                     )}
                 </Show>
@@ -102,10 +123,23 @@ export function Section(props: SectionProps): JSX.Element {
     const level = useContext(LevelContext) + 1;
     const tag = heading(level);
     const body = () => <LevelContext value={level}>{drawChild(props.children)}</LevelContext>;
+    let title: HTMLElement | undefined;
+    focusesBy(
+        untrack(() => props.focus),
+        () => {
+            title?.scrollIntoView({ block: 'start' });
+            title?.focus();
+        },
+    );
     if (untrack(() => props.collapsible) !== true)
         return (
             <section data-kit="section">
-                <Dynamic component={tag} data-part="title">
+                <Dynamic
+                    component={tag}
+                    data-part="title"
+                    tabindex={-1}
+                    ref={(element: HTMLElement) => (title = element)}
+                >
                     <TextView text={props.title} />
                 </Dynamic>
                 <div data-part="body">{body()}</div>

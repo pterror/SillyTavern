@@ -16,6 +16,7 @@ const ICONS = {
     error: 'fa-circle-exclamation',
     help: 'fa-circle-question',
     info: 'fa-circle-info',
+    menu: 'fa-bars',
     more: 'fa-ellipsis',
     ok: 'fa-circle-check',
     refresh: 'fa-rotate',

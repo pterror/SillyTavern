@@ -14,7 +14,11 @@ export type Kit = {
     readonly keys: (command: string) => string | undefined;
     /** A registered command, for `Button command`. */
     readonly command: (command: string) => KitCommand | undefined;
+    /** Draws user text (markdown) into `host` as chat draws a message; without it, `UserText` draws the source. */
+    readonly userText?: ((host: HTMLElement) => UserTextReader) | undefined;
 };
+
+export type UserTextReader = { readonly show: (source: string) => void; readonly stop: () => void };
 
 export type KitCommand = {
     readonly label: Text;
