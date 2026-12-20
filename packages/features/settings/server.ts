@@ -560,6 +560,8 @@ export function settingsFeature(
     // Statement edits can switch presets and move settings between places, so `followRange` views change too.
     const restated = (refused: string | null): ActionResult =>
         refused === null ? { changed: [VIEW, LIVE_VIEW, ...followRange] } : { rejected: refused };
+    // A write at a preset's level restates the preset, which `followRange` views (the presets list) read.
+    const writtenAt = (level: Level) => (isPresetLevel(level) ? restated : written);
 
     const feature = defineFeature({
         schemas: actions,
@@ -592,21 +594,23 @@ export function settingsFeature(
                     return { rejected: 'Mirostat mode 1 isn’t available on this backend.' };
                 const entries: [string, unknown][] = [[setting, value]];
                 if (field.excludes !== undefined && value !== 0) entries.push([field.excludes, 0]);
-                return written(await ports.write(context, owner, range, entries));
+                return writtenAt(level)(await ports.write(context, owner, range, entries));
             },
             'settings.unset': async (context, { setting, level }) => {
                 if (!fieldOfSetting(setting)) return { rejected: 'There is no such setting.' };
                 if (level === 'default') return { rejected: 'Defaults can’t be removed.' };
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
-                return written(await ports.write(context, await ownerOf(context), range, [[setting, undefined]]));
+                return writtenAt(level)(
+                    await ports.write(context, await ownerOf(context), range, [[setting, undefined]]),
+                );
             },
             'settings.reset': async (context, { setting, level }) => {
                 if (!fieldOfSetting(setting)) return { rejected: 'There is no such setting.' };
                 if (level === 'default') return { rejected: 'Already at the default.' };
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
-                return written(
+                return writtenAt(level)(
                     await ports.write(context, await ownerOf(context), range, [
                         [setting, structuredClone(ports.defaults()[setting])],
                     ]),

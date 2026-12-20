@@ -512,6 +512,36 @@ test("resends dependent views when a tab's range changes", async () => {
     expect(await feature.tabRange({ ...context, session: 's2' })).toEqual({ from: 'default', to: 'user' });
 });
 
+test('writes into a preset at its level, resending the views that follow the range', async () => {
+    const written: LevelRange[] = [];
+    const feature = settingsFeature(
+        {
+            view: async () => ({ settings: {}, sources: {}, values: {}, valueSources: {} }),
+            write: async (_context, _owner, range) => {
+                written.push(range);
+                return null;
+            },
+            levels: async () => presentLevels(false, null),
+            ...unswitchable,
+            ownerOf: async () => null,
+            models: () => [],
+            defaults: () => ({ 'chat/temperature': 1 }),
+            ...viewStatePorts(),
+        },
+        { followRange: ['presets'] },
+    );
+    const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
+    const changed = { changed: ['settings', 'settings.live', 'presets'] };
+    const at = { setting: 'chat/temperature', level: 'preset:p1' } as const;
+    expect(await feature.actions['settings.set']!(context, { ...at, value: 0.5 })).toEqual(changed);
+    expect(await feature.actions['settings.unset']!(context, at)).toEqual(changed);
+    expect(await feature.actions['settings.reset']!(context, at)).toEqual(changed);
+    expect(written.map((range) => range.to)).toEqual(['preset:p1', 'preset:p1', 'preset:p1']);
+    expect(await feature.actions['settings.set']!(context, { ...at, level: 'user', value: 0.5 })).toEqual({
+        changed: ['settings', 'settings.live'],
+    });
+});
+
 test('offers only the levels the tab has, and reads a range within them', async () => {
     const w = world();
     expect(await w.act('settings.range', { from: 'default', to: 'group' })).toMatchObject({
