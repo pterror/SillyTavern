@@ -103,9 +103,6 @@ test.describe('Manage Tags hide toggle', () => {
         expect(writes).toEqual([`/api/tags/edit ${JSON.stringify({ id, patch: { is_hidden_on_character_card: true } })}`]);
         await expect.poll(() => page.evaluate(() => window['__settingsUpdated'])).toBe(eventsBefore + 1);
 
-        // TODO: a Tags tab restored by the reload takes no input (its list ignores keys and clicks); closed first so the
-        // reload opens a new one, until that is found.
-        await page.getByRole('tab', { name: 'Tags', exact: true }).getByRole('button', { name: 'Close tab', exact: true }).click();
         await page.reload();
         await loadApp(page);
         await openTagManagement(page);

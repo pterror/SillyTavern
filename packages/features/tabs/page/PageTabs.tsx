@@ -50,6 +50,10 @@ export function PageTabs(props: {
                         </Show>
                     </div>
                 ) as HTMLElement;
+                // Solid clones elements out of its templates' inert document, and a restored tab's body is drawn
+                // before its group is, so without this its widgets would start there: interact's platform keeps the
+                // document its element had on starting, and reads focus and hit tests from it.
+                document.adoptNode(body);
                 createEffect(
                     () => props.slot(tab),
                     (slot) => {
