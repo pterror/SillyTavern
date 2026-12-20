@@ -4,7 +4,7 @@ import { NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS, NAME_STYLE_FORCE_WORD_HOVER_CLASS
 import type { PictureCrop as Crop } from '@st/protocol/name-styles';
 import { data } from '@st/protocol/test-data';
 import { text } from '@st/protocol/text';
-import { NameSample } from '../src/name-sample.tsx';
+import { NameSample, StyleSample } from '../src/name-sample.tsx';
 import { PictureCrop } from '../src/picture-crop.tsx';
 import { deferred, mount, nameOf, press, settle } from './mount.tsx';
 
@@ -42,6 +42,18 @@ test('NameSample forces its state and the ones below, and draws the declarations
     setState('selected');
     m.translate({});
     expect(name.hasAttribute('data-selected')).toBe(true);
+});
+
+test('StyleSample draws its text in its declarations', () => {
+    const [declarations, setDeclarations] = createSignal([{ property: 'color', value: 'rgb(1, 2, 3)' }]);
+    const m = mounted(() => <StyleSample text={text`Aa`} declarations={declarations()} />);
+    const sample = m.host.querySelector('[data-kit=style-sample]') as HTMLElement;
+    expect(sample.textContent).toBe('Aa');
+    expect(sample.style.getPropertyValue('color')).toBe('rgb(1, 2, 3)');
+    setDeclarations([{ property: 'letter-spacing', value: '2px' }]);
+    m.translate({});
+    expect(sample.style.getPropertyValue('color')).toBe('');
+    expect(sample.style.getPropertyValue('letter-spacing')).toBe('2px');
 });
 
 test('PictureCrop moves its frame by keyboard, keeping quick moves while each is saved, within the picture', async () => {

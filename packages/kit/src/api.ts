@@ -369,6 +369,8 @@ export type NameSampleProps = {
     declarations?: readonly Declaration[] | undefined;
     picture?: string | null | undefined;
 };
+/** `declarations`: CSS the text is drawn in (a tool's effect, a font). */
+export type StyleSampleProps = { text: Text; declarations: readonly Declaration[] };
 /** `image`: the picture's URL. `value`: the part shown, in fractions of the picture's width and height. */
 export type PictureCropProps = {
     label?: Text | undefined;
@@ -488,6 +490,7 @@ export declare const Dialog: (props: DialogProps) => View;
 export declare const Popover: (props: PopoverProps) => View;
 export declare const Name: (props: NameProps) => View;
 export declare const NameSample: (props: NameSampleProps) => View;
+export declare const StyleSample: (props: StyleSampleProps) => View;
 export declare const PictureCrop: (props: PictureCropProps) => View;
 export declare const UserText: (props: UserTextProps) => View;
 export declare const UserTextEditor: (props: UserTextEditorProps) => View;
