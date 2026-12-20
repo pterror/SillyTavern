@@ -1,11 +1,7 @@
 import {
-    abortStatusCheck,
-    online_status,
-    resultCheckStatus,
+    recheckConnection,
     saveSettingsDebounced,
     setGenerationParamsFromPreset,
-    setOnlineStatus,
-    startStatusLoading,
 } from '../script.js';
 import { max_context } from './generation-params.js';
 import { postCarryingSettings } from './settings-carrier.js';
@@ -19,7 +15,6 @@ import { importBrowserSamplerSelect } from './samplerSelect.js';
 import { SECRET_KEYS, storeChosenSecret, writeSecret } from './secrets.js';
 import { loadAphroditeModels, loadDreamGenModels, loadFeatherlessModels, loadGenericModels, loadInfermaticAIModels, loadLlamaCppModels, loadMancerModels, loadOllamaModels, loadOpenRouterModels, loadTabbyModels, loadTogetherAIModels, loadVllmModels, updateOpenRouterProvidersWarning } from './textgen-models.js';
 import { TOKENIZER_SUPPORTED_KEY } from './tokenizers.js';
-import { AbortReason } from './util/AbortReason.js';
 import { getSortableDelay, arraysEqual } from './utils.js';
 import { setting_names } from './textgen-setting-names.js';
 import { textgen_types } from './textgen-types.js';
@@ -260,115 +255,57 @@ function sortAphroditeItemsByOrder(orderArray) {
     });
 }
 
-async function getStatusTextgen() {
-    const url = '/api/backends/text-completions/status';
+/** The drawer's model list loader, by text completion type. */
+const MODEL_LOADERS = Object.freeze({
+    [textgen_types.MANCER]: loadMancerModels,
+    [textgen_types.TOGETHERAI]: loadTogetherAIModels,
+    [textgen_types.OLLAMA]: loadOllamaModels,
+    [textgen_types.INFERMATICAI]: loadInfermaticAIModels,
+    [textgen_types.DREAMGEN]: loadDreamGenModels,
+    [textgen_types.OPENROUTER]: loadOpenRouterModels,
+    [textgen_types.VLLM]: loadVllmModels,
+    [textgen_types.APHRODITE]: loadAphroditeModels,
+    [textgen_types.FEATHERLESS]: loadFeatherlessModels,
+    [textgen_types.TABBY]: loadTabbyModels,
+    [textgen_types.LLAMACPP]: loadLlamaCppModels,
+    [textgen_types.GENERIC]: loadGenericModels,
+});
 
-    const endpoint = getTextGenServer();
+/**
+ * Gives the drawer what the server's status check (`settings.live`) of a text completion server answered: its model
+ * list and whether it tokenizes; and fits the context to the server's where `power_user.context_size_derived`.
+ * @param {{ body: any, headers: Record<string, string> }} reply the text completion status route's (src/status-reply.js)
+ */
+export async function applyTextgenStatus(reply) {
+    MODEL_LOADERS[textgenerationwebui_settings.type]?.(reply.body?.data);
+    const supportsTokenization = reply.headers['x-supports-tokenization'] === 'true';
+    supportsTokenization ? sessionStorage.setItem(TOKENIZER_SUPPORTED_KEY, 'true') : sessionStorage.removeItem(TOKENIZER_SUPPORTED_KEY);
 
-    if (!endpoint) {
-        console.warn('No endpoint for status check');
-        setOnlineStatus('no_connection');
-        return resultCheckStatus();
-    }
+    const wantsContextSize = power_user.context_size_derived;
+    const supportsChatTemplate = [textgen_types.KOBOLDCPP, textgen_types.LLAMACPP].includes(textgenerationwebui_settings.type);
 
-    if ([textgen_types.GENERIC, textgen_types.OOBA].includes(textgenerationwebui_settings.type) && textgenerationwebui_settings.bypass_status_check) {
-        setOnlineStatus(t`Status check bypassed`);
-        return resultCheckStatus();
-    }
+    if (supportsChatTemplate && wantsContextSize) {
+        const response = await postCarryingSettings('/api/backends/text-completions/props', chatMacroScope() ?? {});
 
-    try {
-        // Sends unsaved settings changes so the status check uses the URL currently entered.
-        const response = await postCarryingSettings(url, chatMacroScope() ?? {}, { signal: abortStatusCheck.signal });
-
-        const data = await response.json();
-
-        if (textgenerationwebui_settings.type === textgen_types.MANCER) {
-            loadMancerModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.mancer_model);
-        } else if (textgenerationwebui_settings.type === textgen_types.TOGETHERAI) {
-            loadTogetherAIModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.togetherai_model);
-        } else if (textgenerationwebui_settings.type === textgen_types.OLLAMA) {
-            loadOllamaModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.ollama_model || t`Connected`);
-        } else if (textgenerationwebui_settings.type === textgen_types.INFERMATICAI) {
-            loadInfermaticAIModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.infermaticai_model);
-        } else if (textgenerationwebui_settings.type === textgen_types.DREAMGEN) {
-            loadDreamGenModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.dreamgen_model);
-        } else if (textgenerationwebui_settings.type === textgen_types.OPENROUTER) {
-            loadOpenRouterModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.openrouter_model);
-        } else if (textgenerationwebui_settings.type === textgen_types.VLLM) {
-            loadVllmModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.vllm_model);
-        } else if (textgenerationwebui_settings.type === textgen_types.APHRODITE) {
-            loadAphroditeModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.aphrodite_model);
-        } else if (textgenerationwebui_settings.type === textgen_types.FEATHERLESS) {
-            loadFeatherlessModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.featherless_model);
-        } else if (textgenerationwebui_settings.type === textgen_types.TABBY) {
-            loadTabbyModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.tabby_model || data?.result);
-        } else if (textgenerationwebui_settings.type === textgen_types.LLAMACPP) {
-            loadLlamaCppModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.llamacpp_model || data?.result || t`Connected`);
-        } else if (textgenerationwebui_settings.type === textgen_types.GENERIC) {
-            loadGenericModels(data?.data);
-            setOnlineStatus(textgenerationwebui_settings.generic_model || data?.result || t`Connected`);
-        } else {
-            setOnlineStatus(data?.result);
-        }
-
-        if (!online_status) {
-            setOnlineStatus('no_connection');
-        }
-
-        const supportsTokenization = response.headers.get('x-supports-tokenization') === 'true';
-        supportsTokenization ? sessionStorage.setItem(TOKENIZER_SUPPORTED_KEY, 'true') : sessionStorage.removeItem(TOKENIZER_SUPPORTED_KEY);
-
-        const wantsContextSize = power_user.context_size_derived;
-        const supportsChatTemplate = [textgen_types.KOBOLDCPP, textgen_types.LLAMACPP].includes(textgenerationwebui_settings.type);
-
-        if (supportsChatTemplate && wantsContextSize) {
-            const response = await postCarryingSettings('/api/backends/text-completions/props', chatMacroScope() ?? {});
-
-            if (response.ok) {
-                const data = await response.json();
-                if (data) {
-                    if ('default_generation_settings' in data) {
-                        const backend_max_context = data.default_generation_settings.n_ctx;
-                        if (backend_max_context && typeof backend_max_context === 'number') {
-                            const old_value = max_context;
-                            if (max_context !== backend_max_context) {
-                                await setGenerationParamsFromPreset({ max_length: backend_max_context });
-                            }
-                            if (old_value !== max_context) {
-                                console.log(`Auto-switched max context from ${old_value} to ${max_context}`);
-                                toastr.info(`${old_value} ⇒ ${max_context}`, 'Context Size Changed');
-                            }
+        if (response.ok) {
+            const data = await response.json();
+            if (data) {
+                if ('default_generation_settings' in data) {
+                    const backend_max_context = data.default_generation_settings.n_ctx;
+                    if (backend_max_context && typeof backend_max_context === 'number') {
+                        const old_value = max_context;
+                        if (max_context !== backend_max_context) {
+                            await setGenerationParamsFromPreset({ max_length: backend_max_context });
+                        }
+                        if (old_value !== max_context) {
+                            console.log(`Auto-switched max context from ${old_value} to ${max_context}`);
+                            toastr.info(`${old_value} ⇒ ${max_context}`, 'Context Size Changed');
                         }
                     }
                 }
             }
         }
-
-        // We didn't get a 200 status code, but the endpoint has an explanation. Which means it DID connect, but I digress.
-        if (online_status === 'no_connection' && data.response) {
-            toastr.error(data.response, t`API Error`, { timeOut: 5000, preventDuplicates: true });
-        }
-    } catch (err) {
-        if (err instanceof AbortReason) {
-            console.info('Status check aborted.', err.reason);
-        } else {
-            console.error('Error getting status', err);
-        }
-        setOnlineStatus('no_connection');
     }
-
-    return resultCheckStatus();
 }
 
 /**
@@ -466,7 +403,6 @@ export function initTextGenSettings() {
         textgenerationwebui_settings.type = type;
 
         showSamplerControls(type);
-        setOnlineStatus('no_connection');
 
         $('#main_api').trigger('change');
 
@@ -569,8 +505,7 @@ export function initTextGenSettings() {
         }
 
         validateTextGenUrl();
-        startStatusLoading();
-        getStatusTextgen();
+        recheckConnection();
     });
 }
 

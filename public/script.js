@@ -19,6 +19,7 @@ import {
     loadKoboldSettings,
     koboldFromServer,
     initKoboldSettings,
+    applyKoboldStatus,
 } from './scripts/kai-settings.js';
 
 import {
@@ -29,6 +30,7 @@ import {
     bindTextGenSettings,
     showTextGenConnection,
     textGenFromServer,
+    applyTextgenStatus,
 } from './scripts/textgen-settings.js';
 
 import {
@@ -105,6 +107,7 @@ import {
     showChatCompletionConnection,
     chatCompletionFromServer,
     testApiConnection,
+    applyChatCompletionStatus,
 } from './scripts/chat-completion-settings.js';
 
 import {
@@ -113,6 +116,7 @@ import {
     nai_settings,
     loadNovelPreset,
     initNovelAISettings,
+    applyNovelStatus,
 } from './scripts/nai-settings.js';
 
 import {
@@ -124,7 +128,6 @@ import {
 import {
     horde_settings,
     loadHordeSettings,
-    getStatusHorde,
     getHordeModels,
     initHorde,
 } from './scripts/horde.js';
@@ -232,7 +235,6 @@ import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
 import { initDynamicStyles } from './scripts/dynamic-styles.js';
 import { autosizeTextareas, initAutosizeTextareas } from './scripts/autosize-textareas.js';
-import { AbortReason } from './scripts/util/AbortReason.js';
 import { initWidgetPopovers } from './scripts/widget-popovers.js';
 import { initOverlayClip } from './scripts/overlay-clip.js';
 import { initSystemPrompts, sysPromptFromServer } from './scripts/sysprompt.js';
@@ -1423,6 +1425,7 @@ async function firstLoadInit() {
         },
         currentCharacter: () => getCurrentCharacter()?.avatar ?? null,
     });
+    followConnectionStatus();
     newUi().settings.followHeld(held => {
         heldFromServer(held).catch(error => console.error('heldFromServer failed:', error));
     });
@@ -1549,10 +1552,56 @@ function initStandaloneMode() {
     }
 }
 
-export function cancelStatusCheck(reason = 'Manually cancelled status check') {
-    abortStatusCheck?.abort(new AbortReason(reason));
-    abortStatusCheck = new AbortController();
+/**
+ * Stops waiting for the status check the user started; the connection counts as lost until the next status.
+ * @param {string} reason
+ */
+export function cancelStatusCheck(reason) {
+    console.info('Status check cancelled:', reason);
     setOnlineStatus('no_connection');
+    stopStatusLoading();
+}
+
+/**
+ * Checks the connection again past every cache, as the user asked (Connect); its status arrives through
+ * `followConnectionStatus`.
+ */
+export function recheckConnection() {
+    startStatusLoading();
+    newUi().settings.refreshConnection().then(sent => sent || stopStatusLoading(), error => {
+        console.error('recheckConnection failed:', error);
+        stopStatusLoading();
+    });
+}
+
+/**
+ * Keeps `online_status`, which gates generation and the chat box, at the server's connection status
+ * (`settings.live`), and gives the drawer of `main_api` the status route's reply it used to fetch itself.
+ */
+function followConnectionStatus() {
+    newUi().settings.followConnection(status => {
+        if (status === undefined) return;
+        if (status.state === 'checking') {
+            startStatusLoading();
+            return;
+        }
+        if (status.state === 'skipped') setOnlineStatus(t`Status check bypassed`);
+        else if (status.state === 'failed') {
+            console.warn('Not connected:', status.error);
+            setOnlineStatus('no_connection');
+        } else {
+            const reply = /** @type {{ body: any, headers: Record<string, string> } | null} */ (status.answer);
+            let shown = status.model ?? t`Connected`;
+            if (reply !== null) {
+                if (main_api === 'openai') applyChatCompletionStatus(reply.body);
+                if (main_api === 'textgenerationwebui') applyTextgenStatus(reply).catch(error => console.error('applyTextgenStatus failed:', error));
+                if (main_api === 'kobold') applyKoboldStatus(reply.body);
+                if (main_api === 'novel') shown = applyNovelStatus(reply.body);
+            }
+            setOnlineStatus(shown);
+        }
+        resultCheckStatus();
+    });
 }
 
 function displayOnlineStatus() {
@@ -4942,10 +4991,8 @@ function changeMainAPI(api = null) {
     $('body').toggleClass('chat-completion-selected', selectedVal === 'openai');
 
     setMainApi(selectedVal);
-    setOnlineStatus('no_connection');
 
     if (main_api == 'koboldhorde') {
-        getStatusHorde();
         getHordeModels(true);
     }
     setupChatCompletionPromptManager(oai_settings);
@@ -9564,7 +9611,6 @@ jQuery(async function () {
     });
 
     $('#main_api').on('change', async function () {
-        cancelStatusCheck('Canceled because main api changed');
         changeMainAPI();
         saveSettingsDebounced('main_api');
     });

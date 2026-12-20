@@ -13,6 +13,7 @@ import {
     leaveMessageEdit,
     messageEditOpen,
     messageIdOf,
+    recheckConnection,
     requestTextareaSend,
     setCharacterSettingsOverrides,
     showFirstMessageInCharacterInfo,
@@ -130,6 +131,14 @@ function topPanelCloser() {
 function connectionCommands(actions) {
     const category = t`Connection`;
     return [
+        {
+            id: 'connection.refresh',
+            label: t`Refresh connection`,
+            category,
+            icon: 'fa-rotate',
+            page: { tag: 'connection' },
+            run: () => recheckConnection(),
+        },
         {
             id: 'connection.testMessage',
             label: t`Send a test message`,

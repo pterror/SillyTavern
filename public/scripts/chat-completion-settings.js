@@ -1,17 +1,14 @@
 import { DOMPurify } from '../lib.js';
 
 import {
-    abortStatusCheck,
-    cancelStatusCheck,
     generateRaw,
     is_send_press,
+    recheckConnection,
     resultCheckStatus,
     saveSettingsDebounced,
     setOnlineStatus,
-    startStatusLoading,
 } from '../script.js';
-import { postCarryingSettings } from './settings-carrier.js';
-import { chatMacroScope } from './metadata-store.js';
+import { CONNECTION_TYPES, typeOfPickers } from './connection-settings.js';
 import { buildPrompt } from './generation.js';
 import { event_types, eventSource } from './events.js';
 
@@ -20,7 +17,7 @@ import {
 } from './PromptManager.js';
 
 import { markCharacterEditorCountsStale } from './power-user.js';
-import { SECRET_KEYS, bindChosenSecret, chooseSecret, hasChosenSecret, storeChosenSecret, writeSecret } from './secrets.js';
+import { SECRET_KEYS, bindChosenSecret, hasChosenSecret, storeChosenSecret, writeSecret } from './secrets.js';
 import { textgenerationwebui_settings } from './textgen-settings.js';
 
 import {
@@ -29,7 +26,6 @@ import {
     getSortableDelay,
     getStringHash,
     isUuid,
-    isValidUrl,
     parseJsonFile,
     resetScrollHeight,
     textValueMatcher,
@@ -1164,90 +1160,14 @@ function loadOpenAISettings(settings) {
     $('#chat_completion_source').trigger('change');
 }
 
-async function getStatusOpen() {
-    const noValidateSources = [
-        chat_completion_sources.CLAUDE,
-        chat_completion_sources.AI21,
-        chat_completion_sources.VERTEXAI,
-        chat_completion_sources.PERPLEXITY,
-        chat_completion_sources.ZAI,
-        chat_completion_sources.MINIMAX,
-    ];
-    if (noValidateSources.includes(oai_settings.chat_completion_source)) {
-        let status = t`Key saved; press \"Test Message\" to verify.`;
-        setOnlineStatus(status);
-        updateFeatureSupportFlags();
-        return resultCheckStatus();
-    }
-
-    if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM && !isValidUrl(oai_settings.custom_url)) {
-        console.debug('Invalid endpoint URL of Custom OpenAI API:', oai_settings.custom_url);
-        setOnlineStatus(t`Invalid endpoint URL. Requests may fail.`);
-        return resultCheckStatus();
-    }
-
-    if (oai_settings.chat_completion_source === chat_completion_sources.AZURE_OPENAI && !isValidUrl(oai_settings.azure_base_url)) {
-        console.debug('Invalid endpoint URL of Azure OpenAI API:', oai_settings.azure_base_url);
-        setOnlineStatus(t`Invalid Azure endpoint URL. Requests may fail.`);
-        return resultCheckStatus();
-    }
-
-    const validateProxySources = [
-        chat_completion_sources.CLAUDE,
-        chat_completion_sources.OPENAI,
-        chat_completion_sources.MISTRALAI,
-        chat_completion_sources.MAKERSUITE,
-        chat_completion_sources.VERTEXAI,
-        chat_completion_sources.DEEPSEEK,
-        chat_completion_sources.XAI,
-        chat_completion_sources.ZAI,
-        chat_completion_sources.MOONSHOT,
-    ];
-    if (oai_settings.reverse_proxy && validateProxySources.includes(oai_settings.chat_completion_source)) {
-        await validateReverseProxy();
-    }
-
-    if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM) {
-        $('.model_custom_select').empty();
-    }
-
-    const canBypass = (oai_settings.chat_completion_source === chat_completion_sources.OPENAI && oai_settings.bypass_status_check) || oai_settings.chat_completion_source === chat_completion_sources.CUSTOM;
-    if (canBypass) {
-        setOnlineStatus(t`Status check bypassed`);
-    }
-
-    try {
-        // Sends unsaved settings along so the check uses them. The chat macro scope resolves macros in custom headers.
-        const response = await postCarryingSettings('/api/backends/chat-completions/status', chatMacroScope() ?? {}, {
-            signal: abortStatusCheck.signal,
-            cache: 'no-cache',
-        });
-
-        if (!response.ok) {
-            throw new Error(response.statusText);
-        }
-
-        const responseData = await response.json();
-
-        if ('data' in responseData && Array.isArray(responseData.data)) {
-            saveModelList(responseData.data);
-        }
-        if (!('error' in responseData)) {
-            setOnlineStatus(t`Valid`);
-        }
-        if (responseData.bypass) {
-            setOnlineStatus(t`Status check bypassed`);
-        }
-    } catch (error) {
-        console.error(error);
-
-        if (!canBypass) {
-            setOnlineStatus('no_connection');
-        }
-    }
-
+/**
+ * Gives the drawer what the server's status check (`settings.live`) of a chat completion source answered: its model
+ * list.
+ * @param {any} body the chat completion status route's
+ */
+export function applyChatCompletionStatus(body) {
+    if (Array.isArray(body?.data)) saveModelList(body.data);
     updateFeatureSupportFlags();
-    return resultCheckStatus();
 }
 
 /**
@@ -1740,8 +1660,11 @@ async function onConnectButtonClick(e) {
         }
     }
 
-    startStatusLoading();
-    await getStatusOpen();
+    const type = typeOfPickers('openai', oai_settings.chat_completion_source, undefined)?.type;
+    if (oai_settings.reverse_proxy && type !== undefined && CONNECTION_TYPES[type].proxy) {
+        await validateReverseProxy();
+    }
+    recheckConnection();
 }
 
 function toggleChatCompletionForms() {
@@ -1825,14 +1748,6 @@ export async function testApiConnection() {
         toastr.success(t`API connection successful!`);
     } catch (err) {
         toastr.error(t`Could not get a reply from API. Check your connection settings / API key and try again.`);
-    }
-}
-
-function reconnectOpenAi() {
-    if (main_api == 'openai') {
-        setOnlineStatus('no_connection');
-        resultCheckStatus();
-        $('#api_button_openai').trigger('click');
     }
 }
 
@@ -2096,7 +2011,8 @@ export function loadProxyPresets(settings) {
 }
 
 /**
- * Selects proxy preset `name` (creating it if needed) and makes its password the connection's chosen secret.
+ * Selects proxy preset `name` (creating it if needed) and makes its password the connection's proxy password
+ * (`oai_settings.proxy_secret_id`).
  * @param {string} name
  * @param {string} url
  * @param {string} [secretId] secrets store id of the proxy password
@@ -2116,25 +2032,25 @@ function setProxyPreset(name, url, secretId) {
     $('#openai_reverse_proxy_name').val(name);
     oai_settings.reverse_proxy = url;
     $('#openai_reverse_proxy').val(oai_settings.reverse_proxy);
-    if (url && secretId) chooseSecret(secretId);
+    oai_settings.proxy_secret_id = url ? secretId ?? '' : '';
     showProxyPassword();
-    reconnectOpenAi();
 }
 
 /** Clears the password field; its placeholder shows whether the selected proxy has a stored password. */
 function showProxyPassword() {
-    const stored = Boolean(oai_settings.reverse_proxy && selected_proxy?.secret_id && selected_proxy.secret_id === oai_settings.secret_id);
+    const stored = Boolean(oai_settings.reverse_proxy && selected_proxy?.secret_id && selected_proxy.secret_id === oai_settings.proxy_secret_id);
     $('#openai_proxy_access_key').val('').attr('placeholder', stored ? t`Password stored. Type to replace it.` : '');
 }
 
 /**
- * Stores `password` in the secrets store and makes it the selected proxy's and the connection's chosen secret.
+ * Stores `password` in the secrets store and makes it the selected proxy's and the connection's proxy password.
  * @param {string} password
  */
 async function storeProxyPassword(password) {
     if (!password) return;
-    const id = await storeChosenSecret(SECRET_KEYS.PROXY, password, String($('#openai_reverse_proxy_name').val() || oai_settings.reverse_proxy || 'Proxy'));
+    const id = await writeSecret(SECRET_KEYS.PROXY, password, String($('#openai_reverse_proxy_name').val() || oai_settings.reverse_proxy || 'Proxy'));
     if (!id) return;
+    oai_settings.proxy_secret_id = id;
     if (selected_proxy && selected_proxy.url === oai_settings.reverse_proxy) selected_proxy.secret_id = id;
     showProxyPassword();
 }
@@ -2155,7 +2071,7 @@ $('#save_proxy').on('click', async function () {
     const presetName = $('#openai_reverse_proxy_name').val();
     const reverseProxy = $('#openai_reverse_proxy').val();
     await storeProxyPassword(String($('#openai_proxy_access_key').val() ?? ''));
-    const secretId = reverseProxy ? oai_settings.secret_id : '';
+    const secretId = reverseProxy ? oai_settings.proxy_secret_id : '';
 
     setProxyPreset(presetName, reverseProxy, secretId);
     saveSettingsDebounced('oai_settings');
@@ -2188,7 +2104,7 @@ $('#delete_proxy').on('click', async function () {
         $('#openai_reverse_proxy_name').val(selected_proxy.name);
         oai_settings.reverse_proxy = selected_proxy.url;
         $('#openai_reverse_proxy').val(selected_proxy.url);
-        if (selected_proxy.url && selected_proxy.secret_id) chooseSecret(selected_proxy.secret_id);
+        oai_settings.proxy_secret_id = selected_proxy.url ? selected_proxy.secret_id ?? '' : '';
         showProxyPassword();
 
         saveSettingsDebounced('oai_settings');
@@ -2350,12 +2266,10 @@ export function initOpenAI() {
 
     $('#openai_bypass_status_check').on('input', function () {
         oai_settings.bypass_status_check = !!$(this).prop('checked');
-        getStatusOpen();
         saveSettingsDebounced('oai_settings');
     });
 
     $('#chat_completion_source').on('change', function () {
-        cancelStatusCheck('Chat Completion source changed');
         model_list = [];
         const newSource = String($(this).find(':selected').val());
         const sourceChanged = newSource !== oai_settings.chat_completion_source;
@@ -2364,7 +2278,6 @@ export function initOpenAI() {
         if (sourceChanged) {
             saveSettingsDebounced('oai_settings');
         }
-        reconnectOpenAi();
         markCharacterEditorCountsStale();
         updateFeatureSupportFlags();
         eventSource.emit(event_types.CHATCOMPLETION_SOURCE_CHANGED, oai_settings.chat_completion_source);
@@ -2530,13 +2443,13 @@ export function initOpenAI() {
 
     $('#cc_group_models').on('input', async () => {
         oai_settings.group_models = $('#cc_group_models').prop('checked');
-        reconnectOpenAi();
+        saveModelList(model_list);
         saveSettingsDebounced('oai_settings');
     });
 
     $('#cc_sort_models').on('input', async () => {
         oai_settings.sort_models = $('#cc_sort_models').val().toString();
-        reconnectOpenAi();
+        saveModelList(model_list);
         saveSettingsDebounced('oai_settings');
     });
 
@@ -2562,7 +2475,6 @@ export function initOpenAI() {
     $('#pollinations_endpoint').on('input', function () {
         oai_settings.pollinations_endpoint = String($(this).val());
         $('#pollinations_key_section').toggle(oai_settings.pollinations_endpoint === POLLINATIONS_ENDPOINT.AUTHENTICATED);
-        reconnectOpenAi();
         saveSettingsDebounced('oai_settings');
     });
     $('#siliconflow_endpoint').on('input', function () {

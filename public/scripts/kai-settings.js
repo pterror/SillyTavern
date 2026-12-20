@@ -1,14 +1,7 @@
 import {
+    recheckConnection,
     saveSettingsDebounced,
-    setOnlineStatus,
-    resultCheckStatus,
-    online_status,
-    abortStatusCheck,
-    startStatusLoading,
 } from '../script.js';
-import { postCarryingSettings } from './settings-carrier.js';
-import { chatMacroScope } from './metadata-store.js';
-import { t } from './i18n.js';
 
 import { getSortableDelay, versionCompare } from './utils.js';
 import { pageDefaults } from './setting-schemas.js';
@@ -243,38 +236,12 @@ function sortItemsByOrder(orderArray) {
     }
 }
 
-async function getStatusKobold() {
-    let endpoint = kai_settings.api_server;
-
-    if (!endpoint) {
-        console.warn('No endpoint for status check');
-        setOnlineStatus('no_connection');
-        return resultCheckStatus();
-    }
-
-    try {
-        // Carries unsaved settings changes so the server checks against them.
-        const response = await postCarryingSettings('/api/backends/kobold/status', chatMacroScope() ?? {}, { signal: abortStatusCheck.signal });
-
-        const data = await response.json();
-
-        setOnlineStatus(data?.model ?? 'no_connection');
-
-        if (!data.koboldUnitedVersion) {
-            throw new Error(`Missing mandatory Kobold version in data: ${JSON.stringify(data)}`);
-        }
-
-        setKoboldFlags(data.koboldUnitedVersion, data.koboldCppVersion);
-
-        if (online_status === 'no_connection' && data.response) {
-            toastr.error(data.response, t`API Error`, { timeOut: 5000, preventDuplicates: true });
-        }
-    } catch (err) {
-        console.error('Error getting status', err);
-        setOnlineStatus('no_connection');
-    }
-
-    return resultCheckStatus();
+/**
+ * Gives the drawer what the server's status check (`settings.live`) of a KoboldAI server answered: its versions.
+ * @param {any} body the Kobold status route's
+ */
+export function applyKoboldStatus(body) {
+    if (body?.koboldUnitedVersion) setKoboldFlags(body.koboldUnitedVersion, body.koboldCppVersion);
 }
 
 export function initKoboldSettings() {
@@ -300,11 +267,10 @@ export function initKoboldSettings() {
             $('#api_url_text').val(value);
             const serverChanged = value !== kai_settings.api_server;
             kai_settings.api_server = value;
-            startStatusLoading();
             if (serverChanged) {
                 saveSettingsDebounced('kai_settings');
             }
-            getStatusKobold();
+            recheckConnection();
         }
     });
 

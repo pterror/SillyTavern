@@ -30,21 +30,17 @@ import {
 
 import { selected_group, is_group_generating, openGroupById } from './group-chats.js';
 import { applyTagsOnCharacterSelect } from './tags.js';
-import { SECRET_KEYS, hasChosenSecret } from './secrets.js';
-import { debounce, isValidUrl } from './utils.js';
-import { chat_completion_sources, oai_settings, POLLINATIONS_ENDPOINT } from './chat-completion-settings.js';
+import { debounce } from './utils.js';
+import { oai_settings } from './chat-completion-settings.js';
 import { renderCountBasis } from './tokenizer-notices.js';
-import { textgen_types, textgenerationwebui_settings as textgen_settings, getTextGenServer } from './textgen-settings.js';
 import { debounce_timeout, SWIPE_SOURCE } from './constants.js';
 
 import { Popup } from './popup.js';
-import { kai_settings } from './kai-settings.js';
+import { newUi } from './new-ui-page.js';
 import { hasChatTab } from './tab-session.js';
 
 var SelectedCharacterTab = document.getElementById('rm_button_selected_ch');
 
-var connection_made = false;
-var retry_delay = 500;
 let editorCountPending = false;
 
 const observerConfig = { childList: true, subtree: true };
@@ -312,15 +308,12 @@ function RA_checkOnlineStatus() {
         $('#mes_impersonate').addClass('displayNone');
         $('#API-status-top').removeClass('fa-plug');
         $('#API-status-top').addClass('fa-plug-circle-exclamation redOverlayGlow');
-        connection_made = false;
     } else {
         if (online_status !== undefined && online_status !== 'no_connection') {
             setChatBoxPlaceholder(t`Type a message, or /? for help`);
             $('#send_form').removeClass('no-connection');
             $('#API-status-top').removeClass('fa-plug-circle-exclamation redOverlayGlow');
             $('#API-status-top').addClass('fa-plug');
-            connection_made = true;
-            retry_delay = 100;
 
             if (!is_send_press && !(selected_group && is_group_generating)) {
                 $('#send_but').removeClass('displayNone');
@@ -330,51 +323,13 @@ function RA_checkOnlineStatus() {
         }
     }
 }
-//Auto-connect to API (when set to kobold, API URL exists, and auto_connect is true)
-
-function RA_autoconnect(PrevApi) {
-    // secrets.js or script.js not loaded
-    if (SECRET_KEYS === undefined || online_status === undefined) {
-        setTimeout(RA_autoconnect, 100);
-        return;
-    }
+/**
+ * Asks for the connection status again while not connected (`power_user.auto_connect`); whether there is anything to
+ * connect with is the server's status check's to say.
+ */
+function RA_autoconnect() {
     if (online_status === 'no_connection' && power_user.auto_connect) {
-        switch (main_api) {
-            case 'kobold':
-                if (kai_settings.api_server && isValidUrl(kai_settings.api_server)) {
-                    $('#api_button').trigger('click');
-                }
-                break;
-            case 'novel':
-                if (hasChosenSecret()) {
-                    $('#api_button_novel').trigger('click');
-                }
-                break;
-            case 'textgenerationwebui':
-                if ([textgen_types.MANCER, textgen_types.TOGETHERAI, textgen_types.INFERMATICAI, textgen_types.DREAMGEN, textgen_types.OPENROUTER, textgen_types.FEATHERLESS].includes(textgen_settings.type)) {
-                    if (hasChosenSecret()) $('#api_button_textgenerationwebui').trigger('click');
-                } else if (isValidUrl(getTextGenServer())) {
-                    $('#api_button_textgenerationwebui').trigger('click');
-                }
-                break;
-            case 'openai': {
-                const source = oai_settings.chat_completion_source;
-                if (source === chat_completion_sources.CUSTOM ? isValidUrl(oai_settings.custom_url)
-                    : hasChosenSecret()
-                    || (oai_settings.reverse_proxy && [chat_completion_sources.OPENAI, chat_completion_sources.CLAUDE].includes(source))
-                    || (source === chat_completion_sources.POLLINATIONS && oai_settings.pollinations_endpoint === POLLINATIONS_ENDPOINT.ANONYMOUS)
-                ) {
-                    $('#api_button_openai').trigger('click');
-                }
-                break;
-            }
-        }
-
-        if (!connection_made) {
-            retry_delay = Math.min(retry_delay * 2, 30000); // double retry delay up to to 30 secs
-            // console.log('connection attempts: ' + RA_AC_retries + ' delay: ' + (retry_delay / 1000) + 's');
-            // setTimeout(RA_autoconnect, retry_delay);
-        }
+        newUi().settings.refreshConnection(false).catch(error => console.error('Auto-connect failed:', error));
     }
 }
 
@@ -430,8 +385,7 @@ export function initRossMods() {
     }
 
     $('#main_api').on('change', function () {
-        var PrevAPI = main_api;
-        setTimeout(() => RA_autoconnect(PrevAPI), 100);
+        setTimeout(RA_autoconnect, 100);
     });
 
     $('#api_button').on('click', () => checkStatusDebounced());

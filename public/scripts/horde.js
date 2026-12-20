@@ -1,7 +1,5 @@
 import {
-    resultCheckStatus,
     saveSettingsDebounced,
-    setOnlineStatus,
 } from '../script.js';
 import { amount_gen, max_context } from './generation-params.js';
 import { getRequestHeaders } from './request-headers.js';
@@ -38,36 +36,6 @@ async function getModels(force) {
     return data;
 }
 
-
-async function checkHordeStatus() {
-    try {
-        const response = await fetch('/api/horde/status', {
-            method: 'POST',
-            headers: getRequestHeaders({ omitContentType: true }),
-        });
-
-        if (!response.ok) {
-            return false;
-        }
-
-        const data = await response.json();
-        return data.ok;
-    } catch (error) {
-        console.error(error);
-        return false;
-    }
-}
-
-export async function getStatusHorde() {
-    try {
-        const hordeStatus = await checkHordeStatus();
-        setOnlineStatus(hordeStatus ? t`Connected` : 'no_connection');
-    } catch {
-        setOnlineStatus('no_connection');
-    }
-
-    return resultCheckStatus();
-}
 
 function validateHordeModel() {
     let selectedModels = models.filter(m => horde_settings.models.includes(m.name));

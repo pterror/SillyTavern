@@ -1,18 +1,14 @@
 import {
-    abortStatusCheck,
-    resultCheckStatus,
+    recheckConnection,
     saveSettingsDebounced,
-    setOnlineStatus,
-    startStatusLoading,
 } from '../script.js';
-import { postCarryingSettings } from './settings-carrier.js';
-import { chatMacroScope } from './metadata-store.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
 import {
     getSortableDelay,
 } from './utils.js';
 import { createNewLogitBiasEntry, displayLogitBias } from './logit-bias.js';
 import { SECRET_KEYS, hasChosenSecret, storeChosenSecret } from './secrets.js';
+import { MODEL_CHOICES } from './provider-choices.js';
 import { pageDefaults } from './setting-schemas.js';
 import { NOVEL_ORDER, NOVEL_PREAMBLE } from './settings.js';
 import { strictContainer } from './strict-settings.js';
@@ -60,16 +56,6 @@ function getNovelTier() {
     return nai_tiers[novel_data?.tier] ?? 'no_connection';
 }
 
-async function loadNovelSubscriptionData() {
-    const result = await postCarryingSettings('/api/novelai/status', chatMacroScope() ?? {}, { signal: abortStatusCheck.signal });
-
-    if (result.ok) {
-        const data = await result.json();
-        setNovelData(data);
-    }
-
-    return result.ok;
-}
 
 export function loadNovelPreset(preset) {
     nai_settings.temperature = preset.temperature;
@@ -366,23 +352,18 @@ $('#nai_preamble_restore').on('click', function () {
     saveSettingsDebounced('nai_settings');
 });
 
-async function getStatusNovel() {
-    try {
-        const result = await loadNovelSubscriptionData();
-
-        if (!result) {
-            throw new Error('Could not load subscription data');
-        }
-
-        setOnlineStatus(getNovelTier());
-    } catch {
-        setOnlineStatus('no_connection');
-    }
-
-    return resultCheckStatus();
+/**
+ * Gives the drawer what the server's status check (`settings.live`) of NovelAI answered: the subscription.
+ * @param {any} body the NovelAI status route's
+ * @returns {string} the subscription tier's name
+ */
+export function applyNovelStatus(body) {
+    setNovelData(body);
+    return getNovelTier();
 }
 
 export function initNovelAISettings() {
+    $('#model_novel_select').append(MODEL_CHOICES.novel.map(({ value, label }) => $('<option>', { value, text: label })));
     sliders.forEach(slider => {
         $(document).on('input', slider.sliderId, function () {
             const value = $(this).val();
@@ -406,8 +387,7 @@ export function initNovelAISettings() {
             return;
         }
 
-        startStatusLoading();
-        await getStatusNovel();
+        recheckConnection();
     });
 
     $('#model_novel_select').on('change', async function () {
