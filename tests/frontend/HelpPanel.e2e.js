@@ -82,6 +82,18 @@ test.describe('Help', () => {
         await expect(heading(page, 'Formatting')).toBeVisible();
     });
 
+    test('scrolls the topic while the topic list stays in view', async ({ page }) => {
+        await page.setViewportSize({ width: 1400, height: 400 });
+        await openHelp(page, 'format');
+        const scroll = panel(page).locator('[data-kit=scroll]');
+        await expect(heading(page, 'Formatting')).toBeVisible();
+        const sizes = await scroll.evaluate(element => [element.scrollHeight, element.clientHeight]);
+        expect(sizes[0]).toBeGreaterThan(sizes[1]);
+        await scroll.evaluate(element => element.scrollTo(0, element.scrollHeight));
+        await expect(search(page)).toBeInViewport();
+        await expect(topics(page)).toBeInViewport();
+    });
+
     test('hides the topic list behind its menu button at 600px width', async ({ page }) => {
         await page.setViewportSize({ width: 600, height: 900 });
         await openHelp(page);
