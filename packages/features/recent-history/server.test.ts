@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { FOUND_VIEW, VIEW } from './protocol.ts';
 import type { FoundView, ListView, Message, Of } from './protocol.ts';
-import { PAGE, LEAVES_PAGE, PREVIEW, previewOf, recentHistoryArea } from './server.ts';
+import { PAGE, LEAVES_PAGE, PREVIEW, previewOf, recentHistoryFeature } from './server.ts';
 import type { Listed, Ports } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 import type { Avatar, ChatOwner } from '@st/protocol';
@@ -66,7 +66,7 @@ function stand(total: number, groupLeaves = 0) {
             { owner: kind === 'group' ? { group: 'g' } : { avatar: 'ivy.png' }, name: `${query} ${limit}` },
         ],
     };
-    const { area } = recentHistoryArea(ports);
+    const { feature } = recentHistoryFeature(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };
     // `chat`: whether the chat tab acted on shows a chat; null: not acting on a chat tab.
     const context = (chat: boolean | null): ActionContext => ({
@@ -78,9 +78,9 @@ function stand(total: number, groupLeaves = 0) {
         upload: null,
     });
     const act = (type: string, payload: unknown, chat: boolean | null = true) =>
-        area.actions[type]!(context(chat), payload);
-    const last = async (chat: boolean | null = true) => area.views[VIEW]!(context(chat)) as Promise<ListView>;
-    const found = async () => area.views[FOUND_VIEW]!(context(true)) as Promise<FoundView>;
+        feature.actions[type]!(context(chat), payload);
+    const last = async (chat: boolean | null = true) => feature.views[VIEW]!(context(chat)) as Promise<ListView>;
+    const found = async () => feature.views[FOUND_VIEW]!(context(true)) as Promise<FoundView>;
     return { act, last, found, historyQueries, pins, done };
 }
 

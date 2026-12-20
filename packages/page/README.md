@@ -1,4 +1,4 @@
-Shared page components. Each takes values and actions from the owning area or a compatibility adapter.
+Shared page components. Each takes values and actions from the owning feature or a compatibility adapter.
 
 `text-box` owns a prompt's value, edit session, native controls, preview, and reader/editor lifetimes.
 

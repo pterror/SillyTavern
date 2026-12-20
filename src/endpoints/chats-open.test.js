@@ -301,9 +301,9 @@ test('style edit: styles returned', async () => {
     const { nameStyles } = await import('../ui-wiring.js');
     const uiUser = { handle: 'u', directories };
     const context = { user: uiUser, session: tab, chat: null, upload: null };
-    const edit = await nameStyles.area.actions['nameStyles.setDeclarations'](context, { level: { thing: String(thing) }, state: 'rest', set: [{ property: 'color', value: 'teal' }], reset: [] });
+    const edit = await nameStyles.feature.actions['nameStyles.setDeclarations'](context, { level: { thing: String(thing) }, state: 'rest', set: [{ property: 'color', value: 'teal' }], reset: [] });
     assert.deepEqual(edit.own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
-    const renderedView = await nameStyles.area.views['nameStyles.rendered'](context);
+    const renderedView = await nameStyles.feature.views['nameStyles.rendered'](context);
     assert.deepEqual(renderedView.nameStyles.styles[renderedView.nameStyles.things[String(thing)]].layers.rest, [{ property: 'color', value: 'teal' }]);
 
     const untabbed = await open({ avatar_url: 'Looked.png' });

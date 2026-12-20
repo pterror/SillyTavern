@@ -1,10 +1,10 @@
-import { defineArea } from '@st/server-ui';
+import { defineFeature } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
 import { actions, VIEW } from './protocol.ts';
 import type { AnyPreset, BuiltIn, PresetsView, UpstreamKind } from './protocol.ts';
 
-// A tab's chat owner and settings-level range, as the settings area resolves them, so a preset applies at the level
+// A tab's chat owner and settings-level range, as the settings feature resolves them, so a preset applies at the level
 // the tab's settings are written to.
 export type Scope = ViewContext & { owner: ChatOwner | null; range: { from: string; to: string } };
 
@@ -35,11 +35,11 @@ export type Ports = {
     ): Promise<Partial<Record<UpstreamKind, Record<string, unknown>>>>;
 };
 
-export function presetsArea(ports: Ports) {
+export function presetsFeature(ports: Ports) {
     const changed = { changed: [VIEW, 'settings'] };
     const atDefaults = { rejected: 'Defaults can’t be changed.' };
     const written = (refused: string | null) => (refused === null ? changed : { rejected: refused });
-    return defineArea({
+    return defineFeature({
         schemas: actions,
         views: {
             [VIEW]: async (context): Promise<PresetsView> => ({

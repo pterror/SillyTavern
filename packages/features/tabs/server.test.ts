@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect, test } from 'vite-plus/test';
 import { VIEW } from './protocol.ts';
 import type { GridView, ListView, Tab } from './protocol.ts';
-import { tabsArea } from './server.ts';
+import { tabsFeature } from './server.ts';
 import type { Ports, Stored } from './server.ts';
 import { emptyWindow, findGroup } from './layout.ts';
 import type { ContentTab, Group, LayoutTab } from './layout.ts';
@@ -16,7 +16,7 @@ const user: User = { handle: 'u', directories: { root: '/u' } };
 const readingNow = new AsyncLocalStorage<Set<string>>();
 const read = (key: string) => readingNow.getStore()?.add(key);
 
-// In-memory `Ports`: sessions and their trees, tab statements, page subjects, deleted things, area states, windows.
+// In-memory `Ports`: sessions and their trees, tab statements, page subjects, deleted things, feature states, windows.
 function stand() {
     let made = 0;
     const windows = new Map<string, Stored>();
@@ -85,7 +85,7 @@ function stand() {
             };
         },
     };
-    const tabs = tabsArea(ports, [
+    const tabs = tabsFeature(ports, [
         {
             id: 'backgrounds',
             actsOnChat: true,
@@ -108,10 +108,10 @@ function stand() {
         upload: null,
     });
     const act = (home: string, type: string, payload: unknown): Promise<ActionResult> =>
-        tabs.area.actions[type]!(context(home), payload);
+        tabs.feature.actions[type]!(context(home), payload);
     // `tabs`: content tabs only; `all`: layout tabs too.
     const list = async (home: string) => {
-        const view = (await tabs.area.views[VIEW]!(context(home))) as ListView;
+        const view = (await tabs.feature.views[VIEW]!(context(home))) as ListView;
         return { ...view, all: view.tabs, tabs: view.tabs.filter((tab) => tab.kind !== 'layout') };
     };
     // A new window whose stored form is replaced by `mainOf` one empty tab.
@@ -481,7 +481,7 @@ test('a duplicated window keeps its page tabs with sessions of their own', async
     });
 });
 
-test("a duplicated window's tabs keep the areas' states their originals have", async () => {
+test("a duplicated window's tabs keep the features' states their originals have", async () => {
     const { tabs, act, list, tabStates, blank } = stand();
     const { home } = await blank();
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
@@ -497,7 +497,7 @@ test("a duplicated window's tabs keep the areas' states their originals have", a
     expect(tabStates.get(copiedPage!.session!)).toBe('page state');
 });
 
-test("a page's tab names what its area says the page edits in the tab's session", async () => {
+test("a page's tab names what its feature says the page edits in the tab's session", async () => {
     const { act, list, editing, blank } = stand();
     const { home } = await blank();
     await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });

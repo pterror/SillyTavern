@@ -85,7 +85,7 @@ import type {
     NavigationTarget,
     BacklinksViewport,
 } from './protocol.ts';
-import { rangeAround, worldbuildingArea } from './server.ts';
+import { rangeAround, worldbuildingFeature } from './server.ts';
 import type {
     EntryCreation,
     EntryEdit,
@@ -896,25 +896,25 @@ function world(
         },
     };
     const reads = { count: 0 };
-    const area = worldbuildingArea(countingReads(ports, reads));
+    const feature = worldbuildingFeature(countingReads(ports, reads));
     const context: ActionContext = { user, session: 's', actsFor: 's', device: null, chat: null, upload: null };
     const withoutNameStyles = async <T>(viewValue: unknown): Promise<T> => {
         const { nameStyles: _, ...value } = (await settled(viewValue)) as { nameStyles: unknown };
         return value as T;
     };
-    const view = <T>(key: string) => withoutNameStyles<T>(area.views[key]!(context));
+    const view = <T>(key: string) => withoutNameStyles<T>(feature.views[key]!(context));
     const parsed = (type: string, payload: unknown) =>
         v.parse(actions[type as keyof typeof actions] as v.GenericSchema, payload);
     const act = (type: string, payload: unknown, upload: Upload | null = null): Promise<ActionResult> =>
-        area.actions[type]!({ ...context, upload }, parsed(type, payload));
+        feature.actions[type]!({ ...context, upload }, parsed(type, payload));
     const other = (type: string, payload: unknown): Promise<ActionResult> =>
-        area.actions[type]!({ ...context, session: 't' }, parsed(type, payload));
-    const otherView = <T>(key: string) => withoutNameStyles<T>(area.views[key]!({ ...context, session: 't' }));
-    const chatView = <T>(key: string) => withoutNameStyles<T>(area.views[key]!({ ...context, chat: { tree: '9' } }));
-    const renderedView = (key: string) => settled(area.views[key]!(context)) as Promise<{ nameStyles: NameStyles }>;
+        feature.actions[type]!({ ...context, session: 't' }, parsed(type, payload));
+    const otherView = <T>(key: string) => withoutNameStyles<T>(feature.views[key]!({ ...context, session: 't' }));
+    const chatView = <T>(key: string) => withoutNameStyles<T>(feature.views[key]!({ ...context, chat: { tree: '9' } }));
+    const renderedView = (key: string) => settled(feature.views[key]!(context)) as Promise<{ nameStyles: NameStyles }>;
     // Reads per part of a view.
     const readsPerPart = async (key: string): Promise<number[]> => {
-        const viewValue = area.views[key]!(context);
+        const viewValue = feature.views[key]!(context);
         if (!isParts(viewValue)) {
             reads.count = 0;
             await viewValue;
@@ -935,14 +935,14 @@ function world(
         act,
         other,
         otherView,
-        subject: (session: string) => area.subject!(user, session),
+        subject: (session: string) => feature.subject!(user, session),
         portCalls,
         reads,
-        views: Object.keys(area.views),
+        views: Object.keys(feature.views),
         readsPerPart,
         // Each part's value without `nameStyles`, and whether it is a patch.
         parts: async (key: string): Promise<{ patch: boolean; value: unknown }[]> => {
-            const viewValue = area.views[key]!(context);
+            const viewValue = feature.views[key]!(context);
             const all: { patch: boolean; value: unknown }[] = [];
             if (!isParts(viewValue)) return [{ patch: false, value: await viewValue }];
             for await (const part of viewValue) {

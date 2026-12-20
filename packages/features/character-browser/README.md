@@ -79,7 +79,7 @@ repository; its cache, background refreshes, saved-view pins and query protocol 
 ### Chat lore and media (`GroupConnections`)
 
 - A separate Solid component over scoped data intents, available for the editor's active group chat.
-- The lore selector reads live names from the worldbuilding area through UI composition, supports None, and has an
+- The lore selector reads live names from the worldbuilding feature through UI composition, supports None, and has an
   Open action.
 - A media preference change captures the group id and waits for persistence before reloading the chat, so an
   immediate page reload keeps the choice.

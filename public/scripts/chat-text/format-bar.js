@@ -172,7 +172,7 @@ function attach(view, options) {
 function detach(view) {
     if (attached?.view !== view) return;
     attached = null;
-    // Deferred: hiding now would flash the bar and shift the main area when focus moves between editors.
+    // Deferred: hiding now would flash the bar and shift #sheld when focus moves between editors.
     schedule();
 }
 
@@ -183,7 +183,7 @@ let shownHeight = 0;
 function keepClear(height) {
     if (height === shownHeight) return;
     shownHeight = height;
-    // Shrinks the main area so the pinned bar doesn't cover the chat box.
+    // Shrinks #sheld so the pinned bar doesn't cover the chat box.
     if (height) document.documentElement.style.setProperty('--formatBarHeight', `${height}px`);
     else document.documentElement.style.removeProperty('--formatBarHeight');
 }

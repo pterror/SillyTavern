@@ -1,7 +1,7 @@
 import { actions, FOUND_VIEW, KINDS, OF, VIEW } from './protocol.ts';
 import type { Entry, FoundView, Kind, Leaves, ListView, Message, Named, Of, Pinned } from './protocol.ts';
 import * as v from 'valibot';
-import { defineArea, entity, sessionState } from '@st/server-ui';
+import { defineFeature, entity, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
 
@@ -78,7 +78,7 @@ const boundIn = (context: ViewContext): boolean => context.actsFor !== context.s
 const ofIn = (history: History, context: ViewContext): Of =>
     boundIn(context) ? (history.of ?? (context.chat !== null ? 'chat' : 'all')) : 'all';
 
-export function recentHistoryArea(ports: Ports) {
+export function recentHistoryFeature(ports: Ports) {
     const histories = sessionState('recentHistory', tabState);
     const historyOf = ({ session }: ViewContext): History => histories.get(session) ?? fresh(null);
     const change = (context: ViewContext, edit: (history: History) => History) => {
@@ -139,7 +139,7 @@ export function recentHistoryArea(ports: Ports) {
     const wrote = { changed: [], own: [VIEW] };
     const done = (rejected: string | null) => (rejected === null ? wrote : { rejected });
 
-    const area = defineArea({
+    const feature = defineFeature({
         schemas: actions,
         views: { [VIEW]: readList, [FOUND_VIEW]: readFound },
         state: histories,
@@ -191,5 +191,5 @@ export function recentHistoryArea(ports: Ports) {
         },
     });
 
-    return { area };
+    return { feature };
 }

@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import type { User } from './index.ts';
 
-// Persists per-session area state in the user's store alongside the session, so it survives reloads and restarts.
+// Persists per-session feature state in the user's store alongside the session, so it survives reloads and restarts.
 // Deleting a session deletes its states.
 export type SessionStore = {
     // The session's states keyed by `sessionState` name.
@@ -10,7 +10,7 @@ export type SessionStore = {
     write(user: User, session: string, name: string, value: unknown): Promise<void>;
 };
 
-// Per-tab area state (a topic, a list's pages, an open thing). The server loads a session's states before an area reads
+// Per-tab feature state (a topic, a list's pages, an open thing). The server loads a session's states before a feature reads
 // or acts in it, keeps them in memory while the tab is shown, and writes each change through to the store. Changes don't
 // mark views automatically: the action that sets it must list the views in `changed`.
 export type SessionState<T> = {
@@ -41,10 +41,10 @@ const kept = new WeakMap<SessionState<unknown>, Kept>();
 
 export const keptOf = (state: SessionState<unknown>): Kept => kept.get(state)!;
 
-// `name`: the area's name, as used for its action prefix. `schema`: stored values that fail it (e.g. from an older
-// version of the area) read as null.
+// `name`: the feature's name, as used for its action prefix. `schema`: stored values that fail it (e.g. from an older
+// version of the feature) read as null.
 export function sessionState<T>(name: string, schema: v.GenericSchema<unknown, T>): SessionState<T> {
-    // `user`: set once the server loads the session; null where states aren't persisted (an area's own tests).
+    // `user`: set once the server loads the session; null where states aren't persisted (a feature's own tests).
     const values = new Map<string, { user: User | null; value: T | null }>();
     let keeper: Keeper | null = null;
     const parsed = (stored: unknown): T | null => {

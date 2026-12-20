@@ -57,7 +57,7 @@ const BACKLINKS_VISIBLE = 12;
 
 // `asked`/`took`: the pending navigation request for a session's client, and its acknowledgment. `notify`: the app's
 // toast for server refusals; `action` adds a button. `activationSettings`: global lorebook activation settings,
-// rendered by another area. `text`: the app's text reader/editor for every text field.
+// rendered by another feature. `text`: the app's text reader/editor for every text field.
 type Props = {
     asked: (tab: Client) => Asked;
     took: (tab: Client) => void;

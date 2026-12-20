@@ -6,7 +6,7 @@
 - Make the `worldbuildingJobStep` store event (worldbuilding job steps to tabs) a store watch.
 - Replace worldbuilding relations' fractional `position` and radix tree with one ordered list (`engine/src/store/order.rs`) per book, relation kind and target, placed by the source it goes after; exports write each list's order as its array order.
 - `src/` imports `public/scripts/hash-utils.js`: move code both sides use into a shared package.
-- Top-down rewrite toward the 30k-line goal (~260k now; not a hard budget): architecture first, then rebuild each area into it, deleting its old code in the same change. Direction, not settled: the extension-points design, `docs/design/modules.md` at 362049b6f.
+- Top-down rewrite toward the 30k-line goal (~260k now; not a hard budget): architecture first, then rebuild each feature into it, deleting its old code in the same change. Direction, not settled: the extension-points design, `docs/design/modules.md` at 362049b6f.
 - Worldbuilding overview updates that slow with scroll: blocked on the store watch.
 - Accounts redesign.
 - Store integrity: `core/engine` has scrubbing and backups (716be8d3d); missing: restore, repair of a damaged block on read, a content-hashed blob store with pins and per-account charges, all in the app's `engine/`.
@@ -27,7 +27,7 @@
 
 ## UX
 
-- UX pass per area, after worldbuilding: fewer settings, settings next to what they affect, one consistent UI (prior art: ~/git/cyoa, ~/git/pteraworld/src/games), fewer affordances; hold each area to UX principles: no needless mouse travel, clicks or steps, no clutter, nothing to memorize, no condescending wording.
+- UX pass per feature, after worldbuilding: fewer settings, settings next to what they affect, one consistent UI (prior art: ~/git/cyoa, ~/git/pteraworld/src/games), fewer affordances; hold each feature to UX principles: no needless mouse travel, clicks or steps, no clutter, nothing to memorize, no condescending wording.
 - Move every piece (the swipe list most of all) from its own ad hoc build to interact and one design system.
 - Rewrite every label, hint and message written under the old "clear to a layperson" rule.
 - Touch: swipe gestures and swipe menus; remove long press (`addLongPressEvent`, `public/scripts/world-links.js`); a marking menu with left/right as previous/next.
@@ -67,7 +67,7 @@
 
 ## Editor
 
-- One editor component for every area and every prompt text field (`docs/design/editor.md`); three exist: the chat text editor, worldbuilding's CodeMirror, the swipe list's textareas.
+- One editor component for every feature and every prompt text field (`docs/design/editor.md`); three exist: the chat text editor, worldbuilding's CodeMirror, the swipe list's textareas.
 - Unsaved edits: dirty-state behavior needs design.
 - Text rules: first learn how users think of them (when they need find and replace, what edits they make to a message, which bad card formats they patch, display regex such as a statblock as rich HTML); then the user decides the design. Once built, a prompt-only rule keeps the original stored text on Continue (`e2bd69112`). Imported regex presets are presets with `regex/*` settings nothing reads.
 - LLM rewrite actions (tense, proofreading, person) with an inline diff.

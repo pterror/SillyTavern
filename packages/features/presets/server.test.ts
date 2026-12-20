@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 import type { ActionContext } from '@st/server-ui';
-import { presetsArea } from './server.ts';
+import { presetsFeature } from './server.ts';
 import type { Ports, Scope } from './server.ts';
 import type { AnyPreset } from './protocol.ts';
 
@@ -60,7 +60,7 @@ function world() {
         },
         exportUpstream: async (_scope, kinds) => Object.fromEntries(kinds.map((kind) => [kind, { name: 'A' }])),
     };
-    const area = presetsArea(ports);
+    const feature = presetsFeature(ports);
     const context: ActionContext = {
         user: { handle: 'u', directories: { root: '/u' } },
         session: 's',
@@ -69,12 +69,12 @@ function world() {
         chat: null,
         upload: null,
     };
-    const act = (type: string, payload: Record<string, unknown>) => area.actions[type]!(context, payload);
+    const act = (type: string, payload: Record<string, unknown>) => feature.actions[type]!(context, payload);
     return {
         all: () => all,
         applied,
         scopes,
-        area,
+        feature,
         context,
         act,
         rangeTo: (to: string) => {
@@ -105,7 +105,7 @@ test('creates, renames, imports and deletes in the list of every preset', async 
 test("switches a preset on in the tab's chat and range, never at the defaults", async () => {
     const w = world();
     w.rangeTo('character');
-    await w.area.actions['presets.all.switchOn']!({ ...w.context, chat: { tree: '1' } }, { name: 'A' });
+    await w.feature.actions['presets.all.switchOn']!({ ...w.context, chat: { tree: '1' } }, { name: 'A' });
     expect(w.scopes).toEqual([
         {
             ...w.context,

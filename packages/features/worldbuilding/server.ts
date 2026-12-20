@@ -105,7 +105,7 @@ import type {
     EntryVersion,
 } from './protocol.ts';
 import * as v from 'valibot';
-import { contextKey, defineArea, entity, patch, patchOf, sessionState } from '@st/server-ui';
+import { contextKey, defineFeature, entity, patch, patchOf, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 import type { NameStyles } from '@st/protocol/name-styles';
 
@@ -775,7 +775,7 @@ const RESULTS_PAGE_SIZE = 40;
 
 type Occurring = { occurrence: string; entry?: string; cardSettings?: CardSettings; region?: readonly Occurring[] };
 
-export function worldbuildingArea(ports: Ports) {
+export function worldbuildingFeature(ports: Ports) {
     const tabStates = sessionState('worldbuilding', tabState);
     const transients = new Map<string, Transient>();
 
@@ -1489,7 +1489,7 @@ export function worldbuildingArea(ports: Ports) {
             ]),
         );
 
-    return defineArea({
+    return defineFeature({
         schemas: actions,
         views: rendered({
             [WORLDS_VIEW]: async (context: ViewContext): Promise<WorldsView> => ({

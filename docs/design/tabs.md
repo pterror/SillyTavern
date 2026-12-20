@@ -10,7 +10,7 @@ Rejected:
 
 - Fixed regions (main, left, right, bottom) that pages declare a default for: pages were squeezed into side panels, and
   each region needed its own show, hide, size and narrow-width rules.
-- Side panels that take the main area's space when pinned: a second layout system beside the tabs.
+- Side panels that take #sheld's space when pinned: a second layout system beside the tabs.
 - One live chat whose state is swapped on tab switch: background tabs couldn't stream, and every switch would save and
   restore every piece of state.
 - A tab cap: it hides a memory cost instead of fixing it where the memory goes.

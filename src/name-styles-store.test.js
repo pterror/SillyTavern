@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { nameStylesArea } from '@st/name-styles/server';
+import { nameStylesFeature } from '@st/name-styles/server';
 import { NO_NAME_STYLE_ID, nameStyleCss } from '@st/protocol/name-styles';
 import { NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { fontsDirectory, storedImagesDirectory, nameStylesPorts } from './name-styles-store.js';
@@ -27,14 +27,14 @@ const context = { user: uiUser, session: 's', chat: null, upload: null };
 const holder = lib.nextId++;
 await lib.store.commit([{ kind: 'entityCreate', entity: holder, type: TYPE.user, key: 'u', added: 0 }]);
 const worlds = worldbuildingWorldPorts({ libOf: async () => lib, booksChanged: async (_user, change) => change() });
-const nameStyles = nameStylesArea(nameStylesPorts({ libOf: async () => lib }));
+const nameStyles = nameStylesFeature(nameStylesPorts({ libOf: async () => lib }));
 
 /**
  * @param {string} type
  * @param {unknown} payload
  * @param {import('@st/server-ui').Upload | null} [upload]
  */
-const act = (type, payload, upload = null) => nameStyles.area.actions[type]({ ...context, upload }, payload);
+const act = (type, payload, upload = null) => nameStyles.feature.actions[type]({ ...context, upload }, payload);
 
 /**
  * @param {string} name
@@ -139,10 +139,10 @@ test('moves a shared style between world and user without rewriting its uses', a
     await act('nameStyles.deleteShared', { shared: { id, world: book } });
     assert.equal((await renderedNameStyles([a]))[a], null);
     await act('nameStyles.open', { thing: a });
-    const view = await nameStyles.area.views['nameStyles.nameStyle'](context);
+    const view = await nameStyles.feature.views['nameStyles.nameStyle'](context);
     assert.deepEqual(view.uses, [{ id, world: null, name: null, nameStyle: null }]);
     await act('nameStyles.stopUsing', { thing: a, shared: id });
-    assert.deepEqual((await nameStyles.area.views['nameStyles.nameStyle'](context)).uses, []);
+    assert.deepEqual((await nameStyles.feature.views['nameStyles.nameStyle'](context)).uses, []);
 });
 
 const woff2 = (seed) => Buffer.concat([Buffer.from('wOF2'), Buffer.from(seed)]);
@@ -216,10 +216,10 @@ test('resends rendered styles to sessions after an edit', async () => {
     const a = await entryOf(book, 0);
     await nameStyles.nameStylesOf(context, 'worldbuilding.overview', [a]);
     await set({ thing: a }, 'rest', [{ property: 'color', value: 'navy' }]);
-    const view = await nameStyles.area.views['nameStyles.rendered'](context);
+    const view = await nameStyles.feature.views['nameStyles.rendered'](context);
     assert.deepEqual(view.nameStyles.styles[view.nameStyles.things[a]].layers.rest, [{ property: 'color', value: 'navy' }]);
-    nameStyles.area.sessionClosed('s');
-    const { styles, things } = (await nameStyles.area.views['nameStyles.rendered'](context)).nameStyles;
+    nameStyles.feature.sessionClosed('s');
+    const { styles, things } = (await nameStyles.feature.views['nameStyles.rendered'](context)).nameStyles;
     assert.deepEqual({ styles, things }, { styles: {}, things: {} });
 });
 
@@ -261,7 +261,7 @@ test('shows every state across levels on the Look screen', async () => {
     await set({ thing: ilse }, 'selected', red);
     await act('nameStyles.setNote', { level: { thing: ilse }, note: 'the innkeeper' });
     assert.deepEqual((await act('nameStyles.open', { thing: ilse })).opensViews, ['nameStyles.nameStyle', 'nameStyles.rendered']);
-    const view = await nameStyles.area.views['nameStyles.nameStyle'](context);
+    const view = await nameStyles.feature.views['nameStyles.nameStyle'](context);
     assert.deepEqual(view.named, { thing: ilse, text: 'Ilse Varro', labelKind: 'title' });
     assert.deepEqual(view.levels, [
         { kind: 'theme', level: { theme: true } },
@@ -293,7 +293,7 @@ test('nameStyles.applyTo moves an effect between levels', async () => {
     });
     assert.deepEqual(moved.own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
     await act('nameStyles.open', { thing: a });
-    const view = await nameStyles.area.views['nameStyles.nameStyle'](context);
+    const view = await nameStyles.feature.views['nameStyles.nameStyle'](context);
     const shared = view.levels[2];
     assert.equal(shared.kind, 'shared');
     assert.equal(shared.name, 'Teal');
@@ -301,7 +301,7 @@ test('nameStyles.applyTo moves an effect between levels', async () => {
     assert.deepEqual(view.effectiveDeclarations.rest, [{ property: 'font-style', value: 'italic', state: 'rest', level: 3 }, { property: 'color', value: 'teal', state: 'rest', level: 2 }].reverse());
     await act('nameStyles.applyTo', { thing: a, what: { state: 'rest', properties: ['color'] }, from: shared.level, to: { thing: book } });
     assert.deepEqual((await renderedNameStyles([b]))[b].layers.rest, teal);
-    assert.deepEqual((await nameStyles.area.views['nameStyles.nameStyle'](context)).uses[0].nameStyle, {});
+    assert.deepEqual((await nameStyles.feature.views['nameStyles.nameStyle'](context)).uses[0].nameStyle, {});
     await act('nameStyles.applyTo', { thing: a, what: { state: 'wordHover', properties: ['color'] }, from: { thing: book }, to: { thing: a } });
     assert.deepEqual((await renderedNameStyles([a]))[a].layers.wordHover, teal);
     assert.deepEqual((await renderedNameStyles([b]))[b].layers.rest, teal);
@@ -311,7 +311,7 @@ test('nameStyles.applyTo moves an effect between levels', async () => {
     await act('nameStyles.applyTo', { thing: a, what: { picture: true }, from: { thing: a }, to: { thing: book } });
     assert.deepEqual((await renderedNameStyles([b]))[b].picture, { before: true, after: false, crop: null, image: null });
     assert.equal((await renderedNameStyles([a]))[a].picture.before, true);
-    assert.equal((await nameStyles.area.views['nameStyles.nameStyle'](context)).own.picture, undefined);
+    assert.equal((await nameStyles.feature.views['nameStyles.nameStyle'](context)).own.picture, undefined);
 });
 
 test('crops a thumbnail from the item picture or another image', async () => {
@@ -333,16 +333,16 @@ test('crops a thumbnail from the item picture or another image', async () => {
 
     assert.equal('ok', await worlds.setPicture(who, book, a, upload('own.png', image)));
     await act('nameStyles.open', { thing: a });
-    assert.equal((await nameStyles.area.views['nameStyles.nameStyle'](context)).picture.own, `/stored-images/${id}`);
+    assert.equal((await nameStyles.feature.views['nameStyles.nameStyle'](context)).picture.own, `/stored-images/${id}`);
     assert.equal('ok', await worlds.setPicture(who, book, null, upload('world.png', image)));
     await act('nameStyles.open', { thing: book });
-    assert.equal((await nameStyles.area.views['nameStyles.nameStyle'](context)).picture.own, `/stored-images/${id}`);
+    assert.equal((await nameStyles.feature.views['nameStyles.nameStyle'](context)).picture.own, `/stored-images/${id}`);
 
     const wrenCard = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Wren', data: { name: 'Wren', first_mes: 'Hi.', alternate_greetings: [], extensions: {} } });
     await writeCardWithImage(user, 'pictured.png', wrenCard, writeCard(image, wrenCard));
     const wren = String((await lib.ids(TYPE.character, ['pictured.png']))[0]);
     await act('nameStyles.open', { thing: wren });
-    const view = await nameStyles.area.views['nameStyles.nameStyle'](context);
+    const view = await nameStyles.feature.views['nameStyles.nameStyle'](context);
     assert.deepEqual(view.named, { thing: wren, text: 'Wren', labelKind: 'name' });
     assert.match(view.picture.own, /^\/thumbnail\/s[0-9a-f]{64}\./);
     assert.deepEqual(view.levels.map(l => l.kind), ['theme', 'thing']);
@@ -372,29 +372,29 @@ test('crops a thumbnail from the item picture or another image', async () => {
 
 test('renders the theme trigger mark per state in every view', async () => {
     const at = { style: 'dotted', color: 'currentColor', opacity: 1 };
-    assert.deepEqual((await nameStyles.area.views['nameStyles.rendered'](context)).nameStyles.mark, { rest: at, earlierReply: at, messageHover: at, wordHover: at });
+    assert.deepEqual((await nameStyles.feature.views['nameStyles.rendered'](context)).nameStyles.mark, { rest: at, earlierReply: at, messageHover: at, wordHover: at });
     const changed = await act('nameStyles.setMark', { change: { rest: { style: 'none' }, messageHover: { style: 'dashed', color: ' #ff0000 ' } } });
     assert.deepEqual(changed.own, ['nameStyles.nameStyle', 'nameStyles.rendered', 'nameStyles.theme']);
     const pointed = { style: 'dashed', color: '#ff0000', opacity: 1 };
-    assert.deepEqual((await nameStyles.area.views['nameStyles.rendered'](context)).nameStyles.mark, {
+    assert.deepEqual((await nameStyles.feature.views['nameStyles.rendered'](context)).nameStyles.mark, {
         rest: { ...at, style: 'none' },
         earlierReply: { ...at, style: 'none' },
         messageHover: pointed,
         wordHover: pointed,
     });
-    const theme = await nameStyles.area.views['nameStyles.theme'](context);
+    const theme = await nameStyles.feature.views['nameStyles.theme'](context);
     assert.deepEqual(theme.mark.stored, { rest: { style: 'none' }, messageHover: { style: 'dashed', color: '#ff0000' } });
 
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['Mark'], content: 'm' } } }, 'Marked');
     const entry = await entryOf(book, 0);
     await act('nameStyles.open', { thing: entry });
-    assert.deepEqual((await nameStyles.area.views['nameStyles.nameStyle'](context)).mark, theme.mark);
+    assert.deepEqual((await nameStyles.feature.views['nameStyles.nameStyle'](context)).mark, theme.mark);
 
     assert.equal((await act('nameStyles.setMark', { change: { rest: { color: 'red; position: fixed' } } })).rejected.startsWith('Highlight color'), true);
     await act('nameStyles.setMark', { change: { rest: { style: null }, messageHover: { color: null } } });
-    assert.deepEqual((await nameStyles.area.views['nameStyles.theme'](context)).mark.stored, { messageHover: { style: 'dashed' } });
+    assert.deepEqual((await nameStyles.feature.views['nameStyles.theme'](context)).mark.stored, { messageHover: { style: 'dashed' } });
     await act('nameStyles.resetMark', {});
-    assert.deepEqual((await nameStyles.area.views['nameStyles.theme'](context)).mark.stored, {});
+    assert.deepEqual((await nameStyles.feature.views['nameStyles.theme'](context)).mark.stored, {});
     const { values } = (await lib.entities(await lib.ids(TYPE.nameStyle, ['user'])))[0];
     assert.equal(values.some(v => v.field === 'mark'), false);
     const { styles } = await nameStyles.nameStylesFor(uiUser, [entry]);
@@ -416,11 +416,11 @@ test('nameStyles.writeCss writes each declaration to its level', async () => {
     });
     assert.deepEqual(written.outcome.rejected, [{ property: 'width', value: '9px', why: 'This property can’t be set.' }]);
     await act('nameStyles.open', { thing: entry });
-    const effectiveDeclarations = (await nameStyles.area.views['nameStyles.nameStyle'](context)).effectiveDeclarations.rest.map(d => [d.property, d.value, d.level]);
+    const effectiveDeclarations = (await nameStyles.feature.views['nameStyles.nameStyle'](context)).effectiveDeclarations.rest.map(d => [d.property, d.value, d.level]);
     assert.deepEqual(effectiveDeclarations.sort(), [['font-style', 'italic', 1], ['letter-spacing', '1px', 2], ['text-shadow', '0 0 2px gold', 0]]);
 
     await act('nameStyles.writeCss', { thing: entry, state: 'rest', css: 'letter-spacing: 2px', replaces: ['text-shadow', 'letter-spacing', 'font-style'], newAt: { thing: entry } });
-    const after = (await nameStyles.area.views['nameStyles.nameStyle'](context)).effectiveDeclarations.rest.map(d => [d.property, d.value, d.level]);
+    const after = (await nameStyles.feature.views['nameStyles.nameStyle'](context)).effectiveDeclarations.rest.map(d => [d.property, d.value, d.level]);
     assert.deepEqual(after, [['letter-spacing', '2px', 2]]);
     assert.equal((await act('nameStyles.writeCss', { thing: entry, state: 'rest', css: '', replaces: [], newAt: { thing: '1' } })).rejected, 'That look isn’t applied to this name.');
     await act('nameStyles.setDeclarations', { level: { thing: entry }, state: 'rest', set: [], reset: ['letter-spacing'] });
@@ -429,11 +429,11 @@ test('nameStyles.writeCss writes each declaration to its level', async () => {
 test('lists, renames and deletes user shared styles in theme settings', async () => {
     const made = await act('nameStyles.makeShared', { name: 'Gilded', world: null, usedBy: null });
     const shared = { id: made.outcome.id, world: null };
-    assert.equal((await nameStyles.area.views['nameStyles.theme'](context)).shared.some(s => s.id === shared.id && s.name === 'Gilded'), true);
+    assert.equal((await nameStyles.feature.views['nameStyles.theme'](context)).shared.some(s => s.id === shared.id && s.name === 'Gilded'), true);
     await act('nameStyles.renameShared', { shared, name: 'Gilt' });
-    assert.equal((await nameStyles.area.views['nameStyles.theme'](context)).shared.find(s => s.id === shared.id)?.name, 'Gilt');
+    assert.equal((await nameStyles.feature.views['nameStyles.theme'](context)).shared.find(s => s.id === shared.id)?.name, 'Gilt');
     assert.deepEqual((await act('nameStyles.deleteShared', { shared })).own, ['nameStyles.nameStyle', 'nameStyles.rendered', 'nameStyles.theme']);
-    assert.equal((await nameStyles.area.views['nameStyles.theme'](context)).shared.some(s => s.id === shared.id), false);
+    assert.equal((await nameStyles.feature.views['nameStyles.theme'](context)).shared.some(s => s.id === shared.id), false);
 });
 
 test('stores tag and group styles by entity id', async () => {
@@ -451,7 +451,7 @@ test('stores tag and group styles by entity id', async () => {
     for (const [kind, thing] of Object.entries(things)) {
         assert.deepEqual((await set({ thing }, 'rest', teal)).own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
         await act('nameStyles.open', { thing });
-        const view = /** @type {any} */ (await nameStyles.area.views['nameStyles.nameStyle'](context));
+        const view = /** @type {any} */ (await nameStyles.feature.views['nameStyles.nameStyle'](context));
         assert.equal(view.kind, kind);
         assert.equal(view.named.text, kind === 'tag' ? 'Rogue' : 'Party');
         assert.deepEqual(view.own, { rest: teal });
@@ -474,9 +474,9 @@ test('stores tag and group styles by entity id', async () => {
 test('deleted world: readThings is null, open Look subject is gone', async () => {
     const book = await importWorld({ entries: {} }, 'Ashfall Gone');
     const session = 'look-gone';
-    await nameStyles.area.actions['nameStyles.open']({ ...context, session, upload: null }, { thing: book });
-    assert.deepEqual(await nameStyles.area.subject?.(uiUser, session), { name: 'Ashfall Gone' });
+    await nameStyles.feature.actions['nameStyles.open']({ ...context, session, upload: null }, { thing: book });
+    assert.deepEqual(await nameStyles.feature.subject?.(uiUser, session), { name: 'Ashfall Gone' });
     assert.equal(await worlds.deleteWorld(who, book), 'ok');
     assert.deepEqual(await nameStylesPorts({ libOf: async () => lib }).readThings(uiUser, [book]), [null]);
-    assert.equal(await nameStyles.area.subject?.(uiUser, session), 'gone');
+    assert.equal(await nameStyles.feature.subject?.(uiUser, session), 'gone');
 });

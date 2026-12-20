@@ -10,7 +10,7 @@
 
 @media not screen and (max-width: 1000px) {
     /* A top or bottom drawer bar spans the chat column. --drawerContainer* are the drawer bar's offsets from the
-       window's sides, so drawers from any drawer bar center in the main area. */
+       window's sides, so drawers from any drawer bar center between the drawer bars. */
     #top-settings-holder {
         width: var(--chatColumnWidth);
         margin-inline: var(--chatColumnLeft) 0;

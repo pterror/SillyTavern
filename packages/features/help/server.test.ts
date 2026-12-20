@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 import { PANEL_VIEW } from './protocol.ts';
-import { helpArea, topicNamed } from './server.ts';
+import { helpFeature, topicNamed } from './server.ts';
 import type { ActionContext, User, ViewContext } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
@@ -14,18 +14,18 @@ const tab = (session: string): ActionContext => ({
 });
 
 function stand() {
-    const area = helpArea();
+    const feature = helpFeature();
     const run = (type: string, context: ActionContext, payload: unknown) => {
-        const action = area.actions[type];
+        const action = feature.actions[type];
         if (!action) throw new Error(`no ${type}`);
         return action(context, payload);
     };
     const read = (key: string, context: ViewContext) => {
-        const reader = area.views[key];
+        const reader = feature.views[key];
         if (!reader) throw new Error(`no ${key}`);
         return reader(context) as Promise<unknown>;
     };
-    return { area, run, read };
+    return { feature, run, read };
 }
 
 test('maps every topic name to its topic, else the overview', () => {

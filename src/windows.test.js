@@ -14,7 +14,7 @@ import { startSource } from './tab-start.js';
 import { tabPorts } from './tab-ports.js';
 import { recentHistoryPorts } from './recent-history-ports.js';
 import { readTabAside, readTabStates, writeTabAside, writeTabState } from './tab-states.js';
-import { tabsArea } from '@st/tabs/server';
+import { tabsFeature } from '@st/tabs/server';
 import { openReading } from '../engine/reads.js';
 import { VIEW } from '@st/tabs/protocol';
 
@@ -38,7 +38,7 @@ async function newStore() {
     await store.lib.writeCard(directories, avatar, card);
     /** @type {import('@st/server-ui').User} */
     const user = { handle, directories: /** @type {any} */ (directories) };
-    // Test area: its subject is the entity whose id is in tab state `look`.
+    // Test feature: its subject is the entity whose id is in tab state `look`.
     const look = {
         id: 'look',
         actsOnChat: false,
@@ -49,12 +49,12 @@ async function newStore() {
             return entity ? { name: entity.key } : /** @type {const} */ ('gone');
         },
     };
-    const tabs = tabsArea(tabPorts, [{ id: 'help', actsOnChat: false }, look]);
+    const tabs = tabsFeature(tabPorts, [{ id: 'help', actsOnChat: false }, look]);
     const context = (/** @type {string} */ session) => ({ user, session, actsFor: session, device: null, chat: null, upload: null });
-    const act = (/** @type {string} */ home, /** @type {string} */ type, /** @type {unknown} */ payload) => tabs.area.actions[type](context(home), payload);
+    const act = (/** @type {string} */ home, /** @type {string} */ type, /** @type {unknown} */ payload) => tabs.feature.actions[type](context(home), payload);
     /** Content tabs only. */
     const list = async (/** @type {string} */ home) => {
-        const view = /** @type {import('@st/tabs/protocol').ListView} */ (await tabs.area.views[VIEW](context(home)));
+        const view = /** @type {import('@st/tabs/protocol').ListView} */ (await tabs.feature.views[VIEW](context(home)));
         return { ...view, tabs: view.tabs.filter(tab => tab.kind !== 'layout') };
     };
     const [tree] = await store.people.trees([{ avatar }]);

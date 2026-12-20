@@ -22,11 +22,11 @@ import type {
     PersonasView,
     SortOrder,
 } from './protocol.ts';
-import { defineArea, sessionState } from '@st/server-ui';
+import { defineFeature, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 import type { NameStyles } from '@st/protocol/name-styles';
 
-// Settings level range, broadest first, using the settings area's level names.
+// Settings level range, broadest first, using the settings feature's level names.
 export type Range = { from: string; to: string };
 
 // Stored persona fields; unknown fields from imports are preserved as-is.
@@ -153,7 +153,7 @@ const sorted = (personas: StoredPersona[], sortOrder: SortOrder) =>
         return sortOrder === 'az' ? order : -order;
     });
 
-export function personasArea(ports: Ports) {
+export function personasFeature(ports: Ports) {
     const shown = sessionState('personas', viewState);
     const stateOf = (session: string) => shown.get(session) ?? { open: null };
 
@@ -250,7 +250,7 @@ export function personasArea(ports: Ports) {
         return changed;
     };
 
-    const area = defineArea({
+    const feature = defineFeature({
         schemas: actions,
         views: { [VIEW]: read, [IN_USE_VIEW]: readInUse, [KNOWN_VIEW]: readKnown },
         followChat: [VIEW, IN_USE_VIEW],
@@ -371,5 +371,5 @@ export function personasArea(ports: Ports) {
         },
     });
 
-    return { area };
+    return { feature };
 }

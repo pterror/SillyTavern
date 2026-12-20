@@ -4,7 +4,7 @@ import * as v from 'valibot';
 import { REF, rootKey } from '@st/protocol';
 import type { ActionAnswer, ViewPush } from '@st/protocol';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vite-plus/test';
-import { createUi, defineArea, entity, patch } from './index.ts';
+import { createUi, defineFeature, entity, patch } from './index.ts';
 import type { Reading, User } from './index.ts';
 import { listEdits } from './held.ts';
 
@@ -22,7 +22,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const itemEntity = (item: Item) => entity(`item:${item.id}`, { ...item });
 
-const area = defineArea({
+const feature = defineFeature({
     schemas: {
         'count.add': v.object({ by: v.number() }),
         'count.refuse': v.object({}),
@@ -79,7 +79,7 @@ const area = defineArea({
 
 // When true, every read counts as depending on the store, not only reads that hit it.
 let readingItems = false;
-const ui = createUi([area], {
+const ui = createUi([feature], {
     userOf: (request) => (request.get('X-User') === 'bob' ? bob : alice),
     chatOf: async (_user, owner) => ('avatar' in owner ? { tree: `c:${owner.avatar}` } : { tree: `g:${owner.group}` }),
     reading: (): Reading => {
@@ -330,7 +330,7 @@ test('a tab acting for another reads its chat, and follows it', async () => {
     ]);
 });
 
-test('refuses what it cannot run, and marks the area changed after a failure', async () => {
+test('refuses what it cannot run, and marks the feature changed after a failure', async () => {
     const window = await windowOf();
     expect((await send(window.home, 'count.refuse', {})).body).toMatchObject({ ok: false, error: 'not now' });
     expect((await send(window.home, 'count.add', { by: 'x' })).status).toBe(400);

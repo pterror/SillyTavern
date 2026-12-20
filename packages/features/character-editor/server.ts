@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { defineArea, entity, sessionState } from '@st/server-ui';
+import { defineFeature, entity, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
 import {
     CARD_VIEW,
@@ -105,7 +105,7 @@ export type Ports = {
     // a list under the card greeting rules, and hashes greeting text.
     changeGreetingList(list: GreetingList, change: GreetingChange): GreetingListChanged;
     hashGreeting(text: string): number;
-    // A tab's new character image as a data URL (null: none). Stored apart from the area state because every state
+    // A tab's new character image as a data URL (null: none). Stored apart from the feature state because every state
     // change rewrites that state whole.
     readImage(user: User, session: string): Promise<string | null>;
     writeImage(user: User, session: string, image: string | null): Promise<void>;
@@ -186,7 +186,7 @@ const refusedByRules = (written: unknown): written is GreetingRefusal =>
     written === 'gone' ||
     (typeof written === 'object' && written !== null && ('blank' in written || 'same' in written));
 
-export function characterEditorArea(ports: Ports) {
+export function characterEditorFeature(ports: Ports) {
     const state = sessionState<EditorState>('characterEditor', editorState);
 
     // Serializes a session's actions, so each sees undo/redo as the previous one left them.
@@ -307,7 +307,7 @@ export function characterEditorArea(ports: Ports) {
         const at = editing(session);
         return now === null || at === null ? null : { now, ...at };
     };
-    // Views whose data lives in area state rather than the store: all of them for a new character, none otherwise.
+    // Views whose data lives in feature state rather than the store: all of them for a new character, none otherwise.
     const ownState = (open: { avatar: string }, views: string[]) => (open.avatar === NEW_CHARACTER ? views : []);
 
     // Writes a text field or greeting text by the write protocol (`characterEditor.write`).
@@ -564,7 +564,7 @@ export function characterEditorArea(ports: Ports) {
         if (had) await ports.writeImage(context.user, context.session, null);
     };
 
-    const area = defineArea({
+    const feature = defineFeature({
         schemas: actions,
         views: {
             [CARD_VIEW]: readCard,
@@ -671,5 +671,5 @@ export function characterEditorArea(ports: Ports) {
                 }),
         },
     });
-    return { area, subjectKey: keyOf };
+    return { feature, subjectKey: keyOf };
 }

@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import { actions, PANEL_VIEW, TOPICS } from './protocol.ts';
 import type { PanelView, Topic } from './protocol.ts';
-import { defineArea, sessionState } from '@st/server-ui';
+import { defineFeature, sessionState } from '@st/server-ui';
 
 const NAMES: Record<Topic, readonly string[]> = {
     overview: ['help'],
@@ -17,11 +17,11 @@ export function topicNamed(name: string): Topic {
     return 'overview';
 }
 
-export function helpArea() {
+export function helpFeature() {
     // Unset: the view falls back to 'overview'.
     const topics = sessionState('help', v.picklist(TOPICS));
 
-    return defineArea({
+    return defineFeature({
         schemas: actions,
         views: {
             [PANEL_VIEW]: async (context): Promise<PanelView> => ({ topic: topics.get(context.session) ?? 'overview' }),

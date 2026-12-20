@@ -70,7 +70,7 @@ function seedUser(handle, settings = SHIPPED) {
 }
 
 /**
- * Tab scope as the presets area passes it to its ports.
+ * Tab scope as the presets feature passes it to its ports.
  * @param {{ handle: string, directories: any }} user
  * @param {import('@st/protocol').ChatOwner | null} [owner]
  * @param {'user' | 'group' | 'character'} [to]

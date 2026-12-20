@@ -5,27 +5,27 @@ import sanitize from 'sanitize-filename';
 import writeFileAtomic from 'write-file-atomic';
 import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
-import { OPTION_FIELDS, backgroundsArea } from '@st/backgrounds/server';
-import { settingsArea } from '@st/settings/server';
+import { OPTION_FIELDS, backgroundsFeature } from '@st/backgrounds/server';
+import { settingsFeature } from '@st/settings/server';
 import { FULL_RANGE, PLACES } from '@st/settings/protocol';
-import { presetsArea } from '@st/presets/server';
+import { presetsFeature } from '@st/presets/server';
 import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
 import { heldOf } from './settings-held.js';
 import { coveredBy } from './settings-model/interface-places.js';
 import { settingNames } from '../public/scripts/setting-schemas.js';
-import { swipesArea } from '@st/swipes/server';
-import { activationsArea } from '@st/activations/server';
-import { worldbuildingArea } from '@st/worldbuilding/server';
-import { nameStylesArea } from '@st/name-styles/server';
+import { swipesFeature } from '@st/swipes/server';
+import { activationsFeature } from '@st/activations/server';
+import { worldbuildingFeature } from '@st/worldbuilding/server';
+import { nameStylesFeature } from '@st/name-styles/server';
 import { storedImageUrl } from '@st/name-styles/name-style';
-import { usageStatsArea } from '@st/usage-stats/server';
+import { usageStatsFeature } from '@st/usage-stats/server';
 import { STATS_BACKUP_FILE } from './old-stats-file.js';
-import { helpArea } from '@st/help/server';
-import { recentHistoryArea } from '@st/recent-history/server';
+import { helpFeature } from '@st/help/server';
+import { recentHistoryFeature } from '@st/recent-history/server';
 import { recentHistoryPorts } from './recent-history-ports.js';
-import { tabsArea } from '@st/tabs/server';
-import { characterEditorArea } from '@st/character-editor/server';
+import { tabsFeature } from '@st/tabs/server';
+import { characterEditorFeature } from '@st/character-editor/server';
 import { PAGE as CHARACTER_EDITOR_PAGE } from '@st/character-editor/protocol';
 import { characterEditorPorts } from './character-editor-store.js';
 import { PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
@@ -33,7 +33,7 @@ import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { PAGE as PERSONAS_PAGE, VIEW as PERSONAS_VIEW } from '@st/personas/protocol';
-import { OPTION_FIELDS as PERSONA_OPTION_FIELDS, personasArea } from '@st/personas/server';
+import { OPTION_FIELDS as PERSONA_OPTION_FIELDS, personasFeature } from '@st/personas/server';
 import { personaPorts } from './persona-ports.js';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
@@ -684,12 +684,12 @@ onUserStoreOpened(({ lib, events, root, handle }) => {
     events.on('worldbuildingJobStep', () => ui.changed(user, ['worldbuilding.loopsLeftByJobs']));
 });
 
-const recentHistory = recentHistoryArea(recentHistoryPorts);
+const recentHistory = recentHistoryFeature(recentHistoryPorts);
 
 /** @type {import('@st/usage-stats/server').Stored} */
 const NO_STATS = { userMsgs: 0, charMsgs: 0, userWords: 0, charWords: 0, swipes: 0, genMs: 0, genUnknown: 0, firstUserAt: null };
 
-const usageStats = usageStatsArea({
+const usageStats = usageStatsFeature({
     async totals(user) {
         const { totals } = await (await libOf(user)).store.chatQuery('stats', { owners: [] });
         return totals;
@@ -706,8 +706,8 @@ const usageStats = usageStatsArea({
     },
 });
 
-export const nameStyles = nameStylesArea(nameStylesPorts({ libOf }));
-export const characterEditor = characterEditorArea(characterEditorPorts({ libOf, greetings: {
+export const nameStyles = nameStylesFeature(nameStylesPorts({ libOf }));
+export const characterEditor = characterEditorFeature(characterEditorPorts({ libOf, greetings: {
     async write(user, actor, avatar, id, edit) {
         const directories = directoriesOf(user);
         const store = await userStore(directories, user.handle);
@@ -875,7 +875,7 @@ const worldbuildingPorts = {
     },
 };
 
-const settings = settingsArea(settingsPorts, { followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW, PERSONAS_VIEW] });
+const settings = settingsFeature(settingsPorts, { followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW, PERSONAS_VIEW] });
 
 /** @type {import('@st/presets/server').Ports['scopeOf']} */
 const presetScopeOf = async context => ({
@@ -884,10 +884,10 @@ const presetScopeOf = async context => ({
     range: await settings.tabRange(context),
 });
 
-const backgrounds = backgroundsArea(backgroundPorts);
-const worldbuilding = worldbuildingArea(worldbuildingPorts);
-const help = helpArea();
-const personas = personasArea(personaPorts({
+const backgrounds = backgroundsFeature(backgroundPorts);
+const worldbuilding = worldbuildingFeature(worldbuildingPorts);
+const help = helpFeature();
+const personas = personasFeature(personaPorts({
     inUse: {
         async read(context, range) {
             const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
@@ -936,26 +936,26 @@ const personas = personasArea(personaPorts({
 
 /**
  *  {import('@st/protocol').PageSpec} spec
- *  {import('@st/server-ui').Area} area the page's
+ *  {import('@st/server-ui').Feature} feature the page's
  *  {import('@st/tabs/server').Page}
  */
-const pageOf = (spec, area) => (area.subject ? { ...spec, subject: area.subject } : spec);
+const pageOf = (spec, feature) => (feature.subject ? { ...spec, subject: feature.subject } : spec);
 
-export const tabs = tabsArea(tabPorts, [
-    pageOf(RECENT_HISTORY_PAGE, recentHistory.area),
+export const tabs = tabsFeature(tabPorts, [
+    pageOf(RECENT_HISTORY_PAGE, recentHistory.feature),
     pageOf(BACKGROUNDS_PAGE, backgrounds),
     PRESETS_PAGE,
-    pageOf(USAGE_STATS_PAGE, usageStats.area),
+    pageOf(USAGE_STATS_PAGE, usageStats.feature),
     pageOf(HELP_PAGE, help),
-    pageOf(NAME_STYLES_PAGE, nameStyles.area),
+    pageOf(NAME_STYLES_PAGE, nameStyles.feature),
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
-    pageOf(PERSONAS_PAGE, personas.area),
-    pageOf(CHARACTER_EDITOR_PAGE, characterEditor.area),
-    // No area: the character list uses the character routes.
+    pageOf(PERSONAS_PAGE, personas.feature),
+    pageOf(CHARACTER_EDITOR_PAGE, characterEditor.feature),
+    // No feature: the character list uses the character routes.
     CHARACTERS_PAGE,
 ]);
 
-export const ui = createUi([backgrounds, settings, personas.area, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuilding, nameStyles.area, characterEditor.area, usageStats.area, help, recentHistory.area, tabs.area], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

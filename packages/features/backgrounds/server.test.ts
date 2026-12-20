@@ -1,6 +1,6 @@
 import type { BackgroundsView, ShownView } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
-import { backgroundsArea, bestTitle } from './server.ts';
+import { backgroundsFeature, bestTitle } from './server.ts';
 import type { ImageThumbnails, Ports, Range, StoredOptions, SystemFile } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
@@ -97,7 +97,7 @@ function world(
         },
         range: async () => state.range,
     };
-    const area = backgroundsArea(ports);
+    const feature = backgroundsFeature(ports);
     const context: ActionContext = {
         user,
         session: 's',
@@ -106,10 +106,10 @@ function world(
         chat: { tree: '1' },
         upload: null,
     };
-    const view = () => area.views['backgrounds']!(context) as Promise<BackgroundsView>;
-    const shown = () => area.views['backgrounds.shown']!(context) as Promise<ShownView>;
+    const view = () => feature.views['backgrounds']!(context) as Promise<BackgroundsView>;
+    const shown = () => feature.views['backgrounds.shown']!(context) as Promise<ShownView>;
     const act = (type: string, payload: unknown, upload: ActionContext['upload'] = null): Promise<ActionResult> =>
-        area.actions[type]!({ ...context, upload }, payload);
+        feature.actions[type]!({ ...context, upload }, payload);
     return { state, view, shown, act };
 }
 

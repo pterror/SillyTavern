@@ -9,7 +9,7 @@ import type {
     Authorship,
     MacroValues,
 } from './protocol.ts';
-import { contextKey, defineArea, entity, patch } from '@st/server-ui';
+import { contextKey, defineFeature, entity, patch } from '@st/server-ui';
 import type { ActionContext, ActionResult, ViewContext } from '@st/server-ui';
 
 export type Swipe = {
@@ -170,7 +170,7 @@ export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] 
     });
 }
 
-export function swipesArea(ports: Ports) {
+export function swipesFeature(ports: Ports) {
     const openLists = new Map<string, OpenList>();
     const openListOf = (context: ViewContext) => openLists.get(context.session) ?? null;
 
@@ -351,7 +351,7 @@ export function swipesArea(ports: Ports) {
     // Store writes mark the views via `storeChanged`, so `changed` is empty; `own` pushes them before the answer.
     const wrote: ActionResult = { changed: [], own: [...VIEWS] };
 
-    return defineArea({
+    return defineFeature({
         schemas: actions,
         views: { [LIST_VIEW]: readList, [COUNTS_VIEW]: readCounts, [MATCHES_VIEW]: readMatches },
         sessionClosed: (session) => void openLists.delete(session),

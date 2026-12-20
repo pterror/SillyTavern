@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test';
 import { EMPTY_NAME_STYLES } from '@st/protocol/name-styles';
 import type { ActionContext, User } from '@st/server-ui';
 import { PREVIEW_VIEW } from './protocol.ts';
-import { activationsArea } from './server.ts';
+import { activationsFeature } from './server.ts';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 const tab = (session: string): ActionContext => ({
@@ -15,12 +15,12 @@ const tab = (session: string): ActionContext => ({
 });
 
 test("a preview's answer carries the preview of the message, in the tab that asked", async () => {
-    const area = activationsArea({
+    const feature = activationsFeature({
         panel: async () => ({ entries: [], cut: [] }),
         nameStylesOf: async () => EMPTY_NAME_STYLES,
     });
-    const preview = area.actions['activations.preview'];
-    const read = area.views[PREVIEW_VIEW];
+    const preview = feature.actions['activations.preview'];
+    const read = feature.views[PREVIEW_VIEW];
     if (!preview || !read) throw new Error('no preview');
     expect(await preview(tab('a'), { message: 'm1' })).toEqual({ changed: [], opensViews: [PREVIEW_VIEW] });
     expect(await read(tab('a'))).toMatchObject({ message: 'm1' });

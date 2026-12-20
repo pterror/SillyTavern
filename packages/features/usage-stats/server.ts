@@ -1,6 +1,6 @@
 import { actions, queries, VIEW } from './protocol.ts';
 import type { Counts, StatsOf, StatsView, Stats } from './protocol.ts';
-import { defineArea, sessionState } from '@st/server-ui';
+import { defineFeature, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 
 // Store counts: `charMsgs` counts every swipe of a reply, `swipes` every swipe past the first. Times are milliseconds
@@ -34,7 +34,7 @@ export const countsOf = (stored: Stored): Counts => ({
     swipes: stored.swipes,
 });
 
-export function usageStatsArea(ports: Ports) {
+export function usageStatsFeature(ports: Ports) {
     const shown = sessionState('usageStats', actions['usageStats.open']);
 
     const statsOf = async (user: User, of: StatsOf): Promise<Stats> => {
@@ -50,7 +50,7 @@ export function usageStatsArea(ports: Ports) {
         return of ? statsOf(user, of) : { of: null };
     };
 
-    const area = defineArea({
+    const feature = defineFeature({
         schemas: actions,
         views: { [VIEW]: read },
         querySchemas: queries,
@@ -66,5 +66,5 @@ export function usageStatsArea(ports: Ports) {
         },
     });
 
-    return { area };
+    return { feature };
 }

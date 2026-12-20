@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test';
 import * as v from 'valibot';
 import { VIEW, actions } from './protocol.ts';
 import type { StatsView } from './protocol.ts';
-import { usageStatsArea } from './server.ts';
+import { usageStatsFeature } from './server.ts';
 import type { Ports, Stored } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
 
@@ -31,7 +31,7 @@ function stand() {
         },
         oldStatsFile: async () => 'stats.pre-derived.json',
     };
-    const { area } = usageStatsArea(ports);
+    const { feature } = usageStatsFeature(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };
     const context = (session: string): ActionContext => ({
         user,
@@ -41,9 +41,9 @@ function stand() {
         chat: null,
         upload: null,
     });
-    const act = (type: string, payload: unknown, session = 's') => area.actions[type]!(context(session), payload);
-    const read = async (session = 's') => (await area.views[VIEW]!(context(session))) as StatsView;
-    return { area, act, read, statsQueries };
+    const act = (type: string, payload: unknown, session = 's') => feature.actions[type]!(context(session), payload);
+    const read = async (session = 's') => (await feature.views[VIEW]!(context(session))) as StatsView;
+    return { feature, act, read, statsQueries };
 }
 
 test('counts totals once per reply across swipes', async () => {
@@ -96,9 +96,9 @@ test('validates the show target', () => {
 });
 
 test('responds to a stats request like a show without a tab', async () => {
-    const { area } = stand();
+    const { feature } = stand();
     const user: User = { handle: 'u', directories: { root: '/u' } };
-    const statsQuery = area.queries['usageStats.get']!;
+    const statsQuery = feature.queries['usageStats.get']!;
     expect(v.safeParse(statsQuery.schema, { of: 'all' }).success).toBe(true);
     expect(v.safeParse(statsQuery.schema, { of: 'character' }).success).toBe(false);
     expect(await statsQuery.run({ user }, { of: 'all' })).toMatchObject({

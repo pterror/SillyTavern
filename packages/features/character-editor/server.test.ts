@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, greetingKey, greetingOfKey } from './protocol.ts';
 import type { CardValue, CardView, DraftChange, EditsView, Field, GreetingsView, ImageView, Part } from './protocol.ts';
-import { TYPING_RUN, characterEditorArea } from './server.ts';
+import { TYPING_RUN, characterEditorFeature } from './server.ts';
 import type { Ports, Written } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
@@ -178,7 +178,7 @@ function stand() {
             images.set(session, image);
         },
     };
-    const editor = characterEditorArea(ports);
+    const editor = characterEditorFeature(ports);
     const context = (session: string): ActionContext => ({
         user,
         session,
@@ -188,12 +188,12 @@ function stand() {
         upload: null,
     });
     const act = (session: string, type: string, payload: unknown): Promise<ActionResult> =>
-        editor.area.actions[type]!(context(session), payload);
-    const card = async (session: string) => (await editor.area.views[CARD_VIEW]!(context(session))) as CardView;
-    const edits = async (session: string) => (await editor.area.views[EDITS_VIEW]!(context(session))) as EditsView;
+        editor.feature.actions[type]!(context(session), payload);
+    const card = async (session: string) => (await editor.feature.views[CARD_VIEW]!(context(session))) as CardView;
+    const edits = async (session: string) => (await editor.feature.views[EDITS_VIEW]!(context(session))) as EditsView;
     const greetings = async (session: string) =>
-        (await editor.area.views[GREETINGS_VIEW]!(context(session))) as GreetingsView;
-    const image = async (session: string) => (await editor.area.views[IMAGE_VIEW]!(context(session))) as ImageView;
+        (await editor.feature.views[GREETINGS_VIEW]!(context(session))) as GreetingsView;
+    const image = async (session: string) => (await editor.feature.views[IMAGE_VIEW]!(context(session))) as ImageView;
     return { editor, cards, history, overwrite, act, card, edits, greetings, image, images };
 }
 
@@ -222,7 +222,7 @@ const withRogue = () => {
 test('a tab opens a character: its card, its subject keyed by its avatar, gone once it is deleted', async () => {
     const { editor, cards, act, card, edits } = withRogue();
     expect(await card('t1')).toEqual({ card: null });
-    expect(await editor.area.subject!(user, 't1')).toBeNull();
+    expect(await editor.feature.subject!(user, 't1')).toBeNull();
     expect(rejected(await act('t1', 'characterEditor.open', { character: 'nobody.png' }))).not.toBeNull();
     expect(rejected(await act('t1', 'characterEditor.open', { character: ROGUE }))).toBeNull();
     expect((await card('t1')).card).toMatchObject({
@@ -232,11 +232,11 @@ test('a tab opens a character: its card, its subject keyed by its avatar, gone o
         values: { talkativeness: null },
     });
     expect(await edits('t1')).toEqual({ includes: {}, undo: [], redo: [] });
-    expect(await editor.area.subject!(user, 't1')).toEqual({ name: 'Rogue', key: `character:${ROGUE}` });
+    expect(await editor.feature.subject!(user, 't1')).toEqual({ name: 'Rogue', key: `character:${ROGUE}` });
     cards.get(ROGUE)!.name = 'Thief';
-    expect(await editor.area.subject!(user, 't1')).toMatchObject({ name: 'Thief' });
+    expect(await editor.feature.subject!(user, 't1')).toMatchObject({ name: 'Thief' });
     cards.delete(ROGUE);
-    expect(await editor.area.subject!(user, 't1')).toBe('gone');
+    expect(await editor.feature.subject!(user, 't1')).toBe('gone');
     expect(rejected(await act('t1', 'characterEditor.write', typed('A rogue.', 'A rogue!', 'e1')))).not.toBeNull();
 });
 
@@ -527,14 +527,14 @@ test('a new character is the tab’s own: written, undone and redone as a stored
         values: { talkativeness: null },
         new: { extraBooks: [], tags: [], crop: null },
     });
-    expect(await editor.area.subject!(user, 't1')).toEqual({ name: '' });
+    expect(await editor.feature.subject!(user, 't1')).toEqual({ name: '' });
     await act('t1', 'characterEditor.newParts', { name: 'Bard', fav: true, tags: ['t'], extraBooks: ['Lore'] });
     expect((await card('t1')).card).toMatchObject({
         name: 'Bard',
         fav: true,
         new: { tags: ['t'], extraBooks: ['Lore'] },
     });
-    expect(await editor.area.subject!(user, 't1')).toEqual({ name: 'Bard' });
+    expect(await editor.feature.subject!(user, 't1')).toEqual({ name: 'Bard' });
 
     expect(outcome(await act('t1', 'characterEditor.write', typed('', 'A bard.', 'e1')))).toEqual({
         stored: 'A bard.',
@@ -612,6 +612,6 @@ test('a new character’s image is kept apart, and goes with it when the tab ope
     expect(images.get('t1')).toBeNull();
     expect(await image('t1')).toEqual({ image: null });
     expect((await card('t1')).card).toMatchObject({ avatar: ROGUE, new: null });
-    expect(await editor.area.subject!(user, 't1')).toMatchObject({ key: `character:${ROGUE}` });
+    expect(await editor.feature.subject!(user, 't1')).toMatchObject({ key: `character:${ROGUE}` });
     expect(rejected(await act('t1', 'characterEditor.newImage', { image: null }))).not.toBeNull();
 });

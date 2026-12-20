@@ -3,7 +3,7 @@ import * as v from 'valibot';
 import { LEVELS, LIMITS, actions, levelsIn, rangeWithin, samplerSelectOf } from './protocol.ts';
 import type { HeldSettings, Level, LevelRange, PresentLevel, SettingsView, Statement } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
-import { settingsArea } from './server.ts';
+import { settingsFeature } from './server.ts';
 import type { Ports } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
 import { NO_CONNECTION } from './model-limits.ts';
@@ -127,7 +127,7 @@ function world() {
         }),
         ...viewStatePorts(),
     };
-    const area = settingsArea(ports);
+    const feature = settingsFeature(ports);
     const context = (session = 's1', chat: { tree: string } | null = { tree: 'cara' }): ActionContext => ({
         user,
         session,
@@ -136,8 +136,8 @@ function world() {
         chat,
         upload: null,
     });
-    const view = (session?: string) => area.views['settings']!(context(session)) as Promise<SettingsView>;
-    const act = (type: string, payload: unknown, session?: string) => area.actions[type]!(context(session), payload);
+    const view = (session?: string) => feature.views['settings']!(context(session)) as Promise<SettingsView>;
+    const act = (type: string, payload: unknown, session?: string) => feature.actions[type]!(context(session), payload);
     return { levels, writes, batches, switches, models, lists, connection, view, act };
 }
 
@@ -369,7 +369,7 @@ test("keeps the sampler select at the range's top level, and imports the page's 
 });
 
 test('answers a write that has no place at the top level with why', async () => {
-    const refusing = settingsArea({
+    const refusing = settingsFeature({
         view: async () => ({ settings: {}, sources: {} }),
         write: async () => 'No place.',
         levels: async () => presentLevels(false, null),
@@ -439,7 +439,7 @@ test('keeps look-back and entry rounds mutually exclusive', async () => {
 });
 
 test("resends dependent views when a tab's range changes", async () => {
-    const area = settingsArea(
+    const feature = settingsFeature(
         {
             view: async () => ({ settings: {}, sources: {} }),
             write: async () => null,
@@ -453,12 +453,12 @@ test("resends dependent views when a tab's range changes", async () => {
         { followRange: ['presets'] },
     );
     const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
-    expect(await area.tabRange(context)).toEqual({ from: 'default', to: 'user' });
-    expect(await area.actions['settings.range']!(context, { from: 'default', to: 'tab' })).toEqual({
+    expect(await feature.tabRange(context)).toEqual({ from: 'default', to: 'user' });
+    expect(await feature.actions['settings.range']!(context, { from: 'default', to: 'tab' })).toEqual({
         changed: ['settings', 'presets'],
     });
-    expect(await area.tabRange(context)).toEqual({ from: 'default', to: 'tab' });
-    expect(await area.tabRange({ ...context, session: 's2' })).toEqual({ from: 'default', to: 'user' });
+    expect(await feature.tabRange(context)).toEqual({ from: 'default', to: 'tab' });
+    expect(await feature.tabRange({ ...context, session: 's2' })).toEqual({ from: 'default', to: 'user' });
 });
 
 test('offers only the levels the tab has, and reads a range within them', async () => {

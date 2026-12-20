@@ -1,6 +1,6 @@
 import { actions, PREVIEW_VIEW, VIEW } from './protocol.ts';
 import type { Cut, Label, PanelView, PanelEntry } from './protocol.ts';
-import { defineArea } from '@st/server-ui';
+import { defineFeature } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { NameStyles } from '@st/protocol/name-styles';
 
@@ -11,7 +11,7 @@ export type Ports = {
 
 const thingsOf = (labels: Label[]): string[] => labels.flatMap((label) => (label.thing === null ? [] : [label.thing]));
 
-export function activationsArea(ports: Ports) {
+export function activationsFeature(ports: Ports) {
     /** Session -> message id; entries are dropped in `sessionClosed`. */
     const open = new Map<string, string>();
     const previewed = new Map<string, string>();
@@ -27,7 +27,7 @@ export function activationsArea(ports: Ports) {
             return { message, entries, cut, nameStyles: await ports.nameStylesOf(context, view, things) };
         };
 
-    return defineArea({
+    return defineFeature({
         schemas: actions,
         views: { [VIEW]: reader(open, VIEW), [PREVIEW_VIEW]: reader(previewed, PREVIEW_VIEW) },
         sessionClosed: (session) => {

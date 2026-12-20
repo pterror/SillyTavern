@@ -1,6 +1,6 @@
 import type { Backup, InUseView, PersonasView } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
-import { personasArea, recordOf } from './server.ts';
+import { personasFeature, recordOf } from './server.ts';
 import type { Image, PersonaRecord, Ports, Range } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
@@ -96,7 +96,7 @@ function world(personas: Record<string, PersonaRecord>, levels: Record<string, s
         range: async () => state.range,
         nameStylesOf: async () => ({ styles: {}, things: {} }),
     };
-    const { area } = personasArea(ports);
+    const { feature } = personasFeature(ports);
     const context: ActionContext = {
         user,
         session: 's',
@@ -105,10 +105,10 @@ function world(personas: Record<string, PersonaRecord>, levels: Record<string, s
         chat: { tree: '1' },
         upload: null,
     };
-    const view = () => area.views['personas']!(context) as Promise<PersonasView>;
-    const inUse = () => area.views['personas.inUse']!(context) as Promise<InUseView>;
+    const view = () => feature.views['personas']!(context) as Promise<PersonasView>;
+    const inUse = () => feature.views['personas.inUse']!(context) as Promise<InUseView>;
     const act = (type: string, payload: unknown, upload: ActionContext['upload'] = null): Promise<ActionResult> =>
-        area.actions[type]!({ ...context, upload }, payload);
+        feature.actions[type]!({ ...context, upload }, payload);
     return { state, view, inUse, act };
 }
 

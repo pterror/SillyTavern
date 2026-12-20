@@ -32,7 +32,7 @@ import { SETTINGS } from './settings-index.js';
 import { rangeOnStops } from './sources.ts';
 import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
-import { defineArea } from '@st/server-ui';
+import { defineFeature } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
 import { MINUS_ONE_BACKENDS, NO_CONNECTION, limitsOfConnection } from './model-limits.ts';
 import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.ts';
@@ -240,9 +240,9 @@ async function statementError(statement: Statement, covered: () => Promise<strin
 
 const isSource = (value: string): value is Exclude<Level, 'default'> => isLevel(value) && value !== 'default';
 
-// `followRange`: views of other areas that read the range via `tabRange`; they are marked changed when it changes.
+// `followRange`: views of other features that read the range via `tabRange`; they are marked changed when it changes.
 // The range is stored as tab view state.
-export function settingsArea(ports: Ports, { followRange = [] }: { followRange?: string[] } = {}) {
+export function settingsFeature(ports: Ports, { followRange = [] }: { followRange?: string[] } = {}) {
     const ownerOf = async (context: ViewContext) => (context.chat ? ports.ownerOf(context.user, context.chat) : null);
     const presentRange = async (context: ViewContext) => {
         const [stated, levels] = await Promise.all([
@@ -342,7 +342,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
     const restated = (refused: string | null): ActionResult =>
         refused === null ? { changed: [VIEW, ...followRange] } : { rejected: refused };
 
-    const area = defineArea({
+    const feature = defineFeature({
         schemas: actions,
         views: { [VIEW]: read },
         followChat: [VIEW],
@@ -504,5 +504,5 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             },
         },
     });
-    return Object.assign(area, { tabRange });
+    return Object.assign(feature, { tabRange });
 }

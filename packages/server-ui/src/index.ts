@@ -19,7 +19,7 @@ export type User = { handle: string; directories: { root: string } & Record<stri
 
 export type ChatRef = { tree: string };
 
-// `session`: the tab showing the view; areas key per-tab state by it. `actsFor`: the session whose chat position and
+// `session`: the tab showing the view; features key per-tab state by it. `actsFor`: the session whose chat position and
 // tab-level settings the view reads and writes: the chat tab a page acts on, else `session`. `chat`: the chat shown in
 // `actsFor`. `device`: `X-ST-Device` from the tab's latest request; null until one sends it.
 export type ViewContext = {
@@ -56,7 +56,7 @@ type QueryHandlers<S extends ActionSchemas> = {
     [T in keyof S]: (context: QueryContext, payload: v.InferOutput<S[T]>) => Promise<unknown>;
 };
 
-export type Area = {
+export type Feature = {
     schemas: ActionSchemas;
     views: Record<string, ViewReader>;
     actions: Record<string, (context: ActionContext, payload: unknown) => Promise<ActionResult>>;
@@ -73,15 +73,15 @@ export type Area = {
     subject: Subject | null;
 };
 
-// The thing the area's page edits in the session. `name`: tab title ('' if the thing has none). `'gone'`: the thing was
+// The thing the feature's page edits in the session. `name`: tab title ('' if the thing has none). `'gone'`: the thing was
 // deleted; closes the tab. null: editing nothing. Must read through the store so store changes trigger a reread.
 // `key`: identifies the thing among the page's subjects so `tabs.openPage` can reuse a tab already on it; omit for
 // things owned by the tab, such as a draft.
 export type Subject = (user: User, session: string) => Promise<{ name: string; key?: string } | 'gone' | null>;
 
-export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Record<never, never>>(area: {
+export function defineFeature<S extends ActionSchemas, R extends ActionSchemas = Record<never, never>>(feature: {
     schemas: S;
-    views: Area['views'];
+    views: Feature['views'];
     actions: Handlers<S>;
     querySchemas?: R;
     queries?: QueryHandlers<R>;
@@ -91,23 +91,23 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
     // Per-tab state, persisted with the session.
     state?: SessionState<unknown>;
     subject?: Subject;
-}): Area {
-    const queries: Area['queries'] = {};
-    for (const [type, schema] of Object.entries(area.querySchemas ?? {})) {
-        const run = area.queries?.[type];
+}): Feature {
+    const queries: Feature['queries'] = {};
+    for (const [type, schema] of Object.entries(feature.querySchemas ?? {})) {
+        const run = feature.queries?.[type];
         if (!run) throw new Error(`no handler for query ${type}`);
-        queries[type] = { schema, run: run as Area['queries'][string]['run'] };
+        queries[type] = { schema, run: run as Feature['queries'][string]['run'] };
     }
     return {
-        schemas: area.schemas,
-        views: area.views,
-        actions: area.actions as Area['actions'],
+        schemas: feature.schemas,
+        views: feature.views,
+        actions: feature.actions as Feature['actions'],
         queries,
-        followChat: area.followChat ?? [],
-        openFromStart: area.openFromStart ?? [],
-        sessionClosed: area.sessionClosed ?? (() => {}),
-        state: area.state ?? null,
-        subject: area.subject ?? null,
+        followChat: feature.followChat ?? [],
+        openFromStart: feature.openFromStart ?? [],
+        sessionClosed: feature.sessionClosed ?? (() => {}),
+        state: feature.state ?? null,
+        subject: feature.subject ?? null,
     };
 }
 
@@ -147,7 +147,7 @@ export type Connection = {
 
 export type Ui = {
     router: Router;
-    // `POST { type, payload }` to run an area query for a caller that isn't a tab.
+    // `POST { type, payload }` to run a feature query for a caller that isn't a tab.
     queryRouter: Router;
     connect(user: User, home: string, device: string | null, push: (push: ViewPush) => void): Connection;
     showChat(user: User, session: string, device: string | null, chat: ChatRef | null): void;
@@ -218,33 +218,33 @@ const isParts = (value: unknown): value is AsyncIterable<unknown> =>
     typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore }: UiOptions): Ui {
-    const views = new Map<string, Area['views'][string]>();
-    const actions = new Map<string, { schema: v.GenericSchema; run: Area['actions'][string]; views: string[] }>();
+export function createUi(features: Feature[], { userOf, chatOf, reading, sessionStore }: UiOptions): Ui {
+    const views = new Map<string, Feature['views'][string]>();
+    const actions = new Map<string, { schema: v.GenericSchema; run: Feature['actions'][string]; views: string[] }>();
     const followChat = new Set<string>();
-    const openFromStart = areas.flatMap((area) => area.openFromStart);
-    for (const area of areas) {
-        for (const [key, read] of Object.entries(area.views)) {
+    const openFromStart = features.flatMap((feature) => feature.openFromStart);
+    for (const feature of features) {
+        for (const [key, read] of Object.entries(feature.views)) {
             if (views.has(key)) throw new Error(`duplicate view ${key}`);
             views.set(key, read);
         }
-        for (const [type, schema] of Object.entries(area.schemas)) {
-            const run = area.actions[type];
+        for (const [type, schema] of Object.entries(feature.schemas)) {
+            const run = feature.actions[type];
             if (!run) throw new Error(`no handler for action ${type}`);
             if (actions.has(type) || type in viewActions) throw new Error(`duplicate action ${type}`);
-            actions.set(type, { schema, run, views: Object.keys(area.views) });
+            actions.set(type, { schema, run, views: Object.keys(feature.views) });
         }
-        for (const key of area.followChat) followChat.add(key);
+        for (const key of feature.followChat) followChat.add(key);
     }
-    const queries = new Map<string, Area['queries'][string]>();
-    for (const area of areas) {
-        for (const [type, query] of Object.entries(area.queries)) {
+    const queries = new Map<string, Feature['queries'][string]>();
+    for (const feature of features) {
+        for (const [type, query] of Object.entries(feature.queries)) {
             if (queries.has(type)) throw new Error(`duplicate query ${type}`);
             queries.set(type, query);
         }
     }
 
-    const states = areas.flatMap((area) => (area.state ? [area.state] : []));
+    const states = features.flatMap((feature) => (feature.state ? [feature.state] : []));
     if (new Set(states.map((state) => state.name)).size < states.length)
         throw new Error('duplicate session state name');
     // Pending state writes per user+session, chained in call order.
@@ -287,7 +287,7 @@ export function createUi(areas: Area[], { userOf, chatOf, reading, sessionStore 
         if (tabs.get(tab.session) !== tab) return;
         tabs.delete(tab.session);
         for (const state of states) keptOf(state).forget(tab.session);
-        for (const area of areas) area.sessionClosed(tab.session);
+        for (const feature of features) feature.sessionClosed(tab.session);
     };
 
     const load = async (tab: Tab) => {

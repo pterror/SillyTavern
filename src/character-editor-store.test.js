@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, expect, test } from 'bun:test';
 
-import { characterEditorArea } from '@st/character-editor/server';
+import { characterEditorFeature } from '@st/character-editor/server';
 import { CARD_VIEW, EDITS_VIEW } from '@st/character-editor/protocol';
 import { characterEditorPorts } from './character-editor-store.js';
 import { FIELD, HASH, TYPE } from './library-codes.js';
@@ -19,7 +19,7 @@ afterAll(() => user.close());
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
 const notUsed = () => { throw new Error('not used here'); };
-const editor = characterEditorArea(characterEditorPorts({
+const editor = characterEditorFeature(characterEditorPorts({
     libOf: async () => lib,
     greetings: {
         write: (_user, actor, avatar, id, edit) => lib.writeGreeting(avatar, id, edit, actor),
@@ -35,7 +35,7 @@ const context = session => ({ user: uiUser, session, actsFor: session, device: n
  * @param {string} type
  * @param {unknown} payload
  */
-const act = (session, type, payload) => editor.area.actions[type](context(session), payload);
+const act = (session, type, payload) => editor.feature.actions[type](context(session), payload);
 /**
  * @param {string} session
  * @param {string} type
@@ -43,9 +43,9 @@ const act = (session, type, payload) => editor.area.actions[type](context(sessio
  */
 const outcome = async (session, type, payload) => (await act(session, type, payload)).outcome;
 /** @param {string} session */
-const card = async session => /** @type {CardView} */ (await editor.area.views[CARD_VIEW](context(session))).card;
+const card = async session => /** @type {CardView} */ (await editor.feature.views[CARD_VIEW](context(session))).card;
 /** @param {string} session */
-const edits = async session => /** @type {EditsView} */ (await editor.area.views[EDITS_VIEW](context(session)));
+const edits = async session => /** @type {EditsView} */ (await editor.feature.views[EDITS_VIEW](context(session)));
 
 /**
  * The edit a page sends to turn `from` into `to`: one replacement of the differing middle.
@@ -127,7 +127,7 @@ test('two tabs: writes merge or refuse with current text; undo rebases over othe
         text: { description: 'A rogue.', depth_prompt: 'Stay sly.' },
         values: { depth_prompt_depth: 4 },
     });
-    expect(await editor.area.subject(uiUser, 't1')).toEqual({ name: 'Rogue', key: 'character:rogue.png' });
+    expect(await editor.feature.subject(uiUser, 't1')).toEqual({ name: 'Rogue', key: 'character:rogue.png' });
 
     const write = 'characterEditor.write';
     expect(await outcome('t1', write, typed('A rogue.', 'A sly rogue.', 'a1'))).toEqual({ stored: 'A sly rogue.' });
@@ -155,7 +155,7 @@ test('two tabs: writes merge or refuse with current text; undo rebases over othe
     expect((await card('t2')).values.depth_prompt_role).toBe('system');
 
     await lib.deleteEntity(TYPE.character, 'rogue.png');
-    expect(await editor.area.subject(uiUser, 't1')).toBe('gone');
+    expect(await editor.feature.subject(uiUser, 't1')).toBe('gone');
     expect(await act('t1', write, typed('A sly rogue. Quick.', 'x', 'a3'))).toHaveProperty('rejected');
 });
 

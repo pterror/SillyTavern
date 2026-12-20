@@ -1,6 +1,6 @@
 import type { CountsView, ListView, MatchesView, Target } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
-import { FIRST_PART, SEARCH_STEP, swipesArea, itemsOf } from './server.ts';
+import { FIRST_PART, SEARCH_STEP, swipesFeature, itemsOf } from './server.ts';
 import type { Swipe, GreetingChange, Listed, Ports } from './server.ts';
 import { patchOf } from '@st/server-ui';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
@@ -87,7 +87,7 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
             return { ok: true };
         },
     };
-    const area = swipesArea(ports);
+    const feature = swipesFeature(ports);
     const context: ActionContext = {
         user,
         session: 's',
@@ -96,17 +96,17 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
         chat: { tree: '1' },
         upload: null,
     };
-    const act = (type: string, payload: unknown): Promise<ActionResult> => area.actions[type]!(context, payload);
+    const act = (type: string, payload: unknown): Promise<ActionResult> => feature.actions[type]!(context, payload);
     const listParts = async () => {
         const parts: ListView[] = [];
-        for await (const part of area.views['swipes.list']!(context) as AsyncIterable<ListView>) parts.push(part);
+        for await (const part of feature.views['swipes.list']!(context) as AsyncIterable<ListView>) parts.push(part);
         return parts;
     };
     const list = async () => (await listParts()).at(-1)!;
-    const parts = (key: string) => (area.views[key]!(context) as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+    const parts = (key: string) => (feature.views[key]!(context) as AsyncIterable<unknown>)[Symbol.asyncIterator]();
     const whole = async <T>(key: string): Promise<T> => {
         let value: unknown;
-        for await (const part of area.views[key]!(context) as AsyncIterable<unknown>) {
+        for await (const part of feature.views[key]!(context) as AsyncIterable<unknown>) {
             const patched = patchOf(part);
             value = patched ? merged(value, patched.value) : part;
         }
@@ -115,7 +115,7 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
     const counts = () => whole<CountsView>('swipes.counts');
     const matches = () => whole<MatchesView>('swipes.matches');
     const sessionClosed = () => {
-        area.sessionClosed(context.session);
+        feature.sessionClosed(context.session);
     };
     return { state, act, list, listParts, parts, counts, matches, sessionClosed };
 }

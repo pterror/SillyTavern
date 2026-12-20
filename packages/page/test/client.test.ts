@@ -4,7 +4,7 @@ import * as v from 'valibot';
 import { createMemo, createRoot, flush } from 'solid-js';
 import { REF, rootKey } from '@st/protocol';
 import type { ViewPush } from '@st/protocol';
-import { createUi, defineArea, entity, patch } from '@st/server-ui';
+import { createUi, defineFeature, entity, patch } from '@st/server-ui';
 import type { User } from '@st/server-ui';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vite-plus/test';
 import { createWindow } from '../src/client.ts';
@@ -13,7 +13,7 @@ import { createWindow } from '../src/client.ts';
 
 const alice: User = { handle: 'alice', directories: { root: '/users/alice' } };
 type Item = { id: string; text: string };
-// Backing data of the test area.
+// Backing data of the test feature.
 const stored = {
     items: [] as Item[],
     note: '',
@@ -27,7 +27,7 @@ const item = (each: Item) => entity(`item:${each.id}`, { ...each });
 
 const ui = createUi(
     [
-        defineArea({
+        defineFeature({
             schemas: { 'note.set': v.object({ note: v.string() }), 'pages.more': v.object({}) },
             views: {
                 list: async () => ({ items: stored.items.map(item), note: stored.note }),

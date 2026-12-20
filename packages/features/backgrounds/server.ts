@@ -1,6 +1,6 @@
 import { actions, FITTINGS, OPTION_FIELDS, SORT_ORDERS, TILE_SIZE, VIEW, SHOWN_VIEW } from './protocol.ts';
 import type { Background, BackgroundsView, Fitting, Options, ShownView, SortOrder } from './protocol.ts';
-import { defineArea } from '@st/server-ui';
+import { defineFeature } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 
 export type SystemFile = {
@@ -23,7 +23,7 @@ export type StoredOptions = {
     tileSize?: number;
 };
 
-// Settings level range, `from` broadest to `to` narrowest, using the settings area's level names.
+// Settings level range, `from` broadest to `to` narrowest, using the settings feature's level names.
 export type Range = { from: string; to: string };
 
 export type Ports = {
@@ -116,7 +116,7 @@ function optionsOf(stored: StoredOptions): Options {
     };
 }
 
-export function backgroundsArea(ports: Ports) {
+export function backgroundsFeature(ports: Ports) {
     const read = async (context: ViewContext): Promise<BackgroundsView> => {
         const range = await ports.range(context);
         const [files, folders, { stored, levels }, chat] = await Promise.all([
@@ -211,7 +211,7 @@ export function backgroundsArea(ports: Ports) {
         return pick(context, list[at + 1]?.file ?? list[at - 1]?.file ?? DEFAULT_FILE);
     };
 
-    return defineArea({
+    return defineFeature({
         schemas: actions,
         views: { [VIEW]: read, [SHOWN_VIEW]: readShown },
         followChat: [VIEW, SHOWN_VIEW],

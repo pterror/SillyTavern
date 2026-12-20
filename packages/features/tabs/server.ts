@@ -25,7 +25,7 @@ import {
     split,
 } from './layout.ts';
 import type { ChatTab, ContentTab, Grid, Group, PageTab, SessionTab, Stored, StoredTab } from './layout.ts';
-import { defineArea, entity } from '@st/server-ui';
+import { defineFeature, entity } from '@st/server-ui';
 import type { ActionResult, Reading, Subject, User, Visited } from '@st/server-ui';
 import type { ChatOwner, PageSpec } from '@st/protocol';
 
@@ -105,7 +105,7 @@ const gridView = (grid: Grid): GridView => ({
 });
 
 // `pages`: pages a tab can show.
-export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
+export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
     const pageSpecs = new Map(pages.map((spec) => [spec.id, spec]));
 
     // Runs `read` in one store reading; returns its value and what it visited.
@@ -373,7 +373,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     const NO_GROUP = 'There is no such group.';
     const NOT_IN_LAYOUT = 'That group is in no layout tab.';
 
-    const area = defineArea({
+    const feature = defineFeature({
         schemas: actions,
         views: { [VIEW]: readList },
         actions: {
@@ -594,7 +594,7 @@ export function tabsArea(ports: Ports, pages: readonly Page[] = []) {
     });
 
     return {
-        area,
+        feature,
         startWindow,
         // `all`: the home session first (shown by empty tabs), then each tab's session. `actsFor`
         // (`ViewContext.actsFor`): for a page acting on a chat, that chat tab's session, else null. `chat`: the chat

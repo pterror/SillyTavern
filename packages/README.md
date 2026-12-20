@@ -1,6 +1,6 @@
 # packages/: the new code
 
-Code here replaces old code under `public/` and `src/`, one area at a time; the commit that lands an area's
+Code here replaces old code under `public/` and `src/`, one feature at a time; the commit that lands a feature's
 replacement deletes its old module. Read this before reading old code: old code shows what a feature does, never how
 new code is structured.
 
@@ -8,7 +8,7 @@ new code is structured.
 
 - **The server owns state; the page renders it.** The page keeps no copy of anything it could compute or that the
   server stores. It holds only what the server sent for the views it shows.
-- **One HTTP endpoint per operation**, never a combined dispatch. For now `server-ui` serves every area's actions
+- **One HTTP endpoint per operation**, never a combined dispatch. For now `server-ui` serves every feature's actions
   through `POST /api/ui/action` and its reads through `POST /api/ui/query`; both are to be replaced.
 - **The page sends what the user did**, never the resulting state. Every view the operation changed that the window
   shows is pushed on the window's stream, the views named in its result first (those show the operation as done); the
@@ -33,22 +33,22 @@ new code is structured.
 - **Optimistic updates**: a user's own edits (tags, toggles, renames) show immediately, and are reverted with a
   visible "not saved" state if the server refuses. Search filters loaded items at once, then shows the server's ranked
   results; search in personas, group members and tags is server search, ranked like the character list.
-- **New code never imports old code.** When an area needs something only old server code does (a chat's state, a
-  file write), the area declares an interface and the server wiring passes old code in. Old code may import new code;
+- **New code never imports old code.** When a feature needs something only old server code does (a chat's state, a
+  file write), the feature declares an interface and the server wiring passes old code in. Old code may import new code;
   the dependency only points that way.
 
 ## Packages
 
-Every area builds on the core; each area is its own package, as an extension would be. An area may import only the
-core (`st/declared-imports` enforces this against its package.json): never another area, never old code. Something
-an area needs that the core lacks is a gap in the core, not a reason to reach across.
+Every feature builds on the core; each feature is its own package, as an extension would be. A feature may import only the
+core (`st/declared-imports` enforces this against its package.json): never another feature, never old code. Something
+a feature needs that the core lacks is a gap in the core, not a reason to reach across.
 
 - `protocol`: schemas for actions and views, shared by both sides (the server validates every action against them).
-- `server-ui`: the server side: area registry, tabs and what each shows, what each window holds, pushes.
+- `server-ui`: the server side: feature registry, tabs and what each shows, what each window holds, pushes.
 - `page`: the page core (Solid): the client (the only module that talks to the server), context, layers.
-- `features/<name>`: one area: `protocol.ts` (its actions and views), `server.ts` (its `server-ui` area, plus the ports
+- `features/<name>`: one feature: `protocol.ts` (its actions and views), `server.ts` (its `server-ui` feature, plus the ports
   old code implements), `page/` (its surfaces and the stubs over them, exported from `page/index.ts`).
-- `ui`: the page entry: mounts each area's surfaces into the old page's containers (compiled by vite-plugin-solid).
+- `ui`: the page entry: mounts each feature's surfaces into the old page's containers (compiled by vite-plugin-solid).
   The server-side counterpart is `src/ui-wiring.js`.
 - `serve-ui`: builds `ui` and the old page's libraries (`/lib.js`, `/live-editor-lib.js`), downloads the build from
   CI's release for the current source (building locally only for unreleased source), and serves it.

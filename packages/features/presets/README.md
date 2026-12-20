@@ -1,5 +1,5 @@
 A preset is a settings level that only applies where something switches it on. This
-area manages the list: `PresetList` is the Presets page, which creates, renames, deletes, imports, exports and edits
+feature manages the list: `PresetList` is the Presets page, which creates, renames, deletes, imports, exports and edits
 presets, and switches one on or off at the top of the tab's range (`settings.switch`). The level slider has no
 preset positions: a preset's values show at the level switching it on.
 

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import * as v from 'valibot';
-import { defineArea, sessionState } from '@st/server-ui';
+import { defineFeature, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 import { NAME_STYLE_STATES, MARK_STATES, NO_NAME_STYLE_ID } from '@st/protocol/name-styles';
 import type {
@@ -174,7 +174,7 @@ export function placementOf(nameStyles: StoredNameStyle[]): Placement {
     return { before, after, note };
 }
 
-export function nameStylesArea(ports: Ports) {
+export function nameStylesFeature(ports: Ports) {
     // Thing whose style the tab has open.
     const open = sessionState('nameStyles', v.pipe(v.string(), v.minLength(1)));
     const renderedBy = new Map<string, Map<string, string[]>>();
@@ -519,7 +519,7 @@ export function nameStylesArea(ports: Ports) {
         );
     }
 
-    const area = defineArea({
+    const feature = defineFeature({
         schemas: actions,
         views: {
             [NAME_STYLE_VIEW]: readNameStyleView,
@@ -741,5 +741,5 @@ export function nameStylesArea(ports: Ports) {
             },
         },
     });
-    return { area, nameStylesOf, nameStylesFor };
+    return { feature, nameStylesOf, nameStylesFor };
 }

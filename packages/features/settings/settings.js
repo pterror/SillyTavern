@@ -1,6 +1,6 @@
 import { place, setting, tagged } from './setting.js';
 
-// Declarations owned by the settings area: its slider's level range and the places of the upstream drawers' panels.
+// Declarations owned by the settings feature: its slider's level range and the places of the upstream drawers' panels.
 
 export const SETTINGS_PANEL_RANGE = setting('settings_panel/range', { view: true, editsAt: 'first' });
 

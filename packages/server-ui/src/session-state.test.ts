@@ -5,7 +5,7 @@ import * as v from 'valibot';
 import { rootKey } from '@st/protocol';
 import type { ActionAnswer, ViewPush } from '@st/protocol';
 import { afterEach, expect, test } from 'vite-plus/test';
-import { createUi, defineArea, sessionState } from './index.ts';
+import { createUi, defineFeature, sessionState } from './index.ts';
 import type { SessionStore, User } from './index.ts';
 
 const alice: User = { handle: 'alice', directories: { root: '/users/alice' } };
@@ -23,10 +23,10 @@ function storeOf(): SessionStore & { kept: Map<string, Record<string, unknown>> 
     };
 }
 
-// Server with one area whose `note` view shows a per-tab session state.
+// Server with one feature whose `note` view shows a per-tab session state.
 function serve(store: SessionStore) {
     const note = sessionState('note', v.object({ text: v.string() }));
-    const area = defineArea({
+    const feature = defineFeature({
         schemas: { 'note.write': v.object({ text: v.string() }) },
         views: { note: async ({ session }) => ({ text: note.get(session)?.text ?? null }) },
         actions: {
@@ -41,7 +41,7 @@ function serve(store: SessionStore) {
             return stored === null ? null : { name: stored.text };
         },
     });
-    const ui = createUi([area], { userOf: () => alice, chatOf: async () => null, sessionStore: store });
+    const ui = createUi([feature], { userOf: () => alice, chatOf: async () => null, sessionStore: store });
     const app = express();
     app.use(express.json());
     app.use('/api/ui/action', ui.router);
@@ -66,7 +66,7 @@ function serve(store: SessionStore) {
         const change = pushes.flatMap((push) => push.entities).find((each) => each.k === rootKey(session, 'note'));
         return (change as { v?: { value: { text: string | null } } } | undefined)?.v?.value.text;
     };
-    return { ui, send, shown, area, note };
+    return { ui, send, shown, feature, note };
 }
 
 const servers: Server[] = [];
@@ -100,16 +100,16 @@ test('a state stored in another shape is none', async () => {
     expect(await serve(store).shown(session)).toBeNull();
 });
 
-test("an area's subject reads the state as stored, from any session", async () => {
+test("a feature's subject reads the state as stored, from any session", async () => {
     const store = storeOf();
-    const { send, area } = serve(store);
+    const { send, feature } = serve(store);
     const session = newSession();
     await send(session, 'note.write', { text: 'Rogue' });
-    expect(await area.subject!(alice, session)).toEqual({ name: 'Rogue' });
-    expect(await area.subject!(alice, newSession())).toBeNull();
+    expect(await feature.subject!(alice, session)).toEqual({ name: 'Rogue' });
+    expect(await feature.subject!(alice, newSession())).toBeNull();
 });
 
-test('two areas may not keep states of one name', () => {
-    const area = () => defineArea({ schemas: {}, views: {}, actions: {}, state: sessionState('same', v.string()) });
-    expect(() => createUi([area(), area()], { userOf: () => alice, chatOf: async () => null })).toThrow();
+test('two features may not keep states of one name', () => {
+    const feature = () => defineFeature({ schemas: {}, views: {}, actions: {}, state: sessionState('same', v.string()) });
+    expect(() => createUi([feature(), feature()], { userOf: () => alice, chatOf: async () => null })).toThrow();
 });

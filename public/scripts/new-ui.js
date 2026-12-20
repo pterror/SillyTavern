@@ -8,7 +8,7 @@ import { attributeMessagesToPersona } from './personas.js';
 import { adjustCrop } from './popup.js';
 import { expandText, personaScope, promptTextPorts } from './text-box-editor.js';
 import { ensureImageFormatSupported } from './utils.js';
-import { clearOpenChat, mayLeaveChat, openChatOwner, showMainArea } from '../script.js';
+import { clearOpenChat, mayLeaveChat, openChatOwner, uncoverSheld } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
@@ -24,7 +24,7 @@ let oldSession = null;
 const tabsOldPage = {
     mayClose: () => mayLeaveChat(),
     failed: message => toastr.warning(message),
-    shown: showMainArea,
+    shown: uncoverSheld,
     chatTabChanged(session) {
         const now = sessionHeaderValue();
         if (now === oldSession) return;

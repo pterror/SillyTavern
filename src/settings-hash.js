@@ -6,12 +6,12 @@ import { PERSONA_MAP_PATHS, SERVER_HISTORY_PATH } from './settings-model/setting
 
 export const SERVER_OWNED_PATHS = ['background', ...FIELDS.map(field => field.path)];
 
-// Written only by server actions, never by a page save: global worlds, personas (owned by the personas area) and the
+// Written only by server actions, never by a page save: global worlds, personas (owned by the personas feature) and the
 // server history.
 const SERVER_WRITTEN_PATHS = [
     'world_info_settings.world_info', ...PERSONA_MAP_PATHS, SERVER_HISTORY_PATH, 'persona', 'username', 'personas',
 ];
-// Only in the upstream format (backups, snapshots); not sent to the page, which reads personas from their area and
+// Only in the upstream format (backups, snapshots); not sent to the page, which reads personas from their feature and
 // the server history from /api/settings/servers.
 const UPSTREAM_FORMAT_PATHS = [...PERSONA_MAP_PATHS, SERVER_HISTORY_PATH];
 const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS.flatMap(name => pagePathsOf(name))];

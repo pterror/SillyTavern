@@ -6195,7 +6195,7 @@ function closeUnpinnedDrawers() {
  * Uncovers `#sheld` after a tab is shown: closes auto popovers, unpinned drawers, and pinned drawers that overlap
  * `#sheld` (e.g. a fullscreen side panel). Modal dialogs are left alone; `parkTabDialogs` hides them per tab.
  */
-export function showMainArea() {
+export function uncoverSheld() {
     for (const popover of document.querySelectorAll('[popover="auto"]:popover-open')) {
         /** @type {HTMLElement} */ (popover).hidePopover();
     }

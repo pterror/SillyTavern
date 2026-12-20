@@ -135,7 +135,7 @@ export const WORLD_LABELS = Object.freeze({
 
 export type { Named };
 
-// Every view of the area carries the name styles of the names it draws.
+// Every view of the feature carries the name styles of the names it draws.
 export type WithNameStyles<T> = T & { nameStyles: NameStyles };
 
 export type RelationOnCard = {

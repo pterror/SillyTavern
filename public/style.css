@@ -159,13 +159,9 @@
     --sidePanelWidth: calc(var(--besideDrawerBarWidth) / 4);
     /* Height of the pinned formatting bar (chat-text/format-bar.js), 0 when not shown */
     --formatBarHeight: 0px;
-    /* Main area offsets from the window edges and its width, after the drawer bars */
-    --mainAreaLeft: var(--drawerBarLeft);
-    --mainAreaRight: var(--drawerBarRight);
-    --mainAreaWidth: calc(100dvw - var(--mainAreaLeft) - var(--mainAreaRight));
-    /* Chat column: --sheldWidth capped at the main area width, centered in it */
-    --chatColumnWidth: min(var(--sheldWidth), var(--mainAreaWidth));
-    --chatColumnLeft: calc(var(--mainAreaLeft) + (var(--mainAreaWidth) - var(--chatColumnWidth)) / 2);
+    /* Chat column: --sheldWidth capped at the width between the drawer bars, centered there */
+    --chatColumnWidth: min(var(--sheldWidth), var(--besideDrawerBarWidth));
+    --chatColumnLeft: calc(var(--drawerBarLeft) + (var(--besideDrawerBarWidth) - var(--chatColumnWidth)) / 2);
 
     /*styles for the color picker*/
     --tool-cool-color-picker-btn-bg: transparent;
@@ -831,8 +827,8 @@ hr {
 #top-bar {
     width: var(--chatColumnWidth);
     margin: 0 auto;
-    left: var(--mainAreaLeft);
-    right: var(--mainAreaRight);
+    left: var(--drawerBarLeft);
+    right: var(--drawerBarRight);
     display: inline-block;
     height: var(--bottomFormBlockSize);
     position: absolute;
@@ -852,8 +848,8 @@ hr {
     overflow-x: hidden;
     position: absolute;
     top: var(--drawerBarTop);
-    left: var(--mainAreaLeft);
-    right: var(--mainAreaRight);
+    left: var(--drawerBarLeft);
+    right: var(--drawerBarRight);
     z-index: 30;
     min-height: 100px;
     min-width: 100px;
@@ -5610,8 +5606,8 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
     display: none;
     position: absolute;
     top: calc(var(--drawerBarTop) - var(--drawerContainerTop));
-    left: calc(var(--mainAreaLeft) - var(--drawerContainerLeft));
-    right: calc(var(--mainAreaRight) - var(--drawerContainerRight));
+    left: calc(var(--drawerBarLeft) - var(--drawerContainerLeft));
+    right: calc(var(--drawerBarRight) - var(--drawerContainerRight));
     margin: 0 auto;
     height: 0;
     /* z-index: 1000 !important; */
