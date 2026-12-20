@@ -141,6 +141,11 @@ export type PickerProps = {
     options: PickerSource;
     placeholder?: Text | undefined;
     disabled?: boolean | undefined;
+    /**
+     * Given, what is typed is offered as an option of its own ("Use “…”") unless an option is labeled exactly that;
+     * choosing it calls this with the trimmed text instead of `onChange`.
+     */
+    onTyped?: ((typed: string) => PromiseLike<unknown> | void) | undefined;
 } & (
     | { multiple?: false | undefined; value: string | null; onChange: OnChange<string> }
     | { multiple: true; value: readonly string[]; onChange: OnChange<readonly string[]> }

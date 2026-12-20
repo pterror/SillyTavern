@@ -104,3 +104,34 @@ test('a multiple Picker shows the chosen as chips, each removable', async () => 
     press(remove, 'Enter');
     await vi.waitFor(() => expect(value()).toEqual(['m3']));
 });
+
+test('a Picker given onTyped offers what is typed unless an option is labeled so, and shows a value no option has', async () => {
+    const [value, setValue] = createSignal<string | null>(null);
+    const typed: string[] = [];
+    const m = mount(() => (
+        <Picker
+            label={text`Model`}
+            options={options(3)}
+            value={value()}
+            onChange={(next) => {
+                setValue(next);
+            }}
+            onTyped={(text) => {
+                typed.push(text);
+                setValue(text);
+            }}
+        />
+    ));
+    cleanups.push(m.dispose);
+    const field = m.host.querySelector<HTMLInputElement>('[role=combobox]')!;
+    const shown = () => [...m.host.querySelectorAll('[role=option]')].map((option) => option.textContent);
+    type(field, 'Model 1');
+    await vi.waitFor(() => expect(shown()).toEqual(['Model 1']));
+    type(field, ' my-model ');
+    await vi.waitFor(() => expect(shown()).toEqual(['Use “my-model”']));
+    press(field, 'ArrowDown');
+    press(field, 'Enter');
+    await vi.waitFor(() => expect(typed).toEqual(['my-model']));
+    expect(value()).toBe('my-model');
+    await vi.waitFor(() => expect(field.value).toBe('my-model'));
+});
