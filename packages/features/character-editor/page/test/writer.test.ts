@@ -1,16 +1,17 @@
 import { expect, test } from 'vite-plus/test';
 import { textEditor } from '@pterror/interact-text/text-editor';
-import type { ActionResult } from '@st/page/client';
-import type { DraftChange } from '../protocol.ts';
-import { fieldWriter } from './writer.ts';
-import type { WritePayload } from './writer.ts';
+import type { ActionResult } from '@st/page/app';
+import { textString } from '@st/protocol/text';
+import type { DraftChange } from '../../protocol.ts';
+import { fieldWriter } from '../writer.ts';
+import type { WritePayload } from '../writer.ts';
 
 // Fake views (field text, included edit id) and a server that stores a write whose base matches the text, and
 // refuses any other as stale with the current text.
 function setup(initial: string) {
     const views = { text: initial, includes: undefined as string | undefined };
     const writes: WritePayload[] = [];
-    const failures: string[] = [];
+
     let other: ((payload: WritePayload) => void) | null = null;
     // Base text of a write: `text` with each change undone.
     const baseOf = ({ text, changes }: WritePayload) => {
@@ -40,19 +41,20 @@ function setup(initial: string) {
             views.includes = payload.change;
             return { ok: true, outcome: { stored: payload.text } };
         },
-        failed: (error) => failures.push(error),
+        undo: () => undefined,
+        redo: () => undefined,
     });
     const parent = document.createElement('div');
     let latest: string | undefined;
     const made = textEditor({
         parent,
-        text: writer.port,
+        text: { get: writer.document.read, watch: writer.document.watch },
         edit(_changes, id) {
             latest = id;
-            writer.edited();
+            writer.document.edited();
         },
     });
-    writer.attach({
+    writer.document.attach({
         unincluded() {
             const composed = made.unconfirmed();
             const changes: DraftChange[] = [];
@@ -73,7 +75,10 @@ function setup(initial: string) {
     return {
         views,
         writes,
-        failures,
+        failure: () => {
+            const why = writer.document.failure?.();
+            return why ? textString(why) : null;
+        },
         writer,
         type,
         settled,
@@ -110,7 +115,7 @@ test('a write refused as stale is laid over the text now and written again, losi
     expect(field.writes).toHaveLength(2);
     expect(field.views.text).toBe('Oh, Hello!');
     expect(field.shown()).toBe('Oh, Hello!');
-    expect(field.failures).toEqual([]);
+    expect(field.failure()).toBeNull();
 });
 
 test("another tab's write shows under what is typed", async () => {

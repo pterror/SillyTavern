@@ -3,7 +3,9 @@
 // assigns each implementation to its declaration here, so the kit's program checks that they agree.
 
 import type { Accessor } from 'solid-js';
+import type { Avatar as Images } from '@st/protocol';
 import type { Data, Text } from '@st/protocol/text';
+import type { Voice } from '@st/protocol/voice';
 
 declare const VIEW_TYPE: unique symbol;
 /** What a JSX expression is in app code: only kit components make one. */
@@ -26,21 +28,33 @@ export type IconName =
     | 'clear'
     | 'close'
     | 'copy'
+    | 'crop'
     | 'delete'
     | 'down'
+    | 'earlier'
     | 'edit'
     | 'error'
+    | 'favorite'
     | 'help'
+    | 'image'
     | 'info'
+    | 'later'
+    | 'look'
     | 'menu'
     | 'more'
+    | 'next'
     | 'ok'
+    | 'previous'
+    | 'redo'
     | 'refresh'
     | 'reset'
     | 'save'
     | 'search'
     | 'settings'
-    | 'warning';
+    | 'stats'
+    | 'undo'
+    | 'warning'
+    | 'world';
 
 export type Syntax = 'plain' | 'prompt' | 'json' | 'css' | 'yaml' | 'grammar' | 'tokens';
 
@@ -215,6 +229,16 @@ export type ButtonProps = {
     /** The thing whose name style draws the label (a name the button opens). */
     look?: string | undefined;
 };
+/** A pressed or unpressed tool: `value` is whether it is pressed, and a press asks `onChange` for the other. */
+export type ToggleButtonProps = {
+    /** Always given: an icon-only button's accessible name and tooltip. */
+    label: Text;
+    icon?: IconName | undefined;
+    iconOnly?: boolean | undefined;
+    disabled?: boolean | undefined;
+    value: boolean;
+    onChange: OnChange<boolean>;
+};
 /** A menu item: an action of its own, or a registered command (its label, icon and keys, run when chosen). */
 export type MenuAction =
     | {
@@ -269,6 +293,23 @@ export type CollectionProps = {
     /** Called when the last item comes into view, for the app to load more. */
     onLoadMore?: (() => void) | undefined;
 };
+/**
+ * One of several views at a time, by id: `view` draws one. Once shown, a view stays drawn while another is shown,
+ * hidden, so it keeps its state (unsaved text, a caret); it goes once its id leaves `views`.
+ */
+export type DeckProps = { shown: string | null; views: readonly string[]; view: (id: string) => Child };
+export type TabItem = { readonly id: string; readonly label: Text };
+/**
+ * Peer views in one place. `panel` draws a tab's view; once shown, a view stays drawn while another tab is chosen,
+ * hidden, so it keeps its state (a caret, a scroll position).
+ */
+export type TabsProps = {
+    label: Text;
+    tabs: readonly TabItem[];
+    selected: string;
+    onSelect: (id: string) => void;
+    panel: (id: string) => Child;
+};
 /** `actions`: `Button`s, the dialog's answers; Escape or a press outside calls `onClose`. */
 export type DialogProps = { title: Text; onClose: () => void; actions?: Child; children?: Child };
 declare const ANCHOR: unique symbol;
@@ -289,6 +330,54 @@ declare const MARKDOWN: unique symbol;
 export type Markdown = { readonly [MARKDOWN]: true };
 /** `source`: markdown, drawn as chat draws a message: user content (Data), or markdown written in code. */
 export type UserTextProps = { source: Data | Markdown };
+/** One replacement in a text: `from` and `to` are offsets in the text it applies to, `deleted` what it removed. */
+export type TextChange = {
+    readonly from: number;
+    readonly to: number;
+    readonly insert: string;
+    readonly deleted: string;
+};
+/** A shared document's text, and the id of the newest of the editor's own edits that it includes. */
+export type DocumentText = { readonly text: string; readonly includes: string | undefined };
+/**
+ * What the editor drawn on a document holds: its edits that the document's text doesn't include yet (with that text
+ * as their base), the text it shows, and the id of its newest edit.
+ */
+export type DocumentEdits = {
+    readonly unincluded: () => { readonly text: string; readonly changes: readonly TextChange[] };
+    readonly shown: () => string;
+    readonly latest: () => string | undefined;
+};
+/**
+ * A text saved as it is typed, which others may change meanwhile. The editor shows `read()` and rebases its own edits
+ * onto it when `watch` tells of a change; it is `attach`ed while drawn, and calls `edited` after each edit, for the
+ * document to save what `DocumentEdits` holds. `undo` and `redo` are the document's (kept by the server); the
+ * editor's own keys for them call these. `failure`: why the newest edits weren't saved, shown at the editor.
+ */
+export type TextDocument = {
+    readonly read: () => DocumentText;
+    readonly watch: (listener: () => void) => () => void;
+    readonly attach: (editor: DocumentEdits) => void;
+    readonly detach: () => void;
+    readonly edited: () => void;
+    readonly undo: () => void;
+    readonly redo: () => void;
+    readonly failure?: Accessor<Text | null> | undefined;
+};
+/**
+ * User text edited as chat edits a message, by the root's editor. `voice`: whose text it is, for its macros. `find`:
+ * offers find and replace (long texts). `onFocus`: focus came into the editor.
+ */
+export type UserTextEditorProps = {
+    label: Text;
+    placeholder?: Text | undefined;
+    document: TextDocument;
+    voice?: Voice | undefined;
+    find?: boolean | undefined;
+    onFocus?: (() => void) | undefined;
+};
+/** A character's or group's picture, drawn by the root as the character list draws it; `animated`: the user's setting. */
+export type AvatarProps = { label: Text; of: Images; animated: boolean };
 export type FactsProps = { facts: readonly Fact[] };
 /** `at`: milliseconds since the epoch. */
 export type RelativeTimeProps = { at: number };
@@ -319,6 +408,7 @@ export declare const ChipsField: (props: ChipsFieldProps) => View;
 export declare const ColorField: (props: ColorFieldProps) => View;
 
 export declare const Button: (props: ButtonProps) => View;
+export declare const ToggleButton: (props: ToggleButtonProps) => View;
 export declare const MenuButton: (props: MenuButtonProps) => View;
 export declare const Status: (props: StatusProps) => View;
 export declare const Help: (props: HelpProps) => View;
@@ -326,10 +416,14 @@ export declare const Note: (props: NoteProps) => View;
 export declare const Facts: (props: FactsProps) => View;
 export declare const Shortcut: (props: ShortcutProps) => View;
 export declare const Collection: (props: CollectionProps) => View;
+export declare const Deck: (props: DeckProps) => View;
+export declare const Tabs: (props: TabsProps) => View;
 export declare const Dialog: (props: DialogProps) => View;
 export declare const Popover: (props: PopoverProps) => View;
 export declare const Name: (props: NameProps) => View;
 export declare const UserText: (props: UserTextProps) => View;
+export declare const UserTextEditor: (props: UserTextEditorProps) => View;
+export declare const Avatar: (props: AvatarProps) => View;
 export declare const markdown: (strings: TemplateStringsArray, ...holes: readonly (Text | Data | number)[]) => Markdown;
 /** A handle a kit part's `focus` prop takes, to focus the part later (a command's action, a choice elsewhere). */
 export declare const focusable: () => Focusable;

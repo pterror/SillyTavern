@@ -77,7 +77,7 @@ import { PagePresets, PresetList } from '@st/presets/page';
 import { toElement, viewOf } from '@st/kit/host';
 import type { View } from '@st/kit';
 import type { Kit } from '@st/kit/host';
-import { KitRoot, addKitStyle, kitOf } from './kit-root.tsx';
+import { KitRoot, addKitStyle, avatarDrawer, kitOf } from './kit-root.tsx';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
 import type { ChatOwner, ViewPush } from '@st/protocol';
 
@@ -96,7 +96,7 @@ import { inlineName, nameElement } from '@st/page/name';
 import { RENDERED_VIEW } from '@st/protocol/name-styles';
 import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
 import type { Text } from '@st/protocol/text';
-import { TabProvider, UiProvider } from '@st/page/context';
+import { TabProvider, UiProvider, useTab } from '@st/page/context';
 import type { Tab, Ui } from '@st/page/context';
 import { AnimationOption, BackgroundLayer, Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
 import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
@@ -129,7 +129,7 @@ import { Characters } from '@st/characters/page';
 import type { OldPage as CharactersOldPage } from '@st/characters/page';
 import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { CharacterEditor } from '@st/character-editor/page';
-import type { OldPage as CharacterEditorOldPage } from '@st/character-editor/page';
+import type { FieldTab, OldPage as CharacterEditorOldPage } from '@st/character-editor/page';
 import { PAGE as CHARACTER_EDITOR_PAGE, subjectKey as characterSubject } from '@st/character-editor/protocol';
 import { Help } from '@st/help/page';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
@@ -175,6 +175,8 @@ export type CharacterListHosts = {
 export type StartOptions = {
     /** Draws user text into `host` as chat draws a message, for the kit's `UserText`. */
     userText: NonNullable<Kit['userText']>;
+    /** Draws an editor of a shared document as chat edits a message, for the kit's `UserTextEditor`. */
+    userTextEditor: NonNullable<Kit['userTextEditor']>;
     groupLists: {
         editor: {
             host: HTMLElement;
@@ -223,7 +225,9 @@ export type StartOptions = {
         released(session: string): void;
     };
     characters: CharactersOldPage;
-    characterEditor: CharacterEditorOldPage & {
+    characterEditor: Omit<CharacterEditorOldPage, 'fieldTab' | 'openUsageStats' | 'animated'> & {
+        // The field tab setting of the tab whose session is `session`.
+        fieldTab(session: string): FieldTab;
         // Tags of character `avatar` on its editor page. Calls `show` now and after each change.
         tags(
             avatar: string,
@@ -299,7 +303,11 @@ export function start(options: StartOptions) {
     const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
     const ui: Ui = { client, commands, focusActions, t: options.t };
     const lang = document.documentElement.lang;
-    const kit = kitOf(commands, options.t, lang === '' ? 'en' : lang, options.userText);
+    const kit = kitOf(commands, options.t, lang === '' ? 'en' : lang, {
+        userText: options.userText,
+        userTextEditor: options.userTextEditor,
+        avatar: avatarDrawer,
+    });
     addKitStyle(document);
     const shown = () => {
         options.tabs.shown();
@@ -794,12 +802,12 @@ export function start(options: StartOptions) {
         const list = createAssigned();
         const ports = options.characterEditor.tags(props.avatar, (view) => list.show(view));
         onCleanup(() => ports.stop());
-        return toElement(viewOf(AssignTags, { list, input: ports.input, tags: ports.tags }));
+        return viewOf(AssignTags, { list, input: ports.input, tags: ports.tags });
     };
-    const NewCharacterTags = (props: { ids: string[]; set: (ids: string[]) => void }) => {
+    const NewCharacterTags = (props: { ids: readonly string[]; set: (ids: string[]) => void }) => {
         const list = createAssigned();
         const ports = options.characterEditor.newTags(
-            () => props.ids,
+            () => [...props.ids],
             (ids) => props.set(ids),
             (view) => list.show(view),
         );
@@ -808,15 +816,29 @@ export function start(options: StartOptions) {
             () => ports.refresh(),
         );
         onCleanup(() => ports.stop());
-        return toElement(viewOf(AssignTags, { list, input: ports.input, tags: ports.tags }));
+        return viewOf(AssignTags, { list, input: ports.input, tags: ports.tags });
     };
     pages[CHARACTER_EDITOR_PAGE.id] = {
         label: options.t('Character'),
         icon: 'fa-user-pen',
         bySubject: true,
-        body: () => (
-            <CharacterEditor old={options.characterEditor} tags={{ of: CharacterEditorTags, new: NewCharacterTags }} />
-        ),
+        body: () => {
+            const tab = useTab();
+            const old: CharacterEditorOldPage = {
+                ...options.characterEditor,
+                fieldTab: () => options.characterEditor.fieldTab(tab.session()),
+                animated: backgrounds.animatedThumbnails,
+                openUsageStats: async (avatar) => {
+                    const opened = await tab.openPage(USAGE_STATS_PAGE.id);
+                    if ('error' in opened) return opened.error;
+                    const shown = await opened.client.send('usageStats.open', { of: 'character', avatar });
+                    return shown.ok ? null : shown.error;
+                },
+            };
+            return toElement(
+                viewOf(CharacterEditor, { old, tags: { of: CharacterEditorTags, new: NewCharacterTags } }),
+            );
+        },
     };
 
     pages[TAGS_PAGE.id] = {

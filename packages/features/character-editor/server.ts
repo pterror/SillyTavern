@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { defineFeature, entity, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
+import type { Data } from '@st/protocol/text';
 import {
     CARD_VIEW,
     EDITS_VIEW,
@@ -240,13 +241,13 @@ export function characterEditorFeature(ports: Ports) {
         return {
             card: entity(`${CARD_VIEW}:${avatar === NEW_CHARACTER ? `new:${session}` : avatar}`, {
                 avatar,
-                name: record.name,
+                name: record.name as Data,
                 fav: record.fav,
-                world: record.world,
+                world: record.world as Data | null,
                 book: record.book,
                 text: text as Card['text'],
                 values: values as Card['values'],
-                new: made && { extraBooks: made.extraBooks, tags: made.tags, crop: made.crop },
+                new: made && { extraBooks: made.extraBooks as Data[], tags: made.tags, crop: made.crop },
             }),
         };
     };

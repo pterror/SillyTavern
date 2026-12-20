@@ -406,6 +406,64 @@ export function userTextReader(host) {
 }
 
 /**
+ * Editor of a shared document, drawn as chat edits a message: the new UI's `UserTextEditor`. A card's voice
+ * (`CardVoice` in @st/character-editor/protocol: `{ card, kind }`) substitutes macros for that character and reads as
+ * its kind; without a voice, as notes with no character.
+ * @param {HTMLElement} host
+ * @param {import('@st/kit/host').UserTextEditing} editing
+ * @returns {import('@st/kit/host').UserTextEditorDrawn}
+ */
+export function userTextEditor(host, { document, voice, label, placeholder, find }) {
+    const { card = null, kind = 'notes' } = /** @type {{ card?: string, kind?: 'notes' | 'literal' | 'greeting' }} */ (voice ?? {});
+    const values = card === null ? chatMacroValues(null) : new MacroValues(() => ({ avatar_url: card }));
+    const scope = ownStyleScope();
+    /** @type {import('./chat-text/editor.js').ChatEditor | null} */
+    let made = null;
+    let stopped = false;
+    void (async () => {
+        const initial = document.read().text;
+        const valuesLearned = values.requestMacrosIn(initial);
+        const { chatEditor, editorPage } = await loadChatEditor();
+        if (stopped) return;
+        const page = editorPage();
+        /** @param {string} name */
+        const person = name => page.person(name, '');
+        made = chatEditor({
+            parent: host,
+            setup: cardTextSetup(kind, { values, person, scope }),
+            macroValue: values.valueOf,
+            macroValues: values,
+            speaker: '',
+            person: name => withFilledAbout(person(name), name, values.aboutOf),
+            initial,
+            text: { get: document.read, watch: document.watch },
+            edit: () => document.edited(),
+            find,
+            tools: [
+                { id: 'undo', label: page.t`Undo`, run: () => (document.undo(), true) },
+                { id: 'redo', label: page.t`Redo`, run: () => (document.redo(), true) },
+            ],
+            className: 'field_editor macro_preview_content mes_text',
+            label,
+            placeholder,
+        });
+        if (await valuesLearned && !stopped) made.redraw();
+    })().catch((error) => {
+        console.error('[user text editor] failed to load the editor:', error);
+        toastr.error(String(error?.message ?? error));
+    });
+    return {
+        unincluded: () => made?.unincluded() ?? { text: '', changes: [] },
+        shown: () => made?.view.state.doc.toString() ?? '',
+        latest: () => made?.latest(),
+        stop() {
+            stopped = true;
+            made?.stop();
+        },
+    };
+}
+
+/**
  * Text setup for card field previews. `greeting`: rendered like a message. `notes`: HTML allowed (creator's notes,
  * description). `literal`: HTML tags escaped; markdown links and images still render.
  * @param {'greeting' | 'notes' | 'literal'} kind

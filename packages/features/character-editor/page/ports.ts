@@ -1,5 +1,6 @@
+import type { Avatar } from '@st/protocol';
+import type { Data } from '@st/protocol/text';
 import type { CardValue, Crop, NewParts, TextField, ValueField } from '../protocol.ts';
-import type { Edited, TextPort } from './writer.ts';
 
 // The shown field tab: the tab-level setting `char_info/tab`. `watch` fires when its resolved value changes.
 export type FieldTab = {
@@ -9,35 +10,21 @@ export type FieldTab = {
     refresh(): Promise<void>;
 };
 
-// Options for the legacy page's shared field editor (chat-text/editor.js) over `text`. `kind`: card text kind, for
-// rendering. `avatar`: character whose macros are substituted. `edited` is called after each edit; the editor's undo
-// and redo keys call `undo` and `redo`. `find`: enables find and replace.
-export type EditorOptions = {
-    avatar: string;
-    kind: 'notes' | 'literal' | 'greeting';
-    label: string;
-    placeholder: string;
-    find: boolean;
-    text: TextPort;
-    edited(): void;
-    undo: () => void;
-    redo: () => void;
-};
-export type FieldEditor = Edited & { stop(): void };
-
+// What the editor of one page tab takes from the rest of the app.
 export type OldPage = {
-    fieldTab(session: string): FieldTab;
-    editor(host: HTMLElement, options: EditorOptions): FieldEditor;
-    failed(message: string): void;
-    // Resolves to whether the user confirmed `message`.
-    confirm(message: string): Promise<boolean>;
+    // The tab's field tab setting.
+    fieldTab(): FieldTab;
     // Opens the character's greeting list (the Swipes dialog).
-    openGreetings(avatar: string, name: string): void;
+    openGreetings(avatar: string, name: Data): void;
+    // Opens the character's usage stats in that page's tab. Resolves to why it didn't, or null.
+    openUsageStats(avatar: string): Promise<string | null>;
     // Pins the character in the legacy page while its editor is open; call the returned function to release it.
     hold(avatar: string): () => void;
     cardCounts: CardCounts;
     // Context size of the legacy page's current API, in tokens.
     contextSize(): number;
+    // The animated-thumbnails setting, as the character list follows it.
+    animated(): boolean;
     actions: CardActions;
     newCharacter: NewCharacterPorts;
 };
@@ -62,7 +49,7 @@ export type NewCharacterPorts = {
     // Opens the crop dialog on `image`, starting from `crop`. Resolves to the chosen crop (`crop: null` for none), or
     // null if cancelled.
     crop(image: string, crop: Crop | null): Promise<{ crop: Crop | null } | null>;
-    // Image shown for a character without one.
+    // Image shown for a character without one: a URL.
     defaultImage: string;
     // Creates the character (`/api/characters/create`) and links its extra books, reporting failures and tags that
     // couldn't be applied. Resolves to its avatar, or null on failure.
@@ -89,16 +76,15 @@ export type CardActions = {
     importTags(avatar: string): Promise<void>;
     globalStyles(avatar: string): Promise<void>;
     nameStyle(avatar: string): Promise<void>;
-    failed(message: string): void;
     // Prompts for an image, sets it as the avatar, and offers to crop it.
     uploadAvatar(avatar: string): Promise<void>;
     cropAvatar(avatar: string): Promise<void>;
     removeAvatar(avatar: string): Promise<void>;
-    // Current thumbnail URL for the character.
-    thumbnail(avatar: string): string;
+    // The character's picture as it is now (its thumbnail's URL changes with each new image).
+    picture(avatar: string): Avatar;
     // `worldNames`: all world names. `extraBooks`: books the character links besides its world.
-    worldNames(): string[];
-    extraBooks(avatar: string): string[];
+    worldNames(): Data[];
+    extraBooks(avatar: string): Data[];
     linkWorld(avatar: string, name: string | null): Promise<void>;
     linkExtraBooks(avatar: string, books: string[]): Promise<void>;
     openWorld(name: string): void;

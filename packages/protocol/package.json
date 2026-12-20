@@ -8,6 +8,7 @@
         "./levels": "./src/levels.ts",
         "./name-styles": "./src/name-styles.ts",
         "./test-data": "./src/test-data.ts",
+        "./voice": "./src/voice.ts",
         "./text": "./src/text.js",
         "./text-wire": "./src/text-wire.js"
     },

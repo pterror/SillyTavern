@@ -1,7 +1,11 @@
-import { For, Show, createSignal } from 'solid-js';
-import { useTab, useUi } from '@st/page/context';
+/** @jsxImportSource @st/kit */
+import { createSignal } from 'solid-js';
+import { Button, Field, Note, Picker, Section, Show } from '@st/kit';
+import { text } from '@st/protocol/text';
+import type { Data } from '@st/protocol/text';
 import { CARD_VIEW } from '../protocol.ts';
 import type { CardView } from '../protocol.ts';
+import type { Editing } from './editing.ts';
 import type { CardActions } from './ports.ts';
 
 export type WorldActions = Pick<
@@ -9,78 +13,68 @@ export type WorldActions = Pick<
     'worldNames' | 'extraBooks' | 'linkWorld' | 'linkExtraBooks' | 'openWorld' | 'openBook'
 >;
 
-// The character's linked world (the card's `extensions.world`) and extra books.
-export function WorldLink(props: { avatar: string; actions: WorldActions }) {
-    const { t } = useUi();
-    const card = useTab().client.view<CardView>(CARD_VIEW);
+// The Primary Lorebook picker's option for none; no world is named ''.
+const NONE = '';
+
+// The character's linked world (the card's `extensions.world`) and extra books, in a section closed at first.
+export function WorldLink(props: { editing: Editing; actions: WorldActions }) {
+    const card = props.editing.client.view<CardView>(CARD_VIEW);
     const world = () => card()?.card?.world ?? null;
-    // Re-read on open and after each change, since the legacy page owns both lists.
-    const [names, setNames] = createSignal<string[]>([]);
-    const [extras, setExtras] = createSignal<string[]>([]);
+    // Read on opening and after each change, since the legacy page owns both lists.
+    const [names, setNames] = createSignal<readonly Data[]>([]);
+    const [extras, setExtras] = createSignal<readonly Data[]>([]);
+    const [open, setOpen] = createSignal(false);
     const read = () => {
         setNames(props.actions.worldNames());
-        setExtras(props.actions.extraBooks(props.avatar));
+        setExtras(props.actions.extraBooks(props.editing.avatar));
     };
-    const options = () => {
+    const missing = () => {
         const linked = world();
-        return linked === null || names().includes(linked) ? names() : [linked, ...names()];
+        return linked !== null && names().length > 0 && !names().includes(linked) ? linked : null;
+    };
+    const named = (name: Data) => ({ id: name, label: text`${name}` });
+    const primary = () => {
+        const linked = missing();
+        return [{ id: NONE, label: text`None` }, ...(linked === null ? [] : [named(linked)]), ...names().map(named)];
+    };
+    const title = () => {
+        const linked = world();
+        return linked === null ? text`World: none` : text`World: ${linked}`;
     };
     return (
-        <details class="character-editor-world-link" onToggle={read}>
-            <summary>
-                {t('World')}: {world() ?? t('None')}
-                <Show when={world() !== null && names().length > 0 && !names().includes(world()!)}>
-                    {' '}
-                    <span class="character-editor-world-missing">{t('(missing)')}</span>
-                </Show>
-            </summary>
-            <div class="character-editor-world-body">
-                <label>
-                    {t('Primary Lorebook')}
-                    <select
-                        class="text_pole character-editor-world-primary"
-                        value={world() ?? ''}
-                        onFocus={read}
-                        onChange={(event) => {
-                            const name = event.currentTarget.value;
-                            void props.actions.linkWorld(props.avatar, name === '' ? null : name);
-                        }}
-                    >
-                        <option value="">{t('None')}</option>
-                        <For each={options()}>{(name) => <option value={name}>{name}</option>}</For>
-                    </select>
-                </label>
-                <label>
-                    {t('Additional Lorebooks')}
-                    <select
-                        class="text_pole character-editor-world-extra"
-                        multiple
-                        size={Math.min(6, Math.max(2, names().length))}
-                        onFocus={read}
-                        onChange={(event) => {
-                            const books = [...event.currentTarget.selectedOptions].map((each) => each.value);
-                            void props.actions.linkExtraBooks(props.avatar, books).then(read);
-                        }}
-                    >
-                        <For each={names().filter((name) => name !== world())}>
-                            {(name) => (
-                                <option value={name} selected={extras().includes(name)}>
-                                    {name}
-                                </option>
-                            )}
-                        </For>
-                    </select>
-                </label>
-                <Show when={card()?.card?.book}>
-                    <button
-                        type="button"
-                        class="menu_button character-editor-book"
-                        onClick={() => void props.actions.openBook(props.avatar)}
-                    >
-                        {t('View / Edit Embedded Lore')}
-                    </button>
-                </Show>
-            </div>
-        </details>
+        <Section
+            title={title()}
+            collapsible
+            open={open()}
+            onOpenChange={(next) => {
+                setOpen(next);
+                if (next) read();
+            }}
+        >
+            <Show when={missing()}>{(linked) => <Note text={text`The world ${linked()} doesn’t exist.`} />}</Show>
+            <Field label={text`Primary Lorebook`}>
+                <Picker
+                    value={world() ?? NONE}
+                    options={primary()}
+                    onChange={(id) => props.actions.linkWorld(props.editing.avatar, id === NONE ? null : id).then(read)}
+                />
+            </Field>
+            <Field label={text`Additional Lorebooks`}>
+                <Picker
+                    multiple
+                    value={extras()}
+                    options={names()
+                        .filter((name) => name !== world())
+                        .map(named)}
+                    onChange={(books) => props.actions.linkExtraBooks(props.editing.avatar, [...books]).then(read)}
+                />
+            </Field>
+            <Show when={card()?.card?.book}>
+                <Button
+                    label={text`View / Edit Embedded Lore`}
+                    onPress={() => props.actions.openBook(props.editing.avatar)}
+                />
+            </Show>
+        </Section>
     );
 }

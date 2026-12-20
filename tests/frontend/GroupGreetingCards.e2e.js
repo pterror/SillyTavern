@@ -111,11 +111,11 @@ async function showInCharacterInfo(page) {
  * @param {string} text
  */
 async function expectEditorOn(page, name, number, text) {
-    const editor = page.locator('.page-tab[data-page="character"]:not([hidden]) .character-editor-page');
-    await expect(editor.locator('.character-editor-name')).toHaveText(name, { timeout: 10000 });
-    await expect(editor.locator('.character-editor-tab[data-tab="greeting"]')).toHaveAttribute('aria-selected', 'true');
-    await expect(editor.locator('.character-editor-greeting-number')).toHaveValue(String(number));
-    await expect(editor.locator('.character-editor-greeting:not([hidden]) .cm-content')).toHaveText(text);
+    const editor = page.locator('.page-tab[data-page="character"]:not([hidden])');
+    await expect(editor.getByRole('heading', { name, exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(editor.getByRole('tab', { name: 'Greetings', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(editor.getByRole('spinbutton', { name: 'Greeting number', exact: true })).toHaveValue(String(number));
+    await expect(editor.getByRole('textbox', { name: 'Greeting', exact: true })).toHaveText(text);
 }
 
 /**

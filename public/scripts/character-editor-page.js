@@ -1,9 +1,5 @@
 import { viewHandle } from './view-state.js';
-import { loadChatEditor } from './chat-text/editors.js';
-import { cardTextSetup, ownStyleScope } from './message-text.js';
-import { MacroValues } from './macro-values.js';
-import { withFilledAbout } from './macro-pill.js';
-import { POPUP_TYPE, Popup, adjustCrop, callGenericPopup } from './popup.js';
+import { Popup, adjustCrop } from './popup.js';
 import { newUi } from './new-ui-page.js';
 import {
     adjustCharacterCrop, characterFieldBaseline, characterThumbnail, createNewCharacter, default_avatar, deleteCharacter,
@@ -25,7 +21,7 @@ import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
 
 // Legacy-page implementation of StartOptions['characterEditor'] for packages/features/character-editor: per-session
-// field tab state and the shared field editor.
+// field tab state and the actions on a character.
 
 /** @typedef {import('/ui/entry.js').StartOptions['characterEditor']} CharacterEditorOldPage */
 
@@ -60,56 +56,6 @@ export const characterEditorPage = {
             refresh: () => view.refresh(),
         };
     },
-    editor(host, { avatar, kind, label, placeholder, find, text, edited, undo, redo }) {
-        const values = new MacroValues(() => ({ avatar_url: avatar }));
-        const scope = ownStyleScope();
-        /** @type {import('./chat-text/editor.js').ChatEditor | null} */
-        let made = null;
-        let stopped = false;
-        void (async () => {
-            const initial = text.get().text;
-            const valuesLearned = values.requestMacrosIn(initial);
-            const { chatEditor, editorPage } = await loadChatEditor();
-            if (stopped) return;
-            const page = editorPage();
-            /** @param {string} name */
-            const person = name => page.person(name, '');
-            made = chatEditor({
-                parent: host,
-                setup: cardTextSetup(kind, { values, person, scope }),
-                macroValue: values.valueOf,
-                macroValues: values,
-                speaker: '',
-                person: name => withFilledAbout(person(name), name, values.aboutOf),
-                initial,
-                text,
-                edit: () => edited(),
-                find,
-                tools: [
-                    { id: 'undo', label: page.t`Undo`, run: () => (undo(), true) },
-                    { id: 'redo', label: page.t`Redo`, run: () => (redo(), true) },
-                ],
-                className: 'field_editor character-editor-text macro_preview_content mes_text',
-                label,
-                placeholder,
-            });
-            if (await valuesLearned && !stopped) made.redraw();
-        })().catch((error) => {
-            console.error('[character editor] failed to load field editor:', error);
-            toastr.error(String(error?.message ?? error));
-        });
-        return {
-            unincluded: () => made?.unincluded() ?? { text: '', changes: [] },
-            shown: () => made?.view.state.doc.toString() ?? '',
-            latest: () => made?.latest(),
-            stop() {
-                stopped = true;
-                made?.stop();
-            },
-        };
-    },
-    failed: message => toastr.warning(message),
-    confirm: async message => Boolean(await callGenericPopup(message, POPUP_TYPE.CONFIRM)),
     openGreetings: (avatar, name) => newUi().swipes.openGreetings(avatar, name),
     hold(avatar) {
         held.set(avatar, (held.get(avatar) ?? 0) + 1);
@@ -194,7 +140,7 @@ export const characterEditorPage = {
         },
         cropAvatar: avatar => adjustCharacterCrop(avatar),
         removeAvatar: avatar => removeCharacterAvatar(avatar),
-        thumbnail: avatar => characterThumbnail(avatar),
+        picture: avatar => ({ images: [{ url: characterThumbnail(avatar), still: null }], collage: false }),
         worldNames,
         extraBooks: avatar => extraBooksOf(getCharaFilename(avatar)),
         async linkWorld(avatar, name) {
@@ -211,7 +157,6 @@ export const characterEditorPage = {
             const thing = (await loaded(avatar))?.thing;
             if (thing) openCharacterBook(thing);
         },
-        failed: message => toastr.warning(message),
     },
     newCharacter: {
         async pickImage() {

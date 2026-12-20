@@ -19,8 +19,9 @@ export const type = (element: Element, typed: string): void => {
 // The roles here named by their content (WAI-ARIA's "name from content").
 const FROM_CONTENT = new Set(['heading', 'button', 'link', 'option', 'menuitem', 'tab', 'switch', 'checkbox']);
 
-// A text input's own role, by its type (HTML-AAM).
+// A text input's own role, by its type, and a text area's (HTML-AAM).
 const inputRole = (element: Element): string | null => {
+    if (element.localName === 'textarea') return 'textbox';
     if (element.localName !== 'input') return null;
     const kind = element.getAttribute('type') ?? 'text';
     return kind === 'search'
@@ -73,7 +74,7 @@ export function byRole(root: ParentNode, role: string, name?: string): HTMLEleme
             : role === 'link'
               ? 'a[href]'
               : role === 'textbox' || role === 'searchbox'
-                ? `[role=${role}], input`
+                ? `[role=${role}], input, textarea`
                 : role === 'heading'
                   ? '[role=heading], h1, h2, h3, h4, h5, h6'
                   : role === 'region'

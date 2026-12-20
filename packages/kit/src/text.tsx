@@ -2,6 +2,9 @@ import { For, createContext, createMemo, useContext } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { holesOf, keyOf, segmentsOf, textString } from '@st/protocol/text';
 import type { Segment, Text, TextEnv } from '@st/protocol/text';
+import type { Avatar as Images } from '@st/protocol';
+import type { Voice } from '@st/protocol/voice';
+import type { DocumentEdits, TextDocument } from './api.ts';
 import type { IconName } from './icons.tsx';
 
 /** What the kit asks of the app to draw text: read on each draw, so a change redraws without a reload. */
@@ -16,9 +19,23 @@ export type Kit = {
     readonly command: (command: string) => KitCommand | undefined;
     /** Draws user text (markdown) into `host` as chat draws a message; without it, `UserText` draws the source. */
     readonly userText?: ((host: HTMLElement) => UserTextReader) | undefined;
+    /** Draws an editor of a shared document into `host`, as chat edits a message; without it, a plain text area. */
+    readonly userTextEditor?: ((host: HTMLElement, editing: UserTextEditing) => UserTextEditorDrawn) | undefined;
+    /** Draws a picture into `host` as the character list does; without it, `Avatar` draws only its name. */
+    readonly avatar?: ((host: HTMLElement) => AvatarDrawer) | undefined;
 };
 
 export type UserTextReader = { readonly show: (source: string) => void; readonly stop: () => void };
+/** The label and placeholder are worded already: the root's editor takes strings. */
+export type UserTextEditing = {
+    readonly document: TextDocument;
+    readonly voice: Voice | undefined;
+    readonly label: string;
+    readonly placeholder: string;
+    readonly find: boolean;
+};
+export type UserTextEditorDrawn = DocumentEdits & { readonly stop: () => void };
+export type AvatarDrawer = { readonly show: (of: Images, animated: boolean) => void; readonly stop: () => void };
 
 export type KitCommand = {
     readonly label: Text;

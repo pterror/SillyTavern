@@ -33,6 +33,11 @@ import { Switch as DrawSwitch } from './switch.tsx';
 import { TextEditor as DrawTextEditor } from './text-editor.tsx';
 import { TextField as DrawTextField } from './text-field.tsx';
 import { UserText as DrawUserText, markdown as markdownTag } from './user-text.tsx';
+import { UserTextEditor as DrawUserTextEditor } from './user-text-editor.tsx';
+import { Avatar as DrawAvatar } from './avatar.tsx';
+import { Deck as DrawDeck } from './deck.tsx';
+import { Tabs as DrawTabs } from './tabs.tsx';
+import { ToggleButton as DrawToggleButton } from './toggle-button.tsx';
 import { Badge as DrawBadge, Link as DrawLink, Note as DrawNote } from './note.tsx';
 import {
     chooseFiles as platformChooseFiles,
@@ -73,6 +78,7 @@ export const ChipsField: typeof Api.ChipsField = component(DrawChipsField);
 export const ColorField: typeof Api.ColorField = component(DrawColorField);
 
 export const Button: typeof Api.Button = component(DrawButton);
+export const ToggleButton: typeof Api.ToggleButton = component(DrawToggleButton);
 export const MenuButton: typeof Api.MenuButton = component(DrawMenuButton);
 export const Status: typeof Api.Status = component(DrawStatus);
 export const Help: typeof Api.Help = component(DrawHelp);
@@ -81,10 +87,14 @@ export const Facts: typeof Api.Facts = component(DrawFacts);
 export const RelativeTime: typeof Api.RelativeTime = component(DrawRelativeTime);
 export const Shortcut: typeof Api.Shortcut = component(DrawShortcut);
 export const Collection: typeof Api.Collection = component(DrawCollection);
+export const Deck: typeof Api.Deck = component(DrawDeck);
+export const Tabs: typeof Api.Tabs = component(DrawTabs);
 export const Dialog: typeof Api.Dialog = component(DrawDialog);
 export const Popover: typeof Api.Popover = component(DrawPopover);
 export const Name: typeof Api.Name = component(DrawName);
 export const UserText: typeof Api.UserText = component(DrawUserText);
+export const UserTextEditor: typeof Api.UserTextEditor = component(DrawUserTextEditor);
+export const Avatar: typeof Api.Avatar = component(DrawAvatar);
 export const markdown: typeof Api.markdown = markdownTag;
 export const focusable: typeof Api.focusable = makeFocusable;
 export const useTextMatch: typeof Api.useTextMatch = textMatch;

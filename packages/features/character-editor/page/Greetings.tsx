@@ -1,37 +1,32 @@
-import { For, Show, createEffect, createSignal } from 'solid-js';
-import { useTab, useUi } from '@st/page/context';
+/** @jsxImportSource @st/kit */
+import { createEffect, createSignal } from 'solid-js';
 import type { Accessor } from 'solid-js';
-import { EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, NEW_CHARACTER, greetingKey } from '../protocol.ts';
+import { Button, Deck, Dialog, Field, Note, NumberField, Row, Show, Stack, Status, UserTextEditor } from '@st/kit';
+import { text } from '@st/protocol/text';
+import type { Data } from '@st/protocol/text';
+import { EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, NEW_CHARACTER, cardVoice, greetingKey } from '../protocol.ts';
 import type { EditsView, Greeting, GreetingOutcome, GreetingsView } from '../protocol.ts';
-import { FieldBox } from './FieldBox.tsx';
-import type { OldPage } from './ports.ts';
+import type { Editing } from './editing.ts';
 import { fieldWriter } from './writer.ts';
 import type { FieldWriter, Held } from './writer.ts';
 
 // A greeting the pager edits: a stored one by id, or a new one (`id` null) that is added on its first write and keeps
-// its slot, and so its editor, afterward. `held`: the server's refusal of its text, if any.
-type Slot = { id: Accessor<number | null>; held: Accessor<Held>; writer: FieldWriter };
+// its slot, and so its editor, afterward. `held`: the server's refusal of its text, if any. `key`: its view's id in
+// the pager's Deck, fixed for the slot's life.
+type Slot = { key: string; id: Accessor<number | null>; held: Accessor<Held>; writer: FieldWriter };
 
 // Greeting pager: page, edit, add, delete and move greetings. Each shown greeting keeps its editor while it is in the
 // list, so unsaved state (held text, a stale write being retried) survives paging away and back. `reveal`: greeting
-// to page to once it is in the list; `revealed` is then called to clear it. `track`: receives each greeting's write
-// runs (`fieldWriter`).
+// to page to once it is in the list; `revealed` is then called to clear it.
 export function Greetings(props: {
-    avatar: string;
-    name: string;
-    page: string;
-    old: OldPage;
+    editing: Editing;
+    name: Data | undefined;
     count: (position: number) => number | null;
     reveal: number | null;
     revealed: () => void;
-    undo: () => void;
-    redo: () => void;
-    track: (run: Promise<void>) => void;
 }) {
-    const { t } = useUi();
-    const client = useTab().client;
-    const view = client.view<GreetingsView>(GREETINGS_VIEW);
-    const edits = client.view<EditsView>(EDITS_VIEW);
+    const view = props.editing.client.view<GreetingsView>(GREETINGS_VIEW);
+    const edits = props.editing.client.view<EditsView>(EDITS_VIEW);
     const list = (): Greeting[] => view()?.greetings?.list ?? [];
     // Order of the latest pager move (`showGreeting` keeps the highest). Monotonic, including across reloads, by
     // flooring at `Date.now()`.
@@ -61,27 +56,28 @@ export function Greetings(props: {
     };
     const total = () => list().length + (draft() ? 1 : 0);
 
-    const show = (greeting: Greeting | undefined) => {
+    const show = async (greeting: Greeting | undefined) => {
+        props.editing.touched(GREETINGS_PART);
         setDraft(null);
         if (!greeting) return;
         setPaged(greeting.id);
         const move = { id: greeting.id, hash: greeting.hash, order: nextOrder() };
-        void client.send('characterEditor.showGreeting', move).then((result) => {
-            if (!result.ok) props.old.failed(result.error);
-        });
+        const result = await props.editing.client.send('characterEditor.showGreeting', move);
+        if (!result.ok) throw text`Not shown: ${result.error as Data}`;
     };
-    const page = (to: number) => {
+    const pageTo = (to: number) => {
         const all = list();
-        if (all.length === 0) return;
-        show(all[((to % all.length) + all.length) % all.length]);
+        if (all.length === 0) return undefined;
+        return show(all[((to % all.length) + all.length) % all.length]);
     };
 
+    let made = 0;
     const slots = new Map<number, Slot>();
     const slotFor = (first: number | null): Slot => {
         const [id, setId] = createSignal(first);
         const [held, setHeld] = createSignal<Held>(null);
         const writer = fieldWriter({
-            page: props.page,
+            page: props.editing.page,
             read: () => {
                 const now = id();
                 if (now === null) return { text: '', includes: undefined };
@@ -90,8 +86,9 @@ export function Greetings(props: {
             },
             send: async (payload) => {
                 const now = id();
-                if (now !== null) return client.send('characterEditor.greetingWrite', { id: now, ...payload });
-                const sent = await client.send('characterEditor.greetingAdd', {
+                if (now !== null)
+                    return props.editing.client.send('characterEditor.greetingWrite', { id: now, ...payload });
+                const sent = await props.editing.client.send('characterEditor.greetingAdd', {
                     text: payload.text,
                     change: payload.change,
                 });
@@ -104,16 +101,17 @@ export function Greetings(props: {
                     const added = list().find((each) => each.id === outcome.id);
                     if (added) {
                         const move = { id: added.id, hash: added.hash, order: nextOrder() };
-                        void client.send('characterEditor.showGreeting', move);
+                        void props.editing.client.send('characterEditor.showGreeting', move);
                     }
                 }
                 return sent;
             },
-            failed: (error) => props.old.failed(error),
+            undo: props.editing.undo,
+            redo: props.editing.redo,
             held: setHeld,
-            track: (run) => props.track(run),
+            track: (run) => props.editing.track(run),
         });
-        const slot: Slot = { id, held, writer };
+        const slot: Slot = { key: String(made++), id, held, writer };
         if (first !== null) slots.set(first, slot);
         return slot;
     };
@@ -123,7 +121,7 @@ export function Greetings(props: {
         const id = shownId();
         return id === null ? null : (slots.get(id) ?? slotFor(id));
     };
-    // Slots with mounted editors: each shown since mount, while it is the draft or still in the list.
+    // Slots whose editors stay drawn: each shown since mount, while it is the draft or still in the list.
     const [drawn, setDrawn] = createSignal<Slot[]>([]);
     createEffect(
         () => [current(), draft(), list()] as const,
@@ -144,143 +142,130 @@ export function Greetings(props: {
         (greeting) => {
             if (!greeting) return;
             props.revealed();
-            show(greeting);
+            show(greeting).catch(props.editing.failed);
         },
     );
 
     const shownGreeting = () => list().find((each) => each.id === shownId());
     const add = () => {
+        props.editing.touched(GREETINGS_PART);
         if (!draft()) setDraft(slotFor(null));
     };
-    const remove = async () => {
+    const [deleting, setDeleting] = createSignal<Greeting | null>(null);
+    const remove = () => {
         if (draft()) {
             setDraft(null);
             return;
         }
         const greeting = shownGreeting();
-        if (!greeting) return;
-        const isDefault = view()?.greetings?.defaultId === greeting.id;
-        const question = isDefault
-            ? t('Are you sure you want to delete the default greeting?')
-            : t('Are you sure you want to delete this greeting?');
-        if (!(await props.old.confirm(question))) return;
+        if (greeting) setDeleting(greeting);
+    };
+    const confirmRemove = async (greeting: Greeting) => {
+        props.editing.touched(GREETINGS_PART);
         const all = list();
         const at = all.indexOf(greeting);
         const next = all[at + 1] ?? all[at - 1];
-        const result = await client.send('characterEditor.greeting', {
+        const result = await props.editing.client.send('characterEditor.greeting', {
             op: 'delete',
             id: greeting.id,
             hash: greeting.hash,
         });
-        if (!result.ok) props.old.failed(result.error);
-        else show(next);
+        if (!result.ok) throw text`Not deleted: ${result.error as Data}`;
+        setDeleting(null);
+        await show(next);
     };
-    const move = (by: -1 | 1) => {
+    const move = async (by: -1 | 1) => {
+        props.editing.touched(GREETINGS_PART);
         const greeting = shownGreeting();
         const all = list();
         const target = all[all.indexOf(greeting!) + by];
         if (!greeting || !target) return;
-        void client
-            .send('characterEditor.greeting', {
-                op: 'move',
-                id: greeting.id,
-                hash: greeting.hash,
-                side: by < 0 ? 'before' : 'after',
-                target: target.id,
-                targetHash: target.hash,
-            })
-            .then((result) => {
-                if (!result.ok) props.old.failed(result.error);
-            });
+        const result = await props.editing.client.send('characterEditor.greeting', {
+            op: 'move',
+            id: greeting.id,
+            hash: greeting.hash,
+            side: by < 0 ? 'before' : 'after',
+            target: target.id,
+            targetHash: target.hash,
+        });
+        if (!result.ok) throw text`Not moved: ${result.error as Data}`;
     };
     const held = () => current()?.held() ?? null;
     const sameAt = () => {
         const now = held();
         return now && 'same' in now ? list().findIndex((each) => each.id === now.same) : -1;
     };
+    const keyOf = (slot: Slot) => slot.key;
+    const slotOf = (key: string) => drawn().find((slot) => slot.key === key);
+    const alone = () => list().length < 2 && !draft();
 
     return (
-        <div class="character-editor-greetings">
-            <div class="character-editor-pager" role="group" aria-label={t('Greetings')} data-field={GREETINGS_PART}>
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-chevron-left character-editor-greeting-prev"
-                    title={t('Previous greeting')}
-                    aria-label={t('Previous greeting')}
-                    disabled={list().length < 2 && !draft()}
-                    onClick={() => page(draft() ? list().length - 1 : position() - 1)}
+        <Stack>
+            <Row>
+                <Button
+                    label={text`Previous greeting`}
+                    icon="previous"
+                    iconOnly
+                    disabled={alone()}
+                    onPress={() => pageTo(draft() ? list().length - 1 : position() - 1)}
                 />
-                <input
-                    type="number"
-                    class="text_pole character-editor-greeting-number"
-                    min="1"
-                    max={total()}
-                    value={position() + 1}
-                    aria-label={t('Greeting number')}
-                    onChange={(event) => {
-                        const to = Number(event.currentTarget.value) - 1;
-                        if (Number.isInteger(to) && to >= 0 && to < list().length) page(to);
-                        else event.currentTarget.value = String(position() + 1);
-                    }}
+                <Field label={text`Greeting number`}>
+                    <NumberField
+                        value={position() + 1}
+                        min={1}
+                        max={Math.max(1, total())}
+                        step={1}
+                        onChange={(next) => (next >= 1 && next <= list().length ? pageTo(next - 1) : undefined)}
+                    />
+                </Field>
+                <Note text={text`of ${total()}`} />
+                <Button
+                    label={text`Next greeting`}
+                    icon="next"
+                    iconOnly
+                    disabled={alone()}
+                    onPress={() => pageTo(draft() ? 0 : position() + 1)}
                 />
-                <span class="character-editor-greeting-total">/ {total()}</span>
-                <Show when={!draft() && props.count(position()) !== null}>
-                    <small class="character-editor-count">
-                        {t('~${0} tokens').replace('${0}', String(props.count(position())))}
-                    </small>
-                </Show>
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-chevron-right character-editor-greeting-next"
-                    title={t('Next greeting')}
-                    aria-label={t('Next greeting')}
-                    disabled={list().length < 2 && !draft()}
-                    onClick={() => page(draft() ? 0 : position() + 1)}
-                />
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-arrow-left character-editor-greeting-earlier"
-                    title={t('Move the greeting earlier')}
-                    aria-label={t('Move the greeting earlier')}
+                <Button
+                    label={text`Move the greeting earlier`}
+                    icon="earlier"
+                    iconOnly
                     disabled={!!draft() || position() === 0}
-                    onClick={() => move(-1)}
+                    onPress={() => move(-1)}
                 />
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-arrow-right character-editor-greeting-later"
-                    title={t('Move the greeting later')}
-                    aria-label={t('Move the greeting later')}
+                <Button
+                    label={text`Move the greeting later`}
+                    icon="later"
+                    iconOnly
                     disabled={!!draft() || position() >= list().length - 1}
-                    onClick={() => move(1)}
+                    onPress={() => move(1)}
                 />
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-plus character-editor-greeting-add"
-                    title={t('New greeting')}
-                    aria-label={t('New greeting')}
-                    onClick={add}
-                />
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-trash-can danger-button character-editor-greeting-delete"
-                    title={t('Delete greeting')}
-                    aria-label={t('Delete greeting')}
+                <Button label={text`New greeting`} icon="add" iconOnly onPress={add} />
+                <Button
+                    label={text`Delete greeting`}
+                    icon="delete"
+                    iconOnly
+                    tone="danger"
                     disabled={!draft() && list().length === 0}
-                    onClick={() => void remove()}
+                    onPress={remove}
                 />
-                <Show when={props.avatar !== NEW_CHARACTER}>
-                    <button
-                        type="button"
-                        class="menu_button character-editor-greetings-list"
-                        title={t('Open all greetings')}
-                        onClick={() => props.old.openGreetings(props.avatar, props.name)}
-                    >
-                        {t('Greetings')}
-                    </button>
+                <Show when={props.editing.avatar !== NEW_CHARACTER && props.name}>
+                    {(named) => (
+                        <Button
+                            label={text`Open all greetings`}
+                            onPress={() => props.editing.old.openGreetings(props.editing.avatar, named())}
+                        />
+                    )}
                 </Show>
-            </div>
-            <For each={drawn()}>
-                {(slot) => {
+            </Row>
+            <Show when={!draft() && props.count(position()) !== null}>
+                <Note text={text`~${props.count(position()) ?? 0} tokens`} />
+            </Show>
+            <Deck
+                shown={current()?.key ?? null}
+                views={drawn().map(keyOf)}
+                view={(key) => {
+                    const slot = slotOf(key)!;
                     createEffect(
                         () => {
                             const id = slot.id();
@@ -290,50 +275,79 @@ export function Greetings(props: {
                         () => slot.writer.heard(),
                     );
                     return (
-                        <div
-                            class="character-editor-greeting"
-                            data-field={slot.id() === null ? undefined : greetingKey(slot.id()!)}
-                            hidden={current() !== slot}
-                        >
-                            <FieldBox
-                                avatar={props.avatar}
-                                kind="greeting"
-                                label={t('Greeting')}
-                                placeholder={t('This will be the greeting from the character that starts every chat.')}
-                                find
-                                writer={slot.writer}
-                                old={props.old}
-                                undo={props.undo}
-                                redo={props.redo}
-                            />
-                        </div>
+                        <UserTextEditor
+                            label={text`Greeting`}
+                            placeholder={text`This will be the greeting from the character that starts every chat.`}
+                            document={slot.writer.document}
+                            voice={cardVoice(props.editing.avatar, 'greeting')}
+                            find
+                            onFocus={() => {
+                                const id = slot.id();
+                                props.editing.touched(id === null ? GREETINGS_PART : greetingKey(id));
+                            }}
+                        />
                     );
                 }}
-            </For>
+            />
             <Show when={!current()}>
-                <p class="character-editor-empty">{t('No greetings yet.')}</p>
+                <Note text={text`No greetings yet.`} />
             </Show>
             <Show when={held()}>
                 {(now) => (
-                    <p class="character-editor-held" role="status">
-                        {'blank' in now()
-                            ? t('Not saved: a greeting can’t be empty. Delete it instead.')
-                            : t('Not saved: the same as greeting')}{' '}
-                        <Show when={sameAt() >= 0}>
-                            <a
-                                href="#"
-                                class="character-editor-same-link"
-                                onClick={(event) => {
-                                    event.preventDefault();
-                                    show(list()[sameAt()]);
-                                }}
-                            >
-                                {sameAt() + 1}
-                            </a>
-                        </Show>
-                    </p>
+                    <Show
+                        when={'same' in now() && sameAt() >= 0}
+                        fallback={
+                            <Status
+                                tone="warning"
+                                text={
+                                    'blank' in now()
+                                        ? text`Not saved: a greeting can’t be empty. Delete it instead.`
+                                        : text`Not saved: the same as another greeting.`
+                                }
+                            />
+                        }
+                    >
+                        <Status
+                            tone="warning"
+                            text={text`Not saved: the same as greeting ${sameAt() + 1}.`}
+                            action={{
+                                label: text`Show greeting ${sameAt() + 1}`,
+                                onPress: () => show(list()[sameAt()]),
+                            }}
+                        />
+                    </Show>
                 )}
             </Show>
-        </div>
+            <Show when={deleting()}>
+                {(greeting) => (
+                    <Dialog
+                        title={text`Delete greeting`}
+                        onClose={() => setDeleting(null)}
+                        actions={[
+                            <Button
+                                label={text`Delete`}
+                                icon="delete"
+                                tone="danger"
+                                onPress={() => confirmRemove(greeting())}
+                            />,
+                            <Button
+                                label={text`Cancel`}
+                                onPress={() => {
+                                    setDeleting(null);
+                                }}
+                            />,
+                        ]}
+                    >
+                        <Note
+                            text={
+                                view()?.greetings?.defaultId === greeting().id
+                                    ? text`Are you sure you want to delete the default greeting?`
+                                    : text`Are you sure you want to delete this greeting?`
+                            }
+                        />
+                    </Dialog>
+                )}
+            </Show>
+        </Stack>
     );
 }

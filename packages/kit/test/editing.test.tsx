@@ -1,0 +1,225 @@
+import { createSignal, flush } from 'solid-js';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+import { text } from '@st/protocol/text';
+import { voice } from '@st/protocol/voice';
+import { toElement } from '../src/host.ts';
+import type { UserTextEditing } from '../src/host.ts';
+import { Avatar, Deck, Tabs, ToggleButton, UserTextEditor } from '../src/index.ts';
+import type { DocumentEdits, TextDocument } from '../src/index.ts';
+import { deferred, mount, nameOf, press, view } from './mount.tsx';
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+function mounted(...args: Parameters<typeof mount>) {
+    const m = mount(...args);
+    cleanups.push(m.dispose);
+    return m;
+}
+
+// A document over `stored`, which tells its watchers when the test stores a text.
+function documentOf(first: string) {
+    let stored = { text: first, includes: undefined as string | undefined };
+    const listeners = new Set<() => void>();
+    const attached: (DocumentEdits | null)[] = [];
+    const [failure, setFailure] = createSignal<ReturnType<typeof text> | null>(null);
+    const document: TextDocument = {
+        read: () => stored,
+        watch: (listener) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+        attach: (editor) => attached.push(editor),
+        detach: () => attached.push(null),
+        edited: vi.fn(),
+        undo: vi.fn(),
+        redo: vi.fn(),
+        failure,
+    };
+    const store = (next: typeof stored) => {
+        stored = next;
+        for (const listener of listeners) listener();
+    };
+    return { document, attached, store, setFailure };
+}
+
+test('ToggleButton shows its state pressed, and asks for the other on a press', async () => {
+    const [on, setOn] = createSignal(false);
+    const saving = deferred();
+    const m = mounted(() =>
+        toElement(
+            view(ToggleButton, {
+                label: text`Favorite`,
+                icon: 'favorite',
+                iconOnly: true,
+                get value() {
+                    return on();
+                },
+                onChange: (next) => saving.promise.then(() => setOn(next)),
+            }),
+        ),
+    );
+    const button = m.host.querySelector('button')!;
+    expect(nameOf(button)).toBe('Favorite');
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    press(button, 'Enter');
+    await vi.waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'));
+    saving.resolve();
+    await vi.waitFor(() => expect(m.host.querySelector('[data-pressed]')).not.toBeNull());
+});
+
+test('Tabs show the selected view, and keep a view drawn once shown', async () => {
+    const [selected, setSelected] = createSignal('a');
+    const drawn: string[] = [];
+    const m = mounted(() =>
+        toElement(
+            view(Tabs, {
+                label: text`Fields`,
+                tabs: [
+                    { id: 'a', label: text`Description` },
+                    { id: 'b', label: text`Scenario` },
+                ],
+                get selected() {
+                    return selected();
+                },
+                onSelect: setSelected,
+                panel: (id) => {
+                    drawn.push(id);
+                    return id === 'a' ? text`About` : text`Where`;
+                },
+            }),
+        ),
+    );
+    const tabs = [...m.host.querySelectorAll('[role=tab]')];
+    expect(tabs.map(nameOf)).toEqual(['Description', 'Scenario']);
+    expect(m.host.querySelector('[role=tablist]')?.getAttribute('aria-label')).toBe('Fields');
+    press(tabs[0]!, 'ArrowRight');
+    await vi.waitFor(() => expect(selected()).toBe('b'));
+    await vi.waitFor(() => expect(tabs[1]!.getAttribute('aria-selected')).toBe('true'));
+    setSelected('a');
+    setSelected('b');
+    await vi.waitFor(() => expect(m.host.querySelectorAll('[data-kit=deck-view]')).toHaveLength(2));
+    expect(drawn).toEqual(['a', 'b']);
+    const shown = [...m.host.querySelectorAll<HTMLElement>('[data-kit=deck-view]')].filter(
+        (each) => each.hidden === false,
+    );
+    expect(shown.map((each) => each.textContent)).toEqual(['Where']);
+});
+
+test('Deck draws a view once, though what it read while drawing changes', () => {
+    const [word, setWord] = createSignal('About');
+    const drawn: string[] = [];
+    mounted(() =>
+        toElement(
+            view(Deck, {
+                shown: 'a',
+                views: ['a'],
+                view: (id) => {
+                    drawn.push(`${id} ${word()}`);
+                    return word() === 'About' ? text`About` : text`Where`;
+                },
+            }),
+        ),
+    );
+    setWord('Where');
+    flush();
+    expect(drawn).toEqual(['a About']);
+});
+
+test('UserTextEditor gives the root’s editor its document, worded label and voice, and shows its failure', async () => {
+    const { document, attached, setFailure } = documentOf('Hello');
+    const editing: UserTextEditing[] = [];
+    const edits: DocumentEdits = {
+        unincluded: () => ({ text: '', changes: [] }),
+        shown: () => '',
+        latest: () => undefined,
+    };
+    const stop = vi.fn();
+    const spoken = voice({ card: 'rogue.png' });
+    const focused = vi.fn();
+    const m = mounted(
+        () =>
+            toElement(
+                view(UserTextEditor, {
+                    label: text`Description`,
+                    placeholder: text`Describe them.`,
+                    document,
+                    voice: spoken,
+                    onFocus: focused,
+                }),
+            ),
+        {},
+        {
+            userTextEditor: (host, given) => {
+                editing.push(given);
+                host.append(
+                    Object.assign(window.document.createElement('textarea'), { value: given.document.read().text }),
+                );
+                return { ...edits, stop };
+            },
+        },
+    );
+    expect(editing).toEqual([
+        { document, voice: spoken, label: 'Description', placeholder: 'Describe them.', find: false },
+    ]);
+    expect(attached).toHaveLength(1);
+    m.host.querySelector('textarea')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(focused).toHaveBeenCalled();
+    setFailure(text`Not saved.`);
+    await vi.waitFor(() => expect(m.host.querySelector('[role=alert]')?.textContent).toBe('Not saved.'));
+    m.dispose();
+    expect(attached.at(-1)).toBeNull();
+    expect(stop).toHaveBeenCalled();
+});
+
+test('without the root’s editor, UserTextEditor is a text area whose edit replaces the text it was based on', () => {
+    const { document, attached, store } = documentOf('Hello');
+    const m = mounted(() => toElement(view(UserTextEditor, { label: text`Description`, document })));
+    const area = m.host.querySelector('textarea')!;
+    expect(nameOf(area)).toBe('Description');
+    expect(area.value).toBe('Hello');
+    const editor = attached[0]!;
+    area.value = 'Hello there';
+    area.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    expect(document.edited).toHaveBeenCalledOnce();
+    expect(editor.unincluded()).toEqual({
+        text: 'Hello',
+        changes: [{ from: 0, to: 5, insert: 'Hello there', deleted: 'Hello' }],
+    });
+    store({ text: 'Hello there', includes: editor.latest() });
+    expect(editor.unincluded().changes).toEqual([]);
+    store({ text: 'Changed elsewhere', includes: 'other' });
+    flush();
+    expect(area.value).toBe('Changed elsewhere');
+});
+
+test('Avatar is an image named by its label, drawn by the root’s drawer as its picture or setting changes', async () => {
+    const [animated, setAnimated] = createSignal(true);
+    const shown: [string, boolean][] = [];
+    const of = { images: [{ url: '/thumb/rogue.png', still: null }], collage: false };
+    const m = mounted(
+        () =>
+            toElement(
+                view(Avatar, {
+                    label: text`Image`,
+                    of,
+                    get animated() {
+                        return animated();
+                    },
+                }),
+            ),
+        {},
+        {
+            avatar: () => ({
+                show: (given, still) => shown.push([given.images[0]!.url, still]),
+                stop: () => undefined,
+            }),
+        },
+    );
+    expect(nameOf(m.host.querySelector('[role=img]')!)).toBe('Image');
+    await vi.waitFor(() => expect(shown).toEqual([['/thumb/rogue.png', true]]));
+    setAnimated(false);
+    await vi.waitFor(() => expect(shown.at(-1)).toEqual(['/thumb/rogue.png', false]));
+});

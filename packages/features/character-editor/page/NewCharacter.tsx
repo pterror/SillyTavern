@@ -1,53 +1,61 @@
-import { Show } from 'solid-js';
-import { useTab, useUi } from '@st/page/context';
-import type { Client } from '@st/page/client';
+/** @jsxImportSource @st/kit */
+import { Avatar, Button, Field, Row, Show, Stack, TextField, ToggleButton } from '@st/kit';
+import type { AppClient } from '@st/page/app';
+import { text } from '@st/protocol/text';
+import type { Data } from '@st/protocol/text';
 import { CARD_VIEW, IMAGE_VIEW } from '../protocol.ts';
 import type { CardView, ImageView, NewParts } from '../protocol.ts';
+import type { Editing } from './editing.ts';
+import { UndoRedo } from './Header.tsx';
 import type { OldPage } from './ports.ts';
 import type { WorldActions } from './WorldLink.tsx';
 
-type Parts = Partial<Pick<NonNullable<CardView['card']>, 'name' | 'fav' | 'world'> & NewParts>;
+type Parts = Partial<{ name: string; fav: boolean; world: string | null } & NewParts>;
 
-// Sets parts of the tab's new character; reports a refusal via `old.failed`.
-const setParts = (client: Client, old: OldPage, parts: Parts) =>
-    client.send('characterEditor.newParts', parts).then((result) => {
-        if (!result.ok) old.failed(result.error);
-    });
+// Sets parts of the tab's new character; rejects with why it was refused.
+const setParts = async (client: AppClient, parts: Parts) => {
+    const result = await client.send('characterEditor.newParts', parts);
+    if (!result.ok) throw text`Not saved: ${result.error as Data}`;
+};
 
 // `WorldActions` for the tab's new character, whose world and books live in its state until it is created.
-export function newWorldActions(client: Client, old: OldPage): WorldActions {
+export function newWorldActions(client: AppClient, old: OldPage): WorldActions {
     const card = client.view<CardView>(CARD_VIEW);
     return {
         worldNames: () => old.actions.worldNames(),
         extraBooks: () => card()?.card?.new?.extraBooks ?? [],
-        linkWorld: (_avatar, world) => setParts(client, old, { world }),
-        linkExtraBooks: (_avatar, extraBooks) => setParts(client, old, { extraBooks }),
+        linkWorld: (_avatar, world) => setParts(client, { world }),
+        linkExtraBooks: (_avatar, extraBooks) => setParts(client, { extraBooks }),
         openWorld: (name) => old.actions.openWorld(name),
         openBook: async () => {},
     };
 }
 
-// Header for a new character: image, name, and whole-character actions, chiefly creating it.
-export function NewHeader(props: {
-    old: OldPage;
-    undo: () => void;
-    redo: () => void;
+// A new character's page actions: undo, redo, and creating it.
+export function NewActions(props: {
+    editing: Editing;
     can: (which: 'undo' | 'redo') => boolean;
-    create: () => void;
-    creating: boolean;
+    create: () => Promise<void>;
 }) {
-    const { t } = useUi();
-    const client = useTab().client;
-    const card = client.view<CardView>(CARD_VIEW);
-    const image = client.view<ImageView>(IMAGE_VIEW);
+    return (
+        <Row>
+            <UndoRedo editing={props.editing} can={props.can} />
+            <Button label={text`Create`} icon="check" tone="primary" onPress={props.create} />
+        </Row>
+    );
+}
+
+// A new character's picture, name, and the actions on them.
+export function NewHeader(props: { editing: Editing }) {
+    const card = props.editing.client.view<CardView>(CARD_VIEW);
+    const image = props.editing.client.view<ImageView>(IMAGE_VIEW);
     const now = () => card()?.card;
     const shown = () => image()?.image ?? null;
-    const ports = props.old.newCharacter;
-    const parts = (given: Parts) => void setParts(client, props.old, given);
-    const setImage = (picked: string | null) =>
-        client.send('characterEditor.newImage', { image: picked }).then((result) => {
-            if (!result.ok) props.old.failed(result.error);
-        });
+    const ports = props.editing.old.newCharacter;
+    const setImage = async (picked: string | null) => {
+        const result = await props.editing.client.send('characterEditor.newImage', { image: picked });
+        if (!result.ok) throw text`Not saved: ${result.error as Data}`;
+    };
     const upload = async () => {
         const picked = await ports.pickImage();
         if (picked !== null) await setImage(picked);
@@ -56,100 +64,52 @@ export function NewHeader(props: {
         const at = shown();
         if (at === null) return;
         const chosen = await ports.crop(at, now()?.new?.crop ?? null);
-        if (chosen) parts({ crop: chosen.crop });
+        if (chosen) await setParts(props.editing.client, { crop: chosen.crop });
     };
-    const fav = () => now()?.fav === true;
-    const world = () => now()?.world ?? null;
     const linked = () => {
-        const name = world();
-        return name !== null && props.old.actions.worldNames().includes(name) ? name : null;
+        const name = now()?.world ?? null;
+        return name !== null && props.editing.old.actions.worldNames().includes(name) ? name : null;
     };
     return (
-        <header class="character-editor-header character-editor-new">
-            <button
-                type="button"
-                class="character-editor-avatar-button"
-                title={t('Choose the image')}
-                aria-label={t('Choose the image')}
-                onClick={() => void upload()}
-            >
-                <img class="character-editor-avatar" src={shown() ?? ports.defaultImage} alt="" />
-            </button>
-            <div class="character-editor-title">
-                <input
-                    class="text_pole character-editor-new-name"
-                    value={now()?.name ?? ''}
-                    placeholder={t('Name this character')}
-                    aria-label={t('Name')}
-                    onChange={(event) => parts({ name: event.currentTarget.value })}
-                />
-            </div>
-            <div class="character-editor-actions">
-                <button
-                    type="button"
-                    class={['menu_button fa-solid fa-star character-editor-fav', { fav: fav() }]}
-                    title={fav() ? t('Remove from favorites') : t('Add to favorites')}
-                    aria-label={t('Favorite')}
-                    aria-pressed={fav() ? 'true' : 'false'}
-                    onClick={() => parts({ fav: !fav() })}
-                />
-                <Show when={shown() !== null}>
-                    <button
-                        type="button"
-                        class="menu_button fa-solid fa-crop-simple character-editor-crop"
-                        title={t('Crop the image')}
-                        aria-label={t('Crop the image')}
-                        onClick={() => void crop()}
+        <Row>
+            <Avatar
+                label={text`Image`}
+                of={{ images: [{ url: shown() ?? ports.defaultImage, still: null }], collage: false }}
+                animated={props.editing.old.animated()}
+            />
+            <Stack>
+                <Field label={text`Name`}>
+                    <TextField
+                        value={now()?.name ?? ''}
+                        placeholder={text`Name this character`}
+                        onChange={(name) => setParts(props.editing.client, { name })}
                     />
-                    <button
-                        type="button"
-                        class="menu_button fa-solid fa-image character-editor-remove-image"
-                        title={t('Remove the image')}
-                        aria-label={t('Remove the image')}
-                        onClick={() => void setImage(null)}
+                </Field>
+                <Row>
+                    <ToggleButton
+                        label={text`Favorite`}
+                        icon="favorite"
+                        iconOnly
+                        value={now()?.fav === true}
+                        onChange={(fav) => setParts(props.editing.client, { fav })}
                     />
-                </Show>
-                <button
-                    type="button"
-                    class={[
-                        'menu_button fa-solid fa-globe character-editor-world',
-                        { world_set: linked() !== null, missing: world() !== null && linked() === null },
-                    ]}
-                    title={world() === null ? t('No world is linked') : t('Open the linked world')}
-                    disabled={linked() === null}
-                    aria-label={t('World')}
-                    onClick={() => {
-                        const name = linked();
-                        if (name !== null) props.old.actions.openWorld(name);
-                    }}
-                />
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-rotate-left character-editor-undo"
-                    title={t('Undo')}
-                    aria-label={t('Undo')}
-                    disabled={!props.can('undo')}
-                    onClick={() => props.undo()}
-                />
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-rotate-right character-editor-redo"
-                    title={t('Redo')}
-                    aria-label={t('Redo')}
-                    disabled={!props.can('redo')}
-                    onClick={() => props.redo()}
-                />
-                <button
-                    type="button"
-                    class="menu_button menu_button_icon character-editor-create"
-                    title={t('Create the character and open its chat')}
-                    disabled={props.creating}
-                    onClick={() => props.create()}
-                >
-                    <i class="fa-solid fa-user-check" />
-                    <span>{t('Create')}</span>
-                </button>
-            </div>
-        </header>
+                    <Button label={text`Choose the image`} icon="image" iconOnly onPress={upload} />
+                    <Show when={shown() !== null}>
+                        <Button label={text`Crop the image`} icon="crop" iconOnly onPress={crop} />
+                        <Button label={text`Remove the image`} icon="delete" iconOnly onPress={() => setImage(null)} />
+                    </Show>
+                    <Button
+                        label={text`Open the linked world`}
+                        icon="world"
+                        iconOnly
+                        disabled={linked() === null}
+                        onPress={() => {
+                            const name = linked();
+                            if (name !== null) props.editing.old.actions.openWorld(name);
+                        }}
+                    />
+                </Row>
+            </Stack>
+        </Row>
     );
 }

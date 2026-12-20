@@ -1,35 +1,56 @@
-import { useTab, useUi } from '@st/page/context';
+/** @jsxImportSource @st/kit */
+import { Field, NumberField, RangeField, Row, Select, Switch } from '@st/kit';
+import { text } from '@st/protocol/text';
+import type { Data } from '@st/protocol/text';
 import { CARD_VIEW } from '../protocol.ts';
 import type { CardValue, CardView, TextField, ValueField } from '../protocol.ts';
-import type { OldPage } from './ports.ts';
+import type { Editing } from './editing.ts';
 
 // Shown for values the card lacks; must match the defaults in public/script.js (`talkativeness_default` etc.).
 const DEPTH_DEFAULT = 4;
 const ROLE_DEFAULT = 'system';
 const TALKATIVENESS_DEFAULT = 0.5;
 const ROLES = [
-    { value: 'system', label: 'System' },
-    { value: 'user', label: 'User' },
-    { value: 'assistant', label: 'Assistant' },
+    { value: 'system', label: text`System` },
+    { value: 'user', label: text`User` },
+    { value: 'assistant', label: text`Assistant` },
 ];
 
-// Sets a value field with the shown value as `base`; on refusal the control shows the current value.
-function useSet(old: OldPage) {
-    const client = useTab().client;
+// Sets a value field, one set at a time, each based on the value it replaces: the last one set here until the card
+// view shows it, else the view's. A refused one shows the current value again.
+function useSet(editing: Editing) {
+    const { client, touched } = editing;
     const card = client.view<CardView>(CARD_VIEW);
     const value = (field: ValueField): CardValue => card()?.card?.values[field] ?? null;
+    const setHere = new Map<ValueField, { value: CardValue; over: CardValue }>();
+    const baseOf = (field: ValueField) => {
+        const shown = value(field);
+        const own = setHere.get(field);
+        if (own && shown === own.over) return own.value;
+        setHere.delete(field);
+        return shown;
+    };
+    let queue: Promise<unknown> = Promise.resolve();
     const set = (field: ValueField, next: CardValue) => {
-        void client.send('characterEditor.set', { field, value: next, base: value(field) }).then((result) => {
-            if (!result.ok) old.failed(result.error);
+        touched(field);
+        const run = queue.then(async () => {
+            const base = baseOf(field);
+            const result = await client.send('characterEditor.set', { field, value: next, base });
+            if (!result.ok) {
+                setHere.delete(field);
+                throw text`Not saved: ${result.error as Data}`;
+            }
+            setHere.set(field, { value: next, over: value(field) });
         });
+        queue = run.catch(() => undefined);
+        return run;
     };
     return { value, set };
 }
 
 // Depth and role of the character's note.
-export function NoteDepth(props: { old: OldPage }) {
-    const { t } = useUi();
-    const { value, set } = useSet(props.old);
+export function NoteDepth(props: { editing: Editing }) {
+    const { value, set } = useSet(props.editing);
     const depth = () => {
         const now = value('depth_prompt_depth');
         return typeof now === 'number' ? now : DEPTH_DEFAULT;
@@ -39,82 +60,54 @@ export function NoteDepth(props: { old: OldPage }) {
         return typeof now === 'string' ? now : ROLE_DEFAULT;
     };
     return (
-        <div class="character-editor-note-place">
-            <label data-field="depth_prompt_depth">
-                {t('@ Depth')}
-                <input
-                    type="number"
-                    class="text_pole character-editor-depth"
-                    min="0"
-                    max="9999"
-                    step="1"
+        <Row>
+            <Field label={text`@ Depth`}>
+                <NumberField
                     value={depth()}
-                    onChange={(event) => {
-                        const next = Number(event.currentTarget.value);
-                        if (Number.isInteger(next) && next >= 0) set('depth_prompt_depth', next);
-                        else event.currentTarget.value = String(depth());
-                    }}
+                    min={0}
+                    max={9999}
+                    step={1}
+                    onChange={(next) => set('depth_prompt_depth', next)}
                 />
-            </label>
-            <label data-field="depth_prompt_role">
-                {t('Role')}
-                <select
-                    class="text_pole character-editor-role"
-                    value={role()}
-                    onChange={(event) => set('depth_prompt_role', event.currentTarget.value)}
-                >
-                    {ROLES.map((each) => (
-                        <option value={each.value}>{t(each.label)}</option>
-                    ))}
-                </select>
-            </label>
-        </div>
+            </Field>
+            <Field label={text`Role`}>
+                <Select value={role()} options={ROLES} onChange={(next) => set('depth_prompt_role', next)} />
+            </Field>
+        </Row>
     );
 }
 
 // How often the character speaks in a group chat with natural order.
-export function Talkativeness(props: { old: OldPage }) {
-    const { t } = useUi();
-    const { value, set } = useSet(props.old);
+export function Talkativeness(props: { editing: Editing }) {
+    const { value, set } = useSet(props.editing);
     const now = () => {
         const stored = value('talkativeness');
         const number = typeof stored === 'string' ? Number(stored) : stored;
         return typeof number === 'number' && Number.isFinite(number) ? number : TALKATIVENESS_DEFAULT;
     };
     return (
-        <label class="character-editor-talkativeness" data-field="talkativeness">
-            {t('Talkativeness')}
-            <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={now()}
-                aria-valuetext={`${Math.round(now() * 100)}%`}
-                onChange={(event) => set('talkativeness', Number(event.currentTarget.value))}
-            />
-            <span class="character-editor-talkativeness-value">{Math.round(now() * 100)}%</span>
-        </label>
+        <Field label={text`Talkativeness`} help={text`How often the character speaks in a group chat.`}>
+            <RangeField value={now()} min={0} max={1} step={0.05} onChange={(next) => set('talkativeness', next)} />
+        </Field>
     );
 }
 
 const ORIGINAL = '{{original}}';
-// Prefix the checkbox inserts: the default prompt, with the field's own text on the next line.
+// Prefix the switch inserts: the default prompt, with the field's own text on the next line.
 const ORIGINAL_PREFIX = `${ORIGINAL}\n`;
 const LEADING_ORIGINAL = /^\{\{original\}\}\n?/;
 
 // Toggles a leading `{{original}}` (the default prompt first). Disabled if `{{original}}` appears elsewhere, since the
 // user placed it there.
-export function Original(props: { field: TextField; old: OldPage }) {
-    const { t } = useUi();
-    const client = useTab().client;
-    const card = client.view<CardView>(CARD_VIEW);
-    const text = () => card()?.card?.text[props.field] ?? '';
-    const leading = () => LEADING_ORIGINAL.test(text());
-    const elsewhere = () => text().replace(LEADING_ORIGINAL, '').includes(ORIGINAL);
+export function Original(props: { editing: Editing; field: TextField }) {
+    const card = props.editing.client.view<CardView>(CARD_VIEW);
+    const shown = () => card()?.card?.text[props.field] ?? '';
+    const leading = () => LEADING_ORIGINAL.test(shown());
+    const elsewhere = () => shown().replace(LEADING_ORIGINAL, '').includes(ORIGINAL);
     let made = 0;
-    const toggle = (on: boolean) => {
-        const now = text();
+    const toggle = async (on: boolean) => {
+        props.editing.touched(props.field);
+        const now = shown();
         const removed = now.match(LEADING_ORIGINAL)?.[0] ?? '';
         const change = on
             ? { from: 0, to: 0, insert: ORIGINAL_PREFIX, deleted: '' }
@@ -122,21 +115,20 @@ export function Original(props: { field: TextField; old: OldPage }) {
         const next = on ? ORIGINAL_PREFIX + now : now.slice(removed.length);
         // Not prefixed like `fieldWriter`'s ids (`page/`), so the editor treats it as an external write.
         const id = `original:${Date.now()}:${++made}`;
-        void client
-            .send('characterEditor.write', { field: props.field, text: next, changes: [change], change: id })
-            .then((result) => {
-                if (!result.ok) props.old.failed(result.error);
-            });
+        const result = await props.editing.client.send('characterEditor.write', {
+            field: props.field,
+            text: next,
+            changes: [change],
+            change: id,
+        });
+        if (!result.ok) throw text`Not saved: ${result.error as Data}`;
     };
     return (
-        <label class="character-editor-original checkbox_label">
-            <input
-                type="checkbox"
-                checked={leading()}
-                disabled={elsewhere()}
-                onChange={(event) => toggle(event.currentTarget.checked)}
-            />
-            {t('Include the default prompt first ({{original}})')}
-        </label>
+        <Switch
+            label={text`Include the default prompt first ({{original}})`}
+            value={leading()}
+            disabled={elsewhere()}
+            onChange={toggle}
+        />
     );
 }

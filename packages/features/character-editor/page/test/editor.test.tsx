@@ -1,0 +1,196 @@
+import { render } from '@solidjs/web';
+import { createSignal, flush } from 'solid-js';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+import { Note } from '@st/kit';
+import { KitProvider, toElement, viewOf } from '@st/kit/host';
+import type { Kit } from '@st/kit/host';
+import { byRole, nameOf, press, settle, theOne } from '@st/kit/testing';
+import type { Client } from '@st/page/client';
+import { createCommands } from '@st/page/commands';
+import { TabProvider, UiProvider } from '@st/page/context';
+import { createFocusActions } from '@st/page/focus-actions';
+import { data } from '@st/protocol/test-data';
+import { text, textString } from '@st/protocol/text';
+import type { Text } from '@st/protocol/text';
+import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, TEXT_FIELDS } from '../../protocol.ts';
+import type { Card, CardView, EditsView, GreetingsView } from '../../protocol.ts';
+import { CharacterEditor } from '../CharacterEditor.tsx';
+import type { OldPage } from '../ports.ts';
+
+const kit: Kit = { translate: () => undefined, locale: 'en', keys: () => undefined, command: () => undefined };
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+const CARD: Card = {
+    avatar: 'rogue.png',
+    name: data('Rogue'),
+    fav: false,
+    world: null,
+    book: false,
+    text: Object.fromEntries(TEXT_FIELDS.map((field) => [field, ''])) as Card['text'],
+    values: { depth_prompt_depth: 4, depth_prompt_role: 'system', talkativeness: 0.5 },
+    new: null,
+};
+
+function mount(card: Card | null = CARD, fieldTab = 'description') {
+    const [cardView] = createSignal<CardView>({ card });
+    const [edits, setEdits] = createSignal<EditsView>({ includes: {}, undo: [], redo: [] });
+    const [greetings] = createSignal<GreetingsView>({
+        greetings: {
+            avatar: 'rogue.png',
+            list: [
+                { id: 0, text: 'Hello.', hash: 1 },
+                { id: 1, text: 'Hi.', hash: 2 },
+            ],
+            defaultId: 0,
+        },
+        shown: null,
+    });
+    const views: Record<string, () => unknown> = {
+        [CARD_VIEW]: cardView,
+        [EDITS_VIEW]: edits,
+        [GREETINGS_VIEW]: greetings,
+        [IMAGE_VIEW]: () => ({ image: null }),
+    };
+    const sent: [string, unknown][] = [];
+    const client = {
+        send: (type: string, payload: unknown) => {
+            sent.push([type, payload]);
+            const written = payload as { text?: string };
+            return Promise.resolve({ ok: true as const, outcome: { stored: written.text ?? '' } });
+        },
+        view: <T,>(name: string) => (views[name] ?? (() => undefined)) as () => T | undefined,
+        write: () => {},
+        flush: async () => true,
+        sessionMoved: async () => {},
+        reread: async () => {},
+        version: () => 1,
+    } as unknown as Client;
+    const actions = {
+        favorite: vi.fn(async () => {}),
+        rename: vi.fn(async () => {}),
+        hasSource: async () => false,
+        picture: () => ({ images: [{ url: '/thumbnail?file=rogue.png', still: null }], collage: false }),
+        worldNames: () => [data('Hall')],
+        extraBooks: () => [],
+    };
+    const old = {
+        fieldTab: () => ({ get: () => fieldTab, set: () => {}, watch: () => () => {}, refresh: async () => {} }),
+        openGreetings: vi.fn(),
+        openUsageStats: async () => null,
+        hold: () => () => {},
+        cardCounts: async () => null,
+        contextSize: () => 8192,
+        animated: () => true,
+        actions,
+        newCharacter: {},
+    } as unknown as OldPage;
+    const t = (said: string | Text) => (typeof said === 'string' ? said : textString(said));
+    const commands = createCommands();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const dispose = render(
+        () => (
+            <KitProvider value={kit}>
+                <UiProvider value={{ client, commands, focusActions: createFocusActions(commands, t), t }}>
+                    <TabProvider
+                        value={{
+                            id: 'character',
+                            session: () => 's',
+                            client,
+                            active: () => true,
+                            openPage: async () => ({ error: 'no tabs' }),
+                        }}
+                    >
+                        {toElement(
+                            viewOf(CharacterEditor, {
+                                old,
+                                tags: {
+                                    of: () => viewOf(Note, { text: text`Tags` }),
+                                    new: () => viewOf(Note, { text: text`Tags` }),
+                                },
+                            }),
+                        )}
+                    </TabProvider>
+                </UiProvider>
+            </KitProvider>
+        ),
+        host,
+    );
+    flush();
+    cleanups.push(() => {
+        dispose();
+        host.remove();
+    });
+    return { host, sent, actions, setEdits };
+}
+
+test('a tab editing no character says so', () => {
+    const { host } = mount(null);
+    expect(host.textContent).toContain('This tab edits no character.');
+});
+
+test('the page is titled by the name, and its picture, name and favorite are named controls', async () => {
+    const { host, actions } = mount();
+    expect(theOne(host, 'heading', 'Rogue')).toBeDefined();
+    expect(theOne(host, 'img', 'Image')).toBeDefined();
+    expect((theOne(host, 'textbox', 'Name') as HTMLInputElement).value).toBe('Rogue');
+    press(theOne(host, 'button', 'Favorite'), 'Enter');
+    await vi.waitFor(() => expect(actions.favorite).toHaveBeenCalledWith('rogue.png', true));
+});
+
+test('the field tabs open on the stored tab, and what is typed in a field is written as typed', async () => {
+    const { host, sent } = mount();
+    const tabs = byRole(host, 'tab');
+    expect(tabs.map(nameOf)).toContain('Description');
+    await vi.waitFor(() => expect(theOne(host, 'tab', 'Description').getAttribute('aria-selected')).toBe('true'));
+    const field = theOne(host, 'textbox', 'Description') as HTMLTextAreaElement;
+    field.value = 'A thief.';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    await vi.waitFor(() =>
+        expect(sent).toContainEqual([
+            'characterEditor.write',
+            expect.objectContaining({ field: 'description', text: 'A thief.' }),
+        ]),
+    );
+});
+
+test('Undo acts on the field last focused', async () => {
+    const { host, sent, setEdits } = mount();
+    await vi.waitFor(() => theOne(host, 'textbox', 'Description'));
+    theOne(host, 'textbox', 'Description').dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    setEdits({ includes: {}, undo: ['description'], redo: [] });
+    flush();
+    const undo = theOne(host, 'button', 'Undo') as HTMLButtonElement;
+    await vi.waitFor(() => expect(undo.disabled).toBe(false));
+    press(undo, 'Enter');
+    await vi.waitFor(() => expect(sent).toContainEqual(['characterEditor.undo', { field: 'description' }]));
+});
+
+test('deleting a greeting asks first, then deletes it', async () => {
+    const { host, sent } = mount(CARD, 'greeting');
+    await vi.waitFor(() => theOne(host, 'button', 'Delete greeting'));
+    press(theOne(host, 'button', 'Delete greeting'), 'Enter');
+    await settle();
+    const dialog = await vi.waitFor(() => theOne(document.body, 'dialog', 'Delete greeting'));
+    expect(dialog.textContent).toContain('Are you sure you want to delete the default greeting?');
+    press(theOne(dialog, 'button', 'Delete'), 'Enter');
+    await vi.waitFor(() => expect(sent).toContainEqual(['characterEditor.greeting', { op: 'delete', id: 0, hash: 1 }]));
+});
+
+test('values set in a row are each based on the one set before, until the card shows them', async () => {
+    const { host, sent } = mount();
+    press(theOne(host, 'button', 'Creator, version and talkativeness'), 'Enter');
+    const slider = await vi.waitFor(() => theOne(host, 'slider', 'Talkativeness'));
+    press(slider, 'ArrowRight');
+    press(slider, 'ArrowRight');
+    await vi.waitFor(() =>
+        expect(sent.filter(([type]) => type === 'characterEditor.set').map(([, payload]) => payload)).toEqual([
+            { field: 'talkativeness', value: 0.55, base: 0.5 },
+            { field: 'talkativeness', value: 0.6, base: 0.55 },
+        ]),
+    );
+});

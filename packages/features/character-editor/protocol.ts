@@ -1,5 +1,8 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
+import type { Data } from '@st/protocol/text';
+import { voice } from '@st/protocol/voice';
+import type { Voice } from '@st/protocol/voice';
 
 export const PAGE: PageSpec = { id: 'character', actsOnChat: false };
 
@@ -67,14 +70,21 @@ export type NewParts = { extraBooks: string[]; tags: string[]; crop: Crop | null
 // world, or null. `book`: whether the card embeds its own lorebook. `new`: null for a created character.
 export type Card = {
     avatar: string;
-    name: string;
+    name: Data;
     fav: boolean;
-    world: string | null;
+    world: Data | null;
     book: boolean;
     text: Record<TextField, string>;
     values: Record<ValueField, CardValue>;
-    new: NewParts | null;
+    new: (Omit<NewParts, 'extraBooks'> & { extraBooks: Data[] }) | null;
 };
+
+// How a card's text reads: `greeting` as a message, `notes` with HTML (creator's notes, description), `literal` with
+// HTML tags escaped (markdown links and images still render).
+export type CardTextKind = 'notes' | 'literal' | 'greeting';
+// The voice of `card`'s text of `kind`: macros substituted for the character. The root's editor reads this shape.
+export type CardVoice = { card: string; kind: CardTextKind };
+export const cardVoice = (card: string, kind: CardTextKind): Voice => voice({ card, kind } satisfies CardVoice);
 
 // `card`: null if the tab edits nothing.
 export type CardView = { card: Card | null };

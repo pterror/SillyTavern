@@ -9,11 +9,11 @@ import type { View } from '../src/view.ts';
 export { nameOf, press, settle, type } from '../src/testing.ts';
 
 /** Mounts kit content with a translation the test can switch. */
-// `services`: what the root gives the kit besides words and commands (`userText`).
+// `services`: what the root gives the kit besides words and commands (`userText`, `userTextEditor`, `avatar`).
 export function mount(
     draw: () => JSX.Element,
     commands: Readonly<Record<string, KitCommand>> = {},
-    services: Pick<Kit, 'userText'> = {},
+    services: Pick<Kit, 'userText' | 'userTextEditor' | 'avatar'> = {},
 ) {
     const host = document.createElement('div');
     document.body.append(host);
