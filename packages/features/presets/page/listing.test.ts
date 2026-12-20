@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 import type { AnyPreset, PresetGroup } from '../protocol.ts';
-import { RECENT_SHOWN, grouped, matches, recentOf, recentStore, used } from './listing.ts';
+import { RECENT_SHOWN, grouped, matches, offeredOn, recentFirst, recentOf, recentStore, used } from './listing.ts';
 
 const preset = (key: string, name: string, group: PresetGroup): AnyPreset => ({
     key,
@@ -64,4 +64,34 @@ test('remembers recent presets in storage, and nothing without it', () => {
     expect(store.read()).toEqual([]);
     expect(recentStore(null).use('a')).toEqual(['a']);
     expect(recentStore(null).read()).toEqual([]);
+});
+
+const stating = (key: string, settings: Record<string, unknown>, switches: string[] = []): AnyPreset => ({
+    ...preset(key, key, 'mixed'),
+    settings,
+    statements: switches.map((on) => ({ set: true, aspect: `on:preset:${on}`, value: true })),
+});
+
+test('offers on a page the presets stating only settings of that page', () => {
+    const connection = ['connection/type', 'connection/url', 'connection/model'];
+    const response = ['chat/temperature', 'chat/top_p'];
+    const presets = [
+        stating('sampling', { 'chat/temperature': 0.7, 'chat/top_p': 0.9 }),
+        stating('spanning', { 'chat/temperature': 0.7, 'connection/type': 'claude' }),
+        stating('profile', { 'connection/type': 'claude', 'connection/model': 'opus' }, ['sampling', 'spanning']),
+        stating('switches only', {}, ['sampling']),
+    ];
+    expect(offeredOn(presets, response).map((p) => p.key)).toEqual(['sampling']);
+    expect(offeredOn(presets, connection).map((p) => p.key)).toEqual(['profile']);
+    expect(offeredOn(presets, [...connection, ...response]).map((p) => p.key)).toEqual([
+        'sampling',
+        'spanning',
+        'profile',
+    ]);
+    expect(offeredOn(presets, [])).toEqual([]);
+});
+
+test('puts recently used presets first, most recent first, keeping the others in order', () => {
+    expect(recentFirst(['d', 'b', 'gone'], all).map((p) => p.key)).toEqual(['d', 'b', 'a', 'c']);
+    expect(recentFirst([], all).map((p) => p.key)).toEqual(['a', 'b', 'c', 'd']);
 });

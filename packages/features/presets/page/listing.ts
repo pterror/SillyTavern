@@ -27,6 +27,25 @@ export function recentOf(keys: readonly string[], presets: readonly AnyPreset[])
     return keys.flatMap((key) => presets.find((preset) => preset.key === key) ?? []).slice(0, RECENT_SHOWN);
 }
 
+// Presets offered on a page holding settings `members`: those stating some setting and only settings in `members`.
+// Switches (`on:` statements) aren't settings, so a profile is judged by the settings it states.
+export function offeredOn(presets: readonly AnyPreset[], members: readonly string[]): AnyPreset[] {
+    const onPage = new Set(members);
+    return presets.filter((preset) => {
+        const names = Object.keys(preset.settings);
+        return names.length > 0 && names.every((name) => onPage.has(name));
+    });
+}
+
+// `presets` with the ones in `keys` (most recent first) moved to the front, in `keys` order.
+export function recentFirst(keys: readonly string[], presets: readonly AnyPreset[]): AnyPreset[] {
+    const rank = (preset: AnyPreset) => {
+        const at = keys.indexOf(preset.key);
+        return at === -1 ? keys.length : at;
+    };
+    return [...presets].sort((a, b) => rank(a) - rank(b));
+}
+
 export function used(keys: readonly string[], key: string): string[] {
     return [key, ...keys.filter((other) => other !== key)].slice(0, RECENT_KEPT);
 }
