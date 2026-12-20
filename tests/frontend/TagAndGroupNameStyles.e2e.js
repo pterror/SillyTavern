@@ -99,13 +99,16 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
     await expect(lookTabs).toHaveCount(1);
     await expect(lookTabs).toHaveAttribute('aria-selected', 'true');
     await expect(lookTabs).toHaveAttribute('title', 'Look · Rogue');
-    const screen = page.locator('.page-tab[data-page="nameStyles"] .name-style-screen');
-    await expect(screen).toBeVisible();
-    await expect(screen.locator('.name-style-title')).toHaveText('Rogue');
-    await screen.locator('.name-style-sth-selected').click();
-    await expect(screen.locator('.name-style-sth-selected')).toHaveAttribute('aria-checked', 'true');
-    await screen.locator('.name-style-sth-rest').click();
-    await screen.locator('.name-style-tbar [aria-label="Outline"]').click();
+    const screen = page.locator('.page-tab[data-page="nameStyles"]');
+    await expect(screen.getByRole('heading', { name: 'Rogue', exact: true })).toBeVisible();
+    const states = screen.getByRole('combobox', { name: 'State', exact: true });
+    await states.click();
+    await screen.getByRole('option', { name: 'Selected', exact: true }).click();
+    await expect(states).toContainText('Selected');
+    await states.click();
+    await screen.getByRole('option', { name: 'Normal', exact: true }).click();
+    await expect(states).toContainText('Normal');
+    await screen.getByRole('toolbar', { name: 'Name look: Normal' }).getByRole('button', { name: 'Outline', exact: true }).click();
     await expect.poll(() => styleOf(chip, '-webkit-text-stroke-width')).toBe('1px');
 
     const { tag: bard } = await api(page, '/api/tags/create', { tag: { id: 'bard', name: 'Bard' } });
@@ -113,7 +116,7 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
         const { newUi } = await import('/scripts/new-ui-page.js');
         return newUi().nameStyles.open(thing);
     }, String(bard.thing))).toBeNull();
-    await expect(screen.locator('.name-style-title')).toHaveText('Bard');
+    await expect(screen.getByRole('heading', { name: 'Bard', exact: true })).toBeVisible();
     await expect(lookTabs).toHaveCount(1);
     await expect(lookTabs).toHaveAttribute('title', 'Look · Bard');
 

@@ -11,6 +11,7 @@ import type {
     PictureCrop,
     ResolvedMark,
 } from '@st/protocol/name-styles';
+import type { Data } from '@st/protocol/text';
 import {
     CSS_LENGTH_AT_MOST,
     DECLARATIONS_PER_LAYER_AT_MOST,
@@ -42,13 +43,13 @@ export type ThingKind = 'entry' | 'world' | 'character' | 'persona' | 'bookmark'
 // `world` null: owned by the user, available in every world.
 export type SharedNameStyleRef = { id: string; world: string | null };
 
-export type SharedNameStyleItem = SharedNameStyleRef & { name: string };
+export type SharedNameStyleItem = SharedNameStyleRef & { name: Data };
 
 // `name` null: the referenced shared style is deleted or not available to the thing.
-export type UsedNameStyle = SharedNameStyleRef & { name: string | null; nameStyle: StoredNameStyle | null };
+export type UsedNameStyle = SharedNameStyleRef & { name: Data | null; nameStyle: StoredNameStyle | null };
 
 // `family`: the `font-family` value that selects the font. `face`: @font-face for uploaded fonts.
-export type FontItem = { id: string; name: string; uploaded: boolean; family: string; face: FontFace | null };
+export type FontItem = { id: string; name: Data; uploaded: boolean; family: string; face: FontFace | null };
 
 export type Level = { theme: true } | { thing: string } | { shared: SharedNameStyleRef };
 
@@ -57,8 +58,8 @@ export type Level = { theme: true } | { thing: string } | { shared: SharedNameSt
 // shared style.
 export type LevelItem =
     | { kind: 'theme'; level: { theme: true } }
-    | { kind: 'world'; level: { thing: string }; name: string }
-    | { kind: 'shared'; level: { shared: SharedNameStyleRef }; name: string | null; by: 'world' | 'thing' }
+    | { kind: 'world'; level: { thing: string }; name: Data }
+    | { kind: 'shared'; level: { shared: SharedNameStyleRef }; name: Data | null; by: 'world' | 'thing' }
     | { kind: 'thing'; level: { thing: string } };
 
 // A declaration in effect for a state (its layer over the ones below). `state`: layer it comes from. `level`: index
@@ -70,7 +71,7 @@ export type Placed<T> = { value: T; level: number };
 export type Placement = {
     before: Placed<boolean> | null;
     after: Placed<boolean> | null;
-    note: Placed<string> | null;
+    note: Placed<Data> | null;
 };
 
 // `own`: URL of the thing's own picture (null if it has none). `image`, `crop`: what the small picture shows instead,
@@ -87,7 +88,7 @@ export type NameStyleView =
           thing: string;
           kind: ThingKind;
           world: string | null;
-          named: Named;
+          named: Named & { text: Data };
           picture: SmallPicture;
           levels: LevelItem[];
           effectiveDeclarations: Record<NameStyleState, EffectiveDeclaration[]>;

@@ -1,23 +1,39 @@
-import { elementSetup } from '@st/page/element';
-import { For, Match, Show, Switch, createMemo, createSignal, onSettled } from 'solid-js';
-import type { Accessor } from 'solid-js';
-import type { JSX } from '@solidjs/web';
-import { useTab, useUi } from '@st/page/context';
-import { ask } from '@st/page/dialog';
-import { Name } from '@st/page/name';
-import { float } from '@st/page/popover';
+/** @jsxImportSource @st/kit */
+import { createMemo, createSignal } from 'solid-js';
 import {
-    NAME_STYLE_SCOPE_CLASS,
-    NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS,
-    NAME_STYLE_FORCE_WORD_HOVER_CLASS,
-    NAME_STYLE_STATES,
-    TRIGGER_MARK_CLASS,
-    cropCss,
-    nameStyleClass,
-} from '@st/protocol/name-styles';
-import type { Declaration, NameStyleState, MarkState, MarkStyle, PictureCrop } from '@st/protocol/name-styles';
+    Button,
+    ColorField,
+    Dialog,
+    Facts,
+    Field,
+    NameSample,
+    Note,
+    Page,
+    PictureCrop,
+    Picker,
+    RangeField,
+    Row,
+    Section,
+    Select,
+    Show,
+    Stack,
+    StyleSample,
+    Switch,
+    TextEditor,
+    TextField,
+    Toolbar,
+    chooseFiles,
+} from '@st/kit';
+import type { Child, PickerOption, SelectOption, ToolbarItem } from '@st/kit';
+import { useTab } from '@st/page/app';
+import type { ActionResult, AppClient } from '@st/page/app';
+import { NAME_STYLE_STATES } from '@st/protocol/name-styles';
+import type { Declaration, MarkState, MarkStyle, NameStyleState, PictureCrop as Crop } from '@st/protocol/name-styles';
+import { text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
+import type { Upload } from '@st/protocol/upload';
 import { NAME_STYLE_VIEW } from '../protocol.ts';
-import type { LevelItem, NameStyleView, EffectiveDeclaration } from '../protocol.ts';
+import type { EffectiveDeclaration, LevelItem, NameStyleView } from '../protocol.ts';
 import {
     CONTROLLED,
     EFFECTS,
@@ -26,11 +42,9 @@ import {
     changeOf,
     cssText,
     declareEffect,
-    renderedDeclarations,
     effects,
-    hexOf,
     readEffect,
-    styleText,
+    renderedDeclarations,
     withoutEffect,
 } from './effects.ts';
 import type { Controls, EffectId, Layer, Motion } from './effects.ts';
@@ -39,66 +53,69 @@ type Open = Extract<NameStyleView, { thing: string }>;
 
 type Panel = EffectId | 'css' | 'mark';
 
-export const STATE_LABELS: Record<NameStyleState, string> = {
-    rest: 'Normal',
-    messageHover: 'Message hover',
-    wordHover: 'Word hover or focus',
-    selected: 'Selected',
+export const STATE_LABELS: Record<NameStyleState, Text> = {
+    rest: text`Normal`,
+    messageHover: text`Message hover`,
+    wordHover: text`Word hover or focus`,
+    selected: text`Selected`,
 };
 
-export const EFFECT_LABELS: Record<EffectId, string> = {
-    color: 'Color',
-    glow: 'Glow',
-    outline: 'Outline',
-    shadow: 'Shadow',
-    underline: 'Underline',
-    letters: 'Letters',
-    typeface: 'Font',
-    blur: 'Blur',
-    motion: 'Motion',
+export const EFFECT_LABELS: Record<EffectId, Text> = {
+    color: text`Color`,
+    glow: text`Glow`,
+    outline: text`Outline`,
+    shadow: text`Shadow`,
+    underline: text`Underline`,
+    letters: text`Letters`,
+    typeface: text`Font`,
+    blur: text`Blur`,
+    motion: text`Motion`,
 };
 
-const MOTION_LABELS: Record<Motion, string> = {
-    shimmer: 'Shimmer',
-    breathe: 'Breathe',
-    flicker: 'Flicker',
-    drift: 'Drift',
-    float: 'Float',
+const MOTION_LABELS: Record<Motion, Text> = {
+    shimmer: text`Shimmer`,
+    breathe: text`Breathe`,
+    flicker: text`Flicker`,
+    drift: text`Drift`,
+    float: text`Float`,
 };
 
-const MARK_STYLE_LABELS: [MarkStyle, string][] = [
-    ['dotted', 'Dotted'],
-    ['dashed', 'Dashed'],
-    ['large-dots', 'Large dots'],
-    ['none', 'None'],
+const MARK_STYLE_OPTIONS: readonly (SelectOption & { value: MarkStyle })[] = [
+    { value: 'dotted', label: text`Dotted` },
+    { value: 'dashed', label: text`Dashed` },
+    { value: 'large-dots', label: text`Large dots` },
+    { value: 'none', label: text`None` },
+];
+
+const UNDERLINE_OPTIONS: readonly (SelectOption & { value: Controls['underline']['style'] })[] = [
+    { value: 'solid', label: text`Solid` },
+    { value: 'double', label: text`Double` },
+    { value: 'wavy', label: text`Wavy` },
 ];
 
 const GLYPH_INK = 'currentColor';
-const DEFAULT_CROP: PictureCrop = { x: 0.28, y: 0.12, width: 0.44, height: 0.44 };
+// A tool whose effect is off draws its letter faded.
+const OFF: Declaration = { property: 'opacity', value: '0.45' };
+const DEFAULT_CROP: Crop = { x: 0.28, y: 0.12, width: 0.44, height: 0.44 };
+const FONT_FILES = '.woff2,.woff,.ttf,.otf';
+// Values of the "Applies to" choice that make a shared look and move the effect to it.
+const NEW_FOR_WORLD = 'new:world';
+const NEW_FOR_ALL = 'new:all';
 
-// Classes forcing `state` on for a preview; each forced state also shows the layers below it.
-export function stateClasses(state: NameStyleState): Record<string, boolean> {
-    const at = NAME_STYLE_STATES.indexOf(state);
-    return {
-        [NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS]: at >= NAME_STYLE_STATES.indexOf('messageHover'),
-        [NAME_STYLE_FORCE_WORD_HOVER_CLASS]: at >= NAME_STYLE_STATES.indexOf('wordHover'),
-    };
-}
-
-export function levelLabel(item: LevelItem, thingName: string, t: (text: string) => string): string {
+export function levelLabel(item: LevelItem, thingName: Data): Text {
     switch (item.kind) {
         case 'theme':
-            return t('Every name');
+            return text`Every name`;
         case 'world':
-            return t('Everything in ${0}').replace('${0}', item.name);
+            return text`Everything in ${item.name}`;
         case 'shared':
-            return item.name ?? t('Deleted shared look');
+            return item.name === null ? text`Deleted shared look` : text`${item.name}`;
         case 'thing':
-            return t('Just ${0}').replace('${0}', thingName);
+            return text`Just ${thingName}`;
     }
 }
 
-const layerOf = (declarations: readonly EffectiveDeclaration[]): Map<string, string> =>
+const layerOf = (declarations: readonly EffectiveDeclaration[]): Layer =>
     new Map(declarations.map((d) => [d.property, d.value]));
 
 // Level an effect's controls write to in `state`: the most specific level setting it in that state's own layer, else
@@ -113,541 +130,7 @@ export function supplierOf(
     return own.length === 0 ? thingLevel : Math.max(...own.map((d) => d.level));
 }
 
-const resolveColor = (color: string): string | null => {
-    const context = document.createElement('canvas').getContext('2d');
-    if (!context) return null;
-    context.fillStyle = '#000000';
-    context.fillStyle = color;
-    return context.fillStyle;
-};
-const hex = (color: string, fallback: string) =>
-    /^currentcolor$/i.test(color.trim()) ? fallback : (hexOf(color, resolveColor) ?? fallback);
-
-// The view only after `nameStyles.open` has populated it (version > 0); reading never opens it.
-const loadedView = <T,>(read: () => T | undefined, version: () => number): Accessor<T | undefined> =>
-    createMemo(() => (version() > 0 ? read() : undefined));
-
-export function NameStyleScreen() {
-    const { client } = useTab();
-    const view = loadedView(
-        () => client.view<NameStyleView>(NAME_STYLE_VIEW)(),
-        () => client.version(NAME_STYLE_VIEW),
-    );
-    const open = (): Open | null => {
-        const nameStyleView = view();
-        return nameStyleView !== undefined && nameStyleView.thing !== null ? nameStyleView : null;
-    };
-    return <Show when={open()}>{(openView) => <Screen view={openView()} />}</Show>;
-}
-
-function Screen(props: { view: Open }) {
-    const { focusActions, t } = useUi();
-    const { client } = useTab();
-    const [state, setState] = createSignal<NameStyleState>('rest');
-    const [panel, setPanel] = createSignal<Panel | null>(null);
-    const [draft, setDraft] = createSignal<Declaration[] | null>(null);
-    const thingLevel = () => props.view.levels.length - 1;
-    const name = () => props.view.named.text;
-    const stateDeclarations = () => props.view.effectiveDeclarations[state()];
-    const layer = (): Layer => layerOf(stateDeclarations());
-    const families = () => new Map(props.view.fonts.map((f) => [f.id, f.family]));
-    const send = (type: string, payload: unknown, file?: File) => client.send(type, payload, file);
-
-    const writeEffect = async <K extends EffectId>(id: K, next: Controls[K]) => {
-        const at = supplierOf(id, state(), stateDeclarations(), thingLevel());
-        const { set, cleared } = changeOf(id, layer(), next);
-        const suppliers = new Map(stateDeclarations().map((d) => [d.property, d]));
-        const reset = cleared.filter((p) => suppliers.get(p)?.level === at && suppliers.get(p)?.state === state());
-        const neutral = cleared.filter((p) => !reset.includes(p)).map((property) => ({ property, value: NEUTRAL }));
-        const level = props.view.levels[at]?.level;
-        if (!level) return;
-        await send('nameStyles.setDeclarations', { level, state: state(), set: [...neutral, ...set], reset });
-        setDraft(null);
-    };
-    const preview = <K extends EffectId>(id: K, next: Controls[K]) => setDraft(declareEffect(id, next, layer()));
-
-    const draftCss = () => {
-        const declarations = draft();
-        if (declarations === null) return '';
-        const body = styleText(renderedDeclarations(declarations, families()));
-        return `.name-style-draft .${nameStyleClass(props.view.thing)} { ${body} }`;
-    };
-
-    let screen: HTMLElement | undefined;
-    // Escape closes the open panel, after any menu or field inside has handled it.
-    onSettled(() => {
-        if (!screen) return;
-        return focusActions.attach(screen, {
-            cancel: () => {
-                setPanel(null);
-            },
-            when: () => panel() !== null,
-        });
-    });
-
-    return (
-        <section ref={(element) => (screen = element)} class="name-style-screen" aria-label={t('Look')}>
-            <style>{draftCss()}</style>
-            <div class="name-style-hd">
-                <h2 class="name-style-title">{name()}</h2>
-                <div class="name-style-hdt">{t('Look')}</div>
-            </div>
-            <div class="name-style-body">
-                <Stage view={props.view} state={state()} />
-                <div class="name-style-states" role="radiogroup" aria-label={t('State')}>
-                    <For each={NAME_STYLE_STATES}>
-                        {(each) => (
-                            <button
-                                type="button"
-                                role="radio"
-                                aria-checked={state() === each ? 'true' : 'false'}
-                                aria-label={t(STATE_LABELS[each])}
-                                title={t(STATE_LABELS[each])}
-                                class={[
-                                    `name-style-sth name-style-sth-${each}`,
-                                    { 'name-style-sel': state() === each, 'name-style-draft': state() === each },
-                                ]}
-                                onClick={() => {
-                                    setDraft(null);
-                                    setState(each);
-                                }}
-                            >
-                                <span class={['name-style-stl', stateClasses(each)]}>
-                                    <span class="name-style-std" aria-hidden="true" />
-                                    <span class="name-style-stw">
-                                        <Name named={props.view.named} selected={each === 'selected'} />
-                                    </span>
-                                    <span class="name-style-stx" aria-hidden="true" />
-                                </span>
-                                <svg class="name-style-cur" viewBox="0 0 16 16" aria-hidden="true">
-                                    <path d="M3 2l9 6.5-4 .8 2.4 4.6-1.8.9-2.4-4.6L3 13z" />
-                                </svg>
-                            </button>
-                        )}
-                    </For>
-                </div>
-                <Uses view={props.view} />
-                <div
-                    class="name-style-tbar"
-                    role="toolbar"
-                    aria-label={`${t('Name look')}: ${t(STATE_LABELS[state()])}`}
-                >
-                    <For each={EFFECTS}>
-                        {(id) => (
-                            <Tool
-                                id={id}
-                                layer={layer()}
-                                families={families()}
-                                open={panel() === id}
-                                onPick={() => {
-                                    if (panel() === id) {
-                                        setPanel(null);
-                                        return;
-                                    }
-                                    if (readEffect(id, layer()) === null) void writeEffect(id, effects[id].start);
-                                    setPanel(id);
-                                }}
-                            />
-                        )}
-                    </For>
-                    <button
-                        type="button"
-                        class={['name-style-tool name-style-csst', { 'name-style-open': panel() === 'css' }]}
-                        aria-label="CSS"
-                        title="CSS"
-                        aria-expanded={panel() === 'css' ? 'true' : 'false'}
-                        onClick={() => setPanel(panel() === 'css' ? null : 'css')}
-                    >
-                        <svg
-                            class="name-style-ic"
-                            style={{ width: '20px', height: '20px' }}
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                        >
-                            <path d="M8 7l-5 5 5 5M16 7l5 5-5 5" />
-                        </svg>
-                    </button>
-                </div>
-                <Show when={panel()}>
-                    {(open) => (
-                        <div class="name-style-edw">
-                            <Switch>
-                                <Match when={open() === 'css'}>
-                                    <CssPanel view={props.view} state={state()} />
-                                </Match>
-                                <Match when={open() === 'mark'}>
-                                    <MarkPanel view={props.view} state={state()} />
-                                </Match>
-                                <Match when={open() !== 'css' && open() !== 'mark'}>
-                                    <EffectPanel
-                                        id={open() as EffectId}
-                                        view={props.view}
-                                        state={state()}
-                                        layer={layer()}
-                                        onPreview={preview}
-                                        onWrite={(id, next) => void writeEffect(id, next)}
-                                    />
-                                </Match>
-                            </Switch>
-                        </div>
-                    )}
-                </Show>
-                <Renders
-                    view={props.view}
-                    markOpen={panel() === 'mark'}
-                    onMark={() => setPanel(panel() === 'mark' ? null : 'mark')}
-                />
-            </div>
-        </section>
-    );
-}
-
-// Small picture style: the style's image, else the thing's own picture, with the style's crop if any.
-function smallPictureStyle(view: Open): string | undefined {
-    const url = view.picture.image ?? view.picture.own;
-    if (url === null) return undefined;
-    const crop = view.picture.crop === null ? '' : ` ${cropCss(view.picture.crop)}`;
-    return `background-image: url("${url}");${crop}`;
-}
-
-const pictureUrl = (view: Open): string | null => view.picture.own ?? view.picture.image;
-
-function Stage(props: { view: Open; state: NameStyleState }) {
-    const { t } = useUi();
-    const { client } = useTab();
-    const [pop, setPop] = createSignal<'before' | 'after' | null>(null);
-    const thing = () => ({ thing: props.view.thing });
-    const placed = (side: 'before' | 'after') => props.view.placement[side]?.value === true;
-    const moving = () =>
-        NAME_STYLE_STATES.some((state) =>
-            props.view.effectiveDeclarations[state].some((d) => d.property === 'animation-name'),
-        );
-    const choose = async (): Promise<File | null> =>
-        new Promise((resolve) => {
-            const input = document.createElement('input');
-            input.type = 'file';
-            input.accept = 'image/*';
-            input.addEventListener('change', () => {
-                resolve(input.files?.[0] ?? null);
-            });
-            input.addEventListener('cancel', () => {
-                resolve(null);
-            });
-            input.click();
-        });
-    const slot = (side: 'before' | 'after') => (
-        <button
-            type="button"
-            class={['name-style-slot', { 'name-style-on': placed(side) }]}
-            aria-pressed={placed(side) ? 'true' : 'false'}
-            aria-label={`${side === 'before' ? t('Picture before name') : t('Picture after name')}: ${props.view.named.text}`}
-            onClick={() =>
-                void (async () => {
-                    if (placed(side)) {
-                        setPop(pop() === side ? null : side);
-                        return;
-                    }
-                    if (pictureUrl(props.view) === null) {
-                        const file = await choose();
-                        if (!file) return;
-                        const sent = await client.send('nameStyles.uploadPicture', thing(), file);
-                        if (!sent.ok) return;
-                    }
-                    await client.send('nameStyles.setPicture', {
-                        level: thing(),
-                        before: side === 'before' ? true : null,
-                        after: side === 'after' ? true : null,
-                    });
-                })()
-            }
-        >
-            <span class="name-style-slp" style={smallPictureStyle(props.view)} aria-hidden="true" />
-        </button>
-    );
-    return (
-        <div class="name-style-stage1">
-            <div class={['name-style-rd name-style-big1 name-style-draft', stateClasses(props.state)]}>
-                <div class="name-style-big">
-                    <NoteInput view={props.view} />
-                    <div class="name-style-nline">
-                        {slot('before')}
-                        <span class={NAME_STYLE_SCOPE_CLASS}>
-                            <Name named={props.view.named} selected={props.state === 'selected'} />
-                        </span>
-                        {slot('after')}
-                    </div>
-                </div>
-                <Show when={pop()}>
-                    {(side) => (
-                        <PicturePop view={props.view} side={side()} onClose={() => setPop(null)} onChoose={choose} />
-                    )}
-                </Show>
-                <Show when={moving()}>
-                    <span class="name-style-still name-style-still-frame" title={t('Reduced motion')}>
-                        <svg
-                            class="name-style-ic"
-                            style={{ width: '13px', height: '13px' }}
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                        >
-                            <path d="M9 6v12M15 6v12" />
-                        </svg>
-                        <span class="name-style-still">
-                            <Name named={props.view.named} />
-                        </span>
-                    </span>
-                </Show>
-            </div>
-        </div>
-    );
-}
-
-function NoteInput(props: { view: Open }) {
-    const { focusActions, t } = useUi();
-    const { client } = useTab();
-    const note = () => props.view.placement.note?.value ?? '';
-    return (
-        <input
-            class="name-style-notein"
-            value={note()}
-            placeholder={t('Note')}
-            aria-label={`${t('Note above name')}: ${props.view.named.text}`}
-            onChange={(event) => {
-                const next = event.currentTarget.value.trim();
-                if (next === note()) return;
-                void client.send('nameStyles.setNote', {
-                    level: { thing: props.view.thing },
-                    note: next === '' ? null : next,
-                });
-            }}
-            ref={elementSetup<HTMLInputElement>((element) =>
-                focusActions.attach(element, { confirm: () => element.blur() }),
-            )}
-        />
-    );
-}
-
-function PicturePop(props: {
-    view: Open;
-    side: 'before' | 'after';
-    onClose: () => void;
-    onChoose: () => Promise<File | null>;
-}) {
-    const { t } = useUi();
-    const { client } = useTab();
-    const [moved, setMoved] = createSignal<PictureCrop | null>(null);
-    let box: HTMLDivElement | undefined;
-    let frame: HTMLSpanElement | undefined;
-    const crop = () => moved() ?? props.view.picture.crop;
-    const thing = () => ({ thing: props.view.thing });
-    const whole = () => props.view.picture.crop === null && props.view.picture.image === null;
-    const url = () => props.view.picture.image ?? props.view.picture.own;
-    onSettled(() => {
-        const pressed = (event: PointerEvent) => {
-            if (box?.contains(event.target as Node) !== true) props.onClose();
-        };
-        document.addEventListener('pointerdown', pressed, true);
-        return () => document.removeEventListener('pointerdown', pressed, true);
-    });
-    const drag = (event: PointerEvent) => {
-        const start = crop();
-        const area = frame?.parentElement?.getBoundingClientRect();
-        if (!start || !area) return;
-        event.preventDefault();
-        const from = { x: event.clientX, y: event.clientY };
-        const clamp = (n: number, size: number) => Math.min(Math.max(n, 0), 1 - size);
-        const move = (at: PointerEvent) =>
-            setMoved({
-                ...start,
-                x: clamp(start.x + (at.clientX - from.x) / area.width, start.width),
-                y: clamp(start.y + (at.clientY - from.y) / area.height, start.height),
-            });
-        const up = () => {
-            window.removeEventListener('pointermove', move);
-            window.removeEventListener('pointerup', up);
-            const done = moved();
-            if (done) void client.send('nameStyles.cropPicture', { ...thing(), crop: done }).then(() => setMoved(null));
-        };
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', up);
-    };
-    return (
-        <div class="st-floating name-style-hpop" role="dialog" aria-label={t('Name picture')} ref={(el) => (box = el)}>
-            <span
-                class="name-style-hbig"
-                style={url() === null ? undefined : { 'background-image': `url("${url() ?? ''}")` }}
-                aria-hidden="true"
-            >
-                <Show when={crop()}>
-                    {(cropBox) => (
-                        <span
-                            ref={(el) => (frame = el)}
-                            class="name-style-hframe"
-                            style={{
-                                left: `${cropBox().x * 100}%`,
-                                top: `${cropBox().y * 100}%`,
-                                width: `${cropBox().width * 100}%`,
-                                height: `${cropBox().height * 100}%`,
-                            }}
-                            onPointerDown={drag}
-                        />
-                    )}
-                </Show>
-            </span>
-            <div class="name-style-hopts">
-                <button
-                    type="button"
-                    class={['menu_button margin0 whitespacenowrap', { active: whole() }]}
-                    onClick={() => void client.send('nameStyles.useOwnPicture', thing())}
-                >
-                    {t('Full image')}
-                </button>
-                <button
-                    type="button"
-                    class={['menu_button margin0 whitespacenowrap', { active: props.view.picture.crop !== null }]}
-                    onClick={() => {
-                        if (props.view.picture.crop === null)
-                            void client.send('nameStyles.cropPicture', { ...thing(), crop: DEFAULT_CROP });
-                    }}
-                >
-                    {t('Crop')}
-                </button>
-                <button
-                    type="button"
-                    onClick={() =>
-                        void (async () => {
-                            const file = await props.onChoose();
-                            if (file) await client.send('nameStyles.uploadPicture', thing(), file);
-                        })()
-                    }
-                >
-                    {t('Choose image…')}
-                </button>
-                <button
-                    type="button"
-                    class="menu_button margin0 whitespacenowrap name-style-danger"
-                    onClick={() => {
-                        props.onClose();
-                        void client.send('nameStyles.setPicture', {
-                            level: thing(),
-                            before: props.side === 'before' ? false : null,
-                            after: props.side === 'after' ? false : null,
-                        });
-                    }}
-                >
-                    {t('Remove')}
-                </button>
-            </div>
-        </div>
-    );
-}
-
-function Uses(props: { view: Open }) {
-    const { t } = useUi();
-    const { client } = useTab();
-    const [adding, setAdding] = createSignal(false);
-    let plus: HTMLButtonElement | undefined;
-    const at = (world: string | null) => (world === null ? t('All worlds') : t('This world'));
-    const offered = () => props.view.available.filter((item) => !props.view.uses.some((u) => u.id === item.id));
-    const makeNew = async (world: string | null) => {
-        setAdding(false);
-        const name = await ask({ kind: 'input', message: t('Shared look name'), value: '' }, t);
-        if (name === null) return;
-        await client.send('nameStyles.makeShared', { name, world, usedBy: props.view.thing });
-    };
-    return (
-        <div class="name-style-uses">
-            <span class="name-style-ul">{t('Shared looks')}</span>
-            <For each={props.view.uses}>
-                {(used) => (
-                    <span class="tag name-style-uchip">
-                        {used.name ?? t('Deleted shared look')}
-                        <span class="name-style-uat">{at(used.world)}</span>
-                        <button
-                            type="button"
-                            class="name-style-ux"
-                            aria-label={`${t('Remove')} ${used.name ?? ''}`}
-                            onClick={() =>
-                                void client.send('nameStyles.stopUsing', { thing: props.view.thing, shared: used.id })
-                            }
-                        >
-                            ×
-                        </button>
-                    </span>
-                )}
-            </For>
-            <button
-                type="button"
-                class="menu_button margin0 whitespacenowrap name-style-uadd"
-                ref={(el) => (plus = el)}
-                aria-expanded={adding() ? 'true' : 'false'}
-                onClick={() => setAdding(!adding())}
-            >
-                {t('+ Shared look')}
-            </button>
-            <Show when={adding()}>
-                <SharedNameStyleMenu opener={() => plus} onClose={() => setAdding(false)}>
-                    <For each={offered()}>
-                        {(item) => (
-                            <button
-                                type="button"
-                                role="menuitem"
-                                class="list-group-item"
-                                onClick={() => {
-                                    setAdding(false);
-                                    void client.send('nameStyles.use', {
-                                        thing: props.view.thing,
-                                        shared: item.id,
-                                        before: null,
-                                    });
-                                }}
-                            >
-                                {item.name}
-                                <span class="name-style-uat">{at(item.world)}</span>
-                            </button>
-                        )}
-                    </For>
-                    <Show when={props.view.world}>
-                        {(world) => (
-                            <button
-                                type="button"
-                                role="menuitem"
-                                class="list-group-item name-style-unew"
-                                onClick={() => void makeNew(world())}
-                            >
-                                {t('New for this world…')}
-                            </button>
-                        )}
-                    </Show>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        class="list-group-item name-style-unew"
-                        onClick={() => void makeNew(null)}
-                    >
-                        {t('New for all worlds…')}
-                    </button>
-                </SharedNameStyleMenu>
-            </Show>
-        </div>
-    );
-}
-
-function SharedNameStyleMenu(props: {
-    opener: () => HTMLElement | undefined;
-    onClose: () => void;
-    children: JSX.Element;
-}) {
-    let menu: HTMLDivElement | undefined;
-    float(() => menu, { anchor: props.opener, close: props.onClose, also: () => [props.opener()] });
-    return (
-        <div class="list-group name-style-upop" role="menu" ref={(el) => (menu = el)}>
-            {props.children}
-        </div>
-    );
-}
-
-// Declarations for an effect's preview glyph: the effect as in effect in `layer`, else its `start` controls.
+// Declarations for an effect's tool letter: the effect as in effect in `layer`, else its `start` controls.
 export function glyphDeclarations(id: EffectId, layer: Layer): Declaration[] {
     const effectSettings = readEffect(id, layer);
     const own =
@@ -657,680 +140,794 @@ export function glyphDeclarations(id: EffectId, layer: Layer): Declaration[] {
     return id === 'color' ? own : [{ property: 'color', value: GLYPH_INK }, ...own];
 }
 
-function Tool(props: {
-    id: EffectId;
-    layer: Layer;
-    families: ReadonlyMap<string, string>;
-    open: boolean;
-    onPick: () => void;
-}) {
-    const { t } = useUi();
-    const on = () => readEffect(props.id, props.layer) !== null;
-    const style = () => styleText(renderedDeclarations(glyphDeclarations(props.id, props.layer), props.families));
-    return (
-        <button
-            type="button"
-            class={['name-style-tool', { 'name-style-on': on(), 'name-style-open': props.open }]}
-            aria-label={t(EFFECT_LABELS[props.id])}
-            title={t(EFFECT_LABELS[props.id])}
-            aria-expanded={props.open ? 'true' : 'false'}
-            onClick={() => props.onPick()}
-        >
-            <span class="name-style-glyph" style={style()}>
-                {props.id === 'typeface' ? 'Aa' : 'A'}
-            </span>
-        </button>
-    );
+// Settles once the action is done; a refusal rejects with why, for the control to show.
+async function done(sent: Promise<ActionResult>): Promise<void> {
+    const result = await sent;
+    if (!result.ok) throw text`Not saved: ${result.error as Data}`;
 }
 
-function Head(props: { title: string; state: NameStyleState; children?: JSX.Element }) {
-    const { t } = useUi();
-    return (
-        <div class="name-style-fxh">
-            <span>
-                {props.title}
-                <span class="name-style-fst"> · {t(STATE_LABELS[props.state])}</span>
-            </span>
-            {props.children}
-        </div>
-    );
+export function NameStyleScreen() {
+    const { client } = useTab();
+    const view = client.view<NameStyleView>(NAME_STYLE_VIEW);
+    const open = (): Open | null => {
+        const now = view();
+        return now !== undefined && now.thing !== null ? now : null;
+    };
+    return <Show when={open()}>{(openView) => <Screen view={openView()} />}</Show>;
 }
 
-function Range(props: {
-    label: string;
-    min: number;
-    max: number;
-    step: number;
-    value: number;
-    onInput: (value: number) => void;
-    onChange: (value: number) => void;
-}) {
-    return (
-        <div class="name-style-ctl">
-            <label>{props.label}</label>
-            <input
-                type="range"
-                min={props.min}
-                max={props.max}
-                step={props.step}
-                value={props.value}
-                aria-label={props.label}
-                onInput={(event) => props.onInput(Number(event.currentTarget.value))}
-                onChange={(event) => props.onChange(Number(event.currentTarget.value))}
+// What a panel and its controls share.
+type Look = {
+    readonly view: () => Open;
+    readonly state: () => NameStyleState;
+    readonly layer: () => Layer;
+    readonly client: AppClient;
+    readonly name: () => Data;
+};
+
+function Screen(props: { view: Open }) {
+    const { client } = useTab();
+    const [state, setState] = createSignal<NameStyleState>('rest');
+    const [panel, setPanel] = createSignal<Panel | null>(null);
+    const [draft, setDraft] = createSignal<readonly Declaration[] | null>(null);
+    const thingLevel = () => props.view.levels.length - 1;
+    const name = () => props.view.named.text;
+    const stateDeclarations = () => props.view.effectiveDeclarations[state()];
+    const layer = createMemo((): Layer => layerOf(stateDeclarations()));
+    const families = createMemo(() => new Map(props.view.fonts.map((f) => [f.id, f.family])));
+    const look: Look = { view: () => props.view, state, layer, client, name };
+
+    // Writes in flight; a preview ends once none is.
+    let writing = 0;
+    const writeEffect = async <K extends EffectId>(id: K, next: Controls[K]) => {
+        const at = supplierOf(id, state(), stateDeclarations(), thingLevel());
+        const { set, cleared } = changeOf(id, layer(), next);
+        const suppliers = new Map(stateDeclarations().map((d) => [d.property, d]));
+        const reset = cleared.filter((p) => suppliers.get(p)?.level === at && suppliers.get(p)?.state === state());
+        const neutral = cleared.filter((p) => !reset.includes(p)).map((property) => ({ property, value: NEUTRAL }));
+        const level = props.view.levels[at]?.level;
+        if (!level) return;
+        writing++;
+        try {
+            await done(
+                client.send('nameStyles.setDeclarations', { level, state: state(), set: [...neutral, ...set], reset }),
+            );
+        } finally {
+            writing--;
+            if (writing === 0) setDraft(null);
+        }
+    };
+    // A slider let go (null) is followed at once by its write, which ends the preview once stored.
+    const preview = <K extends EffectId>(id: K, next: Controls[K] | null) => {
+        if (next !== null) {
+            setDraft(declareEffect(id, next, layer()));
+            return;
+        }
+        void Promise.resolve().then(() => {
+            if (writing === 0) setDraft(null);
+        });
+    };
+    const drawnDraft = () => {
+        const declarations = draft();
+        return declarations === null ? undefined : renderedDeclarations(declarations, families());
+    };
+
+    const tool = (id: EffectId): ToolbarItem => ({
+        id,
+        label: EFFECT_LABELS[id],
+        sample: (
+            <StyleSample
+                text={id === 'typeface' ? text`Aa` : text`A`}
+                declarations={renderedDeclarations(
+                    [...glyphDeclarations(id, layer()), ...(readEffect(id, layer()) === null ? [OFF] : [])],
+                    families(),
+                )}
             />
-        </div>
+        ),
+        expanded: panel() === id,
+        onPress: () => {
+            if (panel() === id) {
+                setPanel(null);
+                return;
+            }
+            setPanel(id);
+            if (readEffect(id, layer()) === null) return writeEffect(id, effects[id].start);
+        },
+    });
+    const disclosure = (id: 'css' | 'mark', label: Text): ToolbarItem => ({
+        id,
+        label,
+        expanded: panel() === id,
+        onPress: () => {
+            setPanel(panel() === id ? null : id);
+        },
+    });
+    const tools = (): ToolbarItem[] => [
+        ...EFFECTS.map(tool),
+        disclosure('css', text`CSS`),
+        disclosure('mark', text`Key highlight`),
+    ];
+
+    const stateOptions = (): SelectOption[] =>
+        NAME_STYLE_STATES.map((each) => ({
+            value: each,
+            label: STATE_LABELS[each],
+            sample: <NameSample name={name()} thing={props.view.thing} state={each} />,
+        }));
+
+    return (
+        <Page title={text`${name()}`}>
+            <Stack>
+                <NameSample
+                    name={name()}
+                    thing={props.view.thing}
+                    state={state()}
+                    declarations={drawnDraft()}
+                    picture={pictureUrl(props.view)}
+                />
+                <Select
+                    label={text`State`}
+                    value={state()}
+                    options={stateOptions()}
+                    onChange={(next) => {
+                        setDraft(null);
+                        setState(next as NameStyleState);
+                    }}
+                />
+                <NoteField look={look} />
+                <SharedLooks look={look} />
+                <Toolbar label={text`Name look: ${STATE_LABELS[state()]}`} items={tools()} />
+                <Show when={panel()}>
+                    {(shown) => <PanelOf panel={shown()} look={look} onPreview={preview} onWrite={writeEffect} />}
+                </Show>
+                <PictureSection look={look} />
+                <Section title={text`Where it shows`}>
+                    <Facts
+                        facts={[
+                            {
+                                label: text`As a message’s name`,
+                                value: (
+                                    <NameSample
+                                        name={name()}
+                                        thing={props.view.thing}
+                                        picture={pictureUrl(props.view)}
+                                    />
+                                ),
+                            },
+                            { label: text`In a list`, value: <NameSample name={name()} thing={props.view.thing} /> },
+                        ]}
+                    />
+                </Section>
+            </Stack>
+        </Page>
     );
 }
 
-function ColorInput(props: { label: string; value: string; fallback: string; onChange: (value: string) => void }) {
+// The picture beside the name: the thing's own, else the style's image.
+const pictureUrl = (view: Open): string | null => view.picture.own ?? view.picture.image;
+
+function NoteField(props: { look: Look }) {
+    const view = () => props.look.view();
+    const note = () => view().placement.note?.value ?? '';
     return (
-        <input
-            type="color"
-            value={hex(props.value, props.fallback)}
-            aria-label={props.label}
-            onChange={(event) => props.onChange(event.currentTarget.value)}
+        <TextField
+            label={text`Note above the name`}
+            value={note()}
+            onChange={(typed) => {
+                const next = typed.trim();
+                if (next === note()) return;
+                return done(
+                    props.look.client.send('nameStyles.setNote', {
+                        level: { thing: view().thing },
+                        note: next === '' ? null : next,
+                    }),
+                );
+            }}
         />
+    );
+}
+
+function SharedLooks(props: { look: Look }) {
+    const view = () => props.look.view();
+    const client = props.look.client;
+    const at = (world: string | null) => (world === null ? text`All worlds` : text`This world`);
+    // This world's looks, then those of all worlds: a group's options are given together.
+    const options = (): PickerOption[] => {
+        const used = view().uses.map((each) => ({
+            id: each.id,
+            world: each.world,
+            label: each.name === null ? text`Deleted shared look` : text`${each.name}`,
+        }));
+        const offered = view()
+            .available.filter((item) => !view().uses.some((each) => each.id === item.id))
+            .map((item) => ({ id: item.id, world: item.world, label: text`${item.name}` }));
+        return [...used, ...offered]
+            .sort((a, b) => Number(a.world === null) - Number(b.world === null))
+            .map(({ id, world, label }) => ({ id, label, group: at(world) }));
+    };
+    const change = async (next: readonly string[]) => {
+        const now = view().uses.map((each) => each.id);
+        const thing = view().thing;
+        for (const id of now)
+            if (!next.includes(id)) await done(client.send('nameStyles.stopUsing', { thing, shared: id }));
+        for (const id of next)
+            if (!now.includes(id)) await done(client.send('nameStyles.use', { thing, shared: id, before: null }));
+    };
+    return (
+        <Picker
+            label={text`Shared looks`}
+            multiple
+            options={options()}
+            value={view().uses.map((each) => each.id)}
+            placeholder={text`Search or name a new shared look`}
+            onChange={change}
+            onTyped={(name) =>
+                done(client.send('nameStyles.makeShared', { name, world: view().world, usedBy: view().thing }))
+            }
+        />
+    );
+}
+
+function PanelOf(props: {
+    panel: Panel;
+    look: Look;
+    onPreview: <K extends EffectId>(id: K, next: Controls[K] | null) => void;
+    onWrite: <K extends EffectId>(id: K, next: Controls[K]) => Promise<void>;
+}) {
+    const stateLabel = () => STATE_LABELS[props.look.state()];
+    return (
+        <Show
+            when={props.panel !== 'css' && props.panel !== 'mark' ? (props.panel as EffectId) : undefined}
+            fallback={
+                props.panel === 'css' ? (
+                    <Section title={text`CSS · ${stateLabel()}`}>
+                        <CssPanel look={props.look} />
+                    </Section>
+                ) : (
+                    <Section title={text`Key highlight · ${stateLabel()}`}>
+                        <MarkPanel look={props.look} />
+                    </Section>
+                )
+            }
+        >
+            {(id) => (
+                <Section title={text`${EFFECT_LABELS[id()]} · ${stateLabel()}`}>
+                    <EffectPanel id={id()} look={props.look} onPreview={props.onPreview} onWrite={props.onWrite} />
+                </Section>
+            )}
+        </Show>
     );
 }
 
 function EffectPanel(props: {
     id: EffectId;
-    view: Open;
-    state: NameStyleState;
-    layer: Layer;
-    onPreview: <K extends EffectId>(id: K, next: Controls[K]) => void;
-    onWrite: <K extends EffectId>(id: K, next: Controls[K]) => void;
+    look: Look;
+    onPreview: <K extends EffectId>(id: K, next: Controls[K] | null) => void;
+    onWrite: <K extends EffectId>(id: K, next: Controls[K]) => Promise<void>;
 }) {
-    const { t } = useUi();
-    const { client } = useTab();
-    const thingName = () => props.view.named.text;
-    const at = () =>
-        supplierOf(props.id, props.state, props.view.effectiveDeclarations[props.state], props.view.levels.length - 1);
-    const controls = <K extends EffectId>(id: K): Controls[K] => readEffect(id, props.layer) ?? effects[id].start;
-    const write = <K extends EffectId>(id: K, next: Controls[K]) => {
-        props.onWrite(id, next);
-    };
-    const preview = <K extends EffectId>(id: K, next: Controls[K]) => {
-        props.onPreview(id, next);
-    };
+    const view = () => props.look.view();
+    const state = () => props.look.state();
+    const client = props.look.client;
+    const at = () => supplierOf(props.id, state(), view().effectiveDeclarations[state()], view().levels.length - 1);
+    const [naming, setNaming] = createSignal<((name: string | null) => void) | null>(null);
+    const askName = () => new Promise<string | null>((resolve) => setNaming(() => resolve));
+
     const moveTo = async (value: string) => {
-        const from = props.view.levels[at()]?.level;
+        const from = view().levels[at()]?.level;
         if (!from) return;
         const properties = [...effects[props.id].properties].filter((p) =>
-            props.view.effectiveDeclarations[props.state].some((d) => d.property === p),
+            view().effectiveDeclarations[state()].some((d) => d.property === p),
         );
         if (properties.length === 0) return;
-        const what = { state: props.state, properties };
-        if (value === '__new' || value === '__newuser') {
-            const name = await ask({ kind: 'input', message: t('Shared look name'), value: '' }, t);
+        const what = { state: state(), properties };
+        const thing = view().thing;
+        if (value === NEW_FOR_WORLD || value === NEW_FOR_ALL) {
+            const name = await askName();
             if (name === null) return;
-            await client.send('nameStyles.applyTo', {
-                thing: props.view.thing,
-                what,
-                from,
-                to: { newShared: { name, world: value === '__new' ? props.view.world : null } },
-            });
-            return;
+            const world = value === NEW_FOR_WORLD ? view().world : null;
+            return done(client.send('nameStyles.applyTo', { thing, what, from, to: { newShared: { name, world } } }));
         }
-        const to = props.view.levels[Number(value)]?.level;
-        if (to) await client.send('nameStyles.applyTo', { thing: props.view.thing, what, from, to });
+        const to = view().levels[Number(value)]?.level;
+        if (to) return done(client.send('nameStyles.applyTo', { thing, what, from, to }));
     };
     const reset = () => {
-        const level = props.view.levels[at()]?.level;
+        const level = view().levels[at()]?.level;
         if (!level) return;
-        const { set, reset } = withoutEffect(props.id, props.layer);
-        void client.send('nameStyles.setDeclarations', { level, state: props.state, set, reset });
+        const { set, reset } = withoutEffect(props.id, props.look.layer());
+        return done(client.send('nameStyles.setDeclarations', { level, state: state(), set, reset }));
     };
+    const levelOptions = (): SelectOption[] => [
+        ...view().levels.map((item, i) => ({ value: String(i), label: levelLabel(item, props.look.name()) })),
+        ...(view().world === null ? [] : [{ value: NEW_FOR_WORLD, label: text`New shared look for this world…` }]),
+        { value: NEW_FOR_ALL, label: text`New shared look for all worlds…` },
+    ];
     return (
-        <div class="name-style-fx">
-            <Head title={t(EFFECT_LABELS[props.id])} state={props.state}>
-                <select
-                    class="text_pole margin0 name-style-scope"
-                    value={String(at())}
-                    aria-label={t('Applies to')}
-                    onChange={(event) => void moveTo(event.currentTarget.value)}
-                >
-                    <For each={props.view.levels}>
-                        {(item, i) => <option value={String(i())}>{levelLabel(item, thingName(), t)}</option>}
-                    </For>
-                    <Show when={props.view.world !== null}>
-                        <option value="__new">{t('New for this world…')}</option>
-                    </Show>
-                    <option value="__newuser">{t('New for all worlds…')}</option>
-                </select>
-                <button type="button" class="menu_button margin0 whitespacenowrap name-style-rs2" onClick={reset}>
-                    {t('Reset')}
-                </button>
-            </Head>
-            <Switch>
-                <Match when={props.id === 'color'}>
-                    {(() => {
-                        const c = () => controls('color');
-                        const stops = () => {
-                            const now = c();
-                            return now.mode === 'gradient' ? now.stops : [now.color, now.color];
-                        };
-                        const angle = () => {
-                            const now = c();
-                            return now.mode === 'gradient' ? now.angle : 90;
-                        };
-                        const solid = () => c().mode === 'solid';
-                        return (
-                            <>
-                                <div class="name-style-seg">
-                                    <button
-                                        type="button"
-                                        class={['menu_button margin0 whitespacenowrap', { active: solid() }]}
-                                        onClick={() =>
-                                            write('color', { mode: 'solid', color: stops()[0] ?? '#f6cf86' })
-                                        }
-                                    >
-                                        {t('Solid')}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class={['menu_button margin0 whitespacenowrap', { active: !solid() }]}
-                                        onClick={() =>
-                                            write('color', {
-                                                mode: 'gradient',
-                                                angle: angle(),
-                                                stops: solid() ? [stops()[0] ?? '#f6cf86', '#ec8f6f'] : stops(),
-                                            })
-                                        }
-                                    >
-                                        {t('Gradient')}
-                                    </button>
-                                </div>
-                                <div class="name-style-ctl">
-                                    <label>{solid() ? t('Color') : t('Colors')}</label>
-                                    <ColorInput
-                                        label={solid() ? t('Color') : t('From')}
-                                        value={stops()[0] ?? ''}
-                                        fallback="#f6cf86"
-                                        onChange={(value) =>
-                                            write(
-                                                'color',
-                                                solid()
-                                                    ? { mode: 'solid', color: value }
-                                                    : {
-                                                          mode: 'gradient',
-                                                          angle: angle(),
-                                                          stops: [value, ...stops().slice(1)],
-                                                      },
-                                            )
-                                        }
-                                    />
-                                    <Show when={!solid()}>
-                                        <ColorInput
-                                            label={t('To')}
-                                            value={stops().at(-1) ?? ''}
-                                            fallback="#ec8f6f"
-                                            onChange={(value) =>
-                                                write('color', {
-                                                    mode: 'gradient',
-                                                    angle: angle(),
-                                                    stops: [...stops().slice(0, -1), value],
-                                                })
-                                            }
-                                        />
-                                    </Show>
-                                </div>
-                                <Show when={!solid()}>
-                                    <Range
-                                        label={t('Angle')}
-                                        min={0}
-                                        max={360}
-                                        step={1}
-                                        value={angle()}
-                                        onInput={(value) =>
-                                            preview('color', { mode: 'gradient', angle: value, stops: stops() })
-                                        }
-                                        onChange={(value) =>
-                                            write('color', { mode: 'gradient', angle: value, stops: stops() })
-                                        }
-                                    />
-                                </Show>
-                            </>
-                        );
-                    })()}
-                </Match>
-                <Match when={props.id === 'glow'}>
-                    <div class="name-style-ctl">
-                        <label>{t('Color')}</label>
-                        <ColorInput
-                            label={t('Glow color')}
-                            value={controls('glow').color}
-                            fallback="#f0965a"
-                            onChange={(color) => write('glow', { ...controls('glow'), color })}
-                        />
-                    </div>
-                    <Range
-                        label={t('Size')}
-                        min={1}
-                        max={20}
-                        step={1}
-                        value={controls('glow').size}
-                        onInput={(size) => preview('glow', { ...controls('glow'), size })}
-                        onChange={(size) => write('glow', { ...controls('glow'), size })}
+        <Stack>
+            <Row>
+                <Select label={text`Applies to`} value={String(at())} options={levelOptions()} onChange={moveTo} />
+                <Button label={text`Reset`} icon="reset" onPress={reset} />
+            </Row>
+            <EffectControls id={props.id} look={props.look} onPreview={props.onPreview} onWrite={props.onWrite} />
+            <Show when={naming()}>
+                {(answer) => (
+                    <NameDialog
+                        onDone={(name) => {
+                            const resolve = answer();
+                            setNaming(null);
+                            resolve(name);
+                        }}
                     />
-                </Match>
-                <Match when={props.id === 'outline'}>
-                    <div class="name-style-ctl">
-                        <label>{t('Color')}</label>
-                        <ColorInput
-                            label={t('Outline color')}
-                            value={controls('outline').color}
-                            fallback="#2a1208"
-                            onChange={(color) => write('outline', { ...controls('outline'), color })}
-                        />
-                    </div>
-                    <Range
-                        label={t('Width')}
-                        min={0.25}
-                        max={3}
-                        step={0.25}
-                        value={controls('outline').width}
-                        onInput={(width) => preview('outline', { ...controls('outline'), width })}
-                        onChange={(width) => write('outline', { ...controls('outline'), width })}
-                    />
-                </Match>
-                <Match when={props.id === 'shadow'}>
-                    <div class="name-style-ctl">
-                        <label>{t('Color')}</label>
-                        <ColorInput
-                            label={t('Shadow color')}
-                            value={controls('shadow').color}
-                            fallback="#000000"
-                            onChange={(color) => write('shadow', { ...controls('shadow'), color })}
-                        />
-                    </div>
-                    <Range
-                        label={t('Distance')}
-                        min={0}
-                        max={8}
-                        step={1}
-                        value={controls('shadow').distance}
-                        onInput={(distance) => preview('shadow', { ...controls('shadow'), distance })}
-                        onChange={(distance) => write('shadow', { ...controls('shadow'), distance })}
-                    />
-                    <Range
-                        label={t('Softness')}
-                        min={0}
-                        max={10}
-                        step={1}
-                        value={controls('shadow').softness}
-                        onInput={(softness) => preview('shadow', { ...controls('shadow'), softness })}
-                        onChange={(softness) => write('shadow', { ...controls('shadow'), softness })}
-                    />
-                </Match>
-                <Match when={props.id === 'underline'}>
-                    <div class="name-style-seg">
-                        <For each={['solid', 'double', 'wavy'] as const}>
-                            {(style) => (
-                                <button
-                                    type="button"
-                                    class={[
-                                        'menu_button margin0 whitespacenowrap',
-                                        { active: controls('underline').style === style },
-                                    ]}
-                                    onClick={() => write('underline', { ...controls('underline'), style })}
-                                >
-                                    {t(style === 'solid' ? 'Solid' : style === 'double' ? 'Double' : 'Wavy')}
-                                </button>
-                            )}
-                        </For>
-                    </div>
-                    <div class="name-style-ctl">
-                        <label>{t('Color')}</label>
-                        <ColorInput
-                            label={t('Underline color')}
-                            value={controls('underline').color}
-                            fallback="#ec8f6f"
-                            onChange={(color) => write('underline', { ...controls('underline'), color })}
-                        />
-                    </div>
-                    <Range
-                        label={t('Thickness')}
-                        min={1}
-                        max={4}
-                        step={0.5}
-                        value={controls('underline').thickness}
-                        onInput={(thickness) => preview('underline', { ...controls('underline'), thickness })}
-                        onChange={(thickness) => write('underline', { ...controls('underline'), thickness })}
-                    />
-                </Match>
-                <Match when={props.id === 'letters'}>
-                    <Range
-                        label={t('Spacing')}
-                        min={-0.04}
-                        max={0.3}
-                        step={0.01}
-                        value={controls('letters').spacing}
-                        onInput={(spacing) => preview('letters', { ...controls('letters'), spacing })}
-                        onChange={(spacing) => write('letters', { ...controls('letters'), spacing })}
-                    />
-                    <Range
-                        label={t('Weight')}
-                        min={300}
-                        max={800}
-                        step={100}
-                        value={controls('letters').weight}
-                        onInput={(weight) => preview('letters', { ...controls('letters'), weight })}
-                        onChange={(weight) => write('letters', { ...controls('letters'), weight })}
-                    />
-                    <div class="name-style-seg">
-                        <button
-                            type="button"
-                            class={['menu_button margin0 whitespacenowrap', { active: controls('letters').italic }]}
-                            aria-pressed={controls('letters').italic ? 'true' : 'false'}
-                            onClick={() =>
-                                write('letters', { ...controls('letters'), italic: !controls('letters').italic })
-                            }
-                        >
-                            {t('Italic')}
-                        </button>
-                        <button
-                            type="button"
-                            class={['menu_button margin0 whitespacenowrap', { active: controls('letters').caps }]}
-                            aria-pressed={controls('letters').caps ? 'true' : 'false'}
-                            onClick={() =>
-                                write('letters', { ...controls('letters'), caps: !controls('letters').caps })
-                            }
-                        >
-                            {t('Small caps')}
-                        </button>
-                    </div>
-                </Match>
-                <Match when={props.id === 'typeface'}>
-                    <Typefaces
-                        view={props.view}
-                        current={controls('typeface')}
-                        onPick={(next) => write('typeface', next)}
-                    />
-                </Match>
-                <Match when={props.id === 'blur'}>
-                    <Range
-                        label={t('Amount')}
-                        min={0.2}
-                        max={2}
-                        step={0.1}
-                        value={controls('blur').amount}
-                        onInput={(amount) => preview('blur', { amount })}
-                        onChange={(amount) => write('blur', { amount })}
-                    />
-                </Match>
-                <Match when={props.id === 'motion'}>
-                    <div class="name-style-tiles">
-                        <For each={MOTIONS}>
-                            {(motion) => (
-                                <button
-                                    type="button"
-                                    class={[
-                                        'name-style-tile',
-                                        { 'name-style-on': controls('motion').motion === motion },
-                                    ]}
-                                    onClick={() => write('motion', { ...controls('motion'), motion })}
-                                >
-                                    <span class="name-style-tv">
-                                        <span
-                                            class="name-style-motion-sample"
-                                            style={styleText(
-                                                renderedDeclarations(
-                                                    declareEffect(
-                                                        'motion',
-                                                        { motion, seconds: controls('motion').seconds },
-                                                        new Map(),
-                                                    ),
-                                                    new Map(),
-                                                ),
-                                            )}
-                                        >
-                                            {props.view.named.text}
-                                        </span>
-                                    </span>
-                                    <span class="name-style-tn">{t(MOTION_LABELS[motion])}</span>
-                                </button>
-                            )}
-                        </For>
-                    </div>
-                    <Range
-                        label={t('Speed')}
-                        min={1}
-                        max={10}
-                        step={0.5}
-                        value={11 - controls('motion').seconds}
-                        onInput={(speed) => preview('motion', { ...controls('motion'), seconds: 11 - speed })}
-                        onChange={(speed) => write('motion', { ...controls('motion'), seconds: 11 - speed })}
-                    />
-                </Match>
-            </Switch>
-        </div>
-    );
-}
-
-function Typefaces(props: { view: Open; current: Controls['typeface']; onPick: (next: Controls['typeface']) => void }) {
-    const { t } = useUi();
-    const { client } = useTab();
-    const app = () => props.view.fonts.filter((f) => !f.uploaded);
-    const uploaded = () => props.view.fonts.filter((f) => f.uploaded);
-    const button = (font: Open['fonts'][number]) => (
-        <button
-            type="button"
-            class={['menu_button margin0 whitespacenowrap', { active: props.current.font === font.id }]}
-            style={{ 'font-family': `"${font.family}"` }}
-            onClick={() => props.onPick({ font: font.id, uploaded: font.uploaded })}
-        >
-            {font.name}
-        </button>
-    );
-    const addFont = (world: string) => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = '.woff2,.woff,.ttf,.otf';
-        input.addEventListener('change', () => {
-            const file = input.files?.[0];
-            if (!file) return;
-            const name = file.name.replace(/\.[^.]+$/, '');
-            void client.send('nameStyles.uploadFont', { world, name }, file);
-        });
-        input.click();
-    };
-    return (
-        <>
-            <div class="name-style-fgrp">
-                <span class="name-style-fgl">{t('App fonts')}</span>
-                <div class="name-style-seg">
-                    <For each={app()}>{button}</For>
-                </div>
-            </div>
-            <Show when={props.view.world}>
-                {(world) => (
-                    <div class="name-style-fgrp">
-                        <span class="name-style-fgl">{t('This world’s fonts')}</span>
-                        <div class="name-style-seg">
-                            <For each={uploaded()}>{button}</For>
-                            <button
-                                type="button"
-                                class="menu_button margin0 whitespacenowrap name-style-addf"
-                                onClick={() => addFont(world())}
-                            >
-                                {t('Add font…')}
-                            </button>
-                        </div>
-                    </div>
                 )}
             </Show>
-        </>
+        </Stack>
     );
 }
 
-function CssPanel(props: { view: Open; state: NameStyleState }) {
-    const { t } = useUi();
-    const { client } = useTab();
-    const own = () => props.view.own[props.state] ?? [];
+function NameDialog(props: { onDone: (name: string | null) => void }) {
+    const [name, setName] = createSignal('');
+    return (
+        <Dialog
+            title={text`New shared look`}
+            onClose={() => props.onDone(null)}
+            actions={[
+                <Button
+                    label={text`Create`}
+                    icon="add"
+                    tone="primary"
+                    disabled={name().trim() === ''}
+                    onPress={() => props.onDone(name().trim())}
+                />,
+                <Button label={text`Cancel`} onPress={() => props.onDone(null)} />,
+            ]}
+        >
+            <TextField
+                label={text`Name`}
+                value={name()}
+                onChange={(typed) => {
+                    setName(typed);
+                }}
+            />
+        </Dialog>
+    );
+}
+
+// The controls of effect `id`, writing and previewing it whole.
+function EffectControls(props: {
+    id: EffectId;
+    look: Look;
+    onPreview: <K extends EffectId>(id: K, next: Controls[K] | null) => void;
+    onWrite: <K extends EffectId>(id: K, next: Controls[K]) => Promise<void>;
+}) {
+    const controls = <K extends EffectId>(id: K): Controls[K] =>
+        readEffect(id, props.look.layer()) ?? effects[id].start;
+    const range = <K extends EffectId>(
+        id: K,
+        label: Text,
+        bounds: { min: number; max: number; step: number },
+        get: (now: Controls[K]) => number,
+        put: (now: Controls[K], value: number) => Controls[K],
+    ): Child => (
+        <RangeField
+            label={label}
+            {...bounds}
+            value={get(controls(id))}
+            onPreview={(value) => props.onPreview(id, value === null ? null : put(controls(id), value))}
+            onChange={(value) => props.onWrite(id, put(controls(id), value))}
+        />
+    );
+    const color = <K extends 'glow' | 'outline' | 'shadow' | 'underline'>(id: K, label: Text): Child => (
+        <ColorField
+            label={label}
+            value={controls(id).color}
+            onChange={(value) => props.onWrite(id, { ...controls(id), color: value })}
+        />
+    );
+    const body = (): Child => {
+        switch (props.id) {
+            case 'color':
+                return (
+                    <ColorControls
+                        controls={() => controls('color')}
+                        onPreview={props.onPreview}
+                        onWrite={props.onWrite}
+                    />
+                );
+            case 'glow':
+                return [
+                    color('glow', text`Glow color`),
+                    range(
+                        'glow',
+                        text`Size`,
+                        { min: 1, max: 20, step: 1 },
+                        (c) => c.size,
+                        (c, size) => ({ ...c, size }),
+                    ),
+                ];
+            case 'outline':
+                return [
+                    color('outline', text`Outline color`),
+                    range(
+                        'outline',
+                        text`Width`,
+                        { min: 0.25, max: 3, step: 0.25 },
+                        (c) => c.width,
+                        (c, width) => ({ ...c, width }),
+                    ),
+                ];
+            case 'shadow':
+                return [
+                    color('shadow', text`Shadow color`),
+                    range(
+                        'shadow',
+                        text`Distance`,
+                        { min: 0, max: 8, step: 1 },
+                        (c) => c.distance,
+                        (c, distance) => ({ ...c, distance }),
+                    ),
+                    range(
+                        'shadow',
+                        text`Softness`,
+                        { min: 0, max: 10, step: 1 },
+                        (c) => c.softness,
+                        (c, softness) => ({ ...c, softness }),
+                    ),
+                ];
+            case 'underline':
+                return [
+                    <Select
+                        label={text`Line`}
+                        value={controls('underline').style}
+                        options={UNDERLINE_OPTIONS}
+                        onChange={(style) =>
+                            props.onWrite('underline', {
+                                ...controls('underline'),
+                                style: style as Controls['underline']['style'],
+                            })
+                        }
+                    />,
+                    color('underline', text`Underline color`),
+                    range(
+                        'underline',
+                        text`Thickness`,
+                        { min: 1, max: 4, step: 0.5 },
+                        (c) => c.thickness,
+                        (c, thickness) => ({ ...c, thickness }),
+                    ),
+                ];
+            case 'letters':
+                return [
+                    range(
+                        'letters',
+                        text`Spacing`,
+                        { min: -0.04, max: 0.3, step: 0.01 },
+                        (c) => c.spacing,
+                        (c, spacing) => ({ ...c, spacing }),
+                    ),
+                    range(
+                        'letters',
+                        text`Weight`,
+                        { min: 300, max: 800, step: 100 },
+                        (c) => c.weight,
+                        (c, weight) => ({ ...c, weight }),
+                    ),
+                    <Field label={text`Italic`}>
+                        <Switch
+                            value={controls('letters').italic}
+                            onChange={(italic) => props.onWrite('letters', { ...controls('letters'), italic })}
+                        />
+                    </Field>,
+                    <Field label={text`Small caps`}>
+                        <Switch
+                            value={controls('letters').caps}
+                            onChange={(caps) => props.onWrite('letters', { ...controls('letters'), caps })}
+                        />
+                    </Field>,
+                ];
+            case 'typeface':
+                return (
+                    <Typefaces
+                        look={props.look}
+                        current={controls('typeface')}
+                        onPick={(next) => props.onWrite('typeface', next)}
+                    />
+                );
+            case 'blur':
+                return range(
+                    'blur',
+                    text`Amount`,
+                    { min: 0.2, max: 2, step: 0.1 },
+                    (c) => c.amount,
+                    (_, amount) => ({ amount }),
+                );
+            case 'motion':
+                return [
+                    <Select
+                        label={text`Motion`}
+                        value={controls('motion').motion}
+                        options={MOTIONS.map((motion) => ({
+                            value: motion,
+                            label: MOTION_LABELS[motion],
+                            sample: (
+                                <NameSample
+                                    name={props.look.name()}
+                                    thing={props.look.view().thing}
+                                    declarations={renderedDeclarations(
+                                        declareEffect(
+                                            'motion',
+                                            { motion, seconds: controls('motion').seconds },
+                                            new Map(),
+                                        ),
+                                        new Map(),
+                                    )}
+                                />
+                            ),
+                        }))}
+                        onChange={(motion) =>
+                            props.onWrite('motion', { ...controls('motion'), motion: motion as Motion })
+                        }
+                    />,
+                    range(
+                        'motion',
+                        text`Speed`,
+                        { min: 1, max: 10, step: 0.5 },
+                        (c) => 11 - c.seconds,
+                        (c, speed) => ({ ...c, seconds: 11 - speed }),
+                    ),
+                ];
+        }
+    };
+    return <Stack>{body()}</Stack>;
+}
+
+function ColorControls(props: {
+    controls: () => Controls['color'];
+    onPreview: <K extends EffectId>(id: K, next: Controls[K] | null) => void;
+    onWrite: <K extends EffectId>(id: K, next: Controls[K]) => Promise<void>;
+}) {
+    const stops = () => {
+        const now = props.controls();
+        return now.mode === 'gradient' ? now.stops : [now.color, now.color];
+    };
+    const angle = () => {
+        const now = props.controls();
+        return now.mode === 'gradient' ? now.angle : 90;
+    };
+    const solid = () => props.controls().mode === 'solid';
+    const first = () => stops()[0] ?? '#f6cf86';
+    const gradient = (next: { angle?: number; stops?: string[] }): Controls['color'] => ({
+        mode: 'gradient',
+        angle: next.angle ?? angle(),
+        stops: next.stops ?? stops(),
+    });
+    return (
+        <Stack>
+            <Select
+                label={text`Fill`}
+                value={solid() ? 'solid' : 'gradient'}
+                options={[
+                    { value: 'solid', label: text`Solid` },
+                    { value: 'gradient', label: text`Gradient` },
+                ]}
+                onChange={(mode) =>
+                    props.onWrite(
+                        'color',
+                        mode === 'solid'
+                            ? { mode: 'solid', color: first() }
+                            : gradient({ stops: solid() ? [first(), '#ec8f6f'] : stops() }),
+                    )
+                }
+            />
+            <ColorField
+                label={solid() ? text`Color` : text`From`}
+                value={first()}
+                onChange={(value) =>
+                    props.onWrite(
+                        'color',
+                        solid() ? { mode: 'solid', color: value } : gradient({ stops: [value, ...stops().slice(1)] }),
+                    )
+                }
+            />
+            <Show when={!solid()}>
+                <ColorField
+                    label={text`To`}
+                    value={stops().at(-1) ?? ''}
+                    onChange={(value) => props.onWrite('color', gradient({ stops: [...stops().slice(0, -1), value] }))}
+                />
+                <RangeField
+                    label={text`Angle`}
+                    min={0}
+                    max={360}
+                    step={1}
+                    value={angle()}
+                    onPreview={(value) => props.onPreview('color', value === null ? null : gradient({ angle: value }))}
+                    onChange={(value) => props.onWrite('color', gradient({ angle: value }))}
+                />
+            </Show>
+        </Stack>
+    );
+}
+
+function Typefaces(props: {
+    look: Look;
+    current: Controls['typeface'];
+    onPick: (next: Controls['typeface']) => Promise<void>;
+}) {
+    const view = () => props.look.view();
+    const options = (): PickerOption[] =>
+        view().fonts.map((font) => ({
+            id: font.id,
+            label: text`${font.name}`,
+            group: font.uploaded ? text`This world’s fonts` : text`App fonts`,
+        }));
+    const addFont = async (world: string) => {
+        const [file] = await chooseFiles({ accept: FONT_FILES });
+        if (!file) return;
+        const name = file.name.replace(/\.[^.]+$/, '');
+        return done(props.look.client.send('nameStyles.uploadFont', { world, name }, file));
+    };
+    return (
+        <Row>
+            <Picker
+                label={text`Font`}
+                options={options()}
+                value={props.current.font}
+                onChange={(id) => {
+                    const font = view().fonts.find((each) => each.id === id);
+                    if (font) return props.onPick({ font: font.id, uploaded: font.uploaded });
+                }}
+            />
+            <Show when={view().world}>
+                {(world) => <Button label={text`Add font…`} icon="add" onPress={() => addFont(world())} />}
+            </Show>
+        </Row>
+    );
+}
+
+function CssPanel(props: { look: Look }) {
+    const view = () => props.look.view();
+    const state = () => props.look.state();
+    const own = () => view().own[state()] ?? [];
     const controlled = () => own().filter((d) => CONTROLLED.has(d.property));
     const rest = () => own().filter((d) => !CONTROLLED.has(d.property));
     return (
-        <div class="name-style-fx">
-            <Head title="CSS" state={props.state}>
-                <span class="name-style-fixed">
-                    {levelLabel({ kind: 'thing', level: { thing: props.view.thing } }, props.view.named.text, t)}
-                </span>
-            </Head>
-            <pre class="name-style-cssfx" aria-label={t('Generated CSS')}>
-                {cssText(controlled())}
-            </pre>
-            <textarea
-                class="text_pole name-style-cssta"
-                spellcheck={false}
-                aria-label={t('Custom CSS')}
+        <Stack>
+            <Note text={levelLabel({ kind: 'thing', level: { thing: view().thing } }, props.look.name())} />
+            <TextEditor
+                label={text`Generated CSS`}
+                syntax="css"
+                disabled
+                value={cssText(controlled())}
+                onChange={() => {}}
+            />
+            <TextEditor
+                label={text`Custom CSS`}
+                syntax="css"
                 value={cssText(rest())}
-                onChange={(event) =>
-                    void client.send('nameStyles.writeCss', {
-                        thing: props.view.thing,
-                        state: props.state,
-                        css: event.currentTarget.value,
-                        replaces: rest().map((d) => d.property),
-                        newAt: { thing: props.view.thing },
-                    })
+                onChange={(css) =>
+                    done(
+                        props.look.client.send('nameStyles.writeCss', {
+                            thing: view().thing,
+                            state: state(),
+                            css,
+                            replaces: rest().map((d) => d.property),
+                            newAt: { thing: view().thing },
+                        }),
+                    )
                 }
             />
-        </div>
+        </Stack>
     );
 }
 
 // Marks have no selected state, so `selected` edits the `wordHover` mark.
 const markStateOf = (state: NameStyleState): MarkState => (state === 'selected' ? 'wordHover' : state);
 
-function MarkPanel(props: { view: Open; state: NameStyleState }) {
-    const { t } = useUi();
-    const { client } = useTab();
-    const markState = () => markStateOf(props.state);
-    const markStyle = () => props.view.mark.effectiveMark[markState()];
+function MarkPanel(props: { look: Look }) {
+    const markState = () => markStateOf(props.look.state());
+    const mark = () => props.look.view().mark.effectiveMark[markState()];
     const set = (layer: Partial<{ style: MarkStyle | null; color: string | null; opacity: number | null }>) =>
-        void client.send('nameStyles.setMark', { change: { [markState()]: layer } });
+        done(props.look.client.send('nameStyles.setMark', { change: { [markState()]: layer } }));
     return (
-        <div class="name-style-fx">
-            <Head title={t('Key highlight')} state={props.state}>
-                <span class="name-style-fixed">{t('All worlds')}</span>
-                <button
-                    type="button"
-                    class="menu_button margin0 whitespacenowrap name-style-rs2"
-                    onClick={() => set({ style: null, color: null, opacity: null })}
-                >
-                    {t('Reset')}
-                </button>
-            </Head>
-            <div class="name-style-seg">
-                <For each={MARK_STYLE_LABELS}>
-                    {([style, label]) => (
-                        <button
-                            type="button"
-                            class={['menu_button margin0 whitespacenowrap', { active: markStyle().style === style }]}
-                            onClick={() => set({ style })}
-                        >
-                            <span class={`name-style-mark-sample name-style-mark-${style}`}>{t(label)}</span>
-                        </button>
-                    )}
-                </For>
-            </div>
-            <div class="name-style-ctl">
-                <label>{t('Color')}</label>
-                <ColorInput
-                    label={t('Highlight color')}
-                    value={markStyle().color}
-                    fallback="#e4e2dc"
-                    onChange={(color) => set({ color })}
+        <Stack>
+            <Row>
+                <Note text={text`For every name, in all worlds.`} />
+                <Button
+                    label={text`Reset`}
+                    icon="reset"
+                    onPress={() => set({ style: null, color: null, opacity: null })}
                 />
-            </div>
-            <Range
-                label={t('Opacity')}
+            </Row>
+            <Select
+                label={text`Line`}
+                value={mark().style}
+                options={MARK_STYLE_OPTIONS}
+                onChange={(style) => set({ style: style as MarkStyle })}
+            />
+            <ColorField label={text`Highlight color`} value={mark().color} onChange={(color) => set({ color })} />
+            <RangeField
+                label={text`Opacity`}
                 min={0.2}
                 max={1}
                 step={0.05}
-                value={markStyle().opacity}
-                onInput={() => undefined}
+                value={mark().opacity}
                 onChange={(opacity) => set({ opacity })}
             />
-        </div>
+        </Stack>
     );
 }
 
-const KIND_LABELS: Record<Open['kind'], string> = {
-    entry: 'Entry',
-    world: 'World',
-    character: 'Character',
-    persona: 'Persona',
-    bookmark: 'Bookmark',
-    tag: 'Tag',
-    group: 'Group',
-};
-
-function Renders(props: { view: Open; markOpen: boolean; onMark: () => void }) {
-    const { t } = useUi();
-    const picture = () => pictureUrl(props.view);
-    const where = () => {
-        const world = props.view.levels.find((l) => l.kind === 'world');
-        return props.view.kind === 'entry' && world?.kind === 'world' ? world.name : t(KIND_LABELS[props.view.kind]);
+function PictureSection(props: { look: Look }) {
+    const view = () => props.look.view();
+    const client = props.look.client;
+    const thing = () => ({ thing: view().thing });
+    const placed = (side: 'before' | 'after') => view().placement[side]?.value === true;
+    const shown = () => view().picture.image ?? view().picture.own;
+    const choose = async (): Promise<Upload | null> => {
+        const [file] = await chooseFiles({ accept: 'image/*' });
+        return file ?? null;
     };
-    const time = new Date(2026, 0, 1, 21, 42).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    const big = (class_: string) => (
-        <span
-            class={class_}
-            style={picture() === null ? undefined : { 'background-image': `url("${picture() ?? ''}")` }}
-            aria-hidden="true"
-        />
-    );
+    const upload = async (): Promise<boolean> => {
+        const file = await choose();
+        if (!file) return false;
+        await done(client.send('nameStyles.uploadPicture', thing(), file));
+        return true;
+    };
+    const place = async (side: 'before' | 'after', on: boolean) => {
+        if (on && pictureUrl(view()) === null && !(await upload())) return;
+        await done(
+            client.send('nameStyles.setPicture', {
+                level: thing(),
+                before: side === 'before' ? on : null,
+                after: side === 'after' ? on : null,
+            }),
+        );
+    };
     return (
-        <div class="name-style-ctx">
-            <div class="name-style-cx">
-                <span class="name-style-cxl">{t('In the chat')}</span>
-                <div class={`name-style-chatl ${NAME_STYLE_SCOPE_CLASS}`}>
-                    <span class="name-style-av" aria-hidden="true" />
-                    <div>
-                        {t('Then we go to')}{' '}
-                        <span class={`${TRIGGER_MARK_CLASS} name-style-tm`}>
-                            <Name named={props.view.named} picture={picture()} />
-                        </span>
-                        {t('. She still has my')}{' '}
-                        <button
-                            type="button"
-                            class={['name-style-mkbtn', { 'name-style-open': props.markOpen }]}
-                            aria-label={t('Key highlight')}
-                            onClick={() => props.onMark()}
+        <Section title={text`Picture`}>
+            <Field label={text`Before the name`}>
+                <Switch value={placed('before')} onChange={(on) => place('before', on)} />
+            </Field>
+            <Field label={text`After the name`}>
+                <Switch value={placed('after')} onChange={(on) => place('after', on)} />
+            </Field>
+            <Show when={placed('before') || placed('after') ? shown() : undefined}>
+                {(image) => (
+                    <Stack>
+                        <Show
+                            when={view().picture.crop}
+                            fallback={
+                                <Button
+                                    label={text`Crop`}
+                                    icon="crop"
+                                    onPress={() =>
+                                        done(client.send('nameStyles.cropPicture', { ...thing(), crop: DEFAULT_CROP }))
+                                    }
+                                />
+                            }
                         >
-                            <span class={`${TRIGGER_MARK_CLASS} name-style-tm`}>{t('ledger')}</span>
-                        </button>{' '}
-                        {t('page.')}
-                    </div>
-                </div>
-            </div>
-            <div class="name-style-cx">
-                <span class="name-style-cxl">{t('As a message’s name')}</span>
-                <div class={`name-style-mline ${NAME_STYLE_SCOPE_CLASS}`}>
-                    <Name named={props.view.named} picture={picture()} />
-                    <span class="name-style-when">{time}</span>
-                </div>
-            </div>
-            <div class="name-style-cx">
-                <span class="name-style-cxl">{t('In a list')}</span>
-                <div class={`name-style-orow ${NAME_STYLE_SCOPE_CLASS}`}>
-                    {big('name-style-rpic')}
-                    <Name named={props.view.named} />
-                </div>
-            </div>
-            <div class="name-style-cx">
-                <span class="name-style-cxl">{t('On a card')}</span>
-                <div class={`name-style-card ${NAME_STYLE_SCOPE_CLASS}`}>
-                    {big('name-style-cpic')}
-                    <div>
-                        <div class="name-style-ct">
-                            <Name named={props.view.named} />
-                        </div>
-                        <div class="name-style-cp">{where()}</div>
-                    </div>
-                </div>
-            </div>
-        </div>
+                            {(crop) => (
+                                <PictureCrop
+                                    label={text`Name picture`}
+                                    image={image()}
+                                    value={crop()}
+                                    onChange={(next) =>
+                                        done(client.send('nameStyles.cropPicture', { ...thing(), crop: next }))
+                                    }
+                                />
+                            )}
+                        </Show>
+                        <Row>
+                            <Show when={view().picture.crop !== null || view().picture.image !== null}>
+                                <Button
+                                    label={text`Full image`}
+                                    onPress={() => done(client.send('nameStyles.useOwnPicture', thing()))}
+                                />
+                            </Show>
+                            <Button label={text`Choose image…`} icon="image" onPress={() => upload()} />
+                        </Row>
+                    </Stack>
+                )}
+            </Show>
+        </Section>
     );
 }

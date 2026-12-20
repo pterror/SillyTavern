@@ -94,9 +94,9 @@ test('Look tab: a color edit applies to the chat name, and nameStyles.open reuse
     const lookTab = page.locator('.tab-strip-tab[title^="Look"]');
     await expect(lookTab).toHaveAttribute('aria-selected', 'true');
     await expect(lookTab).toHaveAttribute('title', `Look · ${name}`);
-    const screen = page.locator('.page-tab[data-page="nameStyles"] .name-style-screen');
-    await expect(screen.locator('.name-style-title')).toHaveText(name);
-    await screen.locator('.name-style-tbar [aria-label="Color"]').click();
+    const screen = page.locator('.page-tab[data-page="nameStyles"]');
+    await expect(screen.getByRole('heading', { name, exact: true })).toBeVisible();
+    await screen.getByRole('toolbar', { name: 'Name look: Normal' }).getByRole('button', { name: 'Color', exact: true }).click();
     await expect.poll(() => colorOf(nameLine)).toBe('rgb(246, 207, 134)');
 
     await page.locator(`.tab-strip-tab[data-tab="${chatTabId}"]`).click();

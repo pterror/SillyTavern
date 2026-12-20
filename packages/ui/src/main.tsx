@@ -789,7 +789,7 @@ export function start(options: StartOptions) {
     pages[NAME_STYLES_PAGE.id] = {
         label: options.t('Look'),
         icon: 'fa-wand-magic-sparkles',
-        body: () => <NameStyleScreen />,
+        body: () => toElement(viewOf(NameStyleScreen, {})),
     };
 
     pages[CHARACTERS_PAGE.id] = {

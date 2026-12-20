@@ -1,7 +1,8 @@
-import type { Tab } from '@st/page/context';
+import type { AppClient } from '@st/page/app';
 import { PAGE } from '../protocol.ts';
 
-export function nameStylesCompat(openPage: Tab['openPage']) {
+// `openPage`: the composition root's `tabs.openPage`.
+export function nameStylesCompat(openPage: (page: string) => Promise<{ client: AppClient } | { error: string }>) {
     return {
         // Opens the page's tab on the thing's style. Returns a failure reason, or null.
         open: async (thing: string): Promise<string | null> => {

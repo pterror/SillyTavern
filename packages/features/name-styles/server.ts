@@ -11,6 +11,7 @@ import type {
     Named,
     ResolvedNameStyle,
 } from '@st/protocol/name-styles';
+import type { Data } from '@st/protocol/text';
 import {
     APP_FONTS,
     FONT_FORMATS,
@@ -68,7 +69,7 @@ export type Ports = {
     readTheme(user: User): Promise<{ nameStyle: unknown; mark: unknown }>;
     // Looks up each id in `world`'s shared styles (if given), then the user's.
     readShared(user: User, world: string | null, ids: string[]): Promise<(SharedRecord | null)[]>;
-    listShared(user: User, world: string | null): Promise<SharedNameStyleItem[]>;
+    listShared(user: User, world: string | null): Promise<(SharedNameStyleRef & { name: string })[]>;
     worldFonts(user: User, world: string): Promise<{ id: string; name: string }[]>;
     // `edit` receives the level's stored style at write time, serialized per level; returning an empty style clears it.
     editNameStyle(
@@ -127,11 +128,17 @@ const markViewOf = (theme: Theme): MarkView => {
 };
 
 const appFonts = (): FontItem[] =>
-    Object.entries(APP_FONTS).map(([id, name]) => ({ id, name, uploaded: false, family: name, face: null }));
+    Object.entries(APP_FONTS).map(([id, name]) => ({
+        id,
+        name: name as Data,
+        uploaded: false,
+        family: name,
+        face: null,
+    }));
 
 const uploadedFont = ({ id, name }: { id: string; name: string }): FontItem => ({
     id,
-    name,
+    name: name as Data,
     uploaded: true,
     family: fontFamily(id),
     face: {
@@ -140,6 +147,9 @@ const uploadedFont = ({ id, name }: { id: string; name: string }): FontItem => (
         format: FONT_FORMATS[id.slice(id.lastIndexOf('.') + 1)] ?? 'woff2',
     },
 });
+
+const sharedItems = (listed: (SharedNameStyleRef & { name: string })[]): SharedNameStyleItem[] =>
+    listed.map((each) => ({ ...each, name: each.name as Data }));
 
 const levelKey = (level: Level): string =>
     'theme' in level ? 'theme' : 'thing' in level ? `thing:${level.thing}` : `shared:${level.shared.id}`;
@@ -165,11 +175,11 @@ export function effectiveOf(nameStyles: StoredNameStyle[]): Record<NameStyleStat
 export function placementOf(nameStyles: StoredNameStyle[]): Placement {
     let before: Placed<boolean> | null = null;
     let after: Placed<boolean> | null = null;
-    let note: Placed<string> | null = null;
+    let note: Placed<Data> | null = null;
     nameStyles.forEach((nameStyle, level) => {
         if (nameStyle.picture?.before !== undefined) before = { value: nameStyle.picture.before, level };
         if (nameStyle.picture?.after !== undefined) after = { value: nameStyle.picture.after, level };
-        if (nameStyle.note !== undefined) note = { value: nameStyle.note, level };
+        if (nameStyle.note !== undefined) note = { value: nameStyle.note as Data, level };
     });
     return { before, after, note };
 }
@@ -266,7 +276,7 @@ export function nameStylesFeature(ports: Ports) {
         return ids.map((id, i) => {
             const s = found[i];
             return s
-                ? { id, world: s.world, name: s.name, nameStyle: nameStyleOf(s.nameStyle) }
+                ? { id, world: s.world, name: s.name as Data, nameStyle: nameStyleOf(s.nameStyle) }
                 : { id, world: null, name: null, nameStyle: null };
         });
     }
@@ -279,7 +289,9 @@ export function nameStylesFeature(ports: Ports) {
         const world = record.world !== null && record.world !== thing ? record.world : null;
         const [worldRecord] = world !== null ? await ports.readThings(user, [world]) : [null];
         const worldNameStyle = worldRecord ? nameStyleOf(worldRecord.nameStyle) : null;
-        const worldName = world !== null ? ((await ports.describe(user, world, 'world'))?.named.text ?? '') : '';
+        const worldName = (
+            world !== null ? ((await ports.describe(user, world, 'world'))?.named.text ?? '') : ''
+        ) as Data;
         const worldUses = await usedNameStyles(user, record.world, worldNameStyle?.uses ?? []);
         const uses = await usedNameStyles(user, record.world, own.uses ?? []);
         const shared = (used: UsedNameStyle, by: 'world' | 'thing'): Leveled => ({
@@ -320,7 +332,10 @@ export function nameStylesFeature(ports: Ports) {
             thing,
             kind: record.kind,
             world: record.world,
-            named: described?.named ?? { thing, text: '', labelKind: 'name' },
+            named: {
+                ...(described?.named ?? { thing, labelKind: 'name' }),
+                text: (described?.named.text ?? '') as Data,
+            },
             picture: {
                 own: described?.picture ?? null,
                 image: own.picture?.image === undefined ? null : storedImageUrl(own.picture.image),
@@ -331,7 +346,7 @@ export function nameStylesFeature(ports: Ports) {
             placement: placementOf(nameStyles),
             own,
             uses,
-            available: await ports.listShared(context.user, record.world),
+            available: sharedItems(await ports.listShared(context.user, record.world)),
             fonts: [...appFonts(), ...uploaded.map(uploadedFont)],
             mark: markViewOf(theme),
             nameStyles: await nameStylesOf(context, NAME_STYLE_VIEW, [thing]),
@@ -535,7 +550,7 @@ export function nameStylesFeature(ports: Ports) {
             },
             [THEME_VIEW]: async (context: ViewContext): Promise<ThemeView> => ({
                 mark: markViewOf(await ports.readTheme(context.user)),
-                shared: await ports.listShared(context.user, null),
+                shared: sharedItems(await ports.listShared(context.user, null)),
             }),
         },
         openFromStart: [RENDERED_VIEW],
