@@ -1,4 +1,4 @@
-import { assignedTag, chooseIn, chooseTag, listedTagIds, openTagManager, pickTag, retype, tagDetail, tagRow, tagsField } from './tag-manager-utils.js';
+import { assignedTag, chooseIn, chooseTag, listedTagIds, openTagManager, pickTag, tagDetail, tagRow, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
@@ -171,7 +171,7 @@ test.describe('tag manager and character tag edits', () => {
         const name = tagDetail(page, id).getByRole('textbox', { name: 'Name', exact: true });
 
         await page.route('**/api/tags/edit', route => route.fulfill(FAIL));
-        await retype(name, `${id}-typed`);
+        await name.fill(`${id}-typed`);
         await name.press('Enter');
         await expect(page.locator('.toast-error', { hasText: 'It was not renamed' })).toBeVisible();
         await expect(page.getByRole('alert').filter({ hasText: 'Not renamed. Check the server connection and try again.' })).toBeVisible();
@@ -180,7 +180,7 @@ test.describe('tag manager and character tag edits', () => {
         await page.unroute('**/api/tags/edit');
         expect((await storedTag(page, id)).name).toBe(id);
 
-        await retype(name, `${id}-typed`);
+        await name.fill(`${id}-typed`);
         await name.press('Enter');
         await expect.poll(() => storedTag(page, id).then(tag => tag.name)).toBe(`${id}-typed`);
         await expect.poll(() => pageTag(page, id).then(tag => tag.name)).toBe(`${id}-typed`);

@@ -109,7 +109,6 @@ test('Dialog is a named modal; what it focuses as it opens takes keys; Escape cl
     expect(dialog.querySelector('[data-thing="tag:1"]')?.textContent).toBe('Fantasy');
     expect(dialog.querySelector('button')?.textContent).toContain('Delete');
     await vi.waitFor(() => expect(document.activeElement).toBe(dialog.querySelector('button')));
-    await new Promise((done) => requestAnimationFrame(done));
     press(dialog.querySelector('button')!, 'Enter');
     await vi.waitFor(() => expect(pressed).toHaveBeenCalled());
     press(dialog, 'Escape');

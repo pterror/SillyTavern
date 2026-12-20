@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { retype } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
@@ -50,12 +49,12 @@ test.describe('Presets page', () => {
         const number = temperature.getByRole('spinbutton');
         await expect(number).toHaveAttribute('aria-valuenow', '1.3');
 
-        await retype(number, '0.5');
+        await number.fill('0.5');
         await number.press('Enter');
         await expect.poll(() => stored(page, name)).toEqual({ 'chat/temperature': 0.5 });
 
         const add = detail.getByRole('combobox', { name: 'Add a setting', exact: true });
-        await retype(add, 'Top P');
+        await add.fill('Top P');
         const option = page.locator(`[id="${await add.getAttribute('aria-controls')}"]`).getByRole('option', { name: 'Top P', exact: true });
         await expect(option).toHaveCount(1);
         await option.click();

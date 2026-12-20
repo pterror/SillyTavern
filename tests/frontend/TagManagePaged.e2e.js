@@ -1,4 +1,4 @@
-import { chooseTag, chooseTagSort, listedTagIds, openTagManager, retype, searchTags, tagDetail, tagList, tagRow } from './tag-manager-utils.js';
+import { chooseTag, chooseTagSort, listedTagIds, openTagManager, searchTags, tagDetail, tagList, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
@@ -136,7 +136,7 @@ test.describe('paged Manage Tags', () => {
             const responded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
                 && response.request().postDataJSON()?.filter?.contains === prefix && response.request().postDataJSON()?.sort?.field === mode);
             await chooseTagSort(page, mode);
-            await retype(page.getByRole('searchbox', { name: 'Search tags', exact: true }), prefix);
+            await page.getByRole('searchbox', { name: 'Search tags', exact: true }).fill(prefix);
             await responded;
             const { rows } = await api(page, '/api/tags/query', { filter: { contains: prefix }, sort: { field: mode }, pageSize: 100 });
             const pageIds = rows.map(tag => tag.id);
@@ -217,7 +217,7 @@ test.describe('paged Manage Tags', () => {
         expect(stored.map(tag => tag.name).sort()).toEqual([...newNames].sort());
         expect(stored.every(tag => typeof tag.sort_order === 'number')).toBe(true);
 
-        await retype(page.getByRole('searchbox', { name: 'Search tags', exact: true }), `${prefix}-a`);
+        await page.getByRole('searchbox', { name: 'Search tags', exact: true }).fill(`${prefix}-a`);
         await expect.poll(() => listedTagIds(page)).toEqual([a]);
     });
 
@@ -231,7 +231,7 @@ test.describe('paged Manage Tags', () => {
         await expect.poll(() => listedTagIds(page)).toEqual([]);
 
         await page.route('**/api/tags/query', route => route.fulfill({ status: 500 }));
-        await retype(page.getByRole('searchbox', { name: 'Search tags', exact: true }), prefix);
+        await page.getByRole('searchbox', { name: 'Search tags', exact: true }).fill(prefix);
         await expect(page.getByText('The tags could not be loaded.')).toBeVisible();
         await page.unroute('**/api/tags/query');
         await page.getByRole('button', { name: 'Try again', exact: true }).click();
@@ -242,7 +242,7 @@ test.describe('paged Manage Tags', () => {
             cutShort++;
             return route.fulfill({ json: { rows: [], cursor: 'a-cursor-the-server-never-made', more: true, counts: {}, approximate: [] } });
         });
-        await retype(page.getByRole('searchbox', { name: 'Search tags', exact: true }), `${prefix}-`);
+        await page.getByRole('searchbox', { name: 'Search tags', exact: true }).fill(`${prefix}-`);
         await expect(page.getByText('No tag found yet among the ones looked at so far.')).toBeVisible({ timeout: 30000 });
         expect(cutShort).toBe(6);
         await page.waitForTimeout(1500);
@@ -264,7 +264,7 @@ test.describe('paged Manage Tags', () => {
 
         await chooseTag(page, ids[0]);
         const name = tagDetail(page, ids[0]).getByRole('textbox', { name: 'Name', exact: true });
-        await retype(name, 'zzzz renamed');
+        await name.fill('zzzz renamed');
         await name.press('Enter');
 
         await expect(tagRow(page, ids[0])).toContainText('Kept at the top', { timeout: 30000 });

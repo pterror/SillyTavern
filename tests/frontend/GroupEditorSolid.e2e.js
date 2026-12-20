@@ -1,4 +1,4 @@
-import { assignedTag, pickTag, retype, tagsField } from './tag-manager-utils.js';
+import { assignedTag, pickTag, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { makeWorld } from './worlds.js';
@@ -130,7 +130,7 @@ test('group tags: ignore a /api/tags/by-names response after select_group_chats 
     const tag = 'Late group tag';
     const editor = page.locator('#group-editor');
     const input = tagsField(page, editor);
-    await retype(input, tag);
+    await input.fill(tag);
     const offered = page.getByRole('option', { name: tag, exact: true }).or(page.getByRole('option', { name: `Use “${tag}”`, exact: true }));
     await expect(offered).toBeVisible();
     let release;

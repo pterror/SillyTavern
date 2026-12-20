@@ -1,4 +1,4 @@
-import { chooseTag, openTagManager, pickTag, retype, tagDetail, tagRow } from './tag-manager-utils.js';
+import { chooseTag, openTagManager, pickTag, tagDetail, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
@@ -357,7 +357,7 @@ test.describe('tag manager Delete', () => {
         });
         const dialog = await openDeleteDialog(page, id, null);
         const search = dialog.getByRole('combobox', { name: 'Merge into', exact: true });
-        await retype(search, 'a merge target');
+        await search.fill('a merge target');
         await search.press('Enter');
         await expect(dialog).toBeVisible();
         await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();

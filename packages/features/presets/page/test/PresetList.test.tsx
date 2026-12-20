@@ -108,9 +108,6 @@ function mount(options: { switches?: Record<string, string>; recent?: string[]; 
     });
     return { host, sent, drawnSettings, recentKeys: () => keys };
 }
-
-// The kit's Dialog refocuses its first widget a frame after opening, until interact's focus fix lands.
-const opened = () => new Promise((done) => requestAnimationFrame(done));
 const headings = (host: HTMLElement) => [...host.querySelectorAll('h1, h2, h3')].map((heading) => heading.textContent);
 const list = (host: HTMLElement) => theOne(host, 'listbox', 'Presets');
 const groups = (host: HTMLElement) =>
@@ -172,7 +169,6 @@ test('renames in the detail, and deletes once the dialog is answered', async () 
     expect(sent.at(-1)).toEqual({ type: 'presets.all.rename', payload: { name: 'Cold', to: 'Frost' } });
     press(theOne(host, 'button', 'Delete'), 'Enter');
     await settle();
-    await opened();
     const dialog = theOne(document.body, 'dialog', 'Delete preset');
     expect(sent).toHaveLength(1);
     press(theOne(dialog, 'button', 'Delete'), 'Enter');
@@ -186,7 +182,6 @@ test('creates a preset from a built-in one, refusing a taken name', async () => 
     const { host, sent } = mount();
     press(theOne(host, 'button', 'New preset'), 'Enter');
     await settle();
-    await opened();
     const dialog = theOne(document.body, 'dialog', 'New preset');
     const name = theOne(dialog, 'textbox', 'Name');
     type(name, 'Warm');

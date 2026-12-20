@@ -19,9 +19,6 @@ afterEach(() => {
     for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-// A dialog has opened by the next frame.
-const opened = () => new Promise((done) => requestAnimationFrame(done));
-
 function stand(draw: () => ReturnType<typeof toElement>) {
     const host = document.createElement('div');
     document.body.append(host);
@@ -162,7 +159,6 @@ test('DeleteTag searches merge targets on the server, leaving out the tag itself
         ),
     );
     await vi.waitFor(() => expect(document.querySelector('[role=dialog]')).not.toBe(null));
-    await opened();
     const dialog = document.querySelector<HTMLElement>('[role=dialog]')!;
     expect(nameOf(dialog)).toBe('Delete tag');
     const field = theOne(dialog, 'combobox', 'Merge into');
@@ -182,7 +178,6 @@ test('Maintenance asks before pruning; ImportTags answers the tags left and the 
         toElement(viewOf(Maintenance, { view: { kind: 'prune', count: 3 }, answer: (yes) => pruned.push(yes) })),
     );
     await vi.waitFor(() => expect(document.querySelector('[role=dialog]')).not.toBe(null));
-    await opened();
     press(theOne(document.body, 'button', 'Remove 3 tags'), 'Enter');
     await vi.waitFor(() => expect(pruned).toEqual([true]));
     for (const cleanup of cleanups.splice(0)) cleanup();
@@ -205,7 +200,6 @@ test('Maintenance asks before pruning; ImportTags answers the tags left and the 
         ),
     );
     await vi.waitFor(() => expect(document.querySelector('[role=dialog]')).not.toBe(null));
-    await opened();
     const dialog = document.querySelector<HTMLElement>('[role=dialog]')!;
     expect(nameOf(dialog)).toBe('Import tags for Seraphina');
     press(theOne(dialog, 'button', 'Remove Unwanted'), 'Enter');

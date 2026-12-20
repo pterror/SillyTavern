@@ -1,4 +1,4 @@
-import { assignedTag, retype, tagsField } from './tag-manager-utils.js';
+import { assignedTag, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
@@ -78,7 +78,7 @@ async function suggestionsFor(page, text) {
         && response.request().postDataJSON()?.filter?.contains === text.trim());
     const lookedUp = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/by-names'
         && response.request().postDataJSON()?.names?.[0] === text);
-    await retype(tagsField(page), text);
+    await tagsField(page).fill(text);
     await Promise.all([searched, lookedUp]);
     await page.waitForTimeout(300);
     return (await suggestions(page)).allInnerTexts();

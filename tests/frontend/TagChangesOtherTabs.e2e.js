@@ -1,4 +1,4 @@
-import { chooseTag, openTagManager, retype, tagList, tagRow, tagsField } from './tag-manager-utils.js';
+import { chooseTag, openTagManager, tagList, tagRow, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
@@ -213,7 +213,7 @@ test.describe('/api/tags/changes from another tab', () => {
 
         await chooseTag(page, id);
         const name = page.getByRole('textbox', { name: 'Name', exact: true });
-        await retype(name, 'own rename');
+        await name.fill('own rename');
         await name.press('Enter');
         await expect.poll(async () => (await api(page, '/api/tags/by-ids', { ids: [id] })).tags[0]?.name, { timeout: 10000 }).toBe('own rename');
 

@@ -37,26 +37,13 @@ export async function chooseTagSort(page, mode) {
 }
 
 /**
- * Replaces what a kit text field holds, as a person does: select all, then type. (Playwright's fill() selects by
- * script, which the field hears only after the text arrives, so the text goes after the old value.)
- * @param {import('@playwright/test').Locator} field
- * @param {string} value
- */
-export async function retype(field, value) {
-    await field.click();
-    await field.press('ControlOrMeta+a');
-    await field.press('Backspace');
-    if (value) await field.pressSequentially(value);
-}
-
-/**
  * @param {import('@playwright/test').Page} page
  * @param {string} term
  */
 export async function searchTags(page, term) {
     const responded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
         && response.request().postDataJSON()?.filter?.contains === term.trim());
-    await retype(page.getByRole('searchbox', { name: 'Search tags', exact: true }), term);
+    await page.getByRole('searchbox', { name: 'Search tags', exact: true }).fill(term);
     await responded;
     await expect(page.getByRole('status').filter({ hasText: 'Loading tags…' })).toHaveCount(0);
 }
@@ -132,7 +119,7 @@ export function tagsField(page, scope = page.locator('#tags_div')) {
  * @param {string} name
  */
 export async function pickTag(field, name) {
-    await retype(field, name);
+    await field.fill(name);
     const list = field.page().locator(`[id="${await field.getAttribute('aria-controls')}"]`);
     const wanted = list.getByRole('option', { name, exact: true }).or(list.getByRole('option', { name: `Use “${name}”`, exact: true }));
     await expect(list).not.toHaveAttribute('aria-busy', 'true', { timeout: 30000 });

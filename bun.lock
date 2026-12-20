@@ -941,7 +941,7 @@
 
     "@pterror/interact-bindings": ["@pterror/interact-bindings@vendor/interact/pterror-interact-bindings-0.0.0.tgz", {}, "sha512-1Y8AdzlDQw4eXn6G4jjWKMzkxiWTz+WvX9tk7bDZXzwfSuYg/OHa9Ne7HrbDTeYtB1T4/xCHAwR7nmkoCX010w=="],
 
-    "@pterror/interact-dom": ["@pterror/interact-dom@vendor/interact/pterror-interact-dom-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-4HqlNcKd+/DdW6Mr7A1BFuhS1e44svBlulaZPgOHqlm5HXAvlHl9MGw0YUSieAadmhUkQW4+jMgC3qxoADw5WA=="],
+    "@pterror/interact-dom": ["@pterror/interact-dom@vendor/interact/pterror-interact-dom-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-/ymTvDBNxi0X9LPY0vgh/6EUXK06uOZFjabvS66584HarN4i9XPxZAmBwQZIO0r/2uUVv1hgSEr9GUQUlfvaoQ=="],
 
     "@pterror/interact-keybinds": ["@pterror/interact-keybinds@vendor/interact/pterror-interact-keybinds-0.1.0.tgz", {}, "sha512-Yv6hF4qM02TxVEtMXaTAlo+XpIkaWX6MMJf6otdJtZ/SKLZ/DLmEaGXyblev782sTQnLemcBLjWPmLK8SrcmTg=="],
 
@@ -953,7 +953,7 @@
 
     "@pterror/interact-menus": ["@pterror/interact-menus@vendor/interact/pterror-interact-menus-0.1.0.tgz", { "peerDependencies": { "@pterror/interact-list": "^0.1.0" } }, "sha512-WySipjEjlLUDX+nj5jRoUDMLl5IVWGdbLBL4UZLFdqcFDHO5beCQ6ZzpkrBMhUuNwdZA6T8axHDkDT3t8ewxWA=="],
 
-    "@pterror/interact-solid": ["@pterror/interact-solid@vendor/interact/pterror-interact-solid-0.1.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0", "@pterror/interact-bindings": "0.0.0", "@pterror/interact-dom": "0.0.0", "@pterror/interact-widgets": "0.0.0" }, "peerDependencies": { "@solidjs/web": "^2.0.0-rc.22", "solid-js": "^1.8.0 || ^2.0.0-rc.22" }, "optionalPeers": ["@solidjs/web"] }, "sha512-P3JMLdHua0Z1xGTS8JlG85OVogHuvVpYdkc9rV/imCR5jMIIhSLy4X3ZxZz4WnFsYwygyJuHxAhcrPztp2921Q=="],
+    "@pterror/interact-solid": ["@pterror/interact-solid@vendor/interact/pterror-interact-solid-0.1.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0", "@pterror/interact-bindings": "0.0.0", "@pterror/interact-dom": "0.0.0", "@pterror/interact-widgets": "0.0.0" }, "peerDependencies": { "@solidjs/web": "^2.0.0-rc.22", "solid-js": "^1.8.0 || ^2.0.0-rc.22" }, "optionalPeers": ["@solidjs/web"] }, "sha512-KqOBZABy0hduI4U38HfzibCvfxsN4PxsbLuLymlIzgHJmkNrftQVvHKdCQaiS1VgCX9JwXgVOlrzuc9sE3znxQ=="],
 
     "@pterror/interact-text": ["@pterror/interact-text@vendor/interact/pterror-interact-text-0.1.0.tgz", { "peerDependencies": { "@codemirror/autocomplete": "^6.20.3", "@codemirror/language": "^6.12.4", "@codemirror/state": "^6.7.6", "@codemirror/view": "^6.43.13", "@lezer/common": "^1.5.3", "@pterror/interact-list": "^0.1.0" }, "optionalPeers": ["@codemirror/autocomplete", "@codemirror/language", "@codemirror/state", "@codemirror/view", "@pterror/interact-list"] }, "sha512-t8R+PxUN2wR5qF/gDT+e2+5RdRDTlNkqGVhz0iw1zUPizlMNLe+ReUmtSbyaa+VLPEGoOsU4nhUzYFS3x6MGFA=="],
 
