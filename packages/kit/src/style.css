@@ -820,6 +820,104 @@
         color: var(--st-danger);
     }
 
+    /* The grid scrolls itself and draws only the rows in view, which interact places absolutely within it; its height
+       is its rows' (`--st-picture-grid-height`) up to 70vh. The column span is measured for the grid's column width. */
+    [data-kit='picture-grid'] {
+        --st-picture-grid-height: 0px;
+        --st-picture-column: 100%;
+        display: flex;
+        flex-direction: column;
+        min-block-size: 0;
+    }
+
+    [data-kit='picture-grid'] > [data-part='column'] {
+        inline-size: var(--st-thumbnail);
+        block-size: 0;
+        visibility: hidden;
+    }
+
+    [data-kit='picture-grid'] > [role='grid'] {
+        position: relative;
+        overflow-y: auto;
+        block-size: min(var(--st-picture-grid-height), 70vh);
+    }
+
+    [data-kit='picture-grid'] [role='row'] {
+        display: flex;
+        align-items: flex-start;
+    }
+
+    [data-kit='picture-grid'] [data-part='cell'] {
+        position: relative;
+        flex: none;
+        inline-size: var(--st-picture-column);
+        block-size: 100%;
+        padding: var(--st-space-1);
+        border-radius: var(--st-radius);
+        cursor: pointer;
+    }
+
+    [data-kit='picture-grid'] [data-part='cell']:hover {
+        background: var(--st-hover);
+    }
+
+    [data-kit='picture-grid'] [data-part='cell'][aria-selected='true'] {
+        background: var(--st-selected);
+    }
+
+    [data-kit='picture-grid'] [role='grid']:focus-visible {
+        outline: none;
+    }
+
+    [data-kit='picture-grid'] [role='grid']:focus-visible [role='gridcell'][data-active] {
+        outline: calc(var(--st-space) / 2) solid var(--st-focus);
+        outline-offset: calc(var(--st-space) / -2);
+    }
+
+    [data-kit='picture-grid'] :is([data-part='picture'], [data-part='no-picture']) {
+        display: block;
+        inline-size: 100%;
+        block-size: calc(100% - var(--st-line));
+        object-fit: cover;
+        border-radius: var(--st-radius);
+        background: var(--st-control);
+    }
+
+    [data-kit='picture-grid'] [data-part='title'] {
+        display: block;
+        overflow: hidden;
+        line-height: var(--st-line);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* An item's actions cell sits over its picture's top end corner. */
+    [data-kit='picture-grid'] [data-part='actions'] {
+        position: relative;
+        z-index: 1;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        inline-size: var(--st-line);
+        block-size: var(--st-line);
+        margin-block-start: var(--st-space-2);
+        margin-inline-start: calc(-1 * (var(--st-line) + var(--st-space-2)));
+        margin-inline-end: var(--st-space-2);
+        border-radius: var(--st-radius);
+        background: var(--st-control);
+        cursor: pointer;
+    }
+
+    [data-kit='picture-grid'] [data-part='actions'] > [data-part='label'] {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
     [data-kit='avatar'] {
         display: inline-block;
         inline-size: var(--st-thumbnail);

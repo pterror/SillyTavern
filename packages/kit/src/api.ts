@@ -329,6 +329,25 @@ export type CollectionProps = {
     /** Called when the last item comes into view, for the app to load more. */
     onLoadMore?: (() => void) | undefined;
 };
+/** `picture`: the URL of the item's picture, or of a video drawn at its first frame (`video`). */
+export type PictureItem = {
+    readonly title: Text;
+    readonly picture: string | null;
+    readonly video?: boolean | undefined;
+};
+/**
+ * Pictures in rows as wide as the `--st-thumbnail` token, only the rows near the view drawn. `onSelect` is called
+ * when an item is chosen by press or Enter; while its promise runs the item shows selected, and a rejection shows as
+ * a note at the grid. `actions`: given, each item has an actions cell after it opening a menu of them.
+ */
+export type PictureGridProps = {
+    label: Text;
+    items: readonly string[];
+    item: (id: string) => PictureItem;
+    selected?: string | null | undefined;
+    onSelect?: ((id: string) => PromiseLike<unknown> | void) | undefined;
+    actions?: ((id: string) => readonly MenuAction[]) | undefined;
+};
 /**
  * One of several views at a time, by id: `view` draws one. Once shown, a view stays drawn while another is shown,
  * hidden, so it keeps its state (unsaved text, a caret); it goes once its id leaves `views`.
@@ -484,6 +503,7 @@ export declare const Note: (props: NoteProps) => View;
 export declare const Facts: (props: FactsProps) => View;
 export declare const Shortcut: (props: ShortcutProps) => View;
 export declare const Collection: (props: CollectionProps) => View;
+export declare const PictureGrid: (props: PictureGridProps) => View;
 export declare const Deck: (props: DeckProps) => View;
 export declare const Tabs: (props: TabsProps) => View;
 export declare const Dialog: (props: DialogProps) => View;

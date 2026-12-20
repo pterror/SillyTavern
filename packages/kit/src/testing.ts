@@ -17,7 +17,17 @@ export const type = (element: Element, typed: string): void => {
 };
 
 // The roles here named by their content (WAI-ARIA's "name from content").
-const FROM_CONTENT = new Set(['heading', 'button', 'link', 'option', 'menuitem', 'tab', 'switch', 'checkbox']);
+const FROM_CONTENT = new Set([
+    'heading',
+    'button',
+    'link',
+    'option',
+    'menuitem',
+    'tab',
+    'switch',
+    'checkbox',
+    'gridcell',
+]);
 
 // A text input's own role, by its type, and a text area's (HTML-AAM).
 const inputRole = (element: Element): string | null => {
