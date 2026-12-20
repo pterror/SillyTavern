@@ -11,7 +11,6 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 }
 
 /** viewStore keys stored per tab session */
-const PINNED = 'panel/left/pinned';
 const PAGE_SIZE = 'character_list/page_size';
 const SEARCH_OPEN = 'character_list/search_form_visible';
 
@@ -61,35 +60,31 @@ async function reloaded(page) {
 
 /** @param {import('@playwright/test').Page} page */
 function viewOf(page) {
-    return page.evaluate(([pinned, size, search]) => {
+    return page.evaluate(([size, search]) => {
         const { viewStore } = window['stTest'].context();
         return {
             session: sessionStorage.getItem('st:tab-session'),
-            pinned: viewStore.get(pinned),
-            pinChecked: /** @type {HTMLInputElement} */ (document.getElementById('lm_button_panel_pin')).checked,
             size: viewStore.get(size),
             // The server stores a value equal to the default as absent.
             search: viewStore.get(search) ?? false,
         };
-    }, [PINNED, PAGE_SIZE, SEARCH_OPEN]);
+    }, [PAGE_SIZE, SEARCH_OPEN]);
 }
 
 /**
  * Sets view settings after a Shift press (user activation) and waits for each /api/settings/state save.
  * @param {import('@playwright/test').Page} page
- * @param {{ pin?: boolean, size?: number, search?: boolean }} change
+ * @param {{ size?: number, search?: boolean }} change
  */
-async function setView(page, { pin, size, search }) {
-    const names = [...(pin === undefined ? [] : [PINNED]), ...(size === undefined ? [] : [PAGE_SIZE]), ...(search === undefined ? [] : [SEARCH_OPEN])];
+async function setView(page, { size, search }) {
+    const names = [...(size === undefined ? [] : [PAGE_SIZE]), ...(search === undefined ? [] : [SEARCH_OPEN])];
     const kept = names.map(name => page.waitForResponse(response => response.url().endsWith('/api/settings/state') && response.ok() && JSON.parse(response.request().postData() ?? '{}').name === name));
     await page.keyboard.press('Shift');
-    await page.evaluate(([pin, size, search, sizeName, searchName]) => {
+    await page.evaluate(([size, search, sizeName, searchName]) => {
         const { viewStore } = window['stTest'].context();
-        const box = /** @type {HTMLInputElement} */ (document.getElementById('lm_button_panel_pin'));
-        if (pin !== undefined && box.checked !== pin) box.click();
         if (size !== undefined) viewStore.set(sizeName, size);
         if (search !== undefined) viewStore.set(searchName, search);
-    }, [pin, size, search, PAGE_SIZE, SEARCH_OPEN]);
+    }, [size, search, PAGE_SIZE, SEARCH_OPEN]);
     await Promise.all(kept);
 }
 
@@ -102,9 +97,9 @@ test.describe('tab session view state', () => {
             const context = await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState });
             const tab = await context.newPage();
             await opened(tab);
-            await setView(tab, { pin: true, size: 50, search: true });
+            await setView(tab, { size: 50, search: true });
             const before = await viewOf(tab);
-            expect(before).toMatchObject({ pinned: true, pinChecked: true, size: 50, search: true });
+            expect(before).toMatchObject({ size: 50, search: true });
 
             // Aborts the tab's changes stream until `other` has loaded, as a stream backing off after the restart would.
             const stream = '**/api/characters/changes/stream**';
@@ -128,13 +123,13 @@ test.describe('tab session view state', () => {
             const context = await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState });
             const first = await context.newPage();
             await opened(first);
-            await setView(first, { pin: true, size: 50, search: true });
+            await setView(first, { size: 50, search: true });
 
             const second = await context.newPage();
             await opened(second);
             const copied = await viewOf(second);
             expect(copied.session).not.toBe((await viewOf(first)).session);
-            expect(copied).toMatchObject({ pinned: true, pinChecked: true, size: 50, search: true });
+            expect(copied).toMatchObject({ size: 50, search: true });
 
             await setView(second, { size: 10 });
             await reloaded(first);
@@ -145,14 +140,14 @@ test.describe('tab session view state', () => {
             await second.close();
             const third = await context.newPage();
             await opened(third);
-            expect(await viewOf(third)).toMatchObject({ pinned: true, pinChecked: true, size: 25, search: true });
+            expect(await viewOf(third)).toMatchObject({ size: 25, search: true });
             await setView(third, { search: false });
             await third.close();
 
             await server.restart();
             const fourth = await context.newPage();
             await opened(fourth);
-            expect(await viewOf(fourth)).toMatchObject({ pinned: true, pinChecked: true, size: 25, search: false });
+            expect(await viewOf(fourth)).toMatchObject({ size: 25, search: false });
         } finally {
             await server.stop();
         }

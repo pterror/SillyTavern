@@ -9,10 +9,6 @@
         flex-basis: 100%;
     }
 
-    #lm_button_panel_pin_div {
-        display: none;
-    }
-
     #send_form #leftSendForm,
     #send_form #rightSendForm {
         flex-wrap: nowrap;

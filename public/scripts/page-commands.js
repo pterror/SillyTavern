@@ -101,7 +101,7 @@ function topPanelCloser() {
     if ($('#floatingPrompt').is(':visible')) return click('#ANClose');
     const moving = $('#movingDivs > div').toArray().reverse().find(div => $(div).is(':visible'));
     if (moving) return () => void $(moving).find('.floating_panel_close, .dragClose').trigger('click');
-    if ($('#left-nav-panel').is(':visible') && $('#lm_button_panel_pin').prop('checked') === false) return click('#leftNavDrawerIcon');
+    if ($('#left-nav-panel').is(':visible')) return click('#leftNavDrawerIcon');
     if ($('.draggable').is(':visible')) return () => void $('.draggable:first').remove();
     return undefined;
 }

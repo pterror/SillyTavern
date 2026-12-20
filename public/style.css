@@ -2568,63 +2568,10 @@ input[type="file"] {
     filter: brightness(150%);
 }
 
-#lm_button_panel_pin_div,
-#WI_button_panel_pin_div,
-#charInfo_button_panel_pin_div,
 #charInfoFullscreenToggle {
     font-size: 24px;
     display: inline;
     padding: 1px;
-}
-
-#lm_button_panel_pin_div,
-#WI_button_panel_pin_div,
-#charInfo_button_panel_pin_div {
-    opacity: 0.5;
-    transition: var(--animation-duration-2x);
-}
-
-#lm_button_panel_pin_div:hover,
-#lm_button_panel_pin_div:has(:focus-visible),
-#WI_button_panel_pin_div:hover,
-#WI_button_panel_pin_div:has(:focus-visible),
-#charInfo_button_panel_pin_div:hover,
-#charInfo_button_panel_pin_div:has(:focus-visible) {
-    opacity: 1;
-}
-
-#lm_button_panel_pin_div {
-    text-align: start;
-}
-
-#lm_button_panel_pin,
-#charInfo_button_panel_pin {
-    display: none;
-}
-
-#lm_button_panel_pin:checked+label,
-#charInfo_button_panel_pin:checked+label {
-    display: inline;
-}
-
-#lm_button_panel_pin:checked+label .checked,
-#charInfo_button_panel_pin:checked+label .checked {
-    display: inline;
-}
-
-#lm_button_panel_pin:checked+label .unchecked,
-#charInfo_button_panel_pin:checked+label .unchecked {
-    display: none;
-}
-
-#lm_button_panel_pin:not(:checked)+label .checked,
-#charInfo_button_panel_pin:not(:checked)+label .checked {
-    display: none;
-}
-
-#lm_button_panel_pin:not(:checked)+label .unchecked,
-#charInfo_button_panel_pin:not(:checked)+label .unchecked {
-    display: inline;
 }
 
 #rm_button_selected_ch {

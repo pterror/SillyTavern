@@ -242,7 +242,7 @@ import { initSettingsSearch } from './scripts/setting-search.js';
 import { initReasoning, PromptReasoning, ReasoningHandler, reasoningFromServer, updateReasoningUI } from './scripts/reasoning.js';
 import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
-import { refreshViewState, setViewState, takeViewState, viewState } from './scripts/view-state.js';
+import { refreshViewState, takeViewState } from './scripts/view-state.js';
 import { PAGE_SETTINGS } from './scripts/page-setting-names.js';
 import { initDataMaid } from './scripts/data-maid.js';
 import { initDevices } from './scripts/devices.js';
@@ -6141,27 +6141,7 @@ async function displayChats(searchQuery, current, avatarImg, selected_group, hig
 }
 
 
-const PANEL_OPEN_STATES = {
-    'char-info-panel': 'panel/char_info/open',
-    'left-nav-panel': 'panel/left/open',
-};
-let panelOpenStatesRead = false;
-
-/**
- * @returns {Record<string, boolean>}
- */
-export function readSavedPanelOpenStates() {
-    const states = Object.fromEntries(Object.entries(PANEL_OPEN_STATES).map(([id, name]) => [id, viewState(name, false) === true]));
-    panelOpenStatesRead = true;
-    return states;
-}
-
 function onDrawersChanged() {
-    if (panelOpenStatesRead) {
-        for (const [id, name] of Object.entries(PANEL_OPEN_STATES)) {
-            setViewState(name, Boolean(document.getElementById(id)?.classList.contains('openDrawer')));
-        }
-    }
     onDrawerVisibilityChanged();
 }
 
@@ -6184,30 +6164,22 @@ function closeDrawerContent(content) {
     onDrawersChanged();
 }
 
-function closeUnpinnedDrawers() {
-    const open = document.querySelectorAll('.openDrawer:not(.pinnedOpen)');
+function closeDrawers() {
+    const open = document.querySelectorAll('.openDrawer');
     if (open.length === 0) return;
-    document.querySelectorAll('.openIcon:not(.drawerPinnedOpen)').forEach(el => el.classList.replace('openIcon', 'closedIcon'));
+    document.querySelectorAll('.openIcon').forEach(el => el.classList.replace('openIcon', 'closedIcon'));
     open.forEach(closeDrawerContent);
 }
 
 /**
- * Uncovers `#sheld` after a tab is shown: closes auto popovers, unpinned drawers, and pinned drawers that overlap
- * `#sheld` (e.g. a fullscreen side panel). Modal dialogs are left alone; `parkTabDialogs` hides them per tab.
+ * Uncovers `#sheld` after a tab is shown: closes auto popovers and drawers. Modal dialogs are left alone;
+ * `parkTabDialogs` hides them per tab.
  */
 export function uncoverSheld() {
     for (const popover of document.querySelectorAll('[popover="auto"]:popover-open')) {
         /** @type {HTMLElement} */ (popover).hidePopover();
     }
-    const main = document.getElementById('sheld')?.getBoundingClientRect();
-    const overMain = (/** @type {Element} */ el) => {
-        if (!main) return false;
-        const box = el.getBoundingClientRect();
-        return Math.min(box.right, main.right) > Math.max(box.left, main.left)
-            && Math.min(box.bottom, main.bottom) > Math.max(box.top, main.top);
-    };
     for (const content of document.querySelectorAll('.openDrawer')) {
-        if (content.classList.contains('pinnedOpen') && !overMain(content)) continue;
         getDrawerIcon(content)?.classList.replace('openIcon', 'closedIcon');
         closeDrawerContent(content);
     }
@@ -6225,13 +6197,13 @@ function getDrawerIcon(content) {
  * @param {Element} content
  * @returns {number}
  */
-function closeUnpinnedDrawersFor(content) {
+function closeOtherDrawers(content) {
     const ownIcon = getDrawerIcon(content);
-    document.querySelectorAll('.openIcon:not(.drawerPinnedOpen)').forEach(el => {
+    document.querySelectorAll('.openIcon').forEach(el => {
         if (el !== ownIcon) el.classList.replace('openIcon', 'closedIcon');
     });
     let closed = 0;
-    document.querySelectorAll('.openDrawer:not(.pinnedOpen)').forEach(el => {
+    document.querySelectorAll('.openDrawer').forEach(el => {
         if (el === content) return;
         closeDrawerContent(el);
         closed++;
@@ -6243,7 +6215,7 @@ function closeUnpinnedDrawersFor(content) {
  * @param {Element} content
  */
 function bringOpenDrawerForward(content) {
-    closeUnpinnedDrawersFor(content);
+    closeOtherDrawers(content);
     frontDrawer(content.id);
 }
 
@@ -6255,7 +6227,7 @@ function ensureDrawerOpen(drawerId) {
         bringOpenDrawerForward(content);
         return;
     }
-    closeUnpinnedDrawersFor(content);
+    closeOtherDrawers(content);
     content.classList.replace('closedDrawer', 'openDrawer');
     drawer.querySelector('.drawer-icon')?.classList.replace('closedIcon', 'openIcon');
     frontDrawer(content.id);
@@ -8863,7 +8835,7 @@ export async function doNavbarIconClick() {
             await openNewCharacter();
             return;
         }
-        const closedCount = closeUnpinnedDrawersFor(drawer[0]);
+        const closedCount = closeOtherDrawers(drawer[0]);
         if (closedCount && animation_duration) {
             await delay(animation_duration);
         }
@@ -9939,7 +9911,7 @@ jQuery(async function () {
         // This autocloses open drawers that are not pinned if a click happens inside the app which does not target them.
         const targetParentHasOpenDrawer = clickTarget.parents('.openDrawer').length;
         if (!clickTarget.hasClass('drawer-icon') && !clickTarget.hasClass('openDrawer') && targetParentHasOpenDrawer === 0) {
-            closeUnpinnedDrawers();
+            closeDrawers();
         }
     });
 
