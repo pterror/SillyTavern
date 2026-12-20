@@ -38,6 +38,7 @@ import { chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
+import { learnChatTemplate, rememberChatTemplate } from '../../model-templates.js';
 
 export const router = express.Router();
 
@@ -311,7 +312,8 @@ async function abortKoboldCppRequest(request, url) {
 router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
     let server = '';
     try {
-        const backend = textServerOf(await connectionOfRequest(request));
+        const connection = await connectionOfRequest(request);
+        const backend = textServerOf(connection);
         if (!backend) return response.sendStatus(400);
         server = backend.serverUrl;
         const baseUrl = trimV1(server.replace('localhost', '127.0.0.1'));
@@ -336,6 +338,8 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
         if (apiType === TEXTGEN_TYPES.OPENROUTER) {
             rememberOpenRouterModels(status.data);
         }
+
+        await learnChatTemplate(request.user.directories, { ...backend, model: connection.model }, { again: true });
 
         if (status.supportsTokenization) {
             response.setHeader('x-supports-tokenization', 'true');
@@ -380,6 +384,7 @@ router.post('/props', carriedSettings('server properties weren\'t loaded'), asyn
             props.chat_template = props.chat_template.slice(0, -1) + '\n';
         }
         props.chat_template_hash = createHash('sha256').update(props.chat_template).digest('hex');
+        rememberChatTemplate({ ...backend, model: connection.model }, props.chat_template);
         return response.send(props);
     } catch (error) {
         logBackendFailure(server, error, () => console.error(error));
@@ -449,6 +454,10 @@ export async function buildRawActionTextCompletionRequest(directories, {
     const { textgenerationwebui_settings: textgenSettings = {} } = readSettingsFor(directories, settingsContext, ['textgenerationwebui_settings']);
     const tokenizer = await textgenTokenizer(directories, { request, backend, settingsContext, tokenizerOptions });
     const { encodeTokens, countTokens, countPromptTokens, llamaCppProps } = tokenizer;
+    // The templates the model gives are read with the settings below, so its chat template must be known first. Not
+    // asked again if the tokenizer asked /props for this request (`props` null: it failed).
+    if (llamaCppProps.props === undefined) await learnChatTemplate(directories, backend);
+    else if (llamaCppProps.props) rememberChatTemplate(backend, /** @type {any} */ (llamaCppProps.props).chat_template);
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, chatContext: chat, nodeId,

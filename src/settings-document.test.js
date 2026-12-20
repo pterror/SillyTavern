@@ -702,6 +702,33 @@ test('setting at two page paths: written value wins in either mode', async () =>
     assert.equal(document.view({}).settings.textgenerationwebui_settings.secret_id, 'chosen');
 });
 
+test('model level: a llama.cpp chat template gives its bundled templates, below every stored level', async () => {
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const { clearChatTemplateMemory, rememberChatTemplate } = await import('./model-templates.js');
+    const { CONNECTION_TYPE, CONNECTION_URL, INSTRUCT_INPUT_SEQUENCE } = await import('../public/scripts/settings.js');
+    const handle = 'model-level';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const document = /** @type {import('./settings-documents.js').OpenSettingsDocument} */ (settingsDocumentOf(directories));
+    const url = 'http://127.0.0.1:5999';
+    const input = INSTRUCT_INPUT_SEQUENCE.name;
+    await document.statePlace({ level: 'user' }, { set: { [CONNECTION_TYPE.name]: 'llamacpp', [CONNECTION_URL.name]: url }, delete: [input] }, { actor: null });
+    try {
+        assert.equal(document.resolve([], [input])[input].level, 'default', 'no chat template known');
+        rememberChatTemplate({ type: 'llamacpp', serverUrl: url }, '{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>{% endfor %}<|im_start|>user<|im_start|>assistant');
+        const given = document.resolve([], [input])[input];
+        assert.deepEqual([given.value, given.level, given.place], ['<|im_start|>user', 'model', 'ChatML']);
+        assert.equal(document.view({}).sources['power_user.instruct.input_sequence'], 'model');
+        assert.deepEqual((await document.levelsOf({})).slice(0, 2), [{ level: 'default', name: null }, { level: 'model', name: 'ChatML' }]);
+        assert.equal(await document.editAt({}, 'model', { set: { [input]: 'U: ' } }), 'Values from the model can’t be changed.');
+        await document.writeAt({}, { from: 'default', to: 'user' }, 'power_user.instruct.input_sequence', 'U: ');
+        const stated = document.resolve([], [input])[input];
+        assert.deepEqual([stated.value, stated.level], ['U: ', 'user'], 'a write over a model value goes to the user level');
+    } finally {
+        clearChatTemplateMemory();
+    }
+});
+
 test('bundledPresetPorts: lists the bundled catalog and stores a preset only when one is made from it', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { bundledPresetPorts } = await import('./bundled-preset-ports.js');

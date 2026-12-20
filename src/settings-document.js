@@ -9,7 +9,7 @@ import { serverHistoryToUpstream, withServerConnected } from './settings-model/c
 import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js';
 import { isBundledCopy } from './bundled-presets.js';
 import { assemble, catalogOf, importUpstream, modelOf, unitOfPath, upstreamBiasKeys } from './settings-model/settings-compat.js';
-import { ANY_SETTING, PRESET_LEVEL, StaleStatements, changed, covers, editField, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
+import { ANY_SETTING, MODEL_LEVEL, PRESET_LEVEL, StaleStatements, changed, covers, editField, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { SECTION_LABELS, biasPresetNamed, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
@@ -27,12 +27,17 @@ import { schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
 import { connectionOfPage } from '../public/scripts/connection-settings.js';
 import { connectionOf, limitedConnectionOf } from './connection.js';
 import { koboldCppAt, koboldFlavorsVersion, rememberKoboldFlavor } from './backend-status.js';
+import { chatTemplatesVersion, modelPlaceOf } from './model-templates.js';
 import { reading } from '../engine/reads.js';
 import { upstreamActiveSecret, writeSecret } from './endpoints/secrets.js';
 import { read } from '../packages/areas/settings/setting.js';
-import { CONNECTION_MODE, CONNECTION_TYPE, CONNECTION_URL } from '../public/scripts/settings.js';
+import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from '../public/scripts/settings.js';
 import { strictByName } from '../public/scripts/strict-settings.js';
 
+
+const MODEL_REFUSAL = 'Values from the model can’t be changed.';
+/** Connection settings `modelPlaceOf` reads. */
+const MODEL_CONNECTION = Object.freeze([CONNECTION_TYPE, CONNECTION_MODE, CONNECTION_URL, CONNECTION_MODEL].map(setting => setting.name));
 
 /** @type {Map<string, Promise<void>>} */
 const opening = new Map();
@@ -75,17 +80,19 @@ function serverHistoryIn(model) {
 const levelOfPlace = place => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : orderIdOf(place));
 
 /**
- * Slider levels, broadest first: defaults; then presets no place enables (so they can be edited and enabled); then
- * the cascade order reversed, enabled presets in position and a group level below its character's.
- * @param {import('./settings-cascade.js').Place[]} stating closest first, user place last
+ * Slider levels, broadest first: defaults; the model level if `stating` has a model place; presets no place enables
+ * (so they can be edited and enabled); then the cascade order reversed, enabled presets in position and a group
+ * level below its character's.
+ * @param {import('./settings-cascade.js').Place[]} stating
  * @param {import('./settings-cascade.js').Catalog} catalog
  * @param {string[]} keys all preset keys
  * @returns {string[]}
  */
 function levelsRead(stating, catalog, keys) {
-    const ids = readAlong(stating, ANY_SETTING, catalog).order.order;
+    const ids = readAlong(stating, ANY_SETTING, catalog).order.order.filter(id => id !== MODEL_LEVEL);
     const off = keys.map(presetId).filter(id => !ids.includes(id));
-    return ['default', ...off, ...ids.flatMap(id => (id === 'character' ? ['character', 'group'] : [id])).reverse()];
+    const model = stating.some(place => place.level === MODEL_LEVEL) ? [MODEL_LEVEL] : [];
+    return ['default', ...model, ...off, ...ids.flatMap(id => (id === 'character' ? ['character', 'group'] : [id])).reverse()];
 }
 
 /**
@@ -150,7 +157,7 @@ function notePickedKoboldFlavor(before, after) {
  * hold fields only; the user level holds everything, including user-model-only data (catalogs, extension settings);
  * defaults hold nothing. If none can, `why` is the top level's refusal.
  * @param {string} path
- * @param {({ level: 'default' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} levels
+ * @param {({ level: 'default' | 'model' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} levels
  * @returns {Route}
  */
 function routeOf(path, levels) {
@@ -161,6 +168,8 @@ function routeOf(path, levels) {
         if (at.level === 'user') return { to: 'user' };
         if (at.level === 'default') {
             refused ??= 'Defaults can’t be changed.';
+        } else if (at.level === MODEL_LEVEL) {
+            refused ??= MODEL_REFUSAL;
         } else if (unit.kind === 'field') {
             return at.level === PRESET_LEVEL ? { to: 'preset', key: /** @type {string} */ (at.id), unit } : { to: 'place', place: /** @type {import('./settings-places.js').StatingPlace} */ (at), unit };
         } else {
@@ -303,10 +312,23 @@ async function open(directories, handle) {
     const contexts = new Map();
     /** @type {{ sources: Record<string, string>, connection: Record<string, unknown> } | null} */
     let userSourcesMemo = null;
-    const userAssembled = () => (userSourcesMemo ??= assemble(current, { koboldCpp }));
-    const userSources = () => userAssembled().sources;
-    const assembleUser = () => assemble(current, { koboldCpp }).settings;
     const userPlace = () => ({ level: 'user', statements: current.user.statements });
+    /**
+     * The model place of the connection `closer` and the user level resolve to, if its model gives values.
+     * @param {import('./settings-cascade.js').Place[]} closer
+     * @returns {import('./settings-cascade.js').Place[]}
+     */
+    const modelPlaces = (closer) => {
+        const stating = [...closer, userPlace()];
+        const values = Object.fromEntries(MODEL_CONNECTION.map(name => [name, resolveField(stating, name, catalog()).value]));
+        const place = modelPlaceOf(connectionOf(values));
+        return place ? [place] : [];
+    };
+    /** @param {import('./settings-cascade.js').Place[]} closer */
+    const statingAt = closer => [...closer, userPlace(), ...modelPlaces(closer)];
+    const userAssembled = () => (userSourcesMemo ??= assemble(current, { places: modelPlaces([]), koboldCpp }));
+    const userSources = () => userAssembled().sources;
+    const assembleUser = () => assemble(current, { places: modelPlaces([]), koboldCpp }).settings;
 
     /**
      * @param {WriteContext} context
@@ -353,10 +375,10 @@ async function open(directories, handle) {
      */
     const levelsAt = async (context) => {
         const { places, line, read } = await statingOf(context);
-        const levels = levelsRead([...read, userPlace()], catalog(), presetKeys());
-        /** @type {({ level: 'default' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} */
+        const levels = levelsRead(statingAt(read), catalog(), presetKeys());
+        /** @type {({ level: 'default' | 'model' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} */
         const at = levels.flatMap(level => {
-            if (level === 'default' || level === 'user') return [{ level }];
+            if (level === 'default' || level === 'user' || level === MODEL_LEVEL) return [{ level }];
             if (level.startsWith(`${PRESET_LEVEL}:`)) return [{ level: PRESET_LEVEL, id: level.slice(PRESET_LEVEL.length + 1) }];
             return places.filter(place => place.level === level);
         });
@@ -501,7 +523,8 @@ async function open(directories, handle) {
      */
     const assembledView = (context, range) => {
         const closer = placesIn(context);
-        const levels = levelsRead([...closer, userPlace()], catalog(), presetKeys());
+        const model = modelPlaces(closer);
+        const levels = levelsRead([...closer, userPlace(), ...model], catalog(), presetKeys());
         const within = withinRange(levels, range);
         const viewing = viewedIn(closer, range);
         const top = levels.indexOf(range.to);
@@ -511,7 +534,7 @@ async function open(directories, handle) {
         const key = JSON.stringify([range.from, range.to, closer, viewing]);
         let found = contexts.get(key);
         if (!found) {
-            const assembled = assemble(current, { places: closer, within, viewing, koboldCpp });
+            const assembled = assemble(current, { places: [...closer, ...model], within, viewing, koboldCpp });
             found = { settings: assembled.settings, sources: assembled.sources, connection: assembled.connection };
             if (contexts.size >= VIEWS_KEPT) contexts.delete(/** @type {string} */ (contexts.keys().next().value));
             contexts.set(key, found);
@@ -536,6 +559,7 @@ async function open(directories, handle) {
     let latest = 0;
     let settled = 0;
     let koboldFlavorsSeen = koboldFlavorsVersion();
+    let chatTemplatesSeen = chatTemplatesVersion();
     /**
      * @param {import('./settings-model/settings-compat.js').UserModel} nextModel
      * @param {import('./world-info-engine.js').Actor | null} [actor]
@@ -554,9 +578,10 @@ async function open(directories, handle) {
             return document.view(context).settings;
         },
         view(context, range = FULL_RANGE) {
-            // Re-assemble when a KoboldAI flavor detection changed since the last view.
-            if (koboldFlavorsSeen !== koboldFlavorsVersion()) {
+            // Re-assemble when a KoboldAI flavor detection or a server's chat template changed since the last view.
+            if (koboldFlavorsSeen !== koboldFlavorsVersion() || chatTemplatesSeen !== chatTemplatesVersion()) {
                 koboldFlavorsSeen = koboldFlavorsVersion();
+                chatTemplatesSeen = chatTemplatesVersion();
                 userSourcesMemo = null;
                 contexts.clear();
                 if (settled === latest) document.settings = assembleUser();
@@ -584,7 +609,7 @@ async function open(directories, handle) {
                 return stated ? structuredClone(stated) : null;
             }
             const { read } = await statingOf(context);
-            const place = read.find(p => levelOfPlace(p) === level);
+            const place = (level === MODEL_LEVEL ? modelPlaces(read) : read).find(p => levelOfPlace(p) === level);
             return place ? structuredClone(place.statements ?? []) : null;
         },
         async listAt(context, level) {
@@ -596,6 +621,7 @@ async function open(directories, handle) {
             const { at, line } = await levelsAt(context);
             const place = at.find(p => (p.level === PRESET_LEVEL ? presetId(/** @type {string} */ (p.id)) : p.level) === level);
             if (!place || place.level === 'default') return 'Defaults can’t be changed.';
+            if (place.level === MODEL_LEVEL) return MODEL_REFUSAL;
             if (place.level === PRESET_LEVEL && !catalog().preset?.(/** @type {string} */ (place.id))) return 'The preset no longer exists.';
             try {
                 if (place.level === 'user' || place.level === PRESET_LEVEL) await document.statePlace(place, change, { actor: context.actor ?? null });
@@ -608,7 +634,7 @@ async function open(directories, handle) {
         },
         async interfaceOf(context, places) {
             const { levels, read } = await levelsAt(context);
-            const stating = [...read, userPlace()];
+            const stating = statingAt(read);
             const key = JSON.stringify([stating, places]);
             if (interfaceMemo?.model !== current || interfaceMemo.key !== key) {
                 const orders = new Map(settingNames().map(name => [name, orderOf(stating, name, catalog())]));
@@ -629,7 +655,7 @@ async function open(directories, handle) {
                 for (const level of levels) {
                     if (level === 'user') lists[level] = current.user.statements;
                     else if (level.startsWith(`${PRESET_LEVEL}:`)) lists[level] = catalog().preset?.(level.slice(PRESET_LEVEL.length + 1)) ?? [];
-                    else lists[level] = read.filter(place => levelOfPlace(place) === level).flatMap(place => place.statements ?? []);
+                    else lists[level] = stating.filter(place => levelOfPlace(place) === level).flatMap(place => place.statements ?? []);
                 }
                 interfaceMemo = { model: current, key, members, touching: touchedBy(lists, members, metaOf), metaOf, cycles: [...cycles.values()] };
             }
@@ -649,6 +675,7 @@ async function open(directories, handle) {
             if (!levels.includes(range.to)) throw new Error(`no level ${range.to}`);
             const level = at.find(place => (place.level === PRESET_LEVEL ? presetId(/** @type {string} */ (place.id)) : place.level) === range.to);
             if (!level || level.level === 'default') return 'Defaults can’t be changed.';
+            if (level.level === MODEL_LEVEL) return MODEL_REFUSAL;
             // The new switch is put first, so this preset reads before presets the level enabled earlier.
             const itself = level.level === PRESET_LEVEL && level.id === key;
             const change = { put: [switchStatement(key, on)], delete: show && !itself ? Object.keys(singlesOf({ statements: catalog().preset?.(key) ?? [] })) : [] };
@@ -668,6 +695,7 @@ async function open(directories, handle) {
             const on = new Set(readAlong([...read, userPlace()], ANY_SETTING, catalog()).order.presets);
             return levels.flatMap(level => {
                 if (level === 'default' || level === 'user') return [{ level, name: null }];
+                if (level === MODEL_LEVEL) return [{ level, name: modelPlaces(read)[0]?.id ?? null }];
                 if (level.startsWith(`${PRESET_LEVEL}:`)) {
                     const key = level.slice(PRESET_LEVEL.length + 1);
                     return [{ level, name: presets.get(key) ?? null, on: on.has(key) }];
@@ -742,7 +770,7 @@ async function open(directories, handle) {
             return placesFor(store, current, context);
         },
         resolve(places, names, set = false) {
-            const stating = [...places, userPlace()];
+            const stating = statingAt(places);
             const answers = strictByName(Object.fromEntries(names.map(name => [name, answerOf(resolveField(stating, name, catalog()))])));
             if (set === false) return answers;
             const stated = new Set(readAlong(stating, ANY_SETTING, catalog()).order.read.flatMap(place => Object.keys(singlesOf(place))));
@@ -754,14 +782,15 @@ async function open(directories, handle) {
             return answers;
         },
         async state(places, name, value, { level, place, actor, line, userAgent, session, device, avatar, groupId }) {
-            const stating = [...places];
-            const has = (/** @type {string} */ l, /** @type {string | undefined} */ id) => stating.some(p => p.level === l && (id === undefined || p.id === id));
-            if (session && session !== 'none' && !has('tab')) stating.push({ level: 'tab', id: session });
-            if (line && !has('chat')) stating.push({ level: 'chat', id: String(line.tree) });
-            for (const id of [avatar ? `character:${avatar}` : null, groupId ? `group:${groupId}` : null]) if (id && !has('character', id)) stating.push({ level: 'character', id });
-            if (device && !has('device')) stating.push({ level: 'device', id: device });
-            if (level && level !== 'user' && level !== PRESET_LEVEL && place !== undefined && !has(level, place)) stating.push({ level, id: place });
-            stating.push(userPlace());
+            if (level === MODEL_LEVEL) throw new Error(`state: ${name} can't be stated at level ${MODEL_LEVEL}`);
+            const closer = [...places];
+            const has = (/** @type {string} */ l, /** @type {string | undefined} */ id) => closer.some(p => p.level === l && (id === undefined || p.id === id));
+            if (session && session !== 'none' && !has('tab')) closer.push({ level: 'tab', id: session });
+            if (line && !has('chat')) closer.push({ level: 'chat', id: String(line.tree) });
+            for (const id of [avatar ? `character:${avatar}` : null, groupId ? `group:${groupId}` : null]) if (id && !has('character', id)) closer.push({ level: 'character', id });
+            if (device && !has('device')) closer.push({ level: 'device', id: device });
+            if (level && level !== 'user' && level !== PRESET_LEVEL && place !== undefined && !has(level, place)) closer.push({ level, id: place });
+            const stating = statingAt(closer);
             const { read } = readAlong(stating, name, catalog()).order;
             const at = level === undefined ? undefined : read.findIndex(p => p.level === level && (place === undefined || p.id === place));
             if (at === -1) throw new Error(`no ${level} place ${place ?? ''} for ${name}`);
@@ -770,7 +799,7 @@ async function open(directories, handle) {
             if (value !== undefined) change = editField(stating, name, value, catalog(), at);
             else {
                 const from = at ?? resolveField(stating, name, catalog()).index;
-                change = from !== -1 && singleAt(read[from], name) !== undefined ? { op: 'delete', index: from, field: name } : null;
+                change = from !== -1 && read[from].level !== MODEL_LEVEL && singleAt(read[from], name) !== undefined ? { op: 'delete', index: from, field: name } : null;
             }
             if (change) {
                 await document.statePlace(read[change.index], change.op === 'set' ? { set: { [name]: change.value } } : { delete: [name] }, { actor, line, userAgent });

@@ -3,6 +3,12 @@ export const LEVELS = Object.freeze(['tab', 'chat', 'bookmarks', 'character', 'w
 
 /** Level of a preset place; the place id is the preset key. */
 export const PRESET_LEVEL = 'preset';
+/**
+ * Level of the values the connection's model gives; the place id names their source. Always read last, after every
+ * level and preset and before defaults, whatever an order states. Never written: an edit of a value it gives goes
+ * where an edit of a default would.
+ */
+export const MODEL_LEVEL = 'model';
 /** Field name for reading the level order when no specific setting is meant; only the predicate `true` covers it. */
 export const ANY_SETTING = '';
 
@@ -337,12 +343,15 @@ function orderFrom(stated, shipped) {
 }
 
 /**
- * Appends enabled presets missing from `order`, so an unplaced preset loses to every level.
+ * Appends enabled presets missing from `order`, so an unplaced preset loses to every level, then MODEL_LEVEL if
+ * `model`.
  * @param {string[]} order
  * @param {readonly string[]} keys
+ * @param {boolean} model
  */
-function withPresets(order, keys) {
-    return [...order, ...keys.map(presetId).filter(id => !order.includes(id))];
+function withPresets(order, keys, model) {
+    const levels = order.filter(id => id !== MODEL_LEVEL);
+    return [...levels, ...keys.map(presetId).filter(id => !levels.includes(id)), ...(model ? [MODEL_LEVEL] : [])];
 }
 
 /**
@@ -371,8 +380,9 @@ export function orderOf(places, field, catalog) {
     const metaOf = (/** @type {OrderStep} */ s) => ({ ...shipped, ...s.meta, name: field });
     const viewing = catalog.viewing ?? [];
     const viewed = (/** @type {Record<string, boolean>} */ on) => ({ ...on, ...Object.fromEntries(viewing.map(key => [presetId(key), true])) });
+    const model = places.some(place => place.level === MODEL_LEVEL);
     /** @type {OrderStep} */
-    let step = { order: withPresets([...levelsOf(shipped)], viewing), on: viewed({}), presets: [...viewing], meta: {} };
+    let step = { order: withPresets([...levelsOf(shipped)], viewing, model), on: viewed({}), presets: [...viewing], meta: {} };
     const steps = [step];
     const keyOf = (/** @type {OrderStep} */ s) => JSON.stringify([s.order, Object.entries(s.on).sort(), s.presets, Object.entries(s.meta).sort()]);
     const seen = [keyOf(step)];
@@ -413,7 +423,7 @@ export function orderOf(places, field, catalog) {
         stepRead.push(taken);
         const keys = [...new Set([...Object.keys(on).filter(id => on[id] && id.startsWith(`${PRESET_LEVEL}:`)).map(id => id.slice(PRESET_LEVEL.length + 1)), ...viewing])];
         /** @type {OrderStep} */
-        const next = { order: withPresets(orderFrom(order, levelsOf({ ...shipped, ...meta })), keys), on: viewed(on), presets: keys, meta };
+        const next = { order: withPresets(orderFrom(order, levelsOf({ ...shipped, ...meta })), keys, model), on: viewed(on), presets: keys, meta };
         const key = keyOf(next);
         if (key === seen[seen.length - 1]) return { ...step, meta: metaOf(step), read, steps, cycle: null, cycling: [] };
         steps.push(next);
@@ -544,7 +554,8 @@ export function resolveWithout(places, index, field, catalog) {
 export function editField(places, field, value, catalog, at) {
     const resolved = resolveField(places, field, catalog);
     const { read } = resolved.order;
-    const index = at ?? (resolved.index !== -1 ? resolved.index : unstatedEditPlace(read, resolved.order));
+    const stated = resolved.index !== -1 && read[resolved.index].level !== MODEL_LEVEL;
+    const index = at ?? (stated ? resolved.index : unstatedEditPlace(read, resolved.order));
     if (index < 0 || index >= read.length) throw new Error(`editField: no place for ${field}`);
     const has = singleAt(read[index], field) !== undefined;
     const otherwise = resolveWithout(places, index, field, catalog);

@@ -1,7 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { LEVELS, ORDER, StaleStatements, VALUE, changed, covers, editField, metaAspect, nameIs, onAspect, orderOf, resolveField, singlesOf } from './settings-cascade.js';
+import { LEVELS, MODEL_LEVEL, ORDER, StaleStatements, VALUE, changed, covers, editField, metaAspect, nameIs, onAspect, orderOf, resolveField, singlesOf } from './settings-cascade.js';
 
 /** @typedef {import('./settings-cascade.js').Statement} Statement */
 
@@ -301,6 +301,20 @@ test('editField targets the supplying preset at index >= places.length', () => {
     const userOver = places({ user: st({ temp: 0.9 }, { on: on('Warm') }) });
     assert.deepEqual(editField(userOver, 'temp', 1.5, withPresets), { op: 'delete', index: at(userOver, 'user'), field: 'temp' });
     assert.equal(editField(ps, 'temp', 1.5, withPresets, ps.length), null);
+});
+
+test('model level: read after presets whatever the order; an edit of its value goes to the user level', () => {
+    const model = { level: MODEL_LEVEL, id: 'Llama 3 Instruct', statements: st({ temp: 0.9, top_p: 0.7, input: 'U: ' }) };
+    const ps = [...places({ user: st({ top_p: 0.5 }, { order: [MODEL_LEVEL, 'user'], on: on('Cool') }) }), model];
+    assert.equal(orderOf(ps, 'temp', withPresets).order.at(-1), MODEL_LEVEL);
+    assert.deepEqual(orderOf(places({}), 'temp', withPresets).order.includes(MODEL_LEVEL), false, 'no model place, no model level');
+    assert.equal(resolveField(ps, 'temp', withPresets).place, 'Cool', 'switched-on preset beats the model');
+    assert.equal(resolveField(ps, 'top_p', withPresets).value, 0.5, 'level beats the model');
+    const given = resolveField(ps, 'input', withPresets);
+    assert.deepEqual([given.value, given.level, given.place], ['U: ', MODEL_LEVEL, 'Llama 3 Instruct'], 'model beats the default');
+    assert.deepEqual(editField(ps, 'input', 'H: ', withPresets), { op: 'set', index: at(ps, 'user'), field: 'input', value: 'H: ' });
+    const off = [...places({ user: st({}, { on: { [MODEL_LEVEL]: false } }) }), model];
+    assert.equal(resolveField(off, 'input', withPresets).value, 'USER: ', 'switched off, the default applies');
 });
 
 test('within: order and presets still use all places', () => {
