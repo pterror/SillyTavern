@@ -1,3 +1,4 @@
+import { openTagManager } from './tag-manager-utils.js';
 import fs from 'node:fs';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
@@ -47,7 +48,7 @@ async function createUncachedCharacter(page, name) {
     }, name);
 }
 
-test('.tag_view_backup: includes uncached characters and tags', async ({ page }) => {
+test('Save to a file: includes uncached characters and tags', async ({ page }) => {
     await loadApp(page);
     await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     await page.route('**/api/tags/changes', route => route.fulfill({ status: 500 }));
@@ -57,10 +58,9 @@ test('.tag_view_backup: includes uncached characters and tags', async ({ page })
     await api(page, '/api/tags/assign', { id: avatar, tagId });
 
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_backup').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
     const downloaded = page.waitForEvent('download');
-    await page.locator('#tag_view_list .tag_view_backup').click();
+    await page.getByRole('button', { name: 'Save to a file', exact: true }).click();
     const download = await downloaded;
     const backup = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
 
@@ -68,15 +68,15 @@ test('.tag_view_backup: includes uncached characters and tags', async ({ page })
     expect(backup.tag_map[avatar]).toEqual([tagId]);
 });
 
-test('.tag_view_backup: shows an error toast and downloads nothing on a 500', async ({ page }) => {
+test('Save to a file: shows an error toast and downloads nothing on a 500', async ({ page }) => {
     await loadApp(page);
     await page.route('**/api/tags/backup', route => route.fulfill({ status: 500 }));
     let downloads = 0;
     page.on('download', () => { downloads++; });
 
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_backup').click();
+    await openTagManager(page);
+    await page.getByRole('button', { name: 'Save to a file', exact: true }).click();
     await expect(page.locator('.toast-error', { hasText: 'The tag backup could not be made.' })).toBeVisible();
     expect(downloads).toBe(0);
 });

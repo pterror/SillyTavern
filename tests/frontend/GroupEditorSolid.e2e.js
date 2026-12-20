@@ -1,3 +1,4 @@
+import { assignedTag, pickTag, retype, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { makeWorld } from './worlds.js';
@@ -89,7 +90,7 @@ test('#rm_group_missing_members: keeps a missing member while /api/groups/member
     await expect(popout).toHaveCount(0);
 });
 
-test('#groupTagList: saves draft tags with the new group, not the open one', async ({ page }) => {
+test('group tags: saves draft tags with the new group, not the open one', async ({ page }) => {
     await testSetup.awaitST({ page });
     const original = await createAndOpen(page);
     const tag = 'group-draft';
@@ -98,21 +99,20 @@ test('#groupTagList: saves draft tags with the new group, not the open one', asy
         (await import('/scripts/group-chats.js')).select_group_chats(null, false);
     }, tag);
     await showEditor(page);
-    const input = page.locator('#groupTagInput');
-    await input.fill(tag);
-    await page.getByRole('option', { name: tag, exact: true }).click();
-    await expect(page.locator('#groupTagList')).toContainText(tag);
+    const editor = page.locator('#group-editor');
+    const input = tagsField(page, editor);
+    await pickTag(input, tag);
+    await expect(assignedTag(editor, tag)).toBeVisible();
     expect((await stored(page, original)).tag_ids ?? []).not.toContain(tag);
-    await page.locator('#groupTagList').getByRole('button', { name: `Remove ${tag}`, exact: true }).click();
-    await expect(page.locator('#groupTagList .tag')).toHaveCount(0);
-    await input.fill(tag);
-    await page.getByRole('option', { name: tag, exact: true }).click();
+    await assignedTag(editor, tag).click();
+    await expect(editor.locator('[data-part=chip]')).toHaveCount(0);
+    await pickTag(input, tag);
     await page.evaluate(async tag => {
         const response = await fetch('/api/tags/edit', { method: 'POST', headers: window['stTest'].context().getRequestHeaders(), body: JSON.stringify({ id: tag, patch: { name: `${tag} renamed` } }) });
         if (!response.ok) throw new Error(`rename: ${response.status}`);
         (await import('/scripts/tags.js')).onTagsChanged();
     }, tag);
-    await expect(page.locator('#groupTagList')).toContainText(`${tag} renamed`);
+    await expect(assignedTag(editor, `${tag} renamed`)).toBeVisible();
     await showCandidates(page);
     await page.locator('#rm_group_add_members [data-action="add"]').first().click();
     const saved = page.waitForResponse(response => response.url().endsWith('/api/groups/create') && response.request().method() === 'POST');
@@ -122,26 +122,30 @@ test('#groupTagList: saves draft tags with the new group, not the open one', asy
     expect((await stored(page, original)).tag_ids ?? []).not.toContain(tag);
 });
 
-test('#groupTagInput: ignores a /api/tags/by-names response after select_group_chats switches group', async ({ page }) => {
+test('group tags: ignore a /api/tags/by-names response after select_group_chats switches group', async ({ page }) => {
     await testSetup.awaitST({ page });
     const id = await createAndOpen(page);
     await page.evaluate(async () => (await import('/scripts/group-chats.js')).select_group_chats(null, false));
     await showEditor(page);
     const tag = 'Late group tag';
-    await page.locator('#groupTagInput').fill(tag);
-    await expect(page.getByRole('option', { name: tag, exact: true })).toBeVisible();
+    const editor = page.locator('#group-editor');
+    const input = tagsField(page, editor);
+    await retype(input, tag);
+    const offered = page.getByRole('option', { name: tag, exact: true }).or(page.getByRole('option', { name: `Use “${tag}”`, exact: true }));
+    await expect(offered).toBeVisible();
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     await page.route('**/api/tags/by-names', async route => { await gate; await route.continue(); });
     const lookup = page.waitForRequest('**/api/tags/by-names');
-    await page.getByRole('option', { name: tag, exact: true }).click();
+    await input.press('End');
+    await input.press('Enter');
     await lookup;
     await page.evaluate(async id => (await import('/scripts/group-chats.js')).select_group_chats(id, false), id);
     const created = page.waitForResponse(response => response.url().endsWith('/api/tags/create'));
     release();
     await created;
     await expect.poll(() => page.evaluate(async name => (await import('/scripts/tags.js')).tagsStore.array.some(tag => tag.name === name), tag)).toBe(true);
-    await expect(page.locator('#groupTagList .tag')).toHaveCount(0);
+    await expect(editor.locator('[data-part=chip]')).toHaveCount(0);
     expect((await stored(page, id)).tag_ids ?? []).toEqual([]);
 });
 

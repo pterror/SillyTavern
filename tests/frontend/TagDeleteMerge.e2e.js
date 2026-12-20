@@ -1,3 +1,4 @@
+import { chooseTag, openTagManager, pickTag, retype, tagDetail, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
@@ -78,8 +79,7 @@ async function withSetupPage(browser, fn) {
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
 }
 
 /** @param {import('@playwright/test').Page} page */
@@ -99,15 +99,12 @@ function trackTagRequests(page) {
  * @returns {Promise<import('@playwright/test').Locator>}
  */
 async function openDeleteDialog(page, tagId, mergeInto) {
-    await page.locator(`#tag_view_list .tag_view_item[id="${tagId}"] .tag_delete`).click();
-    const popup = page.locator('dialog.popup', { hasText: 'Delete Tag' });
+    await chooseTag(page, tagId);
+    const name = await page.locator(`[data-item="${tagId}"] [data-part=title]`).innerText();
+    await tagDetail(page, name).getByRole('button', { name: 'Delete', exact: true }).click();
+    const popup = page.getByRole('dialog', { name: 'Delete tag', exact: true });
     await expect(popup).toBeVisible({ timeout: 10000 });
-    if (mergeInto) {
-        const name = mergeInto.replace(/^tag-delete-merge-/, '');
-        await popup.getByPlaceholder('Search for a tag to merge into').fill(name);
-        await popup.locator('#merge_tag_select').click();
-        await page.getByRole('option', { name, exact: true }).click();
-    }
+    if (mergeInto) await pickTag(popup.getByRole('combobox', { name: 'Merge into', exact: true }), mergeInto.replace(/^tag-delete-merge-/, ''));
     return popup;
 }
 
@@ -125,7 +122,7 @@ async function confirmDelete(page, popup) {
         if (pathname.startsWith('/api/tags/')) paths.push(pathname);
     });
     const deleteRequest = page.waitForRequest(r => new URL(r.url()).pathname === '/api/tags/delete');
-    await popup.locator('.popup-button-ok').click();
+    await popup.getByRole('button', { name: 'Delete', exact: true }).click();
     const body = (await deleteRequest).postDataJSON();
     await expect.poll(() => requests.size, { timeout: 30000 }).toBe(0);
     return { body, paths };
@@ -170,7 +167,7 @@ async function pageTagDefinitionIds(page) {
     return page.evaluate(async () => (await import('/scripts/tags.js')).tagsStore.getAll().map(t => t.id));
 }
 
-test.describe('tag manager .tag_delete', () => {
+test.describe('tag manager Delete', () => {
     test.setTimeout(180000);
 
     test('sends mergeInto and applies it to uncached characters', async ({ browser, page }) => {
@@ -211,7 +208,7 @@ test.describe('tag manager .tag_delete', () => {
         expect(paths.filter(p => p === '/api/tags/delete')).toHaveLength(1);
         expect(paths.filter(p => /\/(assign|unassign|assign-many|edit|create)$/.test(p))).toEqual([]);
         await expect(page.locator('.toast-success', { hasText: '\'deleted\' deleted and merged into \'target\'.' })).toBeVisible();
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${fixture.deleted}"]`)).toHaveCount(0);
+        await expect(tagRow(page, fixture.deleted)).toHaveCount(0);
         expect(await pageTagDefinitionIds(page)).not.toContain(fixture.deleted);
         expect(await pageTagIds(page, fixture.loadedCard)).toEqual([fixture.target]);
         expect(await page.evaluate(() => window['__settingsUpdated'])).toBe(1);
@@ -260,8 +257,8 @@ test.describe('tag manager .tag_delete', () => {
         expect(await api(page, '/api/tags/for', { ids: [fixture.card] })).toEqual({ [fixture.card]: [fixture.kept] });
         expect((await api(page, '/api/tags/by-ids', { ids: [fixture.kept, fixture.gone] })).tags.map(t => t.id)).toEqual([fixture.kept]);
 
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${fixture.kept}"]`)).toHaveCount(1);
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${fixture.gone}"]`)).toHaveCount(0);
+        await expect(tagRow(page, fixture.kept)).toHaveCount(1);
+        await expect(tagRow(page, fixture.gone)).toHaveCount(0);
         const definitionIds = await pageTagDefinitionIds(page);
         expect(definitionIds).toContain(fixture.kept);
         expect(definitionIds).not.toContain(fixture.gone);
@@ -313,7 +310,7 @@ test.describe('tag manager .tag_delete', () => {
         await expect(page.locator('.toast-error', { hasText: '\'failing\' could not be deleted.' })).toBeVisible();
         await expect(page.locator('.toast-success')).toHaveCount(0);
         expect(paths).toEqual(['/api/tags/delete']);
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${fixture.kept}"]`)).toHaveCount(1);
+        await expect(tagRow(page, fixture.kept)).toHaveCount(1);
         expect(await pageTagDefinitionIds(page)).toContain(fixture.kept);
         expect(await pageTagIds(page, fixture.card)).toEqual([fixture.kept]);
         expect(await api(page, '/api/tags/for', { ids: [fixture.card] })).toEqual({ [fixture.card]: [fixture.kept] });
@@ -335,8 +332,7 @@ test.describe('tag manager .tag_delete', () => {
         await filterBar.locator(`.tag[data-tag-id="${fixture.deleted}"]`).click();
         await expect(filterBar.locator(`.tag[data-tag-id="${fixture.deleted}"].selected`)).toBeVisible();
 
-        await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-        await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
+        await openTagManager(page);
         await deleteFromTagManager(page, fixture.deleted, fixture.target);
 
         await expect(page.locator('.toast-success', { hasText: 'The filter on it now filters by \'heir\'.' })).toBeVisible();
@@ -354,21 +350,19 @@ test.describe('tag manager .tag_delete', () => {
         const id = await withSetupPage(browser, setup => createTag(setup, 'cancel'));
         await loadApp(page);
         await openCharactersPage(page);
-        await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-        await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible' });
+        await openTagManager(page);
         const requests = [];
         page.on('request', request => {
             if (new URL(request.url()).pathname === '/api/tags/delete') requests.push(request.postDataJSON());
         });
         const dialog = await openDeleteDialog(page, id, null);
-        const search = dialog.getByPlaceholder('Search for a tag to merge into');
-        await search.fill('a merge target');
+        const search = dialog.getByRole('combobox', { name: 'Merge into', exact: true });
+        await retype(search, 'a merge target');
         await search.press('Enter');
         await expect(dialog).toBeVisible();
-        await expect(dialog.locator('#merge_tag_select')).toBeFocused();
-        await dialog.locator('.popup-button-cancel').click();
+        await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
         await expect(dialog).toBeHidden();
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toBeVisible();
+        await expect(tagRow(page, id)).toBeVisible();
         expect(requests).toEqual([]);
         expect((await api(page, '/api/tags/by-ids', { ids: [id] })).tags.map(tag => tag.id)).toEqual([id]);
     });

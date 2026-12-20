@@ -1,38 +1,90 @@
-import { useUi } from '@st/page/context';
+/** @jsxImportSource @st/kit */
+import { Button, Dialog, For, Note } from '@st/kit';
+import type { View } from '@st/kit';
+import { text } from '@st/protocol/text';
+import type { Data } from '@st/protocol/text';
 
+/**
+ * `prune`: whether to remove the `count` unused tags. `restore`: whether a backup overwrites the tags it shares with
+ * the stored ones. `restoreReport`: what a restore warned about, line by line (names and errors from the backup).
+ */
 export type MaintenanceView =
     | { kind: 'prune'; count: number }
     | { kind: 'restore' }
-    | { kind: 'restoreReport'; lines: string[] };
+    | { kind: 'restoreReport'; lines: Data[] };
 
-/** Content for the shared popup shell; the legacy controller owns the operation and its result. */
-export function Maintenance(props: { view: MaintenanceView }) {
-    const { t } = useUi();
+/** Asks about, or reports on, a prune or a restore; `answer(true)` is its first action (Remove, Overwrite, OK). */
+export function Maintenance(props: { view: MaintenanceView; answer: (confirmed: boolean) => void }): View {
     switch (props.view.kind) {
         case 'prune':
             return (
-                <>
-                    <h3>{t('Prune ${0} tags').replaceAll('${0}', String(props.view.count))}</h3>
-                    <p>{t('Are you sure you want to remove all unused tags?')}</p>
-                </>
+                <Dialog
+                    title={text`Remove unused tags`}
+                    onClose={() => props.answer(false)}
+                    actions={
+                        <>
+                            <Button
+                                label={text`Remove ${props.view.count} tags`}
+                                tone="danger"
+                                onPress={() => {
+                                    props.answer(true);
+                                }}
+                            />
+                            <Button
+                                label={text`Cancel`}
+                                onPress={() => {
+                                    props.answer(false);
+                                }}
+                            />
+                        </>
+                    }
+                >
+                    <Note text={text`${props.view.count} tags are on no character or group.`} />
+                </Dialog>
             );
         case 'restore':
             return (
-                <>
-                    <h3>{t('Tag Restore')}</h3>
-                    <p>
-                        {t(
-                            'You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, folder state, etc)?',
-                        )}
-                    </p>
-                </>
+                <Dialog
+                    title={text`Restore tags`}
+                    onClose={() => props.answer(false)}
+                    actions={
+                        <>
+                            <Button
+                                label={text`Overwrite`}
+                                onPress={() => {
+                                    props.answer(true);
+                                }}
+                            />
+                            <Button
+                                label={text`Keep existing`}
+                                onPress={() => {
+                                    props.answer(false);
+                                }}
+                            />
+                        </>
+                    }
+                >
+                    <Note
+                        text={text`You have tags already. Where the backup has one of them, should its name, folder and other settings replace yours?`}
+                    />
+                </Dialog>
             );
         case 'restoreReport':
             return (
-                <>
-                    <h3>{t('Tag Restore Warnings')}</h3>
-                    <samp class="justifyLeft tag_restore_report">{props.view.lines.join('\n')}</samp>
-                </>
+                <Dialog
+                    title={text`Tag restore warnings`}
+                    onClose={() => props.answer(false)}
+                    actions={
+                        <Button
+                            label={text`OK`}
+                            onPress={() => {
+                                props.answer(true);
+                            }}
+                        />
+                    }
+                >
+                    <For each={props.view.lines}>{(line) => <Note text={text`${line}`} />}</For>
+                </Dialog>
             );
     }
 }

@@ -31,6 +31,7 @@ import { characterEditorPorts } from './character-editor-store.js';
 import { OPTION_SETTINGS, PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
 import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
+import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { IN_USE_SETTING as PERSONA_IN_USE, OPTION_SETTINGS as PERSONA_OPTION_SETTINGS, PAGE as PERSONAS_PAGE, VIEW as PERSONAS_VIEW } from '@st/personas/protocol';
 import { OPTION_FIELDS as PERSONA_OPTION_FIELDS, personasFeature } from '@st/personas/server';
@@ -1030,6 +1031,8 @@ export const tabs = tabsFeature(tabPorts, [
     ...SETTINGS_PAGES,
     pageOf(USAGE_STATS_PAGE, usageStats.feature),
     pageOf(HELP_PAGE, help),
+    // No feature: the old page's tag controller fills the tag manager.
+    TAGS_PAGE,
     pageOf(NAME_STYLES_PAGE, nameStyles.feature),
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
     pageOf(PERSONAS_PAGE, personas.feature),

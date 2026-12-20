@@ -1,3 +1,4 @@
+import { chooseTag, openTagManager, searchTags, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
@@ -59,7 +60,7 @@ async function search(page, text) {
     await field.fill(text);
 }
 
-test('nameStyles: styles a tag chip and its #tag_view_list row, opens Look from .tag_view_name_style', async ({ page }) => {
+test('nameStyles: styles a tag chip and its tag manager row, opens Look from the tag\'s Name look', async ({ page }) => {
     test.setTimeout(180_000);
     await testSetup.awaitST({ page });
     const name = 'Tagged';
@@ -84,14 +85,15 @@ test('nameStyles: styles a tag chip and its #tag_view_list row, opens Look from 
     await expect.poll(() => styleOf(chip, 'color')).toBe('rgb(1, 2, 3)');
     await expect.poll(() => styleOf(chip, 'background-color')).toBe('rgb(10, 20, 30)');
 
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_search').fill('Rogue');
-    const row = page.locator(`#tag_view_list .tag_view_item[id="${tagId}"]`);
-    const rowName = row.locator('.tag_view_name');
+    await openTagManager(page);
+    await searchTags(page, 'Rogue');
+    const row = tagRow(page, tagId);
+    const rowName = row.locator('[data-thing]');
     await expect(rowName).toHaveClass(new RegExp(`(^| )name-style-${tag.thing}( |$)`));
     await expect.poll(() => styleOf(rowName, 'background-color')).toBe('rgb(10, 20, 30)');
     await expect(row.locator('toolcool-color-picker')).toHaveCount(0);
-    await row.locator('.tag_view_name_style').click();
+    await chooseTag(page, tagId);
+    await page.getByRole('button', { name: 'Name look', exact: true }).click();
     await expect(row).toBeHidden();
     const lookTabs = page.locator('.tab-strip-tab[title^="Look"]');
     await expect(lookTabs).toHaveCount(1);

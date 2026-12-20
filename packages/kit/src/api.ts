@@ -110,6 +110,12 @@ export type SwitchProps = {
     disabled?: boolean | undefined;
     onChange: OnChange<boolean>;
 };
+export type CheckboxProps = {
+    label: Text;
+    value: boolean;
+    disabled?: boolean | undefined;
+    onChange: OnChange<boolean>;
+};
 export type TextFieldProps = {
     label?: Text | undefined;
     kind?: 'text' | 'search' | 'secret' | undefined;
@@ -279,6 +285,7 @@ export declare const Form: (props: FormProps) => View;
 
 export declare const Field: (props: FieldProps) => View;
 export declare const Switch: (props: SwitchProps) => View;
+export declare const Checkbox: (props: CheckboxProps) => View;
 export declare const TextField: (props: TextFieldProps) => View;
 export declare const NumberField: (props: NumberFieldProps) => View;
 export declare const RangeField: (props: RangeFieldProps) => View;

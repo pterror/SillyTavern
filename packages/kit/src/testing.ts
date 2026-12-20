@@ -19,13 +19,24 @@ export const type = (element: Element, typed: string): void => {
 // The roles here named by their content (WAI-ARIA's "name from content").
 const FROM_CONTENT = new Set(['button', 'link', 'option', 'menuitem', 'tab', 'switch', 'checkbox']);
 
+// A text input's own role, by its type (HTML-AAM).
+const inputRole = (element: Element): string | null => {
+    if (element.localName !== 'input') return null;
+    const kind = element.getAttribute('type') ?? 'text';
+    return kind === 'search'
+        ? 'searchbox'
+        : ['text', 'password', 'email', 'url', 'tel'].includes(kind)
+          ? 'textbox'
+          : null;
+};
+
 const roleOf = (element: Element): string | null =>
     element.getAttribute('role') ??
     (element.localName === 'button'
         ? 'button'
         : element.localName === 'a' && element.hasAttribute('href')
           ? 'link'
-          : null);
+          : inputRole(element));
 
 // The text of `node` but what is aria-hidden.
 const shownText = (node: Node): string => {
@@ -51,9 +62,18 @@ export function nameOf(element: Element): string {
 
 /** The elements under `root` with `role` (by attribute, or a button's own), named `name` if given. */
 export function byRole(root: ParentNode, role: string, name?: string): HTMLElement[] {
-    const selector = role === 'button' ? '[role=button], button' : role === 'link' ? 'a[href]' : `[role=${role}]`;
+    const selector =
+        role === 'button'
+            ? '[role=button], button'
+            : role === 'link'
+              ? 'a[href]'
+              : role === 'textbox' || role === 'searchbox'
+                ? `[role=${role}], input`
+                : `[role=${role}]`;
     return [...root.querySelectorAll<HTMLElement>(selector)].filter(
-        (element) => name === undefined || nameOf(element) === name || element.textContent.trim() === name,
+        (element) =>
+            roleOf(element) === role &&
+            (name === undefined || nameOf(element) === name || element.textContent.trim() === name),
     );
 }
 

@@ -1,3 +1,4 @@
+import { pickTag } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, cacheCharacters, openCharactersPage } from './frontent-test-utils.js';
 
@@ -103,8 +104,7 @@ test.describe('bulkTagPopupHandler on uncached characters', () => {
         await expect(page.locator('[id$=-bulk_tags_avatars_block] .avatar')).toHaveCount(2);
         await expect(page.locator('[id$=-bulkTagList] .tag')).toHaveText(['Shared']);
 
-        await page.locator('[id$=-bulkTagInput]').fill('Added');
-        await page.locator('.st-autocomplete-menu [role="option"]').getByText('Added', { exact: true }).click();
+        await pickTag(page.getByRole('combobox', { name: 'Add a tag', exact: true }), 'Added');
         await expect.poll(() => serverTagsOf(page, second)).toEqual(['added', 'shared'].sort());
         expect(await serverTagsOf(page, first)).toEqual(['added', 'own', 'shared'].sort());
         await expect(page.locator('[id$=-bulkTagList] .tag')).toHaveCount(2);
@@ -122,8 +122,7 @@ test.describe('bulkTagPopupHandler on uncached characters', () => {
         await createUncachedTag(page, 'mixed', 'Mixed');
 
         await openBulkTagPopup(page, [cachedAvatar, uncachedAvatar]);
-        await page.locator('[id$=-bulkTagInput]').fill('Mixed');
-        await page.locator('.st-autocomplete-menu [role="option"]').getByText('Mixed', { exact: true }).click();
+        await pickTag(page.getByRole('combobox', { name: 'Add a tag', exact: true }), 'Mixed');
         await expect.poll(() => serverTagsOf(page, uncachedAvatar)).toEqual(['mixed']);
         await expect.poll(() => serverTagsOf(page, cachedAvatar)).toContain('mixed');
         await expect.poll(() => page.evaluate(async (cachedAvatar) => {

@@ -1,3 +1,4 @@
+import { pickTag, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
@@ -7,7 +8,7 @@ import { testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js
 async function openNewCharacter(page) {
     const name = 'TagAssignStaleReload';
     const avatar = await createCharacterWithInfoOpen(page, name);
-    await page.locator('#tagInput').waitFor({ state: 'visible', timeout: 10000 });
+    await tagsField(page).waitFor({ state: 'visible', timeout: 10000 });
     return avatar;
 }
 
@@ -16,11 +17,7 @@ async function openNewCharacter(page) {
  * @param {string} tag
  */
 async function addTag(page, tag) {
-    await expect(async () => {
-        await page.locator('#tagInput').fill(tag);
-        await expect(page.locator('#tagInput')).toHaveValue(tag, { timeout: 500 });
-    }).toPass({ timeout: 30000 });
-    await page.locator('.st-autocomplete-menu [role="option"]').getByText(tag, { exact: true }).click();
+    await pickTag(tagsField(page), tag);
 }
 
 /**

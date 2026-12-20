@@ -4,20 +4,25 @@ import {
     DeleteTag,
     Maintenance,
     ImportTags,
-    TagInput,
-    AssignedTags,
+    AssignTags,
+    FindTag,
+    TagBadges,
     createAssigned,
 } from '@st/tags/page';
 import type {
     ManagerPorts,
-    MergeTag,
+    ManagerView,
+    TagName,
+    DeleteAnswer,
     DeletePorts,
     MaintenanceView,
     ImportView,
     ImportAnswer,
     InputPorts,
     AssignedPorts,
+    TagSuggestion,
 } from '@st/tags/page';
+import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
 import { For, createEffect, createSignal, flush, onCleanup } from 'solid-js';
 import { elementSetup } from '@st/page/element';
 import { TextBox, createTextBox } from '@st/page/text-box';
@@ -70,6 +75,7 @@ import type {
 import { PresetList, localStorageOrNull, presetsCompat, recentStore } from '@st/presets/page';
 import { PagePresets } from '@st/presets/page-kit';
 import { toElement, viewOf } from '@st/kit/host';
+import type { View } from '@st/kit';
 import type { Kit } from '@st/kit/host';
 import { KitRoot, addKitStyle, kitOf } from './kit-root.tsx';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
@@ -90,7 +96,7 @@ import { inlineName, nameElement } from '@st/page/name';
 import { RENDERED_VIEW } from '@st/protocol/name-styles';
 import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
 import type { Text } from '@st/protocol/text';
-import { TabProvider, UiProvider, useTab } from '@st/page/context';
+import { TabProvider, UiProvider } from '@st/page/context';
 import type { Tab, Ui } from '@st/page/context';
 import { AnimationOption, BackgroundLayer, Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
 import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
@@ -188,10 +194,13 @@ export type StartOptions = {
     };
     characterTags: {
         inputHost: HTMLElement;
-        listHost: HTMLElement;
         previewHost: HTMLElement;
         input: InputPorts;
         tags: AssignedPorts;
+    };
+    tagManager: {
+        // Fills the tag manager page while it is drawn: `show` now and after each change, until `stop`.
+        attach(show: (view: ManagerView) => void): { ports: ManagerPorts; stop(): void };
     };
     headers: () => Record<string, string>;
     // Home session; identifies the window, and the empty-tab launcher draws in it.
@@ -528,17 +537,17 @@ export function start(options: StartOptions) {
                         state={state}
                         idPrefix={idPrefix}
                         old={old}
-                        input={() => (
-                            <TagInput
-                                config={{
-                                    id: elementId(idPrefix, 'bulkTagInput'),
-                                    className: 'text_pole tag_input wide100p margin0',
-                                    placeholder: 'Search / Create tags',
-                                    maxLength: 25,
-                                }}
-                                old={old.input}
-                            />
-                        )}
+                        // Old code's tag names are user content.
+                        input={() =>
+                            toElement(
+                                viewOf(FindTag, {
+                                    input: {
+                                        search: (term) => old.input.search(term) as Promise<TagSuggestion[]>,
+                                        choose: (name) => old.input.choose(name),
+                                    },
+                                }),
+                            )
+                        }
                     />
                 ));
                 return {
@@ -567,49 +576,36 @@ export function start(options: StartOptions) {
     const [characterTagSession, setCharacterTagSession] = createSignal(0);
     mount(options.characterTags.inputHost, () => (
         <For each={[characterTagSession()]}>
-            {() => (
-                <TagInput
-                    config={{
-                        id: 'tagInput',
-                        className: 'text_pole textarea_compact tag_input wide100p margin0',
-                        placeholder: 'Search / Create tags',
-                        maxLength: undefined,
-                    }}
-                    old={options.characterTags.input}
-                />
-            )}
+            {() =>
+                toElement(
+                    viewOf(AssignTags, {
+                        list: characterTags,
+                        input: options.characterTags.input,
+                        tags: options.characterTags.tags,
+                    }),
+                )
+            }
         </For>
     ));
-    mount(options.characterTags.listHost, () => <AssignedTags list={characterTags} old={options.characterTags.tags} />);
-    mount(options.characterTags.previewHost, () => (
-        <AssignedTags list={characterTagPreview} old={{ remove() {}, expand() {}, activate() {} }} />
-    ));
-    const openDialog = (
-        title: string,
-        body: () => JSX.Element,
-        settings: { confirm?: boolean; okLabel?: string; cancelLabel?: string; wide?: boolean; large?: boolean } = {},
-    ) => {
-        const host = document.createElement('div');
-        document.body.append(host);
-        let answer: (value: boolean) => void = () => {};
-        const closed = new Promise<boolean>((resolve) => {
-            answer = resolve;
+    mount(options.characterTags.previewHost, () => toElement(viewOf(TagBadges, { list: characterTagPreview })));
+    // Draws a kit dialog over the page until it answers.
+    const askKit = <A,>(draw: (answer: (value: A) => void) => View): Promise<A> =>
+        new Promise((resolve) => {
+            const host = document.createElement('div');
+            document.body.append(host);
+            let answered = false;
+            const dispose = mount(host, () =>
+                toElement(
+                    draw((value) => {
+                        if (answered) return;
+                        answered = true;
+                        dispose();
+                        host.remove();
+                        resolve(value);
+                    }),
+                ),
+            );
         });
-        let finished = false;
-        const close = (value = false) => {
-            if (finished) return;
-            finished = true;
-            dispose();
-            host.remove();
-            answer(value);
-        };
-        const dispose = mount(host, () => (
-            <DialogSurface title={title} {...settings} onAnswer={close}>
-                {body()}
-            </DialogSurface>
-        ));
-        return { closed, close };
-    };
     const groupEditor = createGroupEditor();
     const groupTags = createAssigned();
     mount(options.groupLists.editor.host, () => (
@@ -617,22 +613,15 @@ export function start(options: StartOptions) {
             state={groupEditor}
             old={options.groupLists.editor.old}
             worlds={() => worldbuilding.worlds()?.map((world) => world.name) ?? []}
-            tags={() => (
-                <div id="group_tags_div" class="wide100p">
-                    <TagInput
-                        config={{
-                            id: 'groupTagInput',
-                            className: 'text_pole textarea_compact tag_input flex1 margin0',
-                            placeholder: 'Search / Create tags',
-                            maxLength: undefined,
-                        }}
-                        old={options.groupLists.editor.input}
-                    />
-                    <div id="groupTagList" class="tags tags_reserve_row paddingTopBot5" data-solid-tags="">
-                        <AssignedTags list={groupTags} old={options.groupLists.editor.tags} />
-                    </div>
-                </div>
-            )}
+            tags={() =>
+                toElement(
+                    viewOf(AssignTags, {
+                        list: groupTags,
+                        input: options.groupLists.editor.input,
+                        tags: options.groupLists.editor.tags,
+                    }),
+                )
+            }
         />
     ));
     mount(options.groupLists.editor.missing, () => (
@@ -797,24 +786,10 @@ export function start(options: StartOptions) {
         const list = createAssigned();
         const ports = options.characterEditor.tags(props.avatar, (view) => list.show(view));
         onCleanup(() => ports.stop());
-        return (
-            <div class="character-editor-tags">
-                <TagInput
-                    config={{
-                        id: `character-editor-tags-${props.avatar}`,
-                        className: 'text_pole textarea_compact tag_input wide100p margin0',
-                        placeholder: 'Search / Create tags',
-                        maxLength: undefined,
-                    }}
-                    old={ports.input}
-                />
-                <AssignedTags list={list} old={ports.tags} />
-            </div>
-        );
+        return toElement(viewOf(AssignTags, { list, input: ports.input, tags: ports.tags }));
     };
     const NewCharacterTags = (props: { ids: string[]; set: (ids: string[]) => void }) => {
         const list = createAssigned();
-        const tab = useTab();
         const ports = options.characterEditor.newTags(
             () => props.ids,
             (ids) => props.set(ids),
@@ -825,20 +800,7 @@ export function start(options: StartOptions) {
             () => ports.refresh(),
         );
         onCleanup(() => ports.stop());
-        return (
-            <div class="character-editor-tags">
-                <TagInput
-                    config={{
-                        id: `character-editor-tags-new-${tab.session()}`,
-                        className: 'text_pole textarea_compact tag_input wide100p margin0',
-                        placeholder: 'Search / Create tags',
-                        maxLength: undefined,
-                    }}
-                    old={ports.input}
-                />
-                <AssignedTags list={list} old={ports.tags} />
-            </div>
-        );
+        return toElement(viewOf(AssignTags, { list, input: ports.input, tags: ports.tags }));
     };
     pages[CHARACTER_EDITOR_PAGE.id] = {
         label: options.t('Character'),
@@ -847,6 +809,17 @@ export function start(options: StartOptions) {
         body: () => (
             <CharacterEditor old={options.characterEditor} tags={{ of: CharacterEditorTags, new: NewCharacterTags }} />
         ),
+    };
+
+    pages[TAGS_PAGE.id] = {
+        label: options.t('Tags'),
+        icon: 'fa-tags',
+        body: () => {
+            const manager = createManager();
+            const attached = options.tagManager.attach(manager.show);
+            onCleanup(() => attached.stop());
+            return toElement(viewOf(TagManager, { manager, old: attached.ports }));
+        },
     };
 
     pages[HELP_PAGE.id] = {
@@ -1280,72 +1253,15 @@ export function start(options: StartOptions) {
             show(view: Parameters<typeof characterTags.show>[0], session: number) {
                 flush(() => setCharacterTagSession(session));
                 characterTags.show(view);
-                characterTagPreview.show({
-                    ...view,
-                    tags: view.tags.map((tag) => ({ ...tag, removable: false })),
-                    expandable: false,
-                });
+                characterTagPreview.show(view);
             },
         },
         tagManager: {
-            import(view: ImportView): Promise<ImportAnswer | null> {
-                return new Promise((resolve) => {
-                    const host = document.createElement('div');
-                    document.body.append(host);
-                    let answered = false;
-                    const dispose = mount(host, () => (
-                        <ImportTags
-                            view={view}
-                            answer={(answer) => {
-                                if (answered) return;
-                                answered = true;
-                                dispose();
-                                host.remove();
-                                resolve(answer);
-                            }}
-                        />
-                    ));
-                });
-            },
-            maintenance(view: MaintenanceView, confirm: boolean, labels: { ok?: string; cancel?: string } = {}) {
-                return openDialog(options.t('Tag maintenance'), () => <Maintenance view={view} />, {
-                    confirm,
-                    okLabel: labels.ok ?? options.t('OK'),
-                    cancelLabel: labels.cancel ?? options.t('Cancel'),
-                }).closed;
-            },
-            delete(tag: MergeTag, old: DeletePorts) {
-                return openDialog(options.t('Delete Tag'), () => <DeleteTag tag={tag} old={old} />, {
-                    confirm: true,
-                    okLabel: options.t('OK'),
-                    cancelLabel: options.t('Cancel'),
-                }).closed;
-            },
-            open(old: ManagerPorts) {
-                const manager = createManager();
-                let element: HTMLDivElement | undefined;
-                const surface = openDialog(
-                    options.t('Tags'),
-                    () => (
-                        <div
-                            id="tag_view_list"
-                            ref={(el) => {
-                                element = el;
-                            }}
-                        >
-                            <TagManager manager={manager} old={old} />
-                        </div>
-                    ),
-                    { wide: true, large: true, okLabel: options.t('Close') },
-                );
-                return {
-                    ...surface,
-                    show: manager.show,
-                    get element() {
-                        return element!;
-                    },
-                };
-            },
+            open: () => tabs.openPage(TAGS_PAGE.id),
+            import: (view: ImportView) => askKit<ImportAnswer | null>((answer) => viewOf(ImportTags, { view, answer })),
+            maintenance: (view: MaintenanceView) => askKit<boolean>((answer) => viewOf(Maintenance, { view, answer })),
+            delete: (tag: TagName, old: DeletePorts) =>
+                askKit<DeleteAnswer | null>((answer) => viewOf(DeleteTag, { tag, old, answer })),
         },
         swipes: swipesCompat(setOpenedList),
         activations,

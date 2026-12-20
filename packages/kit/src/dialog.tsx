@@ -9,6 +9,15 @@ import type { DialogProps } from './api.ts';
  * press outside calls `onClose`, as the app's own cancel action would; the app stops drawing it to close it.
  */
 export function Dialog(props: DialogProps): JSX.Element {
+    // interact's dialog focuses into itself as it opens, before the widget it focuses listens, and that widget then
+    // drops keys until focus moves. Moving focus out and back once it has opened lets the widget hear it.
+    const rehear = (body: HTMLElement) =>
+        requestAnimationFrame(() => {
+            const at = document.activeElement;
+            if (!(at instanceof HTMLElement) || body.closest('[role=dialog]')?.contains(at) !== true) return;
+            at.blur();
+            at.focus();
+        });
     return (
         <InteractDialog
             {...{
@@ -26,7 +35,7 @@ export function Dialog(props: DialogProps): JSX.Element {
                 },
             }}
         >
-            <div data-kit="dialog">
+            <div data-kit="dialog" ref={rehear}>
                 <div data-part="body">{drawChild(props.children)}</div>
                 <div data-part="actions">{drawChild(props.actions)}</div>
             </div>

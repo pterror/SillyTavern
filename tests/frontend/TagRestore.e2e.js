@@ -1,3 +1,4 @@
+import { openTagManager, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
@@ -108,8 +109,7 @@ async function withSetupPage(browser, fn) {
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_restore').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
 }
 
 /**
@@ -120,11 +120,11 @@ async function openTagManagement(page) {
  */
 async function restoreBackup(page, backup, { overwrite = false } = {}) {
     const chooserPromise = page.waitForEvent('filechooser');
-    await page.locator('#tag_view_list .tag_view_restore').click();
+    await page.getByRole('button', { name: 'Restore from a file', exact: true }).click();
     const chooser = await chooserPromise;
     await chooser.setFiles({ name: 'tags_backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
     const restored = page.waitForResponse(response => response.url().endsWith('/api/tags/restore'));
-    await page.locator('dialog.popup', { hasText: 'You have existing tags' }).locator(overwrite ? '.popup-button-ok' : '.popup-button-cancel').click();
+    await page.getByRole('dialog', { name: 'Restore tags', exact: true }).getByRole('button', { name: overwrite ? 'Overwrite' : 'Keep existing', exact: true }).click();
     await restored;
     for (const tag of backup.tags) {
         await expect.poll(async () => (await pageTagsNamed(page, tag.name)).some(row => !overwrite || row.marker === tag.marker), { timeout: 15000 }).toBe(true);
@@ -219,7 +219,7 @@ test.describe('tag restore assignments', () => {
         });
 
         await page.locator('.toast', { hasText: 'Tags restored with warnings' }).first().click();
-        const report = page.locator('dialog.popup', { hasText: 'Tag Restore Warnings' });
+        const report = page.getByRole('dialog', { name: 'Tag restore warnings', exact: true });
         await expect(report).toContainText(`Tag map key ${missingKey} does not exist as character or group.`);
         await expect(report).toContainText(`Tag map key ${fixture.card}: not assigned, no such tag: "${undefinedTag}".`);
         expect(await serverTagsOf(page, fixture.card)).toEqual([fixture.added]);
@@ -245,7 +245,7 @@ test.describe('tag restore definitions', () => {
         expect(await serverTagsOf(page, card)).toEqual([id]);
         expect(await pageTagsNamed(page, name)).toEqual([{ id, marker: 'first' }]);
         await expect.poll(() => residentTagsOf(page, card), { timeout: 15000 }).toEqual([id]);
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toBeVisible();
+        await expect(tagRow(page, id)).toBeVisible();
 
         await page.reload();
         await loadApp(page);

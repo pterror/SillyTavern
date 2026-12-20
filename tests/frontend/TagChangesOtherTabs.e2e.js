@@ -1,3 +1,4 @@
+import { chooseTag, openTagManager, retype, tagList, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
@@ -92,8 +93,7 @@ async function cachedCount(page, id) {
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
 }
 
 /**
@@ -138,7 +138,7 @@ const STREAM_SETTLE_MS = 4000;
 test.describe('/api/tags/changes from another tab', () => {
     test.setTimeout(180000);
 
-    test('updates tagsStore and #tag_view_list in place on create, edit and delete', async ({ page, browser }) => {
+    test('updates tagsStore and the tag list in place on create, edit and delete', async ({ page, browser }) => {
         await loadApp(page);
         const { other, close } = await openOtherTab(browser);
         try {
@@ -148,13 +148,13 @@ test.describe('/api/tags/changes from another tab', () => {
 
             await api(other, '/api/tags/create', tagBody(id, 1000));
             await expect.poll(() => cachedTag(page, id), { timeout: 15000 }).toMatchObject({ id, name: id });
-            await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toBeVisible();
+            await expect(tagRow(page, id)).toBeVisible();
             await page.evaluate(async (id) => { window['__tagObject'] = (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id); }, id);
 
             await api(other, '/api/tags/edit', { id, patch: { name: 'renamed elsewhere', folder_type: 'OPEN', is_hidden_on_character_card: true } });
             await expect.poll(() => cachedTag(page, id), { timeout: 15000 })
                 .toMatchObject({ name: 'renamed elsewhere', folder_type: 'OPEN', is_hidden_on_character_card: true });
-            await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`)).toHaveText('renamed elsewhere');
+            await expect(tagRow(page, id).locator('[data-part=title]')).toHaveText('renamed elsewhere');
             expect(await page.evaluate(async (id) => {
                 const tags = (await import('/scripts/tags.js')).tagsStore.getAll();
                 return tags === window['__tagsArray'] && tags.find(t => t.id === id) === window['__tagObject'];
@@ -162,7 +162,7 @@ test.describe('/api/tags/changes from another tab', () => {
 
             await api(other, '/api/tags/delete', { id });
             await expect.poll(() => cachedTag(page, id), { timeout: 15000 }).toBeNull();
-            await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toHaveCount(0);
+            await expect(tagRow(page, id)).toHaveCount(0);
         } finally {
             await close();
         }
@@ -205,15 +205,15 @@ test.describe('/api/tags/changes from another tab', () => {
         await openTagManagement(page);
         const paths = recordTagRequests(page);
 
-        await page.locator('#tag_view_list .tag_view_create').click();
-        const row = page.locator('#tag_view_list .tag_view_item').filter({ has: page.locator('.tag_view_name', { hasText: /^New Tag/ }) }).first();
+        await page.getByRole('button', { name: 'New tag', exact: true }).click();
+        const row = tagList(page).getByRole('option').filter({ hasText: /^New Tag/ }).first();
         await expect(row).toBeVisible({ timeout: 10000 });
-        const id = await row.getAttribute('id');
+        const id = await row.locator('[data-item]').getAttribute('data-item');
         await page.evaluate(async (id) => { window['__tagObject'] = (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id); }, id);
 
-        const name = page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`);
-        await name.click();
-        await name.fill('own rename');
+        await chooseTag(page, id);
+        const name = page.getByRole('textbox', { name: 'Name', exact: true });
+        await retype(name, 'own rename');
         await name.press('Enter');
         await expect.poll(async () => (await api(page, '/api/tags/by-ids', { ids: [id] })).tags[0]?.name, { timeout: 10000 }).toBe('own rename');
 
@@ -222,7 +222,7 @@ test.describe('/api/tags/changes from another tab', () => {
         expect(await cachedCount(page, id)).toBe(1);
         expect(await page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id) === window['__tagObject'], id)).toBe(true);
         expect(await cachedTag(page, id)).toMatchObject({ name: 'own rename' });
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toHaveCount(1);
+        await expect(tagRow(page, id)).toHaveCount(1);
         expect(paths).not.toContain('/api/tags/digest');
         expect(paths).not.toContain('/api/tags/get');
     });

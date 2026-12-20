@@ -1,42 +1,19 @@
-The Manage Tags list is a Solid presentation surface over the existing tag controller in `public/scripts/tags.js`.
-The controller keeps server queries, bounded cursor paging, pinned rows, persisted name drafts, tag edits and
-cross-tab changes. It publishes row snapshots and injects actions; the surface never fetches or touches storage.
+The tag manager is a page of its own (`protocol.ts` `PAGE`, opened as a tab), drawn on the kit over the existing tag
+controller in `public/scripts/tags.js`. The controller keeps server queries, cursor paging, pinned rows, tag edits and
+cross-tab changes. It publishes `ManagerView` snapshots through `tagManagerUi().attach` and takes `ManagerPorts`; the
+page never fetches or touches storage.
 
-Solid owns the header, search and sort controls, editable rows and load status. Keyed reconciliation preserves
-editors across refreshed snapshots and row moves. Handles use the shared `@st/page/reorder` helper over interact's
-drag primitive. Pointer dragging and Arrow Up/Down send move intents; Solid renders the insertion indicator and
-orders keyed rows from snapshots. No drag code reorders DOM nodes. The controller keeps the server move/reorder
-requests and refusal feedback. Editing and active moves defer stale-list refreshes; a focused button does not stop
-a refused move from restoring the server's order.
+`TagManager` is a `Split`: the tags in a windowed, reorderable `Collection`, with search and order above it, and the
+chosen tag's detail beside it (name, folder, whether it shows on character cards, its count, its name look, Delete).
+Rows load forward as the list scrolls and stay loaded. Tags created or renamed here stay at the top, marked "Kept at
+the top", while their own place isn't loaded. In your own order Alt+Arrow (Home, End) or a drag moves a tag; the move
+shows until the server answers and goes back if it refuses. Edits reject when they weren't stored, and the field
+shows why.
 
-The manager, delete/merge confirmation, maintenance reports and import picker are native Solid dialogs; closing one
-disposes its root and pending work. The merge-target search gets paged results through an injected port, ignores
-stale responses and keeps the chosen target across searches. The interact select accepts a name renderer so tag looks apply to options and the selected target.
-Deletion, refusal feedback and cross-tab updates stay in the existing tag controller.
+Delete with merge (`DeleteTag`), prune and restore questions and the restore report (`Maintenance`) and the import
+picker (`ImportTags`) are kit `Dialog`s, each drawn until it answers. The merge target is searched on the server.
 
-Prune and restore confirmations and the restore warning report use the same dialog.
-The controller keeps counting, batched pruning, backup parsing, overwrite choices and partial-failure
-handling. Warning lines render as text, including names and errors from the restored backup.
-
-Character, group and bulk assignment inputs use the shared `@st/page/autocomplete` surface, which combines Solid
-rendering with interact's movement and popover modules. The tag surface owns transient text and search results;
-`tags.js` injects name lookup, creation and assignment. It captures the destination before an asynchronous create.
-Transient bulk popups dispose their input before removing the popup, so pending reads cannot reopen suggestions.
-
-Assigned chips and the collapsed character-tag preview are Solid surfaces too. `tags.js` keeps complete tag IDs
-outside the displayed 50-chip window and publishes keyed snapshots; both character and group creation read those
-IDs. Removal actions stay injected, including bulk callbacks that can refuse a removal. The preview is passive,
-and transient bulk lists are disposed with their input.
-
-Character tag input, assigned chips and the passive preview are composed directly by the UI. Character drafts
-have their own IDs and session identity, so late creation responses cannot assign into another editor. Import
-selection and removals stay in component data and return names and the chosen remember mode; no chip scans or
-template population determine the result.
-
-There is no imperative tag-list renderer, expansion cache, chip scan, template or delegated removal handler.
-Assignment suggestions receive explicit assigned IDs. Character/group lists and transient bulk
-surfaces compose the shared chips directly; entity assignment helpers publish domain changes without DOM options.
-
-Chip presentation lives in `@st/page/tags`, shared with character-browser rows. Inline chips are ordinary children
-of Solid rows: expansion lasts for that row, and removing it disposes its children automatically. The legacy tag
-controller publishes data updates instead of replacing inline chip DOM.
+`AssignTags` is one `Picker multiple` over the assigned tags: a search finds tags by name, and what is typed and not
+found becomes a new tag. It serves the character and group editors and the new-character form; `FindTag` is the
+single search of bulk tagging. `TagBadges` is the collapsed preview of a character's tags: read-only names in their
+looks.

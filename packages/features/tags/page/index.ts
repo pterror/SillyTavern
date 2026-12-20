@@ -1,12 +1,11 @@
 export { TagManager, createManager } from './Manager.tsx';
-export type { ManagerView, ManagerPorts, Row } from './types.ts';
+export type { Manager } from './Manager.tsx';
+export type { Folder, ManagerView, ManagerPorts, Row, Sort, TagName } from './types.ts';
 export { DeleteTag } from './Delete.tsx';
-export type { MergeTag, DeletePorts } from './Delete.tsx';
+export type { DeleteAnswer, DeletePorts } from './Delete.tsx';
 export { Maintenance } from './Maintenance.tsx';
 export type { MaintenanceView } from './Maintenance.tsx';
-export { TagInput } from './Input.tsx';
-export type { InputConfig, InputPorts } from './Input.tsx';
-export { AssignedTags, createAssigned } from './Assigned.tsx';
-export type { AssignedView, AssignedPorts } from './Assigned.tsx';
+export { AssignTags, FindTag, TagBadges, createAssigned } from './Assign.tsx';
+export type { Assigned, AssignedView, AssignedPorts, InputPorts, TagSuggestion } from './Assign.tsx';
 export { ImportTags } from './Import.tsx';
 export type { ImportView, ImportAnswer } from './Import.tsx';

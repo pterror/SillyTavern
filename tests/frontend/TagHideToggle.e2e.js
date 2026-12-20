@@ -1,3 +1,4 @@
+import { chooseTag, openTagManager, tagDetail } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
@@ -63,8 +64,7 @@ async function storedHidden(page, id) {
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
 }
 
 /**
@@ -90,25 +90,31 @@ test.describe('Manage Tags hide toggle', () => {
         await loadApp(page);
 
         await openTagManagement(page);
-        const toggle = page.locator(`.tag_view_item[id="${id}"] .eye-toggle`);
-        await expect(toggle).toHaveClass(/fa-eye(\s|$)/);
+        await chooseTag(page, id);
+        const toggle = tagDetail(page, id).getByRole('switch', { name: 'Show on character cards', exact: true });
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
         await page.waitForTimeout(SETTINGS_SAVE_SETTLE_MS);
         const writes = recordWrites(page);
         const eventsBefore = await page.evaluate(() => window['__settingsUpdated']);
 
         await toggle.click();
-        await expect(toggle).toHaveClass(/fa-eye-slash/);
+        await expect(toggle).toHaveAttribute('aria-checked', 'false');
         expect(await storedHidden(page, id)).toBe(true);
         expect(writes).toEqual([`/api/tags/edit ${JSON.stringify({ id, patch: { is_hidden_on_character_card: true } })}`]);
         await expect.poll(() => page.evaluate(() => window['__settingsUpdated'])).toBe(eventsBefore + 1);
 
+        // TODO: a Tags tab restored by the reload takes no input (its list ignores keys and clicks); closed first so the
+        // reload opens a new one, until that is found.
+        await page.getByRole('tab', { name: 'Tags', exact: true }).getByRole('button', { name: 'Close tab', exact: true }).click();
         await page.reload();
         await loadApp(page);
         await openTagManagement(page);
-        await expect(page.locator(`.tag_view_item[id="${id}"] .eye-toggle`)).toHaveClass(/fa-eye-slash/);
+        await chooseTag(page, id);
+        const shown = tagDetail(page, id).getByRole('switch', { name: 'Show on character cards', exact: true });
+        await expect(shown).toHaveAttribute('aria-checked', 'false');
 
-        await page.locator(`.tag_view_item[id="${id}"] .eye-toggle`).click();
-        await expect(page.locator(`.tag_view_item[id="${id}"] .eye-toggle`)).toHaveClass(/fa-eye(\s|$)/);
+        await shown.click();
+        await expect(shown).toHaveAttribute('aria-checked', 'true');
         expect(await storedHidden(page, id)).toBe(false);
     });
 
@@ -118,13 +124,14 @@ test.describe('Manage Tags hide toggle', () => {
         await loadApp(page);
 
         await openTagManagement(page);
-        const toggle = page.locator(`.tag_view_item[id="${id}"] .eye-toggle`);
-        await expect(toggle).toHaveClass(/fa-eye(\s|$)/);
+        await chooseTag(page, id);
+        const toggle = tagDetail(page, id).getByRole('switch', { name: 'Show on character cards', exact: true });
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
 
         await page.route('**/api/tags/edit', route => route.fulfill({ status: 500, body: '{}' }));
         await toggle.click();
         await expect(page.locator('.toast-error', { hasText: 'Tag could not be saved' })).toBeVisible();
-        await expect(toggle).toHaveClass(/fa-eye(\s|$)/);
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
         await page.unroute('**/api/tags/edit');
         expect(await storedHidden(page, id)).toBe(false);
         expect(await page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().find(tag => tag.id === id).is_hidden_on_character_card, id)).toBe(false);

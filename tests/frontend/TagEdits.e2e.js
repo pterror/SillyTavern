@@ -1,3 +1,4 @@
+import { assignedTag, chooseIn, chooseTag, listedTagIds, openTagManager, pickTag, retype, tagDetail, tagRow, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
@@ -73,8 +74,7 @@ function pageTag(page, id) {
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
 }
 
 /**
@@ -98,7 +98,7 @@ function recordRequests(page, path) {
  */
 async function openNewCharacter(page, name) {
     const avatar = await createCharacterWithInfoOpen(page, name);
-    await page.locator('#tagInput').waitFor({ state: 'visible', timeout: 10000 });
+    await tagsField(page).waitFor({ state: 'visible', timeout: 10000 });
     return avatar;
 }
 
@@ -107,11 +107,7 @@ async function openNewCharacter(page, name) {
  * @param {string} tagName
  */
 async function pickInTagInput(page, tagName) {
-    await expect(async () => {
-        await page.locator('#tagInput').fill(tagName);
-        await expect(page.locator('#tagInput')).toHaveValue(tagName, { timeout: 500 });
-    }).toPass({ timeout: 30000 });
-    await page.locator('.st-autocomplete-menu [role="option"]').getByText(tagName, { exact: true }).click();
+    await pickTag(tagsField(page), tagName);
 }
 
 /**
@@ -137,91 +133,82 @@ async function storedCharacterTagIds(page, avatar) {
 
 const FAIL = { status: 500, body: '{}' };
 
-test.describe('tag manager and #tagInput edits', () => {
+test.describe('tag manager and character tag edits', () => {
     test.setTimeout(180000);
 
-    test('adds a .tag_view_create row only after /api/tags/create succeeds', async ({ page }) => {
+    test('lists a new tag only after /api/tags/create succeeds', async ({ page }) => {
         await loadApp(page);
         await openTagManagement(page);
-        const rows = page.locator('#tag_view_list .tag_view_item');
-        // #tag_view_list can open before its first page of rows renders.
-        await expect(rows).not.toHaveCount(0);
-        const rowsBefore = await rows.count();
+        // The list can open before its first page of rows draws.
+        await expect.poll(async () => (await listedTagIds(page)).length).not.toBe(0);
+        const rowsBefore = (await listedTagIds(page)).length;
         const tagsBefore = await page.evaluate(async () => (await import('/scripts/tags.js')).tagsStore.getAll().length);
 
         await page.route('**/api/tags/create', route => route.fulfill(FAIL));
-        await page.locator('#tag_view_list .tag_view_create').click();
+        await page.getByRole('button', { name: 'New tag', exact: true }).click();
         await expect(page.locator('.toast-error', { hasText: 'Tags could not be created' })).toBeVisible();
-        expect(await rows.count()).toBe(rowsBefore);
+        expect((await listedTagIds(page)).length).toBe(rowsBefore);
         expect(await page.evaluate(async () => (await import('/scripts/tags.js')).tagsStore.getAll().length)).toBe(tagsBefore);
         await page.unroute('**/api/tags/create');
 
         const creates = recordRequests(page, '/api/tags/create');
-        await page.locator('#tag_view_list .tag_view_create').click();
-        await expect(rows).toHaveCount(rowsBefore + 1);
+        await page.getByRole('button', { name: 'New tag', exact: true }).click();
+        await expect.poll(async () => (await listedTagIds(page)).length).toBe(rowsBefore + 1);
         expect(creates).toHaveLength(1);
         const { id, name } = JSON.parse(creates[0]).tag;
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`)).toHaveText(name);
+        await expect(tagRow(page, id).locator('[data-part=title]')).toHaveText(name);
+        await expect(tagDetail(page, name).getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(name);
         expect(await storedTag(page, id)).toEqual(expect.objectContaining({ name }));
         expect(await pageTag(page, id)).toEqual(expect.objectContaining({ name }));
     });
 
-    test('keeps a failed rename marked .tag_view_name_unsaved across a reload', async ({ browser, page }) => {
+    test('says at its field that a rename failed, and renames once the server takes it', async ({ browser, page }) => {
         const id = 'edit-rename-failed';
         await createTags(browser, [{ id }]);
         await loadApp(page);
         await openTagManagement(page);
+        await chooseTag(page, id);
+        const name = tagDetail(page, id).getByRole('textbox', { name: 'Name', exact: true });
 
         await page.route('**/api/tags/edit', route => route.fulfill(FAIL));
-        let name = page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`);
-        await name.click();
-        await page.keyboard.press('End');
-        await page.keyboard.type('-typed');
-        await page.keyboard.press('Enter');
+        await retype(name, `${id}-typed`);
+        await name.press('Enter');
         await expect(page.locator('.toast-error', { hasText: 'It was not renamed' })).toBeVisible();
-        await expect(name).toHaveText(`${id}-typed`);
-        await expect(name).toHaveClass(/tag_view_name_unsaved/);
+        await expect(page.getByRole('alert').filter({ hasText: 'Not renamed. Check the server connection and try again.' })).toBeVisible();
+        await expect(name).toHaveValue(id);
         expect((await pageTag(page, id)).name).toBe(id);
         await page.unroute('**/api/tags/edit');
         expect((await storedTag(page, id)).name).toBe(id);
 
-        await page.reload();
-        await loadApp(page);
-        await openTagManagement(page);
-        name = page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`);
-        await expect(name).toHaveText(`${id}-typed`);
-        await expect(name).toHaveClass(/tag_view_name_unsaved/);
-        expect((await pageTag(page, id)).name).toBe(id);
-
-        await name.click();
-        await page.keyboard.press('Enter');
+        await retype(name, `${id}-typed`);
+        await name.press('Enter');
         await expect.poll(() => storedTag(page, id).then(tag => tag.name)).toBe(`${id}-typed`);
         await expect.poll(() => pageTag(page, id).then(tag => tag.name)).toBe(`${id}-typed`);
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`)).not.toHaveClass(/tag_view_name_unsaved/);
+        await expect(tagRow(page, id).locator('[data-part=title]')).toHaveText(`${id}-typed`);
     });
 
-    test('reverts and reports a failed .tag_as_folder change', async ({ browser, page }) => {
+    test('reverts and reports a failed folder change', async ({ browser, page }) => {
         const id = 'edit-folder';
         await createTags(browser, [{ id }]);
         await loadApp(page);
         await openTagManagement(page);
-
-        const button = page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_as_folder`);
-        const titleBefore = await button.getAttribute('title');
+        await chooseTag(page, id);
+        const detail = tagDetail(page, id);
+        const folder = detail.getByRole('combobox', { name: 'Folder', exact: true });
+        await expect(folder).toHaveText(/Not a folder/);
 
         await page.route('**/api/tags/edit', route => route.fulfill(FAIL));
-        await button.click();
+        await chooseIn(detail, 'Folder', 'Open folder');
         await expect(page.locator('.toast-error', { hasText: 'Its folder type was not changed' })).toBeVisible();
-        await expect(button).toHaveAttribute('title', titleBefore);
+        await expect(folder).toHaveText(/Not a folder/);
         expect((await pageTag(page, id)).folder_type).toBe('NONE');
         await page.unroute('**/api/tags/edit');
         expect((await storedTag(page, id)).folder_type).toBe('NONE');
 
-        await button.click();
-        await expect.poll(() => storedTag(page, id).then(tag => tag.folder_type)).not.toBe('NONE');
-        const stored = (await storedTag(page, id)).folder_type;
-        await expect.poll(() => pageTag(page, id).then(tag => tag.folder_type)).toBe(stored);
-        await expect(button).not.toHaveAttribute('title', titleBefore);
+        await chooseIn(detail, 'Folder', 'Open folder');
+        await expect.poll(() => storedTag(page, id).then(tag => tag.folder_type)).toBe('OPEN');
+        await expect.poll(() => pageTag(page, id).then(tag => tag.folder_type)).toBe('OPEN');
+        await expect(tagRow(page, id)).toContainText('Open folder');
     });
 
     test('reverts a failed /api/tags/assign or /api/tags/unassign', async ({ browser, page }) => {
@@ -229,7 +216,7 @@ test.describe('tag manager and #tagInput edits', () => {
         await createTags(browser, [{ id }]);
         await loadApp(page);
         const avatar = await openNewCharacter(page, 'TagEditsShowServerState');
-        const pill = page.locator(`#tagList .tag[id="${id}"]`);
+        const pill = assignedTag(page.locator('#tags_div'), id);
 
         await page.route('**/api/tags/assign', route => route.fulfill(FAIL));
         await pickInTagInput(page, id);
@@ -246,10 +233,7 @@ test.describe('tag manager and #tagInput edits', () => {
         expect(await storedCharacterTagIds(page, avatar)).toEqual([id]);
 
         await page.route('**/api/tags/unassign', route => route.fulfill(FAIL));
-        await page.locator('#tagInput').blur();
-        await expect(page.locator('.st-autocomplete-menu:visible')).toHaveCount(0);
-        await page.locator('#tags_div > .inline-drawer-header .inline-drawer-icon').click();
-        await pill.locator('.tag_remove').click();
+        await pill.click();
         await expect(page.locator('.toast-error', { hasText: `'${id}' was not removed from TagEditsShowServerState` })).toBeVisible();
         await expect(pill).toHaveCount(1);
         expect(await pageCharacterTagIds(page, avatar)).toEqual([id]);
@@ -257,7 +241,7 @@ test.describe('tag manager and #tagInput edits', () => {
         expect(await storedCharacterTagIds(page, avatar)).toEqual([id]);
     });
 
-    test('assigns a new tag typed in #tagInput only after /api/tags/create succeeds', async ({ page }) => {
+    test('assigns a new tag typed among the character tags only after /api/tags/create succeeds', async ({ page }) => {
         const tagName = 'edit-input-new';
         await loadApp(page);
         const avatar = await openNewCharacter(page, 'TagEditsShowServerStateNew');
@@ -266,7 +250,7 @@ test.describe('tag manager and #tagInput edits', () => {
         await page.route('**/api/tags/create', route => route.fulfill(FAIL));
         await pickInTagInput(page, tagName);
         await expect(page.locator('.toast-error', { hasText: 'Tags could not be created' })).toBeVisible();
-        await expect(page.locator('#tagList .tag')).toHaveCount(0);
+        await expect(page.locator('#tags_div [data-part=chip]')).toHaveCount(0);
         expect(await pageCharacterTagIds(page, avatar)).toEqual([]);
         expect(await page.evaluate(async name => (await import('/scripts/tags.js')).tagsStore.getAll().some(tag => tag.name === name), tagName)).toBe(false);
         expect(assigns).toEqual([]);
@@ -276,7 +260,7 @@ test.describe('tag manager and #tagInput edits', () => {
         await pickInTagInput(page, tagName);
         await assigned;
         const id = await page.evaluate(async name => (await import('/scripts/tags.js')).tagsStore.getAll().find(tag => tag.name === name).id, tagName);
-        await expect(page.locator(`#tagList .tag[id="${id}"]`)).toHaveCount(1);
+        await expect(assignedTag(page.locator('#tags_div'), tagName)).toHaveCount(1);
         expect(await storedCharacterTagIds(page, avatar)).toEqual([id]);
         expect((await storedTag(page, id)).name).toBe(tagName);
     });

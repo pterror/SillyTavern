@@ -165,7 +165,7 @@ import {
     removeEntityTags,
     onTagsChanged,
     onEntityTagsChanged,
-    characterTagsUi, selectCharacterTags, characterTagIds, onViewTagsListClick,
+    characterTagsUi, tagManagerUi, selectCharacterTags, characterTagIds, onViewTagsListClick,
 } from './scripts/tags.js';
 import { authorizeOpenRouter, checkOpenRouterAuth, readSecretState } from './scripts/secrets.js';
 import { browseFeatherlessModels } from './scripts/connection-extras/featherless-browser.js';
@@ -1399,6 +1399,7 @@ async function firstLoadInit() {
     setStage('Loading user data');
     startNewUi({
         characterTags: characterTagsUi(),
+        tagManager: tagManagerUi(),
         characterFields: characterFieldsUi(),
         groupLists: groupListsUi(() => { selected_button = 'characters'; select_rm_characters(); }),
         quietPrompt: prompt => generateQuietPrompt({ quietPrompt: prompt }),

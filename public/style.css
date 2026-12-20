@@ -1965,7 +1965,7 @@ input[type="range"].macro-colors-hue {
     display: block;
 }
 
-.page-tab[data-page="help"] {
+.page-tab:is([data-page="help"], [data-page="tags"]) {
     padding: 10px;
 }
 

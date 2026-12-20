@@ -15,10 +15,10 @@ import { FILTER_TYPES, FILTER_STATES, DEFAULT_FILTER_STATE, isFilterState, Filte
 
 import { selected_group } from './group-chats.js';
 import { groupsStore } from './group-store.js';
-import { download, onlyUnique, parseJsonFile, uuidv4, flashHighlight, equalsIgnoreCaseAndAccents, includesIgnoreCaseAndAccents, removeFromArray, debounce, cancelDebounce, escapeHtml } from './utils.js';
+import { download, onlyUnique, parseJsonFile, uuidv4, equalsIgnoreCaseAndAccents, includesIgnoreCaseAndAccents, removeFromArray, debounce, cancelDebounce, escapeHtml } from './utils.js';
 import { power_user, invalidateCharactersFuseIndex, invalidateGroupsFuseIndex, invalidateTagsFuseIndex } from './power-user.js';
 import { EntityStore, onAnyEntityStoreChange } from './entity-store.js';
-import { POPUP_RESULT, POPUP_TYPE } from './popup.js';
+import { text } from '../../packages/protocol/src/text.js';
 import { debounce_timeout } from './constants.js';
 import { t } from './i18n.js';
 import { contentHashOf } from './hash-utils.js';
@@ -665,7 +665,8 @@ function tagIdsInUse() {
     for (const [, tagIds] of allTagIdsEntries()) {
         for (const id of tagIds) ids.add(id);
     }
-    document.querySelectorAll('.tag[id], .tag_view_item[id], [tagid]').forEach((el) => {
+    for (const row of viewTagList?.rows ?? []) ids.add(row.id);
+    document.querySelectorAll('.tag[id], [tagid]').forEach((el) => {
         const id = el.getAttribute('data-tag-id') ?? el.getAttribute('tagid') ?? el.id;
         if (id) ids.add(id);
     });
@@ -1151,7 +1152,6 @@ async function dropTagsLocally(drops) {
     }
 
     for (const { id } of drops) {
-        writeTagNameDraft(id, null);
         $(`.tag[id="${id}"]`).filter((_, el) => !el.closest('[data-assigned-tags], [data-solid-tags]')).remove();
         if (viewTagList) viewTagList.rows = viewTagList.rows.filter(row => row.id !== id);
     }
@@ -2679,7 +2679,6 @@ function publishCharacterTags() {
 export function characterTagsUi() {
     return {
         inputHost: document.getElementById('character-tag-input'),
-        listHost: document.getElementById('tagList'),
         previewHost: document.getElementById('tags_div_preview'),
         input: {
             search: term => findTagSuggestions(term, characterTagIds()),
@@ -2883,87 +2882,74 @@ export function bulkTagInputUi(choose, ids) {
     };
 }
 
+/** Opens the tag manager page. */
 export async function onViewTagsListClick() {
-    const reloadSoon = debounce(() => { if (viewTagList === state) reloadViewTagList(); }, debounce_timeout.standard);
-    let state;
-    let surface;
-    const open = () => {
-        surface = newUi().tagManager.open({
-            async move(id, placement) {
-                if (viewTagList !== state) return;
-                const row = state.rows.find(row => row.id === id);
-                const anchor = 'before' in placement ? placement.before : placement.after;
-                if (!row || id === anchor || !state.rows.some(row => row.id === anchor)) return;
-                const rows = state.rows.filter(row => row.id !== id);
-                rows.splice(rows.findIndex(row => row.id === anchor) + ('after' in placement ? 1 : 0), 0, row);
-                state.rows = rows;
-                publishViewTagList(state);
-                const mode = power_user.tag_sort_mode;
-                tagOrderChain = tagOrderChain.then(() => moveTagOnServer(id, placement, mode))
-                    .catch(error => console.error(`Error moving tag ${id}:`, error));
-                await tagOrderChain;
-            },
-            reordering(active) {
-                state.dragging = active;
-                if (!active && viewTagList === state) {
-                    if (state.stale) refreshViewTagList();
-                    recheckViewTagEdges(state);
-                }
-            },
-            search(value) { state.search = value; reloadSoon(); },
-            sort(value) {
-                power_user.tag_sort_mode = value;
-                saveSettingsDebounced('power_user.tag_sort_mode');
-                publishViewTagList(state);
-                reloadViewTagList();
-                refreshUsedTagBars();
-                onFolderListChanged();
-            },
-            read: kind => void askForViewTags(kind),
-            draft(id, value) {
-                const tag = tagsStore.get(id);
-                if (!tag) return;
-                writeTagNameDraft(id, value === tag.name ? null : value);
-                publishViewTagList(state);
-            },
-            rename: commitTagRename,
-            folder: onTagAsFolderClick,
-            hide: onTagHideToggleClick,
-            openNameStyle: onTagNameStyleClick,
-            remove: onTagDeleteClick,
-            create: onTagCreateClick,
-            backup: onTagsBackupClick,
-            restore: onBackupRestoreClick,
-            prune: onTagsPruneClick,
-            leftRows() { if (state.stale) queueMicrotask(() => { if (viewTagList === state) refreshViewTagList(); }); },
-        });
-        const host = surface.element;
-        /** @type {ViewTagList} */
-        state = {
-            container: $(host.querySelector('.tag_view_list_tags')),
-            topEdge: $(host.querySelector('.tag_view_list_edge')),
-            status: $(host.querySelector('.tag_view_list_status')),
-            surface, rows: [], search: '', statusKind: '',
-            sort: power_user.tag_sort_mode,
-            contains: '', beforeFirstId: null, trail: [], trailCut: false,
-            endCursor: undefined, emptyCappedPages: 0, ownIds: new Set(),
-            dragging: false, stale: false, queued: new Set(), chain: Promise.resolve(), observer: null,
-        };
-        viewTagList = state;
-        publishViewTagList(state);
-        reloadViewTagList();
-        watchViewTagEdges(state);
+    const opened = await newUi().tagManager.open();
+    if ('error' in opened) toastr.error(opened.error);
+}
+
+/**
+ * Fills the tag manager page while it is drawn (`attach`'s `stop` ends it). One page at a time: a later one takes
+ * over.
+ */
+export function tagManagerUi() {
+    return {
+        /** @param {(view: import('../../packages/features/tags/page/types.ts').ManagerView) => void} show */
+        attach(show) {
+            const reloadSoon = debounce(() => { if (viewTagList === state) reloadViewTagList(); }, debounce_timeout.standard);
+            /** @type {ViewTagList} */
+            const state = {
+                show, rows: [], search: '', statusKind: '', sort: power_user.tag_sort_mode, contains: '',
+                endCursor: undefined, emptyCappedPages: 0, ownIds: new Set(), queued: new Set(), chain: Promise.resolve(),
+            };
+            viewTagList = state;
+            const ports = {
+                async move(id, placement) {
+                    if (viewTagList !== state) return;
+                    const row = state.rows.find(row => row.id === id);
+                    const anchor = 'before' in placement ? placement.before : placement.after;
+                    if (!row || id === anchor || !state.rows.some(row => row.id === anchor)) return;
+                    const rows = state.rows.filter(row => row.id !== id);
+                    rows.splice(rows.findIndex(row => row.id === anchor) + ('after' in placement ? 1 : 0), 0, row);
+                    state.rows = rows;
+                    publishViewTagList(state);
+                    const mode = power_user.tag_sort_mode;
+                    tagOrderChain = tagOrderChain.then(() => moveTagOnServer(id, placement, mode))
+                        .catch(error => console.error(`Error moving tag ${id}:`, error));
+                    await tagOrderChain;
+                },
+                search(value) { state.search = value; publishViewTagList(state); reloadSoon(); },
+                sort(value) {
+                    power_user.tag_sort_mode = value;
+                    saveSettingsDebounced('power_user.tag_sort_mode');
+                    publishViewTagList(state);
+                    reloadViewTagList();
+                    refreshUsedTagBars();
+                    onFolderListChanged();
+                },
+                read: kind => void askForViewTags(kind),
+                rename: renameTag,
+                folder: setTagFolder,
+                hide: setTagHidden,
+                openNameStyle: onTagNameStyleClick,
+                remove: onTagDeleteClick,
+                create: onTagCreateClick,
+                backup: onTagsBackupClick,
+                restore: onBackupRestoreClick,
+                prune: onTagsPruneClick,
+            };
+            publishViewTagList(state);
+            reloadViewTagList();
+            return {
+                ports,
+                stop() {
+                    if (viewTagList === state) viewTagList = null;
+                    cancelDebounce(reloadSoon);
+                    scheduleTagSweep();
+                },
+            };
+        },
     };
-    try {
-        open();
-        await surface.closed;
-    } finally {
-        state?.observer?.disconnect();
-        if (viewTagList === state) viewTagList = null;
-        cancelDebounce(reloadSoon);
-        surface?.close();
-        scheduleTagSweep();
-    }
 }
 
 function redrawAfterTagSortOrderChange() {
@@ -3226,9 +3212,8 @@ function compareTagsForSort(a, b, counts = null) {
  * @param {number} type
  * @param {import('./popup.js').PopupOptions} [options]
  */
-async function showTagMaintenance(view, type, options = {}) {
-    const confirmed = await newUi().tagManager.maintenance(view, type === POPUP_TYPE.CONFIRM, { ok: options.okButton, cancel: options.cancelButton });
-    return confirmed ? POPUP_RESULT.AFFIRMATIVE : POPUP_RESULT.CANCELLED;
+async function showTagMaintenance(view) {
+    return newUi().tagManager.maintenance(view);
 }
 
 /**
@@ -3267,14 +3252,12 @@ function tagRestoreReportLines(result) {
     return lines;
 }
 
-async function onTagRestoreFileSelect(e) {
-    const file = e.target.files[0];
-
+/** @param {File | undefined} file */
+async function onTagRestoreFile(file) {
     if (!file) {
         return;
     }
 
-    $('#tag_view_restore_input').val('');
     const data = await parseJsonFile(file);
 
     if (!data) {
@@ -3291,9 +3274,7 @@ async function onTagRestoreFileSelect(e) {
     const serverHasTags = firstPage === null || firstPage === 'invalid-cursor' || (firstPage.rows?.length ?? 0) > 0 || firstPage.more === true;
     let overwrite = false;
     if (serverHasTags) {
-        const result = await showTagMaintenance({ kind: 'restore' }, POPUP_TYPE.CONFIRM,
-            { okButton: t`Overwrite`, cancelButton: t`Keep Existing` });
-        overwrite = result === POPUP_RESULT.AFFIRMATIVE;
+        overwrite = await showTagMaintenance({ kind: 'restore' });
     }
 
     /** @type {any} */
@@ -3322,7 +3303,7 @@ async function onTagRestoreFileSelect(e) {
     if (warnings.length) {
         toastr.warning('Tags restored with warnings. Check console or click on this message for details.', 'Tag Restore', {
             timeOut: toastr.options.timeOut * 2, // Display double the time
-            onclick: () => showTagMaintenance({ kind: 'restoreReport', lines: warnings }, POPUP_TYPE.TEXT, { allowVerticalScrolling: true }),
+            onclick: () => showTagMaintenance({ kind: 'restoreReport', lines: warnings }),
         });
         console.warn(`TAG RESTORE REPORT\n====================\n${warnings.join('\n')}`);
     }
@@ -3336,10 +3317,11 @@ async function onTagRestoreFileSelect(e) {
 }
 
 function onBackupRestoreClick() {
-    $('#tag_view_restore_input')
-        .off('change')
-        .on('change', onTagRestoreFileSelect)
-        .trigger('click');
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.addEventListener('change', () => void onTagRestoreFile(input.files?.[0]));
+    input.click();
 }
 
 async function onTagsBackupClick() {
@@ -3381,7 +3363,7 @@ async function onTagsPruneClick() {
         return;
     }
 
-    const confirm = await showTagMaintenance({ kind: 'prune', count: unusedCount }, POPUP_TYPE.CONFIRM);
+    const confirm = await showTagMaintenance({ kind: 'prune', count: unusedCount });
 
     if (!confirm) {
         return;
@@ -3414,10 +3396,7 @@ async function onTagsPruneClick() {
             if (!prunedIds.has(tag.id)) tags[write++] = tag;
         }
         tags.length = write;
-        for (const id of prunedIds) {
-            storedTagFields.delete(id);
-            writeTagNameDraft(id, null);
-        }
+        for (const id of prunedIds) storedTagFields.delete(id);
         tagsStore.reindex();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
@@ -3428,17 +3407,19 @@ async function onTagsPruneClick() {
     refreshViewTagList();
 }
 
+/** @returns {Promise<string | null>} the new tag's id */
 async function onTagCreateClick() {
     const tag = newTagWithoutOrder('New Tag');
     const outcome = await createTagOnServer(tag, { freeName: true });
     if (outcome === 'failed') {
         toastr.error(t`Check the server connection and try again.`, t`Tags could not be created`);
     }
-    if (outcome !== 'stored') return;
+    if (outcome !== 'stored') return null;
     await eventSource.emit(event_types.SETTINGS_UPDATED);
-    await showOwnTagInViewList(tag.id, { scrollTo: true });
+    await showOwnTagInViewList(tag.id);
 
     printTagFilters();
+    return tag.id;
 }
 
 /** @param {string} id */
@@ -3450,13 +3431,16 @@ async function onTagNameStyleClick(id) {
 }
 
 /** @param {string} id */
-async function onTagHideToggleClick(id) {
-    const tag = tagsStore.get(id);
-    if (!tag) return;
-    const hidden = !tag.is_hidden_on_character_card;
+/**
+ * @param {string} id
+ * @param {boolean} hidden
+ */
+async function setTagHidden(id, hidden) {
+    if (!tagsStore.get(id)) return;
     const outcome = await storeTagField(id, 'is_hidden_on_character_card', hidden);
     if (outcome === 'failed') {
         tellTagEditFailed(id, hidden ? t`It was not hidden on character cards.` : t`It was not shown on character cards.`);
+        throw text`Not saved. Check the server connection and try again.`;
     }
 }
 
@@ -3469,29 +3453,32 @@ function redrawRowsAfterTagHiddenChange(tagId) {
     }
 }
 
-async function onTagAsFolderClick(id) {
-    const tag = tagsStore.get(id);
-    if (!tag) return;
-
-    const types = Object.keys(TAG_FOLDER_TYPES);
-    const currentTypeIndex = types.indexOf(tag.folder_type);
-    const outcome = await storeTagField(id, 'folder_type', types[(currentTypeIndex + 1) % types.length]);
-    if (outcome === 'failed') tellTagEditFailed(id, t`Its folder type was not changed.`);
+/**
+ * @param {string} id
+ * @param {string} type a TAG_FOLDER_TYPES key
+ */
+async function setTagFolder(id, type) {
+    if (!tagsStore.get(id) || !Object.hasOwn(TAG_FOLDER_TYPES, type)) return;
+    const outcome = await storeTagField(id, 'folder_type', type);
+    if (outcome === 'failed') {
+        tellTagEditFailed(id, t`Its folder type was not changed.`);
+        throw text`Not saved. Check the server connection and try again.`;
+    }
 }
 
 async function onTagDeleteClick(id) {
     const tag = tagsStore.get(id);
 
     if (!tag) return;
-    let selected = null;
     const result = await newUi().tagManager.delete({ id, name: tag.name, thing: tag.thing }, {
-        async search(term, cursor) {
-            const page = await searchTagsByName(term, { cursor });
-            return page ? { rows: page.rows.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing })), cursor: page.cursor } : null;
+        async search(term) {
+            const page = await searchTagsByName(term);
+            if (!page) throw text`The tags could not be loaded.`;
+            return page.rows.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing }));
         },
-        choose(target) { selected = target; },
     });
     if (!result) return;
+    const selected = result.mergeInto;
     const mergeTagId = selected?.id ?? null;
     const mergeTagName = selected?.name ?? null;
     const title = t`Delete Tag`;
@@ -3532,50 +3519,18 @@ async function onTagDeleteClick(id) {
     toastr.success(lines.join(' '), title);
 }
 
-const TAG_NAME_DRAFT_KEY_PREFIX = 'TagNameDraft:';
-
 /**
  * @param {string} id
- * @returns {string | null}
+ * @param {string} name
  */
-function readTagNameDraft(id) {
-    try {
-        return localStorage.getItem(TAG_NAME_DRAFT_KEY_PREFIX + id);
-    } catch {
-        return null;
-    }
-}
-
-/**
- * @param {string} id
- * @param {string | null} name
- */
-function writeTagNameDraft(id, name) {
-    try {
-        if (name === null) localStorage.removeItem(TAG_NAME_DRAFT_KEY_PREFIX + id);
-        else localStorage.setItem(TAG_NAME_DRAFT_KEY_PREFIX + id, name);
-    } catch (error) {
-        console.error(`writeTagNameDraft: localStorage write failed for ${id}:`, error);
-    }
-}
-
-/** @param {string} id */
-async function commitTagRename(id) {
-    const tag = tagsStore.get(id);
-    if (!tag) return;
-    const name = readTagNameDraft(id);
-    if (name === null) return;
-
-    const outcome = await storeTagField(id, 'name', name, (stored) => {
-        if (readTagNameDraft(id) === stored) writeTagNameDraft(id, null);
-    });
+async function renameTag(id, name) {
+    if (!tagsStore.get(id)) return;
+    const outcome = await storeTagField(id, 'name', name);
     if (outcome === 'failed') {
-        tellTagEditFailed(id, t`It was not renamed. The new name is kept in its field: press Enter there to try again.`);
-        publishViewTagList(viewTagList);
-        return;
+        tellTagEditFailed(id, t`It was not renamed.`);
+        throw text`Not renamed. Check the server connection and try again.`;
     }
     if (outcome !== 'stored') return;
-
     applyCharacterTagsToMessageDivs();
     await showOwnTagInViewList(id);
 }
@@ -3591,40 +3546,27 @@ export function removeEntityTags(key) {
 }
 
 const VIEW_TAG_PAGE_SIZE = 100;
-const VIEW_TAG_MAX_ROWS = 300;
 const VIEW_TAG_MAX_PAGE_SIZE = 500;
-const VIEW_TAG_TRAIL_MAX = 100;
 const VIEW_TAG_EMPTY_CAPPED_PAGES = 5;
 const VIEW_TAG_PINNED_MAX = 50;
 
 /**
- * State of the open Manage Tags list. List rows are a window of at most VIEW_TAG_MAX_ROWS from /api/tags/query, in
- * `sort` order and matching `contains`. Pinned rows above them are tags created or renamed here that fall outside the
- * window.
+ * State of the open tag manager. Rows are read from /api/tags/query in `sort` order and matching `contains`, from the
+ * start onward as the page asks for more; pinned rows above them are tags created or renamed here that aren't loaded
+ * yet.
  * @typedef {object} ViewTagList
- * @property {{ id: string, count: string, pinned: boolean }[]} rows
+ * @property {(view: import('../../packages/features/tags/page/types.ts').ManagerView) => void} show
+ * @property {{ id: string, count: number, approximate: boolean, pinned: boolean }[]} rows
  * @property {string} search
  * @property {'' | 'loading' | 'failed' | 'paused' | 'end'} statusKind
- * @property {ReturnType<ReturnType<typeof newUi>['tagManager']['mount']>} surface
- * @property {JQuery<HTMLElement>} container Holds the rows.
- * @property {JQuery<HTMLElement>} topEdge Sentinel above the container; scrolling it into view loads earlier rows.
- * @property {JQuery<HTMLElement>} status Sentinel below the container; scrolling it into view loads later rows. Shows
- *   the loading status.
  * @property {string} sort tag_sort_mode of the rows.
  * @property {string} contains Search text the rows match.
- * @property {string | null} beforeFirstId Id of the server row just before the first list row; null at the start.
- * @property {(string | null)[]} trail Previous `beforeFirstId` values, oldest first, one per batch of rows trimmed
- *   from the top.
- * @property {boolean} trailCut Oldest `trail` entries were dropped.
- * @property {string | null | undefined} endCursor Cursor after the last list row. null: end of list. undefined:
- *   unknown; derived from the last row's id when needed.
+ * @property {string | null | undefined} endCursor Cursor after the last row. null: end of list. undefined: unknown;
+ *   derived from the last row's id when needed.
  * @property {number} emptyCappedPages Consecutive reads the server's work cap cut short with no rows.
  * @property {Set<string>} ownIds Tags created or renamed here since the last load from the start.
- * @property {boolean} dragging A row drag is in progress.
- * @property {boolean} stale Rows need re-reading; deferred until typing or dragging ends.
  * @property {Set<string>} queued Pending read kinds; each kind is queued at most once.
  * @property {Promise<void>} chain Serializes reads in request order.
- * @property {IntersectionObserver | null} observer
  */
 
 /** @type {ViewTagList | null} */
@@ -3633,57 +3575,19 @@ let viewTagList = null;
 /** @param {ViewTagList | null} state */
 function publishViewTagList(state) {
     if (!state) return;
-    state.surface.show({
+    state.show({
         rows: state.rows.flatMap(row => {
             const tag = tagsStore.get(row.id);
             if (!tag) return [];
-            const draft = readTagNameDraft(tag.id);
-            const folder = TAG_FOLDER_TYPES[tag.folder_type] ?? TAG_FOLDER_TYPES[TAG_FOLDER_DEFAULT_TYPE];
-            return [{ ...row, name: draft ?? tag.name, unsaved: draft !== null && draft !== tag.name,
-                thing: tag.thing, hidden: Boolean(tag.is_hidden_on_character_card),
-                folder: { class: folder.class, title: folder.tooltip, icon: folder.icon, color: folder.color, size: Number(folder.size) },
-            }];
+            const folder = Object.hasOwn(TAG_FOLDER_TYPES, tag.folder_type ?? '') ? tag.folder_type : TAG_FOLDER_DEFAULT_TYPE;
+            return [{ ...row, name: tag.name, thing: tag.thing, hidden: Boolean(tag.is_hidden_on_character_card), folder }];
         }),
-        sort: power_user.tag_sort_mode, search: state.search, status: state.statusKind,
+        sort: /** @type {any} */ (power_user.tag_sort_mode), search: state.search, status: state.statusKind,
     });
 }
 
 /** @param {ViewTagList} state */
 function listedViewTags(state) { return state.rows.filter(row => !row.pinned); }
-
-/**
- * @param {ViewTagList} state
- * @returns {JQuery<HTMLElement>}
- */
-function viewTagListRows(state) {
-    return state.container.children('.tag_view_item:not(.tag_view_item_pinned)');
-}
-
-/**
- * @param {ViewTagList} state
- * @returns {HTMLElement | null}
- */
-function viewTagScroller(state) {
-    for (let element = state.container[0]?.parentElement; element; element = element.parentElement) {
-        const overflowY = getComputedStyle(element).overflowY;
-        if (overflowY === 'auto' || overflowY === 'scroll') return element;
-    }
-    return null;
-}
-
-/**
- * @param {ViewTagList} state
- * @param {HTMLElement | undefined} anchorRow
- * @param {() => void} change
- */
-function changeViewTagRowsInPlace(state, anchorRow, change) {
-    const topBefore = anchorRow?.isConnected ? anchorRow.getBoundingClientRect().top : null;
-    change();
-    const scroller = viewTagScroller(state);
-    if (topBefore === null || !scroller || !anchorRow.isConnected) return;
-    const moved = anchorRow.getBoundingClientRect().top - topBefore;
-    if (moved) scroller.scrollTop += moved;
-}
 
 /**
  * @param {ViewTagList} state
@@ -3722,22 +3626,12 @@ async function viewTagCursorAfter(state, id) {
 /**
  * @param {{ rows: Tag[], counts?: Record<string, number>, approximate?: string[] }} tagPage
  * @param {(id: string) => boolean} [keepsId]
- * @returns {{ id: string, count: string, pinned: boolean }[]}
+ * @returns {ViewTagList['rows']}
  */
 function makeViewTagRows(tagPage, keepsId = () => true) {
     mergeServerTagDefinitions(tagPage.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
     return tagPage.rows.filter(row => isTagObject(row) && keepsId(row.id) && tagsStore.has(row.id))
-        .map(row => ({ id: row.id, count: viewTagCountText(tagPage, row.id), pinned: false }));
-}
-
-/**
- * @param {{ counts?: Record<string, number>, approximate?: string[] }} tagPage
- * @param {string} id
- * @returns {string}
- */
-function viewTagCountText(tagPage, id) {
-    const count = tagPage.counts?.[id] ?? 0;
-    return tagPage.approximate?.includes(id) ? `~${count}` : String(count);
+        .map(row => ({ id: row.id, count: tagPage.counts?.[row.id] ?? 0, approximate: tagPage.approximate?.includes(row.id) ?? false, pinned: false }));
 }
 
 /**
@@ -3756,20 +3650,8 @@ async function syncPinnedViewTags(state) {
     if (!tagPage || tagPage === 'invalid-cursor') return;
     const stillListed = new Set(listedViewTags(state).map(row => row.id));
     const rows = makeViewTagRows(tagPage, id => !stillListed.has(id)).map(row => ({ ...row, pinned: true }));
-    const firstListRow = viewTagListRows(state)[0];
-    changeViewTagRowsInPlace(state, firstListRow, () => {
-        state.rows = [...state.rows.filter(row => row.pinned), ...rows, ...listedViewTags(state)];
-        publishViewTagList(state);
-    });
-}
-
-/**
- * @param {ViewTagList} state
- * @returns {boolean}
- */
-function isViewTagListInUse(state) {
-    const focused = document.activeElement;
-    return state.dragging || Boolean(focused?.matches('.tag_view_name') && state.container[0].contains(focused));
+    state.rows = [...state.rows.filter(row => row.pinned), ...rows, ...listedViewTags(state)];
+    publishViewTagList(state);
 }
 
 /**
@@ -3788,14 +3670,12 @@ async function reloadViewTags(state) {
 
     const rows = makeViewTagRows(tagPage);
     state.rows = [...state.rows.filter(row => row.pinned), ...rows];
-    state.beforeFirstId = null;
-    state.trail = [];
-    state.trailCut = false;
     state.endCursor = tagPage.cursor;
     state.emptyCappedPages = 0;
-    state.stale = false;
     await syncPinnedViewTags(state);
     setViewTagStatus(state, tagPage.cursor === null ? 'end' : '');
+    // The page asks for more as the last row comes into view; with no row, there is none to.
+    if (!rows.length && tagPage.cursor !== null) void askForViewTags('after');
     return true;
 }
 
@@ -3804,7 +3684,7 @@ async function reloadViewTags(state) {
  * @returns {Promise<boolean>}
  */
 async function loadViewTagsAfter(state) {
-    if (state.endCursor === null || state.dragging) return false;
+    if (state.endCursor === null) return false;
     setViewTagStatus(state, 'loading');
 
     let cursor = state.endCursor;
@@ -3812,7 +3692,7 @@ async function loadViewTagsAfter(state) {
     let tagPage = null;
     for (let attempt = 0; attempt < 2; attempt++) {
         if (cursor === undefined) {
-            const lastId = viewTagListRows(state).last().attr('id');
+            const lastId = listedViewTags(state).at(-1)?.id;
             if (!lastId) return reloadViewTags(state);
             cursor = await viewTagCursorAfter(state, lastId);
             if (cursor === null) {
@@ -3830,29 +3710,11 @@ async function loadViewTagsAfter(state) {
         return false;
     }
 
-    const listed = new Set(viewTagListRows(state).map((_, el) => el.id).get());
-    const rows = makeViewTagRows(tagPage, id => !listed.has(id));
-    state.rows = [...state.rows, ...rows];
-    publishViewTagList(state);
+    const listed = new Set(listedViewTags(state).map(row => row.id));
+    const added = makeViewTagRows(tagPage, id => !listed.has(id));
+    state.rows = [...state.rows, ...added];
     state.endCursor = tagPage.cursor;
     state.emptyCappedPages = tagPage.rows.length === 0 && tagPage.more ? state.emptyCappedPages + 1 : 0;
-
-    const listRows = viewTagListRows(state);
-    const extra = listRows.length - VIEW_TAG_MAX_ROWS;
-    if (extra > 0) {
-        const removed = listRows.slice(0, extra);
-        state.trail.push(state.beforeFirstId);
-        if (state.trail.length > VIEW_TAG_TRAIL_MAX) {
-            state.trail.shift();
-            state.trailCut = true;
-        }
-        state.beforeFirstId = removed.last().attr('id');
-        changeViewTagRowsInPlace(state, listRows[extra], () => {
-            const removedIds = new Set(removed.map((_, el) => el.id).get());
-            state.rows = state.rows.filter(row => !removedIds.has(row.id));
-            publishViewTagList(state);
-        });
-    }
     await syncPinnedViewTags(state);
 
     if (tagPage.cursor === null) {
@@ -3865,114 +3727,24 @@ async function loadViewTagsAfter(state) {
         return false;
     }
     setViewTagStatus(state, '');
+    // The last row is the one already in view, so the page won't ask again.
+    if (!added.length) void askForViewTags('after');
     return true;
 }
 
 /**
- * @param {ViewTagList} state
- * @returns {Promise<boolean>}
- */
-async function loadViewTagsBefore(state) {
-    if (state.beforeFirstId === null || state.dragging) return false;
-
-    /** @type {string | null} */
-    let afterId = null;
-    /** @type {string | null} */
-    let cursor = null;
-    for (;;) {
-        if (!state.trail.length) {
-            if (state.trailCut) return reloadViewTags(state);
-            break;
-        }
-        afterId = state.trail[state.trail.length - 1];
-        if (afterId === null) break;
-        const found = await viewTagCursorAfter(state, afterId);
-        if (found === undefined) return false;
-        if (found !== null) {
-            cursor = found;
-            break;
-        }
-        state.trail.pop();
-        afterId = null;
-    }
-
-    const tagPage = await queryViewTags(state, { cursor, pageSize: VIEW_TAG_PAGE_SIZE });
-    if (!tagPage || tagPage === 'invalid-cursor') return false;
-    state.trail.pop();
-
-    const listRows = viewTagListRows(state);
-    const listed = new Set(listRows.map((_, el) => el.id).get());
-    const reachesRows = tagPage.rows.findIndex(row => listed.has(row?.id));
-    const reachesFirst = reachesRows !== -1 || tagPage.rows.at(-1)?.id === state.beforeFirstId;
-    state.beforeFirstId = afterId;
-    if (!reachesFirst) {
-        const rows = makeViewTagRows(tagPage);
-        state.rows = [...state.rows.filter(row => row.pinned), ...rows];
-        publishViewTagList(state);
-        state.endCursor = tagPage.cursor;
-    } else {
-        const before = reachesRows === -1 ? tagPage.rows : tagPage.rows.slice(0, reachesRows);
-        const rows = makeViewTagRows({ ...tagPage, rows: before }, id => !listed.has(id));
-        changeViewTagRowsInPlace(state, listRows[0], () => {
-            state.rows = [...state.rows.filter(row => row.pinned), ...rows, ...listedViewTags(state)];
-            publishViewTagList(state);
-        });
-        const all = viewTagListRows(state);
-        if (all.length > VIEW_TAG_MAX_ROWS) {
-            const removed = new Set(all.slice(VIEW_TAG_MAX_ROWS).map((_, el) => el.id).get());
-            state.rows = state.rows.filter(row => !removed.has(row.id));
-            publishViewTagList(state);
-            state.endCursor = undefined;
-        }
-    }
-    await syncPinnedViewTags(state);
-    setViewTagStatus(state, state.endCursor === null ? 'end' : '');
-    return true;
-}
-
-/**
+ * Reads the loaded rows again from the start, as many as are loaded (at most VIEW_TAG_MAX_PAGE_SIZE).
  * @param {ViewTagList} state
  * @returns {Promise<boolean>}
  */
 async function refreshViewTags(state) {
-    if (isViewTagListInUse(state)) {
-        state.stale = true;
-        return false;
-    }
-
-    /** @type {string | null} */
-    let cursor = null;
-    if (state.beforeFirstId !== null) {
-        const found = await viewTagCursorAfter(state, state.beforeFirstId);
-        if (found === undefined) return false;
-        if (found === null) return reloadViewTags(state);
-        cursor = found;
-    }
-    const onScreen = viewTagListRows(state).map((_, el) => el.id).get();
-    const pageSize = Math.min(VIEW_TAG_MAX_PAGE_SIZE, Math.max(VIEW_TAG_PAGE_SIZE, onScreen.length));
-    const tagPage = await queryViewTags(state, { cursor, pageSize });
+    const loaded = listedViewTags(state).map(row => row.id);
+    const pageSize = Math.min(VIEW_TAG_MAX_PAGE_SIZE, Math.max(VIEW_TAG_PAGE_SIZE, loaded.length));
+    const tagPage = await queryViewTags(state, { pageSize });
     if (!tagPage || tagPage === 'invalid-cursor') return false;
-    if (isViewTagListInUse(state)) {
-        state.stale = true;
-        return false;
-    }
-    state.stale = false;
 
-    mergeServerTagDefinitions(tagPage.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
-    const pageIds = tagPage.rows.filter(row => isTagObject(row) && tagsStore.has(row.id)).map(row => row.id);
-    if (pageIds.length === onScreen.length && pageIds.every((id, i) => id === onScreen[i])) {
-        for (const id of pageIds) {
-            const row = state.rows.find(row => row.id === id);
-            if (row) row.count = viewTagCountText(tagPage, id);
-        }
-    } else {
-        const scroller = viewTagScroller(state);
-        const scrollTop = scroller?.scrollTop;
-        const rows = makeViewTagRows(tagPage);
-        state.rows = [...state.rows.filter(row => row.pinned), ...rows];
-        publishViewTagList(state);
-        if (scroller) scroller.scrollTop = scrollTop;
-    }
+    const rows = makeViewTagRows(tagPage);
+    state.rows = [...state.rows.filter(row => row.pinned), ...rows];
     state.endCursor = tagPage.cursor;
     state.emptyCappedPages = 0;
     await syncPinnedViewTags(state);
@@ -3981,7 +3753,7 @@ async function refreshViewTags(state) {
 }
 
 /**
- * @param {string} kind
+ * @param {'reload' | 'refresh' | 'after'} kind
  * @returns {Promise<void>}
  */
 function askForViewTags(kind) {
@@ -3992,37 +3764,10 @@ function askForViewTags(kind) {
     state.chain = state.chain.then(async () => {
         state.queued.delete(kind);
         if (viewTagList !== state) return;
-        const loaders = { reload: reloadViewTags, refresh: refreshViewTags, after: loadViewTagsAfter, before: loadViewTagsBefore };
-        const mayHaveMore = await loaders[kind](state);
-        if (mayHaveMore && viewTagList === state) recheckViewTagEdges(state);
+        const loaders = { reload: reloadViewTags, refresh: refreshViewTags, after: loadViewTagsAfter };
+        await loaders[kind](state);
     }).catch(error => console.error('Manage Tags: read failed:', error));
     return state.chain;
-}
-
-/**
- * @param {ViewTagList} state
- */
-function recheckViewTagEdges(state) {
-    if (!state.observer) return;
-    for (const edge of [state.topEdge[0], state.status[0]]) {
-        state.observer.unobserve(edge);
-        state.observer.observe(edge);
-    }
-}
-
-/**
- * @param {ViewTagList} state
- */
-function watchViewTagEdges(state) {
-    if (state.observer || viewTagList !== state) return;
-    state.observer = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            askForViewTags(entry.target === state.status[0] ? 'after' : 'before');
-        }
-    }, { root: viewTagScroller(state), rootMargin: '600px 0px' });
-    state.observer.observe(state.topEdge[0]);
-    state.observer.observe(state.status[0]);
 }
 
 function reloadViewTagList() {
@@ -4036,23 +3781,15 @@ function refreshViewTagList() {
 }
 
 /**
+ * Keeps a tag created or renamed here in the list, pinned above the rest while its own place isn't loaded.
  * @param {string} id
- * @param {object} [options]
- * @param {boolean} [options.scrollTo]
  */
-async function showOwnTagInViewList(id, { scrollTo = false } = {}) {
+async function showOwnTagInViewList(id) {
     const state = viewTagList;
     if (!state) return;
-    const rowOf = () => state.container.children(`.tag_view_item[id="${id}"]`);
-    const placeBefore = rowOf().index();
     state.ownIds.add(id);
     if (state.ownIds.size > VIEW_TAG_PINNED_MAX) state.ownIds.delete(state.ownIds.values().next().value);
     await refreshViewTagList();
-    if (viewTagList !== state) return;
-
-    const row = rowOf();
-    if (scrollTo) row[0]?.scrollIntoView({ block: 'nearest' });
-    if (row.length && row.index() !== placeBefore) flashHighlight(row);
 }
 
 /**

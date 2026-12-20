@@ -1,3 +1,4 @@
+import { openTagManager, searchTags, tagList, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, stateCharacterListSettings } from './frontent-test-utils.js';
 
@@ -72,9 +73,8 @@ async function holds(page, id) {
  */
 async function openTagManagementOn(page, term) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
-    await page.locator('#tag_view_search').fill(term);
+    await openTagManager(page);
+    await searchTags(page, term);
 }
 
 const SWEEP_TIMEOUT_MS = 10000;
@@ -105,11 +105,11 @@ test.describe('tagsStore unloading', () => {
         await expect.poll(() => holds(page, carried)).toBe(true);
 
         await openTagManagementOn(page, 'letgo-shown');
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${listedTag}"]`)).toBeVisible();
+        await expect(tagRow(page, listedTag)).toBeVisible();
         expect(await holds(page, listedTag)).toBe(true);
 
-        await page.locator('dialog[open]', { has: page.locator('#tag_view_list') }).locator('.popup-button-ok').click();
-        await expect(page.locator('#tag_view_list')).toHaveCount(0);
+        await page.getByRole('tab', { name: 'Tags', exact: true }).getByRole('button', { name: 'Close tab', exact: true }).click();
+        await expect(tagList(page)).toHaveCount(0);
         await expect.poll(() => holds(page, listedTag), { timeout: SWEEP_TIMEOUT_MS }).toBe(false);
         expect(await holds(page, carried)).toBe(true);
     });

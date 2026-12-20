@@ -1,3 +1,4 @@
+import { assignedTag } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, cacheCharacters, cacheGroups, stateCharacterListSettings } from './frontent-test-utils.js';
 
@@ -140,13 +141,13 @@ test.describe('/api/tags/assignment-changes from another tab', () => {
 
             expect(await api(other, '/api/tags/assign', { id: avatar, tagId })).toEqual({ result: 'ok', assigned: tagId, reason: null, defined: true });
             await expect.poll(() => cachedTagIds(page, avatar), { timeout: 15000 }).toEqual([tagId]);
-            await expect(page.locator(`#tagList .tag[id="${tagId}"]`)).toHaveCount(1);
+            await expect(assignedTag(page.locator('#tags_div'), tagId)).toHaveCount(1);
             expect(await page.evaluate(avatar => window['stTest'].context().characters.find(c => c.avatar === avatar).tag_ids === window['__tagIds'], avatar)).toBe(true);
             expect(await listShown(page)).toBe(false);
 
             await api(other, '/api/tags/unassign', { id: avatar, tagId });
             await expect.poll(() => cachedTagIds(page, avatar), { timeout: 15000 }).toEqual([]);
-            await expect(page.locator(`#tagList .tag[id="${tagId}"]`)).toHaveCount(0);
+            await expect(assignedTag(page.locator('#tags_div'), tagId)).toHaveCount(0);
         } finally {
             await close();
         }
@@ -293,7 +294,7 @@ test.describe('/api/tags/assignment-changes from another tab', () => {
             await expect(toast).toContainText(`'${merged}' was deleted and merged into '${target}', so TagAssignOtherTabsDeleted got '${target}'.`);
             await expect(toast).toContainText(`'${gone}' was not added to TagAssignOtherTabsDeleted: the tag was deleted.`);
             expect(await cachedDefinitions()).toBe(0);
-            await expect(page.locator(`#tagList .tag[id="${merged}"], #tagList .tag[id="${gone}"]`)).toHaveCount(0);
+            await expect(assignedTag(page.locator('#tags_div'), merged).or(assignedTag(page.locator('#tags_div'), gone))).toHaveCount(0);
             expect(await cachedTagIds(page, avatar)).toEqual((await api(page, '/api/tags/for', { ids: [avatar] }))[avatar]);
         } finally {
             await close();

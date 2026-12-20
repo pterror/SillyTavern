@@ -1,4 +1,4 @@
-import { chooseTagSort } from './tag-manager-utils.js';
+import { chooseTagSort, listedTagIds, openTagManager, searchTags, tagList, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
@@ -92,37 +92,35 @@ async function pageMatchesServerOrders(page, ids) {
  */
 async function openTagManagement(page, mode, term) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
     await chooseTagSort(page, mode);
-    await page.locator('#tag_view_search').fill(term);
-}
-
-/** @param {import('@playwright/test').Page} page */
-function visibleOrder(page) {
-    return page.locator('#tag_view_list .tag_view_item').evaluateAll(rows => rows.map(row => row.id));
+    await searchTags(page, term);
 }
 
 /**
+ * Drags tag `id` by the pointer onto the upper half of tag `aboveId`'s row, or, with none, a little and back.
  * @param {import('@playwright/test').Page} page
  * @param {string} id
  * @param {string} [aboveId]
  */
 async function drag(page, id, aboveId) {
-    const from = await page.locator(`.tag_view_item[id="${id}"] .drag-handle`).boundingBox();
+    const from = await tagRow(page, id).boundingBox();
     const x = from.x + from.width / 2;
     const y = from.y + from.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     if (aboveId) {
-        const to = await page.locator(`.tag_view_item[id="${aboveId}"]`).boundingBox();
-        await page.mouse.move(x, to.y + 2, { steps: 12 });
+        const to = await tagRow(page, aboveId).boundingBox();
+        await page.mouse.move(x, to.y + 4, { steps: 12 });
     } else {
         await page.mouse.move(x + 6, y, { steps: 3 });
         await page.mouse.move(x, y, { steps: 3 });
     }
     await page.mouse.up();
 }
+
+/** @param {import('@playwright/test').Page} page */
+const order = page => page.getByRole('combobox', { name: 'Order', exact: true });
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -140,10 +138,10 @@ function recordTagWrites(page) {
     return writes;
 }
 
-test.describe('tag manager .drag-handle reorder', () => {
+test.describe('tag manager reorder', () => {
     test.setTimeout(180000);
 
-    test('sends one /api/tags/move per ArrowUp and keeps handle focus', async ({ browser, page }) => {
+    test('sends one /api/tags/move per Alt+ArrowUp and keeps the moved tag focused', async ({ browser, page }) => {
         const [a, b, c] = ['a', 'b', 'c'].map(letter => `drag-${letter}`);
         await elsewhere(browser, async other => {
             await createTag(other, a, 9501);
@@ -152,19 +150,20 @@ test.describe('tag manager .drag-handle reorder', () => {
         });
         await loadApp(page);
         await openTagManagement(page, 'manual', 'drag');
-        await expect.poll(() => visibleOrder(page)).toEqual([a, b, c]);
+        await expect.poll(() => listedTagIds(page)).toEqual([a, b, c]);
         const writes = recordTagWrites(page);
-        const handle = page.locator(`.tag_view_item[id="${c}"] .drag-handle`);
-        await handle.focus();
-        await handle.press('ArrowUp');
-        await expect.poll(() => visibleOrder(page)).toEqual([a, c, b]);
-        await expect(page.locator('.tag_view_list_tags')).toHaveAttribute('aria-busy', 'false');
-        await expect(handle).toBeFocused();
-        await handle.press('ArrowUp');
-        await expect.poll(() => visibleOrder(page)).toEqual([c, a, b]);
-        await expect(page.locator('.tag_view_list_tags')).toHaveAttribute('aria-busy', 'false');
-        await expect(handle).toBeFocused();
-        await handle.press('ArrowUp');
+        await tagRow(page, c).click();
+        const list = tagList(page);
+        const active = () => list.evaluate(list => document.getElementById(list.getAttribute('aria-activedescendant') ?? '')?.querySelector('[data-item]')?.getAttribute('data-item'));
+        await list.press('Alt+ArrowUp');
+        await expect.poll(() => listedTagIds(page)).toEqual([a, c, b]);
+        await expect(page.locator('[data-kit=collection]')).not.toHaveAttribute('aria-busy', 'true');
+        await expect(list).toBeFocused();
+        expect(await active()).toBe(c);
+        await list.press('Alt+ArrowUp');
+        await expect.poll(() => listedTagIds(page)).toEqual([c, a, b]);
+        await expect(page.locator('[data-kit=collection]')).not.toHaveAttribute('aria-busy', 'true');
+        await list.press('Alt+ArrowUp');
         expect(writes).toEqual([
             { path: '/api/tags/move', body: { id: c, before: b } },
             { path: '/api/tags/move', body: { id: c, before: a } },
@@ -180,21 +179,18 @@ test.describe('tag manager .drag-handle reorder', () => {
         });
         await loadApp(page);
         await openTagManagement(page, 'manual', 'drag');
-        await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
+        await expect.poll(() => listedTagIds(page)).toEqual([a, b]);
         const writes = recordTagWrites(page);
-        const from = await page.locator(`.tag_view_item[id="${b}"] .drag-handle`).boundingBox();
-        const to = await page.locator(`.tag_view_item[id="${a}"]`).boundingBox();
+        const from = await tagRow(page, b).boundingBox();
+        const to = await tagRow(page, a).boundingBox();
         await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
         await page.mouse.down();
-        await page.mouse.move(from.x + from.width / 2, to.y + 2, { steps: 8 });
-        await expect(page.locator('[data-reorder-dragging]')).toHaveCount(1);
-        await expect(page.locator('[data-reorder-before]')).toHaveAttribute('id', a);
+        await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 8 });
         await page.keyboard.press('Escape');
         await page.mouse.up();
-        await expect(page.locator('[data-reorder-dragging], [data-reorder-before]')).toHaveCount(0);
-        await expect(page.locator('#tag_view_list')).toBeVisible();
+        await expect(tagList(page)).toBeVisible();
         expect(writes).toEqual([]);
-        expect(await visibleOrder(page)).toEqual([a, b]);
+        expect(await listedTagIds(page)).toEqual([a, b]);
     });
 
     test('sends one /api/tags/move in manual mode and keeps tags not in tagsStore', async ({ browser, page }) => {
@@ -209,7 +205,7 @@ test.describe('tag manager .drag-handle reorder', () => {
         await elsewhere(browser, other => createTag(other, z, 9004));
 
         await openTagManagement(page, 'manual', 'drag');
-        await expect.poll(() => visibleOrder(page)).toEqual([a, b, c, z]);
+        await expect.poll(() => listedTagIds(page)).toEqual([a, b, c, z]);
         const writes = recordTagWrites(page);
 
         await drag(page, c, a);
@@ -218,8 +214,8 @@ test.describe('tag manager .drag-handle reorder', () => {
         expect(writes).toEqual([{ path: '/api/tags/move', body: { id: c, before: a } }]);
         expect((await api(page, '/api/tags/by-ids', { ids: [z] })).tags.map(tag => tag.id)).toEqual([z]);
         await expect.poll(() => pageMatchesServerOrders(page, [a, b, c]), { timeout: 30000 }).toBe(true);
-        expect(await visibleOrder(page)).toEqual([c, a, b, z]);
-        await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
+        expect(await listedTagIds(page)).toEqual([c, a, b, z]);
+        await expect(order(page)).toHaveText(/Your order/);
     });
 
     test('reverts and warns on a move before a deleted tag', async ({ browser, page }) => {
@@ -233,15 +229,15 @@ test.describe('tag manager .drag-handle reorder', () => {
         await cutOffTagChanges(page);
 
         await openTagManagement(page, 'manual', 'drag');
-        await expect.poll(() => visibleOrder(page)).toEqual([a, b, c]);
+        await expect.poll(() => listedTagIds(page)).toEqual([a, b, c]);
         await elsewhere(browser, other => api(other, '/api/tags/delete', { id: b }).then(() => {}));
 
         await drag(page, c, b);
 
         await expect(page.locator('#toast-container .toast-warning').filter({ hasText: `"${b}" was deleted` })).toBeVisible({ timeout: 30000 });
-        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([a, c]);
+        await expect.poll(() => listedTagIds(page), { timeout: 30000 }).toEqual([a, c]);
         expect(await serverManualOrder(page, [a, c])).toEqual([a, c]);
-        await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
+        await expect(order(page)).toHaveText(/Your order/);
     });
 
     test('reverts and shows an error on a failed /api/tags/move', async ({ browser, page }) => {
@@ -254,12 +250,12 @@ test.describe('tag manager .drag-handle reorder', () => {
         await page.route('**/api/tags/move', route => route.fulfill({ status: 500 }));
 
         await openTagManagement(page, 'manual', 'drag');
-        await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
+        await expect.poll(() => listedTagIds(page)).toEqual([a, b]);
 
         await drag(page, b, a);
 
         await expect(page.locator('#toast-container .toast-error').filter({ hasText: 'The order is unchanged' })).toBeVisible({ timeout: 30000 });
-        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([a, b]);
+        await expect.poll(() => listedTagIds(page), { timeout: 30000 }).toEqual([a, b]);
         expect(await serverManualOrder(page, [a, b])).toEqual([a, b]);
     });
 
@@ -273,15 +269,15 @@ test.describe('tag manager .drag-handle reorder', () => {
         await loadApp(page);
 
         await openTagManagement(page, 'alphabetical', 'drag');
-        await expect.poll(() => visibleOrder(page)).toEqual([a, b, c]);
+        await expect.poll(() => listedTagIds(page)).toEqual([a, b, c]);
         const writes = recordTagWrites(page);
 
         await drag(page, c, a);
 
-        await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual', { timeout: 30000 });
+        await expect(order(page)).toHaveText(/Your order/, { timeout: 30000 });
         expect(writes).toEqual([{ path: '/api/tags/reorder', body: { id: c, before: a, mode: 'alphabetical' } }]);
         await expect.poll(() => serverManualOrder(page, [a, b, c]), { timeout: 60000 }).toEqual([c, a, b]);
         await expect.poll(() => pageMatchesServerOrders(page, [a, b, c]), { timeout: 60000 }).toBe(true);
-        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([c, a, b]);
+        await expect.poll(() => listedTagIds(page), { timeout: 30000 }).toEqual([c, a, b]);
     });
 });

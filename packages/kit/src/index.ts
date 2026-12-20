@@ -1,5 +1,6 @@
 // The kit as app code sees it: every component hands out a View, and every prop that reaches the screen is a Text.
 import { Button as DrawButton } from './button.tsx';
+import { Checkbox as DrawCheckbox } from './checkbox.tsx';
 import { ChipsField as DrawChipsField } from './chips-field.tsx';
 import { Collection as DrawCollection } from './collection.tsx';
 import { ColorField as DrawColorField } from './color-field.tsx';
@@ -55,6 +56,7 @@ export const Form: typeof Api.Form = component(DrawForm);
 
 export const Field: typeof Api.Field = component(DrawField);
 export const Switch: typeof Api.Switch = component(DrawSwitch);
+export const Checkbox: typeof Api.Checkbox = component(DrawCheckbox);
 export const TextField: typeof Api.TextField = component(DrawTextField);
 export const NumberField: typeof Api.NumberField = component(DrawNumberField);
 export const RangeField: typeof Api.RangeField = component(DrawRangeField);

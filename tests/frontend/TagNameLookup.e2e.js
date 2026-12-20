@@ -1,3 +1,4 @@
+import { assignedTag, retype, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
@@ -54,8 +55,17 @@ async function createUncachedTags(page, list) {
  */
 async function openNewCharacter(page, name) {
     const avatar = await createCharacterWithInfoOpen(page, name);
-    await page.locator('#tagInput').waitFor({ state: 'visible', timeout: 10000 });
+    await tagsField(page).waitFor({ state: 'visible', timeout: 10000 });
     return avatar;
+}
+
+/**
+ * The options the character's tags field offers now.
+ * @param {import('@playwright/test').Page} page
+ */
+async function suggestions(page) {
+    const field = tagsField(page);
+    return page.locator(`[id="${await field.getAttribute('aria-controls')}"]`).getByRole('option');
 }
 
 /**
@@ -68,13 +78,10 @@ async function suggestionsFor(page, text) {
         && response.request().postDataJSON()?.filter?.contains === text.trim());
     const lookedUp = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/by-names'
         && response.request().postDataJSON()?.names?.[0] === text);
-    await expect(async () => {
-        await page.locator('#tagInput').fill(text);
-        await expect(page.locator('#tagInput')).toHaveValue(text, { timeout: 500 });
-    }).toPass({ timeout: 30000 });
+    await retype(tagsField(page), text);
     await Promise.all([searched, lookedUp]);
     await page.waitForTimeout(300);
-    return page.locator('.st-autocomplete-menu:visible [role="option"]').allInnerTexts();
+    return (await suggestions(page)).allInnerTexts();
 }
 
 /**
@@ -113,7 +120,7 @@ test.describe('server tag name lookup', () => {
         expect(await suggestionsFor(page, 'bra Stripes')).toEqual(['bra Stripes', 'Zebra Stripes']);
 
         const assigned = page.waitForRequest(request => request.url().endsWith('/api/tags/assign'));
-        await page.locator('.st-autocomplete-menu [role="option"]').getByText('Zebra Stripes', { exact: true }).click();
+        await (await suggestions(page)).filter({ hasText: /^Zebra Stripes$/ }).click();
         expect((await assigned).postDataJSON()).toEqual(expect.objectContaining({ id: avatar, tagId: 'zebra' }));
         await expect.poll(() => serverTagsOf(page, avatar)).toEqual(['zebra']);
         expect(creates).toEqual([]);
@@ -127,9 +134,9 @@ test.describe('server tag name lookup', () => {
 
         expect(await suggestionsFor(page, name.toLowerCase())).toEqual([name]);
         const assigned = page.waitForResponse(response => response.url().endsWith('/api/tags/assign'));
-        await page.locator('.st-autocomplete-menu [role="option"]').getByText(name, { exact: true }).click();
+        await (await suggestions(page)).getByText(name, { exact: true }).click();
         await assigned;
-        await expect(page.locator('#tagList .tag[id="exact"]')).toBeVisible();
+        await expect(assignedTag(page.locator('#tags_div'), name)).toBeVisible();
 
         expect(await suggestionsFor(page, name)).toEqual([]);
         expect(await serverTagsOf(page, avatar)).toEqual(['exact']);

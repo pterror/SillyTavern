@@ -1,4 +1,4 @@
-import { For, Show, createMemo } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { FullListbox } from '@pterror/interact-solid/2/full-listbox';
 import { held } from './change.ts';
@@ -7,7 +7,8 @@ import { Look } from './name.tsx';
 import { TextView, useTextString } from './text.tsx';
 import type { CollectionProps, ItemProps, Placement } from './api.ts';
 
-// An item's height in CSS pixels: the list is windowed by it, so every item draws one line.
+// An item's height in CSS pixels: the list is windowed by it, so every item draws one line. style.css sizes the
+// listbox by it too.
 const ROW_HEIGHT = 32;
 
 type Interval = {
@@ -33,9 +34,10 @@ export function placementOf(
     return { id, placement };
 }
 
-function ItemView(props: { item: ItemProps }): JSX.Element {
+// `data-item`: the item's id, its identity for tests.
+function ItemView(props: { id: string; item: ItemProps }): JSX.Element {
     return (
-        <span data-part="item">
+        <span data-part="item" data-item={props.id}>
             <span data-part="title">
                 <Show when={props.item.look} fallback={<TextView text={props.item.title} />}>
                     {(thing) => (
@@ -73,12 +75,37 @@ export function Collection(props: CollectionProps): JSX.Element {
     const string = useTextString();
     const control = createSettle();
     const items = createMemo(() => new Map(props.items.map((id) => [id, props.item(id)])));
-    const last = () => props.items.at(-1);
-    const drawn = (id: string) => {
-        if (id === last() && props.onLoadMore !== undefined) queueMicrotask(() => props.onLoadMore?.());
+    // How many times each item is drawn now: the window draws only those in view.
+    const [drawn, setDrawn] = createSignal<ReadonlyMap<string, number>>(new Map(), { equals: false });
+    const count = (id: string, by: number) => {
+        queueMicrotask(() =>
+            setDrawn((now) => {
+                const next = new Map(now);
+                const times = (next.get(id) ?? 0) + by;
+                if (times > 0) next.set(id, times);
+                else next.delete(id);
+                return next;
+            }),
+        );
     };
+    // Asked again whenever the last item is in view and onLoadMore is given: after a load, or when the app gives
+    // onLoadMore back.
+    createEffect(
+        () => {
+            const end = props.items.at(-1);
+            const more = props.onLoadMore;
+            return end !== undefined && more !== undefined && drawn().has(end) ? more : undefined;
+        },
+        (more) => {
+            more?.();
+        },
+    );
     return (
-        <div data-kit="collection" aria-busy={control.busy() ? 'true' : undefined}>
+        <div
+            data-kit="collection"
+            aria-busy={control.busy() ? 'true' : undefined}
+            style={{ '--st-collection-rows': String(props.items.length) }}
+        >
             <FullListbox
                 {...{
                     get items() {
@@ -99,8 +126,9 @@ export function Collection(props: CollectionProps): JSX.Element {
                     },
                     item: (id: string | number) => {
                         const key = String(id);
-                        drawn(key);
-                        return <Show when={items().get(key)}>{(item) => <ItemView item={item()} />}</Show>;
+                        count(key, 1);
+                        onCleanup(() => count(key, -1));
+                        return <Show when={items().get(key)}>{(item) => <ItemView id={key} item={item()} />}</Show>;
                     },
                     onSelectedChange: (next: readonly Interval[]) => {
                         const chosen = next.findLast((interval) => interval.selected)?.to;

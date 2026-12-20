@@ -3,11 +3,13 @@
     "private": true,
     "type": "module",
     "exports": {
+        "./protocol": "./protocol.ts",
         "./page": "./page/index.ts"
     },
     "dependencies": {
         "@solidjs/web": "2.0.0",
-        "@st/page": "workspace:*",
+        "@st/kit": "workspace:*",
+        "@st/protocol": "workspace:*",
         "solid-js": "2.0.0"
     },
     "devDependencies": {

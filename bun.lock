@@ -69,6 +69,7 @@
         "@st/settings": "workspace:*",
         "@st/swipes": "workspace:*",
         "@st/tabs": "workspace:*",
+        "@st/tags": "workspace:*",
         "@st/usage-stats": "workspace:*",
         "@st/worldbuilding": "workspace:*",
         "archiver": "^7.0.1",
@@ -363,7 +364,8 @@
       "name": "@st/tags",
       "dependencies": {
         "@solidjs/web": "2.0.0",
-        "@st/page": "workspace:*",
+        "@st/kit": "workspace:*",
+        "@st/protocol": "workspace:*",
         "solid-js": "2.0.0",
       },
       "devDependencies": {

@@ -1,3 +1,4 @@
+import { chooseTag, openTagManager } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
@@ -78,8 +79,7 @@ async function withSetupPage(browser, fn) {
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
 }
 
 /**
@@ -127,10 +127,12 @@ test.describe('rejected tag save', () => {
 
         const reread = page.waitForRequest(r => new URL(r.url()).pathname === '/api/tags/for'
             && r.postDataJSON()?.ids?.includes(fixture.card));
-        const name = page.locator(`#tag_view_list .tag_view_item[id="${fixture.deleted}"] .tag_view_name`);
+        await chooseTag(page, fixture.deleted);
+        const name = page.getByRole('textbox', { name: 'Name', exact: true });
         await name.click();
+        await name.press('End');
         await name.pressSequentially('x');
-        await page.keyboard.press('Enter');
+        await name.press('Enter');
         await reread;
 
         await expect.poll(() => pageTag(page, fixture.deleted), { timeout: 30000 }).toBeNull();
@@ -157,7 +159,7 @@ test.describe('rejected tag save', () => {
             await route.continue();
         });
 
-        await page.locator('#tag_view_list .tag_view_create').click();
+        await page.getByRole('button', { name: 'New tag', exact: true }).click();
         await expect.poll(() => pageCreated, { timeout: 30000 }).not.toBeNull();
         const { id, sentFilterState } = /** @type {{ id: string, sentFilterState: boolean }} */ (pageCreated);
         expect(sentFilterState).toBe(false);

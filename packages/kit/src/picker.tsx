@@ -79,7 +79,9 @@ export function Picker(props: PickerProps): JSX.Element {
     const typed = createMemo(() => {
         const trimmed = query().trim();
         if (props.onTyped === undefined || trimmed === '') return null;
-        return options().some((option) => string(option.label) === trimmed) ? null : trimmed;
+        // An option named as typed, but for case and accents, is what was meant: no "Use" for it.
+        const same = (label: string) => label.localeCompare(trimmed, undefined, { sensitivity: 'base' }) === 0;
+        return options().some((option) => same(string(option.label))) ? null : trimmed;
     });
     const chosen = (): readonly string[] =>
         props.multiple === true ? props.value : props.value === null ? [] : [props.value];

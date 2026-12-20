@@ -90,14 +90,15 @@ test('Collection moves the active item by Alt+Arrow, shows the order while the m
     await vi.waitFor(() => expect(m.host.querySelector('[role=alert]')).not.toBe(null));
 });
 
-test('Dialog is a named modal; Escape closes it through onClose', async () => {
+test('Dialog is a named modal; what it focuses as it opens takes keys; Escape closes it through onClose', async () => {
     const closed = vi.fn();
+    const pressed = vi.fn();
     const m = mounted(() =>
         toElement(
             view(Dialog, {
                 title: text`Delete tag`,
                 onClose: closed,
-                actions: view(Button, { label: text`Delete`, tone: 'danger', onPress: () => undefined }),
+                actions: view(Button, { label: text`Delete`, tone: 'danger', onPress: pressed }),
                 children: view(Name, { name: 'Fantasy' as Data, thing: 'tag:1' }),
             }),
         ),
@@ -107,6 +108,10 @@ test('Dialog is a named modal; Escape closes it through onClose', async () => {
     expect(nameOf(dialog)).toBe('Delete tag');
     expect(dialog.querySelector('[data-thing="tag:1"]')?.textContent).toBe('Fantasy');
     expect(dialog.querySelector('button')?.textContent).toContain('Delete');
+    await vi.waitFor(() => expect(document.activeElement).toBe(dialog.querySelector('button')));
+    await new Promise((done) => requestAnimationFrame(done));
+    press(dialog.querySelector('button')!, 'Enter');
+    await vi.waitFor(() => expect(pressed).toHaveBeenCalled());
     press(dialog, 'Escape');
     await vi.waitFor(() => expect(closed).toHaveBeenCalled());
     m.dispose();

@@ -1,8 +1,6 @@
-import { chooseTagSort } from './tag-manager-utils.js';
+import { chooseTag, chooseTagSort, listedTagIds, openTagManager, retype, searchTags, tagDetail, tagList, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
-
-const MAX_ROWS = 300;
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -85,62 +83,16 @@ async function createCharacter(page, name) {
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} term
- */
-async function search(page, term) {
-    const responded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
-        && response.request().postDataJSON()?.filter?.contains === term);
-    await page.locator('#tag_view_search').fill(term);
-    await responded;
-    await expect(page.locator('#tag_view_list .tag_view_list_status')).not.toHaveAttribute('data-status', 'loading');
-}
-
-/**
- * @param {import('@playwright/test').Page} page
  * @param {'manual' | 'alphabetical' | 'by_entries'} mode
  * @param {string} term
  */
 async function openTagManagement(page, mode, term) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
     await chooseTagSort(page, mode);
-    await search(page, term);
+    await searchTags(page, term);
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @returns {Promise<string[]>}
- */
-function visibleOrder(page) {
-    return page.locator('#tag_view_list .tag_view_item').evaluateAll(rows => rows.map(row => row.id));
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} id
- */
-function row(page, id) {
-    return page.locator(`#tag_view_list .tag_view_item[id="${id}"]`);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} id
- * @param {'end' | 'start'} toward
- */
-async function scrollUntilRendered(page, id, toward) {
-    await expect.poll(async () => {
-        const count = await page.locator('#tag_view_list .tag_view_item').count();
-        expect(count).toBeLessThanOrEqual(MAX_ROWS);
-        if (await row(page, id).count()) return true;
-        await page.evaluate((toward) => {
-            const rows = document.querySelectorAll('#tag_view_list .tag_view_item');
-            rows[toward === 'end' ? rows.length - 1 : 0]?.scrollIntoView();
-        }, toward);
-        return false;
-    }, { timeout: 60000, intervals: [200] }).toBe(true);
-}
 
 /**
  * @param {number} n
@@ -151,27 +103,17 @@ const pad = n => String(n).padStart(3, '0');
 test.describe('paged Manage Tags', () => {
     test.setTimeout(180000);
 
-    test('reaches every tag by scrolling in server order', async ({ browser, page }) => {
+    test('loads every tag forward as the list scrolls, in server order, keeping the loaded rows', async ({ browser, page }) => {
         const prefix = 'paged';
         const ids = Array.from({ length: 350 }, (_, i) => `${prefix}-${pad(i)}`);
         await elsewhere(browser, other => createTags(other, ids, 20000));
         await loadApp(page);
 
         await openTagManagement(page, 'manual', prefix);
-        await expect(row(page, ids[0])).toBeVisible();
-        expect((await visibleOrder(page)).length).toBeLessThanOrEqual(MAX_ROWS);
-        await expect(row(page, ids[349])).toHaveCount(0);
-
-        await scrollUntilRendered(page, ids[349], 'end');
-        const atEnd = await visibleOrder(page);
-        expect(atEnd.length).toBeLessThanOrEqual(MAX_ROWS);
-        expect(atEnd).toEqual(ids.slice(350 - atEnd.length));
-        await expect(row(page, ids[0])).toHaveCount(0);
-
-        await scrollUntilRendered(page, ids[0], 'start');
-        const atStart = await visibleOrder(page);
-        expect(atStart.length).toBeLessThanOrEqual(MAX_ROWS);
-        expect(atStart).toEqual(ids.slice(0, atStart.length));
+        await expect(tagRow(page, ids[0])).toBeVisible();
+        // The first page is loaded; the windowed list draws only the rows in view.
+        expect(await tagList(page).getByRole('option').count()).toBeLessThan(100);
+        await expect.poll(() => listedTagIds(page), { timeout: 60000 }).toEqual(ids);
     });
 
     test('finds a tag past the first page by search', async ({ browser, page }) => {
@@ -188,20 +130,20 @@ test.describe('paged Manage Tags', () => {
         await loadApp(page);
 
         await openTagManagement(page, 'manual', `${prefix}-217`);
-        await expect.poll(() => visibleOrder(page)).toEqual([ids[217]]);
+        await expect.poll(() => listedTagIds(page)).toEqual([ids[217]]);
 
         for (const mode of /** @type {const} */ (['manual', 'alphabetical', 'by_entries'])) {
             const responded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
                 && response.request().postDataJSON()?.filter?.contains === prefix && response.request().postDataJSON()?.sort?.field === mode);
             await chooseTagSort(page, mode);
-            await page.locator('#tag_view_search').fill(prefix);
+            await retype(page.getByRole('searchbox', { name: 'Search tags', exact: true }), prefix);
             await responded;
             const { rows } = await api(page, '/api/tags/query', { filter: { contains: prefix }, sort: { field: mode }, pageSize: 100 });
             const pageIds = rows.map(tag => tag.id);
             expect(pageIds.length).toBe(100);
-            await expect.poll(async () => (await visibleOrder(page)).slice(0, 100), { message: mode }).toEqual(pageIds);
+            await expect.poll(async () => (await listedTagIds(page)).slice(0, 100), { message: mode, timeout: 30000 }).toEqual(pageIds);
         }
-        expect((await visibleOrder(page))[0]).toBe(ids[200]);
+        expect((await listedTagIds(page))[0]).toBe(ids[200]);
     });
 
     test('shows server usage counts and updates them on assignment changes', async ({ browser, page }) => {
@@ -209,7 +151,7 @@ test.describe('paged Manage Tags', () => {
         const [a, b] = [`${prefix}-a`, `${prefix}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 40000));
         await loadApp(page);
-        const counter = (/** @type {string} */ id) => row(page, id).locator('.tag_view_counter_value');
+        const counter = (/** @type {string} */ id) => tagRow(page, id).locator('[data-part=meta]');
 
         await page.route('**/api/tags/assignment-changes', route => route.fulfill({ status: 500 }));
         const card = await elsewhere(browser, async (other) => {
@@ -234,10 +176,10 @@ test.describe('paged Manage Tags', () => {
         await loadApp(page);
 
         await openTagManagement(page, 'alphabetical', prefix);
-        await expect.poll(() => visibleOrder(page)).toEqual([a, c]);
+        await expect.poll(() => listedTagIds(page)).toEqual([a, c]);
 
         await elsewhere(browser, other => createTags(other, [`${prefix}-b`], 50010));
-        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([a, `${prefix}-b`, c]);
+        await expect.poll(() => listedTagIds(page), { timeout: 30000 }).toEqual([a, `${prefix}-b`, c]);
     });
 
     test('pins new tags created with freeName', async ({ browser, page }) => {
@@ -247,7 +189,7 @@ test.describe('paged Manage Tags', () => {
         await loadApp(page);
 
         await openTagManagement(page, 'manual', prefix);
-        await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
+        await expect.poll(() => listedTagIds(page)).toEqual([a, b]);
 
         /** @type {any[]} */
         const creates = [];
@@ -256,10 +198,12 @@ test.describe('paged Manage Tags', () => {
         });
         const newNames = [];
         for (let i = 0; i < 2; i++) {
-            await page.locator('#tag_view_list .tag_view_create').click();
-            await expect(page.locator('#tag_view_list .tag_view_item_pinned')).toHaveCount(i + 1, { timeout: 30000 });
-            const kept = page.locator('#tag_view_list .tag_view_item_pinned').nth(i);
-            newNames.push(await kept.locator('.tag_view_name').innerText());
+            await page.getByRole('button', { name: 'New tag', exact: true }).click();
+            const kept = tagList(page).getByRole('option').filter({ hasText: 'Kept at the top' });
+            await expect(kept).toHaveCount(i + 1, { timeout: 30000 });
+            const name = page.getByRole('textbox', { name: 'Name', exact: true });
+            await expect(name).toHaveValue(/^New Tag/);
+            newNames.push(await name.inputValue());
         }
         expect(creates.map(body => ({ name: body.tag.name, freeName: body.freeName, hasOrder: 'sort_order' in body.tag })))
             .toEqual([{ name: 'New Tag', freeName: true, hasOrder: false }, { name: 'New Tag', freeName: true, hasOrder: false }]);
@@ -267,14 +211,14 @@ test.describe('paged Manage Tags', () => {
         expect(newNames[1]).toMatch(/^New Tag #\d+$/);
         expect(newNames[1]).not.toBe(newNames[0]);
 
-        const order = await visibleOrder(page);
+        const order = await listedTagIds(page);
         expect(order.slice(2)).toEqual([a, b]);
         const stored = (await api(page, '/api/tags/by-ids', { ids: order.slice(0, 2) })).tags;
         expect(stored.map(tag => tag.name).sort()).toEqual([...newNames].sort());
         expect(stored.every(tag => typeof tag.sort_order === 'number')).toBe(true);
 
-        await page.locator('#tag_view_search').fill(`${prefix}-a`);
-        await expect.poll(() => visibleOrder(page)).toEqual([a]);
+        await retype(page.getByRole('searchbox', { name: 'Search tags', exact: true }), `${prefix}-a`);
+        await expect.poll(() => listedTagIds(page)).toEqual([a]);
     });
 
     test('shows empty, failed and pending states', async ({ browser, page }) => {
@@ -282,32 +226,30 @@ test.describe('paged Manage Tags', () => {
         const [a, b] = [`${prefix}-a`, `${prefix}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 80000));
         await loadApp(page);
-        const status = page.locator('#tag_view_list .tag_view_list_status');
-
         await openTagManagement(page, 'manual', `${prefix}-nothing-has-this`);
-        await expect(status).toHaveText('No tags match the search.');
-        await expect.poll(() => visibleOrder(page)).toEqual([]);
+        await expect(page.getByText('No tags match the search.')).toBeVisible();
+        await expect.poll(() => listedTagIds(page)).toEqual([]);
 
         await page.route('**/api/tags/query', route => route.fulfill({ status: 500 }));
-        await page.locator('#tag_view_search').fill(prefix);
-        await expect(status).toContainText('The tags could not be loaded.');
+        await retype(page.getByRole('searchbox', { name: 'Search tags', exact: true }), prefix);
+        await expect(page.getByText('The tags could not be loaded.')).toBeVisible();
         await page.unroute('**/api/tags/query');
-        await status.locator('.menu_button').click();
-        await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
+        await page.getByRole('button', { name: 'Try again', exact: true }).click();
+        await expect.poll(() => listedTagIds(page)).toEqual([a, b]);
 
         let cutShort = 0;
         await page.route('**/api/tags/query', (route) => {
             cutShort++;
             return route.fulfill({ json: { rows: [], cursor: 'a-cursor-the-server-never-made', more: true, counts: {}, approximate: [] } });
         });
-        await page.locator('#tag_view_search').fill(`${prefix}-`);
-        await expect(status).toContainText('No tag found yet among the ones looked at so far.', { timeout: 30000 });
+        await retype(page.getByRole('searchbox', { name: 'Search tags', exact: true }), `${prefix}-`);
+        await expect(page.getByText('No tag found yet among the ones looked at so far.')).toBeVisible({ timeout: 30000 });
         expect(cutShort).toBe(6);
         await page.waitForTimeout(1500);
         expect(cutShort).toBe(6);
         await page.unroute('**/api/tags/query');
-        await status.locator('.menu_button').click();
-        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([a, b]);
+        await page.getByRole('button', { name: 'Keep looking', exact: true }).click();
+        await expect.poll(() => listedTagIds(page), { timeout: 30000 }).toEqual([a, b]);
     });
 
     test('keeps a renamed tag in view', async ({ browser, page }) => {
@@ -317,17 +259,17 @@ test.describe('paged Manage Tags', () => {
         await loadApp(page);
 
         await openTagManagement(page, 'alphabetical', prefix);
-        await expect(row(page, ids[0])).toBeVisible();
-        await expect(row(page, ids[129])).toHaveCount(0);
+        await expect(tagRow(page, ids[0])).toBeVisible();
+        await expect(tagRow(page, ids[129])).toHaveCount(0);
 
-        const name = row(page, ids[0]).locator('.tag_view_name');
-        await name.click();
-        await name.fill('zzzz renamed');
+        await chooseTag(page, ids[0]);
+        const name = tagDetail(page, ids[0]).getByRole('textbox', { name: 'Name', exact: true });
+        await retype(name, 'zzzz renamed');
         await name.press('Enter');
 
-        await expect(row(page, ids[0])).toHaveClass(/tag_view_item_pinned/, { timeout: 30000 });
-        await expect(name).toHaveText('zzzz renamed');
-        expect((await visibleOrder(page)).slice(0, 2)).toEqual([ids[0], ids[1]]);
+        await expect(tagRow(page, ids[0])).toContainText('Kept at the top', { timeout: 30000 });
+        await expect(tagRow(page, ids[0]).locator('[data-part=title]')).toHaveText('zzzz renamed');
+        expect((await listedTagIds(page)).slice(0, 2)).toEqual([ids[0], ids[1]]);
         expect((await api(page, '/api/tags/by-ids', { ids: [ids[0]] })).tags[0].name).toBe('zzzz renamed');
     });
 });

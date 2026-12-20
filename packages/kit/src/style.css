@@ -134,6 +134,19 @@
         container-type: inline-size;
     }
 
+    /* A page whose body is a split fills its tab, and the split's panes scroll, not the page. */
+    [data-kit='page']:has(> [data-part='body'] > [data-kit='split']) {
+        flex: 1;
+        min-block-size: 0;
+    }
+
+    [data-kit='page'] > [data-part='body']:has(> [data-kit='split']) {
+        flex: 1;
+        min-block-size: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
     [data-kit='page'] > [data-part='header'],
     [data-kit='form'] > [data-part='actions'] {
         display: flex;
@@ -583,6 +596,45 @@
         padding-inline: var(--st-space-1);
         border: var(--st-hairline) solid var(--st-border);
         border-radius: var(--st-radius);
+    }
+
+    /* The listbox scrolls itself and draws only the options in view, which are placed absolutely within it: it is as
+       tall as its items up to 60vh, and in a split's list pane it fills the height the pane leaves it. */
+    [data-kit='collection'] {
+        --st-collection-rows: 0;
+        display: flex;
+        flex-direction: column;
+        min-block-size: 0;
+    }
+
+    [data-kit='collection'] > [role='listbox'] {
+        position: relative;
+        flex: 0 1 auto;
+        block-size: min(calc(var(--st-collection-rows) * 32px), 60vh);
+    }
+
+    [data-kit='split'] > [data-part='panes'] > [data-part='list'] {
+        display: flex;
+        flex-direction: column;
+    }
+
+    [data-kit='split'] > [data-part='panes'] > [data-part='list'] > [data-kit='stack'] {
+        flex: 1;
+        min-block-size: 0;
+    }
+
+    [data-kit='split'] > [data-part='panes'] > [data-part='list'] > [data-kit='stack'] > [data-kit='collection'] {
+        flex: 1;
+    }
+
+    [data-kit='split']
+        > [data-part='panes']
+        > [data-part='list']
+        > [data-kit='stack']
+        > [data-kit='collection']
+        > [role='listbox'] {
+        flex: 1;
+        block-size: auto;
     }
 
     [data-kit='collection'] [data-part='title'] {

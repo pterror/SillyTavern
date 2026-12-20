@@ -1,3 +1,4 @@
+import { openTagManager, tagList, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
@@ -64,8 +65,7 @@ async function withSetupPage(browser, fn) {
 /** @param {import('@playwright/test').Page} page */
 async function openTagManagement(page) {
     await openCharactersPage(page);
-    await page.locator('.rm_tag_filter .manageTags:visible').first().click();
-    await page.locator('#tag_view_list .tag_view_prune').waitFor({ state: 'visible', timeout: 10000 });
+    await openTagManager(page);
 }
 
 test.describe('tag prune', () => {
@@ -79,20 +79,20 @@ test.describe('tag prune', () => {
         page.on('request', request => {
             if (new URL(request.url()).pathname === '/api/tags/prune') writes.push(request.postDataJSON());
         });
-        await page.locator('#tag_view_list .tag_view_prune').click();
-        const dialog = page.locator('dialog.popup', { hasText: 'Prune 1 tags' });
+        await page.getByRole('button', { name: 'Remove unused tags', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Remove unused tags', exact: true }).filter({ hasText: '1 tags are on no character or group.' });
         await expect(dialog).toBeVisible();
-        await dialog.locator('.popup-button-cancel').click();
+        await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
         await expect(dialog).toBeHidden();
         expect(writes).toEqual([]);
-        await expect(page.locator('#tag_view_list')).toBeVisible();
+        await expect(tagList(page)).toBeVisible();
     });
 
     test('reports partial failure when a later batch fails', async ({ browser, page }) => {
         const id = await withSetupPage(browser, setup => createTag(setup, 'partial'));
         await loadApp(page);
         await openTagManagement(page);
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toBeVisible();
+        await expect(tagRow(page, id)).toBeVisible();
         await page.route('**/api/tags/unused-count', route => route.fulfill({ json: { count: 501 } }));
         let batches = 0;
         await page.route('**/api/tags/prune', async route => {
@@ -106,11 +106,11 @@ test.describe('tag prune', () => {
             expect(response.ok()).toBe(true);
             await route.fulfill({ json: { deleted: [id], more: true } });
         });
-        await page.locator('#tag_view_list .tag_view_prune').click();
-        const dialog = page.locator('dialog.popup', { hasText: 'Prune 501 tags' });
-        await dialog.locator('.popup-button-ok').click();
+        await page.getByRole('button', { name: 'Remove unused tags', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Remove unused tags', exact: true });
+        await dialog.getByRole('button', { name: 'Remove 501 tags', exact: true }).click();
         await expect(page.locator('.toast-error', { hasText: 'Pruning unused tags failed partway. Some unused tags may remain.' })).toBeVisible();
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toHaveCount(0);
+        await expect(tagRow(page, id)).toHaveCount(0);
         expect(batches).toBe(2);
         expect((await api(page, '/api/tags/by-ids', { ids: [id] })).tags).toEqual([]);
     });

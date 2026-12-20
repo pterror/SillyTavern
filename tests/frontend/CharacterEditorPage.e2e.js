@@ -1,3 +1,4 @@
+import { assignedTag, pickTag, tagsField } from './tag-manager-utils.js';
 import path from 'node:path';
 import { test, expect } from './fixtures.js';
 import { charactersButton, openCharactersPage, testSetup } from './frontent-test-utils.js';
@@ -499,11 +500,8 @@ test.describe('character editor page', () => {
         await expect(editor(page).locator('.character-editor-panel[data-tab="description"] .character-editor-count'))
             .toContainText('tokens');
 
-        const tagInput = editor(page).locator('.character-editor-tags input');
-        await tagInput.click();
-        await tagInput.fill('outlaw');
-        await page.locator('.st-autocomplete-menu:visible [role="option"]').first().click();
-        await expect(editor(page).locator('.character-editor-tags')).toContainText('outlaw');
+        await pickTag(tagsField(page, editor(page)), 'outlaw');
+        await expect(assignedTag(editor(page), 'outlaw')).toBeVisible();
         await expect.poll(() => page.evaluate(async (avatar) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
@@ -816,11 +814,8 @@ test.describe('character editor page: new character', () => {
         await page.keyboard.type('Again.');
         await expect(pagerOf(page).locator('.character-editor-greeting-total')).toHaveText('/ 2');
 
-        const tagInput = editor(page).locator('.character-editor-tags input');
-        await tagInput.click();
-        await tagInput.fill('minstrel');
-        await page.locator('.st-autocomplete-menu:visible [role="option"]').first().click();
-        await expect(editor(page).locator('.character-editor-tags')).toContainText('minstrel');
+        await pickTag(tagsField(page, editor(page)), 'minstrel');
+        await expect(assignedTag(editor(page), 'minstrel')).toBeVisible();
 
         const chooser = page.waitForEvent('filechooser');
         await editor(page).locator('.character-editor-avatar-button').click();
