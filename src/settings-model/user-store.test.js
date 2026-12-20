@@ -220,7 +220,8 @@ test('stores the presets with the model', async () => {
     delete file.rep_pen_size;
     assert.deepEqual(sectionFile('preset.textgenerationwebui', singlesOf(deterministic)), file);
     const azure = presets.find((/** @type {any} */ p) => p.name === 'Azure');
-    const { name, ...theme } = /** @type {Record<string, any>} */ (shippedFiles('theme').find(f => f.name === 'Azure')).file;
+    // `chat_width`: upstream's percentage chat width; no setting holds it since `theme/chat_width_max` became the one width.
+    const { name, chat_width: _percent, ...theme } = /** @type {Record<string, any>} */ (shippedFiles('theme').find(f => f.name === 'Azure')).file;
     assert.equal(name, 'Azure');
     assert.deepEqual(sectionFile('theme', singlesOf(azure)), theme);
 });
