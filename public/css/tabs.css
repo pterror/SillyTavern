@@ -188,9 +188,10 @@ body.tabIconsOnly .tab-strip-tab {
     min-width: 0;
 }
 
-/* Chat tab: square character or group avatar in place of the icon. */
-.tab-strip-avatar.avatar,
-.tab-strip-avatar.missing-avatar {
+/* Chat tab: square character or group avatar in place of the icon. `.tab-strip` outranks the avatar style's
+   `body.big-avatars .avatar` (toggle-dependent.css), which applies to every `.avatar`. */
+.tab-strip .tab-strip-avatar.avatar,
+.tab-strip .tab-strip-avatar.missing-avatar {
     --tab-avatar-size: 24px;
     flex: 0 0 var(--tab-avatar-size);
     width: var(--tab-avatar-size);
@@ -199,14 +200,14 @@ body.tabIconsOnly .tab-strip-tab {
     overflow: hidden;
 }
 
-.tab-strip-avatar.avatar img {
+.tab-strip .tab-strip-avatar.avatar img {
     border: none;
     border-radius: 0;
     box-shadow: none;
 }
 
 /* Collage images are sized by group-avatars.css. */
-.tab-strip-avatar.avatar:not(.avatar_collage) img {
+.tab-strip .tab-strip-avatar.avatar:not(.avatar_collage) img {
     width: var(--tab-avatar-size);
     height: var(--tab-avatar-size);
 }
