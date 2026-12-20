@@ -259,7 +259,7 @@ test('a pick lists its source’s options by label and sets the chosen value', a
     );
 });
 
-test('a pick takes a typed value: set as it is, saved by a source that edits, never offered for a secret', async () => {
+test('a pick takes a typed value, but a secret pick searches its saved keys by label and takes a new key masked', async () => {
     const options = [{ value: 'qwen-7b', label: data('Qwen 7B') }];
     const live: LiveView = {
         picks: {
@@ -286,10 +286,23 @@ test('a pick takes a typed value: set as it is, saved by a source that edits, ne
             payload: { setting: 'connection/model', level: 'user', value: 'mistral-large' },
         }),
     );
-    const key = fieldOf(host, 'connection/secret').querySelector('[role=combobox]')!;
-    type(key, 'sk-abc');
+    const secret = fieldOf(host, 'connection/secret');
+    const saved = secret.querySelector('[role=combobox]')!;
+    expect(nameOf(saved)).toBe('API key');
+    type(saved, 'sk-abc');
     await settle();
-    expect(byRole(fieldOf(host, 'connection/secret'), 'option')).toEqual([]);
+    expect(byRole(secret, 'option')).toEqual([]);
+    const key = secret.querySelector<HTMLInputElement>('input[type=password]')!;
+    expect(nameOf(key)).toBe('New key');
+    type(key, 'sk-abc');
+    press(key, 'Enter');
+    await vi.waitFor(() =>
+        expect(sent.at(-1)).toEqual({
+            type: 'settings.pick.create',
+            payload: { setting: 'connection/secret', level: 'user', value: 'sk-abc' },
+        }),
+    );
+    await vi.waitFor(() => expect(key.value).toBe(''));
 });
 
 test('a typed value of a pick whose source edits is saved by the source', async () => {

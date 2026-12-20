@@ -120,15 +120,16 @@ function controlOf(
         case 'pick': {
             const options = () =>
                 (state.pick()?.options ?? []).map((option) => ({ id: option.value, label: text`${option.label}` }));
-            // TODO: a secret's typing is masked and never matched against options; until interact's combobox can
-            // mask its field, a secret pick takes no typed value.
+            const secret = () => state.pick()?.secret === true;
+            // A secret is never matched against the options: the Picker searches the saved keys by label, and a new
+            // one is typed masked beside it, saved by the source, which then sets it.
             const onTyped = (many: boolean) => {
                 const list = state.pick();
                 if (list === undefined || list.secret) return undefined;
                 if (list.edits) return state.create;
                 return many ? (typed: string) => state.set([...asList(state.value()), typed]) : state.set;
             };
-            return control.many ? (
+            const picker = control.many ? (
                 <Picker
                     multiple
                     options={options()}
@@ -146,6 +147,19 @@ function controlOf(
                     onTyped={onTyped(false)}
                 />
             );
+            return [
+                picker,
+                <Show when={secret() && state.pick()?.edits === true}>
+                    <TextField
+                        kind="secret"
+                        label={text`New key`}
+                        placeholder={text`New key`}
+                        value=""
+                        disabled={state.disabled()}
+                        onChange={state.create}
+                    />
+                </Show>,
+            ];
         }
         case 'editor': {
             const Editor = editorOf(control.of);
