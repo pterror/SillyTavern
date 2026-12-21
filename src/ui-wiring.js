@@ -293,7 +293,6 @@ const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 
 /** Settings routes outside the UI actions, with the views their writes change. @type {[RegExp, string[]][]} */
 const OLD_WRITES = [
-    [/^\/api\/presets\/(save|rename|delete|save-partial)$/, SETTINGS_VIEWS],
     [/^\/api\/settings\/(save|save-partial)$/, [...SETTINGS_VIEWS, ...WORLD_LIST_VIEWS]],
 ];
 
