@@ -6,17 +6,3 @@ export const THEME_FIELDS = Object.freeze([
     'chat_width_max', 'custom_css', 'reduced_motion',
     'media_display', 'expand_message_actions',
 ]);
-
-/** CSS variable each theme color setting sets, by setting name; its default comes from the setting. */
-export const THEME_VARIABLES = Object.freeze({
-    'theme/main_text_color': '--SmartThemeBodyColor',
-    'theme/italics_text_color': '--SmartThemeEmColor',
-    'theme/underline_text_color': '--SmartThemeUnderlineColor',
-    'theme/quote_text_color': '--SmartThemeQuoteColor',
-    'theme/blur_tint_color': '--SmartThemeBlurTintColor',
-    'theme/chat_tint_color': '--SmartThemeChatTintColor',
-    'theme/user_mes_blur_tint_color': '--SmartThemeUserMesBlurTintColor',
-    'theme/bot_mes_blur_tint_color': '--SmartThemeBotMesBlurTintColor',
-    'theme/shadow_color': '--SmartThemeShadowColor',
-    'theme/border_color': '--SmartThemeBorderColor',
-});

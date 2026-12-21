@@ -72,9 +72,9 @@ const SWITCH = 'on:preset:';
 const CONVERTER_SESSION = 'convert-settings-statements';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
 const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
-/** Theme color settings (those with a CSS variable), which the page's color pickers wrote when shown. */
-const { THEME_VARIABLES } = await import('../public/scripts/theme-fields.js');
-const COLORS = Object.keys(THEME_VARIABLES);
+/** Theme color settings (color settings with a token), which the page's color pickers wrote when shown. */
+const { SETTINGS } = await import('../packages/features/settings/settings-index.js');
+const COLORS = Object.keys(SETTINGS).filter(name => SETTINGS[name].control?.kind === 'color' && SETTINGS[name].token !== undefined);
 
 /** @param {any} v a stored value */
 const valueOf = v => (v.text !== undefined ? v.text : JSON.parse(v.json));

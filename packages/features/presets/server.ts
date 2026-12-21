@@ -36,7 +36,8 @@ export type Ports = {
 };
 
 export function presetsFeature(ports: Ports) {
-    const changed = { changed: [VIEW, 'settings'] };
+    // The settings feature's views that read presets: the settings page's, and the token settings' (TOKENS_VIEW).
+    const changed = { changed: [VIEW, 'settings', 'settings.tokens'] };
     const atDefaults = { rejected: 'Defaults can’t be changed.' };
     const written = (refused: string | null) => (refused === null ? changed : { rejected: refused });
     return defineFeature({

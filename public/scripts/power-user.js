@@ -315,51 +315,25 @@ function applyChatWidth() {
     $('#chat_width_max').val(power_user.chat_width_max);
 }
 
-/** @param {string} [type] */
+/**
+ * What derives from the theme colors outside CSS. The colors' own custom properties are set by the composition root,
+ * from each setting's `token`.
+ * @param {string} [type]
+ */
 function applyThemeColor(type) {
     if (type === undefined) {
         for (const picker of themeColorPickers) applyThemeColor(picker.type);
         return;
     }
     if (type === 'main') {
-        document.documentElement.style.setProperty('--SmartThemeBodyColor', power_user.main_text_color);
         const color = power_user.main_text_color.split('(')[1].split(')')[0].split(',');
         document.documentElement.style.setProperty('--SmartThemeCheckboxBgColorR', color[0]);
         document.documentElement.style.setProperty('--SmartThemeCheckboxBgColorG', color[1]);
         document.documentElement.style.setProperty('--SmartThemeCheckboxBgColorB', color[2]);
         document.documentElement.style.setProperty('--SmartThemeCheckboxBgColorA', color[3]);
     }
-    if (type === 'italics') {
-        document.documentElement.style.setProperty('--SmartThemeEmColor', power_user.italics_text_color);
-    }
-    if (type === 'underline') {
-        document.documentElement.style.setProperty('--SmartThemeUnderlineColor', power_user.underline_text_color);
-    }
-    if (type === 'quote') {
-        document.documentElement.style.setProperty('--SmartThemeQuoteColor', power_user.quote_text_color);
-    }
-    /*     if (type === 'fastUIBG') {
-            document.documentElement.style.setProperty('--SmartThemeFastUIBGColor', power_user.fastui_bg_color);
-        } */
     if (type === 'blurTint') {
-        let metaThemeColor = document.querySelector('meta[name=theme-color]');
-        document.documentElement.style.setProperty('--SmartThemeBlurTintColor', power_user.blur_tint_color);
-        metaThemeColor.setAttribute('content', power_user.blur_tint_color);
-    }
-    if (type === 'chatTint') {
-        document.documentElement.style.setProperty('--SmartThemeChatTintColor', power_user.chat_tint_color);
-    }
-    if (type === 'userMesBlurTint') {
-        document.documentElement.style.setProperty('--SmartThemeUserMesBlurTintColor', power_user.user_mes_blur_tint_color);
-    }
-    if (type === 'botMesBlurTint') {
-        document.documentElement.style.setProperty('--SmartThemeBotMesBlurTintColor', power_user.bot_mes_blur_tint_color);
-    }
-    if (type === 'shadow') {
-        document.documentElement.style.setProperty('--SmartThemeShadowColor', power_user.shadow_color);
-    }
-    if (type === 'border') {
-        document.documentElement.style.setProperty('--SmartThemeBorderColor', power_user.border_color);
+        document.querySelector('meta[name=theme-color]').setAttribute('content', power_user.blur_tint_color);
     }
 }
 
@@ -376,23 +350,13 @@ function applyCustomCSS() {
     style.innerHTML = power_user.custom_css;
 }
 
+// `--shadowWidth` and `--fontScale` are set by the composition root, from each setting's `token`.
 function applyShadowWidth() {
-    document.documentElement.style.setProperty('--shadowWidth', String(power_user.shadow_width));
     $('#shadow_width_counter').val(power_user.shadow_width);
     $('#shadow_width').val(power_user.shadow_width);
 }
 
-function applyFontScale(type) {
-    //this is to allow forced setting on page load, theme swap, etc
-    if (type === 'forced') {
-        document.documentElement.style.setProperty('--fontScale', String(power_user.font_scale));
-    } else {
-        //this is to prevent the slider from updating page in real time
-        $('#font_scale').off('mouseup touchend').on('mouseup touchend', () => {
-            document.documentElement.style.setProperty('--fontScale', String(power_user.font_scale));
-        });
-    }
-
+function applyFontScale() {
     $('#font_scale_counter').val(power_user.font_scale);
     $('#font_scale').val(power_user.font_scale);
 }
@@ -481,7 +445,7 @@ export function themeFromServer(theme) {
         {
             key: 'font_scale',
             action: () => {
-                applyFontScale('forced');
+                applyFontScale();
             },
         },
         {
@@ -577,7 +541,7 @@ async function showDebugMenu() {
 
 export function applyPowerUserSettings() {
     switchMessageActions();
-    applyFontScale('forced');
+    applyFontScale();
     applyThemeColor();
     applyMacroColors(macroColorsOf(power_user.macro_colors));
     applyChatWidth();
@@ -1283,11 +1247,10 @@ jQuery(() => {
     bindPageControl(STREAMING_FPS, '#streaming_fps', 30, { counter: '#streaming_fps_counter' });
     bindPageControl(STREAM_FADE_IN, '#stream_fade_in', false);
 
-    $('input[name="font_scale"]').on('input', async function (e, data) {
-        const applyMode = data?.forced ? 'forced' : 'normal';
+    $('input[name="font_scale"]').on('input', async function () {
         power_user.font_scale = Number($(this).val());
         $('#font_scale_counter').val(power_user.font_scale);
-        applyFontScale(applyMode);
+        applyFontScale();
         saveSettingsDebounced('power_user.font_scale');
     });
 

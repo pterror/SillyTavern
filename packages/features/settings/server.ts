@@ -1,6 +1,7 @@
 import {
     FIELDS,
     LIVE_VIEW,
+    TOKENS_VIEW,
     VIEW,
     DEFAULT_RANGE,
     FULL_RANGE,
@@ -15,6 +16,7 @@ import {
     errorOf,
     pageFieldOf,
     positionOf,
+    tokenOf,
 } from './protocol.ts';
 import type {
     ConnectionStatus,
@@ -31,6 +33,7 @@ import type {
     Range,
     SamplerSelect,
     SettingsView,
+    TokensView,
     Statement,
 } from './protocol.ts';
 import { SETTINGS } from './settings-index.js';
@@ -355,6 +358,17 @@ export function settingsFeature(
             : { from: level, to: level };
     };
 
+    const readTokens = async (context: ViewContext): Promise<TokensView> => {
+        const { values } = await ports.view(context, await ownerOf(context), FULL_RANGE);
+        const resolved = { ...ports.defaults(), ...values };
+        const tokens: TokensView = {};
+        for (const [name, schema] of Object.entries(SETTINGS)) {
+            const token = tokenOf(schema, resolved[name]);
+            if (token !== null) tokens[token.property] = token.value;
+        }
+        return tokens;
+    };
+
     const read = async (context: ViewContext): Promise<SettingsView> => {
         const owner = await ownerOf(context);
         const { range, levels } = await presentRange(context);
@@ -552,21 +566,21 @@ export function settingsFeature(
     const edited = (context: ViewContext, refused: string | null): ActionResult => {
         if (refused !== null) return { rejected: refused };
         results.delete(context.user.handle);
-        return { changed: [VIEW, LIVE_VIEW] };
+        return { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW] };
     };
 
-    const changed: ActionResult = { changed: [VIEW, LIVE_VIEW] };
+    const changed: ActionResult = { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW] };
     const written = (refused: string | null): ActionResult => (refused === null ? changed : { rejected: refused });
     // Statement edits can switch presets and move settings between places, so `followRange` views change too.
     const restated = (refused: string | null): ActionResult =>
-        refused === null ? { changed: [VIEW, LIVE_VIEW, ...followRange] } : { rejected: refused };
+        refused === null ? { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW, ...followRange] } : { rejected: refused };
     // A write at a preset's level restates the preset, which `followRange` views (the presets list) read.
     const writtenAt = (level: Level) => (isPresetLevel(level) ? restated : written);
 
     const feature = defineFeature({
         schemas: actions,
-        views: { [VIEW]: read, [LIVE_VIEW]: readLive },
-        followChat: [VIEW, LIVE_VIEW],
+        views: { [VIEW]: read, [LIVE_VIEW]: readLive, [TOKENS_VIEW]: readTokens },
+        followChat: [VIEW, LIVE_VIEW, TOKENS_VIEW],
         actions: {
             'settings.set': async (context, { setting, level, value }) => {
                 const field = fieldOfSetting(setting);
@@ -709,7 +723,9 @@ export function settingsFeature(
                     level.slice('preset:'.length),
                     on,
                 );
-                return refused === null ? { changed: [VIEW, LIVE_VIEW, ...followRange] } : { rejected: refused };
+                return refused === null
+                    ? { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW, ...followRange] }
+                    : { rejected: refused };
             },
             'settings.live.recheck': async (context, { force }) => {
                 results.delete(context.user.handle);
@@ -755,7 +771,7 @@ export function settingsFeature(
                 if (positionOf(range.from, levels) > positionOf(range.to, levels))
                     return { rejected: 'The range must go from a broader level to a narrower one.' };
                 await ports.setViewState(context, RANGE_STATE, range);
-                return { changed: [VIEW, LIVE_VIEW, ...followRange] };
+                return { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW, ...followRange] };
             },
         },
     });

@@ -38,8 +38,8 @@ const PROFILE_CHOICE = 's:profile';
 const CONVERTER_SESSION = 'convert-settings-statements';
 const PLACE_TYPES = [TYPE.tabView, TYPE.device, TYPE.book, TYPE.character, TYPE.group];
 const TYPE_NAMES = new Map(Object.entries(TYPE).map(([name, code]) => [code, name]));
-const { THEME_VARIABLES } = await import('../public/scripts/theme-fields.js');
-const COLORS = new Set(Object.keys(THEME_VARIABLES));
+const { SETTINGS: DECLARED } = await import('../packages/features/settings/settings-index.js');
+const COLORS = new Set(Object.keys(DECLARED).filter(name => DECLARED[name].control?.kind === 'color' && DECLARED[name].token !== undefined));
 
 /** @param {any} v */
 const valueOf = v => (v.text !== undefined ? v.text : JSON.parse(v.json));

@@ -220,6 +220,20 @@ export const SAMPLER_NAMES: readonly string[] = [
 export const VIEW = 'settings';
 // What the settings at the tab's range give from outside: `LiveView`.
 export const LIVE_VIEW = 'settings.live';
+// The custom properties the settings declaring a `token` set, resolved across all the tab's levels: `TokensView`.
+export const TOKENS_VIEW = 'settings.tokens';
+
+// By custom property, its value; a property whose setting resolves to nothing is left out.
+export type TokensView = Record<string, string>;
+
+/** The custom property `schema` declares as its `token`, and what it is set to for `value`; null leaves it unset. */
+export function tokenOf(schema: SettingData, value: unknown): { property: `--${string}`; value: string } | null {
+    if (!('token' in schema)) return null;
+    const property = schema.token;
+    if (typeof value === 'number' && Number.isFinite(value))
+        return { property, value: `${value}${schema.tokenUnit ?? ''}` };
+    return typeof value === 'string' && value !== '' ? { property, value } : null;
+}
 
 // `group`: the heading the option is listed under, in the order given.
 export type PickOption = { value: string; label: Data; group?: Data };

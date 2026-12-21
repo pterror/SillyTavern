@@ -286,6 +286,7 @@ export const { SETTINGS, PLACES } = collect([
     public_scripts_settings.THEME_SHADOW_WIDTH,
     public_scripts_settings.THEME_BORDER_COLOR,
     public_scripts_settings.THEME_FONT_SCALE,
+    public_scripts_settings.THEME_THUMBNAIL_SIZE,
     public_scripts_settings.THEME_CLIP_BEHIND_OVERLAYS,
     public_scripts_settings.THEME_AVATAR_STYLE,
     public_scripts_settings.THEME_CHAT_DISPLAY,

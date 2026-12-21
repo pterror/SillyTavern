@@ -88,7 +88,7 @@ test('creates, renames, imports and deletes in the list of every preset', async 
     const w = world();
     expect(await w.act('presets.all.create', { name: 'A' })).toHaveProperty('rejected');
     expect(await w.act('presets.all.create', { name: 'B', from: 'user' })).toEqual({
-        changed: ['presets', 'settings'],
+        changed: ['presets', 'settings', 'settings.tokens'],
     });
     expect(w.all().find((p) => p.name === 'B')?.settings).toEqual({ from: 'user' });
     await w.act('presets.all.create', { name: 'D', builtIn: 'instruct/ChatML' });
@@ -124,7 +124,7 @@ test("switches a preset on in the tab's chat and range, never at the defaults", 
 test('imports an upstream file as a preset it then shows, answering what was left out', async () => {
     const w = world();
     expect(await w.act('presets.upstream.import', { kind: 'instruct', name: 'Lossy', file: { a: 1 } })).toEqual({
-        changed: ['presets', 'settings'],
+        changed: ['presets', 'settings', 'settings.tokens'],
         outcome: { warnings: ['part left out'] },
     });
     expect(w.all().find((p) => p.name === 'Lossy')?.settings).toEqual({ a: 1 });

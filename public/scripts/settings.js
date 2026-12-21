@@ -2348,24 +2348,28 @@ export const REASONING_MAX_ADDITIONS = setting('reasoning/max_additions', {
     default: 1,
 });
 export const THEME_MAIN_TEXT_COLOR = setting('theme/main_text_color', {
+    token: '--SmartThemeBodyColor',
     label: text`Text`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(220, 220, 210, 1)',
 });
 export const THEME_ITALICS_TEXT_COLOR = setting('theme/italics_text_color', {
+    token: '--SmartThemeEmColor',
     label: text`Italics`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(145, 145, 145, 1)',
 });
 export const THEME_UNDERLINE_TEXT_COLOR = setting('theme/underline_text_color', {
+    token: '--SmartThemeUnderlineColor',
     label: text`Underlined text`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(188, 231, 207, 1)',
 });
 export const THEME_QUOTE_TEXT_COLOR = setting('theme/quote_text_color', {
+    token: '--SmartThemeQuoteColor',
     label: text`Quotes`,
     control: color(),
     tags: ['appearance', 'colors'],
@@ -2378,36 +2382,42 @@ export const THEME_MACRO_COLORS = setting('theme/macro_colors', {
     default: { scheme: 'spread', seed: 250, chroma: 0.14, overrides: {} },
 });
 export const THEME_BLUR_TINT_COLOR = setting('theme/blur_tint_color', {
+    token: '--SmartThemeBlurTintColor',
     label: text`Panels`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(23, 23, 23, 1)',
 });
 export const THEME_CHAT_TINT_COLOR = setting('theme/chat_tint_color', {
+    token: '--SmartThemeChatTintColor',
     label: text`Chat`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(23, 23, 23, 1)',
 });
 export const THEME_USER_MES_BLUR_TINT_COLOR = setting('theme/user_mes_blur_tint_color', {
+    token: '--SmartThemeUserMesBlurTintColor',
     label: text`Your messages`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(30, 30, 30, 0.9)',
 });
 export const THEME_BOT_MES_BLUR_TINT_COLOR = setting('theme/bot_mes_blur_tint_color', {
+    token: '--SmartThemeBotMesBlurTintColor',
     label: text`Character messages`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(30, 30, 30, 0.9)',
 });
 export const THEME_SHADOW_COLOR = setting('theme/shadow_color', {
+    token: '--SmartThemeShadowColor',
     label: text`Text shadow`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(0, 0, 0, 1)',
 });
 export const THEME_SHADOW_WIDTH = setting('theme/shadow_width', {
+    token: '--shadowWidth',
     label: text`Text shadow width`,
     control: range(0, 5, 1),
     tags: ['appearance', 'layout'],
@@ -2415,16 +2425,29 @@ export const THEME_SHADOW_WIDTH = setting('theme/shadow_width', {
     default: 2,
 });
 export const THEME_BORDER_COLOR = setting('theme/border_color', {
+    token: '--SmartThemeBorderColor',
     label: text`Borders`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(0, 0, 0, 0.5)',
 });
 export const THEME_FONT_SCALE = setting('theme/font_scale', {
+    token: '--fontScale',
     label: text`Text size`,
     control: range(0.5, 1.5, 0.01),
     tags: ['appearance', 'layout'],
     default: 1,
+});
+// Every picture grid's least picture width. Stored `background/tile_size` becomes it once
+// (scripts/convert-setting-values.mjs).
+export const THEME_THUMBNAIL_SIZE = setting('theme/thumbnail_size', {
+    token: '--st-thumbnail',
+    tokenUnit: 'px',
+    label: text`Picture size`,
+    control: range(60, 480, 1),
+    tags: ['appearance', 'layout'],
+    unit: text`px`,
+    default: 128,
 });
 export const THEME_CLIP_BEHIND_OVERLAYS = setting('theme/clip_behind_overlays', {
     label: text`Hide what is behind open panels`,

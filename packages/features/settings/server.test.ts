@@ -2,7 +2,16 @@ import type { ChatOwner } from '@st/protocol';
 import { data } from '@st/protocol/test-data';
 import * as v from 'valibot';
 import { LEVELS, LIMITS, actions, levelsIn, rangeWithin, samplerSelectOf, settingAtPath } from './protocol.ts';
-import type { HeldSettings, LiveView, Level, LevelRange, PresentLevel, SettingsView, Statement } from './protocol.ts';
+import type {
+    HeldSettings,
+    LiveView,
+    Level,
+    LevelRange,
+    PresentLevel,
+    SettingsView,
+    Statement,
+    TokensView,
+} from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { settingsFeature } from './server.ts';
 import type { LiveOptions, PickSource, Ports } from './server.ts';
@@ -151,6 +160,7 @@ function world(live: LiveOptions = {}) {
         upload: null,
     });
     const view = (session?: string) => feature.views['settings']!(context(session)) as Promise<SettingsView>;
+    const tokens = () => feature.views['settings.tokens']!(context()) as Promise<TokensView>;
     const act = (type: string, payload: unknown, session?: string) => feature.actions[type]!(context(session), payload);
     const parts = async (session?: string) => {
         const seen: LiveView[] = [];
@@ -158,7 +168,7 @@ function world(live: LiveOptions = {}) {
             seen.push(part);
         return seen;
     };
-    return { levels, writes, batches, switches, models, lists, connection, view, act, parts };
+    return { levels, writes, batches, switches, models, lists, connection, view, tokens, act, parts };
 }
 
 // Tab levels, plus the chat and owner levels when a chat is open. The tab reads preset p1.
@@ -201,7 +211,7 @@ test('counts levels over the whole chat', async () => {
 test("writes a set to the range's top level for the tab's chat", async () => {
     const w = world();
     expect(await w.act('settings.range', { from: 'default', to: 'character' })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     await w.act('settings.set', { setting: 'chat/temperature', level: 'character', value: 0.7 });
     expect(w.writes.at(-1)).toEqual({
@@ -218,7 +228,7 @@ test('writes a setting at the level given, falling back within the range, and th
     const w = world();
     await w.act('settings.range', { from: 'default', to: 'tab' });
     expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'character', value: 0.4 })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect(w.writes.at(-1)).toEqual({
         owner: { avatar: 'cara.png' },
@@ -262,7 +272,7 @@ test('rejects a context size past the locked limit until unlocked', async () => 
     });
     w.levels.user['max_context_unlocked'] = true;
     expect(await w.act('settings.set', { setting: 'max_context', level: 'user', value: big })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect((await w.view()).ranges['max_context']).toEqual(LIMITS.context.unlocked);
 });
@@ -320,7 +330,7 @@ test("resets to the app default at the range's top", async () => {
     const w = world();
     w.levels.user['chat/wi_format'] = 'mine {{worldInfo}}';
     expect(await w.act('settings.reset', { setting: 'chat/wi_format', level: 'user' })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect(w.writes.at(-1)).toMatchObject({ key: 'chat/wi_format', value: '{{worldInfo}}' });
 });
@@ -349,7 +359,9 @@ test('follows the text backend for top K off and mirostat modes', async () => {
 test('writes every sampler at once on neutralize', async () => {
     const w = world();
     w.connection.textType = 'vllm';
-    expect(await w.act('settings.neutralize', {})).toEqual({ changed: ['settings', 'settings.live'] });
+    expect(await w.act('settings.neutralize', {})).toEqual({
+        changed: ['settings', 'settings.live', 'settings.tokens'],
+    });
     expect(w.batches).toEqual([expect.any(Number)]);
     expect(w.batches[0]).toBeGreaterThan(40);
     expect(w.levels.user['text/top_k']).toBe(-1);
@@ -443,7 +455,9 @@ test('answers a write that has no place at the top level with why', async () => 
 
 test('fits the context to a model in one write', async () => {
     const w = world();
-    expect(await w.act('settings.fitContext', { size: 4096 })).toEqual({ changed: ['settings', 'settings.live'] });
+    expect(await w.act('settings.fitContext', { size: 4096 })).toEqual({
+        changed: ['settings', 'settings.live', 'settings.tokens'],
+    });
     expect(w.levels.user['max_context']).toBe(4096);
     expect(w.levels.user['max_context_unlocked']).toBeUndefined();
     await w.act('settings.fitContext', { size: 32768 });
@@ -506,7 +520,7 @@ test("resends dependent views when a tab's range changes", async () => {
     const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
     expect(await feature.tabRange(context)).toEqual({ from: 'default', to: 'user' });
     expect(await feature.actions['settings.range']!(context, { from: 'default', to: 'tab' })).toEqual({
-        changed: ['settings', 'settings.live', 'presets'],
+        changed: ['settings', 'settings.live', 'settings.tokens', 'presets'],
     });
     expect(await feature.tabRange(context)).toEqual({ from: 'default', to: 'tab' });
     expect(await feature.tabRange({ ...context, session: 's2' })).toEqual({ from: 'default', to: 'user' });
@@ -531,14 +545,14 @@ test('writes into a preset at its level, resending the views that follow the ran
         { followRange: ['presets'] },
     );
     const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
-    const changed = { changed: ['settings', 'settings.live', 'presets'] };
+    const changed = { changed: ['settings', 'settings.live', 'settings.tokens', 'presets'] };
     const at = { setting: 'chat/temperature', level: 'preset:p1' } as const;
     expect(await feature.actions['settings.set']!(context, { ...at, value: 0.5 })).toEqual(changed);
     expect(await feature.actions['settings.unset']!(context, at)).toEqual(changed);
     expect(await feature.actions['settings.reset']!(context, at)).toEqual(changed);
     expect(written.map((range) => range.to)).toEqual(['preset:p1', 'preset:p1', 'preset:p1']);
     expect(await feature.actions['settings.set']!(context, { ...at, level: 'user', value: 0.5 })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
 });
 
@@ -548,7 +562,7 @@ test('offers only the levels the tab has, and reads a range within them', async 
         rejected: 'This tab has no “Group” level.',
     });
     expect(await w.act('settings.range', { from: 'user', to: 'chat' })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     w.levels.chat['chat/temperature'] = 0.2;
     const view = await w.view();
@@ -579,7 +593,7 @@ test("switches a preset at the range's top level, resending the views that follo
     const w = world();
     await w.act('settings.range', { from: 'default', to: 'character' });
     expect(await w.act('settings.switch', { level: 'preset:p1', on: true })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect(w.switches).toEqual([{ range: { from: 'default', to: 'character' }, key: 'p1', on: true }]);
     expect(await w.act('settings.switch', { level: 'preset:gone', on: true })).toEqual({
@@ -606,7 +620,7 @@ test("states for a set at the range's top level, refusing a value one of its set
         await w.act('settings.statements.add', { statement: { set, aspect: 'value', value: 'warm' } }),
     ).toMatchObject({ rejected: expect.any(String) });
     expect(await w.act('settings.statements.add', { statement: { set, aspect: 'value', value: 0.9 } })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect(
         await w.act('settings.statements.add', { statement: { set, aspect: 'on:preset:p1', value: 'yes' } }),
@@ -615,7 +629,7 @@ test("states for a set at the range's top level, refusing a value one of its set
         await w.act('settings.statements.add', { statement: { set, aspect: 'meta:name', value: 'x' } }),
     ).toMatchObject({ rejected: expect.any(String) });
     expect(await w.act('settings.statements.add', { statement: { set, aspect: 'meta:tags', value: ['x'] } })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     const view = await w.view();
     expect(view.statements?.map((s) => s.aspect)).toEqual(['meta:tags', 'value']);
@@ -633,11 +647,11 @@ test('moves and removes a statement only on the list as it was shown', async () 
         rejected: expect.any(String),
     });
     expect(await w.act('settings.statements.move', { from: 0, to: 1, saw: first })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect(w.lists.user).toEqual([second, first]);
     expect(await w.act('settings.statements.remove', { at: 1, saw: first })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect(w.lists.user).toEqual([second]);
     await w.act('settings.range', { from: 'default', to: 'default' });
@@ -664,7 +678,7 @@ test("edits a preset's statements when named, not the range's top level", async 
     const w = world();
     const statement = { set: { key: 'name', equals: 'chat/temperature' }, aspect: 'value', value: 0.5 };
     expect(await w.act('settings.statements.add', { statement, level: 'preset:p1' })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect(w.lists['preset:p1']).toEqual([statement]);
     expect(w.lists['user']).toBeUndefined();
@@ -783,7 +797,7 @@ test('a source that edits saves a typed value and sets it, renames and removes, 
     Object.assign(w.connection, COMPATIBLE);
     await w.parts();
     expect(await w.act('settings.pick.create', { setting: 'connection/secret', level: 'user', value: 'b' })).toEqual({
-        changed: ['settings', 'settings.live'],
+        changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect(w.writes.at(-1)).toMatchObject({ key: 'connection/secret', value: 'id-b' });
     expect(await w.act('settings.pick.create', { setting: 'connection/secret', level: 'user', value: 'bad' })).toEqual({
@@ -791,7 +805,7 @@ test('a source that edits saves a typed value and sets it, renames and removes, 
     });
     expect(await w.act('settings.pick.rename', { setting: 'connection/secret', value: 'id-a', label: 'Home' })).toEqual(
         {
-            changed: ['settings', 'settings.live'],
+            changed: ['settings', 'settings.live', 'settings.tokens'],
         },
     );
     expect(await w.act('settings.pick.rename', { setting: 'connection/secret', value: 'id-x', label: 'X' })).toEqual({
@@ -822,4 +836,13 @@ test('a source is given the pick’s field, with the slot its declaration names'
     Object.assign(w.connection, { api: 'openai', source: 'openai', backend: 'openai', mode: 'chat' });
     await w.parts();
     expect(seen.sort()).toEqual(['connection/proxy_password:api_key_proxy', 'connection/secret:']);
+});
+
+test('gives each token setting’s custom property its value resolved across the levels, a number with its unit', async () => {
+    const w = world();
+    w.levels.character['theme/main_text_color'] = 'rgb(1, 2, 3)';
+    w.levels.user['theme/thumbnail_size'] = 200;
+    const tokens = await w.tokens();
+    expect(tokens['--SmartThemeBodyColor']).toBe('rgb(1, 2, 3)');
+    expect(tokens['--st-thumbnail']).toBe('200px');
 });

@@ -7,7 +7,7 @@ import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsFeature } from '@st/backgrounds/server';
 import { settingsFeature } from '@st/settings/server';
-import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, VIEW } from '@st/settings/protocol';
+import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, TOKENS_VIEW, VIEW } from '@st/settings/protocol';
 import { presetsFeature } from '@st/presets/server';
 import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
@@ -288,7 +288,7 @@ const backgroundPorts = {
 
 // LIVE_VIEW holds the connection status check, which a settings write outside the settings feature's actions changes
 // too; its results are kept by settings key, so a re-read with unchanged settings checks nothing again.
-export const SETTINGS_VIEWS = [VIEW, LIVE_VIEW, PRESETS_VIEW];
+export const SETTINGS_VIEWS = [VIEW, LIVE_VIEW, TOKENS_VIEW, PRESETS_VIEW];
 
 const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 

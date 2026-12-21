@@ -116,6 +116,7 @@ import {
 import type { Support } from '@st/settings/drawer';
 import { LevelSettings, PageLevels, SettingsPage } from '@st/settings/page';
 import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
+import { applyTokens } from '@st/settings/tokens';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
 import { Activations } from '@st/activations/page';
@@ -296,6 +297,8 @@ export function start(options: StartOptions) {
     const client = pageWindow.follow(options.oldSession, options.currentChat);
     // Loads the trigger-mark CSS rules every chat uses.
     client.view(RENDERED_VIEW);
+    // The theme's custom properties follow the token settings as resolved for old code's tab.
+    applyTokens(client, document.documentElement);
     // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
