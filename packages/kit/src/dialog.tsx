@@ -1,6 +1,6 @@
-import { Show, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Dialog as InteractDialog } from '@pterror/interact-solid/2/dialog';
+import { Placed } from './placed.tsx';
 import { TextView } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { DialogProps } from './api.ts';
@@ -13,56 +13,33 @@ import type { DialogProps } from './api.ts';
  * the upper one is inside the lower one, and Escape closes only the upper one.
  */
 export function Dialog(props: DialogProps): JSX.Element {
-    // interact's dialog shows its popup as it first draws, and Solid draws a dialog that appears inside another's body
-    // while its elements are still in the template's document, where `showPopover` throws; so it is drawn once its
-    // place is in the page. TODO: draw it at once when interact shows a popup that first draws outside the page.
-    const [placed, setPlaced] = createSignal(false);
-    let place: HTMLElement | undefined;
     // interact's dialog closes on an Escape another dialog inside it already took.
     const keepEscape = (event: KeyboardEvent) => {
         if (event.key === 'Escape' && event.defaultPrevented) event.stopPropagation();
     };
-    onSettled(() => {
-        let frame = 0;
-        const check = () => {
-            if (place?.isConnected === true) setPlaced(true);
-            else frame = requestAnimationFrame(check);
-        };
-        if (place?.isConnected === true) setPlaced(true);
-        else queueMicrotask(check);
-        return () => cancelAnimationFrame(frame);
-    });
     return (
-        <div
-            ref={(element: HTMLElement) => {
-                place = element;
-                element.addEventListener('keydown', keepEscape);
-            }}
-            data-kit="dialog-place"
-        >
-            <Show when={placed()}>
-                <InteractDialog
-                    {...{
-                        open: true,
-                        titled: true,
-                        get title() {
-                            return (
-                                <h2 data-part="title">
-                                    <TextView text={props.title} />
-                                </h2>
-                            );
-                        },
-                        onOpenChange: (open: boolean) => {
-                            if (!open) props.onClose();
-                        },
-                    }}
-                >
-                    <div data-kit="dialog">
-                        <div data-part="body">{drawChild(props.children)}</div>
-                        <div data-part="actions">{drawChild(props.actions)}</div>
-                    </div>
-                </InteractDialog>
-            </Show>
-        </div>
+        <Placed kit="dialog-place" onPlace={(element) => element.addEventListener('keydown', keepEscape)}>
+            <InteractDialog
+                {...{
+                    open: true,
+                    titled: true,
+                    get title() {
+                        return (
+                            <h2 data-part="title">
+                                <TextView text={props.title} />
+                            </h2>
+                        );
+                    },
+                    onOpenChange: (open: boolean) => {
+                        if (!open) props.onClose();
+                    },
+                }}
+            >
+                <div data-kit="dialog">
+                    <div data-part="body">{drawChild(props.children)}</div>
+                    <div data-part="actions">{drawChild(props.actions)}</div>
+                </div>
+            </InteractDialog>
+        </Placed>
     );
 }

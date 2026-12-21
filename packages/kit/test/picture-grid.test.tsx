@@ -155,3 +155,26 @@ test('Shift with the arrows picks the run to where it lands, and Escape clears t
     await vi.waitFor(() => expect(pickedOf(cells())).toEqual([]));
     expect(host.querySelector('[data-part=bulk]')).toBeNull();
 });
+
+const tap = (target: Element, init: PointerEventInit = {}) => {
+    for (const type of ['pointerdown', 'pointerup'])
+        target.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, composed: true, button: 0, pointerId: 1, ...init }),
+        );
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, button: 0, ...init }));
+};
+
+test('a press opens an item while nothing is picked; its corner tick picks it, and then a press picks or unpicks', async () => {
+    const opened = vi.fn();
+    const { cells } = grid(opened, vi.fn(), () => []);
+    const [dawn, dusk] = itemCells(cells());
+    tap(dawn!);
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledWith('dawn'));
+    tap(dusk!.querySelector('[data-part=tick]')!);
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dusk']));
+    tap(itemCells(cells())[0]!);
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn', 'dusk']));
+    tap(itemCells(cells())[1]!);
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn']));
+    expect(opened).toHaveBeenCalledTimes(1);
+});
