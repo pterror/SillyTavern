@@ -31,7 +31,7 @@ export function UserTextEditor(props: UserTextEditorProps): JSX.Element {
         document.attach(drawn);
     };
     return (
-        <div data-kit="user-text-editor">
+        <div data-kit="user-text-editor" data-grows={untrack(() => props.grows) === true ? '' : undefined}>
             {drawer === undefined ? (
                 <Plain document={document} label={string(props.label)} at={untrack(() => props.at)} />
             ) : (

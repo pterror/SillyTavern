@@ -572,9 +572,10 @@ export type TextDocument = {
 };
 /**
  * User text edited as chat edits a message, by the root's editor. `voice`: whose text it is, for its macros. `find`:
- * offers find and replace (long texts).
+ * offers find and replace (long texts). `at`: focused as it is drawn, the caret at this offset in the text. `grows`:
+ * one line at first, growing with its text up to 30% of the screen (a short text added to a list); otherwise at least
+ * six lines.
  */
-/** `at`: focused as it is drawn, the caret at this offset in the text. */
 export type UserTextEditorProps = {
     at?: number | undefined;
     label: Text;
@@ -582,6 +583,7 @@ export type UserTextEditorProps = {
     document: TextDocument;
     voice?: Voice | undefined;
     find?: boolean | undefined;
+    grows?: boolean | undefined;
 };
 /**
  * Which undoable part holds focus, from `undoScopes()`: the part of the innermost `UndoScope` given it as `of` that

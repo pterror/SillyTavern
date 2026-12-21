@@ -689,6 +689,7 @@ function List(props: {
                                     placeholder={text`New greeting…`}
                                     document={adding().writer.document}
                                     voice={greetingVoice(list()!.addsTo!)}
+                                    grows
                                 />
                                 <Held held={adding().held()} />
                                 <Row>

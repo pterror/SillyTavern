@@ -1036,6 +1036,17 @@
         resize: vertical;
     }
 
+    [data-kit='user-text-editor'][data-grows] [data-part='editor'] {
+        min-block-size: 1lh;
+        max-block-size: 30dvh;
+        overflow-y: auto;
+    }
+
+    [data-kit='user-text-editor'][data-grows] textarea[data-part='editor'] {
+        field-sizing: content;
+        resize: none;
+    }
+
     [data-kit='user-text-editor'] [data-part='error'] {
         margin: 0;
         color: var(--st-danger);

@@ -362,6 +362,34 @@ test.describe('swipe list', () => {
         expect((await storedModel(page, avatar)).greetings).toHaveLength(14);
     });
 
+    test('sizes the new greeting from one line up to 30% of the screen', async ({ page }) => {
+        const avatar = await createCharacter(page, 'AltGrow', ['Zero']);
+        await openCharactersPage(page);
+        await openCharacter(page, avatar);
+        await openInfoTab(page, 'greeting');
+        await page.locator('.open_alternate_greetings').click();
+        await list(page).getByRole('button', { name: 'New greeting' }).click();
+        const drafted = list(page).locator('[data-kit=user-text-editor]').last();
+        const box = drafted.locator('[data-part=editor]');
+        await expect(drafted.locator('.cm-line')).toHaveCount(1);
+        const line = await drafted.locator('.cm-line').evaluate(el => el.getBoundingClientRect().height);
+        expect((await box.boundingBox())?.height).toBeLessThan(line * 2.5);
+        // The draft becomes the added greeting's article once the add answers, so the add waits for the measuring.
+        /** @type {() => void} */
+        let release = () => {};
+        const measured = new Promise(resolve => release = () => resolve(undefined));
+        await page.route('**/api/ui/action', async route => {
+            if (route.request().postDataJSON()?.type === 'swipes.add') await measured;
+            return route.continue();
+        });
+        await drafted.locator('.cm-content').fill(Array.from({ length: 80 }, (_, i) => `Line ${i}`).join('\n'));
+        const screen = await page.evaluate(() => window.innerHeight);
+        await expect.poll(async () => (await box.boundingBox())?.height).toBeGreaterThan(line * 5);
+        expect((await box.boundingBox())?.height).toBeLessThanOrEqual(screen * 0.3 + 1);
+        release();
+        await expect.poll(async () => (await storedModel(page, avatar)).greetings).toHaveLength(2);
+    });
+
     test('keeps the typed text when the server refuses a write', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltRefused', ['Zero', 'One']);
         await openCharactersPage(page);
