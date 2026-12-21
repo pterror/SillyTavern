@@ -38,6 +38,7 @@ const row = (id: string, over: Partial<Row> = {}): Row => ({
     approximate: false,
     pinned: false,
     hidden: false,
+    personal: false,
     folder: 'NONE',
     ...over,
 });
@@ -64,6 +65,7 @@ function ports(over: Partial<ManagerPorts> = {}): ManagerPorts & { calls: unknow
         rename: record('rename'),
         folder: record('folder'),
         hide: record('hide'),
+        personal: record('personal'),
         openNameStyle: record('openNameStyle'),
         remove: record('remove'),
         create: async () => {
@@ -104,6 +106,8 @@ test('TagManager lists tags with their looks, counts and states, and edits the c
     await vi.waitFor(() => expect(old.calls).toContainEqual(['rename', 'fantasy', 'Fantasy']));
     press(theOne(host, 'switch', 'Show on character cards'), 'Enter');
     await vi.waitFor(() => expect(old.calls).toContainEqual(['hide', 'fantasy', true]));
+    press(theOne(host, 'switch', 'Public by default'), 'Enter');
+    await vi.waitFor(() => expect(old.calls).toContainEqual(['personal', 'fantasy', true]));
     press(theOne(host, 'button', 'Delete'), 'Enter');
     await vi.waitFor(() => expect(old.calls).toContainEqual(['remove', 'fantasy']));
 });
@@ -216,4 +220,64 @@ test('AssignTags shows the assigned tags as chips, assigns a found one, makes on
     await vi.waitFor(() => expect(chosen).toEqual(['Horror', 'Brand new']));
     press(theOne(host, 'button', 'Remove Fantasy'), 'Enter');
     await vi.waitFor(() => expect(removed).toEqual(['1']));
+});
+
+test('AssignTags shows whether each use is public or personal, and its chip menu switches it', async () => {
+    const list = createAssigned();
+    list.show({
+        tags: [
+            { id: '1', name: data('Fantasy'), thing: undefined, use: { public: true, switched: false } },
+            { id: '2', name: data('Mine'), thing: undefined, use: { public: false, switched: true } },
+        ],
+        skipped: 0,
+    });
+    const uses: unknown[] = [];
+    const host = stand(() =>
+        toElement(
+            viewOf(AssignTags, {
+                list,
+                input: { search: async () => [], choose: async () => undefined },
+                tags: {
+                    remove: () => undefined,
+                    expand: () => undefined,
+                    use: async (id, isPublic) => {
+                        uses.push([id, isPublic]);
+                    },
+                },
+            }),
+        ),
+    );
+    const menu = await vi.waitFor(() => theOne(host, 'button', 'Fantasy: public'));
+    expect(theOne(host, 'button', 'Mine: personal on this character').querySelector('[data-icon=personal]')).not.toBe(
+        null,
+    );
+    press(menu, 'Enter');
+    await vi.waitFor(() =>
+        expect([...menu.closest('[data-kit=menu-button]')!.querySelectorAll('[role=menuitem]')].map(nameOf)).toEqual([
+            'Make personal on this character',
+        ]),
+    );
+    press(document.activeElement!, 'Enter');
+    await vi.waitFor(() => expect(uses).toEqual([['1', false]]));
+});
+
+test('AssignTags takes the last tag off on Backspace in the empty field, and draws long lists behind "…"', async () => {
+    const list = createAssigned();
+    const tags = Array.from({ length: 52 }, (_, at) => ({ id: String(at), name: data(`Tag ${at}`), thing: undefined }));
+    list.show({ tags, skipped: 0 });
+    const removed: string[] = [];
+    const host = stand(() =>
+        toElement(
+            viewOf(AssignTags, {
+                list,
+                input: { search: async () => [], choose: async () => undefined },
+                tags: { remove: (id) => removed.push(id), expand: () => undefined },
+            }),
+        ),
+    );
+    await vi.waitFor(() => expect(host.querySelectorAll('[data-part=chip][data-item]')).toHaveLength(50));
+    press(theOne(host, 'button', 'Show 2 more'), 'Enter');
+    await vi.waitFor(() => expect(host.querySelectorAll('[data-part=chip][data-item]')).toHaveLength(52));
+    press(theOne(host, 'combobox', 'Tags'), 'Backspace');
+    await vi.waitFor(() => expect(removed).toEqual(['51']));
 });

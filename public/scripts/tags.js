@@ -28,6 +28,7 @@ import { beginLocalTagChange, heldTagIdsRead, isFetchedTagIdsCurrent, tagFetchSt
 import { newUi, newUiStarted } from './new-ui-page.js';
 import { addNameStyles } from './names.js';
 import { TAG_NAME_STYLES } from './name-scopes.js';
+import { isCharacterFilename } from './character-filename.js';
 
 export {
     loadTagsFromServer,
@@ -215,6 +216,7 @@ const TAG_FOLDER_DEFAULT_TYPE = 'NONE';
  * @property {string} [thing] entity id used to look up its name style; set by the server, never stored
  * @property {number} [create_date]
  * @property {boolean} [is_hidden_on_character_card]
+ * @property {boolean} [personal] its uses are personal unless switched on their character (absent: public)
  * @property {function} [action]
  * @property {string} [class]
  * @property {string} [icon]
@@ -427,6 +429,12 @@ function unassignTagLocally(key, tagId) {
     const idx = ids.indexOf(tagId);
     if (idx === -1) return false;
     ids.splice(idx, 1);
+    const overrides = tagUseOverrides.get(key);
+    if (overrides && Object.hasOwn(overrides, tagId)) {
+        const rest = { ...overrides };
+        delete rest[tagId];
+        tagUseOverrides.set(key, rest);
+    }
     invalidateCharactersFuseIndex();
     invalidateGroupsFuseIndex();
     return true;
@@ -977,6 +985,10 @@ const TAG_FIELD_REDRAWS = {
         publishViewTagList(viewTagList);
         redrawRowsAfterTagHiddenChange(tag.id);
     },
+    personal: () => {
+        publishViewTagList(viewTagList);
+        publishCharacterTags();
+    },
     sort_order: () => redrawAfterTagSortOrderChange(),
 };
 
@@ -1267,6 +1279,7 @@ async function rereadResidentEntityTagIds(onlyKeys) {
             }
             mergeServerTagDefinitions(tagLookup.tags);
         }
+        if (keys.filter(key => tagUseOverrides.delete(key)).length > 0) publishCharacterTags();
         return true;
     } finally {
         for (const [key, { serverIds, fetchStamp }] of uncachedRowsToRedraw) {
@@ -2529,6 +2542,83 @@ export function characterTagFilterUi(list) {
     };
 }
 
+/**
+ * Switched uses (`/api/tags/uses`) of the characters whose tags are drawn with their uses, by avatar: whether each is
+ * public where that isn't its tag's default. Dropped when the character's tags are reread.
+ * @type {Map<string, Record<string, boolean>>}
+ */
+const tagUseOverrides = new Map();
+/** @type {Map<string, Promise<void>>} */
+const tagUseReads = new Map();
+
+/**
+ * Reads character `avatar`'s switched uses unless they are known, then calls `publish`.
+ * @param {string} avatar
+ * @param {() => void} publish
+ */
+function readTagUses(avatar, publish) {
+    if (tagUseOverrides.has(avatar) || !isCharacterFilename(avatar)) return;
+    let reading = tagUseReads.get(avatar);
+    if (!reading) {
+        reading = fetch('/api/tags/uses', {
+            method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ids: [avatar] }), cache: 'no-cache',
+        }).then(response => (response.ok ? response.json() : null)).then((uses) => {
+            if (uses && typeof uses[avatar] === 'object') tagUseOverrides.set(avatar, uses[avatar]);
+        }).catch(error => console.error('Could not read tag uses', error)).finally(() => tagUseReads.delete(avatar));
+        tagUseReads.set(avatar, reading);
+    }
+    void reading.then(() => { if (tagUseOverrides.has(avatar)) publish(); });
+}
+
+/**
+ * How character `avatar` uses `tag`, once its switched uses are read.
+ * @param {string} avatar
+ * @param {Tag} tag
+ * @returns {{ public: boolean, switched: boolean } | undefined}
+ */
+function tagUseOf(avatar, tag) {
+    const overrides = tagUseOverrides.get(avatar);
+    if (!overrides) return undefined;
+    const switched = Object.hasOwn(overrides, tag.id);
+    return { public: switched ? overrides[tag.id] : tag.personal !== true, switched };
+}
+
+/**
+ * Makes character `avatar`'s use of tag `tagId` public or personal, shown at once and put back if the server refuses.
+ * @param {string} avatar
+ * @param {string} tagId
+ * @param {boolean} isPublic
+ */
+async function setTagUse(avatar, tagId, isPublic) {
+    const before = tagUseOverrides.get(avatar);
+    const tag = tagsStore.get(tagId);
+    if (!before || !tag) return;
+    const next = { ...before };
+    if (isPublic === (tag.personal !== true)) delete next[tagId];
+    else next[tagId] = isPublic;
+    tagUseOverrides.set(avatar, next);
+    publishCharacterTags();
+    const response = await fetch('/api/tags/use', {
+        method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ id: avatar, tagId, public: isPublic }), cache: 'no-cache',
+    }).catch(() => null);
+    if (response?.ok) return;
+    if (tagUseOverrides.get(avatar) === next) tagUseOverrides.set(avatar, before);
+    publishCharacterTags();
+    throw text`Not saved. Check the server connection and try again.`;
+}
+
+/**
+ * A tag as a character's tag list shows it.
+ * @param {Tag} tag
+ * @param {string | null} avatar whose use it is; null for a draft's
+ */
+function assignedTagView(tag, avatar) {
+    return {
+        id: tag.id, name: tag.name, thing: tag.thing, className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
+        removable: true, inactive: false, actionable: false, ...(avatar === null ? {} : { use: tagUseOf(avatar, tag) }),
+    };
+}
+
 let characterTagKey = null;
 let characterTagDraft = [];
 let characterTagEpoch = 0;
@@ -2555,11 +2645,10 @@ function publishCharacterTags() {
     if (!newUiStarted()) return;
     const all = cachedTagsForIds(characterTagIds()).sort(compareTagsForSort);
     const visible = characterTagsExpanded ? all : all.slice(0, 50);
+    const key = characterTagKey;
+    if (key) readTagUses(key, publishCharacterTags);
     newUi().characterTags.show({
-        tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
-            className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
-            removable: true, inactive: false, actionable: false,
-        })), skipped: all.length - visible.length, expandable: true,
+        tags: visible.map(tag => assignedTagView(tag, key)), skipped: all.length - visible.length, expandable: true,
     }, characterTagEpoch);
 }
 
@@ -2589,6 +2678,7 @@ export function characterTagsUi() {
                 } else characterTagDraft = characterTagDraft.filter(each => each !== id);
                 publishCharacterTags();
             },
+            use: (id, isPublic) => (characterTagKey ? setTagUse(characterTagKey, id, isPublic) : Promise.resolve()),
             expand() { characterTagsExpanded = true; publishCharacterTags(); },
             activate() {},
         },
@@ -2604,7 +2694,10 @@ export function characterTagsUi() {
 export function characterTagsOf(avatar, show) {
     let expanded = false;
     const ids = () => (resolveTagIdsArray(avatar) ?? []).slice();
-    const publish = () => showTagList(ids(), expanded, show);
+    const publish = () => {
+        readTagUses(avatar, publish);
+        showTagList(ids(), expanded, show, avatar);
+    };
     characterTagLists.add(publish);
     publish();
     return {
@@ -2625,6 +2718,7 @@ export function characterTagsOf(avatar, show) {
                 applyCharacterTagsToMessageDivs();
                 publishCharacterTags();
             },
+            use: (id, isPublic) => setTagUse(avatar, id, isPublic),
             expand() { expanded = true; publish(); },
             activate() {},
         },
@@ -2637,16 +2731,12 @@ export function characterTagsOf(avatar, show) {
  * @param {string[]} ids
  * @param {boolean} expanded
  * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
+ * @param {string | null} [avatar] whose uses they are; none for a draft
  */
-function showTagList(ids, expanded, show) {
+function showTagList(ids, expanded, show, avatar = null) {
     const all = cachedTagsForIds(ids).sort(compareTagsForSort);
     const visible = expanded ? all : all.slice(0, 50);
-    show({
-        tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
-            className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
-            removable: true, inactive: false, actionable: false,
-        })), skipped: all.length - visible.length, expandable: true,
-    });
+    show({ tags: visible.map(tag => assignedTagView(tag, avatar)), skipped: all.length - visible.length, expandable: true });
 }
 
 /**
@@ -2818,6 +2908,7 @@ export function tagManagerUi() {
                 rename: renameTag,
                 folder: setTagFolder,
                 hide: setTagHidden,
+                personal: setTagPersonal,
                 openNameStyle: onTagNameStyleClick,
                 remove: onTagDeleteClick,
                 create: onTagCreateClick,
@@ -3331,6 +3422,19 @@ async function setTagHidden(id, hidden) {
     }
 }
 
+/**
+ * @param {string} id
+ * @param {boolean} personal
+ */
+async function setTagPersonal(id, personal) {
+    if (!tagsStore.get(id)) return;
+    const outcome = await storeTagField(id, 'personal', personal);
+    if (outcome === 'failed') {
+        tellTagEditFailed(id, personal ? t`It was not made personal by default.` : t`It was not made public by default.`);
+        throw text`Not saved. Check the server connection and try again.`;
+    }
+}
+
 /** @param {string} tagId */
 function redrawRowsAfterTagHiddenChange(tagId) {
     if (tagChangeAffectsCurrentView([tagId])) {
@@ -3467,7 +3571,7 @@ function publishViewTagList(state) {
             const tag = tagsStore.get(row.id);
             if (!tag) return [];
             const folder = Object.hasOwn(TAG_FOLDER_TYPES, tag.folder_type ?? '') ? tag.folder_type : TAG_FOLDER_DEFAULT_TYPE;
-            return [{ ...row, name: tag.name, thing: tag.thing, hidden: Boolean(tag.is_hidden_on_character_card), folder }];
+            return [{ ...row, name: tag.name, thing: tag.thing, hidden: Boolean(tag.is_hidden_on_character_card), personal: tag.personal === true, folder }];
         }),
         sort: /** @type {any} */ (power_user.tag_sort_mode), search: state.search, status: state.statusKind,
     });

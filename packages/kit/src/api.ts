@@ -46,7 +46,9 @@ export type IconName =
     | 'more'
     | 'next'
     | 'ok'
+    | 'personal'
     | 'previous'
+    | 'public'
     | 'redo'
     | 'refresh'
     | 'reset'
@@ -211,10 +213,17 @@ export type PickerProps = {
      * choosing it calls this with the trimmed text instead of `onChange`.
      */
     onTyped?: ((typed: string) => PromiseLike<unknown> | void) | undefined;
+    /** With `multiple`: a menu on a chosen option's chip, its icon showing what the menu changes about it. */
+    chipMenu?: ((id: string) => ChipMenu | undefined) | undefined;
 } & (
     | { multiple?: false | undefined; value: string | null; onChange: OnChange<string> }
     | { multiple: true; value: readonly string[]; onChange: OnChange<readonly string[]> }
 );
+export type ChipMenu = { readonly icon: IconName; readonly label: Text; readonly items: readonly MenuAction[] };
+/** `look`: the thing whose name style draws the label. */
+export type ChipsProps = {
+    items: readonly { readonly id: string; readonly label: Text; readonly look?: string | undefined }[];
+};
 export type ChipsFieldProps = {
     label?: Text | undefined;
     value: readonly string[];
@@ -523,6 +532,7 @@ export declare const TextEditor: (props: TextEditorProps) => View;
 export declare const Select: (props: SelectProps) => View;
 export declare const Picker: (props: PickerProps) => View;
 export declare const ChipsField: (props: ChipsFieldProps) => View;
+export declare const Chips: (props: ChipsProps) => View;
 export declare const ColorField: (props: ColorFieldProps) => View;
 
 export declare const Button: (props: ButtonProps) => View;

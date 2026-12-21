@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
+import { Chips } from '../src/chips.tsx';
 import { Picker } from '../src/picker.tsx';
 import type { PickerOption } from '../src/picker.tsx';
 import { deferred, mount, nameOf, press, type } from './mount.tsx';
@@ -103,6 +104,66 @@ test('a multiple Picker shows the chosen as chips, each removable', async () => 
     const remove = [...m.host.querySelectorAll('button')].find((button) => nameOf(button) === 'Remove Model 1')!;
     press(remove, 'Enter');
     await vi.waitFor(() => expect(value()).toEqual(['m3']));
+});
+
+test('a multiple Picker takes the last chip off on Backspace in an empty field only, and gives each chip its menu', async () => {
+    const [value, setValue] = createSignal<readonly string[]>(['m1', 'm2']);
+    const pressed: string[] = [];
+    const m = mount(() => (
+        <Picker
+            label={text`Models`}
+            multiple
+            options={options(5)}
+            value={value()}
+            onChange={(next) => {
+                setValue(next);
+            }}
+            chipMenu={(id) =>
+                id === 'm1'
+                    ? {
+                          icon: 'public',
+                          label: text`Share`,
+                          items: [{ label: text`Hide`, onPress: () => void pressed.push(id) }],
+                      }
+                    : undefined
+            }
+        />
+    ));
+    cleanups.push(m.dispose);
+    const buttons = () => [...m.host.querySelectorAll('[data-part=chip] button')].map(nameOf);
+    expect(buttons()).toEqual(['Share', 'Remove Model 1', 'Remove Model 2']);
+    const field = m.host.querySelector('[role=combobox]')!;
+    type(field, 'x');
+    press(field, 'Backspace');
+    expect(value()).toEqual(['m1', 'm2']);
+    type(field, '');
+    press(field, 'Backspace');
+    await vi.waitFor(() => expect(value()).toEqual(['m1']));
+    press(
+        [...m.host.querySelectorAll('button')].find((button) => nameOf(button) === 'Share')!,
+        'Enter',
+    );
+    await vi.waitFor(() => expect(m.host.querySelector('[role=menuitem]')).not.toBe(null));
+    press(m.host.querySelector('[role=menuitem]')!, 'Enter');
+    await vi.waitFor(() => expect(pressed).toEqual(['m1']));
+});
+
+test('Chips draw labels in their looks, the first 50 at once and the rest behind a button', async () => {
+    const items = Array.from({ length: 53 }, (_, at) => ({
+        id: String(at),
+        label: named(`Tag ${at}`),
+        look: at === 0 ? 'tag:0' : undefined,
+    }));
+    const m = mount(() => <Chips items={items} />);
+    cleanups.push(m.dispose);
+    const drawn = () => m.host.querySelectorAll('[data-part=chip][data-item]').length;
+    expect(drawn()).toBe(50);
+    expect(m.host.querySelector('[data-part=chip] [data-thing="tag:0"]')?.textContent).toBe('Tag 0');
+    press(
+        [...m.host.querySelectorAll('button')].find((button) => nameOf(button) === 'Show 3 more')!,
+        'Enter',
+    );
+    await vi.waitFor(() => expect(drawn()).toBe(53));
 });
 
 test('a Picker given onTyped offers what is typed unless an option is labeled so, and shows a value no option has', async () => {

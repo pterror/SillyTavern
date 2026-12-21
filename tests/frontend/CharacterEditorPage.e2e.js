@@ -548,12 +548,19 @@ test.describe('character editor page', () => {
 
         await pickTag(tagsField(page, editor(page)), 'outlaw');
         await expect(assignedTag(editor(page), 'outlaw')).toBeVisible();
-        await expect.poll(() => page.evaluate(async (avatar) => {
+        const exported = () => page.evaluate(async (avatar) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
             const body = JSON.stringify({ format: 'json', avatar_url: avatar });
             return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
-        }, avatar), { message: 'export data.tags carries the app\'s tags' }).toEqual(['outlaw']);
+        }, avatar);
+        await expect.poll(exported, { message: 'export data.tags carries the public uses' }).toEqual(['outlaw']);
+        await button(editor(page), 'outlaw: public').click();
+        await page.getByRole('menuitem', { name: 'Make personal on this character', exact: true }).click();
+        await expect(button(editor(page), 'outlaw: personal on this character')).toBeVisible();
+        await expect.poll(exported, { message: 'a personal use stays out of the card' }).toEqual([]);
+        await tagsField(page, editor(page)).press('Backspace');
+        await expect(assignedTag(editor(page), 'outlaw')).toHaveCount(0);
 
         await button(editor(page), 'World: none').click();
         const primary = editor(page).getByRole('combobox', { name: 'Primary Lorebook', exact: true });

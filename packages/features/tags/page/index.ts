@@ -1,6 +1,6 @@
 export { TagManager, createManager } from './Manager.tsx';
 export type { Manager } from './Manager.tsx';
-export type { Folder, ManagerView, ManagerPorts, Row, Sort, TagName } from './types.ts';
+export type { Folder, ManagerView, ManagerPorts, Row, Sort, TagName, TagUse } from './types.ts';
 export { DeleteTag } from './Delete.tsx';
 export type { DeleteAnswer, DeletePorts } from './Delete.tsx';
 export { Maintenance } from './Maintenance.tsx';

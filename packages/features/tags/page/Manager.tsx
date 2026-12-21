@@ -4,6 +4,7 @@ import {
     Button,
     Collection,
     Facts,
+    Field,
     Note,
     Page,
     Row,
@@ -58,6 +59,7 @@ function itemOf(row: TagRow): ItemProps {
     if (row.folder === 'OPEN') badges.push(text`Open folder`);
     if (row.folder === 'CLOSED') badges.push(text`Closed folder`);
     if (row.hidden) badges.push(text`Hidden on cards`);
+    if (row.personal) badges.push(text`Personal`);
     return {
         title: text`${row.name}`,
         look: row.thing,
@@ -86,6 +88,15 @@ function Detail(props: { row: TagRow; old: ManagerPorts }): View {
                     value={!props.row.hidden}
                     onChange={(shown) => props.old.hide(props.row.id, !shown)}
                 />
+                <Field
+                    label={text`Public by default`}
+                    help={text`A public tag is written into the card when you export a character; a personal one stays yours. Each character follows this unless you switch the tag on that character.`}
+                >
+                    <Switch
+                        value={!props.row.personal}
+                        onChange={(isPublic) => props.old.personal(props.row.id, !isPublic)}
+                    />
+                </Field>
                 <Facts
                     facts={[
                         {

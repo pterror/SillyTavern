@@ -1,12 +1,14 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Combobox } from '@pterror/interact-solid/2/combobox';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { held } from './change.ts';
+import { ChipList } from './chips.tsx';
 import { Standalone, failureOf, useControl } from './field.tsx';
 import { Look } from './name.tsx';
+import { MenuButton } from './menu-button.tsx';
 import { Status } from './status.tsx';
 import { TextView, useTextString } from './text.tsx';
 import type { PickerOption, PickerProps } from './api.ts';
@@ -28,7 +30,8 @@ const theirs = (typed: string): Text => text`${typed as Data}`;
 /**
  * One or several of an open or large set: what is typed searches it, and the list is windowed, so 10 000 options cost
  * what 10 do. `options` may be a load, shown loading and, if it fails, failed with a retry. `multiple` shows the
- * chosen options as chips before the field. A value no option has is drawn as its own text.
+ * chosen options as chips before the field; Backspace in the empty field takes the last one off. A value no option has
+ * is drawn as its own text.
  */
 export function Picker(props: PickerProps): JSX.Element {
     const control = useControl(props);
@@ -124,6 +127,15 @@ export function Picker(props: PickerProps): JSX.Element {
     const optionOf = (id: string): PickerOption =>
         shown().find((option) => option.id === id) ?? known.get(id) ?? { id, label: theirs(id) };
     const labelOf = (id: string) => optionOf(id).label;
+    const removeLast = (event: KeyboardEvent) => {
+        if (event.key !== 'Backspace' || props.multiple !== true || event.defaultPrevented) return;
+        const field = event.target;
+        const last = props.value.at(-1);
+        if (!(field instanceof HTMLInputElement) || field.value !== '' || last === undefined) return;
+        event.preventDefault();
+        const until = remove(last);
+        if (until !== undefined) control.settle(until);
+    };
     const Label = (p: { id: string }) => (
         <Show when={optionOf(p.id).look} fallback={<TextView text={labelOf(p.id)} />}>
             {(thing) => (
@@ -136,65 +148,72 @@ export function Picker(props: PickerProps): JSX.Element {
     return (
         <Standalone state={control} kit="picker">
             <Show when={props.multiple === true && chosen().length > 0}>
-                <ul data-part="chips">
-                    <For each={chosen()}>
-                        {(id) => (
-                            <li data-part="chip" data-item={id}>
-                                <Label id={id} />
-                                <Button
-                                    label={text`Remove ${labelOf(id)}`}
-                                    icon="clear"
-                                    iconOnly
-                                    onPress={() => remove(id)}
-                                />
-                            </li>
-                        )}
-                    </For>
-                </ul>
+                <ChipList
+                    ids={chosen()}
+                    label={labelOf}
+                    look={(id) => optionOf(id).look}
+                    end={(id) => (
+                        <>
+                            <Show when={props.chipMenu?.(id)}>
+                                {(menu) => (
+                                    <MenuButton label={menu().label} icon={menu().icon} iconOnly items={menu().items} />
+                                )}
+                            </Show>
+                            <Button
+                                label={text`Remove ${labelOf(id)}`}
+                                icon="clear"
+                                iconOnly
+                                onPress={() => remove(id)}
+                            />
+                        </>
+                    )}
+                />
             </Show>
-            <Combobox
-                {...{
-                    get items() {
-                        return items();
-                    },
-                    get itemLabels() {
-                        return labels();
-                    },
-                    // interact keys a group by a string: its heading as the locale words it.
-                    get itemGroups() {
-                        return groups();
-                    },
-                    get groupLabels() {
-                        return groupLabels();
-                    },
-                    get value() {
-                        return props.multiple === true ? null : props.value;
-                    },
-                    get rowHeight() {
-                        return ROW_HEIGHT;
-                    },
-                    get label() {
-                        return control.name() ?? null;
-                    },
-                    get outside() {
-                        return control.outside();
-                    },
-                    get placeholder() {
-                        return props.placeholder === undefined ? null : string(props.placeholder);
-                    },
-                    get disabled() {
-                        return props.disabled === true || (searched() === undefined && loaded().state !== 'ready');
-                    },
-                    get invalid() {
-                        return control.failure() !== null;
-                    },
-                    item: (id: string | number) => <Label id={String(id)} />,
-                    onQuery: (effect: { query: string }) => setQuery(effect.query),
-                    onValueChange: held(control, (id: string | number | null) =>
-                        id === null ? undefined : choose(String(id)),
-                    ),
-                }}
-            />
+            <span data-part="entry" onKeyDown={removeLast}>
+                <Combobox
+                    {...{
+                        get items() {
+                            return items();
+                        },
+                        get itemLabels() {
+                            return labels();
+                        },
+                        // interact keys a group by a string: its heading as the locale words it.
+                        get itemGroups() {
+                            return groups();
+                        },
+                        get groupLabels() {
+                            return groupLabels();
+                        },
+                        get value() {
+                            return props.multiple === true ? null : props.value;
+                        },
+                        get rowHeight() {
+                            return ROW_HEIGHT;
+                        },
+                        get label() {
+                            return control.name() ?? null;
+                        },
+                        get outside() {
+                            return control.outside();
+                        },
+                        get placeholder() {
+                            return props.placeholder === undefined ? null : string(props.placeholder);
+                        },
+                        get disabled() {
+                            return props.disabled === true || (searched() === undefined && loaded().state !== 'ready');
+                        },
+                        get invalid() {
+                            return control.failure() !== null;
+                        },
+                        item: (id: string | number) => <Label id={String(id)} />,
+                        onQuery: (effect: { query: string }) => setQuery(effect.query),
+                        onValueChange: held(control, (id: string | number | null) =>
+                            id === null ? undefined : choose(String(id)),
+                        ),
+                    }}
+                />
+            </span>
             <Show when={loaded().state === 'loading'}>
                 <Status tone="busy" text={text`Loading…`} />
             </Show>

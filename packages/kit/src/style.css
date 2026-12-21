@@ -521,12 +521,43 @@
         list-style: none;
     }
 
+    /* A tag's look: a small pill, its label cut with an ellipsis rather than wrapped, its buttons as small as its text. */
     [data-part='chip'] {
         display: inline-flex;
         align-items: center;
-        border-radius: var(--st-radius);
+        gap: var(--st-space-1);
+        min-inline-size: 0;
+        max-inline-size: 100%;
+        border: var(--st-hairline) solid var(--st-border);
+        border-radius: var(--st-line);
         background: var(--st-selected);
-        padding-inline-start: var(--st-space-2);
+        padding-inline: var(--st-space-2) var(--st-space-1);
+        font-size: 0.875em;
+    }
+
+    [data-part='chip'] > [data-part='chip-label'] {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    [data-part='chip'][data-more] {
+        padding-inline: 0;
+    }
+
+    [data-part='chip'] button {
+        min-block-size: 0;
+        padding: 0 var(--st-space-1);
+        border: 0;
+        border-radius: var(--st-line);
+    }
+
+    [data-part='chip'] button:not(:hover, :active) {
+        background: transparent;
+    }
+
+    [data-kit='picker'] > [data-part='entry'] {
+        display: contents;
     }
 
     [data-part='swatch'] {

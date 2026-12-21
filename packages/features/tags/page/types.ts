@@ -7,7 +7,8 @@ export type Folder = 'NONE' | 'OPEN' | 'CLOSED';
 /**
  * A tag as the manager lists it. `thing`: whose name style draws its name (unset while it's being created). `count`:
  * the characters and groups it's on, `approximate` when the server counted only some. `pinned`: created or renamed
- * here and listed first, wherever its own place in the list is.
+ * here and listed first, wherever its own place in the list is. `personal`: its uses are personal by default (else
+ * public: written into the character's card).
  */
 export type Row = {
     id: string;
@@ -17,6 +18,7 @@ export type Row = {
     approximate: boolean;
     pinned: boolean;
     hidden: boolean;
+    personal: boolean;
     folder: Folder;
 };
 
@@ -43,6 +45,7 @@ export type ManagerPorts = {
     rename(this: void, id: string, name: string): Promise<void>;
     folder(this: void, id: string, folder: Folder): Promise<void>;
     hide(this: void, id: string, hidden: boolean): Promise<void>;
+    personal(this: void, id: string, personal: boolean): Promise<void>;
     openNameStyle(this: void, id: string): Promise<void>;
     remove(this: void, id: string): Promise<void>;
     /** Resolves to the new tag's id, or null if none was made. */
@@ -54,3 +57,9 @@ export type ManagerPorts = {
 
 /** A tag on a character or group, or offered for one. */
 export type TagName = { id: string; name: Data; thing: string | undefined };
+
+/**
+ * How a character uses one of its tags: `public` (written into its card) or personal, `switched` from the tag's
+ * default on this character.
+ */
+export type TagUse = { public: boolean; switched: boolean };
