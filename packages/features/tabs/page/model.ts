@@ -1,7 +1,7 @@
 import type { Client } from '@st/page/client';
 import { closingSettled } from '@st/page/closing';
 import type { Command } from '@st/page/commands';
-import type { IconName } from '@st/kit';
+import type { IconName, Where } from '@st/kit';
 import { iconClass } from '@st/kit/host';
 import { VIEW } from '../protocol.ts';
 import type { Direction, GridView, GroupView, ListView, Tab } from '../protocol.ts';
@@ -244,12 +244,12 @@ export function tabsModel(options: {
             (group) => !group.collapsed && list.tabs.find((tab) => tab.id === group.active)?.page === page,
         );
     };
-    // "Open" from the rail or palette: `tabs.openPage` from the active tab. `separate`: always a new tab.
-    const openPage = (page: string, separate = false) => {
+    // "Open" from the rail or palette: `tabs.openPage` from the active tab, or always in a new tab.
+    const openPage = (page: string, where: Where = 'here') => {
         const list = view();
         if (!list) return;
         old.shown();
-        void act('tabs.openPage', { page, from: list.active, ...(separate ? { new: true } : {}) });
+        void act('tabs.openPage', { page, from: list.active, ...(where === 'newTab' ? { new: true } : {}) });
     };
     // "Open" and "Open in a new tab" for each page; the rail shows these.
     const pageCommands = (): Command[] =>
@@ -269,7 +269,7 @@ export function tabsModel(options: {
                           label: `${label}: ${t('Open in a new tab')}`,
                           category: t('Pages'),
                           icon: iconClass(icon),
-                          run: () => openPage(page, true),
+                          run: () => openPage(page, 'newTab'),
                       },
                   ],
         );

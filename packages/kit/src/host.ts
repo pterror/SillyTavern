@@ -10,6 +10,8 @@ export type { TextMark } from './api.ts';
 export { SyntaxProvider } from './syntax.ts';
 export { anchorOf } from './popover.tsx';
 export { iconClass } from './icons.tsx';
+// For old code drawing its own controls: where a press asks to open, as kit controls tell `onOpen`.
+export { whereOf } from './where.ts';
 export type { Syntaxes, SyntaxSupport } from './syntax.ts';
 
 /** A View as Solid draws it, to mount under old code or `render`. */
