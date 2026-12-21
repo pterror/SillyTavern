@@ -593,8 +593,14 @@ export function settingsFeature(
         (refused: string | null): ActionResult =>
             refused === null ? changedBy(settings) : { rejected: refused };
     // Statement edits can switch presets and move settings between places, so `followRange` views change too.
-    const restated = (refused: string | null): ActionResult =>
-        refused === null ? changedBy('any', followRange) : { rejected: refused };
+    const restated =
+        (settings: readonly string[] | 'any') =>
+        (refused: string | null): ActionResult =>
+            refused === null ? changedBy(settings, followRange) : { rejected: refused };
+    // The settings whose values an edit of `statement` (adding, moving or removing it) can change: switching a level
+    // on or off can change any; other aspects only the covered ones.
+    const changesOf = async (context: ViewContext, owner: ChatOwner | null, statement: Statement) =>
+        statement.aspect.startsWith('on:') ? 'any' : await ports.covered(context, owner, statement.set);
     // A write at a preset's level restates the preset, which `followRange` views (the presets list) read.
     const writtenAt = (level: Level, settings: readonly string[]) =>
         isPresetLevel(level)
@@ -721,8 +727,9 @@ export function settingsFeature(
             'settings.statements.move': async (context, { from, to, saw, level }) => {
                 const at = level ?? (await tabRange(context)).to;
                 if (at === 'default') return { rejected: 'Defaults can’t be changed.' };
-                return restated(
-                    await ports.editStatements(context, await ownerOf(context), at, {
+                const owner = await ownerOf(context);
+                return restated(await changesOf(context, owner, saw))(
+                    await ports.editStatements(context, owner, at, {
                         list: { move: { from, to, saw } },
                     }),
                 );
@@ -730,8 +737,9 @@ export function settingsFeature(
             'settings.statements.remove': async (context, { at: index, saw, level }) => {
                 const at = level ?? (await tabRange(context)).to;
                 if (at === 'default') return { rejected: 'Defaults can’t be changed.' };
-                return restated(
-                    await ports.editStatements(context, await ownerOf(context), at, {
+                const owner = await ownerOf(context);
+                return restated(await changesOf(context, owner, saw))(
+                    await ports.editStatements(context, owner, at, {
                         list: { remove: { at: index, saw } },
                     }),
                 );
@@ -742,7 +750,9 @@ export function settingsFeature(
                 const owner = await ownerOf(context);
                 const error = await statementError(statement, () => ports.covered(context, owner, statement.set));
                 if (error !== null) return { rejected: error };
-                return restated(await ports.editStatements(context, owner, at, { put: [statement] }));
+                return restated(await changesOf(context, owner, statement))(
+                    await ports.editStatements(context, owner, at, { put: [statement] }),
+                );
             },
             'settings.switch': async (context, { level, on }) => {
                 const range = await tabRange(context);
@@ -800,7 +810,8 @@ export function settingsFeature(
                 if (positionOf(range.from, levels) > positionOf(range.to, levels))
                     return { rejected: 'The range must go from a broader level to a narrower one.' };
                 await ports.setViewState(context, RANGE_STATE, range);
-                return changedBy('any', followRange);
+                // Tokens resolve over every level (readTokens), whatever the range.
+                return changedBy([], followRange);
             },
         },
     });

@@ -211,7 +211,7 @@ test('counts levels over the whole chat', async () => {
 test("writes a set to the range's top level for the tab's chat", async () => {
     const w = world();
     expect(await w.act('settings.range', { from: 'default', to: 'character' })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     await w.act('settings.set', { setting: 'chat/temperature', level: 'character', value: 0.7 });
     expect(w.writes.at(-1)).toEqual({
@@ -520,7 +520,7 @@ test("resends dependent views when a tab's range changes", async () => {
     const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
     expect(await feature.tabRange(context)).toEqual({ from: 'default', to: 'user' });
     expect(await feature.actions['settings.range']!(context, { from: 'default', to: 'tab' })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens', 'presets'],
+        changed: ['settings', 'settings.live', 'presets'],
     });
     expect(await feature.tabRange(context)).toEqual({ from: 'default', to: 'tab' });
     expect(await feature.tabRange({ ...context, session: 's2' })).toEqual({ from: 'default', to: 'user' });
@@ -562,7 +562,7 @@ test('offers only the levels the tab has, and reads a range within them', async 
         rejected: 'This tab has no “Group” level.',
     });
     expect(await w.act('settings.range', { from: 'user', to: 'chat' })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     w.levels.chat['chat/temperature'] = 0.2;
     const view = await w.view();
@@ -620,7 +620,7 @@ test("states for a set at the range's top level, refusing a value one of its set
         await w.act('settings.statements.add', { statement: { set, aspect: 'value', value: 'warm' } }),
     ).toMatchObject({ rejected: expect.any(String) });
     expect(await w.act('settings.statements.add', { statement: { set, aspect: 'value', value: 0.9 } })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect(
         await w.act('settings.statements.add', { statement: { set, aspect: 'on:preset:p1', value: 'yes' } }),
@@ -629,7 +629,7 @@ test("states for a set at the range's top level, refusing a value one of its set
         await w.act('settings.statements.add', { statement: { set, aspect: 'meta:name', value: 'x' } }),
     ).toMatchObject({ rejected: expect.any(String) });
     expect(await w.act('settings.statements.add', { statement: { set, aspect: 'meta:tags', value: ['x'] } })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     const view = await w.view();
     expect(view.statements?.map((s) => s.aspect)).toEqual(['meta:tags', 'value']);
@@ -647,11 +647,11 @@ test('moves and removes a statement only on the list as it was shown', async () 
         rejected: expect.any(String),
     });
     expect(await w.act('settings.statements.move', { from: 0, to: 1, saw: first })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.lists.user).toEqual([second, first]);
     expect(await w.act('settings.statements.remove', { at: 1, saw: first })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.lists.user).toEqual([second]);
     await w.act('settings.range', { from: 'default', to: 'default' });
@@ -678,7 +678,7 @@ test("edits a preset's statements when named, not the range's top level", async 
     const w = world();
     const statement = { set: { key: 'name', equals: 'chat/temperature' }, aspect: 'value', value: 0.5 };
     expect(await w.act('settings.statements.add', { statement, level: 'preset:p1' })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.lists['preset:p1']).toEqual([statement]);
     expect(w.lists['user']).toBeUndefined();
@@ -856,6 +856,13 @@ test('marks the token settings’ view changed only by a write of a token settin
         changed: ['settings', 'settings.live', 'settings.tokens'],
     });
     expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 0.4 })).toEqual({
+        changed: ['settings', 'settings.live'],
+    });
+    const font: Statement = { set: { key: 'name', equals: 'theme/font_scale' }, aspect: 'value', value: 1.2 };
+    expect(await w.act('settings.statements.add', { statement: font, level: 'user' })).toEqual({
+        changed: ['settings', 'settings.live', 'settings.tokens'],
+    });
+    expect(await w.act('settings.range', { from: 'default', to: 'character' })).toEqual({
         changed: ['settings', 'settings.live'],
     });
 });

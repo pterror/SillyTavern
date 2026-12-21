@@ -286,6 +286,8 @@ const backgroundPorts = {
 // LIVE_VIEW holds the connection status check, which a settings write outside the settings feature's actions changes
 // too; its results are kept by settings key, so a re-read with unchanged settings checks nothing again.
 export const SETTINGS_VIEWS = [VIEW, LIVE_VIEW, TOKENS_VIEW, PRESETS_VIEW];
+// The views a change of the connection's facts (model lists, a server's flavor) changes: no token setting's value.
+const CONNECTION_VIEWS = SETTINGS_VIEWS.filter(view => view !== TOKENS_VIEW);
 
 const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 
@@ -332,7 +334,7 @@ export function rememberModelLists(request, response, next) {
         if (response.statusCode < 400 && typeof source === 'string' && Array.isArray(body?.data)) {
             const user = uiUser(request);
             rememberModelList(request.user.directories, source, body.data)
-                .then(changed => changed && ui.changed(user, SETTINGS_VIEWS))
+                .then(changed => changed && ui.changed(user, CONNECTION_VIEWS))
                 .catch(error => console.error('[model lists] cannot store model list:', error));
         }
         return json(body);
@@ -351,7 +353,7 @@ export function rememberKoboldFlavors(request, response, next) {
     const before = koboldFlavorsVersion();
     const user = uiUser(request);
     response.on('finish', () => {
-        if (koboldFlavorsVersion() !== before) ui.changed(user, SETTINGS_VIEWS);
+        if (koboldFlavorsVersion() !== before) ui.changed(user, CONNECTION_VIEWS);
     });
     next();
 }
@@ -923,7 +925,7 @@ function rememberCheckedModels(at, check) {
             : [undefined, []];
     if (list === undefined || records.length === 0) return;
     rememberModelList(directoriesOf(at.context.user), list, records)
-        .then(changed => changed && ui.changed(at.context.user, SETTINGS_VIEWS))
+        .then(changed => changed && ui.changed(at.context.user, CONNECTION_VIEWS))
         .catch(error => console.error('[model lists] cannot store model list:', error));
 }
 
@@ -940,7 +942,7 @@ function rememberChecked(at, check) {
     const flavors = koboldFlavorsVersion();
     if (flavors !== koboldFlavorsChecked) {
         koboldFlavorsChecked = flavors;
-        ui.changed(at.context.user, SETTINGS_VIEWS);
+        ui.changed(at.context.user, CONNECTION_VIEWS);
     }
     rememberCheckedModels(at, check);
 }
