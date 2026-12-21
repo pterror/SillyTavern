@@ -43,6 +43,31 @@ test('secrets lists the type’s keys by label, saves a typed key under the type
     assert.deepEqual(await secretsSource.options(custom, SECRET_FIELD), []);
 });
 
+test('a key without a label of its own is listed by its service and masked tail, never its id', async () => {
+    const values = { 'connection/type': 'claude' };
+    const manager = new SecretManager(/** @type {any} */ ({ root }));
+    const migrated = manager.writeSecret('api_key_claude', 'sk-ant-0123456789abc', 'api_key_claude');
+    const unlabeled = manager.writeSecret('api_key_claude', 'sk-ant-9876543210xyz');
+    const asId = manager.writeSecret('api_key_claude', 'short', 'placeholder');
+    manager.renameSecret('api_key_claude', asId, asId);
+    assert.deepEqual(await secretsSource.options(at(values), SECRET_FIELD), [
+        { value: migrated, label: 'Claude ••• abc' },
+        { value: unlabeled, label: 'Claude ••• xyz' },
+        { value: asId, label: 'Claude •••' },
+    ]);
+    for (const id of [migrated, unlabeled, asId]) manager.deleteSecret('api_key_claude', id);
+});
+
+test('a chosen key the type doesn’t list is still named: by its own entry’s label, or as missing', async () => {
+    const manager = new SecretManager(/** @type {any} */ ({ root }));
+    const other = manager.writeSecret('api_key_openrouter', 'sk-or-0123456789abc', 'api_key_openrouter');
+    const chose = (/** @type {string} */ secret) => at({ 'connection/type': 'mistralai', 'connection/secret': secret });
+    assert.deepEqual(await secretsSource.options(chose(other), SECRET_FIELD), [{ value: other, label: 'OpenRouter ••• abc' }]);
+    assert.deepEqual(await secretsSource.options(chose('gone'), SECRET_FIELD), [{ value: 'gone', label: 'Missing key' }]);
+    assert.notEqual(secretsSource.key(chose(other), SECRET_FIELD), secretsSource.key(chose('gone'), SECRET_FIELD));
+    manager.deleteSecret('api_key_openrouter', other);
+});
+
 test('a Vertex AI service account is checked before it is saved, and labeled with its client email', async () => {
     const full = at({ 'connection/type': 'vertexai', 'connection/vertexai/auth_mode': 'full' });
     assert.deepEqual(await secretsSource.create?.(full, '{nope', SECRET_FIELD), { rejected: 'The service account isn’t valid JSON.' });

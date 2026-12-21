@@ -74,6 +74,105 @@ export const SECRET_KEYS = {
 };
 
 /**
+ * Readable service names by `SECRET_KEYS` entry, as upstream's key manager (public/scripts/secrets.js FRIENDLY_NAMES)
+ * named them.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const SECRET_KEY_NAMES = Object.freeze({
+    [SECRET_KEYS.PROXY]: 'Reverse Proxy',
+    [SECRET_KEYS.HORDE]: 'AI Horde',
+    [SECRET_KEYS.MANCER]: 'Mancer',
+    [SECRET_KEYS.OPENAI]: 'OpenAI',
+    [SECRET_KEYS.NOVEL]: 'NovelAI',
+    [SECRET_KEYS.CLAUDE]: 'Claude',
+    [SECRET_KEYS.OPENROUTER]: 'OpenRouter',
+    [SECRET_KEYS.AI21]: 'AI21',
+    [SECRET_KEYS.MAKERSUITE]: 'Google AI Studio',
+    [SECRET_KEYS.VERTEXAI]: 'Google Vertex AI (Express Mode)',
+    [SECRET_KEYS.VLLM]: 'vLLM',
+    [SECRET_KEYS.APHRODITE]: 'Aphrodite',
+    [SECRET_KEYS.TABBY]: 'TabbyAPI',
+    [SECRET_KEYS.MISTRALAI]: 'MistralAI',
+    [SECRET_KEYS.CUSTOM]: 'Custom (OpenAI-compatible)',
+    [SECRET_KEYS.TOGETHERAI]: 'TogetherAI',
+    [SECRET_KEYS.OOBA]: 'Text Generation WebUI',
+    [SECRET_KEYS.INFERMATICAI]: 'InfermaticAI',
+    [SECRET_KEYS.DREAMGEN]: 'DreamGen',
+    [SECRET_KEYS.NOMICAI]: 'NomicAI',
+    [SECRET_KEYS.KOBOLDCPP]: 'KoboldCpp',
+    [SECRET_KEYS.LLAMACPP]: 'llama.cpp',
+    [SECRET_KEYS.COHERE]: 'Cohere',
+    [SECRET_KEYS.PERPLEXITY]: 'Perplexity',
+    [SECRET_KEYS.GROQ]: 'Groq',
+    [SECRET_KEYS.FEATHERLESS]: 'Featherless',
+    [SECRET_KEYS.HUGGINGFACE]: 'HuggingFace',
+    [SECRET_KEYS.CHUTES]: 'Chutes',
+    [SECRET_KEYS.ELECTRONHUB]: 'Electron Hub',
+    [SECRET_KEYS.NANOGPT]: 'NanoGPT',
+    [SECRET_KEYS.GENERIC]: 'Generic (OpenAI-compatible)',
+    [SECRET_KEYS.DEEPSEEK]: 'DeepSeek',
+    [SECRET_KEYS.XAI]: 'xAI (Grok)',
+    [SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT]: 'Google Vertex AI (Service Account)',
+    [SECRET_KEYS.STABILITY]: 'Stability AI',
+    [SECRET_KEYS.CUSTOM_OPENAI_TTS]: 'Custom OpenAI TTS',
+    [SECRET_KEYS.TAVILY]: 'Tavily',
+    [SECRET_KEYS.BFL]: 'Black Forest Labs',
+    [SECRET_KEYS.COMFY_RUNPOD]: 'ComfyUI RunPod',
+    [SECRET_KEYS.SERPAPI]: 'SerpApi',
+    [SECRET_KEYS.SERPER]: 'Serper',
+    [SECRET_KEYS.FALAI]: 'FAL.AI',
+    [SECRET_KEYS.AZURE_TTS]: 'Azure TTS',
+    [SECRET_KEYS.AIMLAPI]: 'AI/ML API',
+    [SECRET_KEYS.FIREWORKS]: 'Fireworks AI',
+    [SECRET_KEYS.DEEPL]: 'DeepL',
+    [SECRET_KEYS.LIBRE]: 'LibreTranslate',
+    [SECRET_KEYS.LIBRE_URL]: 'LibreTranslate Endpoint',
+    [SECRET_KEYS.LINGVA_URL]: 'Lingva Endpoint',
+    [SECRET_KEYS.ONERING_URL]: 'OneRingTranslator Endpoint',
+    [SECRET_KEYS.DEEPLX_URL]: 'DeepLX Endpoint',
+    [SECRET_KEYS.MINIMAX]: 'MiniMax',
+    [SECRET_KEYS.MINIMAX_GROUP_ID]: 'MiniMax Group ID',
+    [SECRET_KEYS.MOONSHOT]: 'Moonshot AI',
+    [SECRET_KEYS.COMETAPI]: 'CometAPI',
+    [SECRET_KEYS.AZURE_OPENAI]: 'Azure OpenAI',
+    [SECRET_KEYS.ZAI]: 'Z.AI',
+    [SECRET_KEYS.SILICONFLOW]: 'SiliconFlow',
+    [SECRET_KEYS.ELEVENLABS]: 'ElevenLabs TTS',
+    [SECRET_KEYS.POLLINATIONS]: 'Pollinations',
+    [SECRET_KEYS.VOLCENGINE_APP_ID]: 'Volcengine App ID',
+    [SECRET_KEYS.VOLCENGINE_ACCESS_KEY]: 'Volcengine Access Key',
+    [SECRET_KEYS.WORKERS_AI]: 'Cloudflare Workers AI',
+});
+
+/** Upstream's default label (its writeSecret's), which names nothing. */
+const UNLABELED = 'Unlabeled';
+
+/**
+ * Whether `label` names the secret: not empty, upstream's default, the secret's id, or its `SECRET_KEYS` entry (the
+ * label upstream's migrateFlatSecrets gave each key).
+ * @param {string} key
+ * @param {{ id: string, label?: unknown }} secret
+ */
+export function hasOwnLabel(key, secret) {
+    const label = typeof secret.label === 'string' ? secret.label.trim() : '';
+    return label !== '' && label !== UNLABELED && label !== secret.id && label !== key;
+}
+
+/**
+ * A secret's name for lists: its own label, else the service's readable name and the value's last 3 characters
+ * (upstream's getMaskedValue exposes as many, and none of a value of 10 or fewer). Never the id.
+ * @param {string} key `SECRET_KEYS` entry
+ * @param {{ id: string, value: string, label?: unknown }} secret
+ * @returns {string}
+ */
+export function secretLabelOf(key, secret) {
+    if (hasOwnLabel(key, secret)) return /** @type {string} */ (secret.label).trim();
+    const service = SECRET_KEY_NAMES[key] ?? key;
+    const value = typeof secret.value === 'string' ? secret.value : '';
+    return value.length > 10 ? `${service} ••• ${value.slice(-3)}` : `${service} •••`;
+}
+
+/**
  * @typedef {object} SecretValue
  * @property {string} id The unique identifier for the secret
  * @property {string} value The secret value
@@ -331,6 +430,31 @@ export class SecretManager {
     }
 
     /**
+     * `key`'s secrets by id, named by secretLabelOf; no values.
+     * @param {string} key
+     * @returns {{ id: string, label: string }[]}
+     */
+    namedSecrets(key) {
+        const list = fs.existsSync(this.filePath) ? this._readSecretsFile()[key] : undefined;
+        return Array.isArray(list) ? list.map(secret => ({ id: secret.id, label: secretLabelOf(key, secret) })) : [];
+    }
+
+    /**
+     * The `SECRET_KEYS` entry holding secret `id`, and its name (secretLabelOf); null if no entry holds it.
+     * @param {string} id
+     * @returns {{ key: string, label: string } | null}
+     */
+    namedSecretById(id) {
+        if (!id || !fs.existsSync(this.filePath)) return null;
+        for (const [key, list] of Object.entries(this._readSecretsFile())) {
+            if (key === SECRET_KEYS._MIGRATED || !Array.isArray(list)) continue;
+            const secret = list.find(s => s.id === id);
+            if (secret) return { key, label: secretLabelOf(key, secret) };
+        }
+        return null;
+    }
+
+    /**
      * Gets all secrets (for admin viewing)
      * @returns {SecretKeys} All secrets
      */
@@ -360,11 +484,8 @@ export class SecretManager {
 
         for (const [key, value] of Object.entries(secrets)) {
             if (typeof value === 'string' && value.trim()) {
-                migratedSecrets[key] = [{
-                    id: uuidv4(),
-                    value: value,
-                    label: key,
-                }];
+                const secret = { id: uuidv4(), value: value };
+                migratedSecrets[key] = [{ ...secret, label: secretLabelOf(key, secret) }];
             }
         }
 

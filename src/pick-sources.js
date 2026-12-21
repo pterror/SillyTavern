@@ -242,25 +242,40 @@ function secretKeyAt(at, field) {
 }
 
 /**
- * The keys saved under `secretKeyAt`, with masked values.
+ * The keys saved under `secretKeyAt`, named by secretLabelOf.
  * @param {LiveContext} at
  * @param {import('@st/settings/protocol').Field} field
  */
 function savedKeysAt(at, field) {
     const key = secretKeyAt(at, field);
-    return key === null ? [] : new SecretManager(directoriesOf(at)).getSecretState()[key] ?? [];
+    return key === null ? [] : new SecretManager(directoriesOf(at)).namedSecrets(key);
 }
 
 /**
- * `secrets`: the keys saved under the pick's `SECRET_KEYS` entry (`secretKeyAt`), by label; values are never listed. A
- * typed value is saved as a new key.
+ * `savedKeysAt` as options, plus the field's chosen key when they lack it (saved under another entry, or deleted): the
+ * Picker draws a value no option has as the value itself, a key's id.
+ * @param {LiveContext} at
+ * @param {import('@st/settings/protocol').Field} field
+ * @returns {import('@st/settings/protocol').PickOption[]}
+ */
+function secretOptionsAt(at, field) {
+    const options = savedKeysAt(at, field).map(secret => ({ value: secret.id, label: secret.label }));
+    const chosen = at.values[field.setting];
+    if (typeof chosen !== 'string' || chosen === '' || options.some(option => option.value === chosen)) return options;
+    const elsewhere = new SecretManager(directoriesOf(at)).namedSecretById(chosen);
+    return [...options, { value: chosen, label: elsewhere?.label ?? 'Missing key' }];
+}
+
+/**
+ * `secrets`: the keys saved under the pick's `SECRET_KEYS` entry (`secretKeyAt`), by secretLabelOf; values are never
+ * listed. A typed value is saved as a new key.
  * @type {PickSource}
  */
 export const secretsSource = {
     secret: true,
-    key: (at, field) => JSON.stringify([secretKeyAt(at, field), savedKeysAt(at, field).map(secret => [secret.id, secret.label])]),
+    key: (at, field) => JSON.stringify([secretKeyAt(at, field), secretOptionsAt(at, field)]),
     async options(at, field) {
-        return savedKeysAt(at, field).map(secret => ({ value: secret.id, label: secret.label || 'Unlabeled' }));
+        return secretOptionsAt(at, field);
     },
     async create(at, value, field) {
         const key = secretKeyAt(at, field);
