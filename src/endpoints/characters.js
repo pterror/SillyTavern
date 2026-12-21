@@ -1967,7 +1967,7 @@ async function runQuery(request, body, { compat = true } = {}) {
     const folderCase = filter.folder;
     if (folderCase !== undefined) {
         if (typeof folderCase !== 'string' || folderCase === '') {
-            return queryReply(400, { error: true, reason: 'invalid-folder', message: 'filter.folder takes "none" or a closed folder\'s tag id.' });
+            return queryReply(400, { error: true, reason: 'invalid-folder', message: 'filter.folder takes "none" or a folder\'s tag id.' });
         }
         if (!includeGroups) {
             return queryReply(400, { error: true, reason: 'folder-requires-include-groups', message: 'filter.folder requires filter.includeGroups: its list leads with folder rows.' });

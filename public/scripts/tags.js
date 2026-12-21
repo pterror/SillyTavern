@@ -1485,21 +1485,21 @@ function showsFolderEntry(tagId) {
     return characterLists().some(list => list.folders.shows(tagId));
 }
 
-/** Notifies character lists that the set, names or order of closed folders may have changed. */
+/** Notifies character lists that the set, types, names or order of folders may have changed. */
 function onFolderListChanged() {
     for (const list of characterLists()) list.folders.listChanged();
 }
 
 /**
- * Signature of the fields folder entries render (name, sort_order) for comparison: '' for a tag that isn't a closed
- * folder, undefined when the tag isn't in `tagsStore`.
+ * Signature of the fields folder entries render (folder_type, name, sort_order) for comparison: '' for a tag that isn't
+ * a folder, undefined when the tag isn't in `tagsStore`.
  * @param {string} id
  * @returns {string | undefined}
  */
 function folderEntrySignature(id) {
     const tag = tagsStore.get(id);
     if (!tag) return undefined;
-    return tag.folder_type === 'CLOSED' ? JSON.stringify([tag.name, tag.sort_order]) : '';
+    return isBogusFolder(tag) ? JSON.stringify([tag.folder_type, tag.name, tag.sort_order]) : '';
 }
 
 /**
@@ -1511,7 +1511,7 @@ function folderEntrySignaturesOf(ids) {
 }
 
 /**
- * Calls `onFolderListChanged` if a change to these tags affected a closed folder.
+ * Calls `onFolderListChanged` if a change to these tags affected a folder.
  * @param {Map<string, string | undefined>} before `folderEntrySignaturesOf()` taken before the change
  */
 function folderEntriesChangedFrom(before) {

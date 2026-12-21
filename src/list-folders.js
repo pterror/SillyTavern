@@ -2,8 +2,9 @@ import { searchTokens } from '@st/protocol/search';
 import { LIBRARY_LABELS } from './search-clauses.js';
 
 /**
- * Leading rows of the character list: closed folders when `folderCase` is "none", else a single back row (`RestRow`).
- * They precede all characters and groups and count as rows for paging, totals and cursors.
+ * Leading rows of the character list: folders, open and closed, when `folderCase` is "none", else a single back row
+ * (`RestRow`). They precede all characters and groups and count as rows for paging, totals and cursors. A closed
+ * folder's characters are listed only inside it; an open folder's are listed outside it too.
  */
 
 export const FOLDER_ORDERS = new Set(['alphabetical', 'by_entries', 'manual']);
@@ -15,7 +16,7 @@ const SCAN_BATCH = 200;
 const COUNT_CAP = 20_000;
 
 /**
- * @typedef {{ id: string, name: string, thing?: string, count: number, countApprox: boolean }} FolderRow
+ * @typedef {{ id: string, name: string, thing?: string, count: number, countApprox: boolean, open?: true }} FolderRow
  * @typedef {{ id: 'none' }} RestRow back to the "none" case
  * @typedef {FolderRow | RestRow} LeadRow
  */
@@ -69,7 +70,7 @@ export function folderNameMatcher(search) {
 }
 
 /**
- * Closed folders in `order` after cursor `after`: skips `skip` matches, then takes up to `take`.
+ * Folders in `order` after cursor `after`: skips `skip` matches, then takes up to `take`.
  * @param {any} lib
  * @param {{ order: string, matcher: NonNullable<ReturnType<typeof folderNameMatcher>>, after: string | null, skip: number, take: number }} o
  * @returns {Promise<{ rows: FolderRow[], skipped: number, cursor: string | null, exhausted: boolean } | 'invalid-cursor'>}
@@ -86,7 +87,6 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
         const tagPage = await lib.tags.query({
             sort: order,
             folders: true,
-            folderType: 'CLOSED',
             contains: matcher.contains,
             counts: take > rows.length,
             pageSize: Math.min(rowsNeeded, SCAN_BATCH),
@@ -106,6 +106,7 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
                 ...(row.thing === undefined ? {} : { thing: String(row.thing) }),
                 count: Number(tagPage.counts?.[row.id] ?? 0),
                 countApprox: Boolean(tagPage.approximate?.includes(row.id)),
+                ...(row.folder_type === 'OPEN' ? { open: /** @type {const} */ (true) } : {}),
             });
         }
         if (tagPage.cursor === null) return { rows, skipped, cursor: null, exhausted: true };
@@ -136,7 +137,7 @@ async function countFolders(lib, order, matcher) {
 /**
  * @param {any} lib
  * @param {object} o
- * @param {string} o.folderCase "none", or a closed folder's tag id
+ * @param {string} o.folderCase "none", or a folder's tag id
  * @param {string} o.search
  * @param {string} o.order a tag sort
  * @param {number} o.offset first row position; ignored when `cursor` is given

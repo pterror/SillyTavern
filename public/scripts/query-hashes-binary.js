@@ -1,7 +1,7 @@
 /**
  * Row listed before `hashRows`: a collapsed folder at the top level (folder case "none"), or inside a folder, the
  * row with `id` "none" leading back to the top level.
- * @typedef {{ id: string, name?: string, thing?: string, count?: number, countApprox?: boolean }} LeadRow
+ * @typedef {{ id: string, name?: string, thing?: string, count?: number, countApprox?: boolean, open?: true }} LeadRow
  */
 
 /** @typedef {{id:string, isGroup:boolean, version:number|null, favHash:number, tagIdsHash:number, contentHash:number, date_added:number, create_date:number|null, date_last_chat:number, chat_size:number, data_size:number, chat:string|null}} HashRow */

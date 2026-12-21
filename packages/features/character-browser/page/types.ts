@@ -17,6 +17,8 @@ export type Row = {
     filename: string;
     position: number;
     count: string;
+    /** A folder whose characters are listed outside it too. */
+    open?: boolean;
     members: Named[];
     tags: TagChip[];
     groupAvatar?: { images: string[]; custom: boolean };

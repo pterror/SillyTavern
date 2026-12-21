@@ -61,7 +61,7 @@ function characterSorts() {
  * @typedef {object} Entity
  * @property {Character|Group|import('./scripts/tags.js').Tag|import('./query-hashes-binary.js').LeadRow|*} item
  * @property {string|number} id
- * @property {'character'|'group'|'tag'|'folder'} type `folder`: a closed folder, or 'none' for everything outside closed folders
+ * @property {'character'|'group'|'tag'|'folder'} type `folder`: a folder, or 'none' for everything outside closed folders
  * @property {Entity[]?} [entities=null]
  * @property {number|string?} [hidden=null]
  * @property {number|string?} [total=null]
@@ -876,6 +876,7 @@ export function createCharacterList({
             creator: String(item.data?.creator ?? ''), auxiliary: auxiliaryField(),
             filename: !folder && !group ? item.avatar : '',
             position: listPageContext.pageOffset + index,
+            ...(folder && item.open === true ? { open: true } : {}),
             count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : group ? `${members.length} ${members.length === 1 ? t`character` : t`characters`}` : '',
             tags: folder ? [] : inlineTagView(ids, filter), groupAvatar: group ? getGroupAvatarView(item) : undefined,
             members: members.map(member => ({ thing: String(member.thing ?? ''), text: member.name, labelKind: 'name' })),
@@ -974,11 +975,11 @@ export function createCharacterList({
     /** @type {(() => void) | null} */
     let unwatchTagBar = null;
 
-    /** Resets `folderCase` to 'none' if the shown folder is no longer a closed folder. */
+    /** Resets `folderCase` to 'none' if the shown folder is no longer a folder. */
     async function leaveMissingFolderCase() {
         const folderCase = getView().folderCase;
         if (folderCase === 'none') return;
-        const folder = await readFolder(folderCase, 'CLOSED');
+        const folder = await readFolder(folderCase, null);
         if (folder === null && getView().folderCase === folderCase) setView({ folderCase: 'none' });
     }
 
@@ -1142,7 +1143,7 @@ export function createCharacterList({
             /** @param {string} folderCase */
             show: folderCase => setView({ folderCase }),
             read: () => getView().folderCase,
-            /** Call when closed folders may have been added, removed, renamed or reordered. */
+            /** Call when folders may have been added, removed, retyped, renamed or reordered. */
             listChanged: () => {
                 printDebounced();
                 void leaveMissingFolderCase();
@@ -1400,14 +1401,14 @@ async function readOpenFolderPage(term, cursor) {
 
 /**
  * @param {string} id
- * @param {'OPEN'|'CLOSED'} folderType
+ * @param {'OPEN'|'CLOSED'|null} folderType null for either
  * @returns {Promise<{ id: string, name: string, thing?: string } | null | undefined>}
  */
 async function readFolder(id, folderType) {
     const tagLookup = await readTagsForIds([id]);
     if (!tagLookup) return undefined;
     const tag = tagLookup.tags.get(id);
-    if (!tag || tag.folder_type !== folderType) return null;
+    if (!tag || (folderType === null ? tag.folder_type !== 'OPEN' && tag.folder_type !== 'CLOSED' : tag.folder_type !== folderType)) return null;
     return { id, name: String(tag.name), thing: tag.thing };
 }
 
