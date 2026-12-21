@@ -133,7 +133,12 @@
     box-shadow: inset 0 2px 0 var(--SmartThemeQuoteColor);
 }
 
+/* Each scrolling body is its descendants' containing block (position: relative): an absolute descendant, such as the
+   kit's visually hidden live regions, otherwise sits in .layout-body outside the scroller, overflows it, and makes
+   #sheld (overflow-x: hidden, so its overflow-y is auto) scroll the tab strip away once the body has scrolled to its
+   end. */
 .layout-launcher {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex-grow: 1;
@@ -147,6 +152,7 @@
 }
 
 .page-tab {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex-grow: 1;
