@@ -295,13 +295,16 @@ test.describe('swipe list', () => {
         await rows(page).nth(2).getByRole('button', { name: 'Done' }).click();
         g[2] = 'Just Two';
 
+        // The last article may be scrolled below the feed, where a press would land outside the dialog and close it.
         const handle = rows(page).nth(3).locator('[data-part=drag]');
+        await handle.scrollIntoViewIfNeeded();
         const target = await rows(page).nth(0).boundingBox();
         const from = await handle.boundingBox();
-        if (!target || !from) throw new Error('no boxes');
+        const feed = await list(page).boundingBox();
+        if (!target || !from || !feed) throw new Error('no boxes');
         await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
         await page.mouse.down();
-        await page.mouse.move(target.x + 30, target.y + 5, { steps: 8 });
+        await page.mouse.move(target.x + 30, Math.max(target.y, feed.y) + 5, { steps: 8 });
         await page.mouse.up();
         await expect(rowText(rows(page).nth(0))).toContainText('Three');
         await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual([g[3], g[0], 'One *edited*', g[2]]);
