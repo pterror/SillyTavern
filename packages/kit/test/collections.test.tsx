@@ -116,6 +116,49 @@ test('Dialog is a named modal; what it focuses as it opens takes keys; Escape cl
     m.dispose();
 });
 
+test('a Dialog drawn in another one stacks: shown and named, the one below inert, and a press or Escape in it is not the lower one’s', async () => {
+    const [asking, setAsking] = createSignal(false);
+    const outerClosed = vi.fn();
+    const answered = vi.fn();
+    const m = mounted(() =>
+        toElement(
+            view(Dialog, {
+                title: text`Swipes`,
+                onClose: outerClosed,
+                actions: view(Button, { label: text`Delete`, onPress: () => void setAsking(true) }),
+                get children() {
+                    return asking()
+                        ? view(Dialog, {
+                              title: text`Delete swipe`,
+                              onClose: () => void setAsking(false),
+                              actions: view(Button, { label: text`Yes`, onPress: answered }),
+                          })
+                        : null;
+                },
+            }),
+        ),
+    );
+    await vi.waitFor(() => expect(document.querySelector('[role=dialog]')).not.toBe(null));
+    const outer = document.querySelector('[role=dialog]')!;
+    const remove = outer.querySelector('button')!;
+    setAsking(true);
+    const shown = () => [...document.querySelectorAll('[role=dialog]')].filter((one) => one.matches(':popover-open'));
+    await vi.waitFor(() => expect(shown()).toHaveLength(2));
+    const inner = [...document.querySelectorAll('[role=dialog]')].find((one) => nameOf(one) === 'Delete swipe')!;
+    expect(remove.closest('[inert]')).not.toBe(null);
+    expect(inner.closest('[inert]')).toBe(null);
+    const yes = [...inner.querySelectorAll('button')].find((button) => button.textContent.includes('Yes'))!;
+    await vi.waitFor(() => expect(document.activeElement).toBe(yes));
+    yes.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, pointerId: 1 }));
+    press(yes, 'Enter');
+    await vi.waitFor(() => expect(answered).toHaveBeenCalled());
+    press(yes, 'Escape');
+    await vi.waitFor(() => expect(document.querySelectorAll('[role=dialog]')).toHaveLength(1));
+    expect(outerClosed).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(remove.closest('[inert]')).toBe(null));
+    m.dispose();
+});
+
 test('a searched Picker asks for each query and shows the latest answer, choices kept as chips', async () => {
     const asked: string[] = [];
     const [value, setValue] = createSignal<readonly string[]>([]);

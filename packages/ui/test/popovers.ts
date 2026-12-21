@@ -25,6 +25,8 @@ if (typeof HTMLElement.prototype.showPopover !== 'function') {
         },
     });
     HTMLElement.prototype.showPopover = function (this: HTMLElement) {
+        // As browsers do: an element not in a document's tree (one still in a template's) can't be shown.
+        if (!this.isConnected) throw new DOMException('Invalid on disconnected popover elements.', 'InvalidStateError');
         toggle(this, 'open');
         this.setAttribute(OPEN, '');
     };

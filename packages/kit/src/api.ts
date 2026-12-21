@@ -456,7 +456,10 @@ export type TabsProps = {
     onSelect: (id: string) => void;
     panel: (id: string) => Child;
 };
-/** `actions`: `Button`s, the dialog's answers; Escape or a press outside calls `onClose`. */
+/**
+ * `actions`: `Button`s, the dialog's answers; Escape or a press outside calls `onClose`. A dialog over another (a
+ * confirmation) is drawn in the other's `children` or `actions`, never beside it.
+ */
 export type DialogProps = { title: Text; onClose: () => void; actions?: Child; children?: Child };
 declare const ANCHOR: unique symbol;
 /** A place on the page a popover is drawn against, which old code holds: from `@st/kit/host`'s `anchorOf`. */
