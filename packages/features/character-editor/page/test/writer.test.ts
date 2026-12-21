@@ -13,6 +13,8 @@ function setup(initial: string) {
     const writes: WritePayload[] = [];
 
     let other: ((payload: WritePayload) => void) | null = null;
+    // While set, writes wait for it before they reach the server.
+    let gate: Promise<void> | null = null;
     // Base text of a write: `text` with each change undone.
     const baseOf = ({ text, changes }: WritePayload) => {
         let moved = 0;
@@ -34,6 +36,7 @@ function setup(initial: string) {
         read: () => views,
         async send(payload): Promise<ActionResult> {
             writes.push(payload);
+            if (gate) await gate;
             other?.(payload);
             other = null;
             if (baseOf(payload) !== views.text) return { ok: true, outcome: { stale: views.text } };
@@ -83,6 +86,17 @@ function setup(initial: string) {
         type,
         settled,
         shown: () => made.view.state.doc.toString(),
+        // Holds writes until the returned function is called.
+        hold() {
+            let open = () => {};
+            gate = new Promise((done) => {
+                open = () => {
+                    gate = null;
+                    done();
+                };
+            });
+            return open;
+        },
         // Simulates another tab writing `text` while the next write is in flight.
         meanwhile(text: string) {
             other = () => {
@@ -136,4 +150,26 @@ test('a stored text with carriage returns is replaced whole, from what it is', a
     await field.settled();
     expect(field.writes[0]?.changes).toEqual([{ from: 0, to: 4, insert: 'a\nbc', deleted: 'a\r\nb' }]);
     expect(field.views.text).toBe('a\nbc');
+});
+
+test('what is typed is written though the editor goes before its write is sent', async () => {
+    const field = setup('Hello');
+    field.type(5, ' world');
+    field.writer.document.detach();
+    await field.settled();
+    expect(field.views.text).toBe('Hello world');
+});
+
+test('what is typed while a write is out is written after the editor goes', async () => {
+    const field = setup('Hello');
+    const open = field.hold();
+    field.type(5, '!');
+    await field.settled();
+    expect(field.writes).toHaveLength(1);
+    field.type(6, '?');
+    field.writer.document.detach();
+    open();
+    await field.settled();
+    expect(field.views.text).toBe('Hello!?');
+    expect(field.failure()).toBeNull();
 });

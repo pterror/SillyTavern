@@ -41,20 +41,41 @@ export function fieldWriter(options: {
     };
 
     let editor: DocumentEdits | null = null;
+    // What an editor that went (`detach`) had shown and not yet written, as it was then; written before `editor`'s.
+    let left: DocumentEdits | null = null;
     // Id of the newest edit a write stored.
     let stored: string | undefined;
     let running = false;
     let again = false;
     const more = () => again;
 
+    const schedule = () => {
+        if (running) {
+            again = true;
+            return;
+        }
+        running = true;
+        const run = (async () => {
+            do {
+                again = false;
+                await write();
+            } while (more());
+            running = false;
+        })();
+        options.track?.(run);
+    };
+
     const write = async () => {
         for (;;) {
             await heard();
-            const at = editor;
+            const at = left ?? editor;
             const latest = at?.latest();
-            if (!at || latest === undefined || latest === stored) return;
-            const { text: base, changes } = at.unincluded();
-            if (changes.length === 0) return;
+            const { text: base, changes } = at?.unincluded() ?? { text: '', changes: [] };
+            if (!at || latest === undefined || latest === stored || changes.length === 0) {
+                if (at === null || at !== left) return;
+                left = null;
+                continue;
+            }
             const raw = options.read()?.text ?? '';
             const shown = at.shown();
             // Stored text containing `\r` differs from the editor's, so the write replaces it whole.
@@ -66,14 +87,19 @@ export function fieldWriter(options: {
             }
             const outcome = result.outcome as WriteOutcome | GreetingOutcome;
             if ('same' in outcome || 'blank' in outcome) {
+                if (at === left) left = null;
                 options.held?.(outcome);
                 return;
             }
             if ('stored' in outcome) {
                 stored = latest;
+                if (at === left) left = null;
                 setFailure(null);
                 options.held?.(null);
-            } else if (editorText(outcome.stale) === base) {
+            } else if (at === left || editorText(outcome.stale) === base) {
+                // With no editor to lay the edits over the text now, a write refused as stale (the server merges any
+                // that apply apart) can't be retried.
+                if (at === left) left = null;
                 setFailure(text`Not saved: the text changed elsewhere, and could not be updated here.`);
                 return;
             }
@@ -93,25 +119,20 @@ export function fieldWriter(options: {
         attach(edits) {
             editor = edits;
         },
+        // Keeps what the editor hadn't written yet, and writes it.
         detach() {
+            const at = editor;
             editor = null;
+            const latest = at?.latest();
+            if (!at || latest === undefined || latest === stored) return;
+            const unincluded = at.unincluded();
+            const shown = at.shown();
+            left = { unincluded: () => unincluded, shown: () => shown, latest: () => latest };
+            schedule();
         },
-        // Schedules a write.
         edited() {
             options.edited?.();
-            if (running) {
-                again = true;
-                return;
-            }
-            running = true;
-            const run = (async () => {
-                do {
-                    again = false;
-                    await write();
-                } while (more());
-                running = false;
-            })();
-            options.track?.(run);
+            schedule();
         },
         undo: () => options.undo(),
         redo: () => options.redo(),

@@ -167,10 +167,12 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
         void run.finally(() => busy.delete(run));
     };
     // Field writers' runs. Undo and redo wait for them: the server undoes the stored typing run, and a write still on
-    // its way would land after the undo, rebased onto the undone text.
+    // its way would land after the undo, rebased onto the undone text. The tab's closing waits too, since it deletes
+    // the session the writes go through.
     const writes = new Set<Promise<void>>();
     const writing = (run: Promise<void>) => {
         track(run);
+        tab.holdClose(run);
         writes.add(run);
         void run.finally(() => writes.delete(run));
     };
