@@ -65,7 +65,7 @@ const tabState = v.object({
     of: v.nullable(v.picklist(OF)),
     pages: pageCount,
     expanded: v.record(v.string(), pageCount),
-    finding: v.nullable(v.object({ kind: v.picklist(KINDS), query: v.string() })),
+    finding: v.nullable(v.object({ query: v.string() })),
 });
 
 type History = v.InferOutput<typeof tabState>;
@@ -133,7 +133,8 @@ export function recentHistoryFeature(ports: Ports) {
     const readFound = async (context: ViewContext): Promise<FoundView> => {
         const find = historyOf(context).finding;
         if (!find) return null;
-        return { ...find, chats: await ports.find(context.user, find.kind, find.query, FOUND) };
+        const found = await Promise.all(KINDS.map((kind) => ports.find(context.user, kind, find.query, FOUND)));
+        return { query: find.query, chats: found.flat() };
     };
 
     // Store writes mark the list via `storeChanged`, so `changed` is empty; `own` pushes the list before the answer.
@@ -184,9 +185,9 @@ export function recentHistoryFeature(ports: Ports) {
                 for (const { chat, nodeId } of pins) await ports.pin(context, chat, nodeId, true);
                 return wrote;
             },
-            'recentHistory.find': async (context, { kind, query }) => {
-                change(context, (history) => ({ ...history, finding: kind === null ? null : { kind, query } }));
-                if (kind === null) return { changed: [FOUND_VIEW] };
+            'recentHistory.find': async (context, { query }) => {
+                change(context, (history) => ({ ...history, finding: query === null ? null : { query } }));
+                if (query === null) return { changed: [FOUND_VIEW] };
                 return { changed: [FOUND_VIEW], opensViews: [FOUND_VIEW] };
             },
         },

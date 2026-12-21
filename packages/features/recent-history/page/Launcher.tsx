@@ -169,41 +169,43 @@ function RenameLine(props: { line: Line; onDone: () => void; rename: (name: stri
     );
 }
 
-const KIND_LABELS: Record<Kind, Text> = {
-    character: text`New chat with a character…`,
-    group: text`New chat with a group…`,
+const GROUP_LABELS: Record<Kind, Text> = {
+    character: text`Characters`,
+    group: text`Groups`,
 };
 
-// A picker per kind, searched by the server as typed; choosing a character or group opens a new chat with it.
+// One picker over characters and groups, under a heading each, searched by the server as typed; choosing one opens a
+// new chat with it.
 function NewChat(props: { onGo: (chat: Named) => Promise<void> }) {
     const { client } = useTab();
     const found = client.view<FoundView>(FOUND_VIEW);
     const listed = new Map<string, Named>();
     const idOf = (chat: Named) => JSON.stringify(chat.owner);
-    const source = (kind: Kind) => ({
+    const kindOf = (chat: Named): Kind => ('group' in chat.owner ? 'group' : 'character');
+    const source = {
         search: async (query: string): Promise<readonly PickerOption[]> => {
-            await client.send('recentHistory.find', { kind, query });
+            await client.send('recentHistory.find', { query });
             const now = found();
-            if (now === undefined || now === null || now.kind !== kind) return [];
+            if (now === undefined || now === null || now.query !== query) return [];
             for (const chat of now.chats) listed.set(idOf(chat), chat);
-            return now.chats.map((chat) => ({ id: idOf(chat), label: text`${chat.name}` }));
+            return now.chats.map((chat) => ({
+                id: idOf(chat),
+                label: text`${chat.name}`,
+                group: GROUP_LABELS[kindOf(chat)],
+            }));
         },
-    });
+    };
     return (
-        <Row>
-            {(['character', 'group'] as const).map((kind) => (
-                <Picker
-                    label={KIND_LABELS[kind]}
-                    options={source(kind)}
-                    value={null}
-                    onChange={async (id) => {
-                        const chat = listed.get(id);
-                        if (chat === undefined) return;
-                        void client.send('recentHistory.find', { kind: null, query: '' });
-                        await props.onGo(chat);
-                    }}
-                />
-            ))}
-        </Row>
+        <Picker
+            label={text`New chat with a character/group…`}
+            options={source}
+            value={null}
+            onChange={async (id) => {
+                const chat = listed.get(id);
+                if (chat === undefined) return;
+                void client.send('recentHistory.find', { query: null });
+                await props.onGo(chat);
+            }}
+        />
     );
 }

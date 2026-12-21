@@ -222,15 +222,21 @@ test('renames and deletes the line ending at a message as the tab', async () => 
     expect(done).toEqual(['rename s {"avatar":"ivy.png"} n1 Kept', 'delete s {"group":"g"} n0']);
 });
 
-test('finds characters or groups for a new chat until the picker closes', async () => {
+test('finds characters, then groups, for a new chat until the picker closes', async () => {
     const { act, found } = stand(0);
     expect(await found()).toBeNull();
-    expect(await act('recentHistory.find', { kind: 'group', query: 'gr' })).toEqual({
+    expect(await act('recentHistory.find', { query: 'gr' })).toEqual({
         changed: [FOUND_VIEW],
         opensViews: [FOUND_VIEW],
     });
-    expect(await found()).toEqual({ kind: 'group', query: 'gr', chats: [{ owner: { group: 'g' }, name: 'gr 20' }] });
-    await act('recentHistory.find', { kind: null, query: '' });
+    expect(await found()).toEqual({
+        query: 'gr',
+        chats: [
+            { owner: { avatar: 'ivy.png' }, name: 'gr 20' },
+            { owner: { group: 'g' }, name: 'gr 20' },
+        ],
+    });
+    await act('recentHistory.find', { query: null });
     expect(await found()).toBeNull();
 });
 

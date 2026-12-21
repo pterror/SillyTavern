@@ -64,7 +64,8 @@ export type ListView = {
 export const KINDS = ['character', 'group'] as const;
 export type Kind = (typeof KINDS)[number];
 
-export type FoundView = { kind: Kind; query: string; chats: Named[] } | null;
+// `chats`: the characters found, then the groups.
+export type FoundView = { query: string; chats: Named[] } | null;
 
 const entryId = v.pipe(v.string(), v.minLength(1));
 const nodeId = v.pipe(v.string(), v.minLength(1));
@@ -83,5 +84,5 @@ export const actions = {
     // Migrates legacy client-side pins (`pinnedChats`), oldest first.
     'recentHistory.takePins': v.object({ pins: v.array(v.object(place)) }),
     // `kind` null closes the picker.
-    'recentHistory.find': v.object({ kind: v.nullable(v.picklist(KINDS)), query: v.string() }),
+    'recentHistory.find': v.object({ query: v.nullable(v.string()) }),
 } satisfies ActionSchemas;

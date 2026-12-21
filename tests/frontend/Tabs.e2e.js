@@ -296,11 +296,11 @@ test.describe('launcher', () => {
         await expect.poll(() => page.evaluate(() => localStorage.getItem('pinnedChats'))).toBeNull();
     });
 
-    test('starts a new chat from the launcher’s character picker', async ({ page }) => {
+    test('starts a new chat from the launcher’s character/group picker', async ({ page }) => {
         await testSetup.awaitST({ page });
         await newTab(page);
-        await page.locator('#tab_strip .layout-launcher').getByRole('combobox', { name: 'New chat with a character…' }).fill('Sera');
-        await page.getByRole('option', { name: 'Seraphina' }).click();
+        await page.locator('#tab_strip .layout-launcher').getByRole('combobox', { name: 'New chat with a character/group…' }).fill('Sera');
+        await page.getByRole('group', { name: 'Characters' }).getByRole('option', { name: 'Seraphina' }).click();
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
         await expect(page.locator('#chat .mes .name_text').first()).toHaveText('Seraphina');
