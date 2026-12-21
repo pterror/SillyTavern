@@ -5,6 +5,11 @@
    for the chat tab. #home_tab and #page_tabs are unused. --sheldWidth sizes only the chat column, centered in its
    group. */
 
+/* The kit's Tabs set the kit's font size; the bodies under them (`slotOf`, data-host) keep the app's. */
+#tab_strip [data-host] {
+    font-size: var(--mainFontSize);
+}
+
 /* Pointer events on the empty space beside the chat column pass through to the window background. */
 #sheld,
 #sheld > #tab_strip,
@@ -124,7 +129,7 @@
 }
 
 /* .focused: the last-used group, whose tab is the window's active tab. */
-.layout-grid:has(> .layout-cell + .layout-cell) .layout-group.focused > [data-kit='tabs'] [role='tablist'] {
+.layout-grid:has(> .layout-cell + .layout-cell) .layout-group.focused > [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] {
     box-shadow: inset 0 2px 0 var(--SmartThemeQuoteColor);
 }
 

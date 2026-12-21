@@ -22,5 +22,11 @@ export const toElement = (view: View): JSX.Element => drawChild(view);
 export const viewOf = <P extends object>(app: (props: P) => View, props: P): View =>
     createComponent(app as unknown as (props: P) => JSX.Element, props) as unknown as View;
 
-/** An element old code draws, as a View for a kit part's content (a tab panel's body); the element keeps its identity. */
-export const slotOf = (element: HTMLElement): View => component(() => element)({});
+/**
+ * An element old code draws, as a View for a kit part's content (a tab panel's body); the element keeps its identity.
+ * It is marked `data-host`, where the kit's rules for what is inside a component stop.
+ */
+export const slotOf = (element: HTMLElement): View => {
+    element.setAttribute('data-host', '');
+    return component(() => element)({});
+};
