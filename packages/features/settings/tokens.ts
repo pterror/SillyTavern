@@ -11,7 +11,12 @@ type Styled = {
 /** Shows `value` as custom property `property` before it is saved; null ends that, showing the resolved value again. */
 export type TokenPreview = (property: `--${string}`, value: string | null) => void;
 
-export type AppliedTokens = { readonly stop: () => void; readonly preview: TokenPreview };
+/** `value`: what custom property `property` is set to now (its preview, else the view's); undefined: unset. */
+export type AppliedTokens = {
+    readonly stop: () => void;
+    readonly preview: TokenPreview;
+    readonly value: (property: `--${string}`) => string | undefined;
+};
 
 /**
  * Sets on `target` (the document's root element) each custom property the token settings resolve to for `client`'s
@@ -40,5 +45,5 @@ export function applyTokens(client: Client, target: Styled): AppliedTokens {
         const { [property]: _, ...rest } = previews();
         setPreviews(value === null ? rest : { ...rest, [property]: value });
     };
-    return { stop, preview };
+    return { stop, preview, value: (property) => ({ ...view(), ...previews() })[property] };
 }

@@ -330,6 +330,7 @@ export function start(options: StartOptions) {
         userTextEditor: options.userTextEditor,
         avatar: avatarDrawer,
         date: (at) => options.recentHistory.date(at),
+        iconsOnly: () => tokens.value('--st-icons-only') === '1',
     });
     addKitStyle(document);
     const shown = () => {

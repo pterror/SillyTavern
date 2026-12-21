@@ -495,6 +495,31 @@ test('Toolbar names the part a disclosure tool shows by its reference, as aria-c
     );
 });
 
+test('Tabs show icons only while the kit’s iconsOnly setting is on, each label kept as the tab’s name and tooltip', async () => {
+    const [iconsOnly, setIconsOnly] = createSignal(false);
+    const m = mounted(
+        () =>
+            toElement(
+                view(Tabs, {
+                    label: text`Tabs`,
+                    tabs: [{ id: 'a', label: text`Description`, icon: 'page' }],
+                    selected: 'a',
+                    onSelect: () => undefined,
+                    panel: () => text`About`,
+                }),
+            ),
+        {},
+        { iconsOnly },
+    );
+    const root = m.host.querySelector('[data-kit=tabs]')!;
+    expect(root.hasAttribute('data-icons-only')).toBe(false);
+    expect(m.host.querySelector('[role=tab] [data-part=tooltip]')).toBeNull();
+    setIconsOnly(true);
+    await vi.waitFor(() => expect(root.hasAttribute('data-icons-only')).toBe(true));
+    expect(m.host.querySelector('[role=tab] [data-part=tooltip]')?.textContent).toBe('Description');
+    expect(nameOf(m.host.querySelector('[role=tab]')!)).toBe('Description');
+});
+
 test('Tabs over one body close by Delete or the middle button, move by Ctrl+Shift+Page Down, keep on a double press, and open a menu of a tab', async () => {
     const [order, setOrder] = createSignal(['a', 'b', 'c']);
     const closed: string[] = [];

@@ -491,9 +491,9 @@ export type TabItem = {
  * `onClose`: given, tabs close by Delete, by their close control and by the middle button, the app removing them.
  * `onReorder`: given, tabs move by Ctrl+Shift with Page Up, Page Down, Home or End, and by a drag, held until its
  * promise settles. `actions`: a tab's menu, opened by a right press, Shift+F10 or the context-menu key. `onKeep`: a
- * double press on a tab. `end`: drawn after the tabs (a "New tab" button). `iconsOnly`: each tab shows its icon or
- * picture alone, its label as its tooltip. `focused`: the tabs input goes to among several (a window's groups); the
- * chosen tab is drawn as the window's current one.
+ * double press on a tab. `end`: drawn after the tabs (a "New tab" button). With the user's icons-only setting
+ * (`Kit.iconsOnly`) each tab shows its icon or picture alone, its label as its tooltip. `focused`: the tabs input goes
+ * to among several (a window's groups); the chosen tab is drawn as the window's current one.
  */
 export type TabsProps = {
     label: Text;
@@ -508,7 +508,6 @@ export type TabsProps = {
     actions?: ((id: string) => readonly MenuAction[]) | undefined;
     onKeep?: ((id: string) => void) | undefined;
     end?: Child;
-    iconsOnly?: boolean | undefined;
     focused?: boolean | undefined;
 };
 /**

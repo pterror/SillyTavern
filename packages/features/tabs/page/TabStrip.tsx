@@ -16,12 +16,11 @@ const worded = (said: string): Text => text`${said as Data}`;
 
 /**
  * The kit's `Tabs` for group `group`'s tabs, over `body`, the group's body, which keeps its identity. `animated`: the
- * resolved animated-thumbnails setting. `focused`: the group input goes to. `iconsOnly`: the user's `tab_icons_only`.
+ * resolved animated-thumbnails setting. `focused`: the group input goes to.
  */
 export function TabStrip(props: {
     model: TabsModel;
     animated: () => boolean;
-    iconsOnly: () => boolean;
     list: ListView;
     group: string;
     focused: boolean;
@@ -93,9 +92,6 @@ export function TabStrip(props: {
             },
             get focused() {
                 return props.focused;
-            },
-            get iconsOnly() {
-                return props.iconsOnly();
             },
             manual: true,
             body: slotOf(props.body),

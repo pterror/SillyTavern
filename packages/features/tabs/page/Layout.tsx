@@ -94,12 +94,7 @@ export function Layout(props: Props) {
     props.chat.addEventListener('input', chatTyped);
     onCleanup(() => props.chat.removeEventListener('input', chatTyped));
 
-    // The user's `tab_icons_only`, which old code publishes as body.tabIconsOnly.
-    const [iconsOnly, setIconsOnly] = createSignal(document.body.classList.contains('tabIconsOnly'));
-    const bodyClass = new MutationObserver(() => setIconsOnly(document.body.classList.contains('tabIconsOnly')));
-    bodyClass.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    onCleanup(() => bodyClass.disconnect());
-    const common = { model: props.model, animated: props.animated, iconsOnly };
+    const common = { model: props.model, animated: props.animated };
     // Pointer input in an unfocused group activates its tab, focusing the group.
     const focusGroup = (list: ListView, group: GroupView) => {
         if (list.focus !== group.id && group.active !== null)

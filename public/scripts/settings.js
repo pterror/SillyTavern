@@ -2792,7 +2792,9 @@ export const STRIP_EXAMPLES = setting('strip_examples', {
     tags: ['prompts', 'examples'],
     default: false,
 });
+// The kit's tabs read it (Kit.iconsOnly, from its token).
 export const TAB_ICONS_ONLY = setting('tab_icons_only', {
+    token: '--st-icons-only',
     label: text`Icons only on tabs`,
     control: toggle(),
     tags: ['appearance', 'layout'],

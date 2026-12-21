@@ -8,7 +8,7 @@ import { Deck } from './deck.tsx';
 import { createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { Popover, anchorOf } from './popover.tsx';
-import { TextView, useTextString } from './text.tsx';
+import { TextView, useTextString, useKit } from './text.tsx';
 import { component, drawChild } from './view.ts';
 import type { MenuAction, TabItem, TabsProps } from './api.ts';
 
@@ -19,6 +19,8 @@ import type { MenuAction, TabItem, TabsProps } from './api.ts';
  */
 export function Tabs(props: TabsProps): JSX.Element {
     const string = useTextString();
+    const kit = useKit();
+    const iconsOnly = () => kit.iconsOnly?.() === true;
     const control = createSettle();
     const ids = createMemo(() => props.tabs.map((tab) => tab.id));
     const byId = createMemo(() => new Map(props.tabs.map((tab) => [tab.id, tab])));
@@ -135,7 +137,7 @@ export function Tabs(props: TabsProps): JSX.Element {
     return (
         <div
             data-kit="tabs"
-            data-icons-only={props.iconsOnly === true ? '' : undefined}
+            data-icons-only={iconsOnly() ? '' : undefined}
             data-focused={props.focused === true ? '' : undefined}
             data-body={props.body === undefined ? undefined : ''}
             ref={listen}
@@ -169,7 +171,7 @@ export function Tabs(props: TabsProps): JSX.Element {
                             <Icon name="close" />
                         ) : (
                             <Show when={byId().get(String(id))}>
-                                {(tab) => <TabLabel id={String(id)} tab={tab()} iconsOnly={props.iconsOnly === true} />}
+                                {(tab) => <TabLabel id={String(id)} tab={tab()} iconsOnly={iconsOnly()} />}
                             </Show>
                         ),
                     onValueChange: (next: string | number | null) => {

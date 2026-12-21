@@ -232,9 +232,8 @@ function switchClipBehindOverlays() {
     overlayClipChanged();
 }
 
-// Tab strip shows only icons/images; the tab name remains the tooltip and accessible name.
+// The kit's tabs read the setting itself (Kit.iconsOnly).
 function switchTabIconsOnly() {
-    $('body').toggleClass('tabIconsOnly', power_user.tab_icons_only);
     $('#tab_icons_only').prop('checked', power_user.tab_icons_only);
 }
 

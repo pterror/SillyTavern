@@ -232,6 +232,7 @@ export function tokenOf(schema: SettingData, value: unknown): { property: `--${s
     const property = schema.token;
     if (typeof value === 'number' && Number.isFinite(value))
         return { property, value: `${value}${schema.tokenUnit ?? ''}` };
+    if (typeof value === 'boolean') return value ? { property, value: '1' } : null;
     return typeof value === 'string' && value !== '' ? { property, value } : null;
 }
 

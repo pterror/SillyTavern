@@ -184,7 +184,7 @@ type Cascade = {
 
 // A setting pages show. `tags`: its page, then its sections. `backends`, `mode`: where it applies; all if absent.
 // `token`: the CSS custom property the composition root sets on the document to the value resolved for the chat tab,
-// a number followed by `tokenUnit`; unset where the value is null.
+// a number followed by `tokenUnit`, or 1 for a toggle that is on; unset where the value is null or off.
 export type ShownSetting = Cascade & {
     readonly token?: `--${string}`;
     readonly tokenUnit?: 'px';
