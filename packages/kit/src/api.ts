@@ -220,10 +220,6 @@ export type PickerProps = {
     | { multiple: true; value: readonly string[]; onChange: OnChange<readonly string[]> }
 );
 export type ChipMenu = { readonly icon: IconName; readonly label: Text; readonly items: readonly MenuAction[] };
-/** `look`: the thing whose name style draws the label. */
-export type ChipsProps = {
-    items: readonly { readonly id: string; readonly label: Text; readonly look?: string | undefined }[];
-};
 export type ChipsFieldProps = {
     label?: Text | undefined;
     value: readonly string[];
@@ -534,7 +530,6 @@ export declare const TextEditor: (props: TextEditorProps) => View;
 export declare const Select: (props: SelectProps) => View;
 export declare const Picker: (props: PickerProps) => View;
 export declare const ChipsField: (props: ChipsFieldProps) => View;
-export declare const Chips: (props: ChipsProps) => View;
 export declare const ColorField: (props: ColorFieldProps) => View;
 
 export declare const Button: (props: ButtonProps) => View;

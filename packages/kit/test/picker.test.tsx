@@ -2,7 +2,6 @@ import { createSignal } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import { Chips } from '../src/chips.tsx';
 import { Picker } from '../src/picker.tsx';
 import type { PickerOption } from '../src/picker.tsx';
 import { deferred, mount, nameOf, press, type } from './mount.tsx';
@@ -148,13 +147,21 @@ test('a multiple Picker takes the last chip off on Backspace in an empty field o
     await vi.waitFor(() => expect(pressed).toEqual(['m1']));
 });
 
-test('Chips draw labels in their looks, the first 50 at once and the rest behind a button', async () => {
+test('a multiple Picker draws chips in their looks, the first 50 at once and the rest behind a button', async () => {
     const items = Array.from({ length: 53 }, (_, at) => ({
         id: String(at),
         label: named(`Tag ${at}`),
-        look: at === 0 ? 'tag:0' : undefined,
+        ...(at === 0 ? { look: 'tag:0' } : {}),
     }));
-    const m = mount(() => <Chips items={items} />);
+    const m = mount(() => (
+        <Picker
+            label={text`Tags`}
+            multiple
+            options={items}
+            value={items.map((item) => item.id)}
+            onChange={() => undefined}
+        />
+    ));
     cleanups.push(m.dispose);
     const drawn = () => m.host.querySelectorAll('[data-part=chip][data-item]').length;
     expect(drawn()).toBe(50);

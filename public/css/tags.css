@@ -1,47 +1,22 @@
-:is(#bulk_tags_div, [id$="-bulk_tags_div"]),
-#tags_div {
+:is(#bulk_tags_div, [id$="-bulk_tags_div"]) {
     min-width: 0;
 }
 
-#tags_div > .inline-drawer-header {
-    flex-wrap: nowrap;
-}
-
-#tags_div > .inline-drawer-header h4 {
+#tags_div {
     display: flex;
     align-items: center;
+    min-width: 0;
+}
+
+#tags_div > h4 {
     margin: 0;
     flex-shrink: 0;
 }
 
-#tags_div > .inline-drawer-header .tag_controls {
+#tags_div > .tag_controls {
     flex: 1;
     min-width: 0;
     margin: 0 10px;
-}
-
-/* Single row, clipped; a chip wider than the row gets an ellipsis. */
-.tags.tags_div_preview {
-    flex-wrap: nowrap;
-    overflow: hidden;
-    align-items: flex-start;
-    pointer-events: none;
-}
-
-.tags_div_preview > .tag {
-    flex-shrink: 0;
-    max-width: 100%;
-}
-
-#tags_div {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-}
-
-#tags_div > .tags_div_preview {
-    grid-row: 2;
-    grid-column: 1;
 }
 
 .tag_controls {
@@ -51,9 +26,7 @@
     align-items: center;
 }
 
-/* .tags_reserve_row::before is a strut that must match a chip's box, so it shares the chip's box rules. */
-.tag,
-.tags_reserve_row::before {
+.tag {
     border-style: solid;
     border-width: 1px;
     box-sizing: border-box;
@@ -134,16 +107,6 @@
     justify-content: flex-start;
     gap: var(--tags-gap);
     align-items: flex-end;
-}
-
-/* Keeps the row one chip tall with no tags. The negative margin cancels the flex gap after the strut. */
-.tags_reserve_row::before {
-    content: '\200b';
-    width: 0;
-    padding-inline: 0;
-    border-inline-width: 0;
-    border-color: transparent;
-    margin-inline-end: calc(-1 * var(--tags-gap));
 }
 
 .tags.tags_inline {

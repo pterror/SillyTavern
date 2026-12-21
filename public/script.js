@@ -164,7 +164,8 @@ import {
     removeEntityTags,
     onTagsChanged,
     onEntityTagsChanged,
-    characterTagsUi, tagManagerUi, selectCharacterTags, characterTagIds, onViewTagsListClick,
+    onTagUsesChanged,
+    characterTagsUi, tagManagerUi, selectCharacterTags, characterTagIds, characterTagDraftSwitches, onViewTagsListClick,
 } from './scripts/tags.js';
 import { authorizeOpenRouter, checkOpenRouterAuth, readSecretState } from './scripts/secrets.js';
 import { browseFeatherlessModels } from './scripts/connection-extras/featherless-browser.js';
@@ -945,6 +946,10 @@ function setupCharacterChangeStream() {
                 onEntityTagsChanged();
                 return;
             }
+            if (message?.type === 'tag-uses') {
+                if (Array.isArray(message.ids)) onTagUsesChanged(message.ids.filter(id => typeof id === 'string'));
+                return;
+            }
             if (message?.type === 'views-changed') {
                 void onSavedViewsChanged();
                 return;
@@ -987,6 +992,7 @@ function setupCharacterChangeStream() {
             onCharacterChangeMessage();
             onEntityTagsChanged();
             onTagsChanged();
+            onTagUsesChanged(null);
         },
         error: () => {
             hadError = true;
@@ -7749,6 +7755,7 @@ async function createSaveToFormData(jsonData) {
     for (const tagId of characterTagIds()) {
         if (tagId) formData.append('tag_ids', tagId);
     }
+    formData.set('tag_uses', JSON.stringify(characterTagDraftSwitches()));
     formData.set('talkativeness', String(create_save.talkativeness));
     formData.set('world', create_save.world);
     formData.set('depth_prompt_prompt', create_save.depth_prompt_prompt);
@@ -7907,6 +7914,7 @@ export async function createNewCharacter(made) {
     formData.set('first_mes', firstMes);
     for (const value of alternateGreetings) formData.append('alternate_greetings', value);
     for (const tagId of made.tags) formData.append('tag_ids', tagId);
+    formData.set('tag_uses', JSON.stringify(Object.fromEntries(Object.entries(made.tagUses).filter(([id]) => made.tags.includes(id)))));
     formData.set('talkativeness', String(made.values.talkativeness ?? talkativeness_default));
     formData.set('depth_prompt_depth', String(made.values.depth_prompt_depth ?? depth_prompt_depth_default));
     formData.set('depth_prompt_role', String(made.values.depth_prompt_role ?? depth_prompt_role_default));
@@ -9846,10 +9854,6 @@ jQuery(async function () {
         icon.toggleClass('down up');
         icon.toggleClass('fa-circle-chevron-down fa-circle-chevron-up');
         drawer.trigger('inline-drawer-toggle');
-
-        if (drawer.attr('id') === 'tags_div') {
-            return;
-        }
 
         drawerContent.stop().slideToggle({
             complete: () => {

@@ -2,7 +2,6 @@
 import { Button as DrawButton } from './button.tsx';
 import { Checkbox as DrawCheckbox } from './checkbox.tsx';
 import { ChipsField as DrawChipsField } from './chips-field.tsx';
-import { Chips as DrawChips } from './chips.tsx';
 import { Collection as DrawCollection } from './collection.tsx';
 import { PictureGrid as DrawPictureGrid } from './picture-grid.tsx';
 import { ColorField as DrawColorField } from './color-field.tsx';
@@ -89,7 +88,6 @@ export const TextEditor: typeof Api.TextEditor = component(DrawTextEditor);
 export const Select: typeof Api.Select = component(DrawSelect);
 export const Picker: typeof Api.Picker = component(DrawPicker);
 export const ChipsField: typeof Api.ChipsField = component(DrawChipsField);
-export const Chips: typeof Api.Chips = component(DrawChips);
 export const ColorField: typeof Api.ColorField = component(DrawColorField);
 
 export const Button: typeof Api.Button = component(DrawButton);

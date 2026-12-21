@@ -44,7 +44,12 @@ export type { FieldTab, MadeCharacter, NewCharacterPorts, OldPage } from './port
 // The root's tag input: a stored character's, by avatar, or a new character's, from tag `ids`, updated via `set`.
 export type TagsComponents = {
     of: (props: { avatar: string }) => View;
-    new: (props: { ids: readonly string[]; set: (ids: string[]) => void }) => View;
+    new: (props: {
+        ids: readonly string[];
+        set: (ids: string[]) => void;
+        uses: Readonly<Record<string, boolean>>;
+        setUses: (uses: Record<string, boolean>) => void;
+    }) => View;
 };
 
 // Used for a new character: the server only counts stored cards.
@@ -336,6 +341,11 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
             if (!result.ok) failed(text`Tags not saved: ${result.error as Data}`);
         });
     };
+    const setTagUses = (tagUses: Record<string, boolean>) => {
+        void client.send('characterEditor.newParts', { tagUses }).then((result) => {
+            if (!result.ok) failed(text`Tags not saved: ${result.error as Data}`);
+        });
+    };
     // Bumped after actions that may change the picture, to draw its new thumbnail.
     const [shot, setShot] = createSignal(0);
     const changed = () => setShot((n) => n + 1);
@@ -399,7 +409,12 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
                 />
             </Show>
             <Show when={isNew} fallback={<props.tags.of avatar={props.avatar} />}>
-                <props.tags.new ids={card()?.card?.new?.tags ?? []} set={setTags} />
+                <props.tags.new
+                    ids={card()?.card?.new?.tags ?? []}
+                    set={setTags}
+                    uses={card()?.card?.new?.tagUses ?? {}}
+                    setUses={setTagUses}
+                />
             </Show>
             <Section
                 title={text`Creator, version and talkativeness`}

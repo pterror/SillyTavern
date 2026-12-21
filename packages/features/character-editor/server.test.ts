@@ -525,14 +525,15 @@ test('a new character is the tab’s own: written, undone and redone as a stored
         name: '',
         text: { description: '' },
         values: { talkativeness: null },
-        new: { extraBooks: [], tags: [], crop: null },
+        new: { extraBooks: [], tags: [], tagUses: {}, crop: null },
     });
     expect(await editor.feature.subject!(user, 't1')).toEqual({ name: '' });
     await act('t1', 'characterEditor.newParts', { name: 'Bard', fav: true, tags: ['t'], extraBooks: ['Lore'] });
+    await act('t1', 'characterEditor.newParts', { tagUses: { t: false } });
     expect((await card('t1')).card).toMatchObject({
         name: 'Bard',
         fav: true,
-        new: { tags: ['t'], extraBooks: ['Lore'] },
+        new: { tags: ['t'], tagUses: { t: false }, extraBooks: ['Lore'] },
     });
     expect(await editor.feature.subject!(user, 't1')).toEqual({ name: 'Bard' });
 

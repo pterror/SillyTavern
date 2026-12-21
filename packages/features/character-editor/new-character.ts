@@ -16,6 +16,8 @@ export const newCharacter = v.object({
     world: v.nullable(v.string()),
     extraBooks: v.array(v.string()),
     tags: v.array(v.string()),
+    // Missing in a draft stored before tag uses could be switched.
+    tagUses: v.optional(v.record(v.string(), v.boolean())),
     crop: v.nullable(crop),
     greetings: v.array(v.object({ id: v.number(), text: v.string() })),
     defaultId: v.nullable(v.number()),
@@ -34,6 +36,7 @@ export const emptyCharacter = (): NewCharacter => ({
     world: null,
     extraBooks: [],
     tags: [],
+    tagUses: {},
     crop: null,
     greetings: [],
     defaultId: null,

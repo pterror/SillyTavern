@@ -247,7 +247,12 @@ export function characterEditorFeature(ports: Ports) {
                 book: record.book,
                 text: text as Card['text'],
                 values: values as Card['values'],
-                new: made && { extraBooks: made.extraBooks as Data[], tags: made.tags, crop: made.crop },
+                new: made && {
+                    extraBooks: made.extraBooks as Data[],
+                    tags: made.tags,
+                    tagUses: made.tagUses ?? {},
+                    crop: made.crop,
+                },
             }),
         };
     };

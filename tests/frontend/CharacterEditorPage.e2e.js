@@ -292,6 +292,20 @@ test.describe('character editor page', () => {
         await expect.poll(() => storedDescription(page, avatar)).toBe('Truly A rogue. Quiet.');
     });
 
+    test('a switched tag use shows in another page at once', async ({ page, context }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
+        const other = await context.newPage();
+        await testSetup.awaitST({ page: other });
+        await edit(page, avatar);
+        await edit(other, avatar);
+        await pickTag(tagsField(page, editor(page)), 'thief');
+        await expect(button(editor(other), 'thief: public')).toBeVisible();
+        await button(editor(page), 'thief: public').click();
+        await page.getByRole('menuitem', { name: 'Make personal on this character', exact: true }).click();
+        await expect(button(editor(other), 'thief: personal on this character')).toBeVisible();
+    });
+
     test('characterEditor.write: rebases a stale write and keeps both edits', async ({ page, context }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
@@ -873,6 +887,10 @@ test.describe('character editor page: new character', () => {
 
         await pickTag(tagsField(page, editor(page)), 'minstrel');
         await expect(assignedTag(editor(page), 'minstrel')).toBeVisible();
+        await pickTag(tagsField(page, editor(page)), 'secret');
+        await button(editor(page), 'secret: public').click();
+        await page.getByRole('menuitem', { name: 'Make personal on this character', exact: true }).click();
+        await expect(button(editor(page), 'secret: personal on this character')).toBeVisible();
 
         const chooser = page.waitForEvent('filechooser');
         await button(editor(page), 'Choose the image').click();
@@ -895,7 +913,8 @@ test.describe('character editor page: new character', () => {
             const headers = stTest.context().getRequestHeaders();
             const body = JSON.stringify({ format: 'json', avatar_url: avatar });
             return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
-        }, avatar)).toEqual(['minstrel']);
+        }, avatar), { message: 'the draft\'s personal use stays out of the card' }).toEqual(['minstrel']);
+        await expect(button(editor(page), 'secret: personal on this character')).toBeVisible();
         expect(listRequests.filter(body => /"(?:pageSize|limit|perPage)"\s*:\s*1000\b/.test(body))).toEqual([]);
     });
 
@@ -907,12 +926,17 @@ test.describe('character editor page: new character', () => {
         await (await field(page, 'description')).click();
         await page.keyboard.type('Still here.');
         await expect(editorTab(page, 'Kept')).not.toHaveClass(/\bpreview\b/);
+        await pickTag(tagsField(page, editor(page)), 'hidden-away');
+        await button(editor(page), 'hidden-away: public').click();
+        await page.getByRole('menuitem', { name: 'Make personal on this character', exact: true }).click();
+        await expect(button(editor(page), 'hidden-away: personal on this character')).toBeVisible();
 
         await page.reload();
         await testSetup.awaitST({ page });
         await editorTab(page, 'Kept').click();
         await expect(editor(page).getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Kept');
         await expect(await field(page, 'description')).toHaveText('Still here.');
+        await expect(button(editor(page), 'hidden-away: personal on this character')).toBeVisible();
 
         await editorTab(page, 'Kept').locator('.tab-strip-close').click();
         await expect(editorTabs(page)).toHaveCount(0);

@@ -5,7 +5,6 @@ import type { Text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { Look } from './name.tsx';
 import { TextView, useTextString } from './text.tsx';
-import type { ChipsProps } from './api.ts';
 
 // Past this many, the rest wait behind a "…" button, so a card with hundreds of tags draws as fast as one with few.
 const SHOWN_AT_FIRST = 50;
@@ -50,23 +49,14 @@ export function ChipList(props: {
             </For>
             <Show when={hidden() > 0}>
                 <li data-part="chip" data-more="">
-                    <Button label={text`Show ${hidden()} more`} icon="more" iconOnly onPress={() => void setAll(true)} />
+                    <Button
+                        label={text`Show ${hidden()} more`}
+                        icon="more"
+                        iconOnly
+                        onPress={() => void setAll(true)}
+                    />
                 </li>
             </Show>
         </ul>
     );
 }
-
-/** Short labels as chips, read only (a character's tags, collapsed). */
-export const Chips = (props: ChipsProps): JSX.Element => {
-    const byId = createMemo(() => new Map(props.items.map((item) => [item.id, item])));
-    return (
-        <Show when={props.items.length > 0}>
-            <ChipList
-                ids={props.items.map((item) => item.id)}
-                label={(id) => byId().get(id)?.label ?? text``}
-                look={(id) => byId().get(id)?.look}
-            />
-        </Show>
-    );
-};

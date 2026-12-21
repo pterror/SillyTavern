@@ -18,5 +18,4 @@ Delete with merge (`DeleteTag`), prune and restore questions and the restore rep
 found becomes a new tag. It serves the character and group editors and the new-character form; `FindTag` is the
 single search of bulk tagging. On a saved character each chip shows whether that use is public (written into the card
 on export) or personal, and its menu switches it on that character; the controller keeps the switched uses
-(`/api/tags/uses`, `/api/tags/use`). `TagBadges` is the collapsed preview of a character's tags: read-only kit
-`Chips` in their looks.
+(`/api/tags/uses`, `/api/tags/use`).

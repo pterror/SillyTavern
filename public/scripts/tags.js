@@ -1165,6 +1165,9 @@ async function dropTagsLocally(drops) {
         const drop = drops.find(drop => drop.id === id);
         return drop ? drop.replaceWithId ? [drop.replaceWithId] : [] : [id];
     }))];
+    characterTagDraftUses = switchesAfterDrops(characterTagDraftUses, drops);
+    // The server carries a merged-away tag's switches onto its target (LibraryTags.tagState); read them again.
+    forgetTagUses(null);
     publishCharacterTags();
     publishGroupTags();
     publishViewTagList(viewTagList);
@@ -1279,7 +1282,7 @@ async function rereadResidentEntityTagIds(onlyKeys) {
             }
             mergeServerTagDefinitions(tagLookup.tags);
         }
-        if (keys.filter(key => tagUseOverrides.delete(key)).length > 0) publishCharacterTags();
+        if (keys.some(key => tagUseOverrides.has(key))) onTagUsesChanged(keys);
         return true;
     } finally {
         for (const [key, { serverIds, fetchStamp }] of uncachedRowsToRedraw) {
@@ -2550,6 +2553,19 @@ export function characterTagFilterUi(list) {
 const tagUseOverrides = new Map();
 /** @type {Map<string, Promise<void>>} */
 const tagUseReads = new Map();
+/** Bumped when read uses go stale, so a read sent before doesn't store what it got. */
+let tagUseEpoch = 0;
+
+/**
+ * Forgets the switched uses read for characters `ids`, every character when null.
+ * @param {string[] | null} ids
+ */
+function forgetTagUses(ids) {
+    tagUseEpoch++;
+    tagUseReads.clear();
+    if (ids === null) tagUseOverrides.clear();
+    else for (const id of ids) tagUseOverrides.delete(id);
+}
 
 /**
  * Reads character `avatar`'s switched uses unless they are known, then calls `publish`.
@@ -2560,11 +2576,14 @@ function readTagUses(avatar, publish) {
     if (tagUseOverrides.has(avatar) || !isCharacterFilename(avatar)) return;
     let reading = tagUseReads.get(avatar);
     if (!reading) {
+        const epoch = tagUseEpoch;
         reading = fetch('/api/tags/uses', {
             method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ids: [avatar] }), cache: 'no-cache',
         }).then(response => (response.ok ? response.json() : null)).then((uses) => {
-            if (uses && typeof uses[avatar] === 'object') tagUseOverrides.set(avatar, uses[avatar]);
-        }).catch(error => console.error('Could not read tag uses', error)).finally(() => tagUseReads.delete(avatar));
+            if (epoch === tagUseEpoch && uses && typeof uses[avatar] === 'object') tagUseOverrides.set(avatar, uses[avatar]);
+        }).catch(error => console.error('Could not read tag uses', error)).finally(() => {
+            if (tagUseReads.get(avatar) === reading) tagUseReads.delete(avatar);
+        });
         tagUseReads.set(avatar, reading);
     }
     void reading.then(() => { if (tagUseOverrides.has(avatar)) publish(); });
@@ -2608,19 +2627,81 @@ async function setTagUse(avatar, tagId, isPublic) {
 }
 
 /**
+ * Whether `value` is a `{ [tag id]: boolean }` map of switched uses.
+ * @param {unknown} value
+ * @returns {value is Record<string, boolean>}
+ */
+function isSwitchMap(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(v => typeof v === 'boolean');
+}
+
+/**
+ * A draft's use of `tag`, from its switched uses `switches`.
+ * @param {Record<string, boolean>} switches
+ * @param {Tag} tag
+ */
+function draftUseOf(switches, tag) {
+    const switched = Object.hasOwn(switches, tag.id);
+    return { public: switched ? switches[tag.id] : tag.personal !== true, switched };
+}
+
+/**
+ * `switches` with `tagId` made public or personal: kept only where that isn't the tag's default.
+ * @param {Record<string, boolean>} switches
+ * @param {string} tagId
+ * @param {boolean} isPublic
+ */
+function switchedTo(switches, tagId, isPublic) {
+    const next = { ...switches };
+    if (isPublic === (tagsStore.get(tagId)?.personal !== true)) delete next[tagId];
+    else next[tagId] = isPublic;
+    return next;
+}
+
+/**
+ * A draft's switches after tags `drops` went: a merged-away tag's switch moves to its target unless the draft has one
+ * for the target, as the server does for stored characters.
+ * @param {Record<string, boolean>} switches
+ * @param {{ id: string, replaceWithId?: string }[]} drops
+ */
+function switchesAfterDrops(switches, drops) {
+    const next = { ...switches };
+    for (const { id, replaceWithId } of drops) {
+        if (!Object.hasOwn(next, id)) continue;
+        const value = next[id];
+        delete next[id];
+        if (replaceWithId && !Object.hasOwn(next, replaceWithId)) next[replaceWithId] = value;
+    }
+    return next;
+}
+
+/**
  * A tag as a character's tag list shows it.
  * @param {Tag} tag
- * @param {string | null} avatar whose use it is; null for a draft's
+ * @param {string | Record<string, boolean>} owner the character whose use it is, or a draft's switched uses
  */
-function assignedTagView(tag, avatar) {
+function assignedTagView(tag, owner) {
     return {
         id: tag.id, name: tag.name, thing: tag.thing, className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
-        removable: true, inactive: false, actionable: false, ...(avatar === null ? {} : { use: tagUseOf(avatar, tag) }),
+        removable: true, inactive: false, actionable: false,
+        use: typeof owner === 'string' ? tagUseOf(owner, tag) : draftUseOf(owner, tag),
     };
+}
+
+/**
+ * Forgets the switched uses read for characters `ids` (every character when null), so the lists showing them read
+ * them again: another tab or a restore changed them.
+ * @param {string[] | null} ids
+ */
+export function onTagUsesChanged(ids) {
+    forgetTagUses(ids);
+    publishCharacterTags();
 }
 
 let characterTagKey = null;
 let characterTagDraft = [];
+/** @type {Record<string, boolean>} the drawer's new character's switched uses, by tag id */
+let characterTagDraftUses = {};
 let characterTagEpoch = 0;
 let characterTagsExpanded = false;
 /** @type {Set<() => void>} redraw callbacks of `characterTagsOf` lists, called when the character panel's list redraws */
@@ -2630,6 +2711,7 @@ export function selectCharacterTags(id, reset = false) {
     if (id !== characterTagKey || reset) {
         characterTagKey = id;
         characterTagDraft = [];
+        characterTagDraftUses = {};
         characterTagsExpanded = false;
         characterTagEpoch++;
     }
@@ -2640,6 +2722,11 @@ export function characterTagIds() {
     return (characterTagKey ? resolveTagIdsArray(characterTagKey) ?? [] : characterTagDraft).slice();
 }
 
+/** The drawer's new character's switched uses of its tags, by tag id: `tag_uses` of /api/characters/create. */
+export function characterTagDraftSwitches() {
+    return Object.fromEntries(Object.entries(characterTagDraftUses).filter(([id]) => characterTagDraft.includes(id)));
+}
+
 function publishCharacterTags() {
     for (const publish of characterTagLists) publish();
     if (!newUiStarted()) return;
@@ -2648,14 +2735,13 @@ function publishCharacterTags() {
     const key = characterTagKey;
     if (key) readTagUses(key, publishCharacterTags);
     newUi().characterTags.show({
-        tags: visible.map(tag => assignedTagView(tag, key)), skipped: all.length - visible.length, expandable: true,
+        tags: visible.map(tag => assignedTagView(tag, key ?? characterTagDraftUses)), skipped: all.length - visible.length, expandable: true,
     }, characterTagEpoch);
 }
 
 export function characterTagsUi() {
     return {
         inputHost: document.getElementById('character-tag-input'),
-        previewHost: document.getElementById('tags_div_preview'),
         input: {
             search: term => findTagSuggestions(term, characterTagIds()),
             async choose(name) {
@@ -2675,10 +2761,17 @@ export function characterTagsUi() {
                 if (characterTagKey) {
                     if (unassignTagFromKey(characterTagKey, id)) redrawAfterTagChange([id], new Set([characterTagKey]));
                     applyCharacterTagsToMessageDivs();
-                } else characterTagDraft = characterTagDraft.filter(each => each !== id);
+                } else {
+                    characterTagDraft = characterTagDraft.filter(each => each !== id);
+                    delete characterTagDraftUses[id];
+                }
                 publishCharacterTags();
             },
-            use: (id, isPublic) => (characterTagKey ? setTagUse(characterTagKey, id, isPublic) : Promise.resolve()),
+            async use(id, isPublic) {
+                if (characterTagKey) return setTagUse(characterTagKey, id, isPublic);
+                characterTagDraftUses = switchedTo(characterTagDraftUses, id, isPublic);
+                publishCharacterTags();
+            },
             expand() { characterTagsExpanded = true; publishCharacterTags(); },
             activate() {},
         },
@@ -2731,24 +2824,26 @@ export function characterTagsOf(avatar, show) {
  * @param {string[]} ids
  * @param {boolean} expanded
  * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
- * @param {string | null} [avatar] whose uses they are; none for a draft
+ * @param {string | Record<string, boolean>} owner whose uses they are: a character, or a draft's switched uses
  */
-function showTagList(ids, expanded, show, avatar = null) {
+function showTagList(ids, expanded, show, owner) {
     const all = cachedTagsForIds(ids).sort(compareTagsForSort);
     const visible = expanded ? all : all.slice(0, 50);
-    show({ tags: visible.map(tag => assignedTagView(tag, avatar)), skipped: all.length - visible.length, expandable: true });
+    show({ tags: visible.map(tag => assignedTagView(tag, owner)), skipped: all.length - visible.length, expandable: true });
 }
 
 /**
- * `characterTagsOf` for a character not yet created: ids come from `read`, adds and removals go to `write`, and
- * `refresh` re-renders after `read` changes.
+ * `characterTagsOf` for a character not yet created: ids come from `read`, adds and removals go to `write`, its
+ * switched uses (by tag id) from `readUses` and to `writeUses`, and `refresh` re-renders after either read changes.
  * @param {() => string[]} read
  * @param {(ids: string[]) => void} write
  * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
+ * @param {() => Record<string, boolean>} readUses
+ * @param {(uses: Record<string, boolean>) => void} writeUses
  */
-export function newCharacterTagsOf(read, write, show) {
+export function newCharacterTagsOf(read, write, show, readUses, writeUses) {
     let expanded = false;
-    const publish = () => showTagList(read(), expanded, show);
+    const publish = () => showTagList(read(), expanded, show, readUses());
     characterTagLists.add(publish);
     publish();
     return {
@@ -2761,7 +2856,14 @@ export function newCharacterTagsOf(read, write, show) {
             manage: () => onViewTagsListClick(),
         },
         tags: {
-            remove: id => write(read().filter(each => each !== id)),
+            remove(id) {
+                write(read().filter(each => each !== id));
+                if (!Object.hasOwn(readUses(), id)) return;
+                const uses = { ...readUses() };
+                delete uses[id];
+                writeUses(uses);
+            },
+            async use(id, isPublic) { writeUses(switchedTo(readUses(), id, isPublic)); },
             expand() { expanded = true; publish(); },
             activate() {},
         },
@@ -3261,13 +3363,14 @@ async function onTagRestoreFile(file) {
         const response = await fetch('/api/tags/restore', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ tags: data.tags, tagMap: data.tag_map, overwrite }),
+            body: JSON.stringify({ tags: data.tags, tagMap: data.tag_map, overwrite, ...(isSwitchMap(data.tag_uses) ? { tagUses: data.tag_uses } : {}) }),
             cache: 'no-cache',
         });
         if (!response.ok) {
             throw new Error(`Failed to restore the tag backup: ${response.statusText}`);
         }
         result = await response.json();
+        onTagUsesChanged(null);
     } catch (error) {
         console.error('Error restoring the tag backup:', error);
         toastr.error('The restore failed. Part of the backup may have been restored. Restoring it again is safe.', 'Tag Restore');

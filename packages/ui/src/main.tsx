@@ -1,13 +1,4 @@
-import {
-    TagManager,
-    createManager,
-    DeleteTag,
-    Maintenance,
-    AssignTags,
-    FindTag,
-    TagBadges,
-    createAssigned,
-} from '@st/tags/page';
+import { TagManager, createManager, DeleteTag, Maintenance, AssignTags, FindTag, createAssigned } from '@st/tags/page';
 import type {
     ManagerPorts,
     ManagerView,
@@ -196,7 +187,6 @@ export type StartOptions = {
     };
     characterTags: {
         inputHost: HTMLElement;
-        previewHost: HTMLElement;
         input: InputPorts;
         tags: AssignedPorts;
     };
@@ -234,12 +224,14 @@ export type StartOptions = {
             avatar: string,
             show: (view: Parameters<ReturnType<typeof createAssigned>['show']>[0]) => void,
         ): { input: InputPorts; tags: AssignedPorts; stop(): void };
-        // Tags of an unsaved character, held by the caller (`read`/`write` tag ids). Calls `show` now, after each
-        // change, and on `refresh` (for when `read` returns different ids).
+        // Tags of an unsaved character, held by the caller (`read`/`write` tag ids, `readUses`/`writeUses` their
+        // switched uses). Calls `show` now, after each change, and on `refresh` (for when a read returns other values).
         newTags(
             read: () => string[],
             write: (ids: string[]) => void,
             show: (view: Parameters<ReturnType<typeof createAssigned>['show']>[0]) => void,
+            readUses: () => Record<string, boolean>,
+            writeUses: (uses: Record<string, boolean>) => void,
         ): { input: InputPorts; tags: AssignedPorts; refresh(): void; stop(): void };
     };
     worldbuilding: WorldbuildingOldPage;
@@ -603,7 +595,6 @@ export function start(options: StartOptions) {
         mount(config.host, () => <CharacterField {...props} />);
     }
     const characterTags = createAssigned();
-    const characterTagPreview = createAssigned();
     const [characterTagSession, setCharacterTagSession] = createSignal(0);
     mount(options.characterTags.inputHost, () => (
         <For each={[characterTagSession()]}>
@@ -618,7 +609,6 @@ export function start(options: StartOptions) {
             }
         </For>
     ));
-    mount(options.characterTags.previewHost, () => toElement(viewOf(TagBadges, { list: characterTagPreview })));
     // Draws a kit dialog over the page until it answers.
     const askKit = <A,>(draw: (answer: (value: A) => void) => View): Promise<A> =>
         new Promise((resolve) => {
@@ -835,15 +825,23 @@ export function start(options: StartOptions) {
         onCleanup(() => ports.stop());
         return viewOf(AssignTags, { list, input: ports.input, tags: ports.tags });
     };
-    const NewCharacterTags = (props: { ids: readonly string[]; set: (ids: string[]) => void }) => {
+    const NewCharacterTags = (props: {
+        ids: readonly string[];
+        set: (ids: string[]) => void;
+        uses: Readonly<Record<string, boolean>>;
+        setUses: (uses: Record<string, boolean>) => void;
+    }) => {
         const list = createAssigned();
         const ports = options.characterEditor.newTags(
             () => [...props.ids],
             (ids) => props.set(ids),
             (view) => list.show(view),
+            () => ({ ...props.uses }),
+            (uses) => props.setUses(uses),
         );
         createEffect(
-            () => props.ids,
+            // Reads every id and switch: the view updates them in place.
+            () => JSON.stringify([props.ids, props.uses]),
             () => ports.refresh(),
         );
         onCleanup(() => ports.stop());
@@ -1314,7 +1312,6 @@ export function start(options: StartOptions) {
             show(view: Parameters<typeof characterTags.show>[0], session: number) {
                 flush(() => setCharacterTagSession(session));
                 characterTags.show(view);
-                characterTagPreview.show(view);
             },
         },
         tagManager: {

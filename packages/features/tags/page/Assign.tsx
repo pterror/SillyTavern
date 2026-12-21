@@ -1,6 +1,6 @@
 /** @jsxImportSource @st/kit */
 import { createStore, flush, reconcile } from 'solid-js';
-import { Chips, Picker } from '@st/kit';
+import { Picker } from '@st/kit';
 import type { ChipMenu, MenuAction, PickerOption, View } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
@@ -89,15 +89,6 @@ export function AssignTags(props: { list: Assigned; input: InputPorts; tags: Ass
             onChange={change}
             onTyped={(name) => props.input.choose(name)}
             chipMenu={chipMenu}
-        />
-    );
-}
-
-/** The tags on a character, read only, as the collapsed character drawer shows them. */
-export function TagBadges(props: { list: Assigned }): View {
-    return (
-        <Chips
-            items={props.list.view().tags.map((tag) => ({ id: tag.id, label: text`${tag.name}`, look: tag.thing }))}
         />
     );
 }

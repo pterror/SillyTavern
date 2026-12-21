@@ -62,9 +62,9 @@ export const subjectKey = (avatar: string) => `character:${avatar}`;
 // Visible region of the avatar image (`CropRect` in public/scripts/popup.js), in image pixels.
 export type Crop = { x: number; y: number; width: number; height: number };
 
-// Parts of a new character that a created one keeps outside its card: linked books besides `world`, tag ids, and the
-// image crop.
-export type NewParts = { extraBooks: string[]; tags: string[]; crop: Crop | null };
+// Parts of a new character that a created one keeps outside its card: linked books besides `world`, tag ids, the
+// switched uses of those tags (`{ [tag id]: public }`, only where that isn't the tag's default), and the image crop.
+export type NewParts = { extraBooks: string[]; tags: string[]; tagUses: Record<string, boolean>; crop: Crop | null };
 
 // `avatar`: `NEW_CHARACTER` for a new character. `text`: '' for a field the card lacks. `world`: name of the linked
 // world, or null. `book`: whether the card embeds its own lorebook. `new`: null for a created character.
@@ -162,6 +162,7 @@ export const actions = {
         world: v.optional(v.nullable(v.string())),
         extraBooks: v.optional(v.array(v.string())),
         tags: v.optional(v.array(v.string())),
+        tagUses: v.optional(v.record(v.string(), v.boolean())),
         crop: v.optional(v.nullable(crop)),
     }),
     // Sets the new character's image as a data URL (null: none); resets its crop.
