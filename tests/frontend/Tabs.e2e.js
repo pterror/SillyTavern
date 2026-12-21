@@ -105,7 +105,7 @@ test.describe('tabs', () => {
         await launcherWithAChat(page);
         const chatTab = tabs(page).first();
         const image = chatTab.locator('[data-part=picture] img');
-        const row = launcherRows(page).filter({ hasText: 'hello' }).locator('.avatar img');
+        const row = launcherRows(page).filter({ hasText: 'hello' }).locator('[data-kit=avatar] img');
         const listed = await page.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), SERAPHINA);
         await expect(image).toHaveAttribute('src', listed);
         await expect(row).toHaveAttribute('src', listed);
@@ -123,7 +123,7 @@ test.describe('tabs', () => {
         await expect(row).toHaveAttribute('src', /\.0-0-100-150\.webp$/, { timeout: 10000 });
     });
 
-    test('shows .avatar_collage in a group chat tab', async ({ page }) => {
+    test('shows a group\'s collage in a group chat tab', async ({ page }) => {
         await testSetup.awaitST({ page });
         await page.evaluate(async (members) => {
             // @ts-ignore
@@ -134,7 +134,7 @@ test.describe('tabs', () => {
             await openGroupById(String((await response.json()).id));
         }, [SERAPHINA]);
         await expect(tabs(page).first()).toContainText('Collage group');
-        await expect(tabs(page).first().locator('[data-part=picture] .avatar_collage.collage_1 img')).toHaveCount(1);
+        await expect(tabs(page).first().locator('[data-part=picture] [data-kit=avatar][data-collage="1"] img')).toHaveCount(1);
     });
 
     test('#tab_icons_only hides every tab title, keeping its tooltip and accessible name', async ({ page }) => {

@@ -232,33 +232,55 @@ test('a UserTextEditor given `at` is focused with its caret there', async () => 
     expect(given).toEqual([2]);
 });
 
-test('Avatar is an image named by its label, drawn by the root’s drawer as its picture or setting changes', async () => {
+test('Avatar is an image named by its label, drawing its picture, or its still frame while animation is off', () => {
     const [animated, setAnimated] = createSignal(true);
-    const shown: [string, boolean][] = [];
-    const of = { images: [{ url: '/thumb/rogue.png', still: null }], collage: false };
-    const m = mounted(
-        () =>
-            toElement(
-                view(Avatar, {
-                    label: text`Image`,
-                    of,
-                    get animated() {
-                        return animated();
-                    },
-                }),
-            ),
-        {},
-        {
-            avatar: () => ({
-                show: (given, still) => shown.push([given.images[0]!.url, still]),
-                stop: () => undefined,
+    const of = { images: [{ url: '/thumb/rogue.webp', still: '/thumb/rogue-still.webp' }], collage: false };
+    const m = mounted(() =>
+        toElement(
+            view(Avatar, {
+                label: text`Image`,
+                of,
+                get animated() {
+                    return animated();
+                },
             }),
-        },
+        ),
     );
-    expect(nameOf(m.host.querySelector('[role=img]')!)).toBe('Image');
-    await vi.waitFor(() => expect(shown).toEqual([['/thumb/rogue.png', true]]));
+    const avatar = m.host.querySelector('[role=img]')!;
+    expect(nameOf(avatar)).toBe('Image');
+    expect(avatar.hasAttribute('data-collage')).toBe(false);
+    const sources = () => [...avatar.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+    expect(sources()).toEqual(['/thumb/rogue.webp']);
     setAnimated(false);
-    await vi.waitFor(() => expect(shown.at(-1)).toEqual(['/thumb/rogue.png', false]));
+    flush();
+    expect(sources()).toEqual(['/thumb/rogue-still.webp']);
+});
+
+test('a group’s Avatar shares its box among up to four members’ images; with none it draws an icon', () => {
+    const image = (url: string) => ({ url, still: null });
+    const [of, setOf] = createSignal({ images: ['/a', '/b', '/c', '/d', '/e'].map(image), collage: true });
+    const m = mounted(() =>
+        toElement(
+            view(Avatar, {
+                label: text`Crew`,
+                get of() {
+                    return of();
+                },
+                animated: true,
+            }),
+        ),
+    );
+    const avatar = m.host.querySelector('[data-kit=avatar]')!;
+    expect(avatar.getAttribute('data-collage')).toBe('4');
+    expect([...avatar.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual(['/a', '/b', '/c', '/d']);
+    setOf({ images: ['/a', '/b'].map(image), collage: true });
+    flush();
+    expect(avatar.getAttribute('data-collage')).toBe('2');
+    setOf({ images: [], collage: true });
+    flush();
+    expect(avatar.querySelector('img')).toBeNull();
+    expect(avatar.querySelector('[data-part=icon][data-icon=no-picture]')).not.toBeNull();
+    expect(nameOf(avatar)).toBe('Crew');
 });
 
 test('undoScopes reports the part of the innermost UndoScope focus is in, and null outside every one', () => {

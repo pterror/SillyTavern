@@ -65,7 +65,7 @@ import { PagePresets, PresetList } from '@st/presets/page';
 import { toElement, viewOf } from '@st/kit/host';
 import type { View } from '@st/kit';
 import type { Kit } from '@st/kit/host';
-import { KitRoot, addKitStyle, avatarDrawer, kitOf } from './kit-root.tsx';
+import { KitRoot, addKitStyle, kitOf } from './kit-root.tsx';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
 import type { ChatOwner, ViewPush } from '@st/protocol';
 
@@ -328,7 +328,6 @@ export function start(options: StartOptions) {
     const kit = kitOf(commands, options.t, lang === '' ? 'en' : lang, {
         userText: options.userText,
         userTextEditor: options.userTextEditor,
-        avatar: avatarDrawer,
         date: (at) => options.recentHistory.date(at),
         iconsOnly: () => tokens.value('--st-icons-only') === '1',
     });

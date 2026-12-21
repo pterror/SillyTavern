@@ -58,6 +58,7 @@ export type IconName =
     | 'menu'
     | 'more'
     | 'next'
+    | 'no-picture'
     | 'ok'
     | 'page'
     | 'personal'

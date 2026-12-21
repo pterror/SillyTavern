@@ -4,6 +4,16 @@
 
 @import './tokens.css';
 
+/* Font Awesome 6's solid font (SIL OFL 1.1), the file public/css/solid.min.css loads; the kit draws each icon's code point
+   (icons.tsx) itself. Relative to the page, as public/index.html's own links are. */
+@font-face {
+    font-family: 'st-icons';
+    font-style: normal;
+    font-weight: 900;
+    font-display: block;
+    src: url('webfonts/fa-solid-900.woff2') format('woff2');
+}
+
 @layer kit {
     :root {
         --st-space-1: var(--st-space);
@@ -408,6 +418,18 @@
 
     [data-kit='menu-button'] [data-part='item'] [data-part='keys'] {
         margin-inline-start: auto;
+    }
+
+    [data-part='icon'] {
+        display: inline-block;
+        font: normal 900 1em / 1 'st-icons';
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* `--kit-glyph`: the icon's character, a string (icons.tsx). */
+    [data-part='icon']::before {
+        content: var(--kit-glyph);
     }
 
     [data-busy] [data-part='icon'] {
@@ -1139,7 +1161,12 @@
         border-radius: var(--st-radius);
     }
 
-    [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] [data-part='tab-label'] > [data-part='picture'] > [data-kit='avatar'] {
+    [data-kit='tabs']
+        > [data-part='tabs']
+        > [role='tablist']
+        [data-part='tab-label']
+        > [data-part='picture']
+        > [data-kit='avatar'] {
         inline-size: 100%;
         block-size: 100%;
     }
@@ -1409,18 +1436,40 @@
         white-space: nowrap;
     }
 
+    /* A thumbnail's box, unless its container sizes it; a collage (`data-collage`: how many) shares it among its images:
+       two side by side, three as two over one, four as two by two. */
     [data-kit='avatar'] {
-        display: inline-block;
+        display: inline-grid;
+        grid: minmax(0, 1fr) / minmax(0, 1fr);
+        place-items: center;
         inline-size: var(--st-thumbnail);
         aspect-ratio: 2 / 3;
         overflow: hidden;
         border-radius: var(--st-radius);
+        vertical-align: middle;
     }
 
-    [data-kit='avatar'] img {
+    [data-kit='avatar'][data-collage='2'] {
+        grid: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+    }
+
+    [data-kit='avatar']:is([data-collage='3'], [data-collage='4']) {
+        grid: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+    }
+
+    [data-kit='avatar'][data-collage='3'] > [data-part='image']:nth-child(3) {
+        grid-column: span 2;
+    }
+
+    [data-kit='avatar'] > [data-part='image'] {
+        display: block;
         inline-size: 100%;
         block-size: 100%;
         object-fit: cover;
+    }
+
+    [data-kit='avatar'] > [data-part='icon'] {
+        color: var(--st-muted);
     }
 
     [data-kit='name-sample'] {

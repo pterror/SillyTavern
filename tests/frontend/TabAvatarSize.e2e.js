@@ -56,7 +56,7 @@ test.describe('a tab avatar', () => {
         }, SERAPHINA);
         const tab = windowTabs(page).first();
         await expect(tab).toContainText('Pair');
-        await expect(tab.locator('[data-kit=avatar] .collage_2 img')).toHaveCount(2);
+        await expect(tab.locator('[data-kit=avatar][data-collage="2"] img')).toHaveCount(2);
         const { avatar, font, images } = await boxesOf(tab);
         expect(avatar.width).toBeCloseTo(font * 1.5, 0);
         expect(avatar.height).toBeCloseTo(avatar.width, 0);

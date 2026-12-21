@@ -1,29 +1,36 @@
-import { createEffect, onCleanup } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { useKit, useTextString } from './text.tsx';
-import type { AvatarDrawer } from './text.tsx';
+import type { Thumbnail } from '@st/protocol';
+import { Icon } from './icons.tsx';
+import { useTextString } from './text.tsx';
 import type { AvatarProps } from './api.ts';
 
-/** A character's or group's picture, drawn by the root's avatar drawer (`Kit.avatar`), named by its label. */
+// The images a collage shares its box among, at most (style.css lays out two to four).
+const COLLAGE = 4;
+
+// Its still frame while animated thumbnails are off; as `public/scripts/displayed-thumbnail.js` picks.
+const shown = (thumbnail: Thumbnail, animated: boolean): string =>
+    !animated && thumbnail.still !== null ? thumbnail.still : thumbnail.url;
+
+/**
+ * A character's or group's picture, named by its label: its image, a group's collage of its members' images, or, with
+ * neither, an icon. The images are thumbnails the server crops already.
+ */
 export function Avatar(props: AvatarProps): JSX.Element {
-    const kit = useKit();
     const string = useTextString();
-    let drawn: AvatarDrawer | undefined;
-    createEffect(
-        () => [props.of, props.animated] as const,
-        ([of, animated]) => {
-            drawn?.show(of, animated);
-        },
-    );
-    onCleanup(() => drawn?.stop());
+    const images = () => (props.of.collage ? props.of.images.slice(0, COLLAGE) : props.of.images.slice(0, 1));
     return (
         <span
             data-kit="avatar"
             role="img"
             aria-label={string(props.label)}
-            ref={(host: HTMLElement) => {
-                if (kit.avatar !== undefined) drawn = kit.avatar(host);
-            }}
-        />
+            data-collage={props.of.collage && images().length > 0 ? images().length : undefined}
+        >
+            <Show when={images().length > 0} fallback={<Icon name="no-picture" />}>
+                <For each={images()}>
+                    {(image) => <img data-part="image" src={shown(image, props.animated)} alt="" loading="lazy" />}
+                </For>
+            </Show>
+        </span>
     );
 }

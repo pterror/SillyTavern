@@ -1,12 +1,8 @@
-import { Show, createSignal } from 'solid-js';
-import { render } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { KitProvider, SyntaxProvider } from '@st/kit/host';
 import type { Kit, Syntaxes } from '@st/kit/host';
 import kitStyle from '@st/kit/style.css?inline';
-import { AvatarImage } from '@st/page/avatar';
 import type { Commands } from '@st/page/commands';
-import type { Avatar } from '@st/protocol';
 import type { Text } from '@st/protocol/text';
 import { fromWire } from '@st/protocol/text-wire';
 import { EditorsProvider, TokenPreviewProvider } from '@st/settings/page';
@@ -38,7 +34,7 @@ export function kitOf(
     commands: Commands,
     t: (text: string | Text) => string,
     locale: string,
-    drawers: Pick<Kit, 'userText' | 'userTextEditor' | 'avatar' | 'date' | 'iconsOnly'> = {},
+    drawers: Pick<Kit, 'userText' | 'userTextEditor' | 'date' | 'iconsOnly'> = {},
 ): Kit {
     return {
         ...drawers,
@@ -59,18 +55,6 @@ export function kitOf(
         },
     };
 }
-
-/** Draws a picture as the character list does, for the kit's `Avatar`; the kit's element names it. */
-export const avatarDrawer: NonNullable<Kit['avatar']> = (host) => {
-    const [shown, setShown] = createSignal<{ of: Avatar; animated: boolean } | null>(null);
-    const stop = render(
-        () => (
-            <Show when={shown()}>{(now) => <AvatarImage avatar={now().of} animated={now().animated} title="" />}</Show>
-        ),
-        host,
-    );
-    return { show: (of, animated) => setShown({ of, animated }), stop };
-};
 
 /** Adds the kit's stylesheet: the server links only the build's script, so the styles come with it. */
 export function addKitStyle(document: Document): void {
