@@ -150,14 +150,15 @@ async function done(sent: Promise<ActionResult>): Promise<void> {
     if (!result.ok) throw text`Not saved: ${result.error as Data}`;
 }
 
-export function NameStyleScreen() {
+// `openEntry`: opens world `world`'s entry `entry` in worldbuilding, as pressing its linked name in chat does.
+export function NameStyleScreen(props: { openEntry: (world: string, entry: string) => void }) {
     const { client } = useTab();
     const view = client.view<NameStyleView>(NAME_STYLE_VIEW);
     const open = (): Open | null => {
         const now = view();
         return now !== undefined && now.thing !== null ? now : null;
     };
-    return <Show when={open()}>{(openView) => <Screen view={openView()} />}</Show>;
+    return <Show when={open()}>{(openView) => <Screen view={openView()} openEntry={props.openEntry} />}</Show>;
 }
 
 // What a panel and its controls share.
@@ -169,7 +170,7 @@ type Look = {
     readonly name: () => Data;
 };
 
-function Screen(props: { view: Open }) {
+function Screen(props: { view: Open; openEntry: (world: string, entry: string) => void }) {
     const { client } = useTab();
     const [state, setState] = createSignal<NameStyleState>('rest');
     const [panel, setPanel] = createSignal<Panel | null>(null);
@@ -311,10 +312,15 @@ function Screen(props: { view: Open }) {
                 <PictureSection look={look} />
                 <Section title={text`Where it shows`}>
                     <Facts
-                        facts={places(props.view, readEffect('motion', layer()) !== null, {
-                            open: () => panel() === 'mark',
-                            onPress: () => setPanel(panel() === 'mark' ? null : 'mark'),
-                        })}
+                        facts={places(
+                            props.view,
+                            readEffect('motion', layer()) !== null,
+                            {
+                                open: () => panel() === 'mark',
+                                onPress: () => setPanel(panel() === 'mark' ? null : 'mark'),
+                            },
+                            props.openEntry,
+                        )}
                     />
                 </Section>
             </Stack>
@@ -336,20 +342,35 @@ const KIND_LABELS: Record<Open['kind'], Text> = {
 };
 
 // The name where it is drawn, as stored; `moving`: its style has motion, so it is also shown still. `mark`: the key
-// highlight panel, which the sentence's mark opens as a mark in chat opens what it marks.
-function places(view: Open, moving: boolean, mark: { open: () => boolean; onPress: () => void }): Fact[] {
+// highlight panel, which the sentence's mark opens as a mark in chat opens what it marks. The sentence's name is a link
+// exactly when chat's would be: chat links the names of entries.
+function places(
+    view: Open,
+    moving: boolean,
+    mark: { open: () => boolean; onPress: () => void },
+    openEntry: (world: string, entry: string) => void,
+): Fact[] {
     const name = view.named.text;
     const sample = (picture: boolean): Child => (
         <NameSample name={name} thing={view.thing} picture={picture ? pictureUrl(view) : undefined} />
     );
     const world = view.levels.find((each) => each.kind === 'world');
     const where = view.kind === 'entry' && world?.kind === 'world' ? text`${world.name}` : KIND_LABELS[view.kind];
+    const entryWorld = view.kind === 'entry' ? view.world : null;
+    const linked = (
+        <NameSample
+            name={name}
+            thing={view.thing}
+            picture={pictureUrl(view)}
+            onOpen={entryWorld === null ? undefined : () => openEntry(entryWorld, view.thing)}
+        />
+    );
     return [
         {
             label: text`In the chat`,
             value: (
                 <Inline>
-                    {text`Then we go to ${piece(<KeyHighlight>{sample(true)}</KeyHighlight>)}. She still has my ${piece(
+                    {text`Then we go to ${piece(<KeyHighlight>{linked}</KeyHighlight>)}. She still has my ${piece(
                         <KeyHighlight expanded={mark.open()} onPress={mark.onPress}>
                             {text`ledger`}
                         </KeyHighlight>,

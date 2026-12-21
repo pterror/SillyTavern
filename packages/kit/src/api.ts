@@ -406,7 +406,8 @@ export type NameProps = { name: Data; thing: string };
 /**
  * A name in the name style of `thing` as it looks in `state` (default `rest`). `declarations`: CSS drawn over the style,
  * a change being previewed. `picture`: the URL of the picture shown beside the name where the style shows one.
- * `still`: its motion stopped, as the user's reduced-motion setting shows it.
+ * `still`: its motion stopped, as the user's reduced-motion setting shows it. `onOpen`: the name is a link opening what
+ * it names, as a name in chat is when it names a linked entry.
  */
 export type NameSampleProps = {
     name: Data;
@@ -415,6 +416,7 @@ export type NameSampleProps = {
     declarations?: readonly Declaration[] | undefined;
     picture?: string | null | undefined;
     still?: boolean | undefined;
+    onOpen?: (() => void) | undefined;
 };
 /**
  * `children` (words, a name) as chat draws a matched key: in the key highlight, as the user styles it. With `onPress`,

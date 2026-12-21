@@ -57,7 +57,7 @@ const moves = (declaration: Declaration) => declaration.property.startsWith('ani
 /**
  * A name in its name style as it looks in `state`, whatever the pointer and focus do; `declarations` are drawn over
  * the style (a change being previewed), and `picture` beside the name on the sides the style shows it. `still`: its
- * motion stopped, as reduced motion shows it.
+ * motion stopped, as reduced motion shows it. `onOpen`: a link, its box the link as in chat.
  */
 export function NameSample(props: NameSampleProps): JSX.Element {
     const state = () => props.state ?? 'rest';
@@ -86,7 +86,17 @@ export function NameSample(props: NameSampleProps): JSX.Element {
             data-still={props.still === true ? '' : undefined}
             class={classes()}
         >
-            <span class={`${NAME_BOX_CLASS} ${nameStyleBoxClass(props.thing)}`}>
+            <span
+                class={`${NAME_BOX_CLASS} ${nameStyleBoxClass(props.thing)}`}
+                role={props.onOpen ? 'link' : undefined}
+                tabindex={props.onOpen ? 0 : undefined}
+                onClick={() => props.onOpen?.()}
+                onKeyDown={(event: KeyboardEvent) => {
+                    if (event.key !== 'Enter' || !props.onOpen) return;
+                    event.preventDefault();
+                    props.onOpen();
+                }}
+            >
                 <Picture side="before" />
                 <span
                     class={nameClass({ thing: props.thing, labelKind: 'name' })}

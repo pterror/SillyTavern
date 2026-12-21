@@ -815,7 +815,12 @@ export function start(options: StartOptions) {
     pages[NAME_STYLES_PAGE.id] = {
         label: options.t('Look'),
         icon: 'fa-wand-magic-sparkles',
-        body: () => toElement(viewOf(NameStyleScreen, {})),
+        body: () =>
+            toElement(
+                viewOf(NameStyleScreen, {
+                    openEntry: (world, entry) => void worldbuilding.openEntryAt(world, entry),
+                }),
+            ),
     };
 
     pages[CHARACTERS_PAGE.id] = {

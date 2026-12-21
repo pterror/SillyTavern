@@ -107,7 +107,7 @@ export function byRole(root: ParentNode, role: string, name?: string): HTMLEleme
         role === 'button'
             ? '[role=button], button'
             : role === 'link'
-              ? 'a[href]'
+              ? '[role=link], a[href]'
               : role === 'textbox' || role === 'searchbox'
                 ? `[role=${role}], input, textarea`
                 : role === 'heading'

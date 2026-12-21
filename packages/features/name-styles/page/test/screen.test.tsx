@@ -127,7 +127,7 @@ const VIEW: NameStyleView = {
     nameStyles: { styles: {}, things: {} },
 };
 
-function stand(view: NameStyleView) {
+function stand(view: NameStyleView, openEntry: (world: string, entry: string) => void = () => {}) {
     const sent: { type: string; payload: unknown }[] = [];
     const client = {
         send: async (type: string, payload: unknown) => {
@@ -158,7 +158,7 @@ function stand(view: NameStyleView) {
                             openPage: async () => ({ error: 'none' }),
                         }}
                     >
-                        {toElement(viewOf(NameStyleScreen, {}))}
+                        {toElement(viewOf(NameStyleScreen, { openEntry }))}
                     </TabProvider>
                 </UiProvider>
             </KitProvider>
@@ -423,4 +423,19 @@ test('shows the name in a chat sentence as a matched key, on a card, and still w
     const still = theOne(again, 'heading', 'Where it shows').closest('section')!.querySelector('[data-still]');
     expect(still?.textContent).toBe('Ilse Varro');
     expect(still?.classList.contains('name-style-still')).toBe(true);
+});
+
+test("the chat sentence's name is a link opening its entry, as chat links an entry's name, and plain otherwise", () => {
+    const opened: [string, string][] = [];
+    const { host } = stand(VIEW, (world, entry) => opened.push([world, entry]));
+    const shows = theOne(host, 'heading', 'Where it shows').closest('section')!;
+    const link = theOne(shows, 'link', 'Ilse Varro');
+    press(link, 'Enter');
+    link.click();
+    expect(opened).toEqual([
+        ['1', '7'],
+        ['1', '7'],
+    ]);
+    const character = stand({ ...VIEW, kind: 'character', world: null }).host;
+    expect(byRole(theOne(character, 'heading', 'Where it shows').closest('section')!, 'link')).toEqual([]);
 });
