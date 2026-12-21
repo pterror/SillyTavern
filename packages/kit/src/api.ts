@@ -286,7 +286,7 @@ export type ToolbarItem = {
       }
     | { readonly pressed: boolean; readonly onChange: OnChange<boolean> }
 );
-/** Tools that don't fit its width go, in order, into a "More" tool at its end, which lists them. */
+/** Tools that don't fit its width go, in order, into the menu of a "More" menu button at its end. */
 export type ToolbarProps = { label: Text; items: readonly ToolbarItem[] };
 /** A menu item: an action of its own, or a registered command (its label, icon and keys, run when chosen). */
 export type MenuAction =

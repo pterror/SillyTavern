@@ -319,9 +319,10 @@ test('Toolbar is one tab stop of named tools: a press runs an action, or asks a 
     await vi.waitFor(() => expect(pressed).toHaveBeenCalledTimes(1));
 });
 
-test('Toolbar marks a disclosure tool expanded, and lists the tools past its width in a trailing More tool', async () => {
+test('Toolbar marks a disclosure tool expanded, and lists the tools past its width in a trailing More menu', async () => {
     const [open, setOpen] = createSignal(false);
     const [count, setCount] = createSignal(3);
+    const [wrap, setWrap] = createSignal(false);
     const pressed = vi.fn();
     const m = mounted(() =>
         toElement(
@@ -335,6 +336,16 @@ test('Toolbar marks a disclosure tool expanded, and lists the tools past its wid
                             label: text`${data(name)}`,
                             onPress: () => pressed(name),
                         })),
+                        ...(count() === 4
+                            ? [
+                                  {
+                                      id: 'wrap',
+                                      label: text`Wrap`,
+                                      pressed: wrap(),
+                                      onChange: (on: boolean) => void setWrap(on),
+                                  },
+                              ]
+                            : []),
                     ];
                 },
             }),
@@ -356,13 +367,25 @@ test('Toolbar marks a disclosure tool expanded, and lists the tools past its wid
     flush();
     await vi.waitFor(() => expect(tools().map((tool) => nameOf(tool))).toEqual(['Glow', 'Outline', 'More']));
     const more = tools()[2]!;
-    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect([more.getAttribute('aria-haspopup'), more.getAttribute('aria-expanded')]).toEqual(['menu', 'false']);
     press(more, 'Enter');
     await vi.waitFor(() => expect(more.getAttribute('aria-expanded')).toBe('true'));
-    const listed = [...document.querySelectorAll('[data-kit=popover] [data-part=more] button')] as HTMLElement[];
-    expect(listed.map((button) => nameOf(button))).toEqual(['Shadow', 'Blur']);
-    press(listed[1]!, 'Enter');
+    const listed = () => [...m.host.querySelectorAll('[role=menu] [role^=menuitem]')] as HTMLElement[];
+    expect(listed().map((item) => [item.textContent, item.getAttribute('role')])).toEqual([
+        ['Shadow', 'menuitem'],
+        ['Blur', 'menuitem'],
+        ['Wrap', 'menuitemcheckbox'],
+    ]);
+    press(document.activeElement as HTMLElement, 'ArrowUp');
+    // Key-down only: interact's toolbar (159a940) takes the key-up of the Space that toggled a checkbox item of its
+    // menu as a press of the menu button, which closes the menu.
+    press(document.activeElement as HTMLElement, ' ', { code: 'Space' });
+    await vi.waitFor(() => expect(wrap()).toBe(true));
+    await vi.waitFor(() => expect(listed()[2]!.getAttribute('aria-checked')).toBe('true'));
+    press(document.activeElement as HTMLElement, 'ArrowUp');
+    press(document.activeElement as HTMLElement, 'Enter');
     await vi.waitFor(() => expect(pressed).toHaveBeenCalledWith('Blur'));
+    await vi.waitFor(() => expect(document.activeElement).toBe(more));
     vi.restoreAllMocks();
 });
 

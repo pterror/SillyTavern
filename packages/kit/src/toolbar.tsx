@@ -2,35 +2,43 @@ import { Show, createEffect, createMemo, createSignal, createUniqueId, onSettled
 import type { JSX } from '@solidjs/web';
 import { Toolbar as InteractToolbar } from '@pterror/interact-solid/2/toolbar';
 import { text } from '@st/protocol/text';
-import { Button } from './button.tsx';
 import { held } from './change.ts';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
-import { Popover, anchorOf } from './popover.tsx';
 import { TextView, useTextString } from './text.tsx';
-import { ToggleButton } from './toggle-button.tsx';
-import { component, drawChild } from './view.ts';
+import { drawChild } from './view.ts';
 import type { ToolbarItem, ToolbarProps } from './api.ts';
 
 type Toggle = Extract<ToolbarItem, { onChange: unknown }>;
 type Action = Exclude<ToolbarItem, Toggle>;
 const isToggle = (item: ToolbarItem): item is Toggle => item.onChange !== undefined;
+const isDisclosure = (item: ToolbarItem): item is Action => !isToggle(item) && item.expanded !== undefined;
 
 // Not an id an app gives: theirs name their tools.
 const MORE = 'kit:more';
 const MORE_LABEL = text`More`;
 
+// The one tool of `items` whose membership in `now` differs from `was`.
+const flippedIn = (
+    items: readonly ToolbarItem[],
+    now: readonly (string | number)[],
+    was: (item: ToolbarItem) => boolean,
+) => {
+    const set = new Set(now.map(String));
+    return items.find((item) => set.has(item.id) !== was(item));
+};
+
 /**
  * A row of tools, one stop in the tab order, the arrows moving among them (interact's toolbar). A press runs the
- * tool's `onPress`, or asks a toggle's `onChange` for its other state; while the promise runs the toolbar is busy, and a
- * rejection shows as a note at it. Tools past its width are listed by a trailing "More" tool, in a popover.
+ * tool's `onPress`, or asks a toggle's `onChange` for its other state; a disclosure is interact's, its press its
+ * `onPress`. While the promise runs the toolbar is busy, and a rejection shows as a note at it. Tools past its width
+ * are the items of a trailing "More" menu button tool, a toggle as a checkbox item.
  */
 export function Toolbar(props: ToolbarProps): JSX.Element {
     const string = useTextString();
     const control = createSettle();
     // How many tools the row shows; null: all of them.
     const [fit, setFit] = createSignal<number | null>(null);
-    const [moreOpen, setMoreOpen] = createSignal(false);
     const inRow = createMemo(() => {
         const n = fit();
         return n === null ? props.items : props.items.slice(0, n);
@@ -40,40 +48,42 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
         return n === null ? [] : props.items.slice(n);
     });
     const byId = createMemo(() => new Map(props.items.map((item) => [item.id, item])));
-    const ids = createMemo(() => [...inRow().map((item) => item.id), ...(over().length > 0 ? [MORE] : [])]);
-    const labels = createMemo(() => ({
+    // interact takes a new list or map as a change of the toolbar, which closes its menu: each changes only by content.
+    const stable = <T,>(compute: () => T) =>
+        createMemo(compute, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+    const idsOf = (items: readonly ToolbarItem[], which: (item: ToolbarItem) => boolean) =>
+        items.filter(which).map((item) => item.id);
+    const ids = stable(() => [...inRow().map((item) => item.id), ...(over().length > 0 ? [MORE] : [])]);
+    const labels = stable(() => ({
         ...Object.fromEntries(props.items.map((item) => [item.id, string(item.label)])),
         [MORE]: string(MORE_LABEL),
     }));
-    const toggles = createMemo(() =>
-        inRow()
-            .filter(isToggle)
-            .map((item) => item.id),
+    const toggles = stable(() => idsOf(inRow(), isToggle));
+    const pressed = stable(() => idsOf(inRow(), (item) => isToggle(item) && item.pressed));
+    const disclosures = stable(() => idsOf(inRow(), isDisclosure));
+    const expanded = stable(() => idsOf(inRow(), (item) => isDisclosure(item) && item.expanded === true));
+    const submenus = stable(() => (over().length > 0 ? { [MORE]: over().map((item) => item.id) } : {}));
+    const itemKinds = stable(() =>
+        Object.fromEntries(over().map((item) => [item.id, isToggle(item) ? 'checkbox' : 'item'])),
     );
-    const pressed = createMemo(() =>
-        inRow()
-            .filter((item) => isToggle(item) && item.pressed)
-            .map((item) => item.id),
-    );
-    const disabled = createMemo(() =>
-        inRow()
-            .filter((item) => item.disabled === true)
-            .map((item) => item.id),
-    );
+    const checked = stable(() => idsOf(over(), (item) => isToggle(item) && item.pressed));
+    const disabled = stable(() => idsOf(props.items, (item) => item.disabled === true));
     const run = (until: PromiseLike<unknown> | void) => {
         if (until !== undefined) control.settle(until);
     };
+    const press = (id: string | number) => {
+        const item = byId().get(String(id));
+        if (item === undefined || isToggle(item) || control.busy()) return;
+        run(item.onPress());
+    };
 
     let box: HTMLElement | undefined;
-    let more: HTMLElement | undefined;
-    const buttonsOf = (row: Element) =>
-        [...row.querySelectorAll('[data-tool]')].map((tool) => tool.closest('button')).filter((each) => each !== null);
+    const buttonsOf = (row: Element) => [...row.querySelectorAll(':scope > button')];
     // Draws every tool, then keeps those whose end, with a More tool after it, is within the row.
     const measure = () => {
         const row = box?.querySelector('[role=toolbar]');
         if (!row) return;
         setFit(null);
-        setMoreOpen(false);
         queueMicrotask(() => {
             const width = row.clientWidth;
             const buttons = buttonsOf(row).map((button) => button.getBoundingClientRect());
@@ -92,37 +102,9 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
         resized.observe(box);
         return () => resized.disconnect();
     });
-    createEffect(
-        () => props.items.map((item) => `${item.id}\n${string(item.label)}`).join('\n'),
-        () => measure(),
-        { defer: true },
-    );
-
-    const Listed = component((p: { items: readonly ToolbarItem[] }) => (
-        <div data-part="more">
-            {p.items.map((item) =>
-                isToggle(item) ? (
-                    <ToggleButton
-                        label={item.label}
-                        icon={item.icon}
-                        disabled={item.disabled}
-                        value={item.pressed}
-                        onChange={item.onChange}
-                    />
-                ) : (
-                    <Button
-                        label={item.label}
-                        icon={item.icon}
-                        disabled={item.disabled}
-                        onPress={() => {
-                            setMoreOpen(false);
-                            return item.onPress();
-                        }}
-                    />
-                ),
-            )}
-        </div>
-    ));
+    // Measuring draws every tool again, closing the More menu: only a change of what the row holds does it.
+    const shown = createMemo(() => props.items.map((item) => `${item.id}\n${string(item.label)}`).join('\n'));
+    createEffect(shown, () => measure(), { defer: true });
 
     return (
         <Standalone state={control} kit="toolbar">
@@ -141,6 +123,21 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
                         get pressed() {
                             return pressed();
                         },
+                        get disclosures() {
+                            return disclosures();
+                        },
+                        get expanded() {
+                            return expanded();
+                        },
+                        get submenus() {
+                            return submenus();
+                        },
+                        get itemKinds() {
+                            return itemKinds();
+                        },
+                        get checked() {
+                            return checked();
+                        },
                         get disabledItems() {
                             return disabled();
                         },
@@ -149,37 +146,51 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
                         },
                         item: (id: string | number) =>
                             String(id) === MORE ? (
-                                <More open={moreOpen()} button={(element) => (more = element)} />
+                                <MoreTool />
                             ) : (
-                                <Show when={byId().get(String(id))}>{(item) => <Tool item={item()} />}</Show>
+                                <Show when={byId().get(String(id))}>
+                                    {(item) => (
+                                        <Show
+                                            when={over().some((each) => each.id === item().id)}
+                                            fallback={<Tool item={item()} />}
+                                        >
+                                            <MenuEntry item={item()} />
+                                        </Show>
+                                    )}
+                                </Show>
                             ),
                         onPress: (effect: { item: string | number }) => {
-                            if (String(effect.item) === MORE) {
-                                setMoreOpen(!moreOpen());
-                                return;
-                            }
-                            const item = byId().get(String(effect.item));
-                            if (item === undefined || isToggle(item) || control.busy()) return;
-                            run(item.onPress());
+                            press(effect.item);
                         },
-                        // A press flips one toggle; the list given is every toggle pressed after it.
+                        onAction: (effect: { item: string | number }) => {
+                            press(effect.item);
+                        },
+                        // A press flips one tool; the list given is every one pressed, expanded or checked after it.
                         onPressedChange: held(control, (next: readonly (string | number)[]) => {
-                            const now = new Set(next.map(String));
-                            const flipped = inRow().find((item) => isToggle(item) && now.has(item.id) !== item.pressed);
+                            const flipped = flippedIn(inRow(), next, (item) => isToggle(item) && item.pressed);
                             return flipped === undefined || !isToggle(flipped)
                                 ? undefined
-                                : flipped.onChange(now.has(flipped.id));
+                                : flipped.onChange(!flipped.pressed);
+                        }),
+                        onCheckedChange: held(control, (next: readonly (string | number)[]) => {
+                            const flipped = flippedIn(over(), next, (item) => isToggle(item) && item.pressed);
+                            return flipped === undefined || !isToggle(flipped)
+                                ? undefined
+                                : flipped.onChange(!flipped.pressed);
+                        }),
+                        onExpandedChange: held(control, (next: readonly (string | number)[]) => {
+                            const flipped = flippedIn(
+                                inRow(),
+                                next,
+                                (item) => isDisclosure(item) && item.expanded === true,
+                            );
+                            return flipped === undefined || isToggle(flipped) || control.busy()
+                                ? undefined
+                                : flipped.onPress();
                         }),
                     }}
                 />
             </div>
-            <Show when={moreOpen() && more !== undefined ? more : undefined}>
-                {(anchor) => (
-                    <Popover title={MORE_LABEL} anchor={anchorOf(anchor())} onClose={() => setMoreOpen(false)}>
-                        {Listed({ items: over() })}
-                    </Popover>
-                )}
-            </Show>
         </Standalone>
     );
 }
@@ -199,20 +210,9 @@ function onButton(attributes: () => Record<string, string | undefined>): (tool: 
     return (element) => (tool = element);
 }
 
-function More(props: { open: boolean; button: (element: HTMLElement) => void }): JSX.Element {
-    const ref = onButton(() => ({ 'aria-haspopup': 'dialog', 'aria-expanded': props.open ? 'true' : 'false' }));
+function MoreTool(): JSX.Element {
     return (
-        <span
-            data-tool={MORE}
-            data-icon-only=""
-            ref={(element: HTMLElement) => {
-                ref(element);
-                queueMicrotask(() => {
-                    const button = element.closest('button');
-                    if (button) props.button(button);
-                });
-            }}
-        >
+        <span data-tool={MORE} data-icon-only="">
             <Icon name="more" />
             <span data-part="label" data-hidden="">
                 <TextView text={MORE_LABEL} />
@@ -224,20 +224,25 @@ function More(props: { open: boolean; button: (element: HTMLElement) => void }):
     );
 }
 
+// A tool listed in the More menu: its icon and label.
+function MenuEntry(props: { item: ToolbarItem }): JSX.Element {
+    return (
+        <span data-part="entry">
+            <Show when={props.item.icon}>{(name) => <Icon name={name()} />}</Show>
+            <TextView text={props.item.label} />
+        </span>
+    );
+}
+
 // A tool's content: its sample, else its icon, and its label, which names it; drawn only as a tooltip when the tool is
 // icon-only or shows a sample.
 function Tool(props: { item: ToolbarItem }): JSX.Element {
     const hidden = () => props.item.iconOnly === true || props.item.sample !== undefined;
     const description = createUniqueId();
-    // interact sets a toggle's aria-pressed.
-    const ref = onButton(() => {
-        const item = props.item;
-        const expanded = isToggle(item) ? undefined : (item as Action).expanded;
-        return {
-            'aria-expanded': expanded === undefined ? undefined : String(expanded),
-            'aria-describedby': item.description === undefined ? undefined : description,
-        };
-    });
+    // interact draws the pressed, expanded and menu states; a description is the app's.
+    const ref = onButton(() => ({
+        'aria-describedby': props.item.description === undefined ? undefined : description,
+    }));
     return (
         <span
             data-tool={props.item.id}
