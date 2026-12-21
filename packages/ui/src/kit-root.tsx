@@ -75,7 +75,6 @@ export const avatarDrawer: NonNullable<Kit['avatar']> = (host) => {
 /** Adds the kit's stylesheet: the server links only the build's script, so the styles come with it. */
 export function addKitStyle(document: Document): void {
     const style = document.createElement('style');
-    style.dataset['kit'] = '';
     style.textContent = kitStyle;
     document.head.append(style);
 }
