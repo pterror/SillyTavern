@@ -26,7 +26,7 @@ const CARD_TAGS_MAX = 50;
 
 const IMPORT_BATCH = 500;
 const IMPORT_PAUSE_MS = 10;
-export const TAG_META = Object.freeze({ settingsImported: 'settings_tags_migrated', seedPending: 'tags_seed_pending' });
+export const TAG_META = Object.freeze({ settingsImported: 'settings_tags_migrated', seedPending: 'tags_seed_pending', cardTagsAdopted: 'card_tags_adopted' });
 export const TAG_REORDER_MODES = Object.freeze(['alphabetical', 'by_entries']);
 
 /**
@@ -302,22 +302,35 @@ export class LibraryTags extends EventEmitter {
     }
 
     /**
-     * @param {string} avatar
-     * @returns {Promise<{ tagIds: string[], tagDefinitions: Record<string, unknown>[] }>}
+     * The tag names card `card` states, as they are brought in: trimmed, ROOT and TAVERN left out, one per name key,
+     * at most `CARD_TAGS_MAX`.
+     * @param {any} card
+     * @returns {string[]}
      */
-    async seedCardTags(avatar) {
-        const [card] = /** @type {any[]} */ (await this.lib.cards([avatar]));
-        if (!card) return { tagIds: [], tagDefinitions: [] };
-        const raw = Array.isArray(card.data?.tags) ? card.data.tags : Array.isArray(card.tags) ? card.tags : [];
+    static cardTagNames(card) {
+        const raw = Array.isArray(card?.data?.tags) ? card.data.tags : Array.isArray(card?.tags) ? card.tags : [];
         const names = raw.filter((/** @type {unknown} */ t) => typeof t === 'string').map((/** @type {string} */ t) => t.trim())
             .filter((/** @type {string} */ t) => t.length > 0 && !CARD_TAGS_EXCLUDED.has(t)).slice(0, CARD_TAGS_MAX);
         /** @type {Map<string, string>} */
         const byKey = new Map();
         for (const name of names) if (!byKey.has(tagNameKey(name))) byKey.set(tagNameKey(name), name);
-        if (byKey.size === 0) return { tagIds: [], tagDefinitions: [] };
+        return [...byKey.values()];
+    }
+
+    /**
+     * Brings the tags card `avatar` states in as uses of that character, creating missing tags. Each use it adds is
+     * public, the card having stated it; one the character already had keeps what it was.
+     * @param {string} avatar
+     * @returns {Promise<{ tagIds: string[], tagDefinitions: Record<string, unknown>[], added: number }>}
+     */
+    async seedCardTags(avatar) {
+        const [card] = /** @type {any[]} */ (await this.lib.cards([avatar]));
+        const names = card ? LibraryTags.cardTagNames(card) : [];
+        if (names.length === 0) return { tagIds: [], tagDefinitions: [], added: 0 };
+        const had = new Set((await this.tagIdsFor([avatar]))[avatar] ?? []);
         /** @type {Record<string, unknown>[]} */
         const definitions = [];
-        for (const name of byKey.values()) {
+        for (const name of names) {
             const [found] = await this.findByNames([name]);
             if (found.tag) {
                 definitions.push(found.tag);
@@ -326,12 +339,51 @@ export class LibraryTags extends EventEmitter {
             const made = await this.create({ id: crypto.randomUUID(), name, create_date: Date.now() });
             if (made?.tag) definitions.push(made.tag);
         }
+        let added = 0;
         for (const t of definitions) {
-            await this.assign(avatar, /** @type {string} */ (t.id));
-            // The card states it publicly, so the use is public whatever the tag's default.
-            if (!isPublicByDefault(t)) await this.setUse(avatar, /** @type {string} */ (t.id), true);
+            const id = /** @type {string} */ (t.id);
+            if (had.has(id)) continue;
+            await this.assign(avatar, id);
+            added++;
+            if (!isPublicByDefault(t)) await this.setUse(avatar, id, true);
         }
-        return { tagIds: definitions.map(t => /** @type {string} */ (t.id)), tagDefinitions: definitions };
+        return { tagIds: definitions.map(t => /** @type {string} */ (t.id)), tagDefinitions: definitions, added };
+    }
+
+    /**
+     * Once per store (`TAG_META.cardTagsAdopted`): every character's card tags it doesn't carry become public uses of
+     * it (`seedCardTags`), so a card's tags stay its tags now that export writes the public uses. `dry` counts them
+     * and changes nothing.
+     * @param {{ dry?: boolean }} [options]
+     * @returns {Promise<{ done: boolean, characters: number, uses: number }>} `done`: adopted before, nothing counted
+     */
+    async adoptCardTags({ dry = false } = {}) {
+        const [done] = await this.store.meta([TAG_META.cardTagsAdopted]);
+        if (done !== null) return { done: true, characters: 0, uses: 0 };
+        let characters = 0;
+        let uses = 0;
+        /** @type {string | null} */
+        let after = null;
+        for (;;) {
+            const { entities, more } = await this.store.libraryOfType(TYPE.character, after, IMPORT_BATCH);
+            for (const { key } of /** @type {{ key: string }[]} */ (entities)) {
+                let added = 0;
+                if (dry) {
+                    const [card] = await this.lib.cards([key]);
+                    const carried = new Set((await this.tagIdsFor([key]))[key] ?? []);
+                    const found = await this.findByNames(LibraryTags.cardTagNames(card));
+                    added = found.filter(f => !f.tag || !carried.has(/** @type {string} */ (f.tag.id))).length;
+                } else {
+                    ({ added } = await this.seedCardTags(key));
+                }
+                if (added > 0) characters++;
+                uses += added;
+            }
+            if (!more || entities.length === 0) break;
+            after = entities[entities.length - 1].key;
+        }
+        if (!dry) await this.store.commit([{ kind: 'metaValue', key: TAG_META.cardTagsAdopted, json: JSON.stringify(Date.now()) }]);
+        return { done: false, characters, uses };
     }
 
     /**

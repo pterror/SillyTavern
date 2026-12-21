@@ -194,6 +194,14 @@ describe('import and export', () => {
         expect(await exportedTags('c.png')).toEqual(['Tag a', 'Tag b']);
     });
 
+    test('seeding leaves a use the character already had as it was', async () => {
+        await lib().tags.create({ id: 'mine', name: 'Mine', personal: true });
+        await writeCharacter('c.png', ['Mine']);
+        await assign('c.png', ['mine']);
+        expect((await lib().tags.seedCardTags('c.png')).added).toBe(0);
+        expect(await lib().tags.publicTagNames('c.png')).toEqual([]);
+    });
+
     test('a duplicate keeps the original switched uses', async () => {
         await makeTags(['a']);
         await writeCharacter('c.png');
@@ -203,5 +211,24 @@ describe('import and export', () => {
         expect(response.status).toBe(200);
         const { path: copy } = await response.json();
         expect(await lib().tags.useOverrides([copy])).toEqual({ [copy]: { a: false } });
+    });
+});
+
+describe('adoptCardTags', () => {
+    test('makes the card tags a character does not carry public uses, once', async () => {
+        await makeTags(['a', 'b']);
+        await writeCharacter('c1.png', ['Tag a', 'Tag b', 'New']);
+        await writeCharacter('c2.png', ['Tag a']);
+        await writeCharacter('c3.png');
+        await assign('c1.png', ['a']);
+        await assign('c2.png', ['a']);
+        expect(await lib().tags.adoptCardTags({ dry: true })).toEqual({ done: false, characters: 1, uses: 2 });
+        expect((await lib().tags.tagIdsFor(['c1.png']))['c1.png']).toEqual(['a']);
+        expect(await lib().tags.adoptCardTags()).toEqual({ done: false, characters: 1, uses: 2 });
+        expect((await lib().tags.publicTagNames('c1.png')).sort()).toEqual(['New', 'Tag a', 'Tag b']);
+        expect(await lib().tags.publicTagNames('c2.png')).toEqual(['Tag a']);
+        await lib().tags.unassign('c1.png', 'b');
+        expect(await lib().tags.adoptCardTags()).toEqual({ done: true, characters: 0, uses: 0 });
+        expect((await lib().tags.publicTagNames('c1.png')).sort()).toEqual(['New', 'Tag a']);
     });
 });
