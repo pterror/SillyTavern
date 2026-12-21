@@ -20,6 +20,8 @@ export type AppTab = {
     readonly id: string;
     readonly client: AppClient;
     readonly active: Accessor<boolean>;
+    /** The tab closes only once `run` settles: work that writes through the tab's session, which closing deletes. */
+    readonly holdClose: (run: Promise<unknown>) => void;
 };
 
 /** A registered command, as a page lists it; the kit's `Button command` draws and runs it. */

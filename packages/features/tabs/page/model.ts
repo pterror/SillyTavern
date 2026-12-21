@@ -1,4 +1,5 @@
 import type { Client } from '@st/page/client';
+import { closingSettled } from '@st/page/closing';
 import type { Command } from '@st/page/commands';
 import { VIEW } from '../protocol.ts';
 import type { Direction, GridView, GroupView, ListView, Tab } from '../protocol.ts';
@@ -75,6 +76,9 @@ export function tabsModel(options: {
     // The tabs closing `tab` closes: a layout tab's own tabs too.
     const closedWith = (list: ListView, tab: Tab): Tab[] =>
         tab.layout ? [tab, ...groupsIn(tab.layout.grid).flatMap((group) => tabsOf(list, group.id))] : [tab];
+    // Sends a close once the closed tabs' surfaces have finished what holds it (`AppTab.holdClose`).
+    const closeWhenSettled = (closed: readonly Tab[], type: string, payload: unknown) =>
+        void closingSettled(closed.map((tab) => tab.session)).then(() => act(type, payload));
     const mayClose = (list: ListView, tabs: readonly Tab[]) => {
         const chat = tabs.find((tab) => tab.kind === 'chat');
         return !chat || old.mayClose(chat);
@@ -82,8 +86,9 @@ export function tabsModel(options: {
     const close = (tab: Tab) => {
         const list = view();
         if (!list || !mayClose(list, closedWith(list, tab))) return;
-        if (closedWith(list, tab).some((each) => each.id === list.active)) old.shown();
-        void act('tabs.close', { id: tab.id });
+        const closed = closedWith(list, tab);
+        if (closed.some((each) => each.id === list.active)) old.shown();
+        closeWhenSettled(closed, 'tabs.close', { id: tab.id });
     };
     const activate = (tab: Tab) => {
         const list = view();
@@ -103,13 +108,17 @@ export function tabsModel(options: {
         const closed = closing(list, many).flatMap((tab) => closedWith(list, tab));
         if (!mayClose(list, closed)) return;
         if (closed.some((tab) => tab.id === list.active)) old.shown();
-        void act('tabs.closeMany', many);
+        closeWhenSettled(closed, 'tabs.closeMany', many);
     };
     const closeGroup = (group: string) => {
         const list = view();
         if (!list || !mayClose(list, tabsOf(list, group))) return;
         old.shown();
-        void act('tabs.closeGroup', { group });
+        closeWhenSettled(
+            tabsOf(list, group).flatMap((tab) => closedWith(list, tab)),
+            'tabs.closeGroup',
+            { group },
+        );
     };
     const keep = (tab: Tab) => {
         if (tab.preview) void act('tabs.keep', { id: tab.id });

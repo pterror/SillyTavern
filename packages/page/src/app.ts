@@ -2,11 +2,15 @@ import type { Data } from '@st/protocol/text';
 import type * as Api from './app-api.ts';
 import { displayedBindings } from './commands.ts';
 import type { Command } from './commands.ts';
+import { holdClosing } from './closing.ts';
 import { useTab as tabOf, useUi } from './context.ts';
 
 export type * from './app-api.ts';
 
-export const useTab: typeof Api.useTab = tabOf;
+export const useTab: typeof Api.useTab = () => {
+    const tab = tabOf();
+    return { id: tab.id, client: tab.client, active: tab.active, holdClose: (run) => holdClosing(tab.session(), run) };
+};
 
 const appCommand = (command: Command): Api.AppCommand => ({
     id: command.id,
