@@ -1,157 +1,115 @@
-import { For, Show, createSignal } from 'solid-js';
-import { AvatarImage } from '@st/page/avatar';
-import type { Anchor } from '@st/page/command-surfaces';
-import type { Command } from '@st/page/commands';
+import { getOwner, runWithOwner } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Avatar, Button, Tabs } from '@st/kit';
+import type { MenuAction, Placement, TabItem, View } from '@st/kit';
+import { slotOf, toElement, viewOf } from '@st/kit/host';
+import { text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
 import type { ListView, Tab } from '../protocol.ts';
 import { groupActive } from './model.ts';
 import type { TabsModel } from './model.ts';
 
 export type { OldPage, PageLabel } from './model.ts';
 
-// `animated`: the resolved animated-thumbnails setting. `menu`: opens a tab's context menu.
-type Common = {
+// What old code words already (a tab's title, a translated label), as a Text.
+const worded = (said: string): Text => text`${said as Data}`;
+
+/**
+ * The kit's `Tabs` for group `group`'s tabs, over `body`, the group's body, which keeps its identity. `animated`: the
+ * resolved animated-thumbnails setting. `focused`: the group input goes to. `iconsOnly`: the user's `tab_icons_only`.
+ */
+export function TabStrip(props: {
     model: TabsModel;
     animated: () => boolean;
-    menu: (anchor: Anchor, commands: readonly Command[]) => void;
-};
-
-// Id of the dragged tab; module-level so a tab can be dropped on another group's strip.
-const [dragged, setDragged] = createSignal<string | null>(null);
-
-function openMenu(props: Common, event: MouseEvent, tab: Tab) {
-    event.preventDefault();
-    const { clientX: x, clientY: y } = event;
-    const anchor = { getBoundingClientRect: () => ({ left: x, top: y, right: x, bottom: y }) };
-    const category = props.model.t('Tabs');
-    props.menu(
-        anchor,
-        props.model.actionsOf(tab).map(({ name, label, run }) => ({ id: `tab.menu.${name}`, label, category, run })),
-    );
-}
-
-function CloseButton(props: { model: TabsModel; tab: Tab }) {
-    return (
-        <button
-            type="button"
-            class="tab-strip-close fa-solid fa-xmark"
-            title={props.model.t('Close tab')}
-            aria-label={props.model.t('Close tab')}
-            onClick={(event) => {
-                event.stopPropagation();
-                props.model.close(props.tab);
-            }}
-        />
-    );
-}
-
-// A chat tab with a title shows its character's or group's avatar instead of an icon.
-function Label(props: Common & { tab: Tab }) {
-    return (
-        <>
-            <Show
-                when={props.tab.kind === 'chat' && props.tab.title}
-                fallback={<i class={['tab-strip-icon fa-solid', props.model.icon(props.tab)]} aria-hidden="true" />}
-            >
-                {(chat) => (
-                    <AvatarImage
-                        avatar={chat().avatar}
-                        animated={props.animated()}
-                        title=""
-                        class="tab-strip-icon tab-strip-avatar"
-                    />
-                )}
-            </Show>
-            <span class="tab-strip-title">{props.model.title(props.tab)}</span>
-            <Show when={props.tab.pinned}>
-                <i
-                    class="tab-strip-pin fa-solid fa-thumbtack"
-                    title={props.model.t('Pinned')}
-                    aria-label={props.model.t('Pinned')}
-                />
-            </Show>
-        </>
-    );
-}
-
-function NewTabButton(props: { model: TabsModel; group: string }) {
-    const label = () => props.model.t('New tab');
-    return (
-        <button
-            type="button"
-            class="tab-strip-new fa-solid fa-plus"
-            title={label()}
-            aria-label={label()}
-            onClick={() => props.model.newTab(props.group)}
-        />
-    );
-}
-
-// A tab dropped on another tab takes its index; dropped on the strip past the tabs, it goes last.
-export function TabStrip(props: Common & { list: ListView; group: string }) {
+    iconsOnly: () => boolean;
+    list: ListView;
+    group: string;
+    focused: boolean;
+    body: HTMLElement;
+}): JSX.Element {
     const tabs = () => props.model.tabsOf(props.list, props.group);
-    const dropAt = (event: DragEvent, to: number) => {
-        const id = dragged();
-        setDragged(null);
-        const tab = props.list.tabs.find((each) => each.id === id);
-        if (!tab) return;
-        event.preventDefault();
-        event.stopPropagation();
-        props.model.move(tab, { group: props.group, to });
+    const tabOf = (id: string) => props.list.tabs.find((tab) => tab.id === id);
+    const owner = getOwner();
+    // A chat tab's avatar, drawn once per tab and following its title, so a push of the list doesn't draw it anew.
+    const avatars = new Map<string, View>();
+    const avatarOf = (id: string) => {
+        let avatar = avatars.get(id);
+        if (avatar === undefined) {
+            const title = () => tabOf(id)?.title ?? null;
+            avatar = runWithOwner(owner, () =>
+                viewOf(Avatar, {
+                    get label() {
+                        return worded(title()?.name ?? '');
+                    },
+                    get of() {
+                        return title()?.avatar ?? { images: [], collage: false };
+                    },
+                    get animated() {
+                        return props.animated();
+                    },
+                }),
+            );
+            avatars.set(id, avatar);
+        }
+        return avatar;
     };
-    return (
-        <div
-            class="tab-strip"
-            role="tablist"
-            aria-label={props.model.t('Tabs')}
-            data-group={props.group}
-            onDragOver={(event) => {
-                if (dragged() !== null) event.preventDefault();
-            }}
-            onDrop={(event) => dropAt(event, tabs().length)}
-        >
-            <For each={tabs()}>
-                {(tab, index) => {
-                    const active = () => tab.id === props.list.active || tab.id === props.list.root.active;
-                    const shown = () => tab.id === groupActive(props.list, props.group);
-                    return (
-                        <div
-                            role="tab"
-                            class={['tab-strip-tab', { active: active(), shown: shown(), preview: tab.preview }]}
-                            aria-selected={shown() ? 'true' : 'false'}
-                            tabindex={shown() ? '0' : '-1'}
-                            title={props.model.title(tab)}
-                            aria-label={props.model.title(tab)}
-                            data-tab={tab.id}
-                            draggable="true"
-                            onClick={() => props.model.activate(tab)}
-                            onDblClick={() => props.model.keep(tab)}
-                            onAuxClick={(event) => {
-                                if (event.button === 1) props.model.close(tab);
-                            }}
-                            onContextMenu={(event) => openMenu(props, event, tab)}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                    event.preventDefault();
-                                    props.model.activate(tab);
-                                }
-                            }}
-                            onDragStart={(event) => {
-                                setDragged(tab.id);
-                                event.dataTransfer?.setData('text/plain', tab.id);
-                            }}
-                            onDragEnd={() => setDragged(null)}
-                            onDrop={(event) => {
-                                if (dragged() === tab.id) setDragged(null);
-                                else dropAt(event, index());
-                            }}
-                        >
-                            <Label {...props} tab={tab} />
-                            <CloseButton model={props.model} tab={tab} />
-                        </div>
-                    );
-                }}
-            </For>
-            <NewTabButton model={props.model} group={props.group} />
-        </div>
+    const item = (tab: Tab): TabItem => ({
+        id: tab.id,
+        label: worded(props.model.title(tab)),
+        icon: props.model.icon(tab),
+        picture: tab.kind === 'chat' && tab.title !== null ? avatarOf(tab.id) : undefined,
+        pinned: tab.pinned,
+        tentative: tab.preview,
+    });
+    const actions = (id: string): readonly MenuAction[] => {
+        const tab = tabOf(id);
+        return tab === undefined
+            ? []
+            : props.model.actionsOf(tab).map(({ label, run }) => ({ label: worded(label), onPress: run }));
+    };
+    // `tabs.move`'s index is among the group's other tabs.
+    const reorder = (id: string, placement: Placement) => {
+        const tab = tabOf(id);
+        if (tab === undefined) return undefined;
+        const others = tabs().filter((each) => each.id !== id);
+        const to =
+            'before' in placement
+                ? others.findIndex((each) => each.id === placement.before)
+                : others.findIndex((each) => each.id === placement.after) + 1;
+        return props.model.move(tab, { group: props.group, to: Math.max(to, 0) });
+    };
+    const on = (run: (tab: Tab) => void) => (id: string) => {
+        const tab = tabOf(id);
+        if (tab !== undefined) run(tab);
+    };
+    return toElement(
+        viewOf(Tabs, {
+            label: worded(props.model.t('Tabs')),
+            get tabs() {
+                return tabs().map(item);
+            },
+            get selected() {
+                return groupActive(props.list, props.group);
+            },
+            get focused() {
+                return props.focused;
+            },
+            get iconsOnly() {
+                return props.iconsOnly();
+            },
+            manual: true,
+            body: slotOf(props.body),
+            onSelect: on((tab) => props.model.activate(tab)),
+            onClose: on((tab) => props.model.close(tab)),
+            onKeep: on((tab) => props.model.keep(tab)),
+            onReorder: reorder,
+            actions,
+            end: viewOf(Button, {
+                label: worded(props.model.t('New tab')),
+                icon: 'add',
+                iconOnly: true,
+                onPress: () => props.model.newTab(props.group),
+            }),
+        }),
     );
 }

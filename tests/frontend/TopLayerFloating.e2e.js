@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox, windowTabs } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -107,7 +107,7 @@ test.describe('top-layer floating elements', () => {
         await expect(page.locator('.view_picker_popover')).toBeVisible();
         await sweep('the saved view picker');
         await page.keyboard.press('Escape');
-        await page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]', { hasText: 'Characters' }).locator('.tab-strip-close').click();
+        await windowTabs(page).filter({ hasText: 'Characters' }).locator('[data-part=close]').click();
         await expect(page.locator('.characters-page')).toBeHidden();
 
         const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:has(> .drawer-toggle)')]

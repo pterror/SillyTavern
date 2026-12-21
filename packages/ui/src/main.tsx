@@ -658,7 +658,7 @@ export function start(options: StartOptions) {
     const { backgroundLayer, backgroundAnimation } = options.containers;
     pages[BACKGROUNDS_PAGE.id] = {
         label: options.t('Backgrounds'),
-        icon: 'fa-panorama',
+        icon: 'backgrounds',
         body: () =>
             toElement(
                 viewOf(Backgrounds, {
@@ -703,7 +703,7 @@ export function start(options: StartOptions) {
     const recentPresets = recentStore(localStorageOrNull());
     pages[PRESETS_PAGE.id] = {
         label: options.t('Presets'),
-        icon: 'fa-sliders',
+        icon: 'presets',
         body: () =>
             toElement(
                 viewOf(PresetList, {
@@ -716,7 +716,7 @@ export function start(options: StartOptions) {
     for (const tag of PAGE_TAGS)
         pages[pageIdOf(tag)] = {
             label: options.t(TAGS[tag]),
-            icon: 'fa-gear',
+            icon: 'settings',
             body: () =>
                 toElement(
                     viewOf(SettingsPage, {
@@ -772,7 +772,7 @@ export function start(options: StartOptions) {
 
     pages[USAGE_STATS_PAGE.id] = {
         label: options.t('Usage stats'),
-        icon: 'fa-ranking-star',
+        icon: 'stats',
         body: () => toElement(viewOf(UsageStats, {})),
     };
     listenToUsageStatsButtons(
@@ -785,7 +785,7 @@ export function start(options: StartOptions) {
     const worldbuilding = worldbuildingCompat(client, tabs.openPage, options.worldbuilding);
     pages[WORLDBUILDING_PAGE.id] = {
         label: options.t('Worlds'),
-        icon: 'fa-book-atlas',
+        icon: 'worlds',
         body: () => (
             <Worldbuilding
                 asked={worldbuilding.asked}
@@ -803,7 +803,7 @@ export function start(options: StartOptions) {
 
     pages[PERSONAS_PAGE.id] = {
         label: options.t('Personas'),
-        icon: 'fa-face-smile',
+        icon: 'personas',
         body: () => (
             <Personas
                 old={options.personas}
@@ -822,7 +822,7 @@ export function start(options: StartOptions) {
 
     pages[NAME_STYLES_PAGE.id] = {
         label: options.t('Look'),
-        icon: 'fa-wand-magic-sparkles',
+        icon: 'styles',
         body: () =>
             toElement(
                 viewOf(NameStyleScreen, {
@@ -833,7 +833,7 @@ export function start(options: StartOptions) {
 
     pages[CHARACTERS_PAGE.id] = {
         label: options.t('Characters'),
-        icon: 'fa-address-card',
+        icon: 'characters',
         body: () => <Characters old={options.characters} />,
     };
 
@@ -867,7 +867,7 @@ export function start(options: StartOptions) {
     };
     pages[CHARACTER_EDITOR_PAGE.id] = {
         label: options.t('Character'),
-        icon: 'fa-user-pen',
+        icon: 'character',
         bySubject: true,
         body: () => {
             const tab = useTab();
@@ -890,7 +890,7 @@ export function start(options: StartOptions) {
 
     pages[TAGS_PAGE.id] = {
         label: options.t('Tags'),
-        icon: 'fa-tags',
+        icon: 'tags',
         body: () => {
             const manager = createManager();
             const attached = options.tagManager.attach(manager.show);
@@ -901,7 +901,7 @@ export function start(options: StartOptions) {
 
     pages[HELP_PAGE.id] = {
         label: options.t('Help'),
-        icon: 'fa-circle-question',
+        icon: 'help',
         body: () => toElement(viewOf(Help, {})),
     };
 
@@ -920,7 +920,7 @@ export function start(options: StartOptions) {
 
     pages[RECENT_HISTORY_PAGE.id] = {
         label: options.t('Recent history'),
-        icon: 'fa-clock-rotate-left',
+        icon: 'history',
         body: () => {
             const { id } = useTab();
             return toElement(viewOf(RecentHistory, { old: recentHistoryOld(() => id) }));
@@ -1018,7 +1018,6 @@ export function start(options: StartOptions) {
                 <Layout
                     model={tabsView}
                     animated={backgrounds.animatedThumbnails}
-                    menu={(anchor, list) => surfaces.openMenu(anchor, list)}
                     pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
                     window={releasing}
                     openPage={openPage}

@@ -1,8 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { PageWindow } from '@st/page/client';
-import type { Anchor } from '@st/page/command-surfaces';
-import type { Command } from '@st/page/commands';
 import type { Axis, GridView, GroupView, ListView, Tab } from '../protocol.ts';
 import type { PageOpener } from './compat.ts';
 import { groupOf, shownGroups, shownLayout } from './model.ts';
@@ -18,7 +16,6 @@ const LEAST_SHARE = 0.05;
 type Props = {
     model: TabsModel;
     animated: () => boolean;
-    menu: (anchor: Anchor, commands: readonly Command[]) => void;
     pages: Record<string, () => JSX.Element>;
     window: PageWindow;
     openPage: PageOpener;
@@ -97,7 +94,12 @@ export function Layout(props: Props) {
     props.chat.addEventListener('input', chatTyped);
     onCleanup(() => props.chat.removeEventListener('input', chatTyped));
 
-    const common = { model: props.model, animated: props.animated, menu: props.menu };
+    // The user's `tab_icons_only`, which old code publishes as body.tabIconsOnly.
+    const [iconsOnly, setIconsOnly] = createSignal(document.body.classList.contains('tabIconsOnly'));
+    const bodyClass = new MutationObserver(() => setIconsOnly(document.body.classList.contains('tabIconsOnly')));
+    bodyClass.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    onCleanup(() => bodyClass.disconnect());
+    const common = { model: props.model, animated: props.animated, iconsOnly };
     // Pointer input in an unfocused group activates its tab, focusing the group.
     const focusGroup = (list: ListView, group: GroupView) => {
         if (list.focus !== group.id && group.active !== null)
@@ -114,33 +116,41 @@ export function Layout(props: Props) {
         );
     };
     // A collapsed group draws a stand-in that restores it.
-    const Group = (group: { list: ListView; node: GroupView }) => (
-        <Show
-            when={!group.node.collapsed}
-            fallback={
-                <button
-                    type="button"
-                    class="layout-collapsed"
-                    data-group={group.node.id}
-                    title={props.model.t('Restore group')}
-                    aria-label={props.model.t('Restore group')}
-                    onClick={() => props.model.collapse(group.node.id, false)}
-                >
-                    <i class="fa-solid fa-window-restore" aria-hidden="true" />
-                    <span>{group.node.tabs.length}</span>
-                </button>
-            }
-        >
-            <div
-                class={['layout-group', { focused: group.list.focus === group.node.id }]}
-                data-group={group.node.id}
-                onPointerDown={() => focusGroup(group.list, group.node)}
+    const Group = (group: { list: ListView; node: GroupView }) => {
+        const body = (<Body list={group.list} group={group.node} />) as HTMLElement;
+        return (
+            <Show
+                when={!group.node.collapsed}
+                fallback={
+                    <button
+                        type="button"
+                        class="layout-collapsed"
+                        data-group={group.node.id}
+                        title={props.model.t('Restore group')}
+                        aria-label={props.model.t('Restore group')}
+                        onClick={() => props.model.collapse(group.node.id, false)}
+                    >
+                        <i class="fa-solid fa-window-restore" aria-hidden="true" />
+                        <span>{group.node.tabs.length}</span>
+                    </button>
+                }
             >
-                <TabStrip {...common} list={group.list} group={group.node.id} />
-                <Body list={group.list} group={group.node} />
-            </div>
-        </Show>
-    );
+                <div
+                    class={['layout-group', { focused: group.list.focus === group.node.id }]}
+                    data-group={group.node.id}
+                    onPointerDown={() => focusGroup(group.list, group.node)}
+                >
+                    <TabStrip
+                        {...common}
+                        list={group.list}
+                        group={group.node.id}
+                        focused={group.list.focus === group.node.id}
+                        body={body}
+                    />
+                </div>
+            </Show>
+        );
+    };
     // A track whose every cell is a collapsed group sizes to its stand-in.
     const template = (grid: GridView, axis: Axis, sizes: readonly number[]) =>
         sizes
@@ -255,22 +265,31 @@ export function Layout(props: Props) {
         const [only, ...rest] = list.root.tabs;
         return rest.length === 0 && list.tabs.find((tab) => tab.id === only)?.layout != null;
     };
+    const RootBody = (root: { list: ListView }) => (
+        <Show
+            when={shownLayout(root.list)}
+            fallback={
+                <div class="layout-group" data-group={root.list.root.id}>
+                    <Body list={root.list} group={root.list.root} />
+                </div>
+            }
+        >
+            {(layout) => <Grid list={root.list} layout={layout().id} node={layout().layout!.grid} path={[]} />}
+        </Show>
+    );
+    // Root's strip shows the window's layout tab or content tab: it is always the strip of the tab input goes to.
+    const RootStrip = (root: { list: ListView }) => {
+        const body = (
+            <div class="layout-root">
+                <RootBody list={root.list} />
+            </div>
+        ) as HTMLElement;
+        return <TabStrip {...common} list={root.list} group={root.list.root.id} focused body={body} />;
+    };
     const Root = (root: { list: ListView }) => (
-        <>
-            <Show when={!soleLayout(root.list)}>
-                <TabStrip {...common} list={root.list} group={root.list.root.id} />
-            </Show>
-            <Show
-                when={shownLayout(root.list)}
-                fallback={
-                    <div class="layout-group" data-group={root.list.root.id}>
-                        <Body list={root.list} group={root.list.root} />
-                    </div>
-                }
-            >
-                {(layout) => <Grid list={root.list} layout={layout().id} node={layout().layout!.grid} path={[]} />}
-            </Show>
-        </>
+        <Show when={!soleLayout(root.list)} fallback={<RootBody list={root.list} />}>
+            <RootStrip list={root.list} />
+        </Show>
     );
 
     return (

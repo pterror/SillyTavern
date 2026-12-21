@@ -31,7 +31,11 @@ export type Where = 'here' | 'newTab';
 export type IconName =
     | 'add'
     | 'back'
+    | 'backgrounds'
     | 'busy'
+    | 'character'
+    | 'characters'
+    | 'chat'
     | 'check'
     | 'clear'
     | 'close'
@@ -45,16 +49,21 @@ export type IconName =
     | 'error'
     | 'favorite'
     | 'help'
+    | 'history'
     | 'image'
     | 'info'
     | 'later'
+    | 'layout'
     | 'look'
     | 'menu'
     | 'more'
     | 'next'
     | 'ok'
+    | 'page'
     | 'personal'
+    | 'personas'
     | 'pin'
+    | 'presets'
     | 'previous'
     | 'public'
     | 'redo'
@@ -63,10 +72,14 @@ export type IconName =
     | 'save'
     | 'search'
     | 'settings'
+    | 'start'
     | 'stats'
+    | 'styles'
+    | 'tags'
     | 'undo'
     | 'warning'
-    | 'world';
+    | 'world'
+    | 'worlds';
 
 export type Syntax = 'plain' | 'prompt' | 'json' | 'css' | 'yaml' | 'grammar' | 'tokens';
 
@@ -457,17 +470,46 @@ export type FeedMark = { readonly id: string; readonly current?: boolean | undef
  * hidden, so it keeps its state (unsaved text, a caret); it goes once its id leaves `views`.
  */
 export type DeckProps = { shown: string | null; views: readonly string[]; view: (id: string) => Child };
-export type TabItem = { readonly id: string; readonly label: Text };
+/**
+ * A tab: `label` names it; `icon`, or `picture` (an `Avatar`) in its place, is drawn before the label. `pinned`: marked
+ * pinned. `tentative`: a tab the next plain open replaces (a preview tab), drawn in italics.
+ */
+export type TabItem = {
+    readonly id: string;
+    readonly label: Text;
+    readonly icon?: IconName | undefined;
+    readonly picture?: Child;
+    readonly pinned?: boolean | undefined;
+    readonly tentative?: boolean | undefined;
+};
 /**
  * Peer views in one place. `panel` draws a tab's view; once shown, a view stays drawn while another tab is chosen,
- * hidden, so it keeps its state (a caret, a scroll position).
+ * hidden, so it keeps its state (a caret, a scroll position). `body`, in place of `panel`: one view under every tab
+ * (a window's tabs over what the tab shown shows, which the app draws). `manual`: a tab is chosen only when activated
+ * (Enter, Space, a press), not as focus lands on it.
+ *
+ * `onClose`: given, tabs close by Delete, by their close control and by the middle button, the app removing them.
+ * `onReorder`: given, tabs move by Ctrl+Shift with Page Up, Page Down, Home or End, and by a drag, held until its
+ * promise settles. `actions`: a tab's menu, opened by a right press, Shift+F10 or the context-menu key. `onKeep`: a
+ * double press on a tab. `end`: drawn after the tabs (a "New tab" button). `iconsOnly`: each tab shows its icon or
+ * picture alone, its label as its tooltip. `focused`: the tabs input goes to among several (a window's groups); the
+ * chosen tab is drawn as the window's current one.
  */
 export type TabsProps = {
     label: Text;
     tabs: readonly TabItem[];
-    selected: string;
+    selected: string | null;
     onSelect: (id: string) => void;
-    panel: (id: string) => Child;
+    panel?: ((id: string) => Child) | undefined;
+    body?: Child;
+    manual?: boolean | undefined;
+    onClose?: ((id: string) => PromiseLike<unknown> | void) | undefined;
+    onReorder?: ((id: string, placement: Placement) => PromiseLike<unknown> | void) | undefined;
+    actions?: ((id: string) => readonly MenuAction[]) | undefined;
+    onKeep?: ((id: string) => void) | undefined;
+    end?: Child;
+    iconsOnly?: boolean | undefined;
+    focused?: boolean | undefined;
 };
 /**
  * `actions`: `Button`s, the dialog's answers; Escape or a press outside calls `onClose`. A dialog over another (a

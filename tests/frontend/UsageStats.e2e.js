@@ -1,8 +1,8 @@
 import { test, expect } from './fixtures.js';
-import { chatBox, personasPage, testSetup } from './frontent-test-utils.js';
+import { chatBox, personasPage, testSetup, windowTabs } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
-const statsTabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]').filter({ hasText: 'Usage stats' });
+const statsTabs = page => windowTabs(page).filter({ hasText: 'Usage stats' });
 /** @param {import('@playwright/test').Page} page */
 const stats = page => page.locator('.page-tab[data-page="usageStats"]');
 

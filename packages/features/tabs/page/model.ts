@@ -1,6 +1,8 @@
 import type { Client } from '@st/page/client';
 import { closingSettled } from '@st/page/closing';
 import type { Command } from '@st/page/commands';
+import type { IconName } from '@st/kit';
+import { iconClass } from '@st/kit/host';
 import { VIEW } from '../protocol.ts';
 import type { Direction, GridView, GroupView, ListView, Tab } from '../protocol.ts';
 
@@ -12,9 +14,9 @@ export type OldPage = {
     shown(): void;
 };
 
-// `icon`: Font Awesome class. `bySubject`: the page is only opened for a subject (`tabs.openPage` with `subject`), so
+// `bySubject`: the page is only opened for a subject (`tabs.openPage` with `subject`), so
 // it gets no open commands.
-export type PageLabel = { label: string; icon: string; bySubject?: boolean };
+export type PageLabel = { label: string; icon: IconName; bySubject?: boolean };
 
 export type Many = { which: 'others' | 'right'; of: string } | { which: 'all'; group: string };
 
@@ -65,11 +67,11 @@ export function tabsModel(options: {
         const page = options.pages[tab.page ?? '']?.label ?? tab.page ?? '';
         return tab.subject === null ? page : `${page} · ${tab.subject}`;
     };
-    const icon = (tab: Tab) => {
-        if (tab.kind === 'layout') return 'fa-table-cells-large';
-        if (tab.kind === 'new') return 'fa-compass';
-        if (tab.kind === 'chat') return 'fa-comments';
-        return options.pages[tab.page ?? '']?.icon ?? 'fa-file';
+    const icon = (tab: Tab): IconName => {
+        if (tab.kind === 'layout') return 'layout';
+        if (tab.kind === 'new') return 'start';
+        if (tab.kind === 'chat') return 'chat';
+        return options.pages[tab.page ?? '']?.icon ?? 'page';
     };
     const tabsOf = (list: ListView, group: string) => list.tabs.filter((tab) => tab.group === group);
     const activeTab = (list: ListView) => list.tabs.find((tab) => tab.id === list.active) ?? null;
@@ -137,7 +139,7 @@ export function tabsModel(options: {
     };
     const move = (tab: Tab, to: { group?: string; to: number }) => {
         old.shown();
-        void act('tabs.move', { id: tab.id, ...to });
+        return act('tabs.move', { id: tab.id, ...to });
     };
     const split = (tab: Tab, side: Direction) => {
         old.shown();
@@ -259,14 +261,14 @@ export function tabsModel(options: {
                           id: `page.open.${page}`,
                           label,
                           category: t('Pages'),
-                          icon,
+                          icon: iconClass(icon),
                           run: () => openPage(page),
                       },
                       {
                           id: `page.openNew.${page}`,
                           label: `${label}: ${t('Open in a new tab')}`,
                           category: t('Pages'),
-                          icon,
+                          icon: iconClass(icon),
                           run: () => openPage(page, true),
                       },
                   ],

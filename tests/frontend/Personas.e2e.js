@@ -1,10 +1,10 @@
 import { test, expect } from './fixtures.js';
-import { createPersona, personasPage, testSetup } from './frontent-test-utils.js';
+import { createPersona, personasPage, testSetup, windowTabs } from './frontent-test-utils.js';
 
 const SERAPHINA = 'default_Seraphina.png';
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]');
+const tabs = windowTabs;
 
 /** @param {import('@playwright/test').Page} page */
 const dialog = page => page.locator('dialog.popup[open]');

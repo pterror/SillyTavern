@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, windowTabs, fromTabMenu } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -55,7 +55,7 @@ const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => `${p
 /** @param {import('@playwright/test').Page} page */
 const shown = page => page.locator('#tab_strip .page-tab[data-page="characters"]:not([hidden]) .characters-page');
 /** @param {import('@playwright/test').Page} page */
-const rightTabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]', { hasText: 'Characters' });
+const rightTabs = page => windowTabs(page).filter({ hasText: 'Characters' });
 /** @param {import('@playwright/test').Locator} tab */
 const rows = tab => tab.locator('.characters-page-rows .character_select');
 /**
@@ -118,8 +118,7 @@ async function sortBy(page, tab, label) {
  * @param {import('@playwright/test').Page} page
  */
 async function openAnother(page) {
-    await rightTabs(page).last().click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open another tab of this page' }).click();
+    await fromTabMenu(page, rightTabs(page).last(), 'Open another tab of this page');
 }
 
 test.describe('Characters page', () => {

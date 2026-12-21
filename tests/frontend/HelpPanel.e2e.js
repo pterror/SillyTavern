@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, chatBox } from './frontent-test-utils.js';
+import { testSetup, chatBox, windowTabs } from './frontent-test-utils.js';
 
 async function awaitAppReady(page) {
     await page.evaluate(() => new Promise(resolve => {
@@ -29,7 +29,7 @@ async function openChat(page) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]');
+const tabs = windowTabs;
 /** @param {import('@playwright/test').Page} page */
 const helpTab = page => tabs(page).filter({ hasText: 'Help' });
 /** @param {import('@playwright/test').Page} page */
@@ -49,11 +49,11 @@ test.describe('Help', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('help.open opens a Help tab on its topic; .tab-strip-close closes it', async ({ page }) => {
+    test('help.open opens a Help tab on its topic; its close control closes it', async ({ page }) => {
         await openHelp(page, 'hotkeys');
         await expect(helpTab(page)).toHaveAttribute('aria-selected', 'true');
         await expect(heading(page, 'Hotkeys')).toBeVisible();
-        await helpTab(page).locator('.tab-strip-close').click();
+        await helpTab(page).locator('[data-part=close]').click();
         await expect(helpTab(page)).toHaveCount(0);
         await expect(panel(page)).toHaveCount(0);
     });

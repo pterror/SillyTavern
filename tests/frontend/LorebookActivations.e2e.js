@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox, windowTabs } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
 import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js';
 
@@ -96,9 +96,9 @@ async function openCharacter(page, avatar) {
  */
 async function closeWorldsToChat(page, name) {
     await closeWorlds(page);
-    const chat = page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-tab', { hasText: name });
+    const chat = windowTabs(page).filter({ hasText: name });
     await chat.click();
-    await expect(chat).toHaveClass(/\bactive\b/);
+    await expect(chat).toHaveAttribute('aria-selected', 'true');
 }
 
 test('.mes_lore: lists the reply\'s activated entries and opens one, across reload', async ({ page }) => {

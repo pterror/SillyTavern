@@ -1,10 +1,23 @@
 import { test, expect } from './fixtures.js';
-import { awaitPowerUserSettingStored, chatBox, testSetup, openCharactersPage } from './frontent-test-utils.js';
+import {
+    awaitPowerUserSettingStored,
+    chatBox,
+    closeOf,
+    currentTab,
+    fromTabMenu,
+    newTabButton,
+    openCharactersPage,
+    testSetup,
+    topTabs,
+    windowTabs,
+} from './frontent-test-utils.js';
 
 const SERAPHINA = 'default_Seraphina.png';
 
-/** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]');
+const tabs = windowTabs;
+
+/** @param {import('@playwright/test').Locator} tab */
+const tentative = tab => tab.locator('[data-part=tab-label][data-tentative]');
 
 /** @param {import('@playwright/test').Page} page */
 const launcher = page => page.locator('#tab_strip .layout-launcher').getByRole('heading', { name: 'Recent chats' });
@@ -13,7 +26,7 @@ const launcher = page => page.locator('#tab_strip .layout-launcher').getByRole('
 const launcherRows = page => page.locator('#tab_strip .layout-launcher').getByRole('treegrid', { name: 'Recent chats' }).getByRole('row');
 
 /** @param {import('@playwright/test').Page} page */
-const newTab = page => page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-new').click();
+const newTab = page => newTabButton(page).click();
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -67,7 +80,7 @@ test.describe('tabs', () => {
     test('starts with one layout tab holding one group with the chat tab, with no top strip', async ({ page }) => {
         await testSetup.awaitST({ page });
         // The top strip shows once there is a second layout tab.
-        await expect(page.locator('#tab_strip > .tab-strip')).toHaveCount(0);
+        await expect(topTabs(page)).toHaveCount(0);
         await expect(page.locator('#tab_strip .layout-grid > .layout-cell')).toHaveCount(1);
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
@@ -91,13 +104,13 @@ test.describe('tabs', () => {
     test('shows characterThumbnail in a chat tab and updates it after /api/characters/crop', async ({ page }) => {
         await launcherWithAChat(page);
         const chatTab = tabs(page).first();
-        const image = chatTab.locator('.tab-strip-avatar img');
+        const image = chatTab.locator('[data-part=picture] img');
         const row = launcherRows(page).filter({ hasText: 'hello' }).locator('.avatar img');
         const listed = await page.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), SERAPHINA);
         await expect(image).toHaveAttribute('src', listed);
         await expect(row).toHaveAttribute('src', listed);
-        await expect(chatTab.locator('.fa-comments')).toHaveCount(0);
-        await expect(tabs(page).nth(1).locator('.tab-strip-icon.fa-compass')).toHaveCount(1);
+        await expect(chatTab.locator('[data-icon=chat]')).toHaveCount(0);
+        await expect(tabs(page).nth(1).locator('[data-icon=start]')).toHaveCount(1);
 
         const status = await page.evaluate(async (avatar) => {
             // @ts-ignore
@@ -121,27 +134,27 @@ test.describe('tabs', () => {
             await openGroupById(String((await response.json()).id));
         }, [SERAPHINA]);
         await expect(tabs(page).first()).toContainText('Collage group');
-        await expect(tabs(page).first().locator('.tab-strip-avatar.avatar_collage.collage_1 img')).toHaveCount(1);
+        await expect(tabs(page).first().locator('[data-part=picture] .avatar_collage.collage_1 img')).toHaveCount(1);
     });
 
-    test('#tab_icons_only hides every .tab-strip-title, keeping title and accessible name', async ({ page }) => {
+    test('#tab_icons_only hides every tab title, keeping its tooltip and accessible name', async ({ page }) => {
         await launcherWithAChat(page);
         await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
         await expect(tabs(page)).toHaveCount(3);
-        const titles = tabs(page).locator('.tab-strip-title');
+        const titles = tabs(page).locator('[data-part=tab-label] > [data-part=title]');
         await expect(titles.first()).toBeVisible();
 
         await page.locator('#tab_icons_only').evaluate(el => el.click());
         await awaitPowerUserSettingStored(page, 'tab_icons_only');
-        for (const each of await titles.all()) await expect(each).toBeHidden();
-        await expect(tabs(page).first().locator('.tab-strip-avatar img')).toBeVisible();
-        await expect(page.getByRole('tab', { name: 'Seraphina', exact: true })).toHaveAttribute('title', 'Seraphina');
+        for (const each of await titles.all()) await expect.poll(async () => (await each.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
+        await expect(tabs(page).first().locator('[data-part=picture] img')).toBeVisible();
+        await expect(page.getByRole('tab', { name: 'Seraphina', exact: true }).locator('[data-part=tooltip]')).toHaveText('Seraphina');
         await expect(page.getByRole('tab', { name: 'Recent history', exact: true })).toHaveCount(1);
         await expect(page.getByRole('tab', { name: 'New tab' })).toHaveCount(1);
 
         await testSetup.awaitST({ page });
         await expect(page.locator('#tab_icons_only')).toBeChecked();
-        for (const each of await titles.all()) await expect(each).toBeHidden();
+        for (const each of await titles.all()) await expect.poll(async () => (await each.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
     });
 
     test('restores tabs and the active tab after reload', async ({ page }) => {
@@ -168,7 +181,7 @@ test.describe('tabs', () => {
         await testSetup.awaitST({ page });
         await openChat(page, SERAPHINA);
         await expect(tabs(page)).toHaveCount(1);
-        await tabs(page).first().locator('.tab-strip-close').click();
+        await closeOf(tabs(page).first()).click();
         await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveCount(0);
         expect(await page.evaluate(() => {
             // @ts-ignore
@@ -192,12 +205,25 @@ test.describe('tabs', () => {
     test('Close all tabs keeps pinned tabs', async ({ page }) => {
         await launcherWithAChat(page);
         await tabs(page).first().click({ button: 'right' });
-        await page.getByRole('menuitem', { name: 'Pin tab' }).click();
-        await expect(tabs(page).first().locator('.tab-strip-pin')).toHaveCount(1);
+        await page.locator('[data-kit=popover]').getByRole('button', { name: 'Pin tab' }).click();
+        await expect(tabs(page).first().locator('[data-part=pinned]')).toHaveCount(1);
         await tabs(page).nth(1).click({ button: 'right' });
-        await page.getByRole('menuitem', { name: 'Close all tabs' }).click();
+        await page.locator('[data-kit=popover]').getByRole('button', { name: 'Close all tabs' }).click();
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toContainText('Seraphina');
+    });
+
+    test('Control+Shift+PageDown moves the focused tab right, and Delete closes it', async ({ page }) => {
+        await launcherWithAChat(page);
+        await newTab(page);
+        await expect(tabs(page)).toHaveCount(3);
+        await tabs(page).first().focus();
+        await page.keyboard.press('Control+Shift+PageDown');
+        await expect(tabs(page).nth(1)).toContainText('Seraphina');
+        await expect(tabs(page).nth(1)).toBeFocused();
+        await page.keyboard.press('Delete');
+        await expect(tabs(page)).toHaveCount(2);
+        await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveCount(0);
     });
 
     test('opens the chat of a clicked .character_select row in the same tab', async ({ page }) => {
@@ -209,38 +235,38 @@ test.describe('tabs', () => {
         await expect(page.locator('#chat .mes').first()).toBeVisible();
     });
 
-    test('opens a clicked .character_select in a .preview tab; double-click on the tab removes .preview', async ({ page }) => {
+    test('opens a clicked .character_select in a tentative tab; double-click on the tab keeps it', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openCharactersPage(page);
         await page.locator(`.characters-page-rows .character_select[data-avatar="${SERAPHINA}"]`).click();
         const chat = tabs(page).filter({ hasText: 'Seraphina' });
-        await expect(chat).toHaveClass(/\bpreview\b/);
-        await expect(chat.locator('.tab-strip-title')).toHaveCSS('font-style', 'italic');
+        await expect(tentative(chat)).toHaveCount(1);
+        await expect(tentative(chat).locator('[data-part=title]')).toHaveCSS('font-style', 'italic');
         await chat.dblclick();
-        await expect(chat).not.toHaveClass(/\bpreview\b/);
+        await expect(tentative(chat)).toHaveCount(0);
         await page.reload();
         await testSetup.awaitST({ page });
-        await expect(tabs(page).filter({ hasText: 'Seraphina' })).not.toHaveClass(/\bpreview\b/);
+        await expect(tentative(tabs(page).filter({ hasText: 'Seraphina' }))).toHaveCount(0);
     });
 
-    test('typing in a .preview chat tab removes .preview; Control+click opens a tab without it', async ({ page }) => {
+    test('typing in a tentative chat tab keeps it; Control+click opens a kept tab', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openCharactersPage(page);
         const row = page.locator(`.characters-page-rows .character_select[data-avatar="${SERAPHINA}"]`);
         await row.click();
         const chat = tabs(page).filter({ hasText: 'Seraphina' });
-        await expect(chat).toHaveClass(/\bpreview\b/);
+        await expect(tentative(chat)).toHaveCount(1);
         await chatBox(page).click();
         await page.keyboard.type('hi');
-        await expect(chat).not.toHaveClass(/\bpreview\b/);
+        await expect(tentative(chat)).toHaveCount(0);
 
         await chatBox(page).fill('');
-        await page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-tab.active .tab-strip-close').click();
+        await closeOf(currentTab(page)).click();
         await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveCount(0);
         await openCharactersPage(page);
         await row.click({ modifiers: ['Control'] });
         await expect(tabs(page).filter({ hasText: 'Seraphina' })).toHaveCount(1);
-        await expect(tabs(page).filter({ hasText: 'Seraphina' })).not.toHaveClass(/\bpreview\b/);
+        await expect(tentative(tabs(page).filter({ hasText: 'Seraphina' }))).toHaveCount(0);
     });
 
     test('opens a launcher row in place of the New tab', async ({ page }) => {
@@ -253,10 +279,10 @@ test.describe('tabs', () => {
 
     test('Control+click on a launcher row opens its chat in a tab that is kept, not a preview', async ({ page }) => {
         await launcherWithAChat(page);
-        await expect(tabs(page).first()).toHaveClass(/\bpreview\b/);
+        await expect(tentative(tabs(page).first())).toHaveCount(1);
         await launcherRows(page).filter({ hasText: 'hello' }).getByRole('gridcell').first().click({ modifiers: ['Control'] });
         await expect(tabs(page)).toHaveCount(1);
-        await expect(tabs(page).first()).not.toHaveClass(/\bpreview\b/);
+        await expect(tentative(tabs(page).first())).toHaveCount(0);
     });
 
     test('the launcher lists the pages; opening one fills the empty tab, though the page has a tab already', async ({ page }) => {
@@ -269,7 +295,7 @@ test.describe('tabs', () => {
         await expect(page.locator('#tab_strip .layout-launcher').getByRole('heading', { name: 'Pages' })).toBeVisible();
         await page.locator('#tab_strip .layout-launcher').getByRole('button', { name: 'Recent history', exact: true }).click();
         await expect(tabs(page)).toHaveCount(3);
-        await expect(tabs(page).nth(2)).toHaveAttribute('aria-label', 'Recent history');
+        await expect(tabs(page).nth(2)).toHaveAccessibleName('Recent history');
         await expect(tabs(page).nth(2)).toHaveAttribute('aria-selected', 'true');
         await expect(page.getByRole('tab', { name: 'Recent history', exact: true })).toHaveCount(2);
     });
@@ -331,17 +357,7 @@ test.describe('launcher', () => {
 });
 
 test.describe('layouts', () => {
-    /**
-     * Clicks menu item `name` in the context menu of `tab`.
-     * @param {import('@playwright/test').Page} page
-     * @param {import('@playwright/test').Locator} tab
-     * @param {string} name
-     */
-    const fromMenu = async (page, tab, name) => {
-        // dispatchEvent, not click: a drawer the chat opened may cover the strip
-        await tab.dispatchEvent('contextmenu', { button: 2 });
-        await page.getByRole('menuitem', { name, exact: true }).click();
-    };
+    const fromMenu = fromTabMenu;
     const groups = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#tab_strip .layout-grid .layout-group');
 
     test('Split right puts #chat_tab in a second grid cell; moving it back leaves that group empty, with the launcher', async ({ page }) => {
@@ -352,7 +368,7 @@ test.describe('layouts', () => {
         await expect(groups(page).nth(1).locator('#chat .last_mes .mes_text')).toHaveText('hello');
         await expect(groups(page).nth(0).locator('.layout-launcher')).toBeVisible();
 
-        await fromMenu(page, groups(page).nth(1).locator('.tab-strip > [role=tab]').first(), 'Move to group 1');
+        await fromMenu(page, groups(page).nth(1).getByRole('tab').first(), 'Move to group 1');
         await expect(groups(page)).toHaveCount(2);
         await expect(groups(page).nth(0).locator('#chat_tab')).toBeVisible();
         await expect(groups(page).nth(1).locator('.layout-launcher')).toBeVisible();
@@ -363,13 +379,13 @@ test.describe('layouts', () => {
 
     test('tab.newLayout adds a second layout tab, which shows the top strip; closing it hides the strip again', async ({ page }) => {
         await testSetup.awaitST({ page });
-        const top = page.locator('#tab_strip > .tab-strip > [role=tab]');
+        const top = topTabs(page);
         await expect(tabs(page)).toHaveCount(1);
         await expect(top).toHaveCount(0);
         await page.keyboard.press('Alt+l');
         await expect(top).toHaveText(['Layout', 'Layout']);
         await expect(top.nth(1)).toHaveAttribute('aria-selected', 'true');
-        await top.nth(1).locator('.tab-strip-close').click();
+        await closeOf(top.nth(1)).click();
         await expect(top).toHaveCount(0);
         await expect(tabs(page).first()).toContainText('New chat');
     });

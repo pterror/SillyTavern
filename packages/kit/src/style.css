@@ -993,7 +993,33 @@
         color: var(--st-accent);
     }
 
+    /* The tablist and `end` share the first row, `end` right after the tabs; the panel fills the rest. */
+    [data-kit='tabs'] {
+        display: grid;
+        grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        flex: 1 1 auto;
+        min-inline-size: 0;
+        min-block-size: 0;
+    }
+
+    [data-kit='tabs'] > [data-part='tabs'] {
+        display: contents;
+    }
+
+    [data-kit='tabs'] > [data-part='end'] {
+        grid-area: 1 / 2;
+        display: flex;
+        align-items: center;
+        border-block-end: var(--st-hairline) solid var(--st-border);
+    }
+
+    [data-kit='tabs'] > [data-part='note'] {
+        grid-area: 3 / 1 / 4 / 3;
+    }
+
     [data-kit='tabs'] [role='tablist'] {
+        grid-area: 1 / 1;
         display: flex;
         flex-wrap: wrap;
         gap: var(--st-space-1);
@@ -1001,6 +1027,10 @@
     }
 
     [data-kit='tabs'] [role='tab'] {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: var(--st-space-1);
         padding: var(--st-space-1) var(--st-space-2);
         border-block-end: 2px solid transparent;
         cursor: pointer;
@@ -1011,11 +1041,124 @@
         color: var(--st-accent);
     }
 
+    [data-kit='tabs'] [role='tab'][data-dragged] {
+        opacity: 0.6;
+    }
+
+    [data-kit='tabs'] [data-part='tab-label'] {
+        display: flex;
+        align-items: center;
+        gap: var(--st-space-1);
+        min-inline-size: 0;
+    }
+
+    [data-kit='tabs'] [data-part='tab-label'] > [data-part='title'] {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    [data-kit='tabs'] [data-tentative] > [data-part='title'] {
+        font-style: italic;
+    }
+
+    [data-kit='tabs'] [data-part='pinned'] {
+        font-size: 0.7em;
+        color: var(--st-muted);
+    }
+
+    [data-kit='tabs'] [data-part='tab-label'] > [data-part='picture'] {
+        display: flex;
+        inline-size: 1.5em;
+        block-size: 1.5em;
+        overflow: hidden;
+        border-radius: var(--st-radius);
+    }
+
+    [data-kit='tabs'] [data-part='close'] {
+        display: flex;
+        padding: 2px;
+        color: var(--st-muted);
+    }
+
+    [data-kit='tabs'] [data-part='close']:hover {
+        color: var(--st-text);
+    }
+
+    /* Out of sight, still the tab's name. */
+    [data-kit='tabs'][data-icons-only] [data-part='tab-label'] > [data-part='title'] {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    [data-kit='tabs'] [role='tab']:is(:hover, :focus-visible) [data-part='tooltip'] {
+        opacity: 1;
+    }
+
+    /* A window's tabs: compact, one row that scrolls, over a body that fills what is left. */
+    [data-kit='tabs'][data-body] [role='tablist'] {
+        flex-wrap: nowrap;
+        gap: 2px;
+        overflow-x: auto;
+        scrollbar-width: thin;
+        background: var(--st-surface);
+    }
+
+    [data-kit='tabs'][data-body] > [data-part='end'] {
+        background: var(--st-surface);
+    }
+
+    [data-kit='tabs'][data-body] [role='tab'] {
+        flex: 0 1 auto;
+        min-inline-size: 3em;
+        max-inline-size: 14em;
+        border-block-end: none;
+        border-start-start-radius: var(--st-radius);
+        border-start-end-radius: var(--st-radius);
+        color: var(--st-muted);
+    }
+
+    [data-kit='tabs'][data-body][data-icons-only] [role='tab'] {
+        min-inline-size: 0;
+    }
+
+    [data-kit='tabs'][data-body] [role='tab'][aria-selected='true'] {
+        color: var(--st-text);
+    }
+
+    [data-kit='tabs'][data-body][data-focused] [role='tab'][aria-selected='true'] {
+        background: var(--st-selected);
+    }
+
+    [data-kit='tabs'][data-body] [role='tabpanel'] {
+        display: flex;
+        flex-direction: column;
+        min-block-size: 0;
+        padding: 0;
+    }
+
+    [data-kit='tabs'] [role='tabpanel'] > * > [data-part='body'] {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-block-size: 0;
+    }
+
+    [data-kit='tabs'] [data-part='tab-actions'] {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+    }
+
     [data-kit='deck-view'][hidden] {
         display: none;
     }
 
     [data-kit='tabs'] [role='tabpanel'] {
+        grid-area: 2 / 1 / 3 / 3;
         padding-block-start: var(--st-space-2);
     }
 

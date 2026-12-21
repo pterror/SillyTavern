@@ -1,15 +1,15 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, windowTabs } from './frontent-test-utils.js';
 import { deleteWorld, makeWorld, openWorld } from './worlds.js';
 
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} label tab title prefix
  */
-const pageTabs = (page, label) => page.locator(`#tab_strip .layout-group > .tab-strip > .tab-strip-tab[title^="${label}"]`);
+const pageTabs = (page, label) => windowTabs(page).filter({ hasText: new RegExp(`^${label}`) });
 
 /** @param {import('@playwright/test').Page} page */
-const homeTab = page => page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-tab').first();
+const homeTab = page => windowTabs(page).first();
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -43,7 +43,7 @@ async function openLook(page, avatar, name) {
         await selectCharacterByAvatar(avatar);
     }, avatar);
     await page.locator('#character_name_style_inline').click();
-    await expect(pageTabs(page, 'Look')).toHaveAttribute('title', `Look · ${name}`);
+    await expect(pageTabs(page, 'Look')).toHaveAccessibleName(`Look · ${name}`);
 }
 
 test.describe('#tab_strip page tab of a deleted subject', () => {
@@ -72,14 +72,14 @@ test.describe('#tab_strip page tab of a deleted subject', () => {
     test('deleteWorld closes the Worlds tab in every window, selected or not', async ({ page }) => {
         const name = 'Ephemera';
         await makeWorld(page, name);
-        await expect(pageTabs(page, 'Worlds')).toHaveAttribute('title', `Worlds · ${name}`);
+        await expect(pageTabs(page, 'Worlds')).toHaveAccessibleName(`Worlds · ${name}`);
 
         const other = await page.context().newPage();
         await testSetup.awaitST({ page: other });
         await openWorld(other, name);
         await homeTab(other).click();
         await expect(homeTab(other)).toHaveAttribute('aria-selected', 'true');
-        await expect(pageTabs(other, 'Worlds')).toHaveAttribute('title', `Worlds · ${name}`);
+        await expect(pageTabs(other, 'Worlds')).toHaveAccessibleName(`Worlds · ${name}`);
 
         await deleteWorld(page, name);
         await expect(pageTabs(page, 'Worlds')).toHaveCount(0);

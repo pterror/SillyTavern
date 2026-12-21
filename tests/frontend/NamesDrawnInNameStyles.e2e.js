@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, windowTabs, currentTab, tabIdOf, windowTab } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -87,20 +87,19 @@ test('Look tab: a color edit applies to the chat name, and nameStyles.open reuse
     }, avatar);
     const nameLine = page.locator('#chat .mes[mesid="0"] .name_text .named');
     await expect(nameLine).toHaveText(name);
-    const chatTab = page.locator('.tab-strip-tab.active');
-    const chatTabId = await chatTab.getAttribute('data-tab');
+    const chatTabId = await tabIdOf(currentTab(page));
 
     await page.locator('#character_name_style_inline').click();
-    const lookTab = page.locator('.tab-strip-tab[title^="Look"]');
+    const lookTab = windowTabs(page).filter({ hasText: /^Look/ });
     await expect(lookTab).toHaveAttribute('aria-selected', 'true');
-    await expect(lookTab).toHaveAttribute('title', `Look · ${name}`);
+    await expect(lookTab).toHaveAccessibleName(`Look · ${name}`);
     const screen = page.locator('.page-tab[data-page="nameStyles"]');
     await expect(screen.getByRole('heading', { name, exact: true })).toBeVisible();
     await screen.getByRole('toolbar', { name: 'Name look: Normal' }).getByRole('button', { name: 'Color', exact: true }).click();
     await screen.getByRole('switch', { name: 'Color', exact: true }).click();
     await expect.poll(() => colorOf(nameLine)).toBe('rgb(246, 207, 134)');
 
-    await page.locator(`.tab-strip-tab[data-tab="${chatTabId}"]`).click();
+    await windowTab(page, chatTabId).click();
     await expect(nameLine).toBeVisible();
     const thing = await nameLine.getAttribute('data-thing');
     expect(await page.evaluate(async (thing) => {

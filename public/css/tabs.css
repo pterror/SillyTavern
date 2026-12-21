@@ -1,5 +1,6 @@
-/* Tab layout (@st/tabs/page Layout), rendered into #tab_strip in #sheld: the root strip over a layout tab's grid
-   (.layout-grid) or a content tab's body. Each group is a tab strip above the active tab's body: the launcher for an
+/* Tab layout (@st/tabs/page Layout), rendered into #tab_strip in #sheld: the root strip (the kit's Tabs) over a layout
+   tab's grid (.layout-grid) or a content tab's body (.layout-root). Each group is the kit's Tabs over the active tab's
+   body (.layout-body, the tab panel's content): the launcher for an
    empty tab or no tab, the page for a page tab (.page-tab), or #chat_tab (#chat and #form_sheld, moved into the group)
    for the chat tab. #home_tab and #page_tabs are unused. --sheldWidth sizes only the chat column, centered in its
    group. */
@@ -7,6 +8,7 @@
 /* Pointer events on the empty space beside the chat column pass through to the window background. */
 #sheld,
 #sheld > #tab_strip,
+.layout-root,
 .layout-group,
 .layout-body,
 .layout-grid,
@@ -15,7 +17,9 @@
 }
 
 #sheld > :not(#tab_strip),
-.tab-strip,
+#tab_strip [data-kit='tabs'] [role='tablist'],
+#tab_strip [data-kit='tabs'] > [data-part='end'],
+#tab_strip [data-kit='popover'],
 .layout-launcher,
 .layout-handle,
 .layout-collapsed,
@@ -43,6 +47,7 @@
     z-index: 31;
 }
 
+.layout-root,
 .layout-group,
 .layout-cell,
 .layout-body {
@@ -52,6 +57,7 @@
     min-height: 0;
 }
 
+.layout-root,
 .layout-group,
 .layout-body {
     flex-direction: column;
@@ -118,7 +124,7 @@
 }
 
 /* .focused: the last-used group, whose tab is the window's active tab. */
-.layout-grid:has(> .layout-cell + .layout-cell) .layout-group.focused > .tab-strip {
+.layout-grid:has(> .layout-cell + .layout-cell) .layout-group.focused > [data-kit='tabs'] [role='tablist'] {
     box-shadow: inset 0 2px 0 var(--SmartThemeQuoteColor);
 }
 
@@ -135,112 +141,6 @@
     display: none;
 }
 
-/* `flex: none`: with `overflow` set, its min-height resolves to 0, so a tall page below would shrink it away. */
-.tab-strip {
-    flex: none;
-    display: flex;
-    gap: 2px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: thin;
-    background-color: var(--SmartThemeBlurTintColor);
-    border-bottom: 1px solid var(--SmartThemeBorderColor);
-}
-
-.tab-strip-tab {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 0 1 auto;
-    min-width: 3em;
-    max-width: 14em;
-    padding: 4px 8px;
-    cursor: pointer;
-    white-space: nowrap;
-    border-radius: 6px 6px 0 0;
-    opacity: 0.7;
-}
-
-.tab-strip-tab:hover,
-.tab-strip-tab:focus-visible {
-    opacity: 1;
-}
-
-.tab-strip-tab.active {
-    opacity: 1;
-    background-color: var(--SmartThemeChatTintColor);
-}
-
-.tab-strip-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-/* Preview tab: replaced by the next plain open, as in VS Code. */
-.tab-strip-tab.preview .tab-strip-title {
-    font-style: italic;
-}
-
-/* power_user.tab_icons_only hides titles in the strip. */
-body.tabIconsOnly .tab-strip .tab-strip-title {
-    display: none;
-}
-
-body.tabIconsOnly .tab-strip-tab {
-    min-width: 0;
-}
-
-/* Chat tab: square character or group avatar in place of the icon. `.tab-strip` outranks the avatar style's
-   `body.big-avatars .avatar` (toggle-dependent.css), which applies to every `.avatar`. */
-.tab-strip .tab-strip-avatar.avatar,
-.tab-strip .tab-strip-avatar.missing-avatar {
-    --tab-avatar-size: 24px;
-    flex: 0 0 var(--tab-avatar-size);
-    width: var(--tab-avatar-size);
-    height: var(--tab-avatar-size);
-    border-radius: 4px;
-    overflow: hidden;
-}
-
-.tab-strip .tab-strip-avatar.avatar img {
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-}
-
-/* Collage images are sized by group-avatars.css. */
-.tab-strip .tab-strip-avatar.avatar:not(.avatar_collage) img {
-    width: var(--tab-avatar-size);
-    height: var(--tab-avatar-size);
-}
-
-.tab-strip-avatar.missing-avatar {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-/* Pinned tabs (`tabs.pin`) survive "close others", "close to the right" and "close all". */
-.tab-strip-pin {
-    font-size: 0.7em;
-    opacity: 0.6;
-}
-
-.tab-strip-close {
-    margin-inline-start: auto;
-    padding: 2px;
-    border: none;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-    opacity: 0.6;
-}
-
-.tab-strip-close:hover,
-.tab-strip-close:focus-visible {
-    opacity: 1;
-}
-
 .page-tab {
     display: flex;
     flex-direction: column;
@@ -252,21 +152,6 @@ body.tabIconsOnly .tab-strip-tab {
 
 .page-tab[hidden] {
     display: none;
-}
-
-.tab-strip-new {
-    flex-shrink: 0;
-    padding: 4px 10px;
-    border: none;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-    opacity: 0.6;
-}
-
-.tab-strip-new:hover,
-.tab-strip-new:focus-visible {
-    opacity: 1;
 }
 
 /* Rail (@st/tabs/page Rail): left edge, below a top drawer bar or full height without one; bottom edge at narrow

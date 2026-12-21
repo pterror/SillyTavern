@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, windowTabs, fromTabMenu } from './frontent-test-utils.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const CANDIDATE_SEARCH = '[id="group-candidates-character_search_bar"]';
@@ -196,9 +196,8 @@ test('commandPalette: Favorite acts on the visible tab\'s bulk selection only', 
     await otherRow.locator('input[type=checkbox]').check();
     await expect(page.locator('.characters-page [id$=-bulkSelectedCount]')).toContainText('1');
 
-    await page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]', { hasText: 'Characters' }).last().click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open another tab of this page' }).click();
-    await expect(page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]', { hasText: 'Characters' })).toHaveCount(2);
+    await await fromTabMenu(page, windowTabs(page).filter({ hasText: 'Characters' }).last(), 'Open another tab of this page');
+    await expect(windowTabs(page).filter({ hasText: 'Characters' })).toHaveCount(2);
     const tab = page.locator('#tab_strip .page-tab[data-page="characters"]:not([hidden]) .characters-page');
     const tabRows = tab.locator('.characters-page-rows .character_select');
     await expect(tabRows.first()).toBeVisible();

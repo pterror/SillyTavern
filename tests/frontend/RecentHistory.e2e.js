@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { chatBox, testSetup } from './frontent-test-utils.js';
+import { chatBox, testSetup, windowTabs } from './frontent-test-utils.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -35,7 +35,7 @@ async function chatWithALineLeft(page) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]');
+const tabs = windowTabs;
 /** @param {import('@playwright/test').Page} page */
 const historyTabs = page => tabs(page).filter({ hasText: 'Recent history' });
 /** @param {import('@playwright/test').Page} page */
@@ -95,7 +95,7 @@ test.describe('recentHistory page', () => {
         await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('This chat');
 
         // Closing the last chat tab keeps the recentHistory tab open, without its This chat/All chats tabs.
-        await tabs(page).filter({ hasText: /^Seraphina$/ }).locator('.tab-strip-close').click();
+        await tabs(page).filter({ hasText: /^Seraphina$/ }).locator('[data-part=close]').click();
         await expect(historyTabs(page)).toHaveCount(1);
         await expect(history(page).locator('[role=tab]')).toHaveCount(0);
     });

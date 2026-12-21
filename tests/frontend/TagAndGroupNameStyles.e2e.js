@@ -1,6 +1,6 @@
 import { chooseTag, openTagManager, searchTags, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, windowTabs } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -95,10 +95,10 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
     await chooseTag(page, tagId);
     await page.getByRole('button', { name: 'Name look', exact: true }).click();
     await expect(row).toBeHidden();
-    const lookTabs = page.locator('.tab-strip-tab[title^="Look"]');
+    const lookTabs = windowTabs(page).filter({ hasText: /^Look/ });
     await expect(lookTabs).toHaveCount(1);
     await expect(lookTabs).toHaveAttribute('aria-selected', 'true');
-    await expect(lookTabs).toHaveAttribute('title', 'Look · Rogue');
+    await expect(lookTabs).toHaveAccessibleName('Look · Rogue');
     const screen = page.locator('.page-tab[data-page="nameStyles"]');
     await expect(screen.getByRole('heading', { name: 'Rogue', exact: true })).toBeVisible();
     const states = screen.getByRole('combobox', { name: 'State', exact: true });
@@ -119,7 +119,7 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
     }, String(bard.thing))).toBeNull();
     await expect(screen.getByRole('heading', { name: 'Bard', exact: true })).toBeVisible();
     await expect(lookTabs).toHaveCount(1);
-    await expect(lookTabs).toHaveAttribute('title', 'Look · Bard');
+    await expect(lookTabs).toHaveAccessibleName('Look · Bard');
 
     expect(await setRest(page, String(tag.thing), [{ property: 'color', value: 'rgb(4, 5, 6)' }])).toBeNull();
     await expect.poll(() => styleOf(chip, 'color')).toBe('rgb(4, 5, 6)');

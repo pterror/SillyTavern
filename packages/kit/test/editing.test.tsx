@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { text } from '@st/protocol/text';
 import { voice } from '@st/protocol/voice';
 import { data } from '@st/protocol/test-data';
-import { toElement } from '../src/host.ts';
+import { slotOf, toElement } from '../src/host.ts';
 import type { UserTextEditing } from '../src/host.ts';
 import {
     Avatar,
@@ -493,4 +493,73 @@ test('Toolbar names the part a disclosure tool shows by its reference, as aria-c
     await vi.waitFor(() =>
         expect(document.getElementById(glow.getAttribute('aria-controls')!)?.textContent).toBe('Glow settings'),
     );
+});
+
+test('Tabs over one body close by Delete or the middle button, move by Ctrl+Shift+Page Down, keep on a double press, and open a menu of a tab', async () => {
+    const [order, setOrder] = createSignal(['a', 'b', 'c']);
+    const closed: string[] = [];
+    const kept: string[] = [];
+    const moved: unknown[] = [];
+    const pinned = vi.fn();
+    const body = document.createElement('section');
+    body.textContent = 'The body';
+    const m = mounted(() =>
+        toElement(
+            view(Tabs, {
+                label: text`Tabs`,
+                get tabs() {
+                    return order().map((id) => ({
+                        id,
+                        label: text`${data(`Tab ${id}`)}`,
+                        icon: 'chat' as const,
+                        pinned: id === 'c',
+                        tentative: id === 'b',
+                    }));
+                },
+                selected: 'a',
+                manual: true,
+                onSelect: () => {},
+                body: slotOf(body),
+                onClose: (id) => {
+                    closed.push(id);
+                },
+                onKeep: (id) => kept.push(id),
+                onReorder: async (id, placement) => {
+                    moved.push([id, placement]);
+                    setOrder(['a', 'c', 'b']);
+                },
+                actions: (id) => [{ label: text`Pin`, onPress: () => pinned(id) }],
+                end: view(Button, { label: text`New tab`, icon: 'add', iconOnly: true, onPress: () => {} }),
+            }),
+        ),
+    );
+    const tabs = () => [...m.host.querySelectorAll<HTMLElement>('[role=tab]')];
+    expect(tabs().map(nameOf)).toEqual(['Tab a', 'Tab b', 'Tab c']);
+    expect(m.host.querySelector('[role=tabpanel] section')).toBe(body);
+    expect(tabs()[1]!.querySelector('[data-tentative]')).not.toBeNull();
+    expect(tabs()[2]!.querySelector('[data-part=pinned]')).not.toBeNull();
+    expect(nameOf(m.host.querySelector('[data-part=end] button')!)).toBe('New tab');
+
+    press(tabs()[0]!, 'Delete');
+    tabs()[1]!.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    await vi.waitFor(() => expect(closed).toEqual(['a', 'b']));
+
+    tabs()[1]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(kept).toEqual(['b']);
+
+    press(tabs()[1]!, 'PageDown', { ctrlKey: true, shiftKey: true });
+    // Delete leaves focus on the next tab, which moves; a swap of neighbors is told as the later one moving.
+    await vi.waitFor(() => expect(moved).toEqual([['c', { before: 'b' }]]));
+    await vi.waitFor(() => expect(tabs().map(nameOf)).toEqual(['Tab a', 'Tab c', 'Tab b']));
+
+    tabs()[1]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const pin = await vi.waitFor(() => {
+        const found = [...document.querySelectorAll<HTMLElement>('[data-kit=popover] button')].find(
+            (button) => nameOf(button) === 'Pin',
+        );
+        expect(found).toBeDefined();
+        return found!;
+    });
+    press(pin, 'Enter');
+    await vi.waitFor(() => expect(pinned).toHaveBeenCalledWith('c'));
 });

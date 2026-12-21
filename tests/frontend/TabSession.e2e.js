@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { testSetup, windowTabs } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -17,7 +17,7 @@ async function windowState(page) {
             home: tabSession(),
             old: sessionHeaderValue(),
             chat: newUi().tabs.chatSession(),
-            tabs: [...document.querySelectorAll('#tab_strip .layout-group > .tab-strip > [role=tab]')].map(tab => ({ id: tab.getAttribute('data-tab'), title: tab.textContent })),
+            tabs: [...document.querySelectorAll('#tab_strip .layout-group > [data-kit=tabs] [role=tablist] > [role=tab]')].map(tab => ({ id: tab.querySelector('[data-part=tab-label]')?.getAttribute('data-item') ?? null, title: tab.querySelector('[data-part=title]')?.textContent ?? '' })),
         };
     });
 }
@@ -57,7 +57,7 @@ async function openChat(page) {
         // @ts-ignore
         await stTest.context().openCharacterChat('default_Seraphina.png');
     });
-    await expect(page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]').first()).toContainText('Seraphina');
+    await expect(windowTabs(page).first()).toContainText('Seraphina');
 }
 
 test('tabSession: a new window gets its own session and one chat tab; sessionHeaderValue follows the chat session', async ({ browser, baseURL }) => {
@@ -72,7 +72,7 @@ test('tabSession: a new window gets its own session and one chat tab; sessionHea
         expect(before.old).not.toBe(before.home);
 
         const second = await freshTab(context);
-        await expect(second.locator('#tab_strip .layout-group > .tab-strip > [role=tab]')).toHaveCount(1);
+        await expect(windowTabs(second)).toHaveCount(1);
         const copied = await windowState(second);
         expect(copied.tabs.map(tab => tab.title)).toEqual(['New chat']);
         expect(copied.home).not.toBe(before.home);
@@ -92,7 +92,7 @@ test('tabSession: a duplicated window forks the home and chat sessions and keeps
         const before = await windowState(original);
 
         const duplicate = await tabWith(context, await tabStorage(original));
-        await expect(duplicate.locator('#tab_strip .layout-group > .tab-strip > [role=tab]').first()).toContainText('Seraphina');
+        await expect(windowTabs(duplicate).first()).toContainText('Seraphina');
         const forked = await windowState(duplicate);
         expect(forked.home).not.toBe(before.home);
         expect(forked.chat).not.toBe(before.chat);

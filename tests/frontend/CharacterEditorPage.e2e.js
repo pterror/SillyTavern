@@ -1,13 +1,13 @@
 import { assignedTag, pickTag, tagsField } from './tag-manager-utils.js';
 import path from 'node:path';
 import { test, expect } from './fixtures.js';
-import { charactersButton, openCharactersPage, testSetup } from './frontent-test-utils.js';
+import { charactersButton, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
-const editorTabs = page => page.locator('.tab-strip-tab', { hasText: /^Character · / });
+const editorTabs = page => windowTabs(page).filter({ hasText: /^Character · / });
 
 /** @param {import('@playwright/test').Page} page @param {string} name */
-const editorTab = (page, name) => page.locator('.tab-strip-tab', { hasText: `Character · ${name}` });
+const editorTab = (page, name) => windowTabs(page).filter({ hasText: `Character · ${name}` });
 
 /** @param {import('@playwright/test').Page} page */
 const editor = page => page.locator('.page-tab[data-page="character"]:not([hidden])');
@@ -210,7 +210,7 @@ test.describe('character editor page', () => {
         await page.locator('#options_button').click();
         await page.locator('.commandMenu [role=menuitem]', { hasText: 'Edit character' }).click();
         await expect(editorTabs(page)).toHaveCount(1);
-        await expect(editorTab(page, 'Rogue')).toHaveClass(/\bactive\b/);
+        await expect(editorTab(page, 'Rogue')).toHaveAttribute('aria-selected', 'true');
         await expect(heading(page, 'Rogue')).toBeVisible();
     });
 
@@ -219,21 +219,21 @@ test.describe('character editor page', () => {
         const rogue = await newCharacter(page, 'Rogue', 'A rogue.');
         const bard = await newCharacter(page, 'Bard', 'A bard.');
         await editFromRow(page, rogue);
-        await expect(editorTab(page, 'Rogue')).toHaveClass(/\bpreview\b/);
+        await expect(editorTab(page, 'Rogue').locator('[data-part=tab-label][data-tentative]')).toHaveCount(1);
         await editFromRow(page, bard);
-        await expect(editorTab(page, 'Bard')).toHaveClass(/\bpreview\b/);
+        await expect(editorTab(page, 'Bard').locator('[data-part=tab-label][data-tentative]')).toHaveCount(1);
         await expect(editorTabs(page)).toHaveCount(1);
         await expect(await field(page, 'description')).toHaveText('A bard.');
 
         await editFromRow(page, rogue, { modifiers: ['Control'] });
         await expect(editorTabs(page)).toHaveCount(2);
-        await expect(editorTab(page, 'Rogue')).not.toHaveClass(/\bpreview\b/);
-        await expect(editorTab(page, 'Bard')).toHaveClass(/\bpreview\b/);
+        await expect(editorTab(page, 'Rogue').locator('[data-part=tab-label][data-tentative]')).toHaveCount(0);
+        await expect(editorTab(page, 'Bard').locator('[data-part=tab-label][data-tentative]')).toHaveCount(1);
 
         await showEditor(page, 'Bard');
         await caretAtEnd(await field(page, 'description'));
         await page.keyboard.type(' Loud.');
-        await expect(editorTab(page, 'Bard')).not.toHaveClass(/\bpreview\b/);
+        await expect(editorTab(page, 'Bard').locator('[data-part=tab-label][data-tentative]')).toHaveCount(0);
     });
 
     test('saves typing as it happens and restores it after reload', async ({ page }) => {
@@ -454,7 +454,7 @@ test.describe('character editor page', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello from Rogue.');
         await page.locator('#chat .mes[mesid="0"]').hover();
         await page.locator('#chat .mes[mesid="0"] .mes_show_greeting').click();
-        await expect(editorTab(page, 'Rogue')).toHaveClass(/\bactive\b/);
+        await expect(editorTab(page, 'Rogue')).toHaveAttribute('aria-selected', 'true');
         await expect(fieldTab(page, 'greeting')).toHaveAttribute('aria-selected', 'true');
         await expect(greetingNumber(page)).toHaveValue('1');
         await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
@@ -928,7 +928,7 @@ test.describe('character editor page: new character', () => {
         await editor(page).getByRole('textbox', { name: 'Name', exact: true }).blur();
         await (await field(page, 'description')).click();
         await page.keyboard.type('Still here.');
-        await expect(editorTab(page, 'Kept')).not.toHaveClass(/\bpreview\b/);
+        await expect(editorTab(page, 'Kept').locator('[data-part=tab-label][data-tentative]')).toHaveCount(0);
         await pickTag(tagsField(page, editor(page)), 'hidden-away');
         await button(editor(page), 'hidden-away: public').click();
         await page.getByRole('menuitem', { name: 'Make personal on this character', exact: true }).click();
@@ -941,7 +941,7 @@ test.describe('character editor page: new character', () => {
         await expect(await field(page, 'description')).toHaveText('Still here.');
         await expect(button(editor(page), 'hidden-away: personal on this character')).toBeVisible();
 
-        await editorTab(page, 'Kept').locator('.tab-strip-close').click();
+        await editorTab(page, 'Kept').locator('[data-part=close]').click();
         await expect(editorTabs(page)).toHaveCount(0);
         await expect(page.locator('dialog.popup[open]')).toHaveCount(0);
     });

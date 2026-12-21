@@ -405,18 +405,18 @@ export const personasPage = page => page.locator('.page-tab[data-page="personas"
  * @returns {Promise<T>}
  */
 export async function inPersonasPage(page, act) {
-    const shown = page.locator('#tab_strip .layout-group > .tab-strip > [role=tab][aria-selected="true"]');
-    const empty = (await shown.count()) === 0 || (await shown.textContent())?.trim() === 'New tab';
-    const from = empty ? null : await shown.getAttribute('data-tab');
+    const shown = windowTabs(page).and(page.getByRole('tab', { selected: true }));
+    const empty = (await shown.count()) === 0 || (await shown.locator('[data-part=title]').textContent())?.trim() === 'New tab';
+    const from = empty ? null : await tabIdOf(shown);
     await page.locator('#rail [data-command="page.open.personas"]').click();
     await expect(personasPage(page)).toBeVisible();
     const done = await act(personasPage(page));
     if (from === null) {
-        await page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-new').click();
+        await newTabButton(page).click();
         await expect(personasPage(page)).toBeHidden();
     } else {
-        await page.locator(`#tab_strip .layout-group > .tab-strip > [role=tab][data-tab="${from}"]`).click();
-        await expect(page.locator(`#tab_strip .layout-group > .tab-strip > [role=tab][data-tab="${from}"]`)).toHaveAttribute('aria-selected', 'true');
+        await windowTab(page, from).click();
+        await expect(windowTab(page, from)).toHaveAttribute('aria-selected', 'true');
     }
     return done;
 }
@@ -549,4 +549,58 @@ export async function connectWith(page, keys, shown = keys) {
     await saveSettingsKeys(page, keys, shown);
     // @ts-ignore
     await expect.poll(() => page.evaluate(() => stTest.context().onlineStatus), { timeout: 15000 }).not.toBe('no_connection');
+}
+
+/**
+ * The tabs of the window's groups (the kit's Tabs named "Tabs"), not the top strip's or tabs drawn in a page.
+ * @param {import('@playwright/test').Page} page
+ */
+export const windowTabs = page => page.locator('#tab_strip .layout-group').getByRole('tablist', { name: 'Tabs', exact: true }).getByRole('tab');
+
+/**
+ * The top strip's tabs: the layout tabs, drawn while there are two or more.
+ * @param {import('@playwright/test').Page} page
+ */
+export const topTabs = page => page.locator('#tab_strip > [data-kit=tabs]').getByRole('tablist', { name: 'Tabs', exact: true }).first().getByRole('tab');
+
+/**
+ * The window's tab of id `id` (its label part's `data-item`).
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id
+ */
+export const windowTab = (page, id) => page.locator(`#tab_strip [role=tab]:has([data-part=tab-label][data-item="${id}"])`);
+
+/**
+ * A tab's id.
+ * @param {import('@playwright/test').Locator} tab
+ */
+export const tabIdOf = tab => tab.locator('[data-part=tab-label]').getAttribute('data-item');
+
+/**
+ * The tab shown in the group input goes to.
+ * @param {import('@playwright/test').Page} page
+ */
+export const currentTab = page => page.locator('#tab_strip .layout-group > [data-kit=tabs][data-focused]').getByRole('tablist', { name: 'Tabs', exact: true }).getByRole('tab', { selected: true });
+
+/**
+ * A tab's close control, which interact keeps out of the accessibility tree (Delete closes a tab by keyboard).
+ * @param {import('@playwright/test').Locator} tab
+ */
+export const closeOf = tab => tab.locator('[data-part=close]');
+
+/**
+ * Each group's "New tab" button.
+ * @param {import('@playwright/test').Page} page
+ */
+export const newTabButton = page => page.locator('#tab_strip .layout-group > [data-kit=tabs] > [data-part=end]').getByRole('button', { name: 'New tab' });
+
+/**
+ * Chooses `name` in the menu of `tab`; dispatched, not clicked, as a drawer the chat opened may cover the strip.
+ * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').Locator} tab
+ * @param {string} name
+ */
+export async function fromTabMenu(page, tab, name) {
+    await tab.dispatchEvent('contextmenu', { button: 2 });
+    await page.locator('[data-kit=popover]').getByRole('button', { name, exact: true }).click();
 }

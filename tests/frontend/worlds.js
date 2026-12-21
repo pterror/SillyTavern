@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { currentTab } from './frontent-test-utils.js';
 
 /**
  * The visible worldbuilding `.page-tab`; matches nothing while another tab is active.
@@ -22,7 +23,7 @@ export async function showWorlds(page) {
  * @param {import('@playwright/test').Page} page
  */
 export async function closeWorlds(page) {
-    await page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-tab.active', { hasText: 'Worlds' }).getByRole('button', { name: 'Close tab' }).click();
+    await currentTab(page).filter({ hasText: 'Worlds' }).locator('[data-part=close]').click();
     await expect(worldsPane(page)).toHaveCount(0);
 }
 
