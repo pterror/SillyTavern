@@ -865,6 +865,42 @@
         background: var(--st-selected);
     }
 
+    [data-kit='picture-grid'] [data-part='cell'][data-current] [data-part='picture'] {
+        outline: calc(var(--st-space) / 2) solid var(--st-accent);
+    }
+
+    /* The corner tick that picks an item: shown on hover and focus, and on every item while any is picked. */
+    [data-kit='picture-grid'] [data-part='tick'] {
+        position: absolute;
+        z-index: 1;
+        inset-block-start: var(--st-space-2);
+        inset-inline-start: var(--st-space-2);
+        inline-size: var(--st-line);
+        block-size: var(--st-line);
+        border: var(--st-hairline) solid var(--st-text);
+        border-radius: 50%;
+        background: var(--st-control);
+        opacity: 0;
+    }
+
+    [data-kit='picture-grid'] [data-part='cell']:is(:hover, [data-active]) [data-part='tick'],
+    [data-kit='picture-grid']:has([aria-selected='true']) [data-part='tick'] {
+        opacity: 1;
+    }
+
+    [data-kit='picture-grid'] [data-part='cell'][aria-selected='true'] [data-part='tick'] {
+        border-color: var(--st-accent);
+        background: var(--st-accent);
+        box-shadow: inset 0 0 0 calc(var(--st-space) / 2) var(--st-control);
+    }
+
+    [data-kit='picture-grid'] > [data-part='bulk'] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--st-space-2);
+    }
+
     [data-kit='picture-grid'] [role='grid']:focus-visible {
         outline: none;
     }

@@ -344,17 +344,26 @@ export type PictureItem = {
     readonly video?: boolean | undefined;
 };
 /**
- * Pictures in rows as wide as the `--st-thumbnail` token, only the rows near the view drawn. `onSelect` is called
- * when an item is chosen by press or Enter; while its promise runs the item shows selected, and a rejection shows as
- * a note at the grid. `actions`: given, each item has an actions cell after it opening a menu of them.
+ * Pictures in rows as wide as the `--st-thumbnail` token, only the rows near the view drawn. `current`: the item in
+ * use (the background shown), marked current. `onOpen`: the page's primary action on an item (apply it, use it, open
+ * it), run by a press or Enter while nothing is picked; while its promise runs the item shows current, and a
+ * rejection shows as a note at the grid. `actions`: given, each item has an actions cell after it opening a menu of
+ * them. `header`: the row drawn above the grid.
+ *
+ * `bulk`: given, items can be picked, as photo apps do: by an item's corner tick, Space, Ctrl or Shift with a press,
+ * or a long press on touch; while any is picked a press or Space picks or unpicks, Shift with a press or the arrows
+ * picks the run to there, Ctrl+A picks all, and Escape clears. A bar of "N selected", `bulk`'s actions for the items
+ * picked and Clear replaces `header` meanwhile; an action that settles clears the picks.
  */
 export type PictureGridProps = {
     label: Text;
     items: readonly string[];
     item: (id: string) => PictureItem;
-    selected?: string | null | undefined;
-    onSelect?: ((id: string) => PromiseLike<unknown> | void) | undefined;
+    current?: string | null | undefined;
+    onOpen?: ((id: string) => PromiseLike<unknown> | void) | undefined;
     actions?: ((id: string) => readonly MenuAction[]) | undefined;
+    header?: Child;
+    bulk?: ((picked: readonly string[]) => readonly MenuAction[]) | undefined;
 };
 /**
  * One of several views at a time, by id: `view` draws one. Once shown, a view stays drawn while another is shown,

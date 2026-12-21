@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createSignal } from 'solid-js';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
+import type { MenuAction } from '../src/api.ts';
 import { PictureGrid } from '../src/picture-grid.tsx';
 import { mount, nameOf, press } from './mount.tsx';
 
@@ -16,16 +17,22 @@ const PICTURES: Record<string, { title: string; picture: string | null; video?: 
     none: { title: 'Nothing', picture: null },
 };
 
-function grid(onSelect: (id: string) => PromiseLike<unknown> | void, renamed = vi.fn()) {
+function grid(
+    onOpen: (id: string) => PromiseLike<unknown> | void,
+    renamed = vi.fn(),
+    bulk?: (picked: readonly string[]) => readonly MenuAction[],
+) {
     const [selected, setSelected] = createSignal<string | null>('dawn');
     const m = mount(() => (
         <PictureGrid
             label={text`Backgrounds`}
             items={Object.keys(PICTURES)}
             item={(id) => ({ ...PICTURES[id]!, title: text`${PICTURES[id]!.title as Data}` })}
-            selected={selected()}
-            onSelect={(id) => {
-                const until = onSelect(id);
+            current={selected()}
+            header={text`Folder: All`}
+            bulk={bulk}
+            onOpen={(id) => {
+                const until = onOpen(id);
                 void Promise.resolve(until).then(
                     () => setSelected(id),
                     () => undefined,
@@ -45,14 +52,15 @@ test('PictureGrid draws each item as a picture cell named by its title, then its
     const { root, cells } = grid(() => undefined);
     expect(nameOf(root)).toBe('Backgrounds');
     expect(cells().map(nameOf)).toEqual(['Dawn', 'More', 'Dusk', 'More', 'Nothing', 'More']);
-    expect(cells()[0]!.getAttribute('aria-selected')).toBe('true');
+    expect(cells()[0]!.getAttribute('aria-current')).toBe('true');
+    expect(root.getAttribute('aria-multiselectable')).not.toBe('true');
     expect(cells()[0]!.querySelector('img')?.getAttribute('src')).toBe('/bg/dawn.png');
     expect(cells()[2]!.querySelector('video')?.getAttribute('src')).toBe('/bg/dusk.mp4');
     expect(cells()[4]!.querySelector('[data-part=no-picture]')).not.toBeNull();
     expect(cells()[1]!.getAttribute('aria-haspopup')).toBe('menu');
 });
 
-test('Enter on an item selects it through onSelect, and a refusal shows at the grid and keeps the selection', async () => {
+test('Enter on an item opens it through onOpen, and a refusal shows at the grid and keeps the current item', async () => {
     const chosen = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
     const { root, cells, host, selected } = grid(chosen);
     root.focus();
@@ -61,7 +69,7 @@ test('Enter on an item selects it through onSelect, and a refusal shows at the g
     press(root, 'Enter');
     await vi.waitFor(() => expect(chosen).toHaveBeenCalledWith('dusk'));
     await vi.waitFor(() => expect(selected()).toBe('dusk'));
-    await vi.waitFor(() => expect(cells()[2]!.getAttribute('aria-selected')).toBe('true'));
+    await vi.waitFor(() => expect(cells()[2]!.getAttribute('aria-current')).toBe('true'));
 
     chosen.mockImplementationOnce(() => Promise.reject(text`It is gone.`));
     press(root, 'ArrowDown');
@@ -69,7 +77,7 @@ test('Enter on an item selects it through onSelect, and a refusal shows at the g
     press(root, 'Enter');
     await vi.waitFor(() => expect(host.querySelector('[role=alert]')?.textContent).toBe('It is gone.'));
     expect(selected()).toBe('dusk');
-    await vi.waitFor(() => expect(cells()[2]!.getAttribute('aria-selected')).toBe('true'));
+    await vi.waitFor(() => expect(cells()[2]!.getAttribute('aria-current')).toBe('true'));
 });
 
 test('an item’s actions open in a popover at its actions cell, and a chosen one runs and closes it', async () => {
@@ -87,4 +95,63 @@ test('an item’s actions open in a popover at its actions cell, and a chosen on
     await vi.waitFor(() => expect(renamed).toHaveBeenCalledWith('dawn'));
     await vi.waitFor(() => expect(host.querySelector('[data-kit=popover]')).toBeNull());
     expect(cells()[1]!.getAttribute('aria-expanded')).toBe('false');
+});
+
+// The item cells, without their actions cells.
+const itemCells = (cells: HTMLElement[]) => cells.filter((cell) => cell.hasAttribute('data-item'));
+const pickedOf = (cells: HTMLElement[]) =>
+    itemCells(cells)
+        .filter((cell) => cell.getAttribute('aria-selected') === 'true')
+        .map((cell) => cell.dataset['item']);
+
+test('Enter opens an item while nothing is picked; Space starts picking and goes on picking or unpicking', async () => {
+    const opened = vi.fn();
+    const { root, cells } = grid(opened, vi.fn(), () => []);
+    expect(root.getAttribute('aria-multiselectable')).toBe('true');
+    root.focus();
+    press(root, 'Home');
+    press(root, 'Enter');
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledWith('dawn'));
+    press(root, ' ', { code: 'Space' });
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn']));
+    press(root, 'ArrowRight');
+    press(root, 'ArrowRight');
+    press(root, ' ', { code: 'Space' });
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn', 'dusk']));
+    press(root, ' ', { code: 'Space' });
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn']));
+    expect(opened).not.toHaveBeenCalledWith('dusk');
+});
+
+test('the bulk bar replaces the header while any is picked, runs an action on the picks and clears them', async () => {
+    const moved = vi.fn<(picked: readonly string[]) => Promise<void>>(() => Promise.resolve());
+    const { root, cells, host } = grid(vi.fn(), vi.fn(), (picked) => [
+        { label: text`Add to folder`, onPress: () => moved(picked) },
+    ]);
+    expect(host.textContent).toContain('Folder: All');
+    root.focus();
+    press(root, 'a', { ctrlKey: true });
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn', 'dusk', 'none']));
+    expect(host.textContent).not.toContain('Folder: All');
+    expect(host.querySelector('[data-part=count]')?.textContent).toBe('3 selected');
+    const add = [...host.querySelectorAll('button')].find((button) => nameOf(button) === 'Add to folder')!;
+    press(add, 'Enter');
+    await vi.waitFor(() => expect(moved).toHaveBeenCalledWith(['dawn', 'dusk', 'none']));
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual([]));
+    expect(host.textContent).toContain('Folder: All');
+});
+
+test('Shift with the arrows picks the run to where it lands, and Escape clears the picks', async () => {
+    const { root, cells, host } = grid(vi.fn(), vi.fn(), () => []);
+    root.focus();
+    press(root, 'Home');
+    press(root, ' ', { code: 'Space' });
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn']));
+    press(root, 'ArrowDown', { shiftKey: true });
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn', 'dusk']));
+    press(root, 'ArrowDown', { shiftKey: true });
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn', 'dusk', 'none']));
+    press(root, 'Escape');
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual([]));
+    expect(host.querySelector('[data-part=bulk]')).toBeNull();
 });
