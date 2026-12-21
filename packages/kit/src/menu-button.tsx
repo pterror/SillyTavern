@@ -58,8 +58,13 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
     const choose = (effect: { item: string | number }) => {
         const entry = entryOf(effect.item);
         if (entry === undefined || entry.disabled || control.busy()) return;
-        const until = entry.run();
-        if (until !== undefined) control.settle(until);
+        // Run once the press that chose it is over: a dialog the item opens would take that press's release for a
+        // press outside it, and close.
+        setTimeout(() => {
+            if (control.busy()) return;
+            const until = entry.run();
+            if (until !== undefined) control.settle(until);
+        });
     };
     return (
         <Standalone state={control} kit="menu-button">

@@ -23,6 +23,13 @@
         --st-label: calc(var(--st-font) * 12);
     }
 
+    /* A finger's target: 44px at the default font size (WCAG 2.5.5). */
+    @media (pointer: coarse) {
+        :root {
+            --st-line: calc(var(--st-font) * 2.75);
+        }
+    }
+
     :where([data-kit]) {
         box-sizing: border-box;
         color: var(--st-text);
