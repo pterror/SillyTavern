@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
-import { bodyOf, greetingRow, greetingsList, openGreetingsList } from './swipes-list.js';
+import { openGreetingsList, rowAction, rowEditor, rowWithText, swipeRows } from './swipes-list.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
 
@@ -147,22 +147,19 @@ test.describe('greeting list sync with /api/characters/greetings', () => {
         expect(firstMessage).toEqual({ mes: g[0], swipe_id: 0 });
     });
 
-    test('keeps a row edit and saves it to its own greeting after an earlier one is deleted', async ({ page }) => {
+    test('keeps a row edit and saves it to its own greeting while an earlier one is deleted', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'RowOwnHashFocused', g);
         await openCharacter(page, avatar);
         await openGreetingsList(page, 3);
-        const row = greetingRow(page, g[1]);
-        await row.locator('.swipe-edit').click();
+        const row = await rowWithText(page, g[1]);
+        await rowAction(row, 'Edit');
         const typed = `${g[1]} and more`;
-        await row.locator('.swipe-editor .cm-content').fill(typed);
+        await rowEditor(row).fill(typed);
         await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 0, expected_hash: hashGreetingText(g[0]) });
-        await expect(greetingsList(page).locator('li.swipe')).toHaveCount(2, { timeout: 10000 });
-        await expect(greetingRow(page, 0).locator('.swipe-editor .cm-content')).toHaveText(typed);
-        const greetingResponse = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.greeting');
-        await greetingRow(page, 0).getByRole('button', { name: 'Save' }).click();
-        expect((await bodyOf(await greetingResponse)).ok).toBe(true);
-        expect((await storedModel(page, avatar)).greetings).toEqual([typed, g[2]]);
+        await expect(swipeRows(page)).toHaveCount(2, { timeout: 10000 });
+        await expect(rowEditor(swipeRows(page).nth(0))).toHaveText(typed);
+        await expect.poll(async () => (await storedModel(page, avatar)).greetings, { timeout: 10000 }).toEqual([typed, g[2]]);
         await expectPageMatchesServerList(page, avatar);
     });
 

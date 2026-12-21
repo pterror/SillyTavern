@@ -110,6 +110,8 @@ import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
 import { applyTokens } from '@st/settings/tokens';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
+import { LIST_VIEW as SWIPES_LIST_VIEW } from '@st/swipes/protocol';
+import { createSeen } from './swipes-seen.ts';
 import { Activations } from '@st/activations/page';
 import { activationsCompat } from '@st/activations/old-page';
 import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations/page';
@@ -736,9 +738,20 @@ export function start(options: StartOptions) {
     const [openedList, setOpenedList] = createSignal<OpenedList | null>(null);
     const swipesHost = document.createElement('div');
     document.body.append(swipesHost);
-    mount(swipesHost, () => (
-        <Swipes openedList={openedList()} old={options.swipes} onClose={() => setOpenedList(null)} />
-    ));
+    const seenSwipes = createSeen(() => client.version(SWIPES_LIST_VIEW));
+    mount(swipesHost, () =>
+        toElement(
+            viewOf(Swipes, {
+                client,
+                get openedList() {
+                    return openedList();
+                },
+                old: options.swipes,
+                seen: seenSwipes,
+                onClose: () => setOpenedList(null),
+            }),
+        ),
+    );
 
     const [openedPanel, setOpenedPanel] = createSignal<OpenedPanel | null>(null);
     const activations = activationsCompat(client, setOpenedPanel);

@@ -1,6 +1,9 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
 import { documentWrite } from '@st/protocol/documents';
+import { voice } from '@st/protocol/voice';
+import type { Voice } from '@st/protocol/voice';
+import type { Data } from '@st/protocol/text';
 
 export const LIST_VIEW = 'swipes.list';
 export const COUNTS_VIEW = 'swipes.counts';
@@ -25,7 +28,7 @@ export type Item = {
     id: string;
     index: number;
     text: string;
-    name: string;
+    name: Data;
     role: 'user' | 'assistant' | 'system';
     date: string | number | null;
     nodeId: string | null;
@@ -48,6 +51,19 @@ export type Item = {
  * macros expand in; null for a chat's list.
  */
 export type SwipeVoice = Pick<Item, 'name' | 'role' | 'macros' | 'authorship'> & { card: string | null };
+export const swipeVoice = (item: Item, card: string | null): Voice =>
+    voice({
+        name: item.name,
+        role: item.role,
+        macros: item.macros,
+        authorship: item.authorship,
+        card,
+    } satisfies SwipeVoice);
+/**
+ * How the root's user-text editor edits a card greeting: as the character editor's greetings (`CardVoice` in
+ * @st/character-editor/protocol), macros substituted for `card`.
+ */
+export const greetingVoice = (card: string): Voice => voice({ card, kind: 'greeting' });
 
 type MemberAbout = { avatar: string; name: string; about: string };
 
@@ -119,8 +135,6 @@ export const actions = {
     'swipes.close': v.object({}),
     'swipes.search': v.object({ query: v.string() }),
     'swipes.greeting': v.variant('op', [
-        v.object({ op: v.literal('add'), avatar, text: v.pipe(v.string(), v.minLength(1)) }),
-        v.object({ op: v.literal('edit'), avatar, id, hash, text: v.string() }),
         v.object({ op: v.literal('delete'), avatar, id, hash }),
         v.object({
             op: v.literal('move'),

@@ -1,6 +1,8 @@
-import type { CountsView, ListView } from '../protocol.ts';
+import { snapshot } from 'solid-js';
+import type { CountsView, ListView } from '@st/swipes/protocol';
+import type { SeenLists } from '@st/swipes/page';
 
-export type Seen = { key: string; version: number; list: ListView; counts: CountsView; used: number };
+type Seen = { key: string; version: number; list: ListView; counts: CountsView; used: number };
 
 const DB = 'st-swipes';
 const STORE = 'seen';
@@ -38,12 +40,14 @@ function done<T>(request: IDBRequest<T>): Promise<T | null> {
     });
 }
 
-export function createSeen() {
+// The swipe lists seen, in memory and in IndexedDB; `version`: the list view's version now, kept with each list so an
+// older copy never replaces a newer one.
+export function createSeen(version: () => number): SeenLists {
     const memory = new Map<string, Seen>();
     let opening: Promise<IDBDatabase | null> | null = null;
     const database = () => (opening ??= openDatabase());
 
-    async function find(key: string): Promise<Seen | null> {
+    async function found(key: string): Promise<Seen | null> {
         const kept = memory.get(key);
         if (kept) return kept;
         try {
@@ -58,7 +62,7 @@ export function createSeen() {
         }
     }
 
-    async function keep(seen: Seen): Promise<void> {
+    async function store(seen: Seen): Promise<void> {
         const before = memory.get(seen.key);
         if (before && before.version > seen.version) return;
         memory.set(seen.key, seen);
@@ -80,5 +84,17 @@ export function createSeen() {
         }
     }
 
-    return { find, keep };
+    return {
+        find: (key) => found(key),
+        keep(key, list, counts) {
+            const seen = {
+                key,
+                version: version(),
+                list: structuredClone(snapshot(list)),
+                counts: structuredClone(snapshot(counts)),
+                used: Date.now(),
+            };
+            void store(seen);
+        },
+    };
 }

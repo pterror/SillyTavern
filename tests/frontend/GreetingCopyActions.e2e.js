@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-utils.js';
+import { greetingsList, heldWarning, rowAction, rowEditor, rowText, swipeRows, waitForAction } from './swipes-list.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -41,50 +42,42 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {number} index
- */
-function greetingRow(page, index) {
-    return page.locator('dialog.swipes li.swipe').nth(index);
-}
-
-test.describe('dialog.swipes duplicate greetings', () => {
+test.describe('swipe list duplicate greetings', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('keeps a duplicate edit or add open with .swipes-same, whose link selects the original', async ({ page }) => {
+    test('holds a duplicate edit or add with a warning, whose action shows the original', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'ListSame', g);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
-        const row = greetingRow(page, 2);
+        const list = greetingsList(page);
+        const row = swipeRows(page).nth(2);
         await expect(row).toContainText(g[2], { timeout: 10000 });
+        const selected = list.getByRole('spinbutton', { name: 'Select by number' });
 
-        await row.locator('.swipe-edit').click();
-        await row.locator('.swipe-editor .cm-content').fill(g[0]);
-        await row.getByRole('button', { name: 'Save' }).click();
-        const note = row.locator('.swipes-same');
-        await expect(note).toHaveText('Same as greeting 1');
-        await expect(row.locator('.swipe-editor .cm-content')).toHaveText(g[0]);
-        await row.locator('.swipe-editor .cm-content').fill(`${g[0]}!`);
-        await expect(note).toHaveCount(0);
-        await row.locator('.swipe-editor .cm-content').fill(g[1]);
-        await row.getByRole('button', { name: 'Save' }).click();
-        await expect(note).toHaveText('Same as greeting 2');
-        await note.locator('a').click();
-        await expect(row.locator('.swipe-editor')).toHaveCount(0);
-        await expect(row.locator('.swipe-text')).toHaveText(g[2]);
-        await expect(greetingRow(page, 1)).toHaveClass(/selected/);
+        await rowAction(row, 'Edit');
+        await rowEditor(row).fill(g[0]);
+        await expect(heldWarning(row)).toHaveText(/Not saved: the same as greeting 1\./);
+        await expect(rowEditor(row)).toHaveText(g[0]);
+        const stored = waitForAction(page, 'swipes.write', payload => payload.text === `${g[0]}!`);
+        await rowEditor(row).fill(`${g[0]}!`);
+        await stored;
+        await expect(heldWarning(row)).toHaveCount(0);
+        await rowEditor(row).fill(g[1]);
+        await expect(heldWarning(row)).toHaveText(/Not saved: the same as greeting 2\./);
+        await row.getByRole('button', { name: 'Show greeting 2' }).click();
+        await expect(row.locator('[data-kit=user-text-editor]')).toHaveCount(0);
+        await expect(rowText(row)).toHaveText(`${g[0]}!`);
+        await expect(selected).toHaveValue('2');
 
-        const add = page.locator('dialog.swipes .swipes-add');
-        await add.locator('textarea').fill(g[2]);
-        await add.getByRole('button', { name: 'Add' }).click();
-        await expect(add.locator('.swipes-same')).toHaveText('Same as greeting 3');
-        await expect(add.locator('textarea')).toHaveValue(g[2]);
-        await add.locator('.swipes-same a').click();
-        await expect(add.locator('textarea')).toHaveValue('');
-        await expect(greetingRow(page, 2)).toHaveClass(/selected/);
-        await expect(page.locator('dialog.swipes li.swipe')).toHaveCount(3);
+        await list.getByRole('button', { name: 'New greeting' }).click();
+        const draft = list.locator('[data-kit=user-text-editor]');
+        await draft.locator('.cm-content').fill(`${g[0]}!`);
+        await expect(heldWarning(list).filter({ hasText: 'the same as greeting 3.' })).toHaveCount(1);
+        await list.getByRole('button', { name: 'Show greeting 3' }).click();
+        await expect(draft).toHaveCount(0);
+        await expect(selected).toHaveValue('3');
+        await expect(swipeRows(page)).toHaveCount(3);
     });
 });

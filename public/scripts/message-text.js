@@ -272,65 +272,6 @@ export function showReasoningText(element, message, reasoning, { fade = false } 
 }
 
 /**
- * Editor for one swipe in the swipe list.
- * @param {object} options
- * @param {HTMLElement} options.host The Solid-owned mount point.
- * @param {string} options.name Speaker name.
- * @param {boolean} options.isUser
- * @param {MacroValues} options.values
- * @param {import('./text-authorship.js').MacroAuthorship | null} [options.authorship]
- * @param {string} options.text
- * @param {() => void} options.changed Called on each edit.
- * @returns {{ text: () => string, focus: (at?: number) => void, stop: () => void }}
- */
-export function swipeEditor({ host: element, name, isUser, values, authorship = null, text, changed }) {
-    const scope = ownStyleScope();
-    let current = text;
-    let stopped = false;
-    /** @type {import('./chat-text/editor.js').ChatEditor | null} */
-    let editor = null;
-    /** @type {number | undefined} */
-    let at;
-    let focusRequested = false;
-    const placed = () => {
-        if (!editor || !focusRequested) return;
-        editor.place(Math.min(at ?? text.length, text.length));
-        editor.view.focus();
-    };
-    void loadChatEditor().then(({ chatEditor }) => {
-        if (stopped) return;
-        editor = chatEditor({
-            parent: element,
-            setup: chatSetup(isUser ? null : name, 'swipe', values, null, authorship, scope),
-            macroValue: values.valueOf,
-            macroValues: values,
-            speaker: isUser ? '' : name,
-            initial: text,
-            edited: (now) => {
-                current = now;
-                changed();
-            },
-            save: async () => {},
-            className: 'swipe-editor-text mes_text',
-            label: page.t`Swipe`,
-        });
-        placed();
-    });
-    return {
-        text: () => current,
-        focus(position) {
-            at = position;
-            focusRequested = true;
-            placed();
-        },
-        stop() {
-            stopped = true;
-            editor?.stop();
-        },
-    };
-}
-
-/**
  * @param {Element} element The message's `.mes_bias`.
  * @param {ChatMessage} message
  * @param {string} bias

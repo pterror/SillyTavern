@@ -647,6 +647,13 @@
         white-space: pre-wrap;
     }
 
+    /* A mark (`UserTextProps.marks`), which the root's reader draws as the class `match`. */
+    [data-kit='user-text'] .match {
+        border-radius: calc(var(--st-radius) / 3);
+        background: color-mix(in srgb, var(--st-warning) 45%, transparent);
+        color: inherit;
+    }
+
     [data-kit='section'] > [data-part='title']:focus {
         outline: none;
     }

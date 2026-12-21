@@ -17,6 +17,7 @@ import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-
 import { sharedDocuments, textStepOf } from '@st/server-ui/documents';
 import type { DocumentPorts, History, ReverseReason } from '@st/server-ui/documents';
 import type { DraftChange } from '@st/protocol/documents';
+import type { Data } from '@st/protocol/text';
 
 export type Swipe = {
     /** Node id; for an unstored card greeting, the id the page assigns. */
@@ -117,8 +118,10 @@ const REFUSED: Record<Exclude<ReverseReason, 'nothing'> | 'malformed', string> =
     changed: 'Changed elsewhere since.',
 };
 
-/** A `swipes.greeting` op without `avatar`. */
-export type GreetingChange = GreetingOp extends infer Op ? (Op extends unknown ? Omit<Op, 'avatar'> : never) : never;
+/** A `swipes.greeting` op without `avatar`, or an add (`swipes.add`). */
+export type GreetingChange =
+    | (GreetingOp extends infer Op ? (Op extends unknown ? Omit<Op, 'avatar'> : never) : never)
+    | { op: 'add'; text: string };
 
 function newOpenList(target: Target, tokenizer: TokenizerState | null): OpenList {
     const openList: OpenList = {
@@ -202,7 +205,7 @@ export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] 
             id: a.id,
             index,
             text: a.text,
-            name: a.name,
+            name: a.name as Data,
             role: a.isSystem ? 'system' : a.isUser ? 'user' : 'assistant',
             date: a.date,
             nodeId: a.nodeId,
@@ -470,10 +473,7 @@ export function swipesFeature(ports: Ports) {
             'swipes.greeting': async (context, { avatar, ...op }) => {
                 const openList = openListOf(context);
                 if (openList === null || !openList.cards.has(avatar)) return { rejected: NO_CARD };
-                if (op.op === 'add' && avatar !== openList.addsTo) return { rejected: 'No card to add to.' };
-                const sent: GreetingChange =
-                    op.op === 'edit' && op.text.trim() === '' ? { op: 'delete', id: op.id, hash: op.hash } : op;
-                const result = await ports.greeting(context, avatar, sent);
+                const result = await ports.greeting(context, avatar, op);
                 if (!result.ok) {
                     return {
                         rejected: result.reason,
@@ -499,11 +499,11 @@ export function swipesFeature(ports: Ports) {
                         return { rejected: 'No card to add to.' };
                     if (text.trim() === '') return { changed: [], outcome: { blank: true } satisfies AddOutcome };
                     const added = await ports.greeting(context, avatar, { op: 'add', text });
-                    if (!added.ok) {
+                    if ('reason' in added) {
                         if (added.same === undefined) return { rejected: added.reason };
                         return { changed: [], outcome: { same: added.same.id } satisfies AddOutcome };
                     }
-                    if (added.id === undefined) return { rejected: REFUSED.gone };
+                    if (!('id' in added)) return { rejected: REFUSED.gone };
                     const now = state.get(context.session) ?? { undo: [], redo: [], includes: {} };
                     const includes = { ...now.includes, [greetingPart(avatar, added.id)]: change };
                     state.set(context.session, { ...now, includes });
