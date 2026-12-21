@@ -6,6 +6,7 @@ import { afterAll, test } from 'bun:test';
 import { ChatEngine } from './chat-engine.js';
 import { claimTabSession, heldByOther } from './session-presence.js';
 import { fakeOwners } from './chat-test-people.js';
+import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { ENGINE_KINDS, testEngine } from '../tests/util/test-engines.js';
 
@@ -97,6 +98,27 @@ for (const kind of ENGINE_KINDS) {
                 assert.deepEqual(await chats.sessionPosition(forked.session), { length: 2, cursor: 2 });
                 assert.deepEqual(await chats.pointer(forked.session), { tree: t, at: b });
             }
+        } finally {
+            await store.close();
+        }
+    });
+
+    test(`forkSession: a fork at the root shows the card greeting its source chose (${kind})`, async () => {
+        const engine = testEngine(kind);
+        const store = await engine.Store.open(path.join(root, `fork-greeting-${kind}`));
+        try {
+            const chats = await ChatEngine.open(store, { ...people, greetingModel: storedGreetingModel(store) });
+            await storeCardGreetings(store, cara, { greetings: [{ id: 0, text: 'Hello' }, { id: 1, text: 'Welcome back' }], defaultId: 0 });
+            const shown = async (/** @type {string} */ session) => {
+                const o = await chats.firstMessageSwipes({ tree: t, actor: { user, session } });
+                return o.swipes[o.default_index - o.offset]?.mes ?? null;
+            };
+            await chats.chooseCardGreeting({ tree: t, greeting: { card: t, id: 1 }, actor: { user, session: S1 } });
+            assert.equal(await shown(S1), 'Welcome back');
+            const forked = /** @type {any} */ (await chats.forkSession({ from: S1, length: 0, cursor: 0, user }));
+            assert.equal(forked.ok, true);
+            assert.deepEqual(await chats.pointer(forked.session), { tree: t, at: null });
+            assert.equal(await shown(forked.session), 'Welcome back');
         } finally {
             await store.close();
         }

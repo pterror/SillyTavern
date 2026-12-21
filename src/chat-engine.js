@@ -957,8 +957,28 @@ export class ChatEngine {
             const sid = /** @type {bigint} */ (ids.session);
             if (at.length > 0) records.push({ kind: 'sessionFork', session: sid, from: state.id, user: ids.user, ...at, time: this.now() });
             await this.store.commit(records);
+            if (at.length > 0) await this.carryGreetingChoice(state.id, sid, ids.user);
             return { ok: true, session };
         });
+    }
+
+    /**
+     * Gives fork `to`, if it is at a tree's root, `from`'s greeting choice there: `sessionFork` copies the place but
+     * not the choice, which the store keeps per session.
+     * @param {bigint} from
+     * @param {bigint} to
+     * @param {bigint} user
+     */
+    async carryGreetingChoice(from, to, user) {
+        const [now] = await this.store.chatQuery('sessions', { ids: [to] });
+        if (!now || now.tree === null || now.at !== null) return;
+        const tree = now.tree;
+        const chosen = await this.store.chatQuery('greetingChosen', { session: from, tree });
+        if (chosen === null || chosen === undefined) return;
+        const index = Number(chosen.index);
+        await this.store.commit([chosen.card === null
+            ? { kind: 'greetingChoice', session: to, user, tree, index }
+            : { kind: 'memberGreetingChoice', session: to, user, tree, card: BigInt(chosen.card), index }]);
     }
 
     /**
