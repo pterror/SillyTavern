@@ -1,6 +1,6 @@
 /** @jsxImportSource @st/kit */
 import { createEffect, createSignal, onCleanup } from 'solid-js';
-import { Button, Dialog, Facts, Note, Picker, Row, Section, Shortcut, Show, Stack, TextField } from '@st/kit';
+import { Button, Dialog, Facts, For, Note, Picker, Row, Section, Shortcut, Show, Stack, TextField } from '@st/kit';
 import type { Fact, MenuAction, PickerOption } from '@st/kit';
 import { useCommands, useTab } from '@st/page/app';
 import { text } from '@st/protocol/text';
@@ -16,10 +16,13 @@ const HINTED: readonly { id: string; label: Text }[] = [
     { id: 'tab.new', label: text`New tab` },
 ];
 
+const PAGE_OPEN = 'page.open.';
+
 type Asking = { kind: 'rename'; line: Line } | { kind: 'delete'; line: Line };
 
-// Empty-tab launcher, in the window's own session: new chat pickers, key hints, and recent history of all chats with
-// pins. Picking a chat opens it in the tab; `openHistory` opens the Recent history page there.
+// Empty-tab launcher, in the window's own session: new chat pickers, key hints, the pages (`page.open.*` commands), and
+// recent history of all chats with pins. Picking a chat or a page opens it in the tab; `openHistory` opens the Recent
+// history page there.
 export function Launcher(props: { old: OldPage; openHistory: () => void }) {
     const { client } = useTab();
     const commands = useCommands();
@@ -30,8 +33,19 @@ export function Launcher(props: { old: OldPage; openHistory: () => void }) {
                 ? []
                 : [{ label, value: <Shortcut bindings={bindings.map((binding) => binding.parts)} /> }];
         });
+    const pageCommands = () =>
+        commands
+            .all()
+            .filter((command) => command.id.startsWith(PAGE_OPEN) && !command.hidden && command.when?.() !== false)
+            .map((command) => command.id);
     const [hints, setHints] = createSignal(hinted());
-    onCleanup(commands.watch(() => setHints(hinted())));
+    const [pages, setPages] = createSignal(pageCommands());
+    onCleanup(
+        commands.watch(() => {
+            setHints(hinted());
+            setPages(pageCommands());
+        }),
+    );
     const view = client.view<ListView>(VIEW);
     const history = () => {
         const historyView = view();
@@ -48,7 +62,7 @@ export function Launcher(props: { old: OldPage; openHistory: () => void }) {
         if (!result.ok) throw text`Not done: ${result.error as Data}`;
     };
     const go = async (chat: Named) => {
-        const rejected = await props.old.go(chat, null);
+        const rejected = await props.old.go(chat, null, false);
         if (rejected !== null) throw text`${rejected as Data}`;
     };
     const place = (line: Line) => ({ chat: line.chat.owner, nodeId: line.message.nodeId });
@@ -80,6 +94,13 @@ export function Launcher(props: { old: OldPage; openHistory: () => void }) {
             <NewChat onGo={go} />
             <Show when={hints().length > 0}>
                 <Facts facts={hints()} />
+            </Show>
+            <Show when={pages().length > 0}>
+                <Section title={text`Pages`}>
+                    <Row>
+                        <For each={pages()}>{(id) => <Button command={id} />}</For>
+                    </Row>
+                </Section>
             </Show>
             <Section title={text`Recent chats`}>
                 <Row>

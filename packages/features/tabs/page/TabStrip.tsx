@@ -73,16 +73,15 @@ function Label(props: Common & { tab: Tab }) {
     );
 }
 
-// In root's strip it adds a layout tab.
-function NewTabButton(props: { model: TabsModel; group: string; root: boolean }) {
-    const label = () => props.model.t(props.root ? 'New layout tab' : 'New tab');
+function NewTabButton(props: { model: TabsModel; group: string }) {
+    const label = () => props.model.t('New tab');
     return (
         <button
             type="button"
             class="tab-strip-new fa-solid fa-plus"
             title={label()}
             aria-label={label()}
-            onClick={() => (props.root ? props.model.newLayout() : props.model.newTab(props.group))}
+            onClick={() => props.model.newTab(props.group)}
         />
     );
 }
@@ -152,7 +151,7 @@ export function TabStrip(props: Common & { list: ListView; group: string }) {
                     );
                 }}
             </For>
-            <NewTabButton model={props.model} group={props.group} root={props.group === props.list.root.id} />
+            <NewTabButton model={props.model} group={props.group} />
         </div>
     );
 }

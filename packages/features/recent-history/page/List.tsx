@@ -8,8 +8,9 @@ import type { Data, Text } from '@st/protocol/text';
 import type { Chat, Entry, ListView, Message, Named } from '../protocol.ts';
 
 export type OldPage = {
-    // Shows the chat at `nodeId` (null: its opening) in the chat tab. Returns a failure reason, or null.
-    go(chat: Named, nodeId: string | null): Promise<string | null>;
+    // Shows the chat at `nodeId` (null: its opening) in the chat tab; `aside`: kept there, not as a preview tab (Ctrl, Cmd or
+    // the middle button held). Returns a failure reason, or null.
+    go(chat: Named, nodeId: string | null, aside: boolean): Promise<string | null>;
     // Called after a line of `chat` is deleted from recent history; the chat tab redraws it if shown.
     lineDeleted(chat: Chat): void;
     // Resolved animated-thumbnails setting.
@@ -153,14 +154,14 @@ export function History(props: {
                 .filter((entry) => props.history.leaves[entry.id] !== undefined)
                 .map((entry) => `entry:${entry.id}`)}
             onExpand={(id, open) => send('recentHistory.expand', { id: id.slice('entry:'.length), open })}
-            onOpen={async (id) => {
+            onOpen={async (id, aside) => {
                 const at = shown().rows.get(id);
                 if (at === undefined) return;
                 if ('more' in at) {
                     await send('recentHistory.moreLeaves', { id: at.more.id });
                     return;
                 }
-                const rejected = await props.old.go(at.line.chat, at.line.message.nodeId);
+                const rejected = await props.old.go(at.line.chat, at.line.message.nodeId, aside);
                 if (rejected !== null) throw text`${rejected as Data}`;
             }}
             actions={

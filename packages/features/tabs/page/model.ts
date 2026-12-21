@@ -196,6 +196,7 @@ export function tabsModel(options: {
             closes(others) && { name: 'closeOthers', label: t('Close other tabs'), run: () => closeMany(others) },
             closes(right) && { name: 'closeRight', label: t('Close tabs to the right'), run: () => closeMany(right) },
             closes(all) && { name: 'closeAll', label: t('Close all tabs'), run: () => closeMany(all) },
+            { name: 'newLayout', label: t('New layout tab'), run: newLayout },
         ];
         return actions.filter((action) => action !== false);
     };

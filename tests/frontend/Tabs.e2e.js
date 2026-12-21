@@ -250,6 +250,29 @@ test.describe('tabs', () => {
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('hello');
     });
+
+    test('Control+click on a launcher row opens its chat in a tab that is kept, not a preview', async ({ page }) => {
+        await launcherWithAChat(page);
+        await expect(tabs(page).first()).toHaveClass(/\bpreview\b/);
+        await launcherRows(page).filter({ hasText: 'hello' }).getByRole('gridcell').first().click({ modifiers: ['Control'] });
+        await expect(tabs(page)).toHaveCount(1);
+        await expect(tabs(page).first()).not.toHaveClass(/\bpreview\b/);
+    });
+
+    test('the launcher lists the pages; opening one fills the empty tab, though the page has a tab already', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await expect(tabs(page)).toHaveCount(1);
+        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+        await expect(tabs(page)).toHaveCount(2);
+        await newTab(page);
+        await expect(tabs(page)).toHaveCount(3);
+        await expect(page.locator('#tab_strip .layout-launcher').getByRole('heading', { name: 'Pages' })).toBeVisible();
+        await page.locator('#tab_strip .layout-launcher').getByRole('button', { name: 'Recent history', exact: true }).click();
+        await expect(tabs(page)).toHaveCount(3);
+        await expect(tabs(page).nth(2)).toHaveAttribute('aria-label', 'Recent history');
+        await expect(tabs(page).nth(2)).toHaveAttribute('aria-selected', 'true');
+        await expect(page.getByRole('tab', { name: 'Recent history', exact: true })).toHaveCount(2);
+    });
 });
 
 test.describe('launcher', () => {
@@ -341,6 +364,7 @@ test.describe('layouts', () => {
     test('tab.newLayout adds a second layout tab, which shows the top strip; closing it hides the strip again', async ({ page }) => {
         await testSetup.awaitST({ page });
         const top = page.locator('#tab_strip > .tab-strip > [role=tab]');
+        await expect(tabs(page)).toHaveCount(1);
         await expect(top).toHaveCount(0);
         await page.keyboard.press('Alt+l');
         await expect(top).toHaveText(['Layout', 'Layout']);

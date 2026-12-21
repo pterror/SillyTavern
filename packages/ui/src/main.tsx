@@ -910,10 +910,9 @@ export function start(options: StartOptions) {
             options.recentHistory.lineDeleted(chat);
         },
         animatedThumbnails: backgrounds.animatedThumbnails,
-        async go(chat, nodeId) {
-            // Plain click: opens in a preview tab.
+        async go(chat, nodeId, aside) {
             const go = nodeId === null ? { opening: true as const } : { message: nodeId };
-            const rejected = await tabs.open(chat.owner, { go, preview: true });
+            const rejected = await tabs.open(chat.owner, { go, preview: !aside });
             return rejected ?? (await options.recentHistory.show(chat.owner));
         },
     };
