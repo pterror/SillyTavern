@@ -14,14 +14,14 @@ const editor = page => page.locator('.page-tab[data-page="character"]:not([hidde
 
 /** The field tabs' names, by `char_info/tab` value */
 const TAB_NAMES = {
-    creatorNotes: "Creator's Notes",
+    creatorNotes: 'Creator\'s Notes',
     description: 'Description',
     greeting: 'Greetings',
     mainPrompt: 'System Prompt',
     postHistoryInstructions: 'Post-History Instructions',
     personality: 'Personality summary',
     scenario: 'Scenario',
-    characterNote: "Character's Note",
+    characterNote: 'Character\'s Note',
     exampleMessages: 'Example Messages',
 };
 
