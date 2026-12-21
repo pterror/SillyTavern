@@ -35,7 +35,7 @@ export type Cell = { row: number; col: number; rowSpan: number; colSpan: number;
 // `focus`: id of the focused group: a group of the shown layout tab if `root`'s active tab is one, else `root`. Its
 // active tab is the window's. `lastChat`: last active chat tab, which pages acting on a chat use unless they have a
 // `target`. `recent`: content tab ids, most recently active first. `closed`: by page, the session of the page's tab
-// closed last, kept so a new tab of the page can start from it (absent in windows stored before it).
+// closed last, kept so a new tab of the page can start as it was (absent in windows stored before it).
 export type Stored = {
     root: Group<StoredTab>;
     focus: string;

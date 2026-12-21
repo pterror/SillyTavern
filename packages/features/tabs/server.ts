@@ -178,6 +178,7 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         for (const [page, session] of Object.entries(window.closed ?? {})) {
             const copy = ports.newSession();
             await ports.copyTabStatements(user, session, copy);
+            await ports.copyTabState(user, session, copy);
             window.closed![page] = copy;
         }
         await write(user, home, window);
@@ -458,13 +459,16 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                             tab = reused;
                         } else {
                             tab = { id: newId(), kind: 'page', session: ports.newSession(), page, target: null };
-                            // A new tab of the same page copies the opener's statements, else those of the page's tab
-                            // closed last; with neither, it inherits from lower levels.
-                            const from =
-                                opener?.tab.kind === 'page' && opener.tab.page === page
-                                    ? opener.tab.session
-                                    : window.closed?.[page];
-                            if (from !== undefined) await ports.copyTabStatements(user, from, tab.session);
+                            // A new tab of the same page copies the opener's statements; else it starts as the page's
+                            // tab closed last was, with its statements and feature states; with neither, it inherits
+                            // from lower levels.
+                            const closed = window.closed?.[page];
+                            if (opener?.tab.kind === 'page' && opener.tab.page === page) {
+                                await ports.copyTabStatements(user, opener.tab.session, tab.session);
+                            } else if (closed !== undefined) {
+                                await ports.copyTabStatements(user, closed, tab.session);
+                                await ports.copyTabState(user, closed, tab.session);
+                            }
                             if (preview === true && separate !== true) {
                                 await placePreview(user, window, group, tab, beside);
                             } else place(group, tab, beside);

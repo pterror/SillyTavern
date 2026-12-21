@@ -300,13 +300,14 @@ test("closing a chat tab deletes its session only when it isn't named", async ()
     expect(deleted).toEqual([]);
 });
 
-test("a new tab of a page with no opener of that page starts from the statements of the page's tab closed last", async () => {
-    const { tabs, act, list, statements, deleted, blank } = stand();
+test("a new tab of a page with no opener of that page starts as the page's tab closed last was", async () => {
+    const { tabs, act, list, statements, tabStates, deleted, blank } = stand();
     const { home } = await blank();
     await act(home, 'tabs.openPage', { page: 'help', from: null });
     const first = (await list(home)).active!;
     const firstSession = (await list(home)).tabs.find((tab) => tab.id === first)!.session!;
     statements.set(firstSession, 'first statements');
+    tabStates.set(firstSession, 'first state');
     await act(home, 'tabs.close', { id: first });
     expect(deleted).toEqual([]);
 
@@ -314,11 +315,15 @@ test("a new tab of a page with no opener of that page starts from the statements
     const second = (await list(home)).tabs.find((tab) => tab.page === 'help')!;
     expect(second.session).not.toBe(firstSession);
     expect(statements.get(second.session!)).toBe('first statements');
+    expect(tabStates.get(second.session!)).toBe('first state');
 
     // Another page's tab doesn't; the page's next closed tab replaces the kept session, which is deleted.
     await act(home, 'tabs.openPage', { page: 'characters', from: null });
-    expect(statements.has((await list(home)).tabs.find((tab) => tab.page === 'characters')!.session!)).toBe(false);
+    const characters = (await list(home)).tabs.find((tab) => tab.page === 'characters')!.session!;
+    expect(statements.has(characters)).toBe(false);
+    expect(tabStates.has(characters)).toBe(false);
     statements.set(second.session!, 'second statements');
+    tabStates.set(second.session!, 'second state');
     await act(home, 'tabs.close', { id: second.id });
     expect(deleted).toEqual([firstSession]);
 
@@ -327,6 +332,7 @@ test("a new tab of a page with no opener of that page starts from the statements
     await act(copy.home, 'tabs.openPage', { page: 'help', from: null, new: true });
     const copied = (await list(copy.home)).tabs.find((tab) => tab.page === 'help')!;
     expect(statements.get(copied.session!)).toBe('second statements');
+    expect(tabStates.get(copied.session!)).toBe('second state');
     await act(home, 'tabs.openPage', { page: 'help', from: null });
     await act(home, 'tabs.close', { id: (await list(home)).active! });
     expect(deleted).toEqual([firstSession, second.session]);
