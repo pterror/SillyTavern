@@ -1,10 +1,13 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
+import { documentWrite } from '@st/protocol/documents';
 
 export const LIST_VIEW = 'swipes.list';
 export const COUNTS_VIEW = 'swipes.counts';
 export const MATCHES_VIEW = 'swipes.matches';
 export const VIEWS = [LIST_VIEW, COUNTS_VIEW, MATCHES_VIEW] as const;
+// `EditsView`: the tab's greeting text writes and their undo and redo, per greeting (`greetingPart`).
+export const EDITS_VIEW = 'swipes.edits';
 
 const target = v.union([
     v.object({ message: v.pipe(v.string(), v.minLength(1)) }),
@@ -88,6 +91,15 @@ export type ListView = {
 
 export type CountsView = { counts: Record<string, number> };
 
+/** The shared-document part of a card's greeting text, in `EditsView`. */
+export const greetingPart = (avatar: string, id: number) => `${avatar}/${id}`;
+
+/**
+ * `includes`: per greeting part, the newest page edit id its stored text contains. `undo`, `redo`: greeting parts
+ * with steps to undo or redo, next first.
+ */
+export type EditsView = { includes: Record<string, string>; undo: string[]; redo: string[] };
+
 export type MatchesView = {
     query: string;
     matches: Record<string, number[]> | null;
@@ -119,6 +131,12 @@ export const actions = {
         v.object({ op: v.literal('default'), avatar, id, hash }),
         v.object({ op: v.literal('undefault'), avatar, id, hash }),
     ]),
+    // Writes a card greeting's text as a shared document (`documentWrite`; `WriteOutcome`, `same` naming the
+    // duplicated greeting's id).
+    'swipes.write': v.object({ avatar, id, ...documentWrite }),
+    // Undoes or redoes the tab's newest write to the greeting's text, merged over later edits.
+    'swipes.undo': v.object({ avatar, id }),
+    'swipes.redo': v.object({ avatar, id }),
     'swipes.move': v.object({
         nodeId: v.pipe(v.string(), v.minLength(1)),
         side: v.picklist(['before', 'after']),

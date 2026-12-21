@@ -1,4 +1,4 @@
-import type { CountsView, ListView, MatchesView, Target } from './protocol.ts';
+import type { CountsView, EditsView, ListView, MatchesView, Target } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { FIRST_PART, SEARCH_STEP, swipesFeature, itemsOf } from './server.ts';
 import type { Swipe, GreetingChange, Listed, Ports } from './server.ts';
@@ -57,6 +57,9 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
         moves: [] as [string, { after: string } | { first: true }][],
         reject: null as string | null,
         hold: null as Promise<void> | null,
+        // Greeting texts by `avatar/id`, and each text written, by history change id.
+        texts: {} as Record<string, string>,
+        history: [] as string[],
     };
     const ports: Ports = {
         list: async (_c, target) => listed(target),
@@ -86,6 +89,32 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
             state.moves.push([nodeId, insertAt]);
             return { ok: true };
         },
+        editGreeting: async (_c, avatar, id, decide) => {
+            const key = `${avatar}/${id}`;
+            const current = state.texts[key];
+            if (current === undefined) return 'gone';
+            const decided = decide(current);
+            if ('refused' in decided) return decided;
+            const value = String(decided.value);
+            if (value === '') return { blank: true };
+            if (value === current) return { change: null, previous: null, value };
+            const previous = String(state.history.length - 1);
+            state.history.push(current, value);
+            state.texts[key] = value;
+            return { change: String(state.history.length - 1), previous, value };
+        },
+        greetingAround: async (_u, _a, _i, to, from) => {
+            const after = state.history[Number(to)];
+            const before = state.history[Number(from) - 1];
+            return after === undefined || before === undefined ? null : { before, after };
+        },
+        baseOf: (text, changes) =>
+            changes.reduceRight(
+                (base, change) =>
+                    base.slice(0, change.from) + change.deleted + base.slice(change.from + change.insert.length),
+                text,
+            ),
+        mergeApart: (base, current, saved) => (base === current ? saved : null),
     };
     const feature = swipesFeature(ports);
     const context: ActionContext = {
@@ -117,7 +146,8 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
     const sessionClosed = () => {
         feature.sessionClosed(context.session);
     };
-    return { state, act, list, listParts, parts, counts, matches, sessionClosed };
+    const edits = () => feature.views['swipes.edits']!(context) as Promise<EditsView>;
+    return { state, act, list, listParts, parts, counts, matches, edits, sessionClosed };
 }
 
 const swipes = (texts: string[], current = 0): Listed => ({
@@ -612,4 +642,34 @@ test('rejects moving greetings', async () => {
         rejected: expect.any(String),
     });
     expect(w.state.moves).toEqual([]);
+});
+
+test("writes a card greeting's text as a shared document, and undoes the tab's write", async () => {
+    const w = greetingsWorld(['Hi']);
+    w.state.texts['cara.png/0'] = 'Hi';
+    await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
+    await w.list();
+    const write = {
+        avatar: 'cara.png',
+        id: 0,
+        text: 'Hi there',
+        changes: [{ from: 2, to: 2, insert: ' there', deleted: '' }],
+    };
+    const written = await w.act('swipes.write', { ...write, change: 'p/1' });
+    expect('outcome' in written && written.outcome).toEqual({ stored: 'Hi there' });
+    expect(w.state.texts['cara.png/0']).toBe('Hi there');
+    expect(await w.edits()).toEqual({ includes: { 'cara.png/0': 'p/1' }, undo: ['cara.png/0'], redo: [] });
+    const blank = await w.act('swipes.write', {
+        ...write,
+        text: '',
+        changes: [{ from: 0, to: 8, insert: '', deleted: 'Hi there' }],
+        change: 'p/2',
+    });
+    expect('outcome' in blank && blank.outcome).toEqual({ blank: true });
+    await w.act('swipes.undo', { avatar: 'cara.png', id: 0 });
+    expect(w.state.texts['cara.png/0']).toBe('Hi');
+    expect(await w.edits()).toMatchObject({ undo: [], redo: ['cara.png/0'] });
+    expect(await w.act('swipes.write', { ...write, avatar: 'b.png', change: 'p/3' })).toEqual({
+        rejected: 'No card to change.',
+    });
 });

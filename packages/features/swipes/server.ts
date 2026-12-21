@@ -1,6 +1,8 @@
-import { actions, COUNTS_VIEW, LIST_VIEW, MATCHES_VIEW, VIEWS } from './protocol.ts';
+import * as v from 'valibot';
+import { actions, COUNTS_VIEW, EDITS_VIEW, LIST_VIEW, MATCHES_VIEW, VIEWS, greetingPart } from './protocol.ts';
 import type {
     CardView,
+    EditsView,
     GreetingOp,
     Item,
     ListView,
@@ -9,8 +11,11 @@ import type {
     Authorship,
     MacroValues,
 } from './protocol.ts';
-import { contextKey, defineFeature, entity, patch } from '@st/server-ui';
-import type { ActionContext, ActionResult, ViewContext } from '@st/server-ui';
+import { contextKey, defineFeature, entity, patch, sessionState } from '@st/server-ui';
+import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
+import { sharedDocuments, textStepOf } from '@st/server-ui/documents';
+import type { DocumentPorts, History, ReverseReason } from '@st/server-ui/documents';
+import type { DraftChange } from '@st/protocol/documents';
 
 export type Swipe = {
     /** Node id; for an unstored card greeting, the id the page assigns. */
@@ -71,6 +76,42 @@ export type Ports = {
         nodeId: string,
         insertAt: { after: string } | { first: true },
     ): Promise<{ ok: true } | { ok: false; reason: string }>;
+    // A card greeting's text as a shared document (`DocumentPorts`), written with history in the card's greeting
+    // queue, the tab as the actor (`writeGreeting` in src/endpoints/characters.js, `LibraryEngine.greetingChange`).
+    editGreeting(
+        context: ActionContext,
+        avatar: string,
+        id: number,
+        decide: Parameters<DocumentPorts['edit']>[1],
+    ): ReturnType<DocumentPorts['edit']>;
+    greetingAround(
+        user: User,
+        avatar: string,
+        id: number,
+        to: string,
+        from: string,
+    ): ReturnType<DocumentPorts['around']>;
+    // From `src/draft-merge.js`.
+    baseOf(text: string, changes: DraftChange[]): string | null;
+    mergeApart(base: string, current: string, saved: string): string | null;
+};
+
+const history = v.object({
+    undo: v.array(textStepOf(v.string())),
+    redo: v.array(textStepOf(v.string())),
+    includes: v.record(v.string(), v.string()),
+});
+
+const NO_CARD = 'No card to change.';
+// Wording of a greeting write's or reversal's refusal, by reason.
+const REFUSED: Record<Exclude<ReverseReason, 'nothing'> | 'malformed', string> = {
+    missing: 'The character is gone.',
+    gone: 'The greeting is gone.',
+    malformed: 'The changes don’t fit the text.',
+    history: 'That change is no longer in the history.',
+    blank: 'That would leave the greeting empty.',
+    same: 'That would give the greeting the text of another.',
+    changed: 'Changed elsewhere since.',
 };
 
 /** A `swipes.greeting` op without `avatar`. */
@@ -173,6 +214,43 @@ export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] 
 export function swipesFeature(ports: Ports) {
     const openLists = new Map<string, OpenList>();
     const openListOf = (context: ViewContext) => openLists.get(context.session) ?? null;
+
+    const state = sessionState<History<never>>('swipes', history);
+    const documents = sharedDocuments<never>({
+        baseOf: (text, changes) => ports.baseOf(text, changes),
+        mergeApart: (base, current, saved) => ports.mergeApart(base, current, saved),
+        isText: () => true,
+        read: (session) => state.get(session),
+        update: (session, change) =>
+            state.set(session, change(state.get(session) ?? { undo: [], redo: [], includes: {} })),
+    });
+    // The greeting's text, for a card the open list may change; null for any other.
+    const greetingOf = (context: ActionContext, avatar: string, id: number): DocumentPorts | null => {
+        if (openListOf(context)?.cards.has(avatar) !== true) return null;
+        return {
+            edit: (_part, decide) => ports.editGreeting(context, avatar, id, decide),
+            around: (_part, to, from) => ports.greetingAround(context.user, avatar, id, to, from),
+        };
+    };
+    const reverse = (context: ActionContext, { avatar, id }: { avatar: string; id: number }, from: 'undo' | 'redo') =>
+        documents.inLane(context.session, async (): Promise<ActionResult> => {
+            const greeting = greetingOf(context, avatar, id);
+            if (greeting === null) return { rejected: NO_CARD };
+            const done = await documents.reverse(context.session, greeting, greetingPart(avatar, id), from);
+            if ('done' in done) return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW] };
+            if (done.rejected === 'nothing')
+                return { rejected: from === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.' };
+            return { rejected: REFUSED[done.rejected], changed: done.dropped ? [EDITS_VIEW] : [] };
+        });
+
+    const readEdits = async ({ session }: ViewContext): Promise<EditsView> => {
+        const now = state.get(session);
+        return {
+            includes: now?.includes ?? {},
+            undo: documents.newestFirst(now?.undo ?? []),
+            redo: documents.newestFirst(now?.redo ?? []),
+        };
+    };
 
     const empty: ListView = {
         target: null,
@@ -353,7 +431,13 @@ export function swipesFeature(ports: Ports) {
 
     return defineFeature({
         schemas: actions,
-        views: { [LIST_VIEW]: readList, [COUNTS_VIEW]: readCounts, [MATCHES_VIEW]: readMatches },
+        views: {
+            [LIST_VIEW]: readList,
+            [COUNTS_VIEW]: readCounts,
+            [MATCHES_VIEW]: readMatches,
+            [EDITS_VIEW]: readEdits,
+        },
+        state,
         sessionClosed: (session) => void openLists.delete(session),
         actions: {
             'swipes.open': async (context, { target, tokenizer }) => {
@@ -382,7 +466,7 @@ export function swipesFeature(ports: Ports) {
             },
             'swipes.greeting': async (context, { avatar, ...op }) => {
                 const openList = openListOf(context);
-                if (openList === null || !openList.cards.has(avatar)) return { rejected: 'No card to change.' };
+                if (openList === null || !openList.cards.has(avatar)) return { rejected: NO_CARD };
                 if (op.op === 'add' && avatar !== openList.addsTo) return { rejected: 'No card to add to.' };
                 const sent: GreetingChange =
                     op.op === 'edit' && op.text.trim() === '' ? { op: 'delete', id: op.id, hash: op.hash } : op;
@@ -395,6 +479,18 @@ export function swipesFeature(ports: Ports) {
                 }
                 return { ...wrote, outcome: { firstMessage: result.firstMessage } };
             },
+            'swipes.write': (context, { avatar, id, ...payload }) =>
+                documents.inLane(context.session, async (): Promise<ActionResult> => {
+                    const greeting = greetingOf(context, avatar, id);
+                    if (greeting === null) return { rejected: NO_CARD };
+                    const written = await documents.write(context.session, greeting, greetingPart(avatar, id), payload);
+                    if ('rejected' in written) return { rejected: REFUSED[written.rejected] };
+                    const { outcome } = written;
+                    if ('stored' in outcome) return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW], outcome };
+                    return { changed: [], own: 'stale' in outcome ? [LIST_VIEW] : [], outcome };
+                }),
+            'swipes.undo': (context, payload) => reverse(context, payload, 'undo'),
+            'swipes.redo': (context, payload) => reverse(context, payload, 'redo'),
             'swipes.move': async (context, { nodeId, side, target }) => {
                 const openList = openListOf(context);
                 if (!openList || !('message' in openList.target))

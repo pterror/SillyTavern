@@ -72,6 +72,7 @@ import { default_settings as chatCompletionDefaults } from '../public/scripts/ch
 import { readAllSettings } from './settings-store.js';
 import { readCardGreetings } from './first-message-state.js';
 import { changeGreetings, writeGreeting } from './endpoints/characters.js';
+import { baseOf, mergeApart } from './draft-merge.js';
 import { editorGreeting, showEditorGreeting } from './tab-views.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { readTokenizerState } from './connection-state-header.js';
@@ -621,6 +622,22 @@ const swipesPorts = {
         if (!chat) return { ok: false, reason: 'No chat is open.' };
         return chat.store.chats.placeMessage({ tree: chat.tree, node_id: nodeId, insertAt, actor: chat.actor });
     },
+    async editGreeting(context, avatar, id, decide) {
+        const directories = directoriesOf(context.user);
+        const store = await userStore(directories, context.user.handle);
+        const actor = { user: context.user.handle, session: context.session };
+        const edit = /** @type {(current: string) => { value: string } | { refused: string }} */ (/** @type {unknown} */ (decide));
+        const written = await writeGreeting({ directories, store, avatar, id, edit, actor });
+        if (typeof written === 'string' || !('change' in written)) return written;
+        const optional = (/** @type {bigint | null} */ change) => (change === null ? null : String(change));
+        const made = { change: optional(written.change), previous: optional(written.previous), value: written.value };
+        return 'before' in written ? { ...made, before: written.before ?? null } : made;
+    },
+    async greetingAround(user, avatar, id, to, from) {
+        return (await libOf(user)).greetingChange(avatar, id, BigInt(to), BigInt(from));
+    },
+    baseOf: (text, changes) => baseOf(text, changes),
+    mergeApart,
 };
 
 const START_LENGTH = 200;
