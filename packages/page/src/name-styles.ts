@@ -3,15 +3,13 @@ import {
     NAME_INLINE_CLASS,
     NAME_PICTURE_CLASS,
     NAME_PICTURE_PROPERTY,
+    NAME_STYLE_STILL_CLASS,
     fontFaceCss,
     markCss,
     markVisible,
     thingCss,
 } from '@st/protocol/name-styles';
 import type { NameStyles, ResolvedNameStyle, ResolvedMark } from '@st/protocol/name-styles';
-
-// Disables name animations inside the element, as `prefers-reduced-motion` does.
-export const NAME_STYLE_STILL_CLASS = 'name-style-still';
 
 // Keyframes `name-style-<name>`, referenced by styles. Each animates only properties no effect sets and nothing that
 // affects layout, so any motion combines with any effect without moving surrounding text. shimmer and drift animate a

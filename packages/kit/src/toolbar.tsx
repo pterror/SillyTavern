@@ -12,9 +12,9 @@ import { ToggleButton } from './toggle-button.tsx';
 import { component, drawChild } from './view.ts';
 import type { ToolbarItem, ToolbarProps } from './api.ts';
 
-type Toggle = Extract<ToolbarItem, { pressed: boolean }>;
+type Toggle = Extract<ToolbarItem, { onChange: unknown }>;
 type Action = Exclude<ToolbarItem, Toggle>;
-const isToggle = (item: ToolbarItem): item is Toggle => typeof item.pressed === 'boolean';
+const isToggle = (item: ToolbarItem): item is Toggle => item.onChange !== undefined;
 
 // Not an id an app gives: theirs name their tools.
 const MORE = 'kit:more';
@@ -228,16 +228,21 @@ function More(props: { open: boolean; button: (element: HTMLElement) => void }):
 // icon-only or shows a sample.
 function Tool(props: { item: ToolbarItem }): JSX.Element {
     const hidden = () => props.item.iconOnly === true || props.item.sample !== undefined;
+    // interact sets a toggle's aria-pressed; an action's is set here.
     const ref = onButton(() => {
         const item = props.item;
-        const open = isToggle(item) ? undefined : (item as Action).expanded;
-        return { 'aria-expanded': open === undefined ? undefined : String(open) };
+        if (isToggle(item)) return {};
+        const action: Action = item;
+        return {
+            'aria-expanded': action.expanded === undefined ? undefined : String(action.expanded),
+            'aria-pressed': action.pressed === undefined ? undefined : String(action.pressed),
+        };
     });
     return (
         <span
             data-tool={props.item.id}
             data-icon-only={hidden() ? '' : undefined}
-            data-pressed={isToggle(props.item) && props.item.pressed ? '' : undefined}
+            data-pressed={props.item.pressed === true ? '' : undefined}
             ref={ref}
         >
             <Show

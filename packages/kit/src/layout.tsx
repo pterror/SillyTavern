@@ -27,6 +27,11 @@ export const Stack = (props: { children?: Child }): JSX.Element => (
 /** Children in a line that wraps. */
 export const Row = (props: { children?: Child }): JSX.Element => <div data-kit="row">{drawChild(props.children)}</div>;
 
+/** Children as one run of text, wrapping as words do: a sentence holding names. */
+export const Inline = (props: { children?: Child }): JSX.Element => (
+    <span data-kit="inline">{drawChild(props.children)}</span>
+);
+
 /** In a Row: these children, and what follows, go to the end edge. */
 export const Push = (props: { children?: Child }): JSX.Element => (
     <div data-kit="push">{drawChild(props.children)}</div>

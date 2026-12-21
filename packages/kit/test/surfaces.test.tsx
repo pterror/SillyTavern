@@ -1,12 +1,19 @@
 import { createSignal } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
-import { NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS, NAME_STYLE_FORCE_WORD_HOVER_CLASS } from '@st/protocol/name-styles';
+import {
+    NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS,
+    NAME_STYLE_FORCE_WORD_HOVER_CLASS,
+    NAME_STYLE_STILL_CLASS,
+    TRIGGER_MARK_CLASS,
+} from '@st/protocol/name-styles';
 import type { PictureCrop as Crop } from '@st/protocol/name-styles';
 import { data } from '@st/protocol/test-data';
 import { text } from '@st/protocol/text';
+import * as Kit from '../src/index.ts';
 import { NameSample, StyleSample } from '../src/name-sample.tsx';
 import { PictureCrop } from '../src/picture-crop.tsx';
-import { deferred, mount, nameOf, press, settle } from './mount.tsx';
+import { toElement } from '../src/host.ts';
+import { deferred, mount, nameOf, press, settle, view } from './mount.tsx';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -42,6 +49,47 @@ test('NameSample forces its state and the ones below, and draws the declarations
     setState('selected');
     m.translate({});
     expect(name.hasAttribute('data-selected')).toBe(true);
+});
+
+test('a still NameSample stops its motion, the style’s and any drawn over it', () => {
+    const m = mounted(() => (
+        <NameSample
+            name={data('Rogue')}
+            thing="7"
+            still
+            declarations={[
+                { property: 'animation-name', value: 'name-style-breathe' },
+                { property: 'color', value: 'rgb(1, 2, 3)' },
+            ]}
+        />
+    ));
+    const sample = m.host.querySelector('[data-kit=name-sample]')!;
+    const name = m.host.querySelector('[data-thing="7"]') as HTMLElement;
+    expect(sample.classList.contains(NAME_STYLE_STILL_CLASS)).toBe(true);
+    expect(name.style.getPropertyValue('animation-name')).toBe('');
+    expect(name.style.getPropertyValue('color')).toBe('rgb(1, 2, 3)');
+});
+
+test('KeyHighlight marks its words as chat marks a matched key, and a Card draws its title over its line', () => {
+    const m = mounted(() =>
+        toElement(
+            view(Kit.Inline, {
+                children: [
+                    text`Then we go to `,
+                    view(Kit.KeyHighlight, { children: view(Kit.NameSample, { name: data('Rogue'), thing: '7' }) }),
+                    text`.`,
+                    view(Kit.Card, { picture: '/thumb/rogue.png', title: text`Rogue`, meta: text`Character` }),
+                ],
+            }),
+        ),
+    );
+    const mark = m.host.querySelector('[data-kit=key-highlight]')!;
+    expect(mark.classList.contains(TRIGGER_MARK_CLASS)).toBe(true);
+    expect(mark.textContent).toBe('Rogue');
+    expect(m.host.querySelector('[data-kit=inline]')?.textContent).toBe('Then we go to Rogue.RogueCharacter');
+    const picture = m.host.querySelector('[data-kit=card] [data-part=picture]') as HTMLElement;
+    expect(picture.style.getPropertyValue('background-image')).toContain('/thumb/rogue.png');
+    expect(picture.getAttribute('aria-hidden')).toBe('true');
 });
 
 test('StyleSample draws its text in its declarations', () => {

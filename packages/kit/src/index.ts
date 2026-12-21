@@ -14,6 +14,7 @@ import { Help as DrawHelp } from './help.tsx';
 import {
     Form as DrawForm,
     Grid as DrawGrid,
+    Inline as DrawInline,
     Page as DrawPage,
     Push as DrawPush,
     Row as DrawRow,
@@ -25,7 +26,12 @@ import {
 import { LevelRange as DrawLevelRange } from './level-range.tsx';
 import { MenuButton as DrawMenuButton } from './menu-button.tsx';
 import { Name as DrawName } from './name.tsx';
-import { NameSample as DrawNameSample, StyleSample as DrawStyleSample } from './name-sample.tsx';
+import {
+    Card as DrawCard,
+    KeyHighlight as DrawKeyHighlight,
+    NameSample as DrawNameSample,
+    StyleSample as DrawStyleSample,
+} from './name-sample.tsx';
 import { PictureCrop as DrawPictureCrop } from './picture-crop.tsx';
 import { NumberField as DrawNumberField } from './number-field.tsx';
 import { Picker as DrawPicker } from './picker.tsx';
@@ -61,6 +67,7 @@ export { For, Show } from './flow.ts';
 
 export const Stack: typeof Api.Stack = component(DrawStack);
 export const Row: typeof Api.Row = component(DrawRow);
+export const Inline: typeof Api.Inline = component(DrawInline);
 export const Push: typeof Api.Push = component(DrawPush);
 export const Grid: typeof Api.Grid = component(DrawGrid);
 export const Split: typeof Api.Split = component(DrawSplit);
@@ -101,6 +108,8 @@ export const Popover: typeof Api.Popover = component(DrawPopover);
 export const Name: typeof Api.Name = component(DrawName);
 export const NameSample: typeof Api.NameSample = component(DrawNameSample);
 export const StyleSample: typeof Api.StyleSample = component(DrawStyleSample);
+export const KeyHighlight: typeof Api.KeyHighlight = component(DrawKeyHighlight);
+export const Card: typeof Api.Card = component(DrawCard);
 export const PictureCrop: typeof Api.PictureCrop = component(DrawPictureCrop);
 export const UserText: typeof Api.UserText = component(DrawUserText);
 export const UserTextEditor: typeof Api.UserTextEditor = component(DrawUserTextEditor);

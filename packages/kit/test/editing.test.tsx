@@ -364,3 +364,39 @@ test('Toolbar marks a disclosure tool expanded, and lists the tools past its wid
     await vi.waitFor(() => expect(pressed).toHaveBeenCalledWith('Blur'));
     vi.restoreAllMocks();
 });
+
+test('Toolbar announces whether a disclosure tool’s effect is on as pressed, which its press leaves to the app', async () => {
+    const [on, setOn] = createSignal(false);
+    const [open, setOpen] = createSignal(false);
+    const m = mounted(() =>
+        toElement(
+            view(Toolbar, {
+                label: text`Effects`,
+                get items() {
+                    return [
+                        {
+                            id: 'glow',
+                            label: text`Glow`,
+                            pressed: on(),
+                            expanded: open(),
+                            onPress: () => {
+                                setOpen(!open());
+                                setOn(true);
+                            },
+                        },
+                        { id: 'css', label: text`CSS`, onPress: () => undefined },
+                    ];
+                },
+            }),
+        ),
+    );
+    const [glow, css] = [...m.host.querySelectorAll('[role=toolbar] button')] as HTMLElement[];
+    await vi.waitFor(() => expect(glow!.getAttribute('aria-pressed')).toBe('false'));
+    expect(css!.hasAttribute('aria-pressed')).toBe(false);
+    press(glow!, 'Enter');
+    await vi.waitFor(() => expect(glow!.getAttribute('aria-pressed')).toBe('true'));
+    expect(glow!.getAttribute('aria-expanded')).toBe('true');
+    press(glow!, 'Enter');
+    await vi.waitFor(() => expect(glow!.getAttribute('aria-expanded')).toBe('false'));
+    expect(glow!.getAttribute('aria-pressed')).toBe('true');
+});

@@ -256,7 +256,8 @@ export type ToggleButtonProps = {
  * A tool in a `Toolbar`: an action (`onPress`), or, with `pressed`, a pressed or unpressed tool whose press asks
  * `onChange` for the other state. `sample`: drawn in the tool in place of its icon and label (what the tool does,
  * shown); the label still names it, and shows as its tooltip. `expanded`: the action shows or hides a panel, open
- * when true (a disclosure).
+ * when true (a disclosure). An action's `pressed`: whether what it stands for is on (an effect its panel edits),
+ * announced as pressed; its press runs `onPress`, which needn't change it.
  */
 export type ToolbarItem = {
     readonly id: string;
@@ -267,9 +268,10 @@ export type ToolbarItem = {
     readonly sample?: Child;
 } & (
     | {
-          readonly pressed?: undefined;
+          readonly pressed?: boolean | undefined;
           readonly expanded?: boolean | undefined;
           readonly onPress: () => PromiseLike<unknown> | void;
+          readonly onChange?: undefined;
       }
     | { readonly pressed: boolean; readonly onChange: OnChange<boolean> }
 );
@@ -380,6 +382,7 @@ export type NameProps = { name: Data; thing: string };
 /**
  * A name in the name style of `thing` as it looks in `state` (default `rest`). `declarations`: CSS drawn over the style,
  * a change being previewed. `picture`: the URL of the picture shown beside the name where the style shows one.
+ * `still`: its motion stopped, as the user's reduced-motion setting shows it.
  */
 export type NameSampleProps = {
     name: Data;
@@ -387,7 +390,12 @@ export type NameSampleProps = {
     state?: NameStyleState | undefined;
     declarations?: readonly Declaration[] | undefined;
     picture?: string | null | undefined;
+    still?: boolean | undefined;
 };
+/** `children` (words, a name) as chat draws a matched key: in the key highlight, as the user styles it. */
+export type KeyHighlightProps = { children?: Child };
+/** A card as the character list draws one. `picture`: its URL. `title`: a name in its look, or a Text. */
+export type CardProps = { picture: string | null; title: Child; meta?: Text | undefined };
 /** `declarations`: CSS the text is drawn in (a tool's effect, a font). */
 export type StyleSampleProps = { text: Text; declarations: readonly Declaration[] };
 /** `image`: the picture's URL. `value`: the part shown, in fractions of the picture's width and height. */
@@ -472,6 +480,8 @@ export type LinkProps = { label: Text; url: string };
 
 export declare const Stack: (props: Children) => View;
 export declare const Row: (props: Children) => View;
+/** Children as one run of text, wrapping as words do: a sentence holding names. */
+export declare const Inline: (props: Children) => View;
 export declare const Push: (props: Children) => View;
 export declare const Grid: (props: GridProps) => View;
 export declare const Split: (props: SplitProps) => View;
@@ -511,6 +521,8 @@ export declare const Popover: (props: PopoverProps) => View;
 export declare const Name: (props: NameProps) => View;
 export declare const NameSample: (props: NameSampleProps) => View;
 export declare const StyleSample: (props: StyleSampleProps) => View;
+export declare const KeyHighlight: (props: KeyHighlightProps) => View;
+export declare const Card: (props: CardProps) => View;
 export declare const PictureCrop: (props: PictureCropProps) => View;
 export declare const UserText: (props: UserTextProps) => View;
 export declare const UserTextEditor: (props: UserTextEditorProps) => View;

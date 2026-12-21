@@ -58,6 +58,8 @@ export const NAME_STYLE_SELECTED_ATTRIBUTE = 'data-selected';
 // On an ancestor of names, forces `messageHover` / `wordHover` (used by the Look screen's scenes and state preview).
 export const NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS = 'name-style-force-message-hover';
 export const NAME_STYLE_FORCE_WORD_HOVER_CLASS = 'name-style-force-word-hover';
+// On an ancestor of names, stops their motion, as `prefers-reduced-motion` does.
+export const NAME_STYLE_STILL_CLASS = 'name-style-still';
 
 export const nameStyleClass = (thing: string): string => `name-style-${thing}`;
 

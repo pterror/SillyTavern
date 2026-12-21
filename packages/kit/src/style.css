@@ -937,6 +937,41 @@
         align-items: center;
     }
 
+    [data-kit='inline'] {
+        display: block;
+        line-height: 1.6;
+    }
+
+    [data-kit='inline'] [data-kit='name-sample'] {
+        display: inline;
+    }
+
+    [data-kit='card'] {
+        display: inline-flex;
+        gap: var(--st-space-2);
+        padding: var(--st-space-2);
+        border: 1px solid var(--st-border);
+        border-radius: var(--st-radius);
+        background: var(--st-raised);
+    }
+
+    [data-kit='card'] [data-part='picture'] {
+        flex: none;
+        inline-size: calc(var(--st-line) * 2);
+        block-size: calc(var(--st-line) * 2);
+        border-radius: var(--st-radius);
+        background: var(--st-control) center / cover no-repeat;
+    }
+
+    [data-kit='card'] [data-part='text'] {
+        display: flex;
+        flex-direction: column;
+    }
+
+    [data-kit='card'] [data-part='meta'] {
+        color: var(--st-muted);
+    }
+
     [data-kit='picture-crop'] {
         display: flex;
         flex-direction: column;

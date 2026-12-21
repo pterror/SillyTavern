@@ -8,11 +8,25 @@ export const press = (element: Element, key: string, init: KeyboardEventInit = {
     flush();
 };
 
+/**
+ * Replaces the text of a field with `typed`. An editable element (a `TextEditor`) takes it as the platform reports
+ * typing over a selection of all its text, `beforeinput`; it is sent once focus leaves (`blur()`).
+ */
 export const type = (element: Element, typed: string): void => {
     const field = element as HTMLInputElement;
     field.focus();
-    field.value = typed;
-    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: typed }));
+    if (field.isContentEditable || field.getAttribute('contenteditable') === 'true') {
+        const all = document.createRange();
+        all.selectNodeContents(field);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(all);
+        field.dispatchEvent(
+            new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: typed }),
+        );
+    } else {
+        field.value = typed;
+        field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: typed }));
+    }
     flush();
 };
 

@@ -9,13 +9,16 @@ import {
     NAME_STYLE_SCOPE_CLASS,
     NAME_STYLE_SELECTED_ATTRIBUTE,
     NAME_STYLE_STATES,
+    NAME_STYLE_STILL_CLASS,
+    TRIGGER_MARK_CLASS,
     nameClass,
     namePictureClass,
     nameStyleBoxClass,
 } from '@st/protocol/name-styles';
 import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
 import { TextView } from './text.tsx';
-import type { NameSampleProps, StyleSampleProps } from './api.ts';
+import { drawChild } from './view.ts';
+import type { CardProps, KeyHighlightProps, NameSampleProps, StyleSampleProps } from './api.ts';
 
 // Each forced state also shows the layers below it, as the name style sheet's selectors stack them.
 const forced = (state: NameStyleState): string => {
@@ -48,12 +51,19 @@ export function StyleSample(props: StyleSampleProps): JSX.Element {
     );
 }
 
+const moves = (declaration: Declaration) => declaration.property.startsWith('animation');
+
 /**
  * A name in its name style as it looks in `state`, whatever the pointer and focus do; `declarations` are drawn over
- * the style (a change being previewed), and `picture` beside the name on the sides the style shows it.
+ * the style (a change being previewed), and `picture` beside the name on the sides the style shows it. `still`: its
+ * motion stopped, as reduced motion shows it.
  */
 export function NameSample(props: NameSampleProps): JSX.Element {
     const state = () => props.state ?? 'rest';
+    const classes = () =>
+        [NAME_STYLE_SCOPE_CLASS, forced(state()), props.still === true ? NAME_STYLE_STILL_CLASS : '']
+            .filter(Boolean)
+            .join(' ');
     const pictureStyle = () =>
         props.picture === undefined || props.picture === null
             ? undefined
@@ -67,9 +77,14 @@ export function NameSample(props: NameSampleProps): JSX.Element {
             />
         </Show>
     );
-    const name = inlineStyle(() => props.declarations ?? []);
+    const name = inlineStyle(() => (props.declarations ?? []).filter((each) => props.still !== true || !moves(each)));
     return (
-        <span data-kit="name-sample" data-state={state()} class={`${NAME_STYLE_SCOPE_CLASS} ${forced(state())}`}>
+        <span
+            data-kit="name-sample"
+            data-state={state()}
+            data-still={props.still === true ? '' : undefined}
+            class={classes()}
+        >
             <span class={`${NAME_BOX_CLASS} ${nameStyleBoxClass(props.thing)}`}>
                 <Picture side="before" />
                 <span
@@ -85,3 +100,31 @@ export function NameSample(props: NameSampleProps): JSX.Element {
         </span>
     );
 }
+
+/** What chat draws as a matched key: `children` in the key highlight, as the user styles it. */
+export const KeyHighlight = (props: KeyHighlightProps): JSX.Element => (
+    <span data-kit="key-highlight" class={TRIGGER_MARK_CLASS}>
+        {drawChild(props.children)}
+    </span>
+);
+
+/** A card as the character list draws one: its picture, its title (a name in its look), and a line under it. */
+export const Card = (props: CardProps): JSX.Element => (
+    <span data-kit="card" class={NAME_STYLE_SCOPE_CLASS}>
+        <span
+            data-part="picture"
+            style={props.picture === null ? undefined : { 'background-image': `url(${JSON.stringify(props.picture)})` }}
+            aria-hidden="true"
+        />
+        <span data-part="text">
+            <span data-part="title">{drawChild(props.title)}</span>
+            <Show when={props.meta}>
+                {(meta) => (
+                    <span data-part="meta">
+                        <TextView text={meta()} />
+                    </span>
+                )}
+            </Show>
+        </span>
+    </span>
+);
