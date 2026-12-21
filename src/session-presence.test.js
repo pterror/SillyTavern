@@ -119,6 +119,9 @@ for (const kind of ENGINE_KINDS) {
             assert.equal(forked.ok, true);
             assert.deepEqual(await chats.pointer(forked.session), { tree: t, at: null });
             assert.equal(await shown(forked.session), 'Welcome back');
+            await chats.deleteSession(S1);
+            await chats.deleteSession(forked.session);
+            assert.equal(await shown(S2), 'Welcome back', 'a new tab after the choosing tab closed');
         } finally {
             await store.close();
         }

@@ -366,15 +366,18 @@ for (const [kind, engine] of Object.entries(testEngines())) {
 
         await chats.chooseCardGreeting({ tree: t, greeting: { card: t, id: 9 }, actor });
         const [session] = await store.chatQuery('ids', { space: 1, keys: [actor.session] });
-        assert.deepEqual(await chats.cardChoice(session, t), { card: t, id: 9, epoch: 0 });
+        assert.deepEqual(await chats.cardChoice(t, { session, user: null }), { card: t, id: 9, epoch: 0 });
         assert.equal(await displayedGreeting(), 'Greeting 3');
-        assert.equal(await displayedGreeting(card, { user: actor.user }), 'Greeting 2');
+        assert.equal(await displayedGreeting(card, { user: actor.user }), 'Greeting 3', 'a viewer with no session sees the user\'s choice');
         assert.equal(await displayedGreeting(cardOf(['Greeting 3, edited', 'Greeting 1'], [9, 5], 5)), 'Greeting 3, edited');
         assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2'], [5, 7], 7)), 'Greeting 2');
         assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 5, 1)), 'Greeting 1', 'greeting choice holds until default changes');
 
+        await storeCardGreetings(store, ivy, card);
+        await chats.chooseCardGreeting({ tree: t, greeting: { card: t, id: 9 }, actor });
+        assert.equal(await displayedGreeting(), 'Greeting 3');
         await chats.goTo({ tree: t, node_id: null, actor });
-        assert.equal(await chats.cardChoice(session, t), null);
+        assert.equal(await chats.cardChoice(t, { session, user: null }), null);
         assert.equal(await displayedGreeting(), 'Greeting 2');
 
         const [said] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [{ name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:09:00.000Z', mes: 'hello', extra: {} }], actor })).node_ids;

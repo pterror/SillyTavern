@@ -398,21 +398,15 @@ pub fn history_step(view: &View, s: u64, back: bool) -> Result<Js, StoreError> {
     })
 }
 
-pub fn greeting_choice(view: &View, s: u64, tree: u64, card: Option<u64>) -> Result<Js, StoreError> {
-    Ok(sessions::greeting_choice(view, s, tree, card)?.map_or(Js::Null, |i| Js::Num(i as f64)))
-}
-
-/// Session `s`'s greeting choice in `tree` as `{ card, index }`, `card` null for the tree's own character. Null if
-/// none.
-pub fn greeting_chosen(view: &View, s: u64, tree: u64) -> Result<Js, StoreError> {
-    Ok(
-        sessions::greeting_chosen_in(view, s, tree)?.map_or(Js::Null, |(card, index)| {
-            Js::Obj(vec![
-                ("card", opt_big(card)),
-                ("index", Js::Num(index as f64)),
-            ])
-        }),
-    )
+/// The card greeting selected at `tree`'s root for session `s` and user `u` (`sessions::selected`) as
+/// `{ card, index }`; null when what holds there is a stored opening, or nothing does.
+pub fn root_greeting(view: &View, tree: u64, s: Option<u64>, u: Option<u64>) -> Result<Js, StoreError> {
+    Ok(match sessions::selected(view, s, u, Fork::Root(tree))? {
+        Some(sessions::Chosen::Greeting { card, index }) => {
+            Js::Obj(vec![("card", Js::Big(card)), ("index", Js::Num(index as f64))])
+        }
+        _ => Js::Null,
+    })
 }
 
 fn order_page(list: Vec<(u64, u64)>) -> Js {
@@ -427,37 +421,19 @@ pub fn recent(view: &View, before: Option<u64>, limit: usize) -> Result<Js, Stor
     Ok(order_page(sessions::recent(view, before, limit)?))
 }
 
-/// One page of `{ session, tree }` pairs that have a greeting choice, ordered by (session, tree), after `after`.
-pub fn greeting_choosers(view: &View, after: Option<(u64, u64)>, limit: usize) -> Result<Js, StoreError> {
-    let p = key::of(sessions::GREETING_CHOICE);
-    let end = key::prefix_end(&p);
-    let mut start = match after {
-        Some((s, t)) => key::ids(sessions::GREETING_CHOICE, s, t + 1),
-        None => p.clone(),
-    };
-    let mut out: Vec<(u64, u64)> = Vec::new();
-    while out.len() < limit {
-        let page = view.scan(&start, &end, 256)?;
-        let full = page.len() == 256;
-        for (k, _) in &page {
-            let mut at = p.len();
-            let bad = || StoreError::Entry("a greeting choice key doesn't decode".into());
-            let pair = (get_u64(k, &mut at).ok_or_else(bad)?, get_u64(k, &mut at).ok_or_else(bad)?);
-            if out.last() != Some(&pair) && out.len() < limit {
-                out.push(pair);
-            }
-        }
-        match page.last() {
-            Some(_) if full && out.len() < limit => {
-                let &(s, t) = out.last().expect("a full page holds a pair");
-                start = key::ids(sessions::GREETING_CHOICE, s, t + 1);
-            }
-            _ => break,
-        }
-    }
+/// `sessions::former_greeting_choices` as `{ session, tree, card, index }`, `card` null for the tree's own character.
+pub fn former_greeting_choices(view: &View) -> Result<Js, StoreError> {
     Ok(Js::Arr(
-        out.into_iter()
-            .map(|(s, t)| Js::Obj(vec![("session", Js::Big(s)), ("tree", Js::Big(t))]))
+        sessions::former_greeting_choices(view)?
+            .into_iter()
+            .map(|(_, s, tree, card, index)| {
+                Js::Obj(vec![
+                    ("session", Js::Big(s)),
+                    ("tree", Js::Big(tree)),
+                    ("card", opt_big(card)),
+                    ("index", Js::Num(index as f64)),
+                ])
+            })
             .collect(),
     ))
 }

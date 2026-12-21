@@ -957,28 +957,8 @@ export class ChatEngine {
             const sid = /** @type {bigint} */ (ids.session);
             if (at.length > 0) records.push({ kind: 'sessionFork', session: sid, from: state.id, user: ids.user, ...at, time: this.now() });
             await this.store.commit(records);
-            if (at.length > 0) await this.carryGreetingChoice(state.id, sid, ids.user);
             return { ok: true, session };
         });
-    }
-
-    /**
-     * Gives fork `to`, if it is at a tree's root, `from`'s greeting choice there: `sessionFork` copies the place but
-     * not the choice, which the store keeps per session.
-     * @param {bigint} from
-     * @param {bigint} to
-     * @param {bigint} user
-     */
-    async carryGreetingChoice(from, to, user) {
-        const [now] = await this.store.chatQuery('sessions', { ids: [to] });
-        if (!now || now.tree === null || now.at !== null) return;
-        const tree = now.tree;
-        const chosen = await this.store.chatQuery('greetingChosen', { session: from, tree });
-        if (chosen === null || chosen === undefined) return;
-        const index = Number(chosen.index);
-        await this.store.commit([chosen.card === null
-            ? { kind: 'greetingChoice', session: to, user, tree, index }
-            : { kind: 'memberGreetingChoice', session: to, user, tree, card: BigInt(chosen.card), index }]);
     }
 
     /**
@@ -1289,7 +1269,7 @@ export class ChatEngine {
         const { user, session } = await this.knownActorIds(actor);
         const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         const landingNode = lands === null ? undefined : (await this.store.chatQuery('path', { tree, at: lands }))[0];
-        const chosen = lands === null && session !== null ? await this.cardChoice(session, tree) : null;
+        const chosen = lands === null ? await this.cardChoice(tree, { session, user }) : null;
         const head = await this.openings(tree, { ids: landingNode === undefined ? [] : [landingNode], greeting: chosen });
         let defaultIndex = -1;
         if (lands !== null) {
@@ -1310,18 +1290,19 @@ export class ChatEngine {
     }
 
     /**
-     * Stored as `epoch * 2^32 + id + 1` (0 = tree default); a choice is void once its card's default epoch changes.
-     * The tree's own character's greeting is stored per tree (`greetingChoice`), a group member's per member
-     * (`memberGreetingChoice`).
-     * @param {bigint} session
+     * The card greeting selected at the tree's root: the session's selection, else the user's, else anyone's, as for
+     * any message's replies (`rootGreeting`). Stored as `epoch * 2^32 + id + 1` (0 = tree default); a choice no
+     * longer holds once its greeting leaves its card or its card's default epoch changes.
      * @param {bigint} tree
-     * @returns {Promise<(GreetingRef & { epoch: number }) | null>} null for the default
+     * @param {{ session: bigint | null, user: bigint | null }} who
+     * @returns {Promise<(GreetingRef & { epoch: number }) | null>} null for the default, or when a stored opening or
+     *   nothing is selected there
      */
-    async cardChoice(session, tree) {
-        const chosen = await this.store.chatQuery('greetingChosen', { session, tree });
+    async cardChoice(tree, { session, user }) {
+        const chosen = await this.store.chatQuery('rootGreeting', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         const value = chosen === null || chosen === undefined ? 0 : Number(chosen.index);
         if (value === 0) return null;
-        return { card: chosen.card === null ? tree : BigInt(chosen.card), id: (value % EPOCH) - 1, epoch: Math.floor(value / EPOCH) };
+        return { card: BigInt(chosen.card), id: (value % EPOCH) - 1, epoch: Math.floor(value / EPOCH) };
     }
 
     /**
@@ -2273,7 +2254,7 @@ export class ChatEngine {
     async choiceRecords(tree, greeting, epoch, user, session) {
         const [now] = await this.store.chatQuery('sessions', { ids: [session] });
         const atRoot = !!now && now.tree === tree && now.at === null;
-        const chosen = now ? await this.cardChoice(session, tree) : null;
+        const chosen = now ? await this.cardChoice(tree, { session, user }) : null;
         if (atRoot && (chosen === null ? greeting === null : greeting !== null && chosen.card === greeting.card && chosen.id === greeting.id && chosen.epoch === epoch)) return [];
         const index = greetingChoice(greeting?.id ?? null, epoch);
         return [

@@ -226,6 +226,20 @@ pub fn card(view: &View, c: u64) -> Result<Card, StoreError> {
     Ok(Card { id: c, items, valued, default, default_at, default_rank, epoch })
 }
 
+/// Whether a greeting choice `index` (`epoch * 2^32 + id + 1`, 0 for the tree's default) of card `c` still holds: its
+/// greeting is on the card with text and the card's default hasn't changed since (`greeting_default_epoch`).
+pub fn choice_holds(view: &View, c: u64, index: u64) -> Result<bool, StoreError> {
+    if index == 0 {
+        return Ok(true);
+    }
+    let Some(i) = (index % GROUP_SPAN).checked_sub(1) else {
+        return Ok(false);
+    };
+    let epoch = index / GROUP_SPAN;
+    Ok(kind_of(view, c, i, &Written::default())? != Kind::Gone
+        && json_number(view, c, &FieldRef::Code(DEFAULT_EPOCH))?.unwrap_or(0) == epoch)
+}
+
 /// Greeting at 0-based rank `r` among the card's, with its `Kind`.
 pub fn greeting_at(view: &View, card: &Card, r: u64) -> Result<Option<(u64, Kind)>, StoreError> {
     if let Some(d) = card.default {

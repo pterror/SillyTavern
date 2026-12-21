@@ -2838,24 +2838,10 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             };
             Box::new(move |s| s.chat_query(|v| cr::draft(v, owner)).map(JsTree))
         }
-        "greetingChoosers" => {
-            let after = match (opt_integer(a, "afterSession")?, opt_integer(a, "afterTree")?) {
-                (Some(s), Some(t)) => Some((s, t)),
-                _ => None,
-            };
-            let limit = limit(a)?;
-            Box::new(move |s| s.chat_query(|v| cr::greeting_choosers(v, after, limit)).map(JsTree))
-        }
-        "greetingChoice" => {
-            let (ses, tree, card) = (req_integer(a, "session")?, req_integer(a, "tree")?, opt_integer(a, "card")?);
-            Box::new(move |s| {
-                s.chat_query(|v| cr::greeting_choice(v, ses, tree, card))
-                    .map(JsTree)
-            })
-        }
-        "greetingChosen" => {
-            let (ses, tree) = (req_integer(a, "session")?, req_integer(a, "tree")?);
-            Box::new(move |s| s.chat_query(|v| cr::greeting_chosen(v, ses, tree)).map(JsTree))
+        "formerGreetingChoices" => Box::new(move |s| s.chat_query(cr::former_greeting_choices).map(JsTree)),
+        "rootGreeting" => {
+            let (tree, ses, user) = (req_integer(a, "tree")?, opt_integer(a, "session")?, opt_integer(a, "user")?);
+            Box::new(move |s| s.chat_query(|v| cr::root_greeting(v, tree, ses, user)).map(JsTree))
         }
         "recent" => {
             let (before, limit) = (opt_integer(a, "before")?, limit(a)?);

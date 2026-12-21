@@ -61,7 +61,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 2, actor: a }), { ok: true, node_id: null });
         assert.equal((await chats.pointer(a.session))?.at ?? null, null);
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
-        assert.equal((await chats.cardChoice(session, t))?.id, 9, 'cardChoice is unstored greeting');
+        assert.equal((await chats.cardChoice(t, { session, user: null }))?.id, 9, 'cardChoice is unstored greeting');
 
         assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 1, actor: a }), { ok: true, node_id: id['Greeting 2'] });
         assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b1', 0, 2]], 'opening shows most recent line');

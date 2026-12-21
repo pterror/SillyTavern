@@ -9,7 +9,7 @@ use crate::log::format::{FieldRef, Record, Value};
 use crate::search::{self, Scope};
 
 use super::order::{self, List, Where, Writes};
-use super::sessions::{self, Fork};
+use super::sessions::{self, Chosen, Fork};
 
 pub const MES: u64 = 1;
 pub const IS_USER: u64 = 2;
@@ -515,7 +515,7 @@ impl Deriver for MessageAppend {
                 Some(p) => Fork::Message(p),
                 None => Fork::Root(owner),
             };
-            sessions::chosen(view, out, s, u, f, m, at, false)?;
+            sessions::chosen(view, out, s, u, f, Chosen::Message(m), at, false)?;
         }
         let mut w = Writes::new(view);
         let list = match parent {
@@ -1654,43 +1654,32 @@ impl Deriver for SessionFork {
     }
 }
 
+/// `greetingChoice` (a greeting of the tree's own character) and `memberGreetingChoice` (of member `card` in a group's
+/// tree): a fork selection at the tree's root naming a card greeting not stored as an opening.
 pub struct GreetingChoice;
 
-impl Deriver for GreetingChoice {
-    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (s, u, tree, index) = (id(rec, 0), id(rec, 1), id(rec, 2), id(rec, 3));
-        sessions::check_actor(view, Some(s), Some(u))?;
-        sessions::greeting_chosen(view, out, s, tree, None, index, at)
-    }
-
-    fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        sessions::greeting_choice_live(view, id(rec, 0), id(rec, 2), None, pos)
-    }
-
-    fn repoint(
-        &self,
-        rec: &Record,
-        from: u64,
-        to: Loc,
-        view: &View,
-        out: &mut Out,
-    ) -> Result<(), StoreError> {
-        sessions::greeting_choice_repoint(view, out, id(rec, 0), id(rec, 2), None, from, to)
+/// `(session, tree, card, index)`; the card is the tree's own for `greetingChoice`, which names none.
+fn greeting_choice_of(rec: &Record) -> (u64, u64, Option<u64>, u64) {
+    if rec.kind.name == "memberGreetingChoice" {
+        (id(rec, 0), id(rec, 2), Some(id(rec, 3)), id(rec, 4))
+    } else {
+        (id(rec, 0), id(rec, 2), None, id(rec, 3))
     }
 }
 
-/// Like `greetingChoice`, for a group tree: which of member `card`'s greetings session `s` shows.
-pub struct MemberGreetingChoice;
-
-impl Deriver for MemberGreetingChoice {
+impl Deriver for GreetingChoice {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (s, u, tree, card, index) = (id(rec, 0), id(rec, 1), id(rec, 2), id(rec, 3), id(rec, 4));
+        let (s, tree, card, index) = greeting_choice_of(rec);
+        let u = id(rec, 1);
         sessions::check_actor(view, Some(s), Some(u))?;
-        sessions::greeting_chosen(view, out, s, tree, Some(card), index, at)
+        let chosen = Chosen::Greeting { card: card.unwrap_or(tree), index };
+        sessions::chosen(view, out, s, u, Fork::Root(tree), chosen, at, true)?;
+        sessions::activity(view, out, s, tree, at.pos)
     }
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        sessions::greeting_choice_live(view, id(rec, 0), id(rec, 2), Some(id(rec, 3)), pos)
+        let (s, tree, card, _) = greeting_choice_of(rec);
+        Ok(sessions::selection_live(view, rec, pos)? || sessions::greeting_choice_live(view, s, tree, card, pos)?)
     }
 
     fn repoint(
@@ -1701,7 +1690,9 @@ impl Deriver for MemberGreetingChoice {
         view: &View,
         out: &mut Out,
     ) -> Result<(), StoreError> {
-        sessions::greeting_choice_repoint(view, out, id(rec, 0), id(rec, 2), Some(id(rec, 3)), from, to)
+        let (s, tree, card, _) = greeting_choice_of(rec);
+        sessions::selection_repoint(view, out, rec, from, to)?;
+        sessions::greeting_choice_repoint(view, out, s, tree, card, from, to)
     }
 }
 
@@ -1722,7 +1713,7 @@ impl Deriver for ForkSelection {
                 "message {reply} isn't a reply at that fork"
             )));
         }
-        sessions::chosen(view, out, s, u, f, reply, at, true)?;
+        sessions::chosen(view, out, s, u, f, Chosen::Message(reply), at, true)?;
         sessions::activity(view, out, s, tree, at.pos)
     }
 
@@ -1814,8 +1805,7 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
         "sessionFork" => &SessionFork,
         "userPosition" => &UserPosition,
         "currentChat" | "conversationName" | "conversationActive" => &Retired,
-        "greetingChoice" => &GreetingChoice,
-        "memberGreetingChoice" => &MemberGreetingChoice,
+        "greetingChoice" | "memberGreetingChoice" => &GreetingChoice,
         "forkSelection" => &ForkSelection,
         "messageAppend" => &MessageAppend,
         "messageDelete" => &MessageDelete,

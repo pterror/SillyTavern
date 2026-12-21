@@ -55,7 +55,7 @@ async function fresh(engine) {
     const under = async (/** @type {string | null} */ node) => chats.externalIds(await chats.children(t, node === null ? null : (await chats.messageIds([node]))[0]));
     const chosen = async () => {
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
-        return chats.cardChoice(session, t);
+        return chats.cardChoice(t, { session, user: null });
     };
     return { store, chats, t, id, send, visiblePath, textOf, edit, under, chosen };
 }

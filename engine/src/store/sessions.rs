@@ -192,6 +192,35 @@ pub fn fork_key(structure: u64, who: Option<u64>, f: Fork) -> Vec<u8> {
     k
 }
 
+/// What a fork selection names: a reply, or at a tree's root a card greeting not stored as an opening (`index` as
+/// `openings::choice_holds` reads it; `card` is the tree's own character or a group member).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chosen {
+    Message(u64),
+    Greeting { card: u64, index: u64 },
+}
+
+/// A fork selection entry: `[reply, owner pos + 1, owner len]`, or `[card, index, owner pos + 1, owner len]` for a
+/// greeting; owner pos + 1 is 0 when no record owns it.
+fn selection_bytes(c: Chosen, rp: u64, rl: u64) -> Vec<u8> {
+    match c {
+        Chosen::Message(m) => varints(&[m, rp, rl]),
+        Chosen::Greeting { card, index } => varints(&[card, index, rp, rl]),
+    }
+}
+
+fn parse_selection(b: &[u8]) -> Result<(Chosen, u64, u64), StoreError> {
+    if let Ok([m, rp, rl]) = parse_varints::<3>(b) {
+        return Ok((Chosen::Message(m), rp, rl));
+    }
+    let [card, index, rp, rl] = parse_varints::<4>(b)?;
+    Ok((Chosen::Greeting { card, index }, rp, rl))
+}
+
+pub fn selection(view: &View, k: &[u8]) -> Result<Option<(Chosen, u64, u64)>, StoreError> {
+    view.get(k)?.map(|b| parse_selection(&b)).transpose()
+}
+
 pub fn tree_of(view: &View, m: u64) -> Result<u64, StoreError> {
     Ok(id(&require_message(view, m)?.1, APPEND_OWNER))
 }
@@ -255,23 +284,41 @@ fn is_reply_at(view: &View, reply: u64, f: Fork) -> Result<bool, StoreError> {
     })
 }
 
-pub fn followed(
-    view: &View,
-    s: Option<u64>,
-    u: Option<u64>,
-    f: Fork,
-) -> Result<Option<u64>, StoreError> {
+/// The session's, else the user's, else anyone's selection at `f` that still holds: a reply still at `f`, or a card
+/// greeting still on its card under the same default. None if none holds.
+pub fn selected(view: &View, s: Option<u64>, u: Option<u64>, f: Fork) -> Result<Option<Chosen>, StoreError> {
     let tiers = [
         s.map(|s| fork_key(FORK_SESSION, Some(s), f)),
         u.map(|u| fork_key(FORK_USER, Some(u), f)),
         Some(fork_key(FORK_ANY, None, f)),
     ];
     for k in tiers.into_iter().flatten() {
-        if let Some([reply, _, _]) = get_vals::<3>(view, &k)?
-            && is_reply_at(view, reply, f)?
-        {
-            return Ok(Some(reply));
+        let holds = match selection(view, &k)? {
+            Some((c @ Chosen::Message(reply), _, _)) => is_reply_at(view, reply, f)?.then_some(c),
+            Some((c @ Chosen::Greeting { card, index }, _, _)) => {
+                super::openings::choice_holds(view, card, index)?.then_some(c)
+            }
+            None => None,
+        };
+        if holds.is_some() {
+            return Ok(holds);
         }
+    }
+    Ok(None)
+}
+
+/// The reply shown at `f`: the selected one, else the newest. None when a card greeting is selected at the root,
+/// since the line then starts at a greeting not stored.
+pub fn followed(
+    view: &View,
+    s: Option<u64>,
+    u: Option<u64>,
+    f: Fork,
+) -> Result<Option<u64>, StoreError> {
+    match selected(view, s, u, f)? {
+        Some(Chosen::Message(reply)) => return Ok(Some(reply)),
+        Some(Chosen::Greeting { .. }) => return Ok(None),
+        None => {}
     }
     match f {
         Fork::Message(m) => order::last(view, List::children(m)),
@@ -717,7 +764,7 @@ pub fn chosen(
     s: u64,
     u: u64,
     f: Fork,
-    reply: u64,
+    c: Chosen,
     at: Loc,
     owned: bool,
 ) -> Result<(), StoreError> {
@@ -729,8 +776,10 @@ pub fn chosen(
     let (rp, rl) = if owned { (at.pos + 1, at.len) } else { (0, 0) };
     let mut replaced = Vec::new();
     for k in &keys {
-        if let Some([old, op, ol]) = get_vals::<3>(view, k)? {
-            out.del(chosen_key(old, k));
+        if let Some((old, op, ol)) = selection(view, k)? {
+            if let Chosen::Message(old) = old {
+                out.del(chosen_key(old, k));
+            }
             if op > 0 {
                 replaced.push(Loc {
                     pos: op - 1,
@@ -738,8 +787,10 @@ pub fn chosen(
                 });
             }
         }
-        out.put(k.clone(), varints(&[reply, rp, rl]));
-        out.put(chosen_key(reply, k), Vec::new());
+        out.put(k.clone(), selection_bytes(c, rp, rl));
+        if let Chosen::Message(reply) = c {
+            out.put(chosen_key(reply, k), Vec::new());
+        }
     }
     for l in replaced {
         if !still_chosen(view, l, &keys)? {
@@ -1029,8 +1080,9 @@ pub fn step_repoint(
     Ok(())
 }
 
-/// Key of a session's opening choice in a tree: a greeting of the tree's own character (`card` None) or of member
-/// `card` in a group's tree. A session has one choice per tree; each replaces the previous.
+/// Key of a session's greeting choice in a tree as stores kept it before fork selections named greetings, until
+/// scripts/convert-greeting-choices.mjs is retired: a greeting of the tree's own character (`card` None) or of member
+/// `card`. The entry is `[index, record pos, record len]`; nothing writes one now.
 fn greeting_choice_key(s: u64, tree: u64, card: Option<u64>) -> Vec<u8> {
     let mut k = key::ids(GREETING_CHOICE, s, tree);
     if let Some(c) = card {
@@ -1039,65 +1091,30 @@ fn greeting_choice_key(s: u64, tree: u64, card: Option<u64>) -> Vec<u8> {
     k
 }
 
-pub fn greeting_choice(
-    view: &View,
-    s: u64,
-    tree: u64,
-    card: Option<u64>,
-) -> Result<Option<u64>, StoreError> {
-    Ok(get_vals::<3>(view, &greeting_choice_key(s, tree, card))?.map(|[i, _, _]| i))
-}
+/// `(record pos, session, tree, card, index)`.
+pub type FormerGreetingChoice = (u64, u64, u64, Option<u64>, u64);
 
-pub fn greeting_chosen(
-    view: &View,
-    out: &mut Out,
-    s: u64,
-    tree: u64,
-    card: Option<u64>,
-    index: u64,
-    at: Loc,
-) -> Result<(), StoreError> {
-    let k = greeting_choice_key(s, tree, card);
-    let p = key::ids(GREETING_CHOICE, s, tree);
-    for (had, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-        let [_, rp, rl] = parse_varints::<3>(&v)?;
-        dead(out, Loc { pos: rp, len: rl });
-        if had != k {
-            out.del(had);
-        }
-    }
-    out.put(k, varints(&[index, at.pos, at.len]));
-    activity(view, out, s, tree, at.pos)
-}
-
-/// `(card, index)` of the session's choice in a tree (`card` None: the tree's own character). Older stores may hold
-/// one choice per member; the latest wins.
-pub fn greeting_chosen_in(
-    view: &View,
-    s: u64,
-    tree: u64,
-) -> Result<Option<(Option<u64>, u64)>, StoreError> {
-    let p = key::ids(GREETING_CHOICE, s, tree);
-    let mut latest: Option<(u64, Option<u64>, u64)> = None;
+/// Every choice kept by `greeting_choice_key`, oldest record first.
+pub fn former_greeting_choices(view: &View) -> Result<Vec<FormerGreetingChoice>, StoreError> {
+    let p = key::of(GREETING_CHOICE);
+    let mut found = Vec::new();
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let [index, rp, _] = parse_varints::<3>(&v)?;
-        let card = if k.len() == p.len() {
+        let mut at = p.len();
+        let s = get_u64(&k, &mut at).ok_or_else(|| bad("greeting choice key"))?;
+        let tree = get_u64(&k, &mut at).ok_or_else(|| bad("greeting choice key"))?;
+        let card = if at == k.len() {
             None
         } else {
-            let mut at = p.len();
-            Some(
-                crate::keyspace::val::get_u64(&k, &mut at)
-                    .ok_or_else(|| bad("opening choice card"))?,
-            )
+            Some(get_u64(&k, &mut at).ok_or_else(|| bad("greeting choice key"))?)
         };
-        if latest.is_none_or(|(pos, _, _)| rp > pos) {
-            latest = Some((rp, card, index));
-        }
+        found.push((rp, s, tree, card, index));
     }
-    Ok(latest.map(|(_, card, index)| (card, index)))
+    found.sort();
+    Ok(found)
 }
 
-/// Removes all of the session's opening choices in the tree, its own and each member's.
+/// Removes the session's choices in the tree kept by `greeting_choice_key`.
 fn clear_greeting_choice(view: &View, out: &mut Out, s: u64, tree: u64) -> Result<(), StoreError> {
     let p = key::ids(GREETING_CHOICE, s, tree);
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
@@ -1147,32 +1164,43 @@ fn still_chosen(view: &View, l: Loc, deleted: &[Vec<u8>]) -> Result<bool, StoreE
         if deleted.contains(&k) {
             continue;
         }
-        if get_vals::<3>(view, &k)?.is_some_and(|[_, p, _]| p == l.pos + 1) {
+        if selection(view, &k)?.is_some_and(|(_, p, _)| p == l.pos + 1) {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
+/// The tiers a selection record writes: a `forkSelection`'s at its fork, a `greetingChoice`'s or
+/// `memberGreetingChoice`'s at its tree's root.
 fn selection_keys(rec: &Record, view: &View) -> Result<[Vec<u8>; 3], StoreError> {
-    let reply = id(rec, 1);
-    let f = match rec.values[0] {
-        crate::log::format::Value::Id(m) => Fork::Message(m),
-        _ => Fork::Root(tree_of(view, reply)?),
+    let (f, s, u) = if rec.kind.name == "forkSelection" {
+        let f = match rec.values[0] {
+            crate::log::format::Value::Id(m) => Fork::Message(m),
+            _ => Fork::Root(tree_of(view, id(rec, 1))?),
+        };
+        (f, id(rec, 2), id(rec, 3))
+    } else {
+        (Fork::Root(id(rec, 2)), id(rec, 0), id(rec, 1))
     };
     Ok([
-        fork_key(FORK_SESSION, Some(id(rec, 2)), f),
-        fork_key(FORK_USER, Some(id(rec, 3)), f),
+        fork_key(FORK_SESSION, Some(s), f),
+        fork_key(FORK_USER, Some(u), f),
         fork_key(FORK_ANY, None, f),
     ])
 }
 
+/// A `forkSelection` names a message that must still exist for its tiers to be readable.
+fn selection_gone(view: &View, rec: &Record) -> Result<bool, StoreError> {
+    Ok(rec.kind.name == "forkSelection" && message_loc(view, id(rec, 1))?.is_none())
+}
+
 pub fn selection_live(view: &View, rec: &Record, pos: u64) -> Result<bool, StoreError> {
-    if message_loc(view, id(rec, 1))?.is_none() {
+    if selection_gone(view, rec)? {
         return Ok(false);
     }
     for k in selection_keys(rec, view)? {
-        if get_vals::<3>(view, &k)?.is_some_and(|[_, p, _]| p == pos + 1) {
+        if selection(view, &k)?.is_some_and(|(_, p, _)| p == pos + 1) {
             return Ok(true);
         }
     }
@@ -1186,14 +1214,14 @@ pub fn selection_repoint(
     from: u64,
     to: Loc,
 ) -> Result<(), StoreError> {
-    if message_loc(view, id(rec, 1))?.is_none() {
+    if selection_gone(view, rec)? {
         return Ok(());
     }
     for k in selection_keys(rec, view)? {
-        if let Some([reply, p, _]) = get_vals::<3>(view, &k)?
+        if let Some((c, p, _)) = selection(view, &k)?
             && p == from + 1
         {
-            out.put(k, varints(&[reply, to.pos + 1, to.len]));
+            out.put(k, selection_bytes(c, to.pos + 1, to.len));
         }
     }
     Ok(())
@@ -1306,8 +1334,10 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
     let mut deleted = Vec::new();
     let mut owned = Vec::new();
     for (k, v) in view.scan(&fp, &key::prefix_end(&fp), usize::MAX)? {
-        let [reply, p, l] = parse_varints::<3>(&v)?;
-        out.del(chosen_key(reply, &k));
+        let (c, p, l) = parse_selection(&v)?;
+        if let Chosen::Message(reply) = c {
+            out.del(chosen_key(reply, &k));
+        }
         if p > 0 {
             owned.push(Loc { pos: p - 1, len: l });
         }

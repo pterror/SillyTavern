@@ -53,8 +53,8 @@ export const tabPorts = {
             nodeId = await store.chats.landingOf(tree, actor);
             if (nodeId === null) {
                 // Landing on a tree's opening: restore the opening last chosen there.
-                const sid = await store.chats.sessionId(session);
-                const chosen = sid === null ? null : await store.chats.cardChoice(sid, tree);
+                const { session: sid, user: uid } = await store.chats.knownActorIds(actor);
+                const chosen = await store.chats.cardChoice(tree, { session: sid, user: uid });
                 const went = await store.chats.chooseCardGreeting({ tree, greeting: chosen && { card: chosen.card, id: chosen.id }, epoch: chosen?.epoch ?? 0, actor });
                 return went.ok ? null : 'Couldn’t open that greeting.';
             }

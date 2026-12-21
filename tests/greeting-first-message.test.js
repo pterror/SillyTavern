@@ -270,7 +270,7 @@ test('useCardGreeting: lands on the stored first message with the greeting\'s te
 
     expect(await chats.useCardGreeting({ tree, greeting: { card: tree, id: card.ids[0] }, actor })).toEqual({ ok: true });
     expect(await chats.landingOf(tree, actor)).toBeNull();
-    expect(await chats.cardChoice((await chats.knownActorIds(actor)).session, tree)).toEqual({ card: tree, id: card.ids[0], epoch: (await user.store.lib.greetingModel('UseIt.png')).defaultEpoch });
+    expect(await chats.cardChoice(tree, await chats.knownActorIds(actor))).toEqual({ card: tree, id: card.ids[0], epoch: (await user.store.lib.greetingModel('UseIt.png')).defaultEpoch });
 
     expect(await chats.useCardGreeting({ tree, greeting: { card: tree, id: card.ids[1] }, actor })).toEqual({ ok: true });
     expect(await chats.landingOf(tree, actor)).toBe(written.node_ids[1]);

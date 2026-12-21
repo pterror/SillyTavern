@@ -115,7 +115,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         ]);
         await chats.goTo({ tree: t, node_id: node, actor: a });
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
-        assert.equal(await chats.cardChoice(session, t), null);
+        assert.equal(await chats.cardChoice(t, { session, user: null }), null);
         await store.close();
     });
 
@@ -123,18 +123,18 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const { store, chats, t, defaultGreetingText } = await fresh(engine);
         await chats.chooseCardGreeting({ tree: t, greeting: { card: bo.id, id: 4 }, actor: a });
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
-        assert.deepEqual(await chats.cardChoice(session, t), { card: bo.id, id: 4, epoch: 0 });
+        assert.deepEqual(await chats.cardChoice(t, { session, user: null }), { card: bo.id, id: 4, epoch: 0 });
         assert.equal(await defaultGreetingText(), 'Bo 4');
         assert.deepEqual(await chats.endOwner({ tree: t, actor: a }), { tree: bo.id, greeting: 4 });
         await chats.chooseCardGreeting({ tree: t, greeting: { card: ann.id, id: 0 }, actor: a });
         assert.equal(await defaultGreetingText(), 'Ann 0');
-        assert.equal(await store.chatQuery('greetingChoice', { session, tree: t, card: bo.id }), null, 'greetingChoice cleared');
+        assert.deepEqual(await chats.cardChoice(t, { session, user: null }), { card: ann.id, id: 0, epoch: 0 }, 'one choice per tree');
         await chats.chooseCardGreeting({ tree: t, greeting: { card: bo.id, id: 4 }, actor: a });
         models.set(bo.id, { ...models.get(bo.id), defaultEpoch: 1, defaultId: 4 });
         await storeCardGreetings(store, bo, /** @type {any} */ (models.get(bo.id)));
         assert.equal(await defaultGreetingText(), 'Ann 1', 'choice ends on default change');
         await chats.goTo({ tree: t, node_id: null, actor: a });
-        assert.equal(await chats.cardChoice(session, t), null);
+        assert.equal(await chats.cardChoice(t, { session, user: null }), null);
         await store.close();
     });
 
@@ -156,7 +156,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         const unedited = [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', false]];
         assert.deepEqual((await listed()).all, unedited, 'nothing after opening: opening removed, nothing stored');
         const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
-        assert.deepEqual(await chats.cardChoice(session, t), { card: bo.id, id: 4, epoch: 0 });
+        assert.deepEqual(await chats.cardChoice(t, { session, user: null }), { card: bo.id, id: 4, epoch: 0 });
 
         const [again] = (await chats.appendMessages({ tree: t, treeSpeaker: null, after: null, contents: [by(bo, 'Bo 0, again', { greeting_id: 0 })], actor: a })).node_ids;
         const [reply] = (await chats.appendMessages({ tree: t, treeSpeaker: null, after: again, contents: [{ name: 'You', is_user: true, is_system: false, mes: 'u1', extra: {} }], actor: a })).node_ids;
@@ -169,7 +169,7 @@ for (const [kind, engine] of Object.entries(testEngines())) {
         assert.deepEqual((await listed()).all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', true]], 'greeting listed once, stored; edited opening removed');
         const at = (await chats.pointer(a.session))?.at ?? null;
         assert.deepEqual((await chats.load({ tree: t, at })).messages.map((/** @type {any} */ m) => m.node_id), [held, reply]);
-        assert.equal(await chats.cardChoice(session, t), null);
+        assert.equal(await chats.cardChoice(t, { session, user: null }), null);
 
         assert.deepEqual(await chats.showSameSwipe({ tree: t, treeSpeaker: null, after: null, content: by(bo, 'Bo 0', { greeting_id: 4 }), typing: true, actor: a }), { greeting_id: 0, avatar: 'bo.png' });
         assert.equal(await chats.showSameSwipe({ tree: t, treeSpeaker: null, after: null, content: by(ann, 'Bo 0', { greeting_id: 0 }), typing: true, actor: a }), null);

@@ -249,7 +249,7 @@ test('new group chat opens on first member default greeting', async () => {
     const groups = await user.store.chats.store.chatQuery('rootGroups', { tree });
     assert.deepEqual(groups.map(g => g.group), [greetingGroup(tree, dee, owner.greeting)], 'opening kept under member greeting');
     const session = await user.store.chats.sessionId(tab);
-    assert.equal(await user.store.chats.store.chatQuery('greetingChosen', { session, tree }), null, 'send clears choice');
+    assert.equal(await user.store.chats.store.chatQuery('rootGreeting', { tree, session }), null, 'send selects the sent opening');
 });
 
 test('concurrent draft saves from two chats both kept', async () => {

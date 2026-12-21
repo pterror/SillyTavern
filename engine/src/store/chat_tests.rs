@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicU64;
 use super::chat::{self, FOLLOWING, MES, PINNED};
 use super::chat_query::Js;
 use super::kinds::{Owner, key, parse_loc, text_value_of};
-use super::sessions::{self, Fork};
+use super::sessions::{self, Chosen, Fork};
 use super::*;
 use super::{order, prune, stats};
 use crate::log::format::{Value, kind_by_name, wtf8_from_utf16};
@@ -124,7 +124,6 @@ struct Session {
     history: Vec<(sessions::Target, bool)>,
     cursor: Option<u64>,
     trees: BTreeMap<u64, Option<u64>>,
-    greeting_choices: BTreeMap<u64, u64>,
 }
 
 #[derive(Default, Clone)]
@@ -139,7 +138,7 @@ struct Model {
     activity: BTreeMap<u64, BTreeMap<u64, u64>>,
     user_tree: BTreeMap<(u64, u64), (u64, Option<u64>)>,
     user_order: BTreeMap<(u64, u64), BTreeMap<u64, u64>>,
-    choices: BTreeMap<(u8, u64, Fork), u64>,
+    choices: BTreeMap<(u8, u64, Fork), Chosen>,
     branches: BTreeMap<u64, Vec<u64>>,
     itemized: BTreeMap<u64, (bool, Vec<u8>)>,
     seq: u64,
@@ -263,15 +262,19 @@ impl Model {
         }
     }
 
+    fn select(&mut self, s: u64, u: u64, f: Fork, c: Chosen) {
+        self.choices.insert((0, s, f), c);
+        self.choices.insert((1, u, f), c);
+        self.choices.insert((2, 0, f), c);
+    }
+
     fn choose(&mut self, s: u64, u: u64, f: Fork, reply: u64) {
-        if let Fork::Root(tree) = f
-            && let Some(ses) = self.sessions.get_mut(&s)
-        {
-            ses.greeting_choices.remove(&tree);
-        }
-        self.choices.insert((0, s, f), reply);
-        self.choices.insert((1, u, f), reply);
-        self.choices.insert((2, 0, f), reply);
+        self.select(s, u, f, Chosen::Message(reply));
+    }
+
+    fn greeting_chosen(&mut self, s: u64, u: u64, tree: u64, card: u64, index: u64) {
+        self.act(s, tree);
+        self.select(s, u, Fork::Root(tree), Chosen::Greeting { card, index });
     }
 
     fn is_reply_at(&self, reply: u64, f: Fork) -> bool {
@@ -280,16 +283,23 @@ impl Model {
             .is_some_and(|m| fork_of(m.parent, m.owner) == f)
     }
 
-    fn followed(&self, s: Option<u64>, u: Option<u64>, f: Fork, tree: u64) -> Option<u64> {
-        for k in [s.map(|s| (0, s, f)), u.map(|u| (1, u, f)), Some((2, 0, f))]
+    /// No owner here is a character, so of greeting choices only the default (index 0) holds.
+    fn selected(&self, s: Option<u64>, u: Option<u64>, f: Fork) -> Option<Chosen> {
+        [s.map(|s| (0, s, f)), u.map(|u| (1, u, f)), Some((2, 0, f))]
             .into_iter()
             .flatten()
-        {
-            if let Some(r) = self.choices.get(&k)
-                && self.is_reply_at(*r, f)
-            {
-                return Some(*r);
-            }
+            .filter_map(|k| self.choices.get(&k).copied())
+            .find(|c| match *c {
+                Chosen::Message(r) => self.is_reply_at(r, f),
+                Chosen::Greeting { index, .. } => index == 0,
+            })
+    }
+
+    fn followed(&self, s: Option<u64>, u: Option<u64>, f: Fork, tree: u64) -> Option<u64> {
+        match self.selected(s, u, f) {
+            Some(Chosen::Message(r)) => return Some(r),
+            Some(Chosen::Greeting { .. }) => return None,
+            None => {}
         }
         let parent = match f {
             Fork::Message(m) => Some(m),
@@ -349,7 +359,7 @@ impl Model {
                 v.1 = to;
             }
         }
-        self.choices.retain(|_, r| *r != m);
+        self.choices.retain(|_, r| *r != Chosen::Message(m));
         self.branches.remove(&m);
         self.itemized.remove(&m);
         self.keys
@@ -664,11 +674,13 @@ impl Model {
                     );
                 }
                 for t in 1..=3 {
-                    assert_eq!(
-                        sessions::greeting_choice(v, s, t, None)?,
-                        ses.greeting_choices.get(&t).copied(),
-                        "opening choice of {s} in {t}"
-                    );
+                    for u in 1..=USERS {
+                        assert_eq!(
+                            sessions::selected(v, Some(s), Some(u), Fork::Root(t))?,
+                            self.selected(Some(s), Some(u), Fork::Root(t)),
+                            "selected at the root of {t} for {s}, {u}"
+                        );
+                    }
                 }
                 for t in &owners {
                     let want = ses.trees.get(t).copied().map(|p| {
@@ -733,7 +745,7 @@ impl Model {
                     1 => sessions::fork_key(sessions::FORK_USER, Some(*who), *f),
                     _ => sessions::fork_key(sessions::FORK_ANY, None, *f),
                 };
-                let [r, _, _] = kinds::parse_varints::<3>(&v.get(&k)?.unwrap())?;
+                let (r, _, _) = sessions::selection(v, &k)?.unwrap();
                 assert_eq!(r, *reply, "choice {tier} {who} {f:?}");
             }
             let n: usize = [
@@ -1169,13 +1181,7 @@ fn step(model: &mut Model, rng: &mut Rng, i: u64) -> Vec<Record> {
         }
         13 | 14 if rng.below(6) == 0 => {
             let index = rng.below(4);
-            model.act(session, owner);
-            model
-                .sessions
-                .entry(session)
-                .or_default()
-                .greeting_choices
-                .insert(owner, index);
+            model.greeting_chosen(session, user, owner, owner, index);
             vec![rec(
                 "greetingChoice",
                 vec![
@@ -2260,81 +2266,35 @@ fn history_steps_move_cursor() {
         None
     );
     assert_eq!(s.derived(|v| sessions::cursor(v, 1)).unwrap(), Some(5));
-    model.act(1, 2);
-    model.sessions.get_mut(&1).unwrap().greeting_choices.insert(2, 3);
+    let root = |s: &Store, ses: Option<u64>, u: Option<u64>| {
+        s.derived(|v| sessions::selected(v, ses, u, Fork::Root(2))).unwrap()
+    };
+    model.greeting_chosen(1, 1, 2, 2, 0);
     s.commit_wait_current(vec![rec(
         "greetingChoice",
-        vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::UInt(3)],
+        vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::UInt(0)],
     )])
     .unwrap();
     model.check(&s);
-    assert_eq!(
-        s.derived(|v| sessions::greeting_choice(v, 1, 2, None)).unwrap(),
-        Some(3)
-    );
+    let default = Some(Chosen::Greeting { card: 2, index: 0 });
+    assert_eq!(root(&s, Some(1), Some(1)), default);
+    assert_eq!(root(&s, Some(2), Some(1)), default, "another session of the user");
+    assert_eq!(root(&s, None, None), default, "anyone");
+    assert_eq!(s.derived(|v| sessions::landing(v, None, None, 2)).unwrap(), None);
+    model.greeting_chosen(1, 1, 2, 9, 4);
     s.commit_wait_current(vec![rec(
         "memberGreetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(9), Value::UInt(4)],
     )])
     .unwrap();
-    assert_eq!(
-        s.derived(|v| sessions::greeting_choice(v, 1, 2, Some(9))).unwrap(),
-        Some(4)
-    );
-    assert_eq!(
-        s.derived(|v| sessions::greeting_choice(v, 1, 2, None)).unwrap(),
-        None,
-        "a member's choice replaces the tree's own"
-    );
-    assert_eq!(
-        s.derived(|v| sessions::greeting_chosen_in(v, 1, 2)).unwrap(),
-        Some((Some(9), 4))
-    );
-    model.sessions.get_mut(&1).unwrap().greeting_choices.remove(&2);
     model.check(&s);
-    s.commit_wait_current(vec![rec(
-        "memberGreetingChoice",
-        vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(8), Value::UInt(6)],
-    )])
-    .unwrap();
-    assert_eq!(
-        s.derived(|v| sessions::greeting_choice(v, 1, 2, Some(9))).unwrap(),
-        None,
-        "one member's choice replaces another's"
-    );
-    assert_eq!(
-        s.derived(|v| sessions::greeting_chosen_in(v, 1, 2)).unwrap(),
-        Some((Some(8), 6))
-    );
-    s.commit_wait_current(vec![rec(
-        "greetingChoice",
-        vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::UInt(7)],
-    )])
-    .unwrap();
-    model.sessions.get_mut(&1).unwrap().greeting_choices.insert(2, 7);
-    model.check(&s);
-    assert_eq!(
-        s.derived(|v| sessions::greeting_chosen_in(v, 1, 2)).unwrap(),
-        Some((None, 7)),
-        "the tree's own choice replaces a member's"
-    );
-    s.commit_wait_current(vec![rec(
-        "memberGreetingChoice",
-        vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(9), Value::UInt(4)],
-    )])
-    .unwrap();
-    model.sessions.get_mut(&1).unwrap().greeting_choices.remove(&2);
+    assert_eq!(root(&s, Some(1), Some(1)), None, "a greeting not on its card holds nowhere");
     let recs = vec![append(&mut model, 2, None, 5, "greeting", None, Some(1), 1)];
     s.commit_wait_current(recs).unwrap();
     model.check(&s);
-    assert_eq!(
-        s.derived(|v| sessions::greeting_choice(v, 1, 2, None)).unwrap(),
-        None
-    );
-    assert_eq!(
-        s.derived(|v| sessions::greeting_choice(v, 1, 2, Some(9))).unwrap(),
-        None,
-        "sending under the openings ends every choice of them"
+    assert!(
+        matches!(root(&s, Some(1), Some(1)), Some(Chosen::Message(_))),
+        "sending under the openings selects the sent opening"
     );
     drop(s);
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
@@ -3189,4 +3149,43 @@ fn greetings_listed_per_greeting_group() {
     assert_eq!(group(&s, 6), vec![2, 0, 1], "a reopen keeps the groups");
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn former_greeting_choices_end_at_the_next_choice() {
+    let dir = temp_dir("former-greeting-choices");
+    let (s, _) = open_with_actors(&dir, small_pool());
+    let choice = |ses: u64, tree: u64| {
+        rec("greetingChoice", vec![Value::Id(ses), Value::Id(1), Value::Id(tree), Value::UInt(0)])
+    };
+    let live = |s: &Store, pos: u64| {
+        s.derived(move |v| {
+            let (r, _) = v.record(pos)?;
+            super::kinds::deriver(r.kind.name).unwrap().is_live(&r, pos, v)
+        })
+        .unwrap()
+    };
+    let [old] = s.commit_wait_current(vec![choice(2, 3)]).unwrap()[..] else { panic!() };
+    s.commit_wait_current(vec![choice(2, 3)]).unwrap();
+    assert!(!live(&s, old), "a replaced selection is dead");
+    s.derive_now(move |_, out| {
+        out.put(key::ids(sessions::GREETING_CHOICE, 2, 3), kinds::varints(&[7, old, 1]));
+        let mut member = key::ids(sessions::GREETING_CHOICE, 1, 3);
+        crate::keyspace::val::put_u64(&mut member, 9);
+        out.put(member, kinds::varints(&[5, old + 1, 1]));
+        Ok(())
+    })
+    .unwrap();
+    assert!(live(&s, old), "a record a former choice names stays live");
+    assert_eq!(
+        s.derived(sessions::former_greeting_choices).unwrap(),
+        vec![(old, 2, 3, None, 7), (old + 1, 1, 3, Some(9), 5)]
+    );
+    s.commit_wait_current(vec![choice(2, 3)]).unwrap();
+    assert!(!live(&s, old), "the next choice in the tree ends the former one");
+    assert_eq!(
+        s.derived(sessions::former_greeting_choices).unwrap(),
+        vec![(old + 1, 1, 3, Some(9), 5)],
+        "another session's former choice stays"
+    );
 }
