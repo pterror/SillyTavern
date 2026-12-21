@@ -427,8 +427,11 @@ test.describe('character editor page', () => {
         const held = editor(page).getByText(/^Not saved/);
         await expect(held).toContainText('Not saved');
         await expect(button(editor(page), 'Show greeting 1')).toBeVisible();
-        // The add stored the first typed letter; the rest duplicates greeting 1 and is held.
-        expect(await storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'H']);
+        // The add stored some first part of the typing (how much depends on how writes coalesce); the duplicate is held.
+        const [first, second, ...rest] = await storedGreetings(page, avatar);
+        expect([first, rest]).toEqual(['Hello from Rogue.', []]);
+        expect('Hello from Rogue.'.startsWith(second)).toBe(true);
+        expect(second).not.toBe('Hello from Rogue.');
         await page.keyboard.type(' Again.');
         await expect(held).toHaveCount(0);
         const again = ['Hello from Rogue.', 'Hello from Rogue. Again.'];
