@@ -88,12 +88,12 @@ test.describe('card: greeting edit', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(edited, { timeout: 10000 });
 
         await expect.poll(() => storedFirstMessages(page, avatar), { timeout: 10000 }).toEqual([
-            { stored: false, mes: g[0] },
             { stored: true, mes: edited },
+            { stored: false, mes: g[0] },
             { stored: false, mes: g[1] },
             { stored: false, mes: g[2] },
         ]);
-        await expect.poll(async () => (await firstMessage(page)).place, { timeout: 10000 }).toEqual([1, 4]);
+        await expect.poll(async () => (await firstMessage(page)).place, { timeout: 10000 }).toEqual([0, 4]);
         const now = await firstMessage(page);
         expect(now.mes).toBe(edited);
         expect(now.node_id.startsWith('card:')).toBe(false);
@@ -104,7 +104,7 @@ test.describe('card: greeting edit', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(edited, { timeout: 10000 });
         const reloaded = await firstMessage(page);
         expect(reloaded.node_id).toBe(now.node_id);
-        expect(reloaded.place).toEqual([1, 4]);
+        expect(reloaded.place).toEqual([0, 4]);
     });
 });
 
@@ -159,21 +159,21 @@ test.describe('card: greeting autosave', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('One edited twice', { timeout: 10000 });
         await expect.poll(() => storedFirstMessages(page, avatar), { timeout: 10000 }).toEqual([
             { stored: false, mes: g[0] },
-            { stored: false, mes: g[1] },
             { stored: true, mes: 'One edited twice' },
+            { stored: false, mes: g[1] },
             { stored: false, mes: g[2] },
         ]);
         expect(await notices(page)).not.toContain('Not saved');
         const now = await firstMessage(page);
         expect(now.mes).toBe('One edited twice');
-        expect(now.place).toEqual([2, 4]);
+        expect(now.place).toEqual([1, 4]);
 
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
         const reloaded = await firstMessage(page);
         expect(reloaded.node_id).toBe(now.node_id);
-        expect(reloaded.place).toEqual([2, 4]);
+        expect(reloaded.place).toEqual([1, 4]);
     });
 
     test('saves text typed while /api/chats/message/select is pending', async ({ page }) => {
@@ -199,11 +199,11 @@ test.describe('card: greeting autosave', () => {
         respond();
 
         await expect.poll(() => storedFirstMessages(page, avatar), { timeout: 10000 }).toEqual([
-            { stored: false, mes: g[0] },
             { stored: true, mes: 'Zero edited more' },
+            { stored: false, mes: g[0] },
             { stored: false, mes: g[1] },
         ]);
-        await expect.poll(async () => (await firstMessage(page)).place, { timeout: 10000 }).toEqual([1, 3]);
+        await expect.poll(async () => (await firstMessage(page)).place, { timeout: 10000 }).toEqual([0, 3]);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Zero edited more');
     });
 

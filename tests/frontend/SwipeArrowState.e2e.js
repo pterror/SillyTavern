@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, chatBox } from './frontent-test-utils.js';
 
-test('.last_swipe: not set on a greeting given a new swipe; Control+ArrowUp throws nothing', async ({ page }) => {
+test('.last_swipe: set on a greeting only while it is on its last opening; Control+ArrowUp throws nothing', async ({ page }) => {
     /** @type {string[]} */
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -19,9 +19,17 @@ test('.last_swipe: not set on a greeting given a new swipe; Control+ArrowUp thro
         await stTest.context().addSwipe(0, 'Another greeting.');
     });
     // @ts-ignore
-    await expect.poll(() => page.evaluate(() => stTest.context().siblingsOf(stTest.context().chat[0]))).toMatchObject({ index: 0, count: expect.any(Number) });
-    // @ts-ignore
-    expect(await page.evaluate(() => stTest.context().siblingsOf(stTest.context().chat[0]).count)).toBeGreaterThan(before);
+    const place = () => page.evaluate(() => stTest.context().siblingsOf(stTest.context().chat[0]));
+    // The new opening goes right before the greeting, which stays last (a7adbff59).
+    await expect.poll(async () => { const { index, count } = await place(); return count > before && index === count - 1; }).toBe(true);
+    await expect(greeting).toHaveClass(/\blast_swipe\b/);
+    await page.evaluate(async () => {
+        const { swipe } = await import('/script.js');
+        const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
+        const { siblingNameAt } = await import('/scripts/node-navigation.js');
+        await swipe(null, SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSibling: await siblingNameAt(0, 0) });
+    });
+    await expect.poll(async () => (await place()).index).toBe(0);
     await expect(greeting).not.toHaveClass(/\blast_swipe\b/);
 
     await chatBox(page).focus();
