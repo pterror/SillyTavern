@@ -300,6 +300,38 @@ test("closing a chat tab deletes its session only when it isn't named", async ()
     expect(deleted).toEqual([]);
 });
 
+test("a new tab of a page with no opener of that page starts from the statements of the page's tab closed last", async () => {
+    const { tabs, act, list, statements, deleted, blank } = stand();
+    const { home } = await blank();
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
+    const first = (await list(home)).active!;
+    const firstSession = (await list(home)).tabs.find((tab) => tab.id === first)!.session!;
+    statements.set(firstSession, 'first statements');
+    await act(home, 'tabs.close', { id: first });
+    expect(deleted).toEqual([]);
+
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
+    const second = (await list(home)).tabs.find((tab) => tab.page === 'help')!;
+    expect(second.session).not.toBe(firstSession);
+    expect(statements.get(second.session!)).toBe('first statements');
+
+    // Another page's tab doesn't; the page's next closed tab replaces the kept session, which is deleted.
+    await act(home, 'tabs.openPage', { page: 'characters', from: null });
+    expect(statements.has((await list(home)).tabs.find((tab) => tab.page === 'characters')!.session!)).toBe(false);
+    statements.set(second.session!, 'second statements');
+    await act(home, 'tabs.close', { id: second.id });
+    expect(deleted).toEqual([firstSession]);
+
+    // A duplicated window keeps a copy of its own.
+    const copy = await tabs.startWindow(user, { home: null, from: home });
+    await act(copy.home, 'tabs.openPage', { page: 'help', from: null, new: true });
+    const copied = (await list(copy.home)).tabs.find((tab) => tab.page === 'help')!;
+    expect(statements.get(copied.session!)).toBe('second statements');
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
+    await act(home, 'tabs.close', { id: (await list(home)).active! });
+    expect(deleted).toEqual([firstSession, second.session]);
+});
+
 test('a reload restores the tabs and the active tab', async () => {
     const { tabs, act, list, blank } = stand();
     const { home } = await blank();
@@ -391,13 +423,18 @@ test('a page opened again shows the tab it has, and its title names no chat', as
     // A page tab gets no statements of its own unless opened from a tab of the same page.
     expect(statements.has(page.session!)).toBe(false);
 
-    await act(home, 'tabs.new', {});
-    const empty = (await list(home)).tabs[2]!;
-    for (const from of [empty.id, page.id, chat.id, null]) {
+    for (const from of [page.id, chat.id, null]) {
         expect(await act(home, 'tabs.openPage', { page: 'backgrounds', from })).toMatchObject({
             outcome: { session: page.session },
         });
     }
+    // From an empty tab, it fills that tab instead.
+    await act(home, 'tabs.new', {});
+    const empty = (await list(home)).active!;
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: empty });
+    const filled = (await list(home)).tabs[2]!;
+    expect(filled).toMatchObject({ page: 'backgrounds', id: (await list(home)).active });
+    expect(filled.session).not.toBe(page.session);
     expect((await list(home)).tabs).toHaveLength(3);
 
     // A page without `actsOnChat` has `actsOn: null`.
@@ -661,7 +698,8 @@ test('a plain open of a page shows it in the preview tab, which keeps its sessio
         ['help', false],
         ['characters', true],
     ]);
-    expect(deleted).toEqual([preview.session]);
+    // Kept as the session of backgrounds' tab closed last.
+    expect(deleted).toEqual([]);
     const replaced = view.tabs[2]!;
     expect(await act(home, 'tabs.openPage', { page: 'characters', from: null, preview: true })).toMatchObject({
         outcome: { session: replaced.session },
@@ -757,7 +795,8 @@ test('a plain open of a chat makes the chat tab the preview tab, which only a ch
     const chat = view.tabs[2]!;
     expect(chat).toMatchObject({ kind: 'chat', preview: true });
     expect(view.tabs.map((tab) => tab.page)).toEqual([null, 'help', null]);
-    expect(deleted).toEqual([page.session]);
+    // Kept as the session of backgrounds' tab closed last.
+    expect(deleted).toEqual([]);
 
     // Another chat reuses the chat tab and session, keeping back/forward history.
     await act(home, 'tabs.open', { chat: { group: 'g' }, preview: true });
@@ -881,7 +920,8 @@ test('a group emptied stays; closing a group gives its space to neighbors that c
             [1, 0, 1, 1, []],
         ],
     });
-    expect(deleted).toEqual(['s-c', 's-a']);
+    // The help tab closed last keeps its session; the one before is deleted.
+    expect(deleted).toEqual(['s-c']);
     expect(view.focus).toBe(below);
 
     await act(home, 'tabs.closeGroup', { group: below });
@@ -983,7 +1023,8 @@ test('layout tabs switch like tabs, each keeping its focused group; closing one 
     await act(home, 'tabs.close', { id: zen.id });
     view = await list(home);
     expect(view.tabs.map((tab) => tab.page)).not.toContain('backgrounds');
-    expect(deleted).toEqual([backgrounds.session]);
+    // Kept as the session of backgrounds' tab closed last.
+    expect(deleted).toEqual([]);
     expect(view.root.active).toBe(first.root.active);
     expect(view.focus).toBe(help.group);
 });

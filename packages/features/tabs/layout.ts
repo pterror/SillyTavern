@@ -34,8 +34,15 @@ export type Cell = { row: number; col: number; rowSpan: number; colSpan: number;
 // A stored window, keyed by its home session. `root`: the window's top strip; the only group that holds layout tabs.
 // `focus`: id of the focused group: a group of the shown layout tab if `root`'s active tab is one, else `root`. Its
 // active tab is the window's. `lastChat`: last active chat tab, which pages acting on a chat use unless they have a
-// `target`. `recent`: content tab ids, most recently active first.
-export type Stored = { root: Group<StoredTab>; focus: string; lastChat: string | null; recent: string[] };
+// `target`. `recent`: content tab ids, most recently active first. `closed`: by page, the session of the page's tab
+// closed last, kept so a new tab of the page can start from it (absent in windows stored before it).
+export type Stored = {
+    root: Group<StoredTab>;
+    focus: string;
+    lastChat: string | null;
+    recent: string[];
+    closed?: Record<string, string>;
+};
 
 // Where a tab or group is: `layout` is the layout tab whose grid holds the group, or null for `root`.
 export type Located = { tab: StoredTab; group: Group<StoredTab>; layout: LayoutTab | null };

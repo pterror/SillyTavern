@@ -175,6 +175,11 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         const has = (id: string | null) => findTab(window, id) !== null;
         for (const tab of contentTabs(window)) if (tab.kind === 'page' && !has(tab.target)) tab.target = null;
         if (!has(window.lastChat)) window.lastChat = null;
+        for (const [page, session] of Object.entries(window.closed ?? {})) {
+            const copy = ports.newSession();
+            await ports.copyTabStatements(user, session, copy);
+            window.closed![page] = copy;
+        }
         await write(user, home, window);
         return { home, window };
     };
@@ -225,21 +230,30 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
             return { changed: [], own: [VIEW] };
         });
 
-    // Cleanup for a content tab removed from the window: page tabs targeting it fall back to the last chat tab, and
-    // its session is deleted unless named.
-    const forget = async (user: User, window: Stored, tab: ContentTab) => {
-        for (const each of contentTabs(window)) if (each.kind === 'page' && each.target === tab.id) each.target = null;
-        if (tab.kind !== 'new' && !(await ports.named(user, tab.session))) await ports.deleteSession(user, tab.session);
+    const dropSession = async (user: User, session: string) => {
+        if (!(await ports.named(user, session))) await ports.deleteSession(user, session);
     };
 
-    // Closing a layout tab closes every tab in it first.
-    const close = async (user: User, window: Stored, id: string) => {
+    // Cleanup for a content tab removed from the window: page tabs targeting it fall back to the last chat tab. A page
+    // tab's session becomes its page's `closed` one, unless `keep` is false, and the one it replaces is deleted; other
+    // sessions are deleted. Only unnamed sessions are deleted.
+    const forget = async (user: User, window: Stored, tab: ContentTab, keep = true) => {
+        for (const each of contentTabs(window)) if (each.kind === 'page' && each.target === tab.id) each.target = null;
+        if (tab.kind === 'new') return;
+        if (tab.kind !== 'page' || !keep) return dropSession(user, tab.session);
+        const before = window.closed?.[tab.page];
+        window.closed = { ...window.closed, [tab.page]: tab.session };
+        if (before !== undefined && before !== tab.session) await dropSession(user, before);
+    };
+
+    // Closing a layout tab closes every tab in it first. `keep`: as `forget`'s.
+    const close = async (user: User, window: Stored, id: string, keep = true) => {
         const found = findTab(window, id);
         if (isLayout(found?.tab))
             for (const group of groupsOf(found.tab.grid))
-                for (const tab of [...group.tabs]) await close(user, window, tab.id);
+                for (const tab of [...group.tabs]) await close(user, window, tab.id, keep);
         const removed = remove(window, id);
-        if (removed && isContent(removed.tab)) await forget(user, window, removed.tab);
+        if (removed && isContent(removed.tab)) await forget(user, window, removed.tab, keep);
     };
 
     /**
@@ -287,7 +301,7 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
             });
             const { window, gone } = value;
             if (window && gone.length > 0) {
-                for (const id of gone) await close(user, window, id);
+                for (const id of gone) await close(user, window, id, false);
                 await write(user, home, window);
             }
             return visited;
@@ -425,8 +439,10 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                         }
                         return undefined;
                     };
+                    // A plain open from an empty tab fills it; one for a subject still shows the tab showing it.
+                    const fills = opener?.tab.kind === 'new' && subject === undefined;
                     let tab =
-                        separate === true
+                        separate === true || fills
                             ? undefined
                             : subject === undefined
                               ? showing.toSorted((a, b) => rank(a) - rank(b))[0]
@@ -438,15 +454,17 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                             (each): each is PageTab =>
                                 each.kind === 'page' && each.page === page && each.preview === true,
                         );
-                        if (preview === true && separate !== true && reused) {
+                        if (preview === true && separate !== true && !fills && reused) {
                             tab = reused;
                         } else {
                             tab = { id: newId(), kind: 'page', session: ports.newSession(), page, target: null };
-                            // A new tab of the same page copies the opener's statements; otherwise it inherits from
-                            // lower levels.
-                            if (opener?.tab.kind === 'page' && opener.tab.page === page) {
-                                await ports.copyTabStatements(user, opener.tab.session, tab.session);
-                            }
+                            // A new tab of the same page copies the opener's statements, else those of the page's tab
+                            // closed last; with neither, it inherits from lower levels.
+                            const from =
+                                opener?.tab.kind === 'page' && opener.tab.page === page
+                                    ? opener.tab.session
+                                    : window.closed?.[page];
+                            if (from !== undefined) await ports.copyTabStatements(user, from, tab.session);
                             if (preview === true && separate !== true) {
                                 await placePreview(user, window, group, tab, beside);
                             } else place(group, tab, beside);
