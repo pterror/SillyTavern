@@ -20,7 +20,7 @@ import {
 } from '@st/kit';
 import type { Child, MenuAction, PictureItem, SelectOption } from '@st/kit';
 import { useTab } from '@st/page/app';
-import type { ActionResult, AppClient } from '@st/page/app';
+import type { ActionResult } from '@st/page/app';
 import type { Payload } from '@st/protocol';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';

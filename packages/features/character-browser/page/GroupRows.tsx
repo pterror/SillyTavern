@@ -58,7 +58,7 @@ function FolderRow(props: { row: Row; actions?: RowActions | undefined }) {
         >
             <div class="avatar">
                 <i
-                    class={`bogus_folder_icon fa-solid fa-xl ${back() ? BACK_ICON : props.row.open ? 'fa-folder-open' : 'fa-folder-closed'}`}
+                    class={`bogus_folder_icon fa-solid fa-xl ${back() ? BACK_ICON : props.row.open === true ? 'fa-folder-open' : 'fa-folder-closed'}`}
                     aria-hidden="true"
                 />
             </div>

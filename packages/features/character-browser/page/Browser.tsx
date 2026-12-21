@@ -199,7 +199,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 </Show>
                 <Show when={props.row.type === 'folder'}>
                     <i
-                        class={`bogus_folder_icon fa-solid fa-xl ${folderBack() ? 'fa-right-from-bracket fa-flip-horizontal' : props.row.open ? 'fa-folder-open' : 'fa-folder-closed'}`}
+                        class={`bogus_folder_icon fa-solid fa-xl ${folderBack() ? 'fa-right-from-bracket fa-flip-horizontal' : props.row.open === true ? 'fa-folder-open' : 'fa-folder-closed'}`}
                         aria-hidden="true"
                     />
                 </Show>

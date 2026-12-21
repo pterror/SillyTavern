@@ -15,6 +15,11 @@ function setup(initial: string) {
     let other: ((payload: WritePayload) => void) | null = null;
     // While set, writes wait for it before they reach the server.
     let gate: Promise<void> | null = null;
+    // A write is waiting at `gate`; `atGate` hears it get there.
+    let waiting = false;
+    let atGate = () => {};
+    // The writer's runs of writes not yet ended.
+    const runs = new Set<Promise<void>>();
     // Base text of a write: `text` with each change undone.
     const baseOf = ({ text, changes }: WritePayload) => {
         let moved = 0;
@@ -36,7 +41,12 @@ function setup(initial: string) {
         read: () => views,
         async send(payload): Promise<ActionResult> {
             writes.push(payload);
-            if (gate) await gate;
+            if (gate) {
+                waiting = true;
+                atGate();
+                await gate;
+                waiting = false;
+            }
             other?.(payload);
             other = null;
             if (baseOf(payload) !== views.text) return { ok: true, outcome: { stale: views.text } };
@@ -46,6 +56,10 @@ function setup(initial: string) {
         },
         undo: () => undefined,
         redo: () => undefined,
+        track(run) {
+            runs.add(run);
+            void run.then(() => runs.delete(run));
+        },
     });
     const parent = document.createElement('div');
     let latest: string | undefined;
@@ -72,8 +86,17 @@ function setup(initial: string) {
     const type = (at: number, insert: string) => {
         made.view.dispatch({ changes: { from: at, insert } });
     };
+    // Ends once every run of writes has ended, or the one left waits at `gate`. The editor applies an update and a run
+    // hears it in microtasks, so each round lets those run first.
     const settled = async () => {
-        for (let i = 0; i < 20; i++) await new Promise((done) => setTimeout(done, 0));
+        for (;;) {
+            for (let i = 0; i < 10; i++) await Promise.resolve();
+            if (runs.size === 0 || waiting) return;
+            const arrived = new Promise<void>((done) => {
+                atGate = done;
+            });
+            await Promise.race([Promise.all(runs), arrived]);
+        }
     };
     return {
         views,
