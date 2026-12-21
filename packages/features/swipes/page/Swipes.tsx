@@ -155,10 +155,11 @@ function List(props: {
     const itemAt = (index: number) => items().find((item) => item.index === index);
     const counts = () => (isOurs(props.views.list()) ? props.views.counts()?.counts : seen()?.counts.counts) ?? {};
     const current = () => list()?.current ?? null;
-    const matches = () => props.views.matches()?.matches ?? null;
+    // A search just cleared shows every swipe at once, not once the server answers it.
+    const matches = () => (query() === '' ? null : (props.views.matches()?.matches ?? null));
     const searching = () => {
         const view = props.views.matches();
-        return view?.matches != null && view.checked < view.total;
+        return matches() !== null && view !== undefined && view.checked < view.total;
     };
 
     const [opened, setOpened] = createSignal(false);
@@ -194,6 +195,15 @@ function List(props: {
         const all = matches();
         return all === null ? 0 : Object.keys(all).length;
     };
+    // While searching, only the matches are drawn.
+    const shown = createMemo(() => {
+        const all = matches();
+        return all === null ? items() : items().filter((item) => item.id in all);
+    });
+    const isShown = (item: Item) => {
+        const all = matches();
+        return all === null || item.id in all;
+    };
 
     const [reveal, setReveal] = createSignal<{ id: string } | null>(null);
     const [picked, setPicked] = createSignal<number | null>(untrack(() => props.openedList.at ?? null));
@@ -202,7 +212,15 @@ function List(props: {
         if (!Number.isInteger(n) || n < 1 || n > total()) return;
         setPicked(n - 1);
         const item = itemAt(n - 1);
-        if (item) setReveal({ id: item.id });
+        if (!item) return;
+        if (!isShown(item)) search('');
+        setReveal({ id: item.id });
+    };
+    const toFirstMatch = () => {
+        const first = matches() === null ? undefined : shown()[0];
+        if (!first) return;
+        setPicked(first.index);
+        setReveal({ id: first.id });
     };
 
     const cardOf = (avatar: string | undefined) => list()?.cards.find((card) => card.avatar === avatar);
@@ -236,6 +254,7 @@ function List(props: {
         else await props.old.go(mesId!, { nodeId: item.nodeId, card: item.card });
     };
     const goLabel = greetingsList ? text`Show in chat` : text`Switch`;
+    const goSelected = () => go(selected() === null ? undefined : itemAt(selected()!));
 
     // Old code keeps each card's greetings too: it hears every change the list sees, by whomever (an op's outcome
     // also carries the chat's first message, so `greeting` tells it again with that).
@@ -346,7 +365,7 @@ function List(props: {
                     setAt(added);
                     writers.set(greetingPart(avatar, outcome.id), made);
                     setDraft(null);
-                    setEditing(greetingPart(avatar, outcome.id));
+                    setEditing({ part: greetingPart(avatar, outcome.id) });
                 }
                 return sent;
             },
@@ -374,8 +393,10 @@ function List(props: {
         },
     );
 
-    // The greeting edited, by part, and the new one drafted.
-    const [editing, setEditing] = createSignal<string | null>(null);
+    // The greeting edited, by part, with where its caret starts (a pressed word; else where the editor puts it), and the
+    // new one drafted.
+    const [editing, setEditing] = createSignal<{ part: string; at?: number } | null>(null);
+    const isEditing = (item: Item) => isCardRow(item) && editing()?.part === partOf(item);
     const [draft, setDraft] = createSignal<Writer | null>(null);
     const partOf = (item: Item) => (item.card === null ? null : greetingPart(item.card.avatar, item.card.id));
     const showGreeting = (id: number) => {
@@ -383,7 +404,7 @@ function List(props: {
         if (!shown) return;
         setEditing(null);
         setDraft(null);
-        if (query() !== '') search('');
+        if (!isShown(shown)) search('');
         setPicked(shown.index);
         setReveal({ id: shown.id });
     };
@@ -411,7 +432,11 @@ function List(props: {
                     icon: 'favorite',
                     onPress: () => setDefault(item),
                 },
-                { label: text`Edit`, icon: 'edit', onPress: () => void setEditing(partOf(item)) },
+                {
+                    label: text`Edit`,
+                    icon: 'edit',
+                    onPress: () => void setEditing({ part: partOf(item)!, at: item.text.length }),
+                },
                 { label: text`Delete from card`, icon: 'delete', tone: 'danger', onPress: () => removeGreeting(item) },
             );
         }
@@ -507,9 +532,14 @@ function List(props: {
         return (
             <Stack>
                 <Show
-                    when={isCardRow(item) && editing() === partOf(item)}
+                    when={isEditing(item)}
                     fallback={
-                        <UserText source={item.text as Data} voice={swipeVoice(item, valuesCard)} marks={marks()} />
+                        <UserText
+                            source={item.text as Data}
+                            voice={swipeVoice(item, valuesCard)}
+                            marks={marks()}
+                            onPress={isCardRow(item) ? (at) => void setEditing({ part: partOf(item)!, at }) : undefined}
+                        />
                     }
                 >
                     {(() => {
@@ -517,6 +547,7 @@ function List(props: {
                         return (
                             <Stack>
                                 <UserTextEditor
+                                    at={untrack(editing)?.at}
                                     label={text`Greeting`}
                                     document={writer.writer.document}
                                     voice={greetingVoice(item.card!.avatar)}
@@ -562,7 +593,7 @@ function List(props: {
         const currentItem = now === null ? undefined : itemAt(now);
         return [
             ...(all === null ? [] : Object.keys(all).map((id) => ({ id }))),
-            ...(currentItem ? [{ id: currentItem.id, current: true }] : []),
+            ...(currentItem && isShown(currentItem) ? [{ id: currentItem.id, current: true }] : []),
         ];
     };
     // The row the feed starts at, as its rows first come.
@@ -573,7 +604,13 @@ function List(props: {
             <Stack>
                 <Note text={place()} />
                 <Row>
-                    <TextField kind="search" label={text`Search`} value={query()} onChange={search} />
+                    <TextField
+                        kind="search"
+                        label={text`Search`}
+                        value={query()}
+                        onChange={search}
+                        onConfirm={toFirstMatch}
+                    />
                     <Field label={text`Select by number`}>
                         <NumberField
                             value={(selected() ?? 0) + 1}
@@ -581,9 +618,10 @@ function List(props: {
                             max={Math.max(1, total())}
                             step={1}
                             onChange={select}
+                            onConfirm={() => void goSelected().catch((why: unknown) => setNotice(why as Text))}
                         />
                     </Field>
-                    <Button label={goLabel} onPress={() => go(selected() === null ? undefined : itemAt(selected()!))} />
+                    <Button label={goLabel} onPress={goSelected} />
                 </Row>
                 <Show when={notice()}>{(said) => <Status tone="error" text={said()} />}</Show>
                 <Show when={matches() !== null}>
@@ -603,7 +641,7 @@ function List(props: {
                 <Show when={items().length > 0}>
                     <Feed
                         label={title()}
-                        items={items().map((item) => item.id)}
+                        items={shown().map((item) => item.id)}
                         title={heading}
                         article={article}
                         start={start()}

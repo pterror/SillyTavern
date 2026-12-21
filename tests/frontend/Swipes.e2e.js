@@ -174,7 +174,7 @@ test.describe('swipe list', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Hello there.');
     });
 
-    test('selects a swipe by number and goes there', async ({ page }) => {
+    test('selects a swipe by number, and Enter there switches to it', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltSelect', Array.from({ length: 40 }, (_, i) => `Swipe ${i + 1}.`));
         await openCharacter(page, avatar);
         await swipeGo(page, 40);
@@ -184,7 +184,7 @@ test.describe('swipe list', () => {
         await expect(place(page)).toHaveText('#40 of 40');
         await expect(selectByNumber(page)).toHaveValue('40');
         await selectByNumber(page).fill('5');
-        await selectByNumber(page).press('Enter');
+        await selectByNumber(page).press('Tab');
         await expect(article(page, 5)).toBeInViewport();
         expect((await chatSwipe(page)).id).toBe(39);
         await goSelected(page).click();
@@ -196,13 +196,11 @@ test.describe('swipe list', () => {
         await expect(place(page)).toHaveText('#5 of 40');
         await selectByNumber(page).fill('12');
         await selectByNumber(page).press('Enter');
-        await expect(article(page, 12)).toBeInViewport();
-        await goSelected(page).click();
         await expect(list(page)).toBeHidden();
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(11);
     });
 
-    test('searches swipes on the server and marks matches in every swipe', async ({ page }) => {
+    test('searches swipes on the server, showing only the matches, marked; Enter goes to the first', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltSearch', Array.from({ length: 60 }, (_, n) =>
             `Alternative ${n}.${n === 30 ? ' A red Lighthouse.' : n % 10 === 0 && n > 0 ? ' A lighthouse.' : ''}`));
         await openCharacter(page, avatar);
@@ -215,17 +213,24 @@ test.describe('swipe list', () => {
         const found = list(page).locator('[data-kit=status]');
         await search.pressSequentially('lighth');
         await expect(found).toHaveText('5 matches');
-        await expect(list(page).locator('[data-part=mark]')).not.toHaveCount(0);
+        await expect(rows(page)).toHaveCount(5);
+        await expect(list(page).locator('[data-part=mark]')).toHaveCount(5);
+        await search.press('Enter');
+        await expect(article(page, 11)).toBeInViewport();
+        await expect(selectByNumber(page)).toHaveValue('11');
         await search.fill('red LIGHTHOUSE');
         await expect(found).toHaveText('1 match');
-        await selectByNumber(page).fill('31');
-        await selectByNumber(page).press('Enter');
+        await expect(rows(page)).toHaveCount(1);
         const marks = rowText(article(page, 31)).locator('.match');
         await expect(marks).toHaveText(['red', 'Lighthouse']);
         await expect(marks.first()).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await selectByNumber(page).fill('40');
+        await selectByNumber(page).press('Tab');
+        await expect(search).toHaveValue('');
+        await expect(article(page, 40)).toBeInViewport();
         await search.fill('no such words');
         await expect(found).toHaveText('Nothing matches.');
-        await expect(rowText(article(page, 31)).locator('.match')).toHaveCount(0);
+        await expect(rows(page)).toHaveCount(0);
         await search.fill('');
         await expect(found).toHaveCount(0);
         await expect(list(page).locator('.match')).toHaveCount(0);
@@ -281,6 +286,14 @@ test.describe('swipe list', () => {
         await expect(rowText(rows(page).nth(1)).locator('em')).toHaveText('edited');
         expect((await storedModel(page, avatar)).greetings).toEqual([g[0], 'One *edited*', g[2], g[3]]);
         await expect.poll(async () => (await pageModel(page, avatar)).greetings[1]).toBe('One *edited*');
+
+        // A click on a word edits there.
+        await rowText(rows(page).nth(2)).getByText('Two').click({ position: { x: 1, y: 5 } });
+        await expect(rowEditor(rows(page).nth(2))).toBeFocused();
+        await page.keyboard.type('Just ');
+        await expect.poll(async () => (await storedModel(page, avatar)).greetings[2]).toBe('Just Two');
+        await rows(page).nth(2).getByRole('button', { name: 'Done' }).click();
+        g[2] = 'Just Two';
 
         const handle = rows(page).nth(3).locator('[data-part=drag]');
         const target = await rows(page).nth(0).boundingBox();
