@@ -396,10 +396,12 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         schemas: actions,
         views: { [VIEW]: readList },
         actions: {
-            'tabs.open': ({ user, session }, { chat, go, preview }) =>
+            'tabs.open': ({ user, session }, { chat, go, preview, from }) =>
                 change(user, session, async (window) => {
-                    const { group } = focusedOf(window);
-                    const shown = activeOf(window);
+                    const at = from === undefined ? null : findTab(window, from);
+                    if (from !== undefined && !(at && isContent(at.tab))) return NO_TAB;
+                    const { group } = at ?? focusedOf(window);
+                    const shown = at?.tab ?? activeOf(window);
                     const kept = chatTabOf(window);
                     const tab: ChatTab = kept ?? { id: newId(), kind: 'chat', session: ports.newSession() };
                     if (!kept) await ports.copyTabStatements(user, statementsFrom(session, shown), tab.session);

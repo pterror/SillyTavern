@@ -35,12 +35,16 @@ export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () =
         view,
         chatTab,
         active,
-        // `tabs.open`. Resolves to the error, or null.
-        open: async (chat: ChatOwner, { go, preview }: { go?: Go; preview?: boolean } = {}): Promise<string | null> => {
+        // `tabs.open`; `from` null or omitted: from the focused group's active tab. Resolves to the error, or null.
+        open: async (
+            chat: ChatOwner,
+            { go, preview, from }: { go?: Go; preview?: boolean; from?: string | null } = {},
+        ): Promise<string | null> => {
             const opened = await window.home.send('tabs.open', {
                 chat,
                 ...(go === undefined ? {} : { go }),
                 ...(preview === undefined ? {} : { preview }),
+                ...(from === undefined || from === null ? {} : { from }),
             });
             if (!opened.ok) return opened.error;
             shown();

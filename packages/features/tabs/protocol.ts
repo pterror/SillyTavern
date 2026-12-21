@@ -72,8 +72,14 @@ export const actions = {
     // Shows the chat in the window's chat tab, creating it in the focused group if missing. If the focused group shows
     // an empty tab, the chat tab replaces it. `preview`: true for a plain open (a new chat tab replaces the group's
     // preview tab); false for an open with a modifier (the chat tab becomes permanent); omitted, an existing chat tab
-    // is unchanged and a new one is permanent. A window has one chat tab until chats render per tab.
-    'tabs.open': v.object({ chat: chatOwner, go: v.optional(go), preview: v.optional(v.boolean()) }),
+    // is unchanged and a new one is permanent. `from`: the opening content tab, in place of the focused group's active
+    // one (a launcher in an unfocused group). A window has one chat tab until chats render per tab.
+    'tabs.open': v.object({
+        chat: chatOwner,
+        go: v.optional(go),
+        preview: v.optional(v.boolean()),
+        from: v.optional(id),
+    }),
     // Activates an existing tab of the page: with `subject`, the one whose subject has that key (`Subject`); else the
     // most recently active. If none, opens the page in the group of `from` (the opening content tab), else in the
     // focused group: it replaces `from` if that is an empty tab, else goes right of it; without `from`, last.

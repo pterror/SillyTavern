@@ -779,6 +779,25 @@ test('a plain open from an empty tab turns it into what opens, and the preview t
     expect(view.tabs.map((tab) => [tab.id, tab.page, tab.preview])).toEqual([[view.active, 'backgrounds', true]]);
 });
 
+test("a chat opened from an empty tab in another group than the focused one takes that tab's place", async () => {
+    const { act, list, windows, blank } = stand();
+    const { home } = await blank();
+    const page: ContentTab = { id: 'a', kind: 'page', session: 's-a', page: 'help', target: null };
+    windows.set(home, mainOf([page, { id: 'e', kind: 'new' }], 'a', null));
+    await act(home, 'tabs.split', { id: 'e', group: 'g', side: 'right' });
+    await act(home, 'tabs.activate', { id: 'a' });
+    const right = (await list(home)).tabs.find((tab) => tab.id === 'e')!.group;
+    expect((await list(home)).focus).toBe('g');
+
+    expect(rejected(await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, from: 'nope' }))).not.toBeNull();
+    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, from: 'e' });
+    const view = await list(home);
+    const chat = view.tabs.find((tab) => tab.kind === 'chat')!;
+    expect(chat.group).toBe(right);
+    expect(view.tabs.some((tab) => tab.id === 'e')).toBe(false);
+    expect(view.active).toBe(chat.id);
+});
+
 test('a plain open of a chat makes the chat tab the preview tab, which only a chat replaces', async () => {
     const { act, list, deleted, blank } = stand();
     const { home } = await blank();
