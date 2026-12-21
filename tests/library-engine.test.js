@@ -377,6 +377,24 @@ describe('LibraryEngine', () => {
         }
     });
 
+    test('writeTag takes new tags\' ids in call order when their lookups finish out of order', async () => {
+        await library.writeTag({ id: 'old', name: 'Old' });
+        const ids = library.ids.bind(library);
+        let first = true;
+        library.ids = (type, keys) => {
+            if (!first) return ids(type, keys);
+            first = false;
+            return new Promise(resolve => setTimeout(resolve, 50)).then(() => ids(type, keys));
+        };
+        const keys = ['slow', 'a', 'old', 'b', 'a', 'c'];
+        const written = await Promise.all(keys.map(id => library.writeTag({ id, name: 'Same' })));
+        const created = written.filter((_, i) => keys[i] !== 'old' && keys.indexOf(keys[i]) === i);
+        expect(created).toEqual([...created].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)));
+        expect(written[4]).toBe(written[1]);
+        expect(written[2]).toBe((await ids(lib.TYPE.tag, ['old']))[0]);
+        expect(new Set(written).size).toBe(5);
+    });
+
     test('groupObject decodes retired field 57 as retiredHideMutedSprites', () => {
         oracle.begin('LibraryEngine groupObject decodes retired field 57 as retiredHideMutedSprites');
         const stored = { key: 'g', values: [{ field: lib.GROUP_FIELD.name, text: 'G' }, { field: 57, json: 'true' }], items: [] };

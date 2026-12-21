@@ -448,6 +448,8 @@ export class LibraryEngine {
         this.nextId = nextId;
         /** @type {Map<string, Promise<unknown>>} */
         this.writing = new Map();
+        /** @type {Promise<unknown>} `writeTag` takes new tags' ids on this lane, in call order */
+        this.tagIdLane = Promise.resolve();
         this.tags = new LibraryTags(this);
         this.books = new WorldInfoEngine(this);
         this.batches = 0;
@@ -1292,11 +1294,19 @@ export class LibraryEngine {
      * @param {{ id: string, name?: string, folder_type?: string, [key: string]: unknown }} tag
      * @param {object} [options]
      * @param {(id: bigint) => object[]} [options.extra]
-     * @returns {Promise<bigint>}
+     * @returns {Promise<bigint>} a new tag's id is taken in call order, so tags created together sort ties (equal
+     *   names or orders, broken by id) in the order they were written
      */
     writeTag(tag, { extra } = {}) {
+        // `tagRecords` looks the tag up again and keeps its stored id: the key may be created or deleted between. A
+        // reserved id it doesn't use (two writes creating one key at once) is left as a gap.
+        const reserved = this.tagIdLane.then(async () => {
+            const [found] = await this.ids(TYPE.tag, [tag.id]);
+            return found === null ? this.nextId++ : undefined;
+        });
+        this.tagIdLane = reserved.catch(() => {});
         return this.serialized(TYPE.tag, tag.id, async () => {
-            const { id, records } = await this.tagRecords(tag);
+            const { id, records } = await this.tagRecords(tag, await reserved);
             if (extra) records.push(...extra(id));
             if (records.length > 0) await this.store.commit(records);
             return id;
@@ -1306,12 +1316,13 @@ export class LibraryEngine {
     /**
      * Upstream's `color` and `color2` are stored in the tag's name style, not as separate fields.
      * @param {{ id: string, [key: string]: unknown }} tag
+     * @param {bigint} [newId] the id to create the tag with if it is not stored; default: the next free id
      * @returns {Promise<{ id: bigint, records: object[], rejected: number }>} `rejected`: count of color declarations
      *   the name-style sanitizer dropped
      */
-    async tagRecords(tag) {
+    async tagRecords(tag, newId) {
         const stored = await this.entity(TYPE.tag, tag.id);
-        const id = stored ? stored.id : this.nextId++;
+        const id = stored ? stored.id : (newId ?? this.nextId++);
         const { nameStyle, changed, rejected } = tagNameStyleForWrite(stored, tag);
         /** @type {Map<number | string, { text?: string, json?: string }>} */
         const values = new Map();

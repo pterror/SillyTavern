@@ -159,6 +159,7 @@ function expected(sort, filter) {
         else if (a.s !== null) d = -1;
         else if (b.s !== null) d = 1;
         else d = bytes(a.k, b.k);
+        // Ties fall to entity id, which `writeTag` takes in call order even though `seed` writes concurrently.
         return d || a.r - b.r;
     });
     return items.map(t => t.id);
