@@ -208,6 +208,10 @@ export type StartOptions = {
     recentHistory: Omit<RecentHistoryOldPage, 'go' | 'animatedThumbnails'> & {
         // Draws `chat` in the chat tab. Resolves to an error message, or null.
         show(chat: ChatOwner): Promise<string | null>;
+        // A message's date in the user's date format.
+        date(value: string | number): string;
+        // Tells the user the Recent history page did not open, and why.
+        failed(message: string): void;
     };
     tabs: TabsOldPage & {
         // `session` is null when the window has no chat tab.
@@ -323,6 +327,7 @@ export function start(options: StartOptions) {
         userText: options.userText,
         userTextEditor: options.userTextEditor,
         avatar: avatarDrawer,
+        date: (at) => options.recentHistory.date(at),
     });
     addKitStyle(document);
     const shown = () => {
@@ -888,7 +893,9 @@ export function start(options: StartOptions) {
     };
 
     const recentHistoryOld: RecentHistoryOldPage = {
-        ...options.recentHistory,
+        lineDeleted: (chat) => {
+            options.recentHistory.lineDeleted(chat);
+        },
         animatedThumbnails: backgrounds.animatedThumbnails,
         async go(chat, nodeId) {
             // Plain click: opens in a preview tab.
@@ -901,7 +908,7 @@ export function start(options: StartOptions) {
     pages[RECENT_HISTORY_PAGE.id] = {
         label: options.t('Recent history'),
         icon: 'fa-clock-rotate-left',
-        body: () => <RecentHistory old={recentHistoryOld} />,
+        body: () => toElement(viewOf(RecentHistory, { old: recentHistoryOld })),
     };
     const openRecentHistory = (open: Tab['openPage']) => {
         void open(RECENT_HISTORY_PAGE.id).then((opened) => {
@@ -999,9 +1006,14 @@ export function start(options: StartOptions) {
                     pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
                     window={releasing}
                     openPage={openPage}
-                    launcher={() => (
-                        <Launcher old={recentHistoryOld} openHistory={() => openRecentHistory(windowTab.openPage)} />
-                    )}
+                    launcher={() =>
+                        toElement(
+                            viewOf(Launcher, {
+                                old: recentHistoryOld,
+                                openHistory: () => openRecentHistory(windowTab.openPage),
+                            }),
+                        )
+                    }
                     chat={options.containers.chat}
                     chatHome={main}
                     inSight={(shown) =>

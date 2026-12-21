@@ -5,15 +5,22 @@ import { PAGE, LEAVES_PAGE, PREVIEW, previewOf, recentHistoryFeature } from './s
 import type { Listed, Ports } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 import type { Avatar, ChatOwner } from '@st/protocol';
+import { data } from '@st/protocol/test-data';
 
-const message = (n: number): Message => ({ nodeId: `n${n}`, text: `m${n}`, name: 'Ivy', role: 'assistant', date: n });
+const message = (n: number): Message => ({
+    nodeId: `n${n}`,
+    text: data(`m${n}`),
+    name: data('Ivy'),
+    role: 'assistant',
+    date: n,
+});
 
 const avatar: Avatar = { images: [{ url: '/thumbnail/ivy', still: null }], collage: false };
 
 const listed = (n: number, leaves = 0): Listed => ({
     id: leaves === 0 ? `at:${n}` : `group:${n}`,
     group: leaves === 0 ? null : `g${n}`,
-    chat: { owner: { avatar: 'ivy.png' }, name: 'Ivy - 1', avatar },
+    chat: { owner: { avatar: 'ivy.png' }, name: data('Ivy - 1'), avatar },
     message: message(n),
     label: null,
     split: leaves === 0 ? null : { number: 3 },
@@ -45,7 +52,7 @@ function stand(total: number, groupLeaves = 0) {
         },
         pinned: async () =>
             [...pins].reverse().map(([nodeId, owner]) => ({
-                chat: { owner, name: 'Ivy - 1', avatar },
+                chat: { owner, name: data('Ivy - 1'), avatar },
                 message: message(Number(nodeId.slice(1))),
                 label: null,
             })),
@@ -63,7 +70,7 @@ function stand(total: number, groupLeaves = 0) {
             return null;
         },
         find: async (_user, kind, query, limit) => [
-            { owner: kind === 'group' ? { group: 'g' } : { avatar: 'ivy.png' }, name: `${query} ${limit}` },
+            { owner: kind === 'group' ? { group: 'g' } : { avatar: 'ivy.png' }, name: data(`${query} ${limit}`) },
         ],
     };
     const { feature } = recentHistoryFeature(ports);
@@ -228,12 +235,12 @@ test('finds characters or groups for a new chat until the picker closes', async 
 });
 
 test('a row shows the start of a long message, cut at a word, and a short one whole', () => {
-    expect(previewOf('short text')).toBe('short text');
+    expect(previewOf(data('short text'))).toBe('short text');
     const words = 'word '.repeat(PREVIEW);
-    const cut = previewOf(words);
+    const cut = previewOf(data(words));
     expect(cut.endsWith('word…')).toBe(true);
     expect(cut.length).toBeLessThanOrEqual(PREVIEW + 1);
     expect(cut.length).toBeGreaterThan(PREVIEW - 'word '.length);
     const unbroken = 'x'.repeat(PREVIEW - 1) + '😀'.repeat(4);
-    expect(previewOf(unbroken)).toBe(`${'x'.repeat(PREVIEW - 1)}…`);
+    expect(previewOf(data(unbroken))).toBe(`${'x'.repeat(PREVIEW - 1)}…`);
 });

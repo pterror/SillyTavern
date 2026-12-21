@@ -47,6 +47,7 @@ export type IconName =
     | 'next'
     | 'ok'
     | 'personal'
+    | 'pin'
     | 'previous'
     | 'public'
     | 'redo'

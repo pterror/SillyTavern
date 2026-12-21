@@ -1,8 +1,10 @@
-import { For, Show, onSettled } from 'solid-js';
-import type { JSX } from '@solidjs/web';
-import { AvatarImage } from '@st/page/avatar';
-import { useUi } from '@st/page/context';
-import type { Client } from '@st/page/client';
+/** @jsxImportSource @st/kit */
+import { createMemo } from 'solid-js';
+import { Avatar, DateTime, TreeGrid } from '@st/kit';
+import type { MenuAction, TreeRow } from '@st/kit';
+import { useTab } from '@st/page/app';
+import { text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
 import type { Chat, Entry, ListView, Message, Named } from '../protocol.ts';
 
 export type OldPage = {
@@ -10,234 +12,166 @@ export type OldPage = {
     go(chat: Named, nodeId: string | null): Promise<string | null>;
     // Called after a line of `chat` is deleted from recent history; the chat tab redraws it if shown.
     lineDeleted(chat: Chat): void;
-    date(value: string | number): string;
-    failed(message: string): void;
     // Resolved animated-thumbnails setting.
     animatedThumbnails(): boolean;
 };
 
-// Pinned messages, then entries; loads more when scrolled to the end. `actions`: a row's extra controls besides
-// opening it.
-export function Entries(props: {
-    client: Client;
+/** A line of a chat a row shows: a pinned message, an entry, or one of an entry's other endings (`leaf`). */
+export type Line = {
+    readonly chat: Chat;
+    readonly message: Message;
+    readonly label: Data | null;
+    readonly pinned: boolean;
+    readonly current: boolean;
+    readonly leaf: boolean;
+};
+
+// A row: a line, or the "Show more" row after an entry's endings loaded so far.
+type Shown = { line: Line; entry: Entry | null } | { more: Entry };
+
+const joined = (parts: readonly (Text | null)[]): Text | null =>
+    parts.reduce<Text | null>(
+        (all, part) => (part === null ? all : all === null ? part : text`${all} · ${part}`),
+        null,
+    );
+
+const splitText = (entry: Entry): Text | null => {
+    const split = entry.split;
+    if (split === null || entry.others === 0) return null;
+    const one = entry.others === 1;
+    if ('start' in split)
+        return one
+            ? text`+${entry.others} other ending from the start`
+            : text`+${entry.others} other endings from the start`;
+    return one
+        ? text`+${entry.others} other ending after message ${split.number}`
+        : text`+${entry.others} other endings after message ${split.number}`;
+};
+
+/**
+ * Pinned messages, then entries, in a treegrid: an entry with other endings expands into them, loaded in pages. Opening
+ * a row shows its chat there; more entries load as the end comes into view. `actions`: a row's actions besides opening
+ * it.
+ */
+export function History(props: {
     history: ListView;
     showChat: boolean;
     old: OldPage;
-    onGo: (chat: Chat, message: Message) => void;
-    actions?: (chat: Chat, message: Message, label: string | null, pinned: boolean) => JSX.Element;
+    label: Text;
+    actions?: ((line: Line) => readonly MenuAction[]) | undefined;
 }) {
-    const { t } = useUi();
-    let scroller: HTMLOListElement | undefined;
-    let end: HTMLLIElement | undefined;
-    let asking = false;
-
-    // A hidden list never intersects, so a hidden tab loads nothing more. Re-observing after each page makes the
-    // observer report again if the marker is still in view.
-    onSettled(() => {
-        if (!scroller || !end) return;
-        const marker = end;
-        const watch = new IntersectionObserver(
-            (seen) => {
-                if (asking || !props.history.more || !seen.some((one) => one.isIntersecting)) return;
-                asking = true;
-                void props.client.send('recentHistory.more', {}).finally(() => {
-                    asking = false;
-                    watch.unobserve(marker);
-                    watch.observe(marker);
-                });
-            },
-            { root: scroller, rootMargin: '100% 0px' },
-        );
-        watch.observe(marker);
-        return () => watch.disconnect();
-    });
-
-    const expand = (entry: Entry, open: boolean) =>
-        void props.client.send('recentHistory.expand', { id: entry.id, open });
-
-    const splitText = (entry: Entry) => {
-        const split = entry.split;
-        if (split === null) return '';
-        const one = entry.others === 1;
-        const words =
-            'start' in split
-                ? one
-                    ? '+${0} other ending from the start'
-                    : '+${0} other endings from the start'
-                : one
-                  ? '+${0} other ending after message ${1}'
-                  : '+${0} other endings after message ${1}';
-        const number = 'start' in split ? '' : String(split.number);
-        return t(words).replace('${0}', entry.others.toLocaleString()).replace('${1}', number);
+    const { client } = useTab();
+    const send = async (type: string, payload: Record<string, unknown>) => {
+        const result = await client.send(type, payload);
+        if (!result.ok) throw text`Not done: ${result.error as Data}`;
     };
-
+    const shown = createMemo(() => {
+        const rows = new Map<string, Shown>();
+        const top: string[] = [];
+        props.history.pinned.forEach((pinned, at) => {
+            const id = `pin:${at}`;
+            top.push(id);
+            rows.set(id, {
+                line: { ...pinned, pinned: true, current: false, leaf: false },
+                entry: null,
+            });
+        });
+        for (const entry of props.history.entries) {
+            const id = `entry:${entry.id}`;
+            top.push(id);
+            rows.set(id, {
+                line: {
+                    chat: entry.chat,
+                    message: entry.message,
+                    label: entry.label,
+                    pinned: false,
+                    current: entry.split === null,
+                    leaf: false,
+                },
+                entry,
+            });
+            const leaves = props.history.leaves[entry.id];
+            for (const message of leaves?.messages ?? [])
+                rows.set(`leaf:${entry.id}:${message.nodeId}`, {
+                    line: { chat: entry.chat, message, label: null, pinned: false, current: false, leaf: true },
+                    entry: null,
+                });
+            if (leaves?.more === true) rows.set(`more:${entry.id}`, { more: entry });
+        }
+        return { rows, top };
+    });
+    const childrenOf = (entry: Entry): readonly string[] | undefined => {
+        if (entry.others === 0) return undefined;
+        const leaves = props.history.leaves[entry.id];
+        if (leaves === undefined) return [];
+        return [
+            ...leaves.messages.map((message) => `leaf:${entry.id}:${message.nodeId}`),
+            ...(leaves.more ? [`more:${entry.id}`] : []),
+        ];
+    };
+    const row = (id: string): TreeRow => {
+        const at = shown().rows.get(id);
+        if (at === undefined) return { title: text`` };
+        if ('more' in at) return { title: text`Show more` };
+        const { line, entry } = at;
+        const { chat, message } = line;
+        const title =
+            joined([
+                line.pinned ? text`Pinned` : null,
+                props.showChat || line.leaf ? text`${chat.name}` : null,
+                line.label === null ? null : text`${line.label}`,
+                line.current ? text`Now` : null,
+                entry === null ? null : splitText(entry),
+            ]) ?? text`${chat.name}`;
+        return {
+            title,
+            picture: line.leaf ? undefined : (
+                <Avatar label={text`${chat.name}`} of={chat.avatar} animated={props.old.animatedThumbnails()} />
+            ),
+            meta: message.date === null ? undefined : <DateTime at={message.date} />,
+            text: message.name === '' ? text`${message.text}` : text`${message.name}: ${message.text}`,
+            current: line.current,
+            children: entry === null ? undefined : childrenOf(entry),
+        };
+    };
+    let asking = false;
+    const more = async () => {
+        if (asking) return;
+        asking = true;
+        try {
+            await send('recentHistory.more', {});
+        } finally {
+            asking = false;
+        }
+    };
     return (
-        <ol class="recent-history-list" ref={(el: HTMLOListElement) => (scroller = el)}>
-            <For each={props.history.pinned}>
-                {(pinned) => (
-                    <li class="recent-history-entry recent-history-pinned">
-                        <Row
-                            chat={pinned.chat}
-                            message={pinned.message}
-                            label={pinned.label}
-                            showChat={props.showChat}
-                            current={false}
-                            pinned
-                            animated={props.old.animatedThumbnails()}
-                            date={(value) => props.old.date(value)}
-                            onGo={() => props.onGo(pinned.chat, pinned.message)}
-                            actions={props.actions?.(pinned.chat, pinned.message, pinned.label, true)}
-                        />
-                    </li>
-                )}
-            </For>
-            <For each={props.history.entries}>
-                {(entry) => (
-                    <li class="recent-history-entry">
-                        <Row
-                            chat={entry.chat}
-                            message={entry.message}
-                            label={entry.label}
-                            showChat={props.showChat}
-                            current={entry.split === null}
-                            animated={props.old.animatedThumbnails()}
-                            date={(value) => props.old.date(value)}
-                            onGo={() => props.onGo(entry.chat, entry.message)}
-                            actions={props.actions?.(entry.chat, entry.message, entry.label, false)}
-                        />
-                        <Show when={entry.others > 0}>
-                            <button
-                                type="button"
-                                class="recent-history-others menu_button"
-                                title={splitText(entry)}
-                                aria-expanded={props.history.leaves[entry.id] !== undefined ? 'true' : 'false'}
-                                onClick={() => expand(entry, props.history.leaves[entry.id] === undefined)}
-                            >
-                                <i
-                                    class={[
-                                        'fa-solid',
-                                        {
-                                            'fa-chevron-right': props.history.leaves[entry.id] === undefined,
-                                            'fa-chevron-down': props.history.leaves[entry.id] !== undefined,
-                                        },
-                                    ]}
-                                />
-                                <span>{splitText(entry)}</span>
-                            </button>
-                        </Show>
-                        <Show when={props.history.leaves[entry.id]}>
-                            {(leaves) => (
-                                <ol class="recent-history-leaves">
-                                    <For each={leaves().messages}>
-                                        {(message) => (
-                                            <li>
-                                                <Row
-                                                    chat={entry.chat}
-                                                    message={message}
-                                                    label={null}
-                                                    showChat={false}
-                                                    current={false}
-                                                    animated={props.old.animatedThumbnails()}
-                                                    leaf
-                                                    date={(value) => props.old.date(value)}
-                                                    onGo={() => props.onGo(entry.chat, message)}
-                                                />
-                                            </li>
-                                        )}
-                                    </For>
-                                    <Show when={leaves().more}>
-                                        <li>
-                                            <button
-                                                type="button"
-                                                class="menu_button"
-                                                onClick={() =>
-                                                    void props.client.send('recentHistory.moreLeaves', { id: entry.id })
-                                                }
-                                            >
-                                                {t('Show more')}
-                                            </button>
-                                        </li>
-                                    </Show>
-                                </ol>
-                            )}
-                        </Show>
-                    </li>
-                )}
-            </For>
-            <li class="recent-history-end" aria-hidden="true" ref={(el: HTMLLIElement) => (end = el)} />
-        </ol>
-    );
-}
-
-export function Row(props: {
-    chat: Chat;
-    message: Message;
-    label: string | null;
-    showChat: boolean;
-    current: boolean;
-    pinned?: boolean;
-    // A line end of an entry's group, drawn under the entry without the chat's image.
-    leaf?: boolean;
-    animated: boolean;
-    date: (value: string | number) => string;
-    onGo: () => void;
-    actions?: JSX.Element | undefined;
-}) {
-    const { t } = useUi();
-    return (
-        <div class="recent-history-row">
-            <div
-                class="select_chat_block_wrapper"
-                role="button"
-                tabindex="0"
-                onClick={() => props.onGo()}
-                onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        props.onGo();
-                    }
-                }}
-            >
-                <div class={['select_chat_block recent-history-block wide100p', { now: props.current }]}>
-                    <Show when={props.leaf !== true}>
-                        <AvatarImage avatar={props.chat.avatar} animated={props.animated} title={props.chat.name} />
-                    </Show>
-                    <div class="recent-history-text">
-                        <div class="flex-container alignItemsCenter justifySpaceBetween wide100p">
-                            <small class="select_chat_block_filename">
-                                <Show when={props.pinned}>
-                                    <i class="fa-solid fa-thumbtack recent-history-pin-mark" title={t('Pinned')} />
-                                </Show>
-                                <Show when={props.showChat}>{props.chat.name}</Show>
-                                <Show when={props.label}>
-                                    {(label) => (
-                                        <span class="recent-history-label">
-                                            {props.showChat ? ` · ${label()}` : label()}
-                                        </span>
-                                    )}
-                                </Show>
-                                <Show when={props.current}>
-                                    <span class="recent-history-current">
-                                        {props.showChat || props.label !== null ? ` · ${t('Now')}` : t('Now')}
-                                    </span>
-                                </Show>
-                            </small>
-                            <Show when={props.message.date !== null}>
-                                <small class="select_chat_block_filename_item">{props.date(props.message.date!)}</small>
-                            </Show>
-                        </div>
-                        <div class="select_chat_block_mes">
-                            <Show when={props.message.name !== ''}>
-                                <b>{props.message.name}: </b>
-                            </Show>
-                            {props.message.text}
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <Show when={props.actions}>
-                <div class="recent-history-actions">{props.actions}</div>
-            </Show>
-        </div>
+        <TreeGrid
+            label={props.label}
+            rows={shown().top}
+            row={row}
+            expanded={props.history.entries
+                .filter((entry) => props.history.leaves[entry.id] !== undefined)
+                .map((entry) => `entry:${entry.id}`)}
+            onExpand={(id, open) => send('recentHistory.expand', { id: id.slice('entry:'.length), open })}
+            onOpen={async (id) => {
+                const at = shown().rows.get(id);
+                if (at === undefined) return;
+                if ('more' in at) {
+                    await send('recentHistory.moreLeaves', { id: at.more.id });
+                    return;
+                }
+                const rejected = await props.old.go(at.line.chat, at.line.message.nodeId);
+                if (rejected !== null) throw text`${rejected as Data}`;
+            }}
+            actions={
+                props.actions === undefined
+                    ? undefined
+                    : (id) => {
+                          const at = shown().rows.get(id);
+                          return at === undefined || 'more' in at || at.line.leaf ? [] : props.actions!(at.line);
+                      }
+            }
+            onLoadMore={props.history.more ? () => void more() : undefined}
+        />
     );
 }

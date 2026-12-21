@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { chatOwner } from '@st/protocol';
 import type { ActionSchemas, Avatar, ChatOwner, PageSpec } from '@st/protocol';
+import type { Data } from '@st/protocol/text';
 
 // Acts on a chat tab's chat (`@st/tabs`), showing its history.
 export const PAGE: PageSpec = { id: 'recentHistory', actsOnChat: true };
@@ -17,13 +18,13 @@ export type Of = (typeof OF)[number];
 // `text`: truncated message text (`previewOf` in `server.ts`).
 export type Message = {
     nodeId: string;
-    text: string;
-    name: string;
+    text: Data;
+    name: Data;
     role: 'user' | 'assistant' | 'system';
     date: string | number | null;
 };
 
-export type Named = { owner: ChatOwner; name: string };
+export type Named = { owner: ChatOwner; name: Data };
 
 // Owner of an entry's chat, with its image.
 export type Chat = Named & { avatar: Avatar };
@@ -35,7 +36,7 @@ export type Entry = {
     id: string;
     chat: Chat;
     message: Message;
-    label: string | null;
+    label: Data | null;
     split: { number: number } | { start: true } | null;
     others: number;
 };
@@ -44,7 +45,7 @@ export type Entry = {
 export type Leaves = { messages: Message[]; more: boolean };
 
 // Shown above all entries. `label`: as in `Entry`.
-export type Pinned = { chat: Chat; message: Message; label: string | null };
+export type Pinned = { chat: Chat; message: Message; label: Data | null };
 
 // `of`: the tab's choice. Defaults to `chat` if the tab acted for shows a chat, else `all`; always `all` when not acting
 // on a chat tab. `pinned`: only with `all`; the account's pinned messages, most recently pinned first, excluded from

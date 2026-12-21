@@ -27,6 +27,7 @@ const ICONS = {
     next: 'fa-chevron-right',
     ok: 'fa-circle-check',
     personal: 'fa-lock',
+    pin: 'fa-thumbtack',
     previous: 'fa-chevron-left',
     public: 'fa-earth-americas',
     redo: 'fa-rotate-right',

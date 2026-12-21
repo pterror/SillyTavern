@@ -41,7 +41,7 @@ const historyTabs = page => tabs(page).filter({ hasText: 'Recent history' });
 /** @param {import('@playwright/test').Page} page */
 const history = page => page.locator('.page-tab[data-page="recentHistory"]:not([hidden])');
 /** @param {import('@playwright/test').Page} page */
-const rows = page => history(page).locator('.recent-history-entry');
+const rows = page => history(page).getByRole('treegrid').getByRole('row');
 
 test.describe('recentHistory page', () => {
     test('opens from #options_button and the command palette and jumps to an entry', async ({ page }) => {
@@ -74,7 +74,7 @@ test.describe('recentHistory page', () => {
         await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('All chats');
         await expect(rows(page).first()).toContainText('other one');
 
-        await rows(page).filter({ hasText: 'reply two' }).locator('.select_chat_block_wrapper').click();
+        await rows(page).filter({ hasText: 'reply two' }).getByRole('gridcell').first().click();
         await expect(history(page)).toHaveCount(0);
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('reply two');
     });

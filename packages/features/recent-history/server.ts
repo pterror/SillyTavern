@@ -4,6 +4,7 @@ import * as v from 'valibot';
 import { defineFeature, entity, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { ChatOwner } from '@st/protocol';
+import type { Data } from '@st/protocol/text';
 
 // `group`: id to page the group's line ends via `Ports.leaves`; null for a chat's current position. `leaves`: number of
 // line ends in the group, including the shown one.
@@ -43,12 +44,12 @@ export const FOUND = 20;
 export const PREVIEW = 600;
 
 // Truncates `text` to PREVIEW characters at a word boundary, appending an ellipsis if cut.
-export function previewOf(text: string): string {
+export function previewOf(text: Data): Data {
     if (text.length <= PREVIEW) return text;
     const end = /[\uD800-\uDBFF]/.test(text.charAt(PREVIEW - 1)) ? PREVIEW - 1 : PREVIEW;
     const head = text.slice(0, end);
     const space = head.search(/\s\S*$/);
-    return `${(space > end / 2 ? head.slice(0, space) : head).trimEnd()}…`;
+    return `${(space > end / 2 ? head.slice(0, space) : head).trimEnd()}…` as Data;
 }
 
 const previewed = <T extends { message: Message }>(each: T): T => ({

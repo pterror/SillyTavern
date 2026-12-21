@@ -310,6 +310,7 @@
       "name": "@st/recent-history",
       "dependencies": {
         "@solidjs/web": "2.0.0",
+        "@st/kit": "workspace:*",
         "@st/page": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/server-ui": "workspace:*",

@@ -728,7 +728,7 @@
     }
 
     /* The treegrid scrolls itself and draws only the rows in view, placed absolutely within it, each 64px (ROW_HEIGHT
-       in tree-grid.tsx): it is as tall as the rows shown up to 70vh. */
+       in tree-grid.tsx; a row is cut to it): it is as tall as the rows shown up to 70vh. */
     [data-kit='tree-grid'] {
         --st-tree-rows: 0;
     }
@@ -742,6 +742,9 @@
     [data-kit='tree-grid'] [role='row'] {
         display: flex;
         align-items: stretch;
+        block-size: 64px;
+        box-sizing: border-box;
+        overflow: hidden;
         border-block-end: var(--st-hairline) solid var(--st-border);
     }
 
@@ -772,6 +775,17 @@
         gap: var(--st-space-2);
         min-inline-size: 0;
         padding: var(--st-space-1) var(--st-space-2);
+    }
+
+    [data-kit='tree-grid'] [data-tree-cell='item'] > [data-part='picture'] {
+        display: flex;
+        flex: none;
+        block-size: 100%;
+    }
+
+    [data-kit='tree-grid'] [data-part='picture'] > [data-kit='avatar'] {
+        inline-size: auto;
+        block-size: 100%;
     }
 
     [data-kit='tree-grid'] [data-tree-cell='item'][data-current] {

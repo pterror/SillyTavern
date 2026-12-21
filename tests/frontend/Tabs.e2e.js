@@ -7,10 +7,10 @@ const SERAPHINA = 'default_Seraphina.png';
 const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]');
 
 /** @param {import('@playwright/test').Page} page */
-const launcher = page => page.locator('#tab_strip .layout-launcher .launcher');
+const launcher = page => page.locator('#tab_strip .layout-launcher').getByRole('heading', { name: 'Recent chats' });
 
 /** @param {import('@playwright/test').Page} page */
-const launcherRows = page => page.locator('#tab_strip .layout-launcher .recent-history-entry');
+const launcherRows = page => page.locator('#tab_strip .layout-launcher').getByRole('treegrid', { name: 'Recent chats' }).getByRole('row');
 
 /** @param {import('@playwright/test').Page} page */
 const newTab = page => page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-new').click();
@@ -245,7 +245,7 @@ test.describe('tabs', () => {
 
     test('opens a launcher row in place of the New tab', async ({ page }) => {
         await launcherWithAChat(page);
-        await launcherRows(page).filter({ hasText: 'hello' }).locator('.select_chat_block_wrapper').click();
+        await launcherRows(page).filter({ hasText: 'hello' }).getByRole('gridcell').first().click();
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('hello');
@@ -253,26 +253,30 @@ test.describe('tabs', () => {
 });
 
 test.describe('launcher', () => {
-    test('pins, renames and deletes a .recent-history-entry', async ({ page }) => {
+    test('pins, renames and deletes a launcher row from its actions cell', async ({ page }) => {
         await launcherWithAChat(page);
         const row = () => launcherRows(page).filter({ hasText: 'hello' });
+        /** @param {string} name */
+        const act = async (name) => {
+            await row().getByRole('gridcell', { name: 'More' }).click();
+            await page.locator('[data-kit=popover]').getByRole('button', { name, exact: true }).click();
+        };
 
-        await row().locator('.recent-history-pin').click();
-        await expect(row()).toHaveClass(/recent-history-pinned/);
-        await expect(row().locator('.recent-history-pin')).toHaveAttribute('aria-pressed', 'true');
+        await act('Pin');
+        await expect(row()).toContainText('Pinned');
         await expect(launcherRows(page).first()).toContainText('hello');
 
-        await row().locator('.recent-history-rename').click();
-        const dialog = page.locator('dialog[open].popup');
-        await dialog.locator('input.popup-input').fill('Kept line');
-        await dialog.locator('.popup-button-ok').click();
-        await expect(row().locator('.recent-history-label')).toContainText('Kept line');
+        await act('Rename');
+        const naming = page.getByRole('dialog', { name: 'Name this chat' });
+        await naming.getByRole('textbox', { name: 'Name' }).fill('Kept line');
+        await naming.getByRole('button', { name: 'Rename' }).click();
+        await expect(row()).toContainText('Kept line');
 
-        await row().locator('.recent-history-pin').click();
-        await expect(row()).not.toHaveClass(/recent-history-pinned/);
+        await act('Unpin');
+        await expect(row()).not.toContainText('Pinned');
 
-        await row().locator('.recent-history-delete').click();
-        await page.locator('dialog[open].popup .popup-button-ok').click();
+        await act('Delete');
+        await page.getByRole('dialog', { name: 'Delete this chat?' }).getByRole('button', { name: 'Delete' }).click();
         await expect(row()).toHaveCount(0);
     });
 
@@ -287,17 +291,16 @@ test.describe('launcher', () => {
             localStorage.setItem('pinnedChats', JSON.stringify({ [`char_${avatar}_${nodeId}`]: { avatar, node_id: nodeId } }));
         }, { nodeId, avatar: SERAPHINA });
         await testSetup.awaitST({ page });
-        await expect(launcherRows(page).first()).toHaveClass(/recent-history-pinned/);
+        await expect(launcherRows(page).first()).toContainText('Pinned');
         await expect(launcherRows(page).first()).toContainText('hello');
         await expect.poll(() => page.evaluate(() => localStorage.getItem('pinnedChats'))).toBeNull();
     });
 
-    test('starts a new chat from .launcher-new-chat-picker search', async ({ page }) => {
+    test('starts a new chat from the launcher’s character picker', async ({ page }) => {
         await testSetup.awaitST({ page });
         await newTab(page);
-        await page.locator('#tab_strip .layout-launcher .launcher-new-chat-kinds .menu_button').first().click();
-        await page.locator('#tab_strip .layout-launcher .launcher-new-chat-picker input').fill('Sera');
-        await page.locator('#tab_strip .layout-launcher .launcher-new-chat-found .menu_button', { hasText: 'Seraphina' }).click();
+        await page.locator('#tab_strip .layout-launcher').getByRole('combobox', { name: 'New chat with a character…' }).fill('Sera');
+        await page.getByRole('option', { name: 'Seraphina' }).click();
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
         await expect(page.locator('#chat .mes .name_text').first()).toHaveText('Seraphina');
