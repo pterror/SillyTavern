@@ -7,6 +7,6 @@ export { For, Show } from './flow.ts';
 /**
  * The compiler wraps a prop's condition in a memo made on each read (`get value() { return memo(() => c)() ? a : b }`),
  * and interact reads props inside its tracked effects, where a computed may not be made. App code's memos only read
- * through: a prop's is called at once, and a child hole stays reactive as the function drawChild draws.
+ * through: a prop's is called at once, and drawChild makes each child hole its own memo.
  */
 export const memo = <T>(compute: () => T): (() => T) => compute;

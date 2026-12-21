@@ -1,4 +1,4 @@
-import { DEV, createComponent } from 'solid-js';
+import { DEV, createComponent, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isText } from '@st/protocol/text';
 import { TextView } from './text.tsx';
@@ -29,8 +29,11 @@ export function drawChild(child: unknown): JSX.Element {
     if (isDrawn(child)) return child[VIEW];
     if (isText(child)) return createComponent(TextView, { text: child });
     if (Array.isArray(child)) return child.map((each: unknown) => drawChild(each));
-    // Solid draws a function as a reactive hole; its JSX.Element type leaves functions out.
-    if (typeof child === 'function') return (() => drawChild((child as () => unknown)())) as unknown as JSX.Element;
+    // Each hole is its own memo: Solid draws an array of functions in one computation, and the compiled `memo` reads
+    // through, so without one a hole would run again, drawing its components anew, whenever a sibling changed. Its
+    // JSX.Element type leaves functions out.
+    if (typeof child === 'function')
+        return createMemo(() => drawChild((child as () => unknown)())) as unknown as JSX.Element;
     const message = `The kit draws only Views and Texts; got ${typeof child === 'object' ? 'an object' : typeof child}.`;
     if (DEV !== undefined) throw new TypeError(message);
     console.error(message, child);
