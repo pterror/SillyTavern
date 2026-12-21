@@ -3,6 +3,7 @@
 
 // Symbol.for, so a second copy of this module still recognizes a Text.
 const TEXT = Symbol.for('st.text');
+const PIECE = Symbol.for('st.piece');
 
 const HOLE = /\$\{(\d+)\}/g;
 // A hole, a command's keys, an emphasis (no space just inside its stars) or code, in a template's static parts. Code
@@ -28,8 +29,30 @@ function isTemplate(strings) {
  * @returns {boolean}
  */
 function isHole(hole) {
-    return typeof hole === 'number' || typeof hole === 'string' || isText(hole);
+    return typeof hole === 'number' || typeof hole === 'string' || isText(hole) || isPiece(hole);
 }
+
+/**
+ * @param {unknown} drawn
+ * @returns {import('./text.js').Piece}
+ */
+export function piece(drawn) {
+    return /** @type {import('./text.js').Piece} */ (/** @type {unknown} */ (Object.freeze({ [PIECE]: true, drawn })));
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is import('./text.js').Piece}
+ */
+export function isPiece(value) {
+    return typeof value === 'object' && value !== null && Reflect.get(value, PIECE) === true;
+}
+
+/**
+ * @param {import('./text.js').Piece} value
+ * @returns {unknown}
+ */
+export const drawnOf = (value) => Reflect.get(value, 'drawn');
 
 /**
  * @param {unknown} value
@@ -48,7 +71,7 @@ export function text(strings, ...holes) {
     if (!isTemplate(strings)) throw new TypeError('text is a template tag: text`...`');
     if (holes.length !== strings.length - 1) throw new TypeError('text: holes don’t match the template');
     const bad = holes.findIndex((hole) => !isHole(hole));
-    if (bad !== -1) throw new TypeError(`text: hole ${bad} is neither a Text, a number nor data`);
+    if (bad !== -1) throw new TypeError(`text: hole ${bad} is neither a Text, a number, data nor a piece`);
     const key = strings.reduce((out, part, at) => `${out}\${${at - 1}}${part}`);
     const frozen = Object.freeze([...holes]);
     return /** @type {import('./text.js').Text} */ (
@@ -137,6 +160,7 @@ export function textString(value, env = {}) {
                 if (hole === undefined) return '';
                 if (typeof hole === 'number') return env.number?.(hole) ?? String(hole);
                 if (typeof hole === 'string') return hole;
+                if (isPiece(hole)) return '';
                 return textString(hole, env);
             })
             .join('');

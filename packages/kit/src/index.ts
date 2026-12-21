@@ -57,7 +57,8 @@ import {
 import { useTextMatch as textMatch } from './search.ts';
 import { Shortcut as DrawShortcut } from './shortcut.tsx';
 import { UndoScope as DrawUndoScope, undoScopes as makeUndoScopes } from './undo-scope.tsx';
-import { component } from './view.ts';
+import { component, drawChild } from './view.ts';
+import { piece as makePiece } from '@st/protocol/text';
 import type * as Api from './api.ts';
 
 // Each export is assigned its declaration in api.ts (what app code is checked against), so the two can't drift.
@@ -115,6 +116,7 @@ export const UserText: typeof Api.UserText = component(DrawUserText);
 export const UserTextEditor: typeof Api.UserTextEditor = component(DrawUserTextEditor);
 export const Avatar: typeof Api.Avatar = component(DrawAvatar);
 export const markdown: typeof Api.markdown = markdownTag;
+export const piece: typeof Api.piece = (child) => makePiece(drawChild(child));
 export const focusable: typeof Api.focusable = makeFocusable;
 export const undoScopes: typeof Api.undoScopes = makeUndoScopes;
 export const UndoScope: typeof Api.UndoScope = component(DrawUndoScope) as typeof Api.UndoScope;

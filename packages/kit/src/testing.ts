@@ -68,10 +68,11 @@ const ownRole = (element: Element): string | null => {
 
 const roleOf = (element: Element): string | null => element.getAttribute('role') ?? ownRole(element);
 
-// The text of `node` but what is aria-hidden.
+// The text of `node` but what is hidden or aria-hidden.
 const shownText = (node: Node): string => {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
-    if (node instanceof Element && node.getAttribute('aria-hidden') === 'true') return '';
+    if (node instanceof Element && (node.getAttribute('aria-hidden') === 'true' || node.hasAttribute('hidden')))
+        return '';
     return [...node.childNodes].map(shownText).join('');
 };
 
@@ -88,6 +89,16 @@ export function nameOf(element: Element): string {
             .trim();
     const role = roleOf(element);
     return role !== null && FROM_CONTENT.has(role) ? shownText(element).trim() : '';
+}
+
+/** The accessible description: the text of what aria-describedby names. */
+export function descriptionOf(element: Element): string {
+    return (element.getAttribute('aria-describedby') ?? '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => document.getElementById(id)?.textContent ?? '')
+        .join(' ')
+        .trim();
 }
 
 /** The elements under `root` with `role` (by attribute, or a button's own), named `name` if given. */

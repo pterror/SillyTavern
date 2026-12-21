@@ -19,6 +19,7 @@ import {
 } from '../src/index.ts';
 import type { DocumentEdits, TextDocument } from '../src/index.ts';
 import { deferred, mount, nameOf, press, view } from './mount.tsx';
+import { descriptionOf } from '../src/testing.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -365,7 +366,7 @@ test('Toolbar marks a disclosure tool expanded, and lists the tools past its wid
     vi.restoreAllMocks();
 });
 
-test('Toolbar announces whether a disclosure tool’s effect is on as pressed, which its press leaves to the app', async () => {
+test('Toolbar describes a disclosure tool by its description, never as pressed', async () => {
     const [on, setOn] = createSignal(false);
     const [open, setOpen] = createSignal(false);
     const m = mounted(() =>
@@ -377,7 +378,7 @@ test('Toolbar announces whether a disclosure tool’s effect is on as pressed, w
                         {
                             id: 'glow',
                             label: text`Glow`,
-                            pressed: on(),
+                            description: on() ? text`On` : text`Off`,
                             expanded: open(),
                             onPress: () => {
                                 setOpen(!open());
@@ -391,12 +392,11 @@ test('Toolbar announces whether a disclosure tool’s effect is on as pressed, w
         ),
     );
     const [glow, css] = [...m.host.querySelectorAll('[role=toolbar] button')] as HTMLElement[];
-    await vi.waitFor(() => expect(glow!.getAttribute('aria-pressed')).toBe('false'));
-    expect(css!.hasAttribute('aria-pressed')).toBe(false);
+    await vi.waitFor(() => expect(descriptionOf(glow!)).toBe('Off'));
+    expect(nameOf(glow!)).toBe('Glow');
+    expect(css!.hasAttribute('aria-describedby')).toBe(false);
     press(glow!, 'Enter');
-    await vi.waitFor(() => expect(glow!.getAttribute('aria-pressed')).toBe('true'));
+    await vi.waitFor(() => expect(descriptionOf(glow!)).toBe('On'));
     expect(glow!.getAttribute('aria-expanded')).toBe('true');
-    press(glow!, 'Enter');
-    await vi.waitFor(() => expect(glow!.getAttribute('aria-expanded')).toBe('false'));
-    expect(glow!.getAttribute('aria-pressed')).toBe('true');
+    expect(glow!.hasAttribute('aria-pressed')).toBe(false);
 });

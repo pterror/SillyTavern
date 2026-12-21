@@ -5,7 +5,7 @@
 import type { Accessor } from 'solid-js';
 import type { Avatar as Images } from '@st/protocol';
 import type { Declaration, NameStyleState, PictureCrop as PictureCropValue } from '@st/protocol/name-styles';
-import type { Data, Text } from '@st/protocol/text';
+import type { Data, Piece, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
 import type { Voice } from '@st/protocol/voice';
 
@@ -256,8 +256,8 @@ export type ToggleButtonProps = {
  * A tool in a `Toolbar`: an action (`onPress`), or, with `pressed`, a pressed or unpressed tool whose press asks
  * `onChange` for the other state. `sample`: drawn in the tool in place of its icon and label (what the tool does,
  * shown); the label still names it, and shows as its tooltip. `expanded`: the action shows or hides a panel, open
- * when true (a disclosure). An action's `pressed`: whether what it stands for is on (an effect its panel edits),
- * announced as pressed; its press runs `onPress`, which needn't change it.
+ * when true (a disclosure). `description`: the tool's state where it isn't pressed or expanded (whether the effect a
+ * disclosure's panel edits is on), announced as its description.
  */
 export type ToolbarItem = {
     readonly id: string;
@@ -266,9 +266,10 @@ export type ToolbarItem = {
     readonly iconOnly?: boolean | undefined;
     readonly disabled?: boolean | undefined;
     readonly sample?: Child;
+    readonly description?: Text | undefined;
 } & (
     | {
-          readonly pressed?: boolean | undefined;
+          readonly pressed?: undefined;
           readonly expanded?: boolean | undefined;
           readonly onPress: () => PromiseLike<unknown> | void;
           readonly onChange?: undefined;
@@ -392,8 +393,15 @@ export type NameSampleProps = {
     picture?: string | null | undefined;
     still?: boolean | undefined;
 };
-/** `children` (words, a name) as chat draws a matched key: in the key highlight, as the user styles it. */
-export type KeyHighlightProps = { children?: Child };
+/**
+ * `children` (words, a name) as chat draws a matched key: in the key highlight, as the user styles it. With `onPress`,
+ * a button, as a mark in chat is; `expanded`: it shows or hides a panel, open when true (a disclosure).
+ */
+export type KeyHighlightProps = {
+    children?: Child;
+    onPress?: (() => void) | undefined;
+    expanded?: boolean | undefined;
+};
 /** A card as the character list draws one. `picture`: its URL. `title`: a name in its look, or a Text. */
 export type CardProps = { picture: string | null; title: Child; meta?: Text | undefined };
 /** `declarations`: CSS the text is drawn in (a tool's effect, a font). */
@@ -528,6 +536,11 @@ export declare const UserText: (props: UserTextProps) => View;
 export declare const UserTextEditor: (props: UserTextEditorProps) => View;
 export declare const Avatar: (props: AvatarProps) => View;
 export declare const markdown: (strings: TemplateStringsArray, ...holes: readonly (Text | Data | number)[]) => Markdown;
+/**
+ * `child` as a hole of a Text, so a sentence drawing names or marks stays one translatable message:
+ * `` text`Then we go to ${piece(<Name …/>)}.` ``. Drawn where its hole is; a Text made a string leaves it out.
+ */
+export declare const piece: (child: Child) => Piece;
 /** A handle a kit part's `focus` prop takes, to focus the part later (a command's action, a choice elsewhere). */
 export declare const focusable: () => Focusable;
 export declare const undoScopes: <P>() => UndoScopes<P>;

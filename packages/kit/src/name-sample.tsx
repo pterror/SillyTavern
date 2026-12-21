@@ -1,5 +1,6 @@
 import { Show, createEffect } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { Button as InteractButton } from '@pterror/interact-solid/2/button';
 import {
     NAME_BOX_CLASS,
     NAME_PICTURE_CLASS,
@@ -101,12 +102,45 @@ export function NameSample(props: NameSampleProps): JSX.Element {
     );
 }
 
-/** What chat draws as a matched key: `children` in the key highlight, as the user styles it. */
+/** What chat draws as a matched key: `children` in the key highlight, as the user styles it; a button given `onPress`. */
 export const KeyHighlight = (props: KeyHighlightProps): JSX.Element => (
-    <span data-kit="key-highlight" class={TRIGGER_MARK_CLASS}>
-        {drawChild(props.children)}
-    </span>
+    <Show
+        when={props.onPress}
+        fallback={
+            <span data-kit="key-highlight" class={TRIGGER_MARK_CLASS}>
+                {drawChild(props.children)}
+            </span>
+        }
+    >
+        {(onPress) => (
+            <span data-kit="key-highlight" class={TRIGGER_MARK_CLASS} ref={expandedOn(() => props.expanded)}>
+                <InteractButton
+                    {...{
+                        label: null,
+                        onPress: () => {
+                            onPress()();
+                        },
+                    }}
+                >
+                    {drawChild(props.children)}
+                </InteractButton>
+            </span>
+        )}
+    </Show>
 );
+
+// Sets the aria-expanded of the button interact draws inside the element given to the returned ref, which interact
+// draws without it; undefined leaves it off.
+function expandedOn(expanded: () => boolean | undefined): (element: HTMLElement) => void {
+    let host: HTMLElement | undefined;
+    createEffect(expanded, (now) => {
+        const button = host?.querySelector('button');
+        if (!button) return;
+        if (now === undefined) button.removeAttribute('aria-expanded');
+        else button.setAttribute('aria-expanded', String(now));
+    });
+    return (element) => (host = element);
+}
 
 /** A card as the character list draws one: its picture, its title (a name in its look), and a line under it. */
 export const Card = (props: CardProps): JSX.Element => (

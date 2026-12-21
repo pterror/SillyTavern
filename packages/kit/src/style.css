@@ -946,6 +946,15 @@
         display: inline;
     }
 
+    [data-kit='key-highlight'] button {
+        padding: 0;
+        border: none;
+        background: none;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+    }
+
     [data-kit='card'] {
         display: inline-flex;
         gap: var(--st-space-2);

@@ -3,7 +3,7 @@ import { flush } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { KitProvider, toElement, viewOf } from '@st/kit/host';
 import type { Kit } from '@st/kit/host';
-import { byRole, nameOf, press, theOne, type } from '@st/kit/testing';
+import { byRole, descriptionOf, nameOf, press, theOne, type } from '@st/kit/testing';
 import type { Client } from '@st/page/client';
 import { createCommands } from '@st/page/commands';
 import { TabProvider, UiProvider } from '@st/page/context';
@@ -209,13 +209,18 @@ test('names the thing, its shared looks and each state', () => {
     expect((theOne(host, 'textbox', 'Note above the name') as HTMLInputElement).value).toBe('the innkeeper');
 });
 
-test("turns on a dim tool's effect for this name in one action, and opens its panel", async () => {
+test("opens a dim tool's panel, whose switch turns its effect on for this name", async () => {
     const { host, sent } = stand(VIEW);
     choose(host, 'State', 'Word hover or focus');
     await vi.waitFor(() => expect(theOne(host, 'toolbar', 'Name look: Word hover or focus')).toBeDefined());
     const outline = theOne(host, 'button', 'Outline');
     expect(outline.getAttribute('aria-expanded')).toBe('false');
     press(outline, 'Enter');
+    await vi.waitFor(() => expect(outline.getAttribute('aria-expanded')).toBe('true'));
+    expect(sent).toEqual([]);
+    const on = theOne(host, 'switch', 'Outline');
+    expect(on.getAttribute('aria-checked')).toBe('false');
+    press(on, 'Enter');
     await vi.waitFor(() =>
         expect(sent).toEqual([
             {
@@ -233,8 +238,36 @@ test("turns on a dim tool's effect for this name in one action, and opens its pa
             },
         ]),
     );
-    expect(outline.getAttribute('aria-expanded')).toBe('true');
     expect(theOne(host, 'heading', 'Outline · Word hover or focus')).toBeDefined();
+});
+
+test('turns an effect off at the level supplying it, neutral where another level supplies it too', async () => {
+    const { host, sent } = stand(VIEW);
+    choose(host, 'State', 'Word hover or focus');
+    await vi.waitFor(() => theOne(host, 'toolbar', 'Name look: Word hover or focus'));
+    press(theOne(host, 'button', 'Glow'), 'Enter');
+    const on = await vi.waitFor(() => theOne(host, 'switch', 'Glow'));
+    expect(on.getAttribute('aria-checked')).toBe('true');
+    press(on, 'Enter');
+    await vi.waitFor(() =>
+        expect(sent.at(-1)).toEqual({
+            type: 'nameStyles.setDeclarations',
+            payload: { level: { thing: '7' }, state: 'wordHover', set: [], reset: ['filter'] },
+        }),
+    );
+    press(theOne(host, 'button', 'Color'), 'Enter');
+    press(await vi.waitFor(() => theOne(host, 'switch', 'Color')), 'Enter');
+    await vi.waitFor(() =>
+        expect(sent.at(-1)).toEqual({
+            type: 'nameStyles.setDeclarations',
+            payload: {
+                level: { thing: '7' },
+                state: 'wordHover',
+                set: [{ property: 'color', value: 'unset' }],
+                reset: ['background-image', 'background-clip', '-webkit-background-clip', '-webkit-text-fill-color'],
+            },
+        }),
+    );
 });
 
 test('moves an effect to the chosen level and resets it', async () => {
@@ -348,14 +381,16 @@ test("saves the state's custom CSS once the editor is left, replacing the custom
     );
 });
 
-test("announces which effects are on in the state's toolbar", async () => {
+test("describes which effects are on in the state's toolbar, each tool one disclosure", async () => {
     const { host } = stand(VIEW);
     choose(host, 'State', 'Word hover or focus');
     await vi.waitFor(() => theOne(host, 'toolbar', 'Name look: Word hover or focus'));
-    expect(theOne(host, 'button', 'Glow').getAttribute('aria-pressed')).toBe('true');
-    expect(theOne(host, 'button', 'Color').getAttribute('aria-pressed')).toBe('true');
-    expect(theOne(host, 'button', 'Outline').getAttribute('aria-pressed')).toBe('false');
-    expect(theOne(host, 'button', 'CSS').hasAttribute('aria-pressed')).toBe(false);
+    expect(descriptionOf(theOne(host, 'button', 'Glow'))).toBe('On');
+    expect(descriptionOf(theOne(host, 'button', 'Color'))).toBe('On');
+    expect(descriptionOf(theOne(host, 'button', 'Outline'))).toBe('Off');
+    expect(descriptionOf(theOne(host, 'button', 'CSS'))).toBe('');
+    for (const tool of byRole(theOne(host, 'toolbar', 'Name look: Word hover or focus'), 'button'))
+        expect(tool.hasAttribute('aria-pressed')).toBe(false);
 });
 
 test('shows the name in a chat sentence as a matched key, on a card, and still where its style moves', async () => {
@@ -366,6 +401,11 @@ test('shows the name in a chat sentence as a matched key, on a card, and still w
         'Ilse Varro',
         'ledger',
     ]);
+    const ledger = theOne(shows, 'button', 'ledger');
+    expect(ledger.getAttribute('aria-expanded')).toBe('false');
+    press(ledger, 'Enter');
+    await vi.waitFor(() => expect(host.textContent).toContain('For every name, in all worlds.'));
+    expect(ledger.getAttribute('aria-expanded')).toBe('true');
     expect(shows.querySelector('[data-kit=card]')?.textContent).toBe('Ilse VarroThe Drowned Coast');
     expect(shows.querySelector('[data-still]')).toBeNull();
     const moving: NameStyleView = {

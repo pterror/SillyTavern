@@ -26,6 +26,7 @@ import {
     TextField,
     Toolbar,
     chooseFiles,
+    piece,
 } from '@st/kit';
 import type { Child, Fact, PickerOption, SelectOption, ToolbarItem } from '@st/kit';
 import { useTab } from '@st/page/app';
@@ -97,7 +98,7 @@ const UNDERLINE_OPTIONS: readonly (SelectOption & { value: Controls['underline']
 ];
 
 const GLYPH_INK = 'currentColor';
-// A tool whose effect is off draws its letter faded, as well as being announced unpressed.
+// A tool whose effect is off draws its letter faded, as well as being described as off.
 const OFF: Declaration = { property: 'opacity', value: '0.45' };
 const DEFAULT_CROP: Crop = { x: 0.28, y: 0.12, width: 0.44, height: 0.44 };
 const FONT_FILES = '.woff2,.woff,.ttf,.otf';
@@ -215,9 +216,30 @@ function Screen(props: { view: Open }) {
         return declarations === null ? undefined : renderedDeclarations(declarations, families());
     };
 
+    // Turns effect `id` off in this state: the level supplying it drops it, and what another level or state still
+    // supplies is made neutral there.
+    const turnOff = (id: EffectId) => {
+        const at = supplierOf(id, state(), stateDeclarations(), thingLevel());
+        const level = props.view.levels[at]?.level;
+        if (!level) return;
+        const { set, reset } = withoutEffect(id, layer());
+        const elsewhere = (property: string) =>
+            stateDeclarations().some((d) => d.property === property && (d.level !== at || d.state !== state()));
+        return done(
+            client.send('nameStyles.setDeclarations', {
+                level,
+                state: state(),
+                set: [...set, ...reset.filter(elsewhere).map((property) => ({ property, value: NEUTRAL }))],
+                reset: reset.filter((property) => !elsewhere(property)),
+            }),
+        );
+    };
+    const onOff = (id: EffectId) => (on: boolean) => (on ? writeEffect(id, effects[id].start) : turnOff(id));
+
     const tool = (id: EffectId): ToolbarItem => ({
         id,
         label: EFFECT_LABELS[id],
+        description: readEffect(id, layer()) === null ? text`Off` : text`On`,
         sample: (
             <StyleSample
                 text={id === 'typeface' ? text`Aa` : text`A`}
@@ -227,15 +249,9 @@ function Screen(props: { view: Open }) {
                 )}
             />
         ),
-        pressed: readEffect(id, layer()) !== null,
         expanded: panel() === id,
         onPress: () => {
-            if (panel() === id) {
-                setPanel(null);
-                return;
-            }
-            setPanel(id);
-            if (readEffect(id, layer()) === null) return writeEffect(id, effects[id].start);
+            setPanel(panel() === id ? null : id);
         },
     });
     const disclosure = (id: 'css' | 'mark', label: Text): ToolbarItem => ({
@@ -282,11 +298,24 @@ function Screen(props: { view: Open }) {
                 <SharedLooks look={look} />
                 <Toolbar label={text`Name look: ${STATE_LABELS[state()]}`} items={tools()} />
                 <Show when={panel()}>
-                    {(shown) => <PanelOf panel={shown()} look={look} onPreview={preview} onWrite={writeEffect} />}
+                    {(shown) => (
+                        <PanelOf
+                            panel={shown()}
+                            look={look}
+                            onPreview={preview}
+                            onWrite={writeEffect}
+                            onSwitch={onOff}
+                        />
+                    )}
                 </Show>
                 <PictureSection look={look} />
                 <Section title={text`Where it shows`}>
-                    <Facts facts={places(props.view, readEffect('motion', layer()) !== null)} />
+                    <Facts
+                        facts={places(props.view, readEffect('motion', layer()) !== null, {
+                            open: () => panel() === 'mark',
+                            onPress: () => setPanel(panel() === 'mark' ? null : 'mark'),
+                        })}
+                    />
                 </Section>
             </Stack>
         </Page>
@@ -306,8 +335,9 @@ const KIND_LABELS: Record<Open['kind'], Text> = {
     group: text`Group`,
 };
 
-// The name where it is drawn, as stored; `moving`: its style has motion, so it is also shown still.
-function places(view: Open, moving: boolean): Fact[] {
+// The name where it is drawn, as stored; `moving`: its style has motion, so it is also shown still. `mark`: the key
+// highlight panel, which the sentence's mark opens as a mark in chat opens what it marks.
+function places(view: Open, moving: boolean, mark: { open: () => boolean; onPress: () => void }): Fact[] {
     const name = view.named.text;
     const sample = (picture: boolean): Child => (
         <NameSample name={name} thing={view.thing} picture={picture ? pictureUrl(view) : undefined} />
@@ -319,13 +349,11 @@ function places(view: Open, moving: boolean): Fact[] {
             label: text`In the chat`,
             value: (
                 <Inline>
-                    {[
-                        text`Then we go to `,
-                        <KeyHighlight>{sample(true)}</KeyHighlight>,
-                        text`. She still has my `,
-                        <KeyHighlight>{text`ledger`}</KeyHighlight>,
-                        text` page.`,
-                    ]}
+                    {text`Then we go to ${piece(<KeyHighlight>{sample(true)}</KeyHighlight>)}. She still has my ${piece(
+                        <KeyHighlight expanded={mark.open()} onPress={mark.onPress}>
+                            {text`ledger`}
+                        </KeyHighlight>,
+                    )} page.`}
                 </Inline>
             ),
         },
@@ -405,6 +433,7 @@ function PanelOf(props: {
     look: Look;
     onPreview: <K extends EffectId>(id: K, next: Controls[K] | null) => void;
     onWrite: <K extends EffectId>(id: K, next: Controls[K]) => Promise<void>;
+    onSwitch: (id: EffectId) => (on: boolean) => Promise<void> | undefined;
 }) {
     const stateLabel = () => STATE_LABELS[props.look.state()];
     return (
@@ -424,7 +453,13 @@ function PanelOf(props: {
         >
             {(id) => (
                 <Section title={text`${EFFECT_LABELS[id()]} · ${stateLabel()}`}>
-                    <EffectPanel id={id()} look={props.look} onPreview={props.onPreview} onWrite={props.onWrite} />
+                    <EffectPanel
+                        id={id()}
+                        look={props.look}
+                        onPreview={props.onPreview}
+                        onWrite={props.onWrite}
+                        onSwitch={props.onSwitch(id())}
+                    />
                 </Section>
             )}
         </Show>
@@ -436,6 +471,7 @@ function EffectPanel(props: {
     look: Look;
     onPreview: <K extends EffectId>(id: K, next: Controls[K] | null) => void;
     onWrite: <K extends EffectId>(id: K, next: Controls[K]) => Promise<void>;
+    onSwitch: (on: boolean) => Promise<void> | undefined;
 }) {
     const view = () => props.look.view();
     const state = () => props.look.state();
@@ -475,6 +511,9 @@ function EffectPanel(props: {
     ];
     return (
         <Stack>
+            <Field label={EFFECT_LABELS[props.id]}>
+                <Switch value={readEffect(props.id, props.look.layer()) !== null} onChange={props.onSwitch} />
+            </Field>
             <Row>
                 <Select label={text`Applies to`} value={String(at())} options={levelOptions()} onChange={moveTo} />
                 <Button label={text`Reset`} icon="reset" onPress={reset} />

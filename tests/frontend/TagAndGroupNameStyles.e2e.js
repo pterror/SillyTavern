@@ -109,6 +109,7 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
     await screen.getByRole('option', { name: 'Normal', exact: true }).click();
     await expect(states).toContainText('Normal');
     await screen.getByRole('toolbar', { name: 'Name look: Normal' }).getByRole('button', { name: 'Outline', exact: true }).click();
+    await screen.getByRole('switch', { name: 'Outline', exact: true }).click();
     await expect.poll(() => styleOf(chip, '-webkit-text-stroke-width')).toBe('1px');
 
     const { tag: bard } = await api(page, '/api/tags/create', { tag: { id: 'bard', name: 'Bard' } });

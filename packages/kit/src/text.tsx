@@ -1,6 +1,6 @@
 import { For, createContext, createMemo, useContext } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { holesOf, keyOf, segmentsOf, textString } from '@st/protocol/text';
+import { drawnOf, holesOf, isPiece, keyOf, segmentsOf, textString } from '@st/protocol/text';
 import type { Segment, Text, TextEnv } from '@st/protocol/text';
 import type { Avatar as Images } from '@st/protocol';
 import type { Voice } from '@st/protocol/voice';
@@ -66,7 +66,7 @@ export function useTextString(): (text: Text) => string {
     return (text) => textString(text, envOf(kit));
 }
 
-/** A Text drawn with its marks: emphasis, code, and a command's keys. */
+/** A Text drawn with its marks: emphasis, code, a command's keys, and its pieces. */
 export function TextView(props: { text: Text }): JSX.Element {
     const kit = useKit();
     const env = createMemo(() => envOf(kit));
@@ -80,6 +80,8 @@ export function TextView(props: { text: Text }): JSX.Element {
         if (hole === undefined) return null;
         if (typeof hole === 'number') return env().number?.(hole);
         if (typeof hole === 'string') return hole;
+        // `piece` (index.ts) holds what it draws already drawn.
+        if (isPiece(hole)) return drawnOf(hole) as JSX.Element;
         return <TextView text={hole} />;
     };
     return <For each={segments()}>{(segment) => draw(segment)}</For>;

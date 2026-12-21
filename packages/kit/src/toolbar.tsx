@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, createUniqueId, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Toolbar as InteractToolbar } from '@pterror/interact-solid/2/toolbar';
 import { text } from '@st/protocol/text';
@@ -228,14 +228,14 @@ function More(props: { open: boolean; button: (element: HTMLElement) => void }):
 // icon-only or shows a sample.
 function Tool(props: { item: ToolbarItem }): JSX.Element {
     const hidden = () => props.item.iconOnly === true || props.item.sample !== undefined;
-    // interact sets a toggle's aria-pressed; an action's is set here.
+    const description = createUniqueId();
+    // interact sets a toggle's aria-pressed.
     const ref = onButton(() => {
         const item = props.item;
-        if (isToggle(item)) return {};
-        const action: Action = item;
+        const expanded = isToggle(item) ? undefined : (item as Action).expanded;
         return {
-            'aria-expanded': action.expanded === undefined ? undefined : String(action.expanded),
-            'aria-pressed': action.pressed === undefined ? undefined : String(action.pressed),
+            'aria-expanded': expanded === undefined ? undefined : String(expanded),
+            'aria-describedby': item.description === undefined ? undefined : description,
         };
     });
     return (
@@ -262,6 +262,13 @@ function Tool(props: { item: ToolbarItem }): JSX.Element {
                 <span data-part="tooltip" aria-hidden="true">
                     <TextView text={props.item.label} />
                 </span>
+            </Show>
+            <Show when={props.item.description}>
+                {(said) => (
+                    <span id={description} hidden>
+                        <TextView text={said()} />
+                    </span>
+                )}
             </Show>
         </span>
     );
