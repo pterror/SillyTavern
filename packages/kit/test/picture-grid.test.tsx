@@ -63,6 +63,19 @@ test('PictureGrid draws each item as a picture cell named by its title, then its
     expect(cells()[1]!.getAttribute('aria-haspopup')).toBe('menu');
 });
 
+test('PictureGrid draws no actions cell for an item with no actions', () => {
+    const m = mount(() => (
+        <PictureGrid
+            label={text`Backgrounds`}
+            items={['dawn', 'none']}
+            item={(id) => ({ ...PICTURES[id]!, title: text`${PICTURES[id]!.title as Data}` })}
+            actions={(id) => (id === 'none' ? [] : [{ label: text`Rename`, onPress: () => undefined }])}
+        />
+    ));
+    cleanups.push(m.dispose);
+    expect([...m.host.querySelectorAll('[role=gridcell]')].map(nameOf)).toEqual(['Dawn', 'More', 'Nothing']);
+});
+
 test('Enter on an item opens it through onOpen, and a refusal shows at the grid and keeps the current item', async () => {
     const chosen = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
     const { root, cells, host, selected } = grid(chosen);
