@@ -110,6 +110,7 @@ test("a feature's subject reads the state as stored, from any session", async ()
 });
 
 test('two features may not keep states of one name', () => {
-    const feature = () => defineFeature({ schemas: {}, views: {}, actions: {}, state: sessionState('same', v.string()) });
+    const feature = () =>
+        defineFeature({ schemas: {}, views: {}, actions: {}, state: sessionState('same', v.string()) });
     expect(() => createUi([feature(), feature()], { userOf: () => alice, chatOf: async () => null })).toThrow();
 });
