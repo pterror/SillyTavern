@@ -913,10 +913,6 @@
         cursor: pointer;
     }
 
-    [data-kit='dialog-place'] {
-        display: contents;
-    }
-
     [data-kit='dialog'] {
         display: flex;
         flex-direction: column;

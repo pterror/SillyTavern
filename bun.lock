@@ -944,11 +944,11 @@
 
     "@popperjs/core": ["@popperjs/core@2.11.8", "", {}, "sha512-P1st0aksCrn9sGZhp8GMYwBnQsbvAWsZAX44oXNNvLHGqAOcoVxmjZiohstwQ7SqKnbR47akdNi+uleWD8+g6A=="],
 
-    "@pterror/interact-behavior": ["@pterror/interact-behavior@vendor/interact/pterror-interact-behavior-0.0.0.tgz", {}, "sha512-PciB1sbfNPG/qurV76t6KcmkbIFlLtBFHGA9WfwWezVBAjbKwHLgMotMRBx6c/NHWDx/wIFVvn6uq2v+LnUmzA=="],
+    "@pterror/interact-behavior": ["@pterror/interact-behavior@vendor/interact/pterror-interact-behavior-0.0.0.tgz", {}, "sha512-ES1BZ3As54mjzcl5dOBRnv+9s5PiOZuK/Ev5SV7vIiZzOPS1LeOPOoDiQWtQutlS/7LP/AjSD0FZrBBT/Ftv4w=="],
 
     "@pterror/interact-bindings": ["@pterror/interact-bindings@vendor/interact/pterror-interact-bindings-0.0.0.tgz", {}, "sha512-ECIyeUZDotYxSU2MY0Ymbn/qrVsqU/RjrvyT9FVsadom8k11c+2rOitKl8XbtB4XANmbE+QxJWjC9Uuca58p/g=="],
 
-    "@pterror/interact-dom": ["@pterror/interact-dom@vendor/interact/pterror-interact-dom-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-pq0xLFXwFIaZyqYPgG8YFl7zsk4ePqSCauDxRLQxn5wVOrjmKYinQeC11ZSNXjZzAEud0cPVrORKaFBQcDTVhQ=="],
+    "@pterror/interact-dom": ["@pterror/interact-dom@vendor/interact/pterror-interact-dom-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-nU86DWygFItLLsrbSqBClvMqg6mVoecBvrLM1LhnLyRfL+yFjSNumLtI80L8Q9jSxu28i7G+z3UX5QL/K9Lrlw=="],
 
     "@pterror/interact-keybinds": ["@pterror/interact-keybinds@vendor/interact/pterror-interact-keybinds-0.1.0.tgz", {}, "sha512-Yv6hF4qM02TxVEtMXaTAlo+XpIkaWX6MMJf6otdJtZ/SKLZ/DLmEaGXyblev782sTQnLemcBLjWPmLK8SrcmTg=="],
 
@@ -964,7 +964,7 @@
 
     "@pterror/interact-text": ["@pterror/interact-text@vendor/interact/pterror-interact-text-0.1.0.tgz", { "peerDependencies": { "@codemirror/autocomplete": "^6.20.3", "@codemirror/language": "^6.12.4", "@codemirror/state": "^6.7.6", "@codemirror/view": "^6.43.13", "@lezer/common": "^1.5.3", "@pterror/interact-list": "^0.1.0" }, "optionalPeers": ["@codemirror/autocomplete", "@codemirror/language", "@codemirror/state", "@codemirror/view", "@pterror/interact-list"] }, "sha512-t8R+PxUN2wR5qF/gDT+e2+5RdRDTlNkqGVhz0iw1zUPizlMNLe+ReUmtSbyaa+VLPEGoOsU4nhUzYFS3x6MGFA=="],
 
-    "@pterror/interact-widgets": ["@pterror/interact-widgets@vendor/interact/pterror-interact-widgets-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-lJgat+vh3z/ovxq8XfOlFRzGWv9MuSSK/GWIGTnGdryoxMLyRi50OszWe0VVk3H4bpmBERm3pbrPR9DjBbicjg=="],
+    "@pterror/interact-widgets": ["@pterror/interact-widgets@vendor/interact/pterror-interact-widgets-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-VkkdSFdk9O8cNS/WCJJdBFNjcdo179UddMnBKcrioy2liThcosFDJkzm3b+6GUdhSg1QOSugu4N3UYFt0ORyLg=="],
 
     "@reflink/reflink": ["@reflink/reflink@0.1.19", "", { "optionalDependencies": { "@reflink/reflink-darwin-arm64": "0.1.19", "@reflink/reflink-darwin-x64": "0.1.19", "@reflink/reflink-linux-arm64-gnu": "0.1.19", "@reflink/reflink-linux-arm64-musl": "0.1.19", "@reflink/reflink-linux-x64-gnu": "0.1.19", "@reflink/reflink-linux-x64-musl": "0.1.19", "@reflink/reflink-win32-arm64-msvc": "0.1.19", "@reflink/reflink-win32-x64-msvc": "0.1.19" } }, "sha512-DmCG8GzysnCZ15bres3N5AHCmwBwYgp0As6xjhQ47rAUTUXxJiK+lLUxaGsX3hd/30qUpVElh05PbGuxRPgJwA=="],
 

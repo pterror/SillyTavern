@@ -1,5 +1,4 @@
 // The kit as app code sees it: every component hands out a View, and every prop that reaches the screen is a Text.
-import './template-document.ts';
 import { Button as DrawButton } from './button.tsx';
 import { Checkbox as DrawCheckbox } from './checkbox.tsx';
 import { ChipsField as DrawChipsField } from './chips-field.tsx';
