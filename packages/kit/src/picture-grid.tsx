@@ -197,8 +197,9 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
         setOpen(null);
         return action.onPress();
     };
+    // Not `actions`: that is the actions cell's part, which the grid's style sizes as a corner button.
     const Actions = component((p: { actions: readonly MenuAction[] }) => (
-        <div data-part="actions">
+        <div data-part="item-actions">
             <For each={p.actions}>
                 {(action) =>
                     'command' in action ? (
@@ -228,7 +229,7 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
                 </div>
             );
         }
-        const item = () => props.item(id);
+        const item = createMemo(() => props.item(id));
         return (
             <div
                 {...grid.propsOf(partOf(key))}
