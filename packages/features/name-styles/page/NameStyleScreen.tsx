@@ -27,8 +27,9 @@ import {
     Toolbar,
     chooseFiles,
     piece,
+    reference,
 } from '@st/kit';
-import type { Child, Fact, PickerOption, SelectOption, ToolbarItem } from '@st/kit';
+import type { Child, Fact, PickerOption, Reference, SelectOption, ToolbarItem } from '@st/kit';
 import { useTab } from '@st/page/app';
 import type { ActionResult, AppClient } from '@st/page/app';
 import { NAME_STYLE_STATES } from '@st/protocol/name-styles';
@@ -56,6 +57,7 @@ import type { Controls, EffectId, Layer, Motion } from './effects.ts';
 type Open = Extract<NameStyleView, { thing: string }>;
 
 type Panel = EffectId | 'css' | 'mark';
+const PANELS: readonly Panel[] = [...EFFECTS, 'css', 'mark'];
 
 export const STATE_LABELS: Record<NameStyleState, Text> = {
     rest: text`Normal`,
@@ -174,6 +176,7 @@ function Screen(props: { view: Open; openEntry: (world: string, entry: string) =
     const { client } = useTab();
     const [state, setState] = createSignal<NameStyleState>('rest');
     const [panel, setPanel] = createSignal<Panel | null>(null);
+    const panelIds = new Map(PANELS.map((id) => [id, reference()] as const));
     const [draft, setDraft] = createSignal<readonly Declaration[] | null>(null);
     const thingLevel = () => props.view.levels.length - 1;
     const name = () => props.view.named.text;
@@ -251,6 +254,7 @@ function Screen(props: { view: Open; openEntry: (world: string, entry: string) =
             />
         ),
         expanded: panel() === id,
+        controls: panelIds.get(id),
         onPress: () => {
             setPanel(panel() === id ? null : id);
         },
@@ -259,6 +263,7 @@ function Screen(props: { view: Open; openEntry: (world: string, entry: string) =
         id,
         label,
         expanded: panel() === id,
+        controls: panelIds.get(id),
         onPress: () => {
             setPanel(panel() === id ? null : id);
         },
@@ -302,6 +307,7 @@ function Screen(props: { view: Open; openEntry: (world: string, entry: string) =
                     {(shown) => (
                         <PanelOf
                             panel={shown()}
+                            id={panelIds.get(shown())}
                             look={look}
                             onPreview={preview}
                             onWrite={writeEffect}
@@ -317,6 +323,7 @@ function Screen(props: { view: Open; openEntry: (world: string, entry: string) =
                             readEffect('motion', layer()) !== null,
                             {
                                 open: () => panel() === 'mark',
+                                panel: panelIds.get('mark'),
                                 onPress: () => setPanel(panel() === 'mark' ? null : 'mark'),
                             },
                             props.openEntry,
@@ -347,7 +354,7 @@ const KIND_LABELS: Record<Open['kind'], Text> = {
 function places(
     view: Open,
     moving: boolean,
-    mark: { open: () => boolean; onPress: () => void },
+    mark: { open: () => boolean; panel: Reference | undefined; onPress: () => void },
     openEntry: (world: string, entry: string) => void,
 ): Fact[] {
     const name = view.named.text;
@@ -371,7 +378,7 @@ function places(
             value: (
                 <Inline>
                     {text`Then we go to ${piece(<KeyHighlight>{linked}</KeyHighlight>)}. She still has my ${piece(
-                        <KeyHighlight expanded={mark.open()} onPress={mark.onPress}>
+                        <KeyHighlight expanded={mark.open()} controls={mark.panel} onPress={mark.onPress}>
                             {text`ledger`}
                         </KeyHighlight>,
                     )} page.`}
@@ -451,6 +458,7 @@ function SharedLooks(props: { look: Look }) {
 
 function PanelOf(props: {
     panel: Panel;
+    id: Reference | undefined;
     look: Look;
     onPreview: <K extends EffectId>(id: K, next: Controls[K] | null) => void;
     onWrite: <K extends EffectId>(id: K, next: Controls[K]) => Promise<void>;
@@ -462,18 +470,18 @@ function PanelOf(props: {
             when={props.panel !== 'css' && props.panel !== 'mark' ? (props.panel as EffectId) : undefined}
             fallback={
                 props.panel === 'css' ? (
-                    <Section title={text`CSS · ${stateLabel()}`}>
+                    <Section id={props.id} title={text`CSS · ${stateLabel()}`}>
                         <CssPanel look={props.look} />
                     </Section>
                 ) : (
-                    <Section title={text`Key highlight · ${stateLabel()}`}>
+                    <Section id={props.id} title={text`Key highlight · ${stateLabel()}`}>
                         <MarkPanel look={props.look} />
                     </Section>
                 )
             }
         >
             {(id) => (
-                <Section title={text`${EFFECT_LABELS[id()]} · ${stateLabel()}`}>
+                <Section id={props.id} title={text`${EFFECT_LABELS[id()]} · ${stateLabel()}`}>
                     <EffectPanel
                         id={id()}
                         look={props.look}

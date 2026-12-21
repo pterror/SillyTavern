@@ -217,6 +217,8 @@ test("opens a dim tool's panel, whose switch turns its effect on for this name",
     expect(outline.getAttribute('aria-expanded')).toBe('false');
     press(outline, 'Enter');
     await vi.waitFor(() => expect(outline.getAttribute('aria-expanded')).toBe('true'));
+    const panel = document.getElementById(outline.getAttribute('aria-controls')!)!;
+    expect(panel.querySelector('[data-part=title]')?.textContent).toBe('Outline · Word hover or focus');
     expect(sent).toEqual([]);
     const on = theOne(host, 'switch', 'Outline');
     expect(on.getAttribute('aria-checked')).toBe('false');
@@ -406,6 +408,8 @@ test('shows the name in a chat sentence as a matched key, on a card, and still w
     press(ledger, 'Enter');
     await vi.waitFor(() => expect(host.textContent).toContain('For every name, in all worlds.'));
     expect(ledger.getAttribute('aria-expanded')).toBe('true');
+    const mark = document.getElementById(ledger.getAttribute('aria-controls')!)!;
+    expect(mark.querySelector('[data-part=title]')?.textContent).toContain('Key highlight');
     expect(shows.querySelector('[data-kit=card]')?.textContent).toBe('Ilse VarroThe Drowned Coast');
     expect(shows.querySelector('[data-still]')).toBeNull();
     const moving: NameStyleView = {

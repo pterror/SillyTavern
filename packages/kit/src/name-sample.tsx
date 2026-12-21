@@ -17,6 +17,7 @@ import {
     nameStyleBoxClass,
 } from '@st/protocol/name-styles';
 import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
+import { idOf } from './reference.ts';
 import { TextView } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { CardProps, KeyHighlightProps, NameSampleProps, StyleSampleProps } from './api.ts';
@@ -123,7 +124,11 @@ export const KeyHighlight = (props: KeyHighlightProps): JSX.Element => (
         }
     >
         {(onPress) => (
-            <span data-kit="key-highlight" class={TRIGGER_MARK_CLASS} ref={expandedOn(() => props.expanded)}>
+            <span
+                data-kit="key-highlight"
+                class={TRIGGER_MARK_CLASS}
+                ref={disclosureOn(() => ({ expanded: props.expanded, controls: idOf(props.controls) }))}
+            >
                 <InteractButton
                     {...{
                         label: null,
@@ -139,15 +144,22 @@ export const KeyHighlight = (props: KeyHighlightProps): JSX.Element => (
     </Show>
 );
 
-// Sets the aria-expanded of the button interact draws inside the element given to the returned ref, which interact
-// draws without it; undefined leaves it off.
-function expandedOn(expanded: () => boolean | undefined): (element: HTMLElement) => void {
+// Sets the aria-expanded and aria-controls of the button interact draws inside the element given to the returned ref,
+// which interact draws without them; undefined leaves one off.
+function disclosureOn(
+    state: () => { expanded: boolean | undefined; controls: string | undefined },
+): (element: HTMLElement) => void {
     let host: HTMLElement | undefined;
-    createEffect(expanded, (now) => {
+    createEffect(state, (now) => {
         const button = host?.querySelector('button');
         if (!button) return;
-        if (now === undefined) button.removeAttribute('aria-expanded');
-        else button.setAttribute('aria-expanded', String(now));
+        for (const [name, value] of [
+            ['aria-expanded', now.expanded === undefined ? undefined : String(now.expanded)],
+            ['aria-controls', now.controls],
+        ] as const) {
+            if (value === undefined) button.removeAttribute(name);
+            else button.setAttribute(name, value);
+        }
     });
     return (element) => (host = element);
 }

@@ -5,6 +5,7 @@ import { text } from '@st/protocol/text';
 import { held } from './change.ts';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
+import { idOf } from './reference.ts';
 import { TextView, useTextString } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { ToolbarItem, ToolbarProps } from './api.ts';
@@ -62,6 +63,14 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
     const pressed = stable(() => idsOf(inRow(), (item) => isToggle(item) && item.pressed));
     const disclosures = stable(() => idsOf(inRow(), isDisclosure));
     const expanded = stable(() => idsOf(inRow(), (item) => isDisclosure(item) && item.expanded === true));
+    const controls = stable(() =>
+        Object.fromEntries(
+            inRow().flatMap((item) => {
+                const id = isDisclosure(item) ? idOf(item.controls) : undefined;
+                return id === undefined ? [] : [[item.id, id]];
+            }),
+        ),
+    );
     const submenus = stable(() => (over().length > 0 ? { [MORE]: over().map((item) => item.id) } : {}));
     const itemKinds = stable(() =>
         Object.fromEntries(over().map((item) => [item.id, isToggle(item) ? 'checkbox' : 'item'])),
@@ -128,6 +137,9 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
                         },
                         get expanded() {
                             return expanded();
+                        },
+                        get controls() {
+                            return controls();
                         },
                         get submenus() {
                             return submenus();

@@ -9,12 +9,15 @@ import {
     Avatar,
     Button,
     Deck,
+    Section,
+    Show,
     Stack,
     Tabs,
     Toolbar,
     ToggleButton,
     UndoScope,
     UserTextEditor,
+    reference,
     undoScopes,
 } from '../src/index.ts';
 import type { DocumentEdits, TextDocument } from '../src/index.ts';
@@ -422,4 +425,45 @@ test('Toolbar describes a disclosure tool by its description, never as pressed',
     await vi.waitFor(() => expect(descriptionOf(glow!)).toBe('On'));
     expect(glow!.getAttribute('aria-expanded')).toBe('true');
     expect(glow!.hasAttribute('aria-pressed')).toBe(false);
+});
+
+test('Toolbar names the part a disclosure tool shows by its reference, as aria-controls', async () => {
+    const [open, setOpen] = createSignal(false);
+    const panel = reference();
+    const m = mounted(() =>
+        toElement(
+            view(Stack, {
+                get children() {
+                    return [
+                        view(Toolbar, {
+                            label: text`Effects`,
+                            get items() {
+                                return [
+                                    {
+                                        id: 'glow',
+                                        label: text`Glow`,
+                                        expanded: open(),
+                                        controls: panel,
+                                        onPress: () => void setOpen(!open()),
+                                    },
+                                ];
+                            },
+                        }),
+                        view(Show, {
+                            get when() {
+                                return open();
+                            },
+                            children: view(Section, { id: panel, title: text`Glow settings` }),
+                        }),
+                    ];
+                },
+            }),
+        ),
+    );
+    const glow = m.host.querySelector('[role=toolbar] button') as HTMLElement;
+    await vi.waitFor(() => expect(glow.getAttribute('aria-controls')).toBeTruthy());
+    press(glow, 'Enter');
+    await vi.waitFor(() =>
+        expect(document.getElementById(glow.getAttribute('aria-controls')!)?.textContent).toBe('Glow settings'),
+    );
 });

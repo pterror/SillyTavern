@@ -11,6 +11,7 @@ import { Popover as DrawPopover } from './popover.tsx';
 import { DateTime as DrawDateTime, Facts as DrawFacts, RelativeTime as DrawRelativeTime } from './facts.tsx';
 import { Field as DrawField } from './field.tsx';
 import { focusable as makeFocusable } from './focus.ts';
+import { reference as makeReference } from './reference.ts';
 import { Help as DrawHelp } from './help.tsx';
 import {
     Form as DrawForm,
@@ -121,6 +122,7 @@ export const Avatar: typeof Api.Avatar = component(DrawAvatar);
 export const markdown: typeof Api.markdown = markdownTag;
 export const piece: typeof Api.piece = (child) => makePiece(drawChild(child));
 export const focusable: typeof Api.focusable = makeFocusable;
+export const reference: typeof Api.reference = makeReference;
 export const undoScopes: typeof Api.undoScopes = makeUndoScopes;
 export const UndoScope: typeof Api.UndoScope = component(DrawUndoScope) as typeof Api.UndoScope;
 export const useTextMatch: typeof Api.useTextMatch = textMatch;

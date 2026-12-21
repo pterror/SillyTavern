@@ -108,9 +108,17 @@ export type SplitProps = {
 export type ScrollProps = { resetOn?: unknown; children?: Child };
 /** Where a kit part takes focus when asked, from `focusable()`: given to the part's `focus` prop. */
 export type Focusable = { readonly focus: () => void };
+declare const REFERENCE: unique symbol;
+/**
+ * One kit part named to another, from `reference()`: given as `id` to the part named and to the other's prop that
+ * names it (a disclosure's `controls`), so app code never writes an id.
+ */
+export type Reference = { readonly [REFERENCE]: true };
 export type PageProps = { title: Text; actions?: Child; status?: Child; children?: Child };
 export type SectionProps = {
     title: Text;
+    /** Names the section to another part (a disclosure showing it). */
+    id?: Reference | undefined;
     /** Focusing it focuses the heading and scrolls the section into view. */
     focus?: Focusable | undefined;
     collapsible?: boolean | undefined;
@@ -267,8 +275,8 @@ export type ToggleButtonProps = {
  * A tool in a `Toolbar`: an action (`onPress`), or, with `pressed`, a pressed or unpressed tool whose press asks
  * `onChange` for the other state. `sample`: drawn in the tool in place of its icon and label (what the tool does,
  * shown); the label still names it, and shows as its tooltip. `expanded`: the action shows or hides a panel, open
- * when true (a disclosure). `description`: the tool's state where it isn't pressed or expanded (whether the effect a
- * disclosure's panel edits is on), announced as its description.
+ * when true (a disclosure), the part given `id={controls}` (a `Section`). `description`: the tool's state where it
+ * isn't pressed or expanded (whether the effect a disclosure's panel edits is on), announced as its description.
  */
 export type ToolbarItem = {
     readonly id: string;
@@ -282,6 +290,7 @@ export type ToolbarItem = {
     | {
           readonly pressed?: undefined;
           readonly expanded?: boolean | undefined;
+          readonly controls?: Reference | undefined;
           readonly onPress: () => PromiseLike<unknown> | void;
           readonly onChange?: undefined;
       }
@@ -447,12 +456,14 @@ export type NameSampleProps = {
 };
 /**
  * `children` (words, a name) as chat draws a matched key: in the key highlight, as the user styles it. With `onPress`,
- * a button, as a mark in chat is; `expanded`: it shows or hides a panel, open when true (a disclosure).
+ * a button, as a mark in chat is; `expanded`: it shows or hides a panel, open when true (a disclosure), the part given
+ * `id={controls}`.
  */
 export type KeyHighlightProps = {
     children?: Child;
     onPress?: (() => void) | undefined;
     expanded?: boolean | undefined;
+    controls?: Reference | undefined;
 };
 /** A card as the character list draws one. `picture`: its URL. `title`: a name in its look, or a Text. */
 export type CardProps = { picture: string | null; title: Child; meta?: Text | undefined };
@@ -598,6 +609,7 @@ export declare const markdown: (strings: TemplateStringsArray, ...holes: readonl
 export declare const piece: (child: Child) => Piece;
 /** A handle a kit part's `focus` prop takes, to focus the part later (a command's action, a choice elsewhere). */
 export declare const focusable: () => Focusable;
+export declare const reference: () => Reference;
 export declare const undoScopes: <P>() => UndoScopes<P>;
 export declare const UndoScope: <P>(props: UndoScopeProps<P>) => View;
 /**

@@ -7,6 +7,7 @@ import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { createSettle } from './field.tsx';
 import { focusesBy } from './focus.ts';
+import { idOf } from './reference.ts';
 import { TextView } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { Child } from './view.ts';
@@ -141,7 +142,7 @@ export function Section(props: SectionProps): JSX.Element {
     );
     if (untrack(() => props.collapsible) !== true)
         return (
-            <section data-kit="section">
+            <section data-kit="section" id={idOf(props.id)}>
                 <Dynamic
                     component={tag}
                     data-part="title"
@@ -166,7 +167,7 @@ export function Section(props: SectionProps): JSX.Element {
     const [trigger, panel] = partsIn(root);
     const open = createMemo(() => partsIn(disclosure.view().root)[1]?.hidden === false);
     return (
-        <section data-kit="section" data-collapsible="" data-open={open() ? '' : undefined}>
+        <section data-kit="section" id={idOf(props.id)} data-collapsible="" data-open={open() ? '' : undefined}>
             <div {...disclosure.propsOf(root)}>
                 <Dynamic component={tag} data-part="title">
                     <button {...disclosure.propsOf(trigger!)} type="button">
