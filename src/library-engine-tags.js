@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { tagEntityTypeOf } from './group-id.js';
-import { FIELD, NAME_STYLE_FIELD, TAG_KEY_PREFIX, TYPE } from './library-codes.js';
+import { FIELD, NAME_STYLE_FIELD, TAG_KEY_PREFIX, TAG_USES_FIELD, TYPE } from './library-codes.js';
 import { TAG_COLOR_FIELDS, tagNameStyleForWrite, withoutTagColors } from './tag-name-styles.js';
 import { DEFAULT_TAG_NAMES, moveImportedSettingsFile, readSettingsTagsSource } from './settings-tags-source.js';
 import { legacySettingsPath, settingsDirPath } from './settings-store.js';
@@ -192,6 +192,33 @@ function label(info) {
 
 const delay = (/** @type {number} */ ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+/**
+ * Whether a use of tag `definition` that isn't switched on its character is public.
+ * @param {Record<string, unknown>} definition
+ */
+export const isPublicByDefault = definition => definition.personal !== true;
+
+/**
+ * @param {{ values: { field: number | string, json?: string }[] } | null | undefined} entity a character
+ * @returns {Record<string, boolean>}
+ */
+function usesOf(entity) {
+    const json = entity?.values.find(v => v.field === TAG_USES_FIELD)?.json;
+    const stored = json === undefined ? null : JSON.parse(json);
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+    return Object.fromEntries(Object.entries(stored).filter(([, v]) => typeof v === 'boolean'));
+}
+
+/**
+ * @param {{ id: bigint }} entity
+ * @param {Record<string, boolean>} uses
+ */
+function useRecords(entity, uses) {
+    return Object.keys(uses).length === 0
+        ? [{ kind: 'valueDelete', entity: entity.id, field: TAG_USES_FIELD }]
+        : [{ kind: 'jsonValue', entity: entity.id, field: TAG_USES_FIELD, json: JSON.stringify(uses) }];
+}
+
 export class LibraryTags extends EventEmitter {
     /**
      * @param {import('./library-engine.js').LibraryEngine} lib
@@ -276,10 +303,9 @@ export class LibraryTags extends EventEmitter {
 
     /**
      * @param {string} avatar
-     * @param {{ onlyExisting?: boolean }} [options]
      * @returns {Promise<{ tagIds: string[], tagDefinitions: Record<string, unknown>[] }>}
      */
-    async seedCardTags(avatar, { onlyExisting = false } = {}) {
+    async seedCardTags(avatar) {
         const [card] = /** @type {any[]} */ (await this.lib.cards([avatar]));
         if (!card) return { tagIds: [], tagDefinitions: [] };
         const raw = Array.isArray(card.data?.tags) ? card.data.tags : Array.isArray(card.tags) ? card.tags : [];
@@ -297,12 +323,88 @@ export class LibraryTags extends EventEmitter {
                 definitions.push(found.tag);
                 continue;
             }
-            if (onlyExisting) continue;
             const made = await this.create({ id: crypto.randomUUID(), name, create_date: Date.now() });
             if (made?.tag) definitions.push(made.tag);
         }
-        for (const t of definitions) await this.assign(avatar, /** @type {string} */ (t.id));
+        for (const t of definitions) {
+            await this.assign(avatar, /** @type {string} */ (t.id));
+            // The card states it publicly, so the use is public whatever the tag's default.
+            if (!isPublicByDefault(t)) await this.setUse(avatar, /** @type {string} */ (t.id), true);
+        }
         return { tagIds: definitions.map(t => /** @type {string} */ (t.id)), tagDefinitions: definitions };
+    }
+
+    /**
+     * Each character's switched uses (`TAG_USES_FIELD`) of the tags it carries; a key that isn't a character, or has
+     * none, maps to `{}`.
+     * @param {unknown[]} keys
+     * @returns {Promise<Record<string, Record<string, boolean>>>}
+     */
+    async useOverrides(keys) {
+        /** @type {Record<string, Record<string, boolean>>} */
+        const result = {};
+        const characters = [...new Set(keys.map(String))];
+        for (const key of characters) result[key] = {};
+        const own = characters.filter(key => tagEntityTypeOf(key) === 'character');
+        const entities = await this.lib.entities(await this.lib.ids(TYPE.character, own), { fields: [TAG_USES_FIELD], lists: [] });
+        const carried = await this.tagIdsFor(own);
+        own.forEach((key, i) => {
+            const stored = usesOf(entities[i]);
+            for (const tagId of carried[key] ?? []) if (Object.hasOwn(stored, tagId)) result[key][tagId] = stored[tagId];
+        });
+        return result;
+    }
+
+    /**
+     * Makes character `key`'s use of tag `tagId` public or personal: an override where that isn't the tag's default,
+     * none where it is, so the use follows later changes of the default.
+     * @param {string} key
+     * @param {string} tagId
+     * @param {boolean} isPublic
+     * @returns {Promise<'ok' | 'not_found' | 'not_assigned'>}
+     */
+    setUse(key, tagId, isPublic) {
+        if (tagEntityTypeOf(key) !== 'character') return Promise.resolve('not_found');
+        return this.withEntities([key], async ([entity]) => {
+            if (!entity) return 'not_found';
+            const [status] = await this.status([tagId]);
+            if (status?.state !== 'live') return 'not_found';
+            if (!entity.tags.includes(status.id)) return 'not_assigned';
+            const [definition] = await this.definitions([status.id]);
+            const uses = usesOf(entity);
+            if (uses[tagId] === (isPublic === isPublicByDefault(definition ?? {}) ? undefined : isPublic)) return 'ok';
+            if (isPublic === isPublicByDefault(definition ?? {})) delete uses[tagId];
+            else uses[tagId] = isPublic;
+            await this.store.commit(useRecords(entity, uses));
+            return 'ok';
+        });
+    }
+
+    /**
+     * Gives character `to` the switched uses `from` has of the tags both carry.
+     * @param {string} from
+     * @param {string} to
+     */
+    async copyUses(from, to) {
+        const overrides = (await this.useOverrides([from]))[from] ?? {};
+        for (const [tagId, isPublic] of Object.entries(overrides)) await this.setUse(to, tagId, isPublic);
+    }
+
+    /**
+     * Names of the tags character `avatar` uses publicly, in the order it carries them: what its card states.
+     * @param {string} avatar
+     * @returns {Promise<string[]>}
+     */
+    async publicTagNames(avatar) {
+        const entity = await this.lib.entity(TYPE.character, avatar);
+        if (!entity) return [];
+        const uses = usesOf(entity);
+        const definitions = await this.definitions(entity.tags);
+        return definitions.flatMap((definition) => {
+            if (!definition || typeof definition.name !== 'string') return [];
+            const id = /** @type {string} */ (definition.id);
+            return (Object.hasOwn(uses, id) ? uses[id] : isPublicByDefault(definition)) ? [definition.name] : [];
+        });
     }
 
     /**
@@ -683,7 +785,11 @@ export class LibraryTags extends EventEmitter {
         if (!status) return 'ok';
         if (status.state === 'deleted') return 'deleted';
         return this.withEntities([key], async ([entity]) => {
-            if (entity?.tags.includes(status.id)) await this.store.commit([{ kind: 'tagAssign', entity: entity.id, tag: status.id, assigned: false }]);
+            if (!entity?.tags.includes(status.id)) return 'ok';
+            const uses = usesOf(entity);
+            const switched = Object.hasOwn(uses, tagId);
+            delete uses[tagId];
+            await this.store.commit([{ kind: 'tagAssign', entity: entity.id, tag: status.id, assigned: false }, ...(switched ? useRecords(entity, uses) : [])]);
             return 'ok';
         });
     }

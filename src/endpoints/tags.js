@@ -382,6 +382,38 @@ router.post('/for', async (request, response) => {
     }
 });
 
+router.post('/uses', async (request, response) => {
+    try {
+        const { ids } = request.body;
+        if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) {
+            return response.status(400).send({ error: 'ids must be an array of strings' });
+        }
+        const uniqueIds = [...new Set(ids)];
+        if (uniqueIds.length > FOR_MAX_IDS) {
+            return response.status(400).send({ error: `at most ${FOR_MAX_IDS} distinct ids per request` });
+        }
+        response.send(await (await requestStore(request)).lib.tags.useOverrides(uniqueIds));
+    } catch (err) {
+        console.error('Could not read tag uses', err);
+        response.sendStatus(500);
+    }
+});
+
+router.post('/use', async (request, response) => {
+    try {
+        const { id, tagId, public: isPublic } = request.body;
+        if (typeof id !== 'string' || !id || typeof tagId !== 'string' || !tagId || typeof isPublic !== 'boolean') {
+            return response.status(400).send({ error: 'id and tagId are required non-empty strings, public a boolean' });
+        }
+        const result = await (await requestStore(request)).lib.tags.setUse(id, tagId, isPublic);
+        if (result !== 'ok') return response.status(404).send({ error: result });
+        response.send({ result: 'ok' });
+    } catch (err) {
+        console.error('Could not set tag use', err);
+        response.sendStatus(500);
+    }
+});
+
 router.post('/assign', async (request, response) => {
     try {
         const { id, tagId } = request.body;

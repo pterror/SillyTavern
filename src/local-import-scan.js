@@ -7,7 +7,6 @@ import { getConfigValue, color, mapWithConcurrency } from './util.js';
 import { ProgressLog } from './progress-log.js';
 import { DEFAULT_USER, UPLOADS_DIRECTORY } from './constants.js';
 import { getUserDirectories } from './users.js';
-import { readSettingsFor } from './settings-reads.js';
 
 /** No tab, device or chat context: scans read the user-level settings. */
 const SCAN_SETTINGS = Object.freeze({});
@@ -156,22 +155,13 @@ function withPerHashLock(state, hash, fn) {
     return run;
 }
 
-function readTagImportSetting(directories) {
-    try {
-        const val = readSettingsFor(directories, SCAN_SETTINGS, ['power_user.tag_import_setting'])['power_user.tag_import_setting'];
-        if (val === 'none' || val === 'existing') return val;
-    } catch { /* use default */ }
-    return 'all';
-}
-
 /**
  * @param {DirectoryScanState} state
  * @param {string} filename
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {string} [tagImportSetting] `tag_import_setting`
  * @returns {Promise<void>}
  */
-async function processFile(state, filename, directories, tagImportSetting = 'all', bulkMtimeHints = null) {
+async function processFile(state, filename, directories, bulkMtimeHints = null) {
     if (!state.inFlightFiles) state.inFlightFiles = new Map();
     const existing = state.inFlightFiles.get(filename);
     if (existing) {
@@ -179,7 +169,7 @@ async function processFile(state, filename, directories, tagImportSetting = 'all
         return;
     }
 
-    const runPromise = processFileImpl(state, filename, directories, tagImportSetting, bulkMtimeHints);
+    const runPromise = processFileImpl(state, filename, directories, bulkMtimeHints);
     state.inFlightFiles.set(filename, runPromise);
     try {
         await runPromise;
@@ -192,11 +182,10 @@ async function processFile(state, filename, directories, tagImportSetting = 'all
  * @param {DirectoryScanState} state
  * @param {string} filename
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {string} [tagImportSetting] `tag_import_setting`
  * @param {Map<string, number> | null} [bulkMtimeHints]
  * @returns {Promise<void>}
  */
-async function processFileImpl(state, filename, directories, tagImportSetting = 'all', bulkMtimeHints = null) {
+async function processFileImpl(state, filename, directories, bulkMtimeHints = null) {
     const format = detectFormat(filename);
     if (!format) return;
 
@@ -338,12 +327,10 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                     importChubRelatedLorebooks(directories, SCAN_SETTINGS, importedCharacterId, JSON.parse(data)).catch(err => {
                         console.error(`[local-import] linked lorebook import failed for ${sourcePath}:`, err);
                     });
-                    if (tagImportSetting !== 'none') {
-                        try {
-                            await lib.tags.seedCardTags(avatar);
-                        } catch (err) {
-                            console.warn(`[local-import] Failed to seed tags for ${avatar}:`, err.message);
-                        }
+                    try {
+                        await lib.tags.seedCardTags(avatar);
+                    } catch (err) {
+                        console.warn(`[local-import] Failed to seed tags for ${avatar}:`, err.message);
                     }
                 }
             } else {
@@ -366,12 +353,10 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
                     } catch (err) {
                         console.debug(`[local-import] Failed to set date_added for ${result.avatar} from source mtime ${sourcePath}:`, err.message);
                     }
-                    if (tagImportSetting !== 'none') {
-                        try {
-                            await lib.tags.seedCardTags(result.avatar);
-                        } catch (err) {
-                            console.warn(`[local-import] Failed to seed tags for ${result.avatar}:`, err.message);
-                        }
+                    try {
+                        await lib.tags.seedCardTags(result.avatar);
+                    } catch (err) {
+                        console.warn(`[local-import] Failed to seed tags for ${result.avatar}:`, err.message);
                     }
                 }
             }
@@ -408,7 +393,6 @@ export async function scanDirectory(state, directories) {
             return;
         }
 
-        const tagImportSetting = readTagImportSetting(directories);
         const concurrency = resolveWorkerPoolSize();
         let batch = [];
 
@@ -416,7 +400,7 @@ export async function scanDirectory(state, directories) {
             if (!batch.length) return;
             const sourcePaths = batch.map(filename => path.join(state.sourceDir, filename));
             const bulkMtimeHints = await (await userStore(directories)).lib.localImportMtimes(sourcePaths);
-            await mapWithConcurrency(batch, concurrency, filename => processFile(state, filename, directories, tagImportSetting, bulkMtimeHints));
+            await mapWithConcurrency(batch, concurrency, filename => processFile(state, filename, directories, bulkMtimeHints));
             batch = [];
         };
 
@@ -449,7 +433,7 @@ function handleWatchEvent(state, directories, filename) {
     if (existingTimer) clearTimeout(existingTimer);
     state.watchTimers.set(filename, setTimeout(() => {
         state.watchTimers.delete(filename);
-        processFile(state, filename, directories, readTagImportSetting(directories)).catch(err => {
+        processFile(state, filename, directories).catch(err => {
             console.error(`[local-import] Watcher-triggered import failed for ${filename} (retried on change or next start):`, err.message);
         });
     }, WATCH_DEBOUNCE_MS));

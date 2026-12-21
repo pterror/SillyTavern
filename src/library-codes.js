@@ -40,6 +40,11 @@ export const FIELD = Object.freeze({
 // Character/persona field written only by name-style actions; every other write preserves it.
 export const NAME_STYLE_FIELD = '\u0001nameStyle';
 
+// Character field written only by tag-use actions (`LibraryTags.setUse`); card writes preserve it and cards never
+// carry it. JSON `{ [tag key]: boolean }`: whether the character's use of that tag is public, for each use switched
+// away from its tag's default (`personal` on the tag; absent is public).
+export const TAG_USES_FIELD = '\u0001tagUses';
+
 export const TAG_KEY_PREFIX = 'tag:';
 
 export const STATEMENT_PREFIX = 'stmt:';

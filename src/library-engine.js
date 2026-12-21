@@ -10,12 +10,12 @@ import { LibraryTags } from './library-engine-tags.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { textEdit, wtf8Length } from './text-edit.js';
 import {
-    basedOn, historyWrites, itemField, pushAll, storedValues, valueRecords, withoutNameStyle, withoutStatements,
+    basedOn, historyWrites, itemField, pushAll, storedValues, valueRecords, withoutNameStyle, withoutStatements, withoutTagUses,
 } from './entity-values.js';
 import { GREETING_LIST, collapseGreetings, removedGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
 import { SPACE, actorIds } from './actor-ids.js';
 import { LINKS, characterLinks, linkList, linkListRecords } from './character-links.js';
-import { FIELD, HASH, NAME_STYLE_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_PREFIX, TYPE, renameItem, renamesOf } from './library-codes.js';
+import { FIELD, HASH, NAME_STYLE_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_PREFIX, TAG_USES_FIELD, TYPE, renameItem, renamesOf } from './library-codes.js';
 import { assignThumbnails, cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { imageThumbnails, userImageKey } from './image-entities.js';
 import { avatarRefString } from './avatar-refs.js';
@@ -298,7 +298,7 @@ export function cardParts(entity) {
     const { values, lists } = storedValues(entity);
     for (const [field, v] of values) {
         if (typeof field === 'string') {
-            if (field.startsWith(STATEMENT_PREFIX) || field === NAME_STYLE_FIELD) continue;
+            if (field.startsWith(STATEMENT_PREFIX) || field === NAME_STYLE_FIELD || field === TAG_USES_FIELD) continue;
             if (field.startsWith(EXTENSION_PREFIX)) parts.extensions.push({ key: field.slice(EXTENSION_PREFIX.length), value: /** @type {string} */ (v.json) });
             else parts.extra.push({ path: field, value: v.json === '' ? null : /** @type {string} */ (v.json) });
             continue;
@@ -643,7 +643,7 @@ export class LibraryEngine {
             const byId = greetingRecords(id, stored, model);
             next.lists.delete(GREETING_LIST);
             for (const [field, value] of byId.values) next.values.set(field, value);
-            records.push(...basedOn(based, valueRecords(id, withoutGreetingItems(withoutNameStyle(withoutStatements(stored))), next)));
+            records.push(...basedOn(based, valueRecords(id, withoutGreetingItems(withoutTagUses(withoutNameStyle(withoutStatements(stored)))), next)));
             records.push(...basedOn(based, byId.records));
             for (const greeting of removedGreetings(stored, model)) {
                 if (await this.store.chatQuery('draft', { tree: id, greeting }) !== null) records.push({ kind: 'draftValue', tree: id, greeting, text: '' });

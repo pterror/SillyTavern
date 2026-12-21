@@ -2758,15 +2758,12 @@ router.post('/import', requireSessionHeader, async function (request, response) 
             return response.status(400).send({ error: error.message });
         }
 
-        const tagImportMode = request.body.tagImportMode;
         /** @type {object[]} */
         let tagDefinitions = [];
-        if (tagImportMode === 'all' || tagImportMode === 'existing') {
-            try {
-                ({ tagDefinitions } = await (await requestStore(request)).lib.tags.seedCardTags(fileName, { onlyExisting: tagImportMode === 'existing' }));
-            } catch (err) {
-                console.error(`Failed to seed card tags for ${fileName}:`, err);
-            }
+        try {
+            ({ tagDefinitions } = await (await requestStore(request)).lib.tags.seedCardTags(fileName));
+        } catch (err) {
+            console.error(`Failed to seed card tags for ${fileName}:`, err);
         }
 
         const [character] = await characterObjects(request, [fileName], { shallow: false });
@@ -2828,6 +2825,7 @@ async function duplicateOneCharacter(request, avatarUrl) {
             }
             try {
                 await lib.writeCard(request.user.directories, newAvatar, JSON.stringify(card), { avatarIdentityHash: hashOf(HASH.avatarIdentity), animatedHash: hashOf(HASH.animated), fav: source.fav, tags });
+                await lib.tags.copyUses(avatar, newAvatar);
             } catch (err) {
                 if (copied) fs.rmSync(to, { force: true });
                 throw err;
@@ -2883,7 +2881,7 @@ const BULK_MAX_RANGES = 1000;
 const BULK_SAMPLE_SIZE = 30;
 const BULK_IDS_PAGE = 500;
 const RUN_LIST_CHUNK = 1000;
-const BULK_ACTIONS = new Set(['delete', 'fav', 'duplicate', 'tag-add', 'tag-remove', 'tag-reset', 'tag-import']);
+const BULK_ACTIONS = new Set(['delete', 'fav', 'duplicate', 'tag-add', 'tag-remove', 'tag-reset']);
 
 const bulkPause = () => new Promise(resolve => setImmediate(resolve));
 
@@ -3231,10 +3229,6 @@ async function applyBulkAction(request, action, avatar, options) {
             for (const tagId of carried[avatar] ?? []) await lib.tags.unassign(avatar, tagId);
             return { ok: true };
         }
-        case 'tag-import': {
-            await lib.tags.seedCardTags(avatar, { onlyExisting: options.onlyExisting === true });
-            return { ok: true };
-        }
     }
     return { ok: false, error: 'unknown action' };
 }
@@ -3299,27 +3293,13 @@ router.post('/bulk/run', requireSessionHeader, async function (request, response
     }
 });
 
-/**
- * @param {import('../users.js').UserDirectoryList} directories
- * @param {string} avatar
- * @returns {Promise<string[]>}
- */
-async function appTagNames(directories, avatar) {
-    const { lib } = await userStore(directories);
-    const entity = await lib.entity(TYPE.character, avatar);
-    if (!entity) return [];
-    const definitions = await lib.tags.definitions(entity.tags);
-    return definitions.flatMap(definition => (definition && typeof definition.name === 'string' ? [definition.name] : []));
-}
-
 router.post('/export', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         if (!request.body.format || !request.body.avatar_url) {
             return response.sendStatus(400);
         }
         const avatar = sanitize(request.body.avatar_url);
-        const tags = await appTagNames(request.user.directories, avatar);
-        // Export the app's tags as the card's `tags`; import merges them back into the app's.
+        const tags = await (await userStore(request.user.directories)).lib.tags.publicTagNames(avatar);
         const exported = (/** @type {any} */ card) => {
             unsetPrivateFields(card);
             setAtPath(card, 'data.tags', tags);

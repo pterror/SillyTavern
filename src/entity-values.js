@@ -1,4 +1,4 @@
-import { NAME_STYLE_FIELD, STATEMENT_PREFIX } from './library-codes.js';
+import { NAME_STYLE_FIELD, STATEMENT_PREFIX, TAG_USES_FIELD } from './library-codes.js';
 import { textEdit } from './text-edit.js';
 
 /**
@@ -27,6 +27,16 @@ export function withoutStatements(entity) {
 export function withoutNameStyle(entity) {
     if (!entity) return entity;
     return { ...entity, values: entity.values.filter(v => v.field !== NAME_STYLE_FIELD) };
+}
+
+/**
+ * @template {{ values: { field: number | string }[] } | null} T
+ * @param {T} entity
+ * @returns {T}
+ */
+export function withoutTagUses(entity) {
+    if (!entity) return entity;
+    return { ...entity, values: entity.values.filter(v => v.field !== TAG_USES_FIELD) };
 }
 
 export function itemField(list, item) {

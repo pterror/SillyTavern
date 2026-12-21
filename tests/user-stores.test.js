@@ -92,7 +92,7 @@ describe('userStore', () => {
         expect(seeded.tagDefinitions.map(t => t.name)).toEqual(['Red', 'Fresh']);
         expect(seeded.tagIds[0]).toBe('tag-red');
         expect((await s.lib.tags.tagIdsFor(['Dee.png']))['Dee.png'].sort()).toEqual([...seeded.tagIds].sort());
-        expect((await s.lib.tags.seedCardTags('Dee.png', { onlyExisting: true })).tagIds).toEqual(seeded.tagIds);
+        expect((await s.lib.tags.seedCardTags('Dee.png')).tagIds).toEqual(seeded.tagIds);
         const all = await s.lib.changes(0, 1000);
         expect(all.changes.filter(c => c.op === 'upsert' && c.type !== 'group').map(c => c.id).sort()).toEqual(['Alice.png', 'Bob.png', 'Cara.png', 'Dee.png']);
         expect(all.changes.filter(c => c.op === 'upsert' && c.type === 'group').map(c => c.id).sort()).toEqual(['1700000000001', '1700000000002']);
