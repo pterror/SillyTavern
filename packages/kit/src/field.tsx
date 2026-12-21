@@ -160,10 +160,18 @@ export function useControl(props: { label?: Text | undefined }): {
 export function Standalone(props: {
     state: { failure: Accessor<Text | null>; busy: Accessor<boolean> };
     kit: string;
+    onConfirm?: (() => void) | undefined;
     children: JSX.Element;
 }): JSX.Element {
     return (
         <span
+            onKeyDown={(event: KeyboardEvent) => {
+                const confirm = props.onConfirm;
+                if (confirm === undefined || event.key !== 'Enter' || event.isComposing) return;
+                if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+                // After the control's own handling of the key, which commits what it holds.
+                queueMicrotask(confirm);
+            }}
             data-kit={props.kit}
             data-failed={props.state.failure() === null ? undefined : ''}
             aria-busy={props.state.busy() ? 'true' : undefined}

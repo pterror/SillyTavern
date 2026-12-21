@@ -105,6 +105,38 @@ test('a search TextField sends each edit and clears', async () => {
     await vi.waitFor(() => expect(value()).toBe(''));
 });
 
+test('Enter confirms a search TextField and a NumberField, the number typed committed first', async () => {
+    const confirmed: string[] = [];
+    const [number, setNumber] = createSignal(1);
+    const m = mounted(() => (
+        <>
+            <TextField
+                label={text`Search`}
+                kind="search"
+                value=""
+                onChange={() => undefined}
+                onConfirm={() => void confirmed.push('search')}
+            />
+            <NumberField
+                label={text`Number`}
+                value={number()}
+                min={1}
+                max={10}
+                onChange={(next) => void setNumber(next)}
+                onConfirm={() => void confirmed.push(`number ${number()}`)}
+            />
+        </>
+    ));
+    const search = m.host.querySelector('input[type=search]')!;
+    press(search, 'Enter');
+    press(search, 'Enter', { shiftKey: true });
+    await vi.waitFor(() => expect(confirmed).toEqual(['search']));
+    const spin = m.host.querySelector('[role=spinbutton]')!;
+    type(spin, '7');
+    press(spin, 'Enter');
+    await vi.waitFor(() => expect(confirmed).toEqual(['search', 'number 7']));
+});
+
 test('a secret TextField is masked and empties once what it sent is taken', async () => {
     const sentKeys: string[] = [];
     const m = mounted(() => (

@@ -158,6 +158,7 @@ export type CheckboxProps = {
     disabled?: boolean | undefined;
     onChange: OnChange<boolean>;
 };
+/** `onConfirm`: Enter in the field, once what it holds is committed (a search's "go to the first match"). */
 export type TextFieldProps = {
     label?: Text | undefined;
     kind?: 'text' | 'search' | 'secret' | undefined;
@@ -166,7 +167,9 @@ export type TextFieldProps = {
     placeholder?: Text | undefined;
     disabled?: boolean | undefined;
     onChange: OnChange<string>;
+    onConfirm?: (() => void) | undefined;
 };
+/** `onConfirm`: Enter in the field, once the number typed is committed. */
 export type NumberFieldProps = {
     label?: Text | undefined;
     value: number;
@@ -175,6 +178,7 @@ export type NumberFieldProps = {
     step?: number | undefined;
     disabled?: boolean | undefined;
     onChange: OnChange<number>;
+    onConfirm?: (() => void) | undefined;
 };
 export type RangeFieldProps = {
     label?: Text | undefined;
@@ -522,10 +526,15 @@ export type TextMark = { readonly from: number; readonly to: number };
  * text it is, as the root's reader reads it (the speaker, its macro values); none: a message with no speaker. `marks`:
  * spans of `source` shown marked.
  */
+/**
+ * `onPress`: a press on the text, not on a link or control drawn in it, nor one ending a selection; `at` is the offset
+ * in the source it was at (to start editing there).
+ */
 export type UserTextProps = {
     source: Data | Markdown;
     voice?: Voice | undefined;
     marks?: readonly TextMark[] | undefined;
+    onPress?: ((at: number) => void) | undefined;
 };
 /** One replacement in a text: `from` and `to` are offsets in the text it applies to, `deleted` what it removed. */
 export type TextChange = {
@@ -565,7 +574,9 @@ export type TextDocument = {
  * User text edited as chat edits a message, by the root's editor. `voice`: whose text it is, for its macros. `find`:
  * offers find and replace (long texts).
  */
+/** `at`: focused as it is drawn, the caret at this offset in the text. */
 export type UserTextEditorProps = {
+    at?: number | undefined;
     label: Text;
     placeholder?: Text | undefined;
     document: TextDocument;

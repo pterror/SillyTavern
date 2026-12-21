@@ -26,13 +26,14 @@ export function UserTextEditor(props: UserTextEditorProps): JSX.Element {
             label: untrack(() => string(props.label)),
             placeholder: untrack(() => (props.placeholder === undefined ? '' : string(props.placeholder))),
             find: untrack(() => props.find === true),
+            at: untrack(() => props.at),
         });
         document.attach(drawn);
     };
     return (
         <div data-kit="user-text-editor">
             {drawer === undefined ? (
-                <Plain document={document} label={string(props.label)} />
+                <Plain document={document} label={string(props.label)} at={untrack(() => props.at)} />
             ) : (
                 <div data-part="editor" ref={draw} />
             )}
@@ -48,7 +49,7 @@ export function UserTextEditor(props: UserTextEditorProps): JSX.Element {
 }
 
 // Without the root's editor: a text area whose every edit replaces the whole text it was based on.
-function Plain(props: { document: TextDocument; label: string }): JSX.Element {
+function Plain(props: { document: TextDocument; label: string; at: number | undefined }): JSX.Element {
     const document = untrack(() => props.document);
     let base = document.read().text;
     let typed = base;
@@ -77,6 +78,14 @@ function Plain(props: { document: TextDocument; label: string }): JSX.Element {
     });
     return (
         <textarea
+            ref={(element: HTMLTextAreaElement) => {
+                const at = props.at;
+                if (at === undefined) return;
+                queueMicrotask(() => {
+                    element.focus();
+                    element.setSelectionRange(at, at);
+                });
+            }}
             data-part="editor"
             aria-label={props.label}
             value={value()}

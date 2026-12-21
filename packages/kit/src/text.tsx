@@ -30,14 +30,20 @@ export type Kit = {
     readonly date?: ((at: number | string) => string) | undefined;
 };
 
-/** `show`: draws `source` with `marks` marked (none for no marks). */
+/**
+ * `show`: draws `source` with `marks` marked (none for no marks). `pressed`: the offset in the source a click was at,
+ * or null where the click was the drawn text's own (a link, a control, a selection made).
+ */
 export type UserTextReader = {
     readonly show: (source: string, marks: readonly TextMark[]) => void;
+    readonly pressed: (event: MouseEvent) => number | null;
     readonly stop: () => void;
 };
 /** The label and placeholder are worded already: the root's editor takes strings. */
 export type UserTextEditing = {
     readonly document: TextDocument;
+    /** Focused once drawn, the caret at this offset, where given. */
+    readonly at: number | undefined;
     readonly voice: Voice | undefined;
     readonly label: string;
     readonly placeholder: string;

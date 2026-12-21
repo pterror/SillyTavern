@@ -10,7 +10,7 @@ import type { NumberFieldProps } from './api.ts';
 export function NumberField(props: NumberFieldProps): JSX.Element {
     const control = useControl(props);
     return (
-        <Standalone state={control} kit="number-field">
+        <Standalone state={control} kit="number-field" onConfirm={props.onConfirm}>
             <NumberEntry {...props} control={control} />
         </Standalone>
     );

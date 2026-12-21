@@ -3,7 +3,7 @@ import { chat } from './chat-state.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { macroValuePieces } from './chat-text/macros.js';
 import { chatHtmlPolicy } from './chat-text/policy.js';
-import { MESSAGE_TEXT, REASONING_TEXT, renderedText, showText, stopText, textReader } from './chat-text/surface.js';
+import { MESSAGE_TEXT, REASONING_TEXT, editPosition, renderedText, showText, stopText, textReader } from './chat-text/surface.js';
 import { cachedMacroSources, MacroValues, macroScopeKey, speakerScope, takeScopeMacroValues } from './macro-values.js';
 import { withFilledAbout } from './macro-pill.js';
 import { authorshipLookup, macroAuthorshipFrom, macroAuthorshipOf } from './text-authorship.js';
@@ -349,6 +349,7 @@ export function userTextReader(host, voice) {
             reader.setText(text);
             if (changed) for (const listener of listeners) listener();
         },
+        pressed: (/** @type {MouseEvent} */ event) => editPosition(event, host),
         stop: reader.stop,
     };
 }
@@ -361,7 +362,7 @@ export function userTextReader(host, voice) {
  * @param {import('@st/kit/host').UserTextEditing} editing
  * @returns {import('@st/kit/host').UserTextEditorDrawn}
  */
-export function userTextEditor(host, { document, voice, label, placeholder, find }) {
+export function userTextEditor(host, { document, voice, label, placeholder, find, at }) {
     const { card = null, kind = 'notes' } = /** @type {{ card?: string, kind?: 'notes' | 'literal' | 'greeting' }} */ (voice ?? {});
     const values = card === null ? chatMacroValues(null) : new MacroValues(() => ({ avatar_url: card }));
     const scope = ownStyleScope();
@@ -395,6 +396,10 @@ export function userTextEditor(host, { document, voice, label, placeholder, find
             label,
             placeholder,
         });
+        if (at !== undefined) {
+            made.place(at);
+            made.view.focus();
+        }
         if (await valuesLearned && !stopped) made.redraw();
     })().catch((error) => {
         console.error('[user text editor] failed to load the editor:', error);

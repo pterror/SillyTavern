@@ -207,6 +207,31 @@ test('without the root’s editor, UserTextEditor is a text area whose edit repl
     expect(area.value).toBe('Changed elsewhere');
 });
 
+test('a UserTextEditor given `at` is focused with its caret there', async () => {
+    const { document } = documentOf('Hello there');
+    const given: (number | undefined)[] = [];
+    const m = mounted(() => toElement(view(UserTextEditor, { label: text`Greeting`, document, at: 6 })));
+    const area = m.host.querySelector('textarea')!;
+    await vi.waitFor(() => expect(window.document.activeElement).toBe(area));
+    expect([area.selectionStart, area.selectionEnd]).toEqual([6, 6]);
+    mounted(
+        () => toElement(view(UserTextEditor, { label: text`Greeting`, document: documentOf('Hi').document, at: 2 })),
+        {},
+        {
+            userTextEditor: (_host, editing) => {
+                given.push(editing.at);
+                return {
+                    unincluded: () => ({ text: '', changes: [] }),
+                    shown: () => '',
+                    latest: () => undefined,
+                    stop: () => undefined,
+                };
+            },
+        },
+    );
+    expect(given).toEqual([2]);
+});
+
 test('Avatar is an image named by its label, drawn by the root’s drawer as its picture or setting changes', async () => {
     const [animated, setAnimated] = createSignal(true);
     const shown: [string, boolean][] = [];

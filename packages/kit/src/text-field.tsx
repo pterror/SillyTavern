@@ -42,7 +42,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
         else own.set(next);
     };
     return (
-        <Standalone state={control} kit="text-field">
+        <Standalone state={control} kit="text-field" onConfirm={props.onConfirm}>
             <span data-kind={kind()} ref={(element) => (field = element)}>
                 <InteractTextField
                     {...{

@@ -103,7 +103,7 @@ test('UserText draws markdown by the root’s reader, its holes escaped; without
             </>
         ),
         {},
-        { userText: () => ({ show: (source) => shown.push(source), stop: () => undefined }) },
+        { userText: () => ({ show: (source) => shown.push(source), pressed: () => null, stop: () => undefined }) },
     );
     expect(shown).toEqual(['**bold** and \\*not\\*', '_mine_']);
     m.translate({ bold: 'gras' });
@@ -149,7 +149,11 @@ test('UserText reads in its voice with its marks: new marks reuse the reader, a 
             userText: (_host, given) => {
                 const reader = { voice: given, shown: [] as [string, readonly TextMark[]][], stopped: false };
                 made.push(reader);
-                return { show: (source, at) => reader.shown.push([source, at]), stop: () => (reader.stopped = true) };
+                return {
+                    show: (source, at) => reader.shown.push([source, at]),
+                    pressed: () => null,
+                    stop: () => (reader.stopped = true),
+                };
             },
         },
     );
@@ -167,4 +171,23 @@ test('UserText reads in its voice with its marks: new marks reuse the reader, a 
         [{ name: 'Sera' }, false],
     ]);
     expect(made[1]!.shown).toEqual([['hello', []]]);
+});
+
+test('UserText tells a press on its text with the offset the root’s reader finds, and none where the reader takes the click', () => {
+    const pressed: number[] = [];
+    const m = mounted(
+        () => <UserText source={'hello world' as Data} onPress={(at) => pressed.push(at)} />,
+        {},
+        {
+            userText: (host) => ({
+                show: (source) => host.replaceChildren(source),
+                pressed: (event) => (event.detail === 2 ? null : 6),
+                stop: () => undefined,
+            }),
+        },
+    );
+    const drawn = m.host.querySelector('[data-kit=user-text]')!;
+    drawn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    drawn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+    expect(pressed).toEqual([6]);
 });
