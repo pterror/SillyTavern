@@ -916,9 +916,11 @@
         padding-inline-start: var(--st-space-4);
     }
 
+    /* Stretched to the row's height, so its picture's `block-size: 100%` is the row's. */
     [data-kit='tree-grid'] [data-tree-cell='item'] {
         display: flex;
         flex: 1;
+        align-self: stretch;
         align-items: center;
         gap: var(--st-space-2);
         min-inline-size: 0;
@@ -1135,6 +1137,11 @@
         block-size: 1.5em;
         overflow: hidden;
         border-radius: var(--st-radius);
+    }
+
+    [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] [data-part='tab-label'] > [data-part='picture'] > [data-kit='avatar'] {
+        inline-size: 100%;
+        block-size: 100%;
     }
 
     [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] [data-part='close'] {

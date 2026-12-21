@@ -1516,6 +1516,30 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
     box-shadow: 0 0 5px var(--black50a);
 }
 
+/* The kit's Avatar (`[data-kit='avatar']`, sized and framed by the kit's stylesheet) holds the `.avatar` markup its
+   drawer draws (packages/ui/src/kit-root.tsx). The kit's rules sit in a layer, so the fixed sizes, round corners and
+   borders above would win over them; here the markup fills the kit's box instead, a collage's images keeping their
+   share of it (group-avatars.css). `html body` outranks `body.big-avatars .avatar` and `body.big-avatars .avatar img`
+   (toggle-dependent.css, loaded later). */
+html body [data-kit='avatar'] > .avatar {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    overflow: hidden;
+}
+
+html body [data-kit='avatar'] > .avatar > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
 .bogus_folder_select .avatar,
 .character_select .avatar,
 .group_select .avatar,
