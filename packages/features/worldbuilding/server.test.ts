@@ -554,8 +554,7 @@ function world(
             portCalls.pictures.push({ book, entry, file: file?.name ?? null });
             const world = worlds.get(book);
             if (!world) return 'missing';
-            if (file?.name.endsWith('.txt') === true)
-                return { rejected: 'Not an image. Use PNG, JPEG, WebP or GIF.' };
+            if (file?.name.endsWith('.txt') === true) return { rejected: 'Not an image. Use PNG, JPEG, WebP or GIF.' };
             const url = file === null ? null : `/stored-images/${file.name}`;
             if (entry === null) {
                 world.picture = url;
@@ -593,9 +592,7 @@ function world(
             ),
         undoMarkTitleKeysAsNames: async (_w, book) =>
             changeSuggestion(book, 'undo', (suggestion) =>
-                suggestion?.running === 'marking'
-                    ? { ...suggestion, running: 'undoing' }
-                    : 'Nothing to undo.',
+                suggestion?.running === 'marking' ? { ...suggestion, running: 'undoing' } : 'Nothing to undo.',
             ),
         openWorld: async (_w, book) => {
             portCalls.opened.push(book);
