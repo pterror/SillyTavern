@@ -39,6 +39,13 @@ export type Item = {
     authorship: Authorship | null;
 };
 
+/**
+ * How the root's user-text reader reads a swipe (`userTextReader` in public/scripts/message-text.js): as `name` in
+ * `role`, with its macro values and authorship. `card`: the character whose greetings the list shows, whose scope its
+ * macros expand in; null for a chat's list.
+ */
+export type SwipeVoice = Pick<Item, 'name' | 'role' | 'macros' | 'authorship'> & { card: string | null };
+
 type MemberAbout = { avatar: string; name: string; about: string };
 
 /** `values`: name macro values by macro source. `about`: what mentions of the persona and character resolve to. */

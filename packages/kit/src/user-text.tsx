@@ -1,4 +1,4 @@
-import { createEffect, onCleanup } from 'solid-js';
+import { createEffect, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isText } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
@@ -46,7 +46,8 @@ export function sourceOf(source: Data | Markdown, word: (hole: Text | number) =>
 
 /**
  * Markdown drawn for reading, as chat draws a message: by the root's reader (`Kit.userText`), so chat's grammar,
- * rules and HTML policy apply; without one, the source as it is.
+ * rules and HTML policy apply; without one, the source as it is. A new voice draws it with a new reader; a new source
+ * or new marks reuse the reader.
  */
 export function UserText(props: UserTextProps): JSX.Element {
     const kit = useKit();
@@ -60,10 +61,35 @@ export function UserText(props: UserTextProps): JSX.Element {
                 {source()}
             </div>
         );
+    let host: HTMLElement | undefined;
     let drawn: UserTextReader | undefined;
-    createEffect(source, (now) => {
-        drawn?.show(now);
+    const shown = () => ({ source: source(), marks: props.marks ?? [] });
+    createEffect(
+        () => props.voice,
+        (voice) => {
+            if (host === undefined) return;
+            drawn?.stop();
+            host.replaceChildren();
+            drawn = reader(host, voice);
+            const now = untrack(shown);
+            drawn.show(now.source, now.marks);
+        },
+        { defer: true },
+    );
+    createEffect(shown, (now) => {
+        drawn?.show(now.source, now.marks);
     });
     onCleanup(() => drawn?.stop());
-    return <div data-kit="user-text" ref={(element) => (drawn = reader(element))} />;
+    return (
+        <div
+            data-kit="user-text"
+            ref={(element) => {
+                host = element;
+                drawn = reader(
+                    element,
+                    untrack(() => props.voice),
+                );
+            }}
+        />
+    );
 }

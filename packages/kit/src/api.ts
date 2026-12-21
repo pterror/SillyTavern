@@ -483,8 +483,18 @@ declare const MARKDOWN: unique symbol;
  * translated, Data as it is, a number by the locale, each escaped so it reads as text, not markup.
  */
 export type Markdown = { readonly [MARKDOWN]: true };
-/** `source`: markdown, drawn as chat draws a message: user content (Data), or markdown written in code. */
-export type UserTextProps = { source: Data | Markdown };
+/** A marked span of a text (a search match): `from` and `to` are offsets in it, in UTF-16 code units. */
+export type TextMark = { readonly from: number; readonly to: number };
+/**
+ * `source`: markdown, drawn as chat draws a message: user content (Data), or markdown written in code. `voice`: whose
+ * text it is, as the root's reader reads it (the speaker, its macro values); none: a message with no speaker. `marks`:
+ * spans of `source` shown marked.
+ */
+export type UserTextProps = {
+    source: Data | Markdown;
+    voice?: Voice | undefined;
+    marks?: readonly TextMark[] | undefined;
+};
 /** One replacement in a text: `from` and `to` are offsets in the text it applies to, `deleted` what it removed. */
 export type TextChange = {
     readonly from: number;

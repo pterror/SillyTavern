@@ -4,9 +4,9 @@ import { loadChatEditor } from './chat-text/editors.js';
 import { macroValuePieces } from './chat-text/macros.js';
 import { chatHtmlPolicy } from './chat-text/policy.js';
 import { MESSAGE_TEXT, REASONING_TEXT, renderedText, showText, stopText, textReader } from './chat-text/surface.js';
-import { cachedMacroSources, MacroValues, macroScopeKey, speakerScope } from './macro-values.js';
+import { cachedMacroSources, MacroValues, macroScopeKey, speakerScope, takeScopeMacroValues } from './macro-values.js';
 import { withFilledAbout } from './macro-pill.js';
-import { authorshipLookup, macroAuthorshipOf } from './text-authorship.js';
+import { authorshipLookup, macroAuthorshipFrom, macroAuthorshipOf } from './text-authorship.js';
 
 /**
  * @typedef {import('./chat-text/surface.js').TextSetup} TextSetup
@@ -355,54 +355,61 @@ function renderedMessageText(text, { name, isUser }) {
 }
 
 /**
- * Read-only swipe view for the swipe list, highlighting search matches.
- * @param {{ host: HTMLElement, name: string, isUser: boolean, values: MacroValues, authorship?: import('./text-authorship.js').MacroAuthorship | null }} swipe
- * @returns {{ show: (text: string, matches: readonly number[] | null) => void, stop: () => void }}
+ * Macro values for a listed swipe: scoped to its speaker and persona, in `card` or else the open chat, seeded with the
+ * values the item was sent with.
+ * @param {import('@st/swipes/protocol').SwipeVoice} voice
+ * @returns {MacroValues}
  */
-export function swipeReader({ host, name, isUser, values, authorship = null }) {
-    const scope = ownStyleScope();
-    /** @type {readonly number[] | null} */
-    let matches = null;
+function swipeValues({ name, role, macros, authorship, card }) {
+    const speaker = role === 'user' ? null : name;
+    const persona = authorship?.persona ?? null;
+    const values = card === null ? chatMacroValues(speaker, persona) : new MacroValues(() => speakerScope({ avatar_url: card }, speaker, persona));
+    takeScopeMacroValues(values.scope(), macros?.values, /** @type {import('./macro-values.js').MentionAbout | undefined} */ (macros?.about));
+    return values;
+}
+
+/**
+ * Read-only view of user text, drawn as chat draws a message: the new UI's `UserText`. A swipe's voice
+ * (`SwipeVoice` in @st/swipes/protocol) reads as that swipe's speaker, with its macro values and authorship; without a
+ * voice, as a message with no speaker. `show`'s marks are drawn as search matches.
+ * @param {HTMLElement} host
+ * @param {import('@st/protocol/voice').Voice | undefined} voice
+ * @returns {import('@st/kit/host').UserTextReader}
+ */
+export function userTextReader(host, voice) {
+    const swipe = /** @type {import('@st/swipes/protocol').SwipeVoice | undefined} */ (/** @type {unknown} */ (voice));
+    /** @type {readonly import('@st/kit/host').TextMark[]} */
+    let marks = [];
     /** @type {Set<() => void>} */
     const listeners = new Set();
     /** @type {import('@pterror/interact-text/viewer').Overlay} */
     const search = {
-        ranges() {
-            /** @type {import('@pterror/interact-text/viewer').Range[]} */
-            const ranges = [];
-            for (let i = 0; matches && i + 1 < matches.length; i += 2) ranges.push({ from: matches[i], to: matches[i + 1], class: 'match' });
-            return ranges;
-        },
+        ranges: () => marks.map(({ from, to }) => ({ from, to, class: 'match' })),
         watch(listener) {
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
     };
+    const scope = ownStyleScope();
+    const values = swipe === undefined ? chatMacroValues(null) : swipeValues(swipe);
+    const authorship = swipe === undefined ? null : macroAuthorshipFrom(swipe.authorship);
+    const speaker = swipe === undefined || swipe.role === 'user' ? null : swipe.name;
     /** @returns {TextSetup} */
-    const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'swipe', values, null, authorship, scope), overlays: () => [search], now: setupNow });
-    const messageReader = textReader(setupNow(), host);
+    const setupNow = () => ({
+        ...(swipe === undefined ? chatSetup(null, 'message', values) : chatSetup(speaker, 'swipe', values, null, authorship, scope)),
+        overlays: () => [search],
+        now: setupNow,
+    });
+    const reader = textReader(setupNow(), host);
     return {
-        show(text, found) {
-            const changed = JSON.stringify(found) !== JSON.stringify(matches);
-            matches = found ? [...found] : null;
-            messageReader.setText(text);
+        show(text, shown) {
+            const changed = JSON.stringify(shown) !== JSON.stringify(marks);
+            marks = [...shown];
+            reader.setText(text);
             if (changed) for (const listener of listeners) listener();
         },
-        stop: messageReader.stop,
+        stop: reader.stop,
     };
-}
-
-/**
- * Read-only view of user text drawn as a chat message with no speaker: the new UI's `UserText`.
- * @param {HTMLElement} host
- * @returns {{ show: (text: string) => void, stop: () => void }}
- */
-export function userTextReader(host) {
-    const values = chatMacroValues(null);
-    /** @returns {TextSetup} */
-    const setupNow = () => ({ ...chatSetup(null, 'message', values), now: setupNow });
-    const reader = textReader(setupNow(), host);
-    return { show: text => reader.setText(text), stop: reader.stop };
 }
 
 /**

@@ -1,7 +1,10 @@
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
+import { voice } from '@st/protocol/voice';
+import type { Voice } from '@st/protocol/voice';
+import type { TextMark } from '../src/api.ts';
 import { Collection } from '../src/collection.tsx';
 import { focusable } from '../src/focus.ts';
 import { Scroll, Section, Split } from '../src/layout.tsx';
@@ -133,4 +136,35 @@ test('useTextMatch finds a query in texts as the locale words them; Shortcut dra
         'CtrlK',
         'AltUp',
     ]);
+});
+
+test('UserText reads in its voice with its marks: new marks reuse the reader, a new voice makes another', () => {
+    const made: { voice: Voice | undefined; shown: [string, readonly TextMark[]][]; stopped: boolean }[] = [];
+    const [said, setSaid] = createSignal<Voice>(voice({ name: 'Ivy' }));
+    const [marks, setMarks] = createSignal<readonly TextMark[]>([{ from: 0, to: 2 }]);
+    mounted(
+        () => <UserText source={'hello' as Data} voice={said()} marks={marks()} />,
+        {},
+        {
+            userText: (_host, given) => {
+                const reader = { voice: given, shown: [] as [string, readonly TextMark[]][], stopped: false };
+                made.push(reader);
+                return { show: (source, at) => reader.shown.push([source, at]), stop: () => (reader.stopped = true) };
+            },
+        },
+    );
+    expect(made.map((each) => [each.voice, each.shown])).toEqual([
+        [{ name: 'Ivy' }, [['hello', [{ from: 0, to: 2 }]]]],
+    ]);
+    setMarks([]);
+    flush();
+    expect(made).toHaveLength(1);
+    expect(made[0]!.shown.at(-1)).toEqual(['hello', []]);
+    setSaid(voice({ name: 'Sera' }));
+    flush();
+    expect(made.map((each) => [each.voice, each.stopped])).toEqual([
+        [{ name: 'Ivy' }, true],
+        [{ name: 'Sera' }, false],
+    ]);
+    expect(made[1]!.shown).toEqual([['hello', []]]);
 });

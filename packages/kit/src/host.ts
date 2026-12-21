@@ -6,6 +6,7 @@ import type { View } from './view.ts';
 // For the composition root (packages/ui) and tests: mounting app views, and the kit's text and syntax contexts.
 export { KitProvider } from './text.tsx';
 export type { AvatarDrawer, Kit, KitCommand, UserTextEditing, UserTextEditorDrawn, UserTextReader } from './text.tsx';
+export type { TextMark } from './api.ts';
 export { SyntaxProvider } from './syntax.ts';
 export { anchorOf } from './popover.tsx';
 export type { Syntaxes, SyntaxSupport } from './syntax.ts';

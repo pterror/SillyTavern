@@ -3,7 +3,7 @@ import { t } from './i18n.js';
 import { confirmsDelete } from './power-user.js';
 import { getTokenizerState } from './tokenizers.js';
 import { copyText, timestampToMoment } from './utils.js';
-import { swipeEditor, swipeReader, chatMacroValues } from './message-text.js';
+import { swipeEditor, userTextReader, chatMacroValues } from './message-text.js';
 import { MacroValues, speakerScope, takeScopeMacroValues } from './macro-values.js';
 import { macroAuthorshipFrom } from './text-authorship.js';
 import { isStoredNodeId } from './node-identity.js';
@@ -73,7 +73,15 @@ function itemValues(item, card) {
 /** @type {import('/ui/entry.js').StartOptions['swipes']} */
 export const swipesOldPage = {
     reader(host, item, _messageId, card) {
-        return swipeReader({ host, name: item.name, isUser: item.role === 'user', values: itemValues(item, card), authorship: macroAuthorshipFrom(item.authorship) });
+        const reader = userTextReader(host, /** @type {import('@st/protocol/voice').Voice} */ (/** @type {unknown} */ ({ name: item.name, role: item.role, macros: item.macros, authorship: item.authorship, card })));
+        return {
+            show(text, matches) {
+                const marks = [];
+                for (let i = 0; matches && i + 1 < matches.length; i += 2) marks.push({ from: matches[i], to: matches[i + 1] });
+                reader.show(text, marks);
+            },
+            stop: reader.stop,
+        };
     },
     editor(host, item, _messageId, card, text, changed) {
         return swipeEditor({ host, name: item.name, isUser: item.role === 'user', values: itemValues(item, card), authorship: macroAuthorshipFrom(item.authorship), text, changed });

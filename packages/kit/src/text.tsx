@@ -4,7 +4,7 @@ import { drawnOf, holesOf, isPiece, keyOf, segmentsOf, textString } from '@st/pr
 import type { Segment, Text, TextEnv } from '@st/protocol/text';
 import type { Avatar as Images } from '@st/protocol';
 import type { Voice } from '@st/protocol/voice';
-import type { DocumentEdits, TextDocument } from './api.ts';
+import type { DocumentEdits, TextDocument, TextMark } from './api.ts';
 import type { IconName } from './icons.tsx';
 
 /** What the kit asks of the app to draw text: read on each draw, so a change redraws without a reload. */
@@ -17,8 +17,11 @@ export type Kit = {
     readonly keys: (command: string) => string | undefined;
     /** A registered command, for `Button command`. */
     readonly command: (command: string) => KitCommand | undefined;
-    /** Draws user text (markdown) into `host` as chat draws a message; without it, `UserText` draws the source. */
-    readonly userText?: ((host: HTMLElement) => UserTextReader) | undefined;
+    /**
+     * Draws user text (markdown) into `host` as chat draws a message spoken in `voice`; without it, `UserText` draws
+     * the source.
+     */
+    readonly userText?: ((host: HTMLElement, voice: Voice | undefined) => UserTextReader) | undefined;
     /** Draws an editor of a shared document into `host`, as chat edits a message; without it, a plain text area. */
     readonly userTextEditor?: ((host: HTMLElement, editing: UserTextEditing) => UserTextEditorDrawn) | undefined;
     /** Draws a picture into `host` as the character list does; without it, `Avatar` draws only its name. */
@@ -27,7 +30,11 @@ export type Kit = {
     readonly date?: ((at: number | string) => string) | undefined;
 };
 
-export type UserTextReader = { readonly show: (source: string) => void; readonly stop: () => void };
+/** `show`: draws `source` with `marks` marked (none for no marks). */
+export type UserTextReader = {
+    readonly show: (source: string, marks: readonly TextMark[]) => void;
+    readonly stop: () => void;
+};
 /** The label and placeholder are worded already: the root's editor takes strings. */
 export type UserTextEditing = {
     readonly document: TextDocument;
