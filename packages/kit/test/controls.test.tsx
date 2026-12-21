@@ -12,6 +12,7 @@ import { Status } from '../src/status.tsx';
 import { Switch as DrawSwitch } from '../src/switch.tsx';
 import { SyntaxProvider, toElement } from '../src/host.ts';
 import type { Syntaxes } from '../src/host.ts';
+import type { Where } from '../src/api.ts';
 import { Badge, Field, Select, Switch, TextField as KitTextField } from '../src/index.ts';
 import { TextEditor } from '../src/text-editor.tsx';
 import { TextField } from '../src/text-field.tsx';
@@ -466,4 +467,28 @@ test('Help opens a popup by keyboard with its text, which Escape closes, and des
     press(popup, 'Escape');
     await vi.waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('false'));
     await vi.waitFor(() => expect(document.activeElement).toBe(button));
+});
+
+test('a Button with onOpen opens here on a press, and in a new tab on a middle click or a click with Ctrl', async () => {
+    const opened: Where[] = [];
+    const m = mounted(() => (
+        <Button
+            label={text`Help`}
+            onOpen={(where) => {
+                opened.push(where);
+            }}
+        />
+    ));
+    const button = m.host.querySelector('button')!;
+    // A pointer's whole click: down, up, then the click or the middle button's auxclick.
+    const click = (init: MouseEventInit) => {
+        for (const type of ['pointerdown', 'pointerup'])
+            button.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, ...init }));
+        button.dispatchEvent(new MouseEvent(init.button === 1 ? 'auxclick' : 'click', { bubbles: true, ...init }));
+    };
+    press(button, 'Enter');
+    click({ button: 0 });
+    click({ button: 0, ctrlKey: true });
+    click({ button: 1 });
+    await vi.waitFor(() => expect(opened).toEqual(['here', 'here', 'newTab', 'newTab']));
 });

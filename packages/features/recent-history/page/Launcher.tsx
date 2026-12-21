@@ -1,7 +1,7 @@
 /** @jsxImportSource @st/kit */
 import { createEffect, createSignal, onCleanup } from 'solid-js';
 import { Button, Dialog, Facts, For, Note, Picker, Row, Section, Shortcut, Show, Stack, TextField } from '@st/kit';
-import type { Fact, MenuAction, PickerOption } from '@st/kit';
+import type { Fact, MenuAction, PickerOption, Where } from '@st/kit';
 import { useCommands, useTab } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
@@ -21,9 +21,14 @@ const PAGE_OPEN = 'page.open.';
 type Asking = { kind: 'rename'; line: Line } | { kind: 'delete'; line: Line };
 
 // Empty-tab launcher, in the window's own session: new chat pickers, key hints, the pages (`page.open.*` commands), and
-// recent history of all chats with pins. Picking a chat or a page opens it in the tab; `openHistory` opens the Recent
-// history page there.
-export function Launcher(props: { old: OldPage; openHistory: () => void }) {
+// recent history of all chats with pins. Picking a chat or a page opens it in the tab, or beside it (`Where`), through
+// `old.go` and `openPage`, which open from the launcher's own tab (the active one may be another group's); `openPage`
+// resolves to the failure, or null. `openHistory` opens the Recent history page there.
+export function Launcher(props: {
+    old: OldPage;
+    openPage: (page: string, where: Where) => Promise<string | null>;
+    openHistory: () => void;
+}) {
     const { client } = useTab();
     const commands = useCommands();
     const hinted = (): Fact[] =>
@@ -61,8 +66,12 @@ export function Launcher(props: { old: OldPage; openHistory: () => void }) {
         const result = await client.send(type, payload);
         if (!result.ok) throw text`Not done: ${result.error as Data}`;
     };
+    const openPage = async (command: string, where: Where) => {
+        const rejected = await props.openPage(command.slice(PAGE_OPEN.length), where);
+        if (rejected !== null) throw text`${rejected as Data}`;
+    };
     const go = async (chat: Named) => {
-        const rejected = await props.old.go(chat, null, false);
+        const rejected = await props.old.go(chat, null, 'here');
         if (rejected !== null) throw text`${rejected as Data}`;
     };
     const place = (line: Line) => ({ chat: line.chat.owner, nodeId: line.message.nodeId });
@@ -98,7 +107,9 @@ export function Launcher(props: { old: OldPage; openHistory: () => void }) {
             <Show when={pages().length > 0}>
                 <Section title={text`Pages`}>
                     <Row>
-                        <For each={pages()}>{(id) => <Button command={id} />}</For>
+                        <For each={pages()}>
+                            {(id) => <Button command={id} onOpen={(where) => openPage(id, where)} />}
+                        </For>
                     </Row>
                 </Section>
             </Show>

@@ -22,8 +22,8 @@ type Props = {
     pages: Record<string, () => JSX.Element>;
     window: PageWindow;
     openPage: PageOpener;
-    // Rendered by a group whose active tab is empty, or that has none.
-    launcher: () => JSX.Element;
+    // Rendered by a group whose active tab is empty, or that has none; `from`: that empty tab, or null.
+    launcher: (from: () => string | null) => JSX.Element;
     // `chat`: the legacy chat body, shown only in the chat tab. `chatHome`: where it is parked while no drawn group
     // holds the chat tab.
     chat: HTMLElement;
@@ -108,7 +108,7 @@ export function Layout(props: Props) {
         return (
             <div class="layout-body" ref={(element: HTMLDivElement) => register(body.group.id, element)}>
                 <Show when={(shown()?.kind ?? 'new') === 'new'}>
-                    <div class="layout-launcher">{props.launcher()}</div>
+                    <div class="layout-launcher">{props.launcher(() => shown()?.id ?? null)}</div>
                 </Show>
             </div>
         );

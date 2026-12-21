@@ -20,6 +20,7 @@ import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
 import { idOf } from './reference.ts';
 import { TextView } from './text.tsx';
 import { drawChild } from './view.ts';
+import { whereOf } from './where.ts';
 import type { CardProps, KeyHighlightProps, NameSampleProps, StyleSampleProps } from './api.ts';
 
 // Each forced state also shows the layers below it, as the name style sheet's selectors stack them.
@@ -91,11 +92,16 @@ export function NameSample(props: NameSampleProps): JSX.Element {
                 class={`${NAME_BOX_CLASS} ${nameStyleBoxClass(props.thing)}`}
                 role={props.onOpen ? 'link' : undefined}
                 tabindex={props.onOpen ? 0 : undefined}
-                onClick={() => props.onOpen?.()}
+                onClick={(event: MouseEvent) => props.onOpen?.(whereOf(event))}
+                onAuxClick={(event: MouseEvent) => {
+                    if (event.button !== 1 || !props.onOpen) return;
+                    event.preventDefault();
+                    props.onOpen('newTab');
+                }}
                 onKeyDown={(event: KeyboardEvent) => {
                     if (event.key !== 'Enter' || !props.onOpen) return;
                     event.preventDefault();
-                    props.onOpen();
+                    props.onOpen(whereOf(event));
                 }}
             >
                 <Picture side="before" />

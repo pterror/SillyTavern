@@ -905,22 +905,26 @@ export function start(options: StartOptions) {
         body: () => toElement(viewOf(Help, {})),
     };
 
-    const recentHistoryOld: RecentHistoryOldPage = {
+    // `from`: the tab opening the chat.
+    const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
         lineDeleted: (chat) => {
             options.recentHistory.lineDeleted(chat);
         },
         animatedThumbnails: backgrounds.animatedThumbnails,
-        async go(chat, nodeId, aside) {
+        async go(chat, nodeId, where) {
             const go = nodeId === null ? { opening: true as const } : { message: nodeId };
-            const rejected = await tabs.open(chat.owner, { go, preview: !aside });
+            const rejected = await tabs.open(chat.owner, { go, preview: where === 'here', from: from() });
             return rejected ?? (await options.recentHistory.show(chat.owner));
         },
-    };
+    });
 
     pages[RECENT_HISTORY_PAGE.id] = {
         label: options.t('Recent history'),
         icon: 'fa-clock-rotate-left',
-        body: () => toElement(viewOf(RecentHistory, { old: recentHistoryOld })),
+        body: () => {
+            const { id } = useTab();
+            return toElement(viewOf(RecentHistory, { old: recentHistoryOld(() => id) }));
+        },
     };
     const openRecentHistory = (open: Tab['openPage']) => {
         void open(RECENT_HISTORY_PAGE.id).then((opened) => {
@@ -1018,14 +1022,19 @@ export function start(options: StartOptions) {
                     pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
                     window={releasing}
                     openPage={openPage}
-                    launcher={() =>
-                        toElement(
+                    launcher={(from) => {
+                        const openFrom: Tab['openPage'] = (page, how) => openPage(page, from(), how);
+                        return toElement(
                             viewOf(Launcher, {
-                                old: recentHistoryOld,
-                                openHistory: () => openRecentHistory(windowTab.openPage),
+                                old: recentHistoryOld(from),
+                                openPage: async (page, where) => {
+                                    const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
+                                    return 'error' in opened ? opened.error : null;
+                                },
+                                openHistory: () => openRecentHistory(openFrom),
                             }),
-                        )
-                    }
+                        );
+                    }}
                     chat={options.containers.chat}
                     chatHome={main}
                     inSight={(shown) =>

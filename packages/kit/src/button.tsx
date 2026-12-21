@@ -6,7 +6,8 @@ import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { Look } from './name.tsx';
 import { TextView, useKit, useTextString } from './text.tsx';
-import type { ButtonProps } from './api.ts';
+import { openPresses } from './where.ts';
+import type { ButtonProps, Where } from './api.ts';
 
 export type { ButtonProps, Tone } from './api.ts';
 
@@ -20,12 +21,20 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
     const label = (): Text | undefined => command()?.label ?? props.label;
     const icon = () => command()?.icon ?? props.icon;
     const keys = () => (props.command === undefined ? undefined : kit.keys(props.command));
+    const disabled = () => props.disabled === true || (props.command !== undefined && command() === undefined);
     const control = props.state ?? createSettle();
-    const press = () => {
+    const press = (where: Where) => {
         if (control.busy()) return;
-        const until = command()?.run() ?? props.onPress?.();
+        const until =
+            props.onOpen !== undefined
+                ? props.onOpen(where)
+                : props.onPress !== undefined
+                  ? props.onPress()
+                  : command()?.run();
         if (until !== undefined) control.settle(until);
     };
+    // Set once the button is drawn; only a button with `onOpen` opens on a modified or middle click.
+    let presses: { pressed: (opens: true) => void } | null = null;
     return (
         <Standalone state={control} kit="button">
             <span
@@ -33,6 +42,13 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                 data-command={props.command}
                 data-icon-only={props.iconOnly === true ? '' : undefined}
                 data-busy={control.busy() ? '' : undefined}
+                ref={(element: HTMLElement) => {
+                    presses = openPresses(
+                        element,
+                        () => (props.onOpen === undefined || disabled() ? undefined : true),
+                        (_opens, where) => press(where),
+                    );
+                }}
             >
                 <InteractButton
                     {...{
@@ -40,9 +56,12 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                             return label() === undefined ? null : string(label()!);
                         },
                         get disabled() {
-                            return props.disabled === true || (props.command !== undefined && command() === undefined);
+                            return disabled();
                         },
-                        onPress: press,
+                        onPress: () => {
+                            if (presses !== null) presses.pressed(true);
+                            else press('here');
+                        },
                     }}
                 >
                     <Show when={control.busy() ? 'busy' : icon()}>{(name) => <Icon name={name()} />}</Show>

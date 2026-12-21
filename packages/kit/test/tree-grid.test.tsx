@@ -4,6 +4,7 @@ import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { DateTime } from '../src/facts.tsx';
 import { TreeGrid } from '../src/tree-grid.tsx';
+import type { Where } from '../src/api.ts';
 import { mount, nameOf, press } from './mount.tsx';
 
 const cleanups: (() => void)[] = [];
@@ -15,7 +16,7 @@ const TITLES: Record<string, string> = { a: 'Alpha', b: 'Beta', b1: 'Beta, other
 
 function grid() {
     const [expanded, setExpanded] = createSignal<readonly string[]>([]);
-    const opened: [string, boolean][] = [];
+    const opened: [string, Where][] = [];
     const renamed = vi.fn();
     const more = vi.fn();
     const m = mount(() => (
@@ -32,8 +33,8 @@ function grid() {
             onExpand={(id, open) => {
                 setExpanded(open ? [...expanded(), id] : expanded().filter((each) => each !== id));
             }}
-            onOpen={(id, aside) => {
-                opened.push([id, aside]);
+            onOpen={(id, where) => {
+                opened.push([id, where]);
             }}
             actions={(id) => [{ label: text`Rename`, onPress: () => renamed(id) }]}
             onLoadMore={more}
@@ -60,7 +61,7 @@ test('TreeGrid draws each row as a cell drawing it and an actions cell, and asks
     await vi.waitFor(() => expect(more).toHaveBeenCalled());
 });
 
-test('TreeGrid opens a row by Enter on it, a branch too, and by a press, aside with Ctrl', () => {
+test('TreeGrid opens a row by Enter on it, a branch too, and by a press, in a new tab with Ctrl', () => {
     const { root, rows, opened, expanded } = grid();
     press(root, 'ArrowDown');
     press(root, 'Enter');
@@ -69,8 +70,8 @@ test('TreeGrid opens a row by Enter on it, a branch too, and by a press, aside w
         .dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
     flush();
     expect(opened).toEqual([
-        ['b', false],
-        ['a', true],
+        ['b', 'here'],
+        ['a', 'newTab'],
     ]);
     expect(expanded()).toEqual([]);
 });

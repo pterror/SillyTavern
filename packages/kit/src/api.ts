@@ -22,6 +22,12 @@ export type Child = View | Text | readonly Child[] | null | undefined | false;
  */
 export type OnChange<T> = (next: T) => PromiseLike<unknown> | void;
 
+/**
+ * Where to open what a press opens (a row's chat, a page, a link), as every part that opens a thing reports it to its
+ * `onOpen`: `here`, or `newTab` for the middle button or a press with Ctrl or Cmd held.
+ */
+export type Where = 'here' | 'newTab';
+
 export type IconName =
     | 'add'
     | 'back'
@@ -261,7 +267,9 @@ export type ButtonProps = {
     disabled?: boolean | undefined;
     /** While its promise runs the button is busy and ignores presses; a rejection shows as a note at the button. */
     onPress?: (() => PromiseLike<unknown> | void) | undefined;
-    /** Draws a registered command instead: its label, icon and keys, and runs it. */
+    /** In place of `onPress`, for a button that opens a thing: where to open it (`Where`); busy as `onPress`. */
+    onOpen?: ((where: Where) => PromiseLike<unknown> | void) | undefined;
+    /** Draws a registered command: its label, icon and keys, and runs it unless `onPress` or `onOpen` is given. */
     command?: string | undefined;
     /** The thing whose name style draws the label (a name the button opens). */
     look?: string | undefined;
@@ -366,9 +374,10 @@ export type PictureItem = {
 /**
  * Pictures in rows as wide as the `--st-thumbnail` token, only the rows near the view drawn. `current`: the item in
  * use (the background shown), marked current. `onOpen`: the page's primary action on an item (apply it, use it, open
- * it), run by a press or Enter while nothing is picked; while its promise runs the item shows current, and a
- * rejection shows as a note at the grid. `actions`: given, each item has an actions cell after it opening a menu of
- * them. `header`: the row drawn above the grid.
+ * it), run by a press or Enter while nothing is picked, with where to open it (`Where`; with `bulk`, Ctrl and Cmd
+ * pick, so only the middle button asks for a new tab); while its promise runs the item shows current, and a rejection
+ * shows as a note at the grid. `actions`: given, each item has an actions cell after it opening a menu of them.
+ * `header`: the row drawn above the grid.
  *
  * `bulk`: given, items can be picked, as photo apps do: by an item's corner tick, Space, Ctrl or Shift with a press,
  * or a long press on touch; while any is picked a press or Space picks or unpicks, Shift with a press or the arrows
@@ -380,7 +389,7 @@ export type PictureGridProps = {
     items: readonly string[];
     item: (id: string) => PictureItem;
     current?: string | null | undefined;
-    onOpen?: ((id: string) => PromiseLike<unknown> | void) | undefined;
+    onOpen?: ((id: string, where: Where) => PromiseLike<unknown> | void) | undefined;
     actions?: ((id: string) => readonly MenuAction[]) | undefined;
     header?: Child;
     bulk?: ((picked: readonly string[]) => readonly MenuAction[]) | undefined;
@@ -400,10 +409,10 @@ export type TreeRow = {
 };
 /**
  * Rows in a tree, each a row of cells (interact's treegrid), only those near the view drawn. A press or Enter on a
- * row runs `onOpen` (with `aside`: Ctrl, Cmd or the middle button held, to open it beside the current one); Right and
- * Left expand and collapse a branch, asking `onExpand`, and `expanded` is the branches shown open. `actions`: given,
- * each row has an actions cell after it opening a menu of them. A promise from `onOpen`, `onExpand` or an action makes
- * the grid busy, a rejection shown as a note at it. `onLoadMore` is called when the last top-level row comes into view.
+ * row runs `onOpen`, with where to open it (`Where`); Right and Left expand and collapse a branch, asking `onExpand`,
+ * and `expanded` is the branches shown open. `actions`: given, each row has an actions cell after it opening a menu of
+ * them. A promise from `onOpen`, `onExpand` or an action makes the grid busy, a rejection shown as a note at it.
+ * `onLoadMore` is called when the last top-level row comes into view.
  */
 export type TreeGridProps = {
     label: Text;
@@ -411,7 +420,7 @@ export type TreeGridProps = {
     row: (id: string) => TreeRow;
     expanded?: readonly string[] | undefined;
     onExpand?: ((id: string, open: boolean) => PromiseLike<unknown> | void) | undefined;
-    onOpen: (id: string, aside: boolean) => PromiseLike<unknown> | void;
+    onOpen: (id: string, where: Where) => PromiseLike<unknown> | void;
     actions?: ((id: string) => readonly MenuAction[]) | undefined;
     onLoadMore?: (() => void) | undefined;
 };
@@ -479,7 +488,7 @@ export type NameProps = { name: Data; thing: string };
  * A name in the name style of `thing` as it looks in `state` (default `rest`). `declarations`: CSS drawn over the style,
  * a change being previewed. `picture`: the URL of the picture shown beside the name where the style shows one.
  * `still`: its motion stopped, as the user's reduced-motion setting shows it. `onOpen`: the name is a link opening what
- * it names, as a name in chat is when it names a linked entry.
+ * it names (`Where`), as a name in chat is when it names a linked entry.
  */
 export type NameSampleProps = {
     name: Data;
@@ -488,7 +497,7 @@ export type NameSampleProps = {
     declarations?: readonly Declaration[] | undefined;
     picture?: string | null | undefined;
     still?: boolean | undefined;
-    onOpen?: (() => void) | undefined;
+    onOpen?: ((where: Where) => void) | undefined;
 };
 /**
  * `children` (words, a name) as chat draws a matched key: in the key highlight, as the user styles it. With `onPress`,

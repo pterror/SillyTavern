@@ -8,7 +8,8 @@ import { Standalone, createSettle } from './field.tsx';
 import { Popover, anchorOf } from './popover.tsx';
 import { TextView, useTextString } from './text.tsx';
 import { component, drawChild } from './view.ts';
-import type { MenuAction, TreeGridProps, TreeRow } from './api.ts';
+import { whereOf } from './where.ts';
+import type { MenuAction, TreeGridProps, TreeRow, Where } from './api.ts';
 
 type Change = { wait: (until: PromiseLike<unknown>) => void };
 
@@ -72,9 +73,9 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
     const run = (until: PromiseLike<unknown> | void) => {
         if (until !== undefined) control.settle(until);
     };
-    const openRow = (id: string, aside: boolean) => {
+    const openRow = (id: string, where: Where) => {
         if (control.busy() || !rows().has(id)) return;
-        run(props.onOpen(id, aside));
+        run(props.onOpen(id, where));
     };
     // What waits for the press under way to end, while one is: the popover is the browser's light-dismiss one, which
     // the release of the press that opened it would close.
@@ -133,7 +134,7 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
             const at = cellAt(event.target);
             if (at === null) return;
             event.preventDefault();
-            openRow(at.id, event.ctrlKey || event.metaKey || event.button === 1);
+            openRow(at.id, whereOf(event));
         };
         element.addEventListener('click', pressed);
         element.addEventListener('auxclick', (event) => {
@@ -212,7 +213,7 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
                             change.wait(Promise.reject(new Error('kept')));
                         },
                         onAction: (effect: { item: string | number }) => {
-                            openRow(String(effect.item), false);
+                            openRow(String(effect.item), 'here');
                         },
                         onActions: (effect: { item: string | number }) => {
                             showActions(String(effect.item));

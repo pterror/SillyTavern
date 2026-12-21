@@ -9,7 +9,8 @@ import { Icon } from './icons.tsx';
 import { anchorOf, Popover } from './popover.tsx';
 import { TextView, useTextString } from './text.tsx';
 import { component, drawChild } from './view.ts';
-import type { MenuAction, PictureGridProps } from './api.ts';
+import { openPresses } from './where.ts';
+import type { MenuAction, PictureGridProps, Where } from './api.ts';
 
 type Part = Parameters<Headless['propsOf']>[0];
 // interact's selection: every item from `from` to `to` (null: an end), the latest interval holding an item deciding.
@@ -94,8 +95,8 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
         window.removeEventListener('pointercancel', released);
     });
 
-    const openItem = (id: string) => {
-        const until = props.onOpen?.(id);
+    const openItem = (id: string, where: Where) => {
+        const until = props.onOpen?.(id, where);
         if (until === undefined) return;
         setOpening(id);
         const done = () => {
@@ -105,6 +106,8 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
         control.settle(until);
     };
     const clear = () => void setPicks([]);
+    // Set once the grid is drawn.
+    let presses: { pressed: (id: string) => void } | null = null;
 
     const options = {
         get label() {
@@ -143,7 +146,8 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
             if (props.bulk !== undefined && ticked === id) {
                 const now = picked();
                 setPicks(now.includes(id) ? now.filter((each) => each !== id) : [...now, id]);
-            } else openItem(id);
+            } else if (presses !== null) presses.pressed(id);
+            else openItem(id, 'here');
         },
         onActions: (effect: { item: string | number }) => {
             const id = String(effect.item);
@@ -258,6 +262,12 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
     const itemAt = (target: EventTarget | null) =>
         target instanceof Element ? (target.closest('[data-item]')?.getAttribute('data-item') ?? null) : null;
     const listen = (element: HTMLElement) => {
+        presses = openPresses(
+            element,
+            (target) => itemAt(target) ?? undefined,
+            openItem,
+            () => props.bulk === undefined,
+        );
         element.addEventListener(
             'pointerdown',
             (event) => {

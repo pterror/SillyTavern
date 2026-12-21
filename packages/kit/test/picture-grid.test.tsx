@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createSignal } from 'solid-js';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
-import type { MenuAction } from '../src/api.ts';
+import type { MenuAction, Where } from '../src/api.ts';
 import { PictureGrid } from '../src/picture-grid.tsx';
 import { mount, nameOf, press } from './mount.tsx';
 
@@ -18,7 +18,7 @@ const PICTURES: Record<string, { title: string; picture: string | null; video?: 
 };
 
 function grid(
-    onOpen: (id: string) => PromiseLike<unknown> | void,
+    onOpen: (id: string, where: Where) => PromiseLike<unknown> | void,
     renamed = vi.fn(),
     bulk?: (picked: readonly string[]) => readonly MenuAction[],
 ) {
@@ -31,8 +31,8 @@ function grid(
             current={selected()}
             header={text`Folder: All`}
             bulk={bulk}
-            onOpen={(id) => {
-                const until = onOpen(id);
+            onOpen={(id, where) => {
+                const until = onOpen(id, where);
                 void Promise.resolve(until).then(
                     () => setSelected(id),
                     () => undefined,
@@ -67,7 +67,7 @@ test('Enter on an item opens it through onOpen, and a refusal shows at the grid 
     press(root, 'ArrowDown');
     await vi.waitFor(() => expect(root.getAttribute('aria-activedescendant')).toBe(cells()[2]!.id));
     press(root, 'Enter');
-    await vi.waitFor(() => expect(chosen).toHaveBeenCalledWith('dusk'));
+    await vi.waitFor(() => expect(chosen).toHaveBeenCalledWith('dusk', 'here'));
     await vi.waitFor(() => expect(selected()).toBe('dusk'));
     await vi.waitFor(() => expect(cells()[2]!.getAttribute('aria-current')).toBe('true'));
 
@@ -111,7 +111,7 @@ test('Enter opens an item while nothing is picked; Space starts picking and goes
     root.focus();
     press(root, 'Home');
     press(root, 'Enter');
-    await vi.waitFor(() => expect(opened).toHaveBeenCalledWith('dawn'));
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledWith('dawn', 'here'));
     press(root, ' ', { code: 'Space' });
     await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn']));
     press(root, 'ArrowRight');
@@ -120,7 +120,7 @@ test('Enter opens an item while nothing is picked; Space starts picking and goes
     await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn', 'dusk']));
     press(root, ' ', { code: 'Space' });
     await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn']));
-    expect(opened).not.toHaveBeenCalledWith('dusk');
+    expect(opened).not.toHaveBeenCalledWith('dusk', 'here');
 });
 
 test('the bulk bar replaces the header while any is picked, runs an action on the picks and clears them', async () => {
@@ -169,7 +169,7 @@ test('a press opens an item while nothing is picked; its corner tick picks it, a
     const { cells } = grid(opened, vi.fn(), () => []);
     const [dawn, dusk] = itemCells(cells());
     tap(dawn!);
-    await vi.waitFor(() => expect(opened).toHaveBeenCalledWith('dawn'));
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledWith('dawn', 'here'));
     tap(dusk!.querySelector('[data-part=tick]')!);
     await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dusk']));
     tap(itemCells(cells())[0]!);
@@ -177,4 +177,28 @@ test('a press opens an item while nothing is picked; its corner tick picks it, a
     tap(itemCells(cells())[1]!);
     await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dawn']));
     expect(opened).toHaveBeenCalledTimes(1);
+});
+
+test('a middle click opens an item in a new tab; Ctrl with a press does too where nothing can be picked', async () => {
+    const opened = vi.fn();
+    const { cells } = grid(opened);
+    const [dawn, dusk] = itemCells(cells());
+    dawn!.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    tap(dusk!, { ctrlKey: true });
+    await vi.waitFor(() =>
+        expect(opened.mock.calls).toEqual([
+            ['dawn', 'newTab'],
+            ['dusk', 'newTab'],
+        ]),
+    );
+});
+
+test('with bulk, Ctrl with a press picks and opens nothing; a middle click still opens', async () => {
+    const opened = vi.fn();
+    const { cells } = grid(opened, vi.fn(), () => []);
+    const [dawn, dusk] = itemCells(cells());
+    tap(dusk!, { ctrlKey: true });
+    await vi.waitFor(() => expect(pickedOf(cells())).toEqual(['dusk']));
+    dawn!.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    await vi.waitFor(() => expect(opened.mock.calls).toEqual([['dawn', 'newTab']]));
 });
