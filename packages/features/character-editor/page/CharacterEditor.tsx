@@ -300,14 +300,23 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
             () => writer.heard(),
         );
     }
-    const editorOf = (field: TextField, kind: CardTextKind, label: Text, placeholder: Text, find = false) => (
-        <UndoScope of={scopes} part={field}>
+    // A component rather than a function called in a child hole: the kit's compiled `memo` reads through, so such a call
+    // runs again whenever a sibling hole changes (the token count first showing), drawing a new editor that has lost
+    // focus and dropped what the old one hadn't written yet.
+    const FieldEditor = (each: {
+        field: TextField;
+        kind: CardTextKind;
+        label: Text;
+        placeholder: Text;
+        find?: boolean;
+    }) => (
+        <UndoScope of={scopes} part={each.field}>
             <UserTextEditor
-                label={label}
-                placeholder={placeholder}
-                document={writers.get(field)!.document}
-                voice={cardVoice(props.avatar, kind)}
-                find={find}
+                label={each.label}
+                placeholder={each.placeholder}
+                document={writers.get(each.field)!.document}
+                voice={cardVoice(props.avatar, each.kind)}
+                find={each.find === true}
             />
         </UndoScope>
     );
@@ -378,7 +387,13 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
                     </UndoScope>
                 </Show>
                 <Show when={counts.field(field)}>{(count) => <Note text={text`~${count()} tokens`} />}</Show>
-                {editorOf(field, each.kind, each.label, each.placeholder, each.find === true)}
+                <FieldEditor
+                    field={field}
+                    kind={each.kind}
+                    label={each.label}
+                    placeholder={each.placeholder}
+                    find={each.find === true}
+                />
                 <Show when={field === 'depth_prompt'}>
                     <NoteDepth editing={editing} />
                 </Show>
@@ -423,7 +438,14 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
                 onOpenChange={setDetailsOpen}
             >
                 <For each={DETAIL_FIELDS}>
-                    {(each) => editorOf(each.field, 'literal', each.label, each.placeholder)}
+                    {(each) => (
+                        <FieldEditor
+                            field={each.field}
+                            kind="literal"
+                            label={each.label}
+                            placeholder={each.placeholder}
+                        />
+                    )}
                 </For>
                 <Talkativeness editing={editing} />
             </Section>

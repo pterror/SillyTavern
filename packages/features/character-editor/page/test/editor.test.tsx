@@ -43,7 +43,9 @@ function mount(
     outcomes: Record<string, unknown> = {},
     held: readonly string[] = [],
 ) {
-    const [cardView] = createSignal<CardView>({ card });
+    const [cardView, setCardView] = createSignal<CardView>({ card });
+    const [counted, setCounted] = createSignal<number[] | null>(null);
+    const asked: (() => void)[] = [];
     const [edits, setEdits] = createSignal<EditsView>({ includes: {}, undo: [], redo: [] });
     const [greetings] = createSignal<GreetingsView>({
         greetings: {
@@ -94,7 +96,7 @@ function mount(
         openGreetings: vi.fn(),
         openUsageStats: async () => null,
         hold: () => () => {},
-        cardCounts: async () => null,
+        cardCounts: () => new Promise((done) => asked.push(() => done(counted()))),
         contextSize: () => 8192,
         animated: () => true,
         actions,
@@ -137,7 +139,10 @@ function mount(
         dispose();
         host.remove();
     });
-    return { host, sent, actions, setEdits, release };
+    const answerCounts = () => {
+        for (const answer of asked.splice(0)) answer();
+    };
+    return { host, sent, actions, setEdits, release, setCardView, setCounted, answerCounts };
 }
 
 test('a tab editing no character says so', () => {
@@ -168,6 +173,25 @@ test('the field tabs open on the stored tab, and what is typed in a field is wri
             expect.objectContaining({ field: 'description', text: 'A thief.' }),
         ]),
     );
+});
+
+test('a field keeps its editor, and what is typed in it, when its token count first shows', async () => {
+    const { host, setCardView, setCounted, answerCounts } = mount();
+    const field = (await vi.waitFor(() => theOne(host, 'textbox', 'Description'))) as HTMLTextAreaElement;
+    field.value = 'A';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    // The write is stored and the card shows it; typing goes on while the recount is out.
+    setCardView({ card: { ...CARD, text: { ...CARD.text, description: 'A' } } });
+    flush();
+    await settle();
+    field.value = 'A thief.';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    setCounted([1, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
+    flush();
+    answerCounts();
+    await vi.waitFor(() => expect(host.textContent).toContain('~2 tokens'));
+    expect(theOne(host, 'textbox', 'Description')).toBe(field);
+    expect(field.value).toBe('A thief.');
 });
 
 test('Undo acts on the field last focused', async () => {
