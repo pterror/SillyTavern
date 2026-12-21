@@ -16,6 +16,7 @@ Delete with merge (`DeleteTag`), prune and restore questions and the restore rep
 
 `AssignTags` is one `Picker multiple` over the assigned tags: a search finds tags by name, and what is typed and not
 found becomes a new tag. It serves the character and group editors and the new-character form; `FindTag` is the
-single search of bulk tagging. On a saved character each chip shows whether that use is public (written into the card
-on export) or personal, and its menu switches it on that character; the controller keeps the switched uses
-(`/api/tags/uses`, `/api/tags/use`).
+single search of bulk tagging. On a character, saved or a draft, each chip shows whether that use is public (written
+into the card on export) or personal, and its menu switches it on that character; the controller keeps a saved
+character's switched uses (`/api/tags/uses`, `/api/tags/use`), and a draft's go with it on Create (`tag_uses`).
+Groups have no card, so their chips have no menu.
