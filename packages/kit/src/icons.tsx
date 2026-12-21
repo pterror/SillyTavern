@@ -13,6 +13,7 @@ const ICONS = {
     crop: 'fa-crop-simple',
     delete: 'fa-trash-can',
     down: 'fa-chevron-down',
+    drag: 'fa-grip-vertical',
     earlier: 'fa-arrow-left',
     edit: 'fa-pen',
     error: 'fa-circle-exclamation',

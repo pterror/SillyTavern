@@ -33,6 +33,7 @@ export type IconName =
     | 'crop'
     | 'delete'
     | 'down'
+    | 'drag'
     | 'earlier'
     | 'edit'
     | 'error'
@@ -422,7 +423,22 @@ export type FeedProps = {
     title: (id: string) => Child;
     article: (id: string) => Child;
     start?: string | null | undefined;
+    /** Scrolled into view, without focus, each time a new object is given (so one article can be revealed again). */
+    reveal?: { readonly id: string } | null | undefined;
+    /**
+     * Reordering by a drag on a handle in each title that `can` allows, dropped before or after an article `onto`
+     * allows; a pointer's way only, so the app gives keyboard moves among an article's own controls.
+     */
+    reorder?: FeedReorder | undefined;
+    /** A strip beside the feed marking these articles at their places in the order; `current` marks apart. */
+    marks?: readonly FeedMark[] | undefined;
 };
+export type FeedReorder = {
+    can: (id: string) => boolean;
+    onto: (id: string, target: string) => boolean;
+    move: (id: string, placement: Placement) => PromiseLike<unknown> | void;
+};
+export type FeedMark = { readonly id: string; readonly current?: boolean | undefined };
 /**
  * One of several views at a time, by id: `view` draws one. Once shown, a view stays drawn while another is shown,
  * hidden, so it keeps its state (unsaved text, a caret); it goes once its id leaves `views`.

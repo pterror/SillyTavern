@@ -751,6 +751,50 @@
         outline-offset: calc(var(--st-space) / -2);
     }
 
+    /* The strip of marks is beside the feed and as tall as it, a mark at its article's share of the order. */
+    [data-kit='feed'] {
+        display: grid;
+        grid-template-columns: 1fr auto;
+    }
+
+    [data-kit='feed'] [data-part='heading'] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--st-space-1);
+    }
+
+    [data-kit='feed'] [data-part='drag'] {
+        cursor: grab;
+        touch-action: none;
+        color: var(--st-muted);
+    }
+
+    [data-kit='feed'] [data-part='heading'][data-drop] {
+        box-shadow: 0 calc(var(--st-space) / -2) 0 var(--st-accent);
+    }
+
+    [data-kit='feed'] [data-part='body'][data-drop] {
+        box-shadow: 0 calc(var(--st-space) / 2) 0 var(--st-accent);
+    }
+
+    [data-kit='feed'] [data-part='marks'] {
+        position: relative;
+        inline-size: var(--st-space-1);
+    }
+
+    [data-kit='feed'] [data-part='mark'] {
+        position: absolute;
+        inset-inline: 0;
+        block-size: var(--st-hairline);
+        background: var(--st-warning);
+    }
+
+    [data-kit='feed'] [data-part='mark'][data-current] {
+        block-size: calc(var(--st-hairline) * 3);
+        background: var(--st-accent);
+    }
+
     /* The treegrid scrolls itself and draws only the rows in view, placed absolutely within it, each 64px (ROW_HEIGHT
        in tree-grid.tsx; a row is cut to it): it is as tall as the rows shown up to 70vh. */
     [data-kit='tree-grid'] {
