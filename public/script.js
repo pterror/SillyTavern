@@ -9848,7 +9848,6 @@ jQuery(async function () {
             '#shadow_popup',
             '.popup',
             '.editorLayer',
-            '.name-style-screen',
             '.view_pill_popover',
             '.st-floating',
             '.ui-widget',

@@ -2,10 +2,13 @@
 import { createMemo, createSignal } from 'solid-js';
 import {
     Button,
+    Card,
     ColorField,
     Dialog,
     Facts,
     Field,
+    Inline,
+    KeyHighlight,
     NameSample,
     Note,
     Page,
@@ -24,7 +27,7 @@ import {
     Toolbar,
     chooseFiles,
 } from '@st/kit';
-import type { Child, PickerOption, SelectOption, ToolbarItem } from '@st/kit';
+import type { Child, Fact, PickerOption, SelectOption, ToolbarItem } from '@st/kit';
 import { useTab } from '@st/page/app';
 import type { ActionResult, AppClient } from '@st/page/app';
 import { NAME_STYLE_STATES } from '@st/protocol/name-styles';
@@ -94,7 +97,7 @@ const UNDERLINE_OPTIONS: readonly (SelectOption & { value: Controls['underline']
 ];
 
 const GLYPH_INK = 'currentColor';
-// A tool whose effect is off draws its letter faded.
+// A tool whose effect is off draws its letter faded, as well as being announced unpressed.
 const OFF: Declaration = { property: 'opacity', value: '0.45' };
 const DEFAULT_CROP: Crop = { x: 0.28, y: 0.12, width: 0.44, height: 0.44 };
 const FONT_FILES = '.woff2,.woff,.ttf,.otf';
@@ -224,6 +227,7 @@ function Screen(props: { view: Open }) {
                 )}
             />
         ),
+        pressed: readEffect(id, layer()) !== null,
         expanded: panel() === id,
         onPress: () => {
             if (panel() === id) {
@@ -282,21 +286,7 @@ function Screen(props: { view: Open }) {
                 </Show>
                 <PictureSection look={look} />
                 <Section title={text`Where it shows`}>
-                    <Facts
-                        facts={[
-                            {
-                                label: text`As a message’s name`,
-                                value: (
-                                    <NameSample
-                                        name={name()}
-                                        thing={props.view.thing}
-                                        picture={pictureUrl(props.view)}
-                                    />
-                                ),
-                            },
-                            { label: text`In a list`, value: <NameSample name={name()} thing={props.view.thing} /> },
-                        ]}
-                    />
+                    <Facts facts={places(props.view, readEffect('motion', layer()) !== null)} />
                 </Section>
             </Stack>
         </Page>
@@ -305,6 +295,48 @@ function Screen(props: { view: Open }) {
 
 // The picture beside the name: the thing's own, else the style's image.
 const pictureUrl = (view: Open): string | null => view.picture.own ?? view.picture.image;
+
+const KIND_LABELS: Record<Open['kind'], Text> = {
+    entry: text`Entry`,
+    world: text`World`,
+    character: text`Character`,
+    persona: text`Persona`,
+    bookmark: text`Bookmark`,
+    tag: text`Tag`,
+    group: text`Group`,
+};
+
+// The name where it is drawn, as stored; `moving`: its style has motion, so it is also shown still.
+function places(view: Open, moving: boolean): Fact[] {
+    const name = view.named.text;
+    const sample = (picture: boolean): Child => (
+        <NameSample name={name} thing={view.thing} picture={picture ? pictureUrl(view) : undefined} />
+    );
+    const world = view.levels.find((each) => each.kind === 'world');
+    const where = view.kind === 'entry' && world?.kind === 'world' ? text`${world.name}` : KIND_LABELS[view.kind];
+    return [
+        {
+            label: text`In the chat`,
+            value: (
+                <Inline>
+                    {[
+                        text`Then we go to `,
+                        <KeyHighlight>{sample(true)}</KeyHighlight>,
+                        text`. She still has my `,
+                        <KeyHighlight>{text`ledger`}</KeyHighlight>,
+                        text` page.`,
+                    ]}
+                </Inline>
+            ),
+        },
+        { label: text`As a message’s name`, value: sample(true) },
+        { label: text`In a list`, value: sample(false) },
+        { label: text`On a card`, value: <Card picture={pictureUrl(view)} title={sample(false)} meta={where} /> },
+        ...(moving
+            ? [{ label: text`With reduced motion`, value: <NameSample name={name} thing={view.thing} still /> }]
+            : []),
+    ];
+}
 
 function NoteField(props: { look: Look }) {
     const view = () => props.look.view();

@@ -317,3 +317,70 @@ test("edits the theme's key highlight from its tool", async () => {
         expect(sent.at(-1)).toEqual({ type: 'nameStyles.setMark', payload: { change: { rest: { style: 'dashed' } } } }),
     );
 });
+
+test("saves the state's custom CSS once the editor is left, replacing the custom declarations it showed", async () => {
+    const view: NameStyleView = {
+        ...VIEW,
+        own: { ...VIEW.own, wordHover: [...(VIEW.own.wordHover ?? []), { property: 'opacity', value: '0.8' }] },
+    };
+    const { host, sent } = stand(view);
+    choose(host, 'State', 'Word hover or focus');
+    await vi.waitFor(() => theOne(host, 'toolbar', 'Name look: Word hover or focus'));
+    press(theOne(host, 'button', 'CSS'), 'Enter');
+    const custom = await vi.waitFor(() => theOne(host, 'textbox', 'Custom CSS'));
+    expect(custom.textContent).toBe('opacity: 0.8;');
+    type(custom, 'opacity: 0.5;\nletter-spacing: 0.1em;');
+    expect(sent).toEqual([]);
+    custom.blur();
+    await vi.waitFor(() =>
+        expect(sent).toEqual([
+            {
+                type: 'nameStyles.writeCss',
+                payload: {
+                    thing: '7',
+                    state: 'wordHover',
+                    css: 'opacity: 0.5;\nletter-spacing: 0.1em;',
+                    replaces: ['opacity'],
+                    newAt: { thing: '7' },
+                },
+            },
+        ]),
+    );
+});
+
+test("announces which effects are on in the state's toolbar", async () => {
+    const { host } = stand(VIEW);
+    choose(host, 'State', 'Word hover or focus');
+    await vi.waitFor(() => theOne(host, 'toolbar', 'Name look: Word hover or focus'));
+    expect(theOne(host, 'button', 'Glow').getAttribute('aria-pressed')).toBe('true');
+    expect(theOne(host, 'button', 'Color').getAttribute('aria-pressed')).toBe('true');
+    expect(theOne(host, 'button', 'Outline').getAttribute('aria-pressed')).toBe('false');
+    expect(theOne(host, 'button', 'CSS').hasAttribute('aria-pressed')).toBe(false);
+});
+
+test('shows the name in a chat sentence as a matched key, on a card, and still where its style moves', async () => {
+    const { host } = stand(VIEW);
+    const shows = theOne(host, 'heading', 'Where it shows').closest('section')!;
+    expect(shows.textContent).toContain('Then we go to Ilse Varro. She still has my ledger page.');
+    expect([...shows.querySelectorAll('[data-kit=key-highlight]')].map((each) => each.textContent)).toEqual([
+        'Ilse Varro',
+        'ledger',
+    ]);
+    expect(shows.querySelector('[data-kit=card]')?.textContent).toBe('Ilse VarroThe Drowned Coast');
+    expect(shows.querySelector('[data-still]')).toBeNull();
+    const moving: NameStyleView = {
+        ...VIEW,
+        effectiveDeclarations: {
+            ...VIEW.effectiveDeclarations,
+            rest: [
+                ...VIEW.effectiveDeclarations.rest,
+                effectiveAt('animation-name', 'breathe', 'rest', 3),
+                effectiveAt('animation-duration', '4s', 'rest', 3),
+            ],
+        },
+    };
+    const again = stand(moving).host;
+    const still = theOne(again, 'heading', 'Where it shows').closest('section')!.querySelector('[data-still]');
+    expect(still?.textContent).toBe('Ilse Varro');
+    expect(still?.classList.contains('name-style-still')).toBe(true);
+});
