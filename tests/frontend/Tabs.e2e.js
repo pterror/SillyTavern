@@ -300,7 +300,7 @@ test.describe('tabs', () => {
         await expect(page.getByRole('tab', { name: 'Recent history', exact: true })).toHaveCount(2);
     });
 
-    test('a rail page entry opens its page in the tab, and in a new tab on Ctrl or Cmd with a click or on a middle click', async ({ page }) => {
+    test('a rail page entry opens its page in the tab, and in a new tab on Ctrl, Cmd or Shift with a click or on a middle click', async ({ page }) => {
         await testSetup.awaitST({ page });
         const entry = page.locator('#rail').getByRole('button', { name: 'Recent history', exact: true });
         const opened = page.getByRole('tab', { name: 'Recent history', exact: true });
@@ -310,8 +310,10 @@ test.describe('tabs', () => {
         await expect(opened).toHaveCount(1);
         await entry.click({ modifiers: ['ControlOrMeta'] });
         await expect(opened).toHaveCount(2);
-        await entry.click({ button: 'middle' });
+        await entry.click({ modifiers: ['Shift'] });
         await expect(opened).toHaveCount(3);
+        await entry.click({ button: 'middle' });
+        await expect(opened).toHaveCount(4);
     });
 });
 

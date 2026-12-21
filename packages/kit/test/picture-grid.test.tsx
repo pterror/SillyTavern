@@ -180,16 +180,18 @@ test('a press opens an item while nothing is picked; its corner tick picks it, a
     expect(opened).toHaveBeenCalledTimes(1);
 });
 
-test('a middle click opens an item in a new tab; Ctrl with a press does too where nothing can be picked', async () => {
+test('a middle click opens an item in a new tab; Ctrl or Shift with a press does too where nothing can be picked', async () => {
     const opened = vi.fn();
     const { cells } = grid(opened);
     const [dawn, dusk] = itemCells(cells());
     dawn!.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
     tap(dusk!, { ctrlKey: true });
+    tap(dawn!, { shiftKey: true });
     await vi.waitFor(() =>
         expect(opened.mock.calls).toEqual([
             ['dawn', 'newTab'],
             ['dusk', 'newTab'],
+            ['dawn', 'newTab'],
         ]),
     );
 });

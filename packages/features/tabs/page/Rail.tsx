@@ -6,7 +6,8 @@ import type { TabsModel } from './model.ts';
 
 // Icon strip on the window's left edge; a bottom bar at narrow widths (`tabs.css`). `ids`: commands to show; ones not
 // registered or not available now are skipped. A page's "open" entry is lit while the page is visible, and opens where
-// the press asks (`whereOf`: a new tab on middle click or with Ctrl or Cmd). `end`: commands pinned to the far end.
+// the press asks (`whereOf`: a new tab on middle click or with Ctrl, Cmd or Shift). `end`: commands pinned to the far
+// end.
 export function Rail(props: {
     model: TabsModel;
     commands: Commands;

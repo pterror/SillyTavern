@@ -469,7 +469,7 @@ test('Help opens a popup by keyboard with its text, which Escape closes, and des
     await vi.waitFor(() => expect(document.activeElement).toBe(button));
 });
 
-test('a Button with onOpen opens here on a press, and in a new tab on a middle click or a click with Ctrl', async () => {
+test('a Button with onOpen opens here on a press, and in a new tab on a middle click or a click with Ctrl or Shift', async () => {
     const opened: Where[] = [];
     const m = mounted(() => (
         <Button
@@ -489,6 +489,7 @@ test('a Button with onOpen opens here on a press, and in a new tab on a middle c
     press(button, 'Enter');
     click({ button: 0 });
     click({ button: 0, ctrlKey: true });
+    click({ button: 0, shiftKey: true });
     click({ button: 1 });
-    await vi.waitFor(() => expect(opened).toEqual(['here', 'here', 'newTab', 'newTab']));
+    await vi.waitFor(() => expect(opened).toEqual(['here', 'here', 'newTab', 'newTab', 'newTab']));
 });

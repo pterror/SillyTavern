@@ -24,7 +24,7 @@ export type OnChange<T> = (next: T) => PromiseLike<unknown> | void;
 
 /**
  * Where to open what a press opens (a row's chat, a page, a link), as every part that opens a thing reports it to its
- * `onOpen`: `here`, or `newTab` for the middle button or a press with Ctrl or Cmd held.
+ * `onOpen`: `here`, or `newTab` for the middle button or a press with Ctrl, Cmd or Shift held.
  */
 export type Where = 'here' | 'newTab';
 
@@ -387,9 +387,9 @@ export type PictureItem = {
 /**
  * Pictures in rows as wide as the `--st-thumbnail` token, only the rows near the view drawn. `current`: the item in
  * use (the background shown), marked current. `onOpen`: the page's primary action on an item (apply it, use it, open
- * it), run by a press or Enter while nothing is picked, with where to open it (`Where`; with `bulk`, Ctrl and Cmd
- * pick, so only the middle button asks for a new tab); while its promise runs the item shows current, and a rejection
- * shows as a note at the grid. `actions`: given, each item has an actions cell after it opening a menu of them.
+ * it), run by a press or Enter while nothing is picked, with where to open it (`Where`; with `bulk`, Ctrl, Cmd and
+ * Shift pick, so only the middle button asks for a new tab); while its promise runs the item shows current, and a
+ * rejection shows as a note at the grid. `actions`: given, each item has an actions cell after it opening a menu of them.
  * `header`: the row drawn above the grid.
  *
  * `bulk`: given, items can be picked, as photo apps do: by an item's corner tick, Space, Ctrl or Shift with a press,
