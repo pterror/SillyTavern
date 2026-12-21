@@ -132,6 +132,16 @@ test('lists only the presets of the page, the recent ones first', async () => {
     expect(optionNames(host)).not.toContain('Warm');
 });
 
+test('lists the recent presets under a heading of their own, then each group, each preset once', async () => {
+    const { host } = mount({}, undefined, ['p42']);
+    press(picker(host), 'ArrowDown');
+    await vi.waitFor(() => expect(host.querySelectorAll('[role=group]').length).toBe(2));
+    const groups = [...host.querySelectorAll('[role=group]')];
+    expect(groups.map(nameOf)).toEqual(['Recently used', 'Connection']);
+    expect(groups[0]!.querySelector('[role=option]')?.textContent).toBe('Server 42');
+    expect(optionNames(host).filter((name) => name === 'Server 42')).toHaveLength(1);
+});
+
 test('is hidden on a page offering no preset', () => {
     const { host } = mount({}, ['appearance/font_scale']);
     expect(host.querySelector('[data-kit]')).toBeNull();

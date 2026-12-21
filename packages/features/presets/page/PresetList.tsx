@@ -24,22 +24,12 @@ import { switchingLevelOf } from '@st/protocol/levels';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { useTab } from '@st/page/app';
-import { grouped, recentOf } from '../listing.ts';
 import type { RecentKeys } from '../listing.ts';
 import { VIEW } from '../protocol.ts';
-import type { AnyPreset, BuiltInKind, PresetFile, PresetGroup, PresetsView } from '../protocol.ts';
+import type { AnyPreset, BuiltInKind, PresetFile, PresetsView } from '../protocol.ts';
+import { GROUPS, listedByGroup } from './grouping.ts';
 import { useLevelName } from './level-name.ts';
 import type { LevelsView, PresetLevel } from './level-name.ts';
-
-const GROUPS: Record<PresetGroup, Text> = {
-    sampling: text`Sampling`,
-    template: text`Template`,
-    prompt: text`Prompt`,
-    connection: text`Connection`,
-    theme: text`Theme`,
-    other: text`Other`,
-    mixed: text`Mixed`,
-};
 
 const KINDS: Record<BuiltInKind, Text> = {
     'Chat Completion': text`Chat Completion`,
@@ -93,21 +83,7 @@ export function PresetList(props: {
     };
     const top = () => settings()?.range.to ?? 'default';
     const at = (preset: AnyPreset) => switchingLevelOf(levelOf(preset), settings()?.switches ?? {});
-    // The recent ones under a heading of their own while nothing is searched, then each group in order; a preset is
-    // listed once.
-    const listed = createMemo(() => {
-        const searching = query().trim() !== '';
-        const recentShown = searching ? [] : recentOf(recent(), all());
-        const inRecent = new Set(recentShown.map((preset) => preset.key));
-        return [
-            ...recentShown.map((preset) => ({ preset, group: text`Recently used` })),
-            ...grouped(all(), query().trim()).flatMap((entry) =>
-                entry.presets
-                    .filter((preset) => !inRecent.has(preset.key))
-                    .map((preset) => ({ preset, group: GROUPS[entry.group] })),
-            ),
-        ];
-    });
+    const listed = createMemo(() => listedByGroup(recent(), all(), query().trim()));
     const groupOf = createMemo(() => new Map(listed().map((entry) => [entry.preset.key, entry.group])));
     const itemOf = (key: string): ItemProps => {
         const preset = byKey().get(key);

@@ -203,3 +203,62 @@ test('a Picker given onTyped offers what is typed unless an option is labeled so
     expect(value()).toBe('my-model');
     await vi.waitFor(() => expect(field.value).toBe('my-model'));
 });
+
+// The editable combobox with list autocomplete of the WAI-ARIA APG:
+// https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-list/
+test('a Picker is an APG combobox: a field controlling a listbox popup of grouped options, opened by Down', async () => {
+    const [value, setValue] = createSignal<string | null>(null);
+    const m = mount(() => (
+        <Picker
+            label={text`Preset`}
+            options={[
+                { id: 'a', label: named('Alpha'), group: named('Recent') },
+                { id: 'b', label: named('Beta'), group: named('Sampling') },
+                { id: 'c', label: named('Gamma'), group: named('Sampling') },
+            ]}
+            value={value()}
+            onChange={(next) => {
+                setValue(next);
+            }}
+        />
+    ));
+    cleanups.push(m.dispose);
+    const field = m.host.querySelector<HTMLElement>('[role=combobox]')!;
+    const listbox = document.getElementById(field.getAttribute('aria-controls')!)!;
+    expect(field.tagName).toBe('INPUT');
+    expect(nameOf(field)).toBe('Preset');
+    expect(field.getAttribute('aria-autocomplete')).toBe('list');
+    expect(listbox.getAttribute('role')).toBe('listbox');
+    expect(listbox.getAttribute('popover')).not.toBeNull();
+    expect(field.getAttribute('aria-expanded')).toBe('false');
+    expect(listbox.hidden).toBe(true);
+    expect(field.hasAttribute('aria-activedescendant')).toBe(false);
+
+    press(field, 'ArrowDown', { altKey: true });
+    await vi.waitFor(() => expect(field.getAttribute('aria-expanded')).toBe('true'));
+    expect(listbox.hidden).toBe(false);
+    expect(listbox.matches(':popover-open')).toBe(true);
+    const groups = [...listbox.querySelectorAll('[role=group]')];
+    expect(groups.map(nameOf)).toEqual(['Recent', 'Sampling']);
+    expect(groups.map((group) => [...group.querySelectorAll('[role=option]')].map((o) => o.textContent))).toEqual([
+        ['Alpha'],
+        ['Beta', 'Gamma'],
+    ]);
+
+    press(field, 'Escape');
+    await vi.waitFor(() => expect(field.getAttribute('aria-expanded')).toBe('false'));
+    expect(listbox.hidden).toBe(true);
+    expect(document.activeElement).toBe(field);
+
+    press(field, 'ArrowDown');
+    await vi.waitFor(() => expect(field.getAttribute('aria-expanded')).toBe('true'));
+    press(field, 'ArrowDown');
+    const active = () => document.getElementById(field.getAttribute('aria-activedescendant') ?? '');
+    await vi.waitFor(() => expect(active()?.textContent).toBe('Beta'));
+    expect(active()?.getAttribute('role')).toBe('option');
+    expect(active()?.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(field);
+    press(field, 'Enter');
+    await vi.waitFor(() => expect(value()).toBe('b'));
+    expect(field.getAttribute('aria-expanded')).toBe('false');
+});

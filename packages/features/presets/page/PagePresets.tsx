@@ -6,10 +6,11 @@ import { switchingLevelOf } from '@st/protocol/levels';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { useTab } from '@st/page/app';
-import { offeredOn, recentFirst } from '../listing.ts';
+import { offeredOn } from '../listing.ts';
 import type { RecentKeys } from '../listing.ts';
 import { VIEW } from '../protocol.ts';
 import type { AnyPreset, PresetsView } from '../protocol.ts';
+import { listedByGroup } from './grouping.ts';
 import { useLevelName } from './level-name.ts';
 import type { LevelsView, PresetLevel } from './level-name.ts';
 
@@ -17,8 +18,8 @@ const levelOf = (preset: AnyPreset): PresetLevel => `preset:${preset.key}`;
 
 /**
  * Picks which of the presets offered on the page of place `place` (`offeredOn`) is on at the top of the tab's range:
- * switching one on there switches off the others on there. Hidden if the page offers none. `recent`: the recently
- * picked presets, listed first.
+ * switching one on there switches off the others on there. Hidden if the page offers none. The picker lists them by
+ * group, under "Recently used" first for `recent`, the recently picked presets.
  */
 export function PagePresets(props: { place: string; recent: RecentKeys }): View {
     const { client } = useTab();
@@ -63,9 +64,10 @@ export function PagePresets(props: { place: string; recent: RecentKeys }): View 
                     <Picker
                         label={text`Switch on a preset`}
                         placeholder={text`Search presets…`}
-                        options={recentFirst(recent(), offered()).map((preset) => ({
+                        options={listedByGroup(recent(), offered(), '').map(({ preset, group }) => ({
                             id: preset.key,
                             label: text`${preset.name}`,
+                            group,
                         }))}
                         value={null}
                         onChange={choose}

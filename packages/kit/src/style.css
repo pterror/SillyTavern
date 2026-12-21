@@ -573,6 +573,25 @@
         display: contents;
     }
 
+    /* The combobox's listbox, a popover interact anchors below the field: at least as wide as the field, as tall as
+       the options found up to ten 32px rows (picker.tsx's ROW_HEIGHT), then scrolled. interact places every child
+       absolutely, the sizer too (inline), so the popover would shrink to nothing; the sizer, as tall as every option
+       found, is put back in flow to give the listbox its height. The options stay placed against the listbox, which
+       has no padding for them to clear. */
+    [data-part='combobox'] > [data-part='listbox'] {
+        box-sizing: border-box;
+        min-inline-size: max(var(--st-label), anchor-size(inline));
+        max-block-size: min(320px, 50vh);
+        padding: 0;
+        border: var(--st-hairline) solid var(--st-border);
+        border-radius: var(--st-radius);
+        color: var(--st-text);
+    }
+
+    [data-part='combobox'] > [data-part='listbox'] > [data-part='sizer'] {
+        position: relative !important;
+    }
+
     [data-part='swatch'] {
         inline-size: var(--st-line);
         block-size: var(--st-line);
