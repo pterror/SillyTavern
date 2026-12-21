@@ -19,7 +19,8 @@ tabs, devices, worlds, characters, groups, bookmarks, presets, chats and orphan 
 - built-in prompt identifiers in prompt lists, prompt orders and context template conditions -> app ids
   (charDescription -> char_description, main -> system_prompt)
 - world info format {0} -> {{worldInfo}}
-- background/tile_size -> theme/thumbnail_size, unless the same list states that already
+- background/tile_size and persona/tile_size -> theme/thumbnail_size, unless the same list states that already (the
+  first of them stated wins)
 Pre-statement-list stores are skipped (convert-settings-statements.mjs does this too). Idempotent.
 Stop the server first.`;
 

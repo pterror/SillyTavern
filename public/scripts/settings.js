@@ -2438,7 +2438,7 @@ export const THEME_FONT_SCALE = setting('theme/font_scale', {
     tags: ['appearance', 'layout'],
     default: 1,
 });
-// Every picture grid's least picture width. Stored `background/tile_size` becomes it once
+// Every picture grid's least picture width. Stored `background/tile_size` and `persona/tile_size` become it once
 // (scripts/convert-setting-values.mjs).
 export const THEME_THUMBNAIL_SIZE = setting('theme/thumbnail_size', {
     token: '--st-thumbnail',

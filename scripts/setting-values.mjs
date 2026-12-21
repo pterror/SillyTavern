@@ -33,8 +33,11 @@ const FORMER_TOKENIZER_IDS = new Map(Object.entries({
 
 const RENAMED_TYPES = Object.freeze({ makersuite: 'google_ai_studio', ooba: 'text_generation_webui' });
 
-/** Settings that became others, by old name; the value carries over. */
-const RENAMED_SETTINGS = Object.freeze({ 'background/tile_size': 'theme/thumbnail_size' });
+/** Settings that became others, by old name; the value carries over. Several may become one: the first stated wins. */
+const RENAMED_SETTINGS = Object.freeze({
+    'background/tile_size': 'theme/thumbnail_size',
+    'persona/tile_size': 'theme/thumbnail_size',
+});
 
 /** Settings whose values may be in an old form. */
 const NAMES = new Set([...CONVERTED_SETTINGS, CONNECTION_TYPE.name]);
@@ -56,7 +59,7 @@ export function valueNow(name, value) {
 
 /**
  * Converts unconditional values with `valueNow`, and states a renamed setting's value as the new setting's unless the
- * list states that already (the old statement then goes). Returns `list` itself when unchanged.
+ * list states that already, or an earlier renamed one became it (the old statement then goes). Returns `list` itself when unchanged.
  * @param {unknown} list
  * @param {(name: string) => void} tell called with each changed setting name; never the value, which may be prompt
  *   text or a URL
@@ -72,7 +75,9 @@ export function withValuesNow(list, tell) {
             more = true;
             tell(name);
             const now = RENAMED_SETTINGS[/** @type {keyof typeof RENAMED_SETTINGS} */ (name)];
-            return stated.has(now) ? [] : [{ ...statement, set: { ...statement.set, equals: now } }];
+            if (stated.has(now)) return [];
+            stated.add(now);
+            return [{ ...statement, set: { ...statement.set, equals: now } }];
         }
         if (name === undefined || !NAMES.has(name)) return statement;
         const value = valueNow(name, statement.value);
