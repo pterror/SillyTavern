@@ -15,6 +15,8 @@ import type { LiveView, PageTag, Predicate, SettingsView } from '../../protocol.
 import { SETTINGS } from '../../settings-index.js';
 import { LevelSettings } from '../LevelSettings.tsx';
 import { SettingsPage } from '../SettingsPage.tsx';
+import { TokenPreviewProvider } from '../token-preview.ts';
+import type { TokenPreview } from '../../tokens.ts';
 
 // Mirrors `covers` in src/settings-cascade.js, evaluated against shipped metadata.
 function covers(predicate: Predicate, meta: Record<string, unknown>): boolean {
@@ -95,6 +97,7 @@ function mount(
         commands?: ReturnType<typeof testCommands>;
         // What is drawn instead of the page of `tag`.
         draw?: () => View;
+        preview?: TokenPreview;
     } = {},
 ) {
     const [current, setCurrent] = createSignal(view);
@@ -141,7 +144,9 @@ function mount(
                             openPage: async () => ({ error: 'no tabs' }),
                         }}
                     >
-                        {toElement(options.draw?.() ?? viewOf(SettingsPage, { tag }))}
+                        <TokenPreviewProvider value={options.preview ?? null}>
+                            {toElement(options.draw?.() ?? viewOf(SettingsPage, { tag }))}
+                        </TokenPreviewProvider>
                     </TabProvider>
                 </UiProvider>
             </KitProvider>
@@ -195,6 +200,22 @@ test('a control sends its edit at the top of the range, by setting', async () =>
         type: 'settings.set',
         payload: { setting: 'connection/url', level: 'tab', value: 'http://local/v1' },
     });
+});
+
+test('a token setting’s control previews its value on its custom property until its write settles', async () => {
+    const previews: [string, string | null][] = [];
+    const { host, sent } = mount('appearance', viewOfSettings(), {
+        preview: (property, value) => previews.push([property, value]),
+    });
+    const size = byRole(fieldOf(host, 'theme/thumbnail_size'), 'slider')[0]!;
+    press(size, 'ArrowRight');
+    await settle();
+    expect(sent.at(-1)).toMatchObject({ type: 'settings.set', payload: { setting: 'theme/thumbnail_size' } });
+    const value = (sent.at(-1)!.payload as { value: number }).value;
+    expect(previews).toEqual([
+        ['--st-thumbnail', `${value}px`],
+        ['--st-thumbnail', null],
+    ]);
 });
 
 test('shows the settings for the mode and backends they name', () => {

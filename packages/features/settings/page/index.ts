@@ -1,5 +1,6 @@
 // The generated settings pages, on the kit's JSX. The drawers' panels are in ../drawer, on the old JSX.
 export { EditorsProvider } from './editors.ts';
+export { TokenPreviewProvider } from './token-preview.ts';
 export type { EditorComponent, Editors } from './editors.ts';
 export { SettingControl } from './SettingControl.tsx';
 export { SettingsPage } from './SettingsPage.tsx';

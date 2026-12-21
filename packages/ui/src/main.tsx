@@ -298,7 +298,7 @@ export function start(options: StartOptions) {
     // Loads the trigger-mark CSS rules every chat uses.
     client.view(RENDERED_VIEW);
     // The theme's custom properties follow the token settings as resolved for old code's tab.
-    applyTokens(client, document.documentElement);
+    const tokens = applyTokens(client, document.documentElement);
     // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
@@ -336,7 +336,7 @@ export function start(options: StartOptions) {
     const mountIn = (container: HTMLElement, surface: () => JSX.Element, tab: Tab) =>
         render(
             () => (
-                <KitRoot kit={kit}>
+                <KitRoot kit={kit} tokenPreview={tokens.preview}>
                     <UiProvider value={ui}>
                         <TabProvider value={tab}>{surface()}</TabProvider>
                     </UiProvider>

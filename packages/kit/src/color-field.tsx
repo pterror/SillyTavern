@@ -28,7 +28,8 @@ function valid(css: string): boolean {
 
 /**
  * A color: a swatch, its CSS (any CSS color may be typed), and lightness, chroma, hue and opacity sliders, which write
- * it in the notation it was in (hex, rgb(), rgba() or oklch()). Composed in the kit until interact has a color widget.
+ * it in the notation it was in (hex, rgb(), rgba() or oklch()), each color they move through given to `onPreview`.
+ * Composed in the kit until interact has a color widget.
  */
 export function ColorField(props: ColorFieldProps): JSX.Element {
     const control = useControl(props);
@@ -50,7 +51,9 @@ export function ColorField(props: ColorFieldProps): JSX.Element {
         const next = { ...(moved ?? held() ?? now.color), [channel]: value };
         moved = next;
         setHeld(next);
-        own.set(formatColor(next, now.notation));
+        const css = formatColor(next, now.notation);
+        own.set(css);
+        props.onPreview?.(css);
     };
     return (
         <Standalone state={control} kit="color-field">
@@ -97,6 +100,7 @@ export function ColorField(props: ColorFieldProps): JSX.Element {
                                     },
                                     onValueCommit: () => {
                                         const now = parsed();
+                                        if (moved !== null) props.onPreview?.(null);
                                         if (moved !== null && now !== null) send(formatColor(moved, now.notation));
                                         moved = null;
                                     },

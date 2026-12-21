@@ -226,6 +226,11 @@ export type ColorFieldProps = {
     value: string;
     disabled?: boolean | undefined;
     onChange: OnChange<string>;
+    /**
+     * While a slider moves, each color it moves through, for the app to show what it would do; null once it is let go,
+     * just before `onChange` is given the color.
+     */
+    onPreview?: ((value: string | null) => void) | undefined;
 };
 
 export type ButtonProps = {

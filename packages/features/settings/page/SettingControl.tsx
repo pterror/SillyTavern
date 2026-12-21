@@ -18,10 +18,12 @@ import {
 } from '@st/kit';
 import type { Child, View } from '@st/kit';
 import { text } from '@st/protocol/text';
+import { tokenOf } from '../protocol.ts';
 import type { Control, Editor, ShownSetting } from '../settings-index.js';
 import { useEditors } from './editors.ts';
 import type { EditorComponent } from './editors.ts';
 import { useSetting } from './setting.ts';
+import { useTokenPreview } from './token-preview.ts';
 import type { SettingState, StatedAt } from './setting.ts';
 
 const asText = (value: unknown): string =>
@@ -39,12 +41,13 @@ const jsonOf = (value: unknown): string =>
 const parsed = (typed: string): unknown => (typed.trim() === '' ? null : JSON.parse(typed));
 
 // The control for one kind. An exhaustive switch: a new kind is a type error until it has a component. Null for an
-// editor the root has none for.
+// editor the root has none for. `preview`: a value a control moves through before it is set.
 function controlOf(
     setting: string,
     control: Control,
     state: SettingState,
     editorOf: (editor: Editor) => EditorComponent | null,
+    preview: (value: unknown) => void,
 ): Child {
     switch (control.kind) {
         case 'range':
@@ -56,6 +59,9 @@ function controlOf(
                     step={state.range(control).step}
                     disabled={state.disabled()}
                     onChange={state.set}
+                    onPreview={(value) => {
+                        if (value !== null) preview(value);
+                    }}
                 />
             );
         case 'number':
@@ -114,7 +120,16 @@ function controlOf(
                 />
             );
         case 'color':
-            return <ColorField value={asText(state.value())} disabled={state.disabled()} onChange={state.set} />;
+            return (
+                <ColorField
+                    value={asText(state.value())}
+                    disabled={state.disabled()}
+                    onChange={state.set}
+                    onPreview={(value) => {
+                        if (value !== null) preview(value);
+                    }}
+                />
+            );
         case 'list':
             return <ChipsField value={asList(state.value())} disabled={state.disabled()} onChange={state.set} />;
         case 'pick': {
@@ -176,8 +191,23 @@ const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSO
  * level states it (a preset's): its value there, changed there, and removable from it.
  */
 export function SettingControl(props: { setting: string; data: ShownSetting; at?: StatedAt | undefined }): View {
-    const state = useSetting(props.setting, props.data, () => props.at);
+    const saved = useSetting(props.setting, props.data, () => props.at);
     const editors = useEditors();
+    const previewToken = useTokenPreview();
+    // A token setting's preview shows on its custom property at once, until the write that follows settles.
+    const preview = (value: unknown) => {
+        const token = tokenOf(props.data, value);
+        if (token !== null) previewToken(token.property, token.value);
+    };
+    const state: SettingState = {
+        ...saved,
+        set: (value) => {
+            const sent = saved.set(value);
+            const token = props.data.token;
+            if (token !== undefined) void sent.finally(() => previewToken(token, null));
+            return sent;
+        },
+    };
     const resettable = () =>
         props.data.default !== undefined && !state.disabled() && !sameValue(state.value(), props.data.default);
     return (
@@ -203,7 +233,7 @@ export function SettingControl(props: { setting: string; data: ShownSetting; at?
                 ]}
                 links={<For each={state.links()}>{(link) => <Link label={link.label} url={link.url} />}</For>}
             >
-                {controlOf(props.setting, props.data.control, state, editors)}
+                {controlOf(props.setting, props.data.control, state, editors, preview)}
             </Field>
         </Show>
     );

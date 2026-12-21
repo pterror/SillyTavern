@@ -9,11 +9,12 @@ import type { Commands } from '@st/page/commands';
 import type { Avatar } from '@st/protocol';
 import type { Text } from '@st/protocol/text';
 import { fromWire } from '@st/protocol/text-wire';
-import { EditorsProvider } from '@st/settings/page';
+import { EditorsProvider, TokenPreviewProvider } from '@st/settings/page';
 import type { Editors } from '@st/settings/page';
+import type { TokenPreview } from '@st/settings/tokens';
 
 // What the app's views on the kit get from the composition root: the kit's text and command context, each syntax's
-// support and each setting editor.
+// support, each setting editor and the token settings' preview.
 
 // TODO: each syntax's highlighting and suggestions (prompt macros first); until then they edit as plain text.
 const SYNTAXES: Syntaxes = { prompt: {}, json: {}, css: {}, yaml: {}, grammar: {}, tokens: {} };
@@ -79,11 +80,13 @@ export function addKitStyle(document: Document): void {
     document.head.append(style);
 }
 
-export function KitRoot(props: { kit: Kit; children: JSX.Element }) {
+export function KitRoot(props: { kit: Kit; tokenPreview?: TokenPreview | undefined; children: JSX.Element }) {
     return (
         <KitProvider value={props.kit}>
             <SyntaxProvider value={SYNTAXES}>
-                <EditorsProvider value={EDITORS}>{props.children}</EditorsProvider>
+                <EditorsProvider value={EDITORS}>
+                    <TokenPreviewProvider value={props.tokenPreview ?? null}>{props.children}</TokenPreviewProvider>
+                </EditorsProvider>
             </SyntaxProvider>
         </KitProvider>
     );
