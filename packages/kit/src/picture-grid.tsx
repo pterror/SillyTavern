@@ -146,7 +146,10 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
         onAction: (effect: { item: string | number }) => {
             if (input.by === 'key') openItem(String(effect.item));
         },
-        onActions: (effect: { item: string | number }) => setOpen(String(effect.item)),
+        // A press opens them on its release, where a popover shown at once is light-dismissed by that same release.
+        onActions: (effect: { item: string | number }) => {
+            setTimeout(() => setOpen(String(effect.item)));
+        },
     };
     const grid = createGrid(options);
     const root = untrack(() => grid.view().root);
