@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { actions, COUNTS_VIEW, EDITS_VIEW, LIST_VIEW, MATCHES_VIEW, VIEWS, greetingPart } from './protocol.ts';
 import type {
+    AddOutcome,
     CardView,
     EditsView,
     GreetingOp,
@@ -69,7 +70,9 @@ export type Ports = {
         avatar: string,
         op: GreetingChange,
     ): Promise<
-        { ok: true; firstMessage: unknown } | { ok: false; reason: string; same?: { id: number; position: number } }
+        // `id`: the added greeting's.
+        | { ok: true; firstMessage: unknown; id?: number }
+        | { ok: false; reason: string; same?: { id: number; position: number } }
     >;
     move(
         context: ActionContext,
@@ -488,6 +491,24 @@ export function swipesFeature(ports: Ports) {
                     const { outcome } = written;
                     if ('stored' in outcome) return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW], outcome };
                     return { changed: [], own: 'stale' in outcome ? [LIST_VIEW] : [], outcome };
+                }),
+            'swipes.add': (context, { avatar, text, change }) =>
+                documents.inLane(context.session, async (): Promise<ActionResult> => {
+                    const openList = openListOf(context);
+                    if (openList === null || avatar !== openList.addsTo || !openList.cards.has(avatar))
+                        return { rejected: 'No card to add to.' };
+                    if (text.trim() === '') return { changed: [], outcome: { blank: true } satisfies AddOutcome };
+                    const added = await ports.greeting(context, avatar, { op: 'add', text });
+                    if (!added.ok) {
+                        if (added.same === undefined) return { rejected: added.reason };
+                        return { changed: [], outcome: { same: added.same.id } satisfies AddOutcome };
+                    }
+                    if (added.id === undefined) return { rejected: REFUSED.gone };
+                    const now = state.get(context.session) ?? { undo: [], redo: [], includes: {} };
+                    const includes = { ...now.includes, [greetingPart(avatar, added.id)]: change };
+                    state.set(context.session, { ...now, includes });
+                    const outcome: AddOutcome = { stored: text, id: added.id };
+                    return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW], outcome };
                 }),
             'swipes.undo': (context, payload) => reverse(context, payload, 'undo'),
             'swipes.redo': (context, payload) => reverse(context, payload, 'redo'),

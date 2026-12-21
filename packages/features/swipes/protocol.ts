@@ -100,6 +100,9 @@ export const greetingPart = (avatar: string, id: number) => `${avatar}/${id}`;
  */
 export type EditsView = { includes: Record<string, string>; undo: string[]; redo: string[] };
 
+/** A `swipes.add`'s outcome: the added greeting's id, or why its text is held (`same`: the duplicated greeting's id). */
+export type AddOutcome = { stored: string; id: number } | { same: number } | { blank: true };
+
 export type MatchesView = {
     query: string;
     matches: Record<string, number[]> | null;
@@ -134,6 +137,9 @@ export const actions = {
     // Writes a card greeting's text as a shared document (`documentWrite`; `WriteOutcome`, `same` naming the
     // duplicated greeting's id).
     'swipes.write': v.object({ avatar, id, ...documentWrite }),
+    // Adds a greeting to the list's `addsTo` card (`AddOutcome`); `change`: the page's id for its first edit, which
+    // `EditsView.includes` then reports for the new greeting.
+    'swipes.add': v.object({ avatar, text: v.string(), change: v.pipe(v.string(), v.minLength(1)) }),
     // Undoes or redoes the tab's newest write to the greeting's text, merged over later edits.
     'swipes.undo': v.object({ avatar, id }),
     'swipes.redo': v.object({ avatar, id }),

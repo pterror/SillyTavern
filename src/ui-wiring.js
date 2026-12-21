@@ -613,7 +613,7 @@ const swipesPorts = {
         const chat = await chatOfTab(context);
         const group = chat?.groupId ? { tree: chat.tree, groupId: chat.groupId } : undefined;
         const { result, firstMessage } = await changeGreetings({ directories, store, actor, avatar, change: op, group });
-        if (result.ok) return { ok: true, firstMessage: firstMessage && group ? { ...firstMessage, group_id: group.groupId } : firstMessage };
+        if (result.ok) return { ok: true, firstMessage: firstMessage && group ? { ...firstMessage, group_id: group.groupId } : firstMessage, ...(Number.isInteger(result.id) ? { id: result.id } : {}) };
         const same = Number.isInteger(result.sameId) ? { id: result.sameId, position: result.same ?? (await store.lib.greetingModel(avatar)).greetings.findIndex(greeting => greeting.id === result.sameId) } : undefined;
         return { ok: false, reason: result.reason ?? 'The greetings changed elsewhere; reload and try again.', ...(same ? { same } : {}) };
     },
