@@ -2,7 +2,7 @@
 export { EditorsProvider } from './editors.ts';
 export { TokenPreviewProvider } from './token-preview.ts';
 export type { EditorComponent, Editors } from './editors.ts';
-export { SettingControl } from './SettingControl.tsx';
+export { NamedSetting, SettingControl } from './SettingControl.tsx';
 export { SettingsPage } from './SettingsPage.tsx';
 export { LevelSettings } from './LevelSettings.tsx';
 export { PageLevels } from './PageLevels.tsx';

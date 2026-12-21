@@ -92,10 +92,13 @@ import { hostPopoversInModals } from '@st/page/popover';
 import { inlineName, nameElement } from '@st/page/name';
 import { RENDERED_VIEW } from '@st/protocol/name-styles';
 import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
-import type { Text } from '@st/protocol/text';
+import { text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
+import type { Upload } from '@st/protocol/upload';
 import { TabProvider, UiProvider, useTab } from '@st/page/context';
 import type { Tab, Ui } from '@st/page/context';
-import { AnimationOption, BackgroundLayer, Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
+import { AnimationOption, BackgroundLayer } from '@st/backgrounds/drawer';
+import { Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
 import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
 import {
     CcContext,
@@ -111,7 +114,7 @@ import {
     settingsCompat,
 } from '@st/settings/drawer';
 import type { Support } from '@st/settings/drawer';
-import { LevelSettings, PageLevels, SettingsPage } from '@st/settings/page';
+import { LevelSettings, NamedSetting, PageLevels, SettingsPage } from '@st/settings/page';
 import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
 import { applyTokens } from '@st/settings/tokens';
 import { Swipes, swipesCompat } from '@st/swipes/page';
@@ -278,6 +281,27 @@ const RAIL_PAGES = [
     NAME_STYLES_PAGE.id,
     HELP_PAGE.id,
 ];
+
+type VideoConverter = (input: { buffer: Uint8Array; name: string }) => Promise<ArrayBuffer | Uint8Array>;
+
+// A chosen file as the backgrounds page uploads it: a video as an animated WebP, through the video background add-on.
+async function videoAsImage(chosen: Upload): Promise<Upload | Text> {
+    // An Upload is a File: only the kit's chooseFiles makes one.
+    const file = chosen as unknown as File;
+    if (!file.type.startsWith('video/')) return chosen;
+    const convert = (globalThis as { convertVideoToAnimatedWebp?: VideoConverter }).convertVideoToAnimatedWebp;
+    if (!convert)
+        return text`Video backgrounds need an add-on: ${'https://github.com/SillyTavern/Extension-VideoBackgroundLoader' as Data}`;
+    try {
+        const converted = await convert({ buffer: new Uint8Array(await file.arrayBuffer()), name: file.name });
+        const image = new File([new Uint8Array(converted)], file.name.replace(/\.[^/.]+$/, '.webp'), {
+            type: 'image/webp',
+        });
+        return image as unknown as Upload;
+    } catch {
+        return text`Couldn’t convert the video.`;
+    }
+}
 
 export function start(options: StartOptions) {
     hostPopoversInModals(document);
@@ -634,17 +658,19 @@ export function start(options: StartOptions) {
     mount(options.groupLists.editor.missing, () => (
         <MissingMembers state={groupEditor} old={options.groupLists.editor.old} />
     ));
-    const backgroundsOptions = { quietPrompt: options.quietPrompt };
     const { backgroundLayer, backgroundAnimation } = options.containers;
     pages[BACKGROUNDS_PAGE.id] = {
         label: options.t('Backgrounds'),
         icon: 'fa-panorama',
-        body: () => (
-            <Backgrounds
-                options={backgroundsOptions}
-                levels={<LevelSlider chat={toElement(viewOf(ChatTarget, { home: pageWindow.home }))} />}
-            />
-        ),
+        body: () =>
+            toElement(
+                viewOf(Backgrounds, {
+                    quietPrompt: options.quietPrompt,
+                    prepare: videoAsImage,
+                    levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
+                    thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),
+                }),
+            ),
     };
     // The background follows the active tab. The chat tab uses `client`, which follows the chat tab's session.
     const activeClient = () => {

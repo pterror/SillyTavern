@@ -151,7 +151,7 @@ const backgroundPorts = {
             return (await imagesOf(lib, TYPE.background)).map(backgroundOf).sort((a, b) => Intl.Collator().compare(a.file, b.file));
         },
         async folders(user) {
-            return (await readFolders(user.directories.root)).map(f => ({ id: f.id, name: f.name, cover: f.thumbnailFile || null }));
+            return (await readFolders(user.directories.root)).map(f => ({ id: f.id, name: f.name }));
         },
         async save(user, upload) {
             const file = sanitize(upload.name);
@@ -198,9 +198,6 @@ const backgroundPorts = {
             for (const background of (await imagesOf(lib, TYPE.background)).map(backgroundOf)) {
                 if (background.folders.includes(id)) await changeBackgroundFolders(lib, background.file, folders => folders.filter(f => f !== id));
             }
-        },
-        async setCover(user, id, file) {
-            await updateFolder(user.directories.root, id, { thumbnailFile: file });
         },
         async addToFolder(user, id, files) {
             if (!(await knownFolders(user, [id])).length) throw new Error(`Folder '${id}' not found.`);

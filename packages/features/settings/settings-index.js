@@ -15,7 +15,6 @@ export const { SETTINGS, PLACES } = collect([
     packages_features_backgrounds_settings.BACKGROUND_FITTING,
     packages_features_backgrounds_settings.BACKGROUND_ANIMATED_THUMBNAILS,
     packages_features_backgrounds_settings.BACKGROUND_SORT_ORDER,
-    packages_features_backgrounds_settings.BACKGROUND_TILE_SIZE,
     packages_features_personas_settings.PERSONA,
     packages_features_personas_settings.PERSONA_SORT_ORDER,
     packages_features_personas_settings.PERSONA_TILE_SIZE,

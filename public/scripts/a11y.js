@@ -13,8 +13,6 @@ const buttonSelectors = [
     '.swipe_right',
     '.character_select',
     '.tags .tag',
-    '.jg-menu .jg-button',
-    '.bg_example .mobile-only-menu-toggle',
     '.paginationjs-pages li a',
     '#show_more_messages',
 ].join(', ');
@@ -28,7 +26,6 @@ const listSelectors = [
     '.recentChatList',
     '.dataMaidCategoryContent',
     '#userList',
-    '.bg_list',
 ].join(', ');
 
 const listItemSelectors = [
@@ -40,11 +37,6 @@ const listItemSelectors = [
     '.recentChatList .recentChat',
     '.dataMaidCategoryContent .dataMaidItem',
     '#userList .userSelect',
-    '.bg_list .bg_example',
-].join(', ');
-
-const toolbarSelectors = [
-    '.jg-menu',
 ].join(', ');
 
 const tabListSelectors = [
@@ -74,9 +66,6 @@ const a11yRules = {
     },
     [listItemSelectors]: (element) => {
         defaultRole(element, 'listitem');
-    },
-    [toolbarSelectors]: (element) => {
-        defaultRole(element, 'toolbar');
     },
     [tabListSelectors]: (element) => {
         defaultRole(element, 'tablist');

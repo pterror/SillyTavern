@@ -5,10 +5,12 @@
     "exports": {
         "./protocol": "./protocol.ts",
         "./server": "./server.ts",
-        "./page": "./page/index.ts"
+        "./page": "./page/index.ts",
+        "./drawer": "./drawer/index.ts"
     },
     "dependencies": {
         "@solidjs/web": "2.0.0",
+        "@st/kit": "workspace:*",
         "@st/page": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/server-ui": "workspace:*",

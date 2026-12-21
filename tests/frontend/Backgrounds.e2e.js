@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
-const backgroundsPage = page => page.locator('.page-tab[data-page="backgrounds"]:not([hidden]) .backgrounds-page');
+const backgroundsPage = page => page.locator('.page-tab[data-page="backgrounds"]:not([hidden])');
 
 /** @param {import('@playwright/test').Page} page */
 const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role=tab]');
@@ -13,20 +13,24 @@ const tabs = page => page.locator('#tab_strip .layout-group > .tab-strip > [role
  */
 const newTab = page => page.locator('#tab_strip .layout-group > .tab-strip > .tab-strip-new').click();
 
+/** @param {import('@playwright/test').Page} page */
+const library = page => backgroundsPage(page).getByRole('grid', { name: 'Library', exact: true });
+
 /**
  * Runs page.open.backgrounds from #rail.
  * @param {import('@playwright/test').Page} page
  */
 async function openPage(page) {
     await page.locator('#rail [data-command="page.open.backgrounds"]').click();
-    await expect(backgroundsPage(page).locator('.bg_menu_content .bg_example').first()).toBeVisible();
+    await expect(library(page).locator('[data-item]').first()).toBeVisible();
 }
 
 /**
+ * The library's cell of `file`; the grid draws only the rows in view.
  * @param {import('@playwright/test').Page} page
  * @param {string} file
  */
-const systemThumb = (page, file) => backgroundsPage(page).locator(`.bg_menu_content .bg_example[bgfile="${file}"]`);
+const systemThumb = (page, file) => library(page).locator(`[data-item="${file}"]`);
 
 /** @param {import('@playwright/test').Page} page */
 const currentBackground = page => page.locator('#bg1').evaluate(el => decodeURIComponent(el.style.backgroundImage));
@@ -36,23 +40,40 @@ const currentBackground = page => page.locator('#bg1').evaluate(el => decodeURIC
  * @param {string[]} [besides]
  */
 async function anotherBackground(page, besides = []) {
-    const files = await backgroundsPage(page).locator('.bg_menu_content .bg_example:not(.selected-background)').evaluateAll(els => els.map(el => el.getAttribute('bgfile')));
+    const files = await library(page).locator('[data-item]:not([aria-current])').evaluateAll(els => els.map(el => el.getAttribute('data-item')));
     const file = files.find(f => f && !f.startsWith('_') && !besides.includes(f));
     if (!file) throw new Error('No other background to pick');
     return file;
 }
 
 /**
+ * Opens the menu of `thumb`'s item (the "More" cell after it) and presses `action`.
+ * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').Locator} thumb
  * @param {string} action
  */
-async function thumbAction(thumb, action) {
-    await thumb.hover();
-    await thumb.locator(`.jg-button[data-action="${action}"]`).click();
+async function thumbAction(page, thumb, action) {
+    await thumb.locator('xpath=following-sibling::*[1]').click();
+    await page.locator('[data-kit="popover"]').getByRole('button', { name: action, exact: true }).click();
 }
 
-/** @param {import('@playwright/test').Page} page */
-const dialog = page => page.locator('dialog.popup[open]');
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ */
+const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
+
+/**
+ * Opens the select `name` and picks `option`.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @param {string} option
+ */
+async function choose(page, name, option) {
+    const box = backgroundsPage(page).getByRole('combobox', { name, exact: true });
+    await box.click();
+    await page.locator(`[id="${await box.getAttribute('aria-controls')}"]`).getByRole('option', { name: option, exact: true }).click();
+}
 
 /**
  * Creates a character and opens its chat.
@@ -93,20 +114,26 @@ async function stateBackground(page, level, file) {
 }
 
 /**
- * Sets .settings_level_to to the index of `level` among .settings_level_label.
+ * Moves the page's upper level thumb to `level`, one of the stops of its level range.
  * @param {import('@playwright/test').Page} page
  * @param {string} level
  */
 async function topHandleAt(page, level) {
-    const levels = await backgroundsPage(page).locator('.settings_level_label').evaluateAll(labels => labels.map(label => label.getAttribute('data-level')));
+    const range = backgroundsPage(page).locator('[data-kit="level-range"]');
+    const levels = await range.locator('[data-stop]').evaluateAll(stops => stops.map(stop => stop.getAttribute('data-stop')));
     const position = levels.indexOf(level);
     expect(position, `${level} among ${levels}`).not.toBe(-1);
-    await backgroundsPage(page).locator('.settings_level_to').evaluate((input, value) => {
-        /** @type {HTMLInputElement} */ (input).value = String(value);
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-    }, position);
-    await expect(backgroundsPage(page).locator('.settings_level_to')).toHaveValue(String(position));
-    await expect(backgroundsPage(page).locator(`.settings_level_label[data-level="${level}"]`)).toHaveClass(/settings_level_in_range/);
+    const thumb = range.getByRole('slider', { name: 'Narrowest level', exact: true });
+    const now = Number(await thumb.getAttribute('aria-valuenow'));
+    await thumb.focus();
+    // Each step is sent on its own; the next waits until the server has taken it (the range is no longer busy).
+    for (let step = now; step !== position;) {
+        await thumb.press(position > step ? 'ArrowRight' : 'ArrowLeft');
+        step += Math.sign(position - step);
+        await expect(thumb).toHaveAttribute('aria-valuenow', String(step));
+        await expect(range).not.toHaveAttribute('aria-busy', 'true');
+    }
+    await expect(thumb).toHaveAttribute('aria-valuenow', String(position));
 }
 
 test.describe('Backgrounds page', () => {
@@ -116,7 +143,7 @@ test.describe('Backgrounds page', () => {
         await openPage(page);
         const file = await anotherBackground(page);
         await systemThumb(page, file).click();
-        await expect(systemThumb(page, file)).toHaveClass(/selected-background/);
+        await expect(systemThumb(page, file)).toHaveAttribute('aria-current', 'true');
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${file}`);
 
         const other = await page.context().newPage();
@@ -139,14 +166,14 @@ test.describe('Backgrounds page', () => {
         await openPage(page);
         const pageTab = tabs(page).filter({ hasText: /^Backgrounds$/ });
         await expect(pageTab).toHaveAttribute('aria-selected', 'true');
-        await expect(backgroundsPage(page).locator('.settings_chat_target select option:checked')).toContainText('Backdrop');
+        await expect(backgroundsPage(page).getByRole('combobox', { name: 'Chat tab', exact: true })).toHaveValue(/Backdrop/);
 
         await tabs(page).first().click();
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
         await openPage(page);
         await expect(tabs(page).filter({ hasText: 'Backgrounds' })).toHaveCount(1);
         await expect(pageTab).toHaveAttribute('aria-selected', 'true');
-        await expect(backgroundsPage(page).locator('.settings_chat_target select option:checked')).toContainText('Backdrop');
+        await expect(backgroundsPage(page).getByRole('combobox', { name: 'Chat tab', exact: true })).toHaveValue(/Backdrop/);
     });
 
     test('#bg1 follows the background/name the active tab resolves', async ({ page }) => {
@@ -169,14 +196,14 @@ test.describe('Backgrounds page', () => {
         await openPage(page);
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${chats}`);
         // The page's level range stops at user, so it shows the user-level value, not the chat's.
-        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+        await expect(systemThumb(page, own)).toHaveAttribute('aria-current', 'true');
     });
 
-    test('.bg_unset clears a chat-level background/name', async ({ page }) => {
+    test('Unset background clears a chat-level background/name', async ({ page }) => {
         await openPage(page);
         const own = await anotherBackground(page);
         await systemThumb(page, own).click();
-        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+        await expect(systemThumb(page, own)).toHaveAttribute('aria-current', 'true');
         const chats = await anotherBackground(page, [own]);
 
         await openNewChat(page, 'Backstage');
@@ -185,20 +212,20 @@ test.describe('Backgrounds page', () => {
         await chatTab.click();
         await expect(chatTab).toHaveAttribute('aria-selected', 'true');
         await openPage(page);
-        await expect(backgroundsPage(page).locator('.bg_unset')).toBeVisible();
-        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+        await expect(backgroundsPage(page).getByRole('button', { name: 'Unset background', exact: true })).toBeVisible();
+        await expect(systemThumb(page, own)).toHaveAttribute('aria-current', 'true');
         await topHandleAt(page, 'chat');
-        await expect(systemThumb(page, chats)).toHaveClass(/selected-background/);
+        await expect(systemThumb(page, chats)).toHaveAttribute('aria-current', 'true');
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${chats}`);
 
         const picked = await anotherBackground(page, [own, chats]);
         await systemThumb(page, picked).click();
-        await expect(systemThumb(page, picked)).toHaveClass(/selected-background/);
+        await expect(systemThumb(page, picked)).toHaveAttribute('aria-current', 'true');
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${picked}`);
 
-        await backgroundsPage(page).locator('.bg_unset').click();
-        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
-        await expect(backgroundsPage(page).locator('.bg_unset')).toBeHidden();
+        await backgroundsPage(page).getByRole('button', { name: 'Unset background', exact: true }).click();
+        await expect(systemThumb(page, own)).toHaveAttribute('aria-current', 'true');
+        await expect(backgroundsPage(page).getByRole('button', { name: 'Unset background', exact: true })).toBeHidden();
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
         await page.reload();
         await testSetup.awaitST({ page });
@@ -206,7 +233,7 @@ test.describe('Backgrounds page', () => {
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${own}`);
     });
 
-    test('pick writes background/name at the .settings_level_to level', async ({ page }) => {
+    test('pick writes background/name at the top of the level range', async ({ page }) => {
         await openPage(page);
         const own = await anotherBackground(page);
         await systemThumb(page, own).click();
@@ -220,7 +247,7 @@ test.describe('Backgrounds page', () => {
         await topHandleAt(page, 'character');
         const characters = await anotherBackground(page, [own]);
         await systemThumb(page, characters).click();
-        await expect(systemThumb(page, characters)).toHaveClass(/selected-background/);
+        await expect(systemThumb(page, characters)).toHaveAttribute('aria-current', 'true');
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${characters}`);
 
         await newTab(page);
@@ -230,85 +257,84 @@ test.describe('Backgrounds page', () => {
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${characters}`);
         await openPage(page);
         await topHandleAt(page, 'user');
-        await expect(systemThumb(page, own)).toHaveClass(/selected-background/);
+        await expect(systemThumb(page, own)).toHaveAttribute('aria-current', 'true');
         const users = await anotherBackground(page, [own, characters]);
         await systemThumb(page, users).click();
-        await expect(systemThumb(page, users)).toHaveClass(/selected-background/);
+        await expect(systemThumb(page, users)).toHaveAttribute('aria-current', 'true');
         await chatTab.click();
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${characters}`);
         await tabs(page).filter({ hasText: 'New tab' }).click();
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${users}`);
     });
 
-    test('keeps its own level range and shows .bg_notice at defaults level', async ({ page }) => {
+    test('keeps its own level range and refuses a pick at defaults level', async ({ page }) => {
         await openPage(page);
-        const to = backgroundsPage(page).locator('.settings_level_to');
-        await expect(backgroundsPage(page).locator('.settings_level_label[data-level="user"]')).toBeVisible();
-        const user = (await backgroundsPage(page).locator('.settings_level_label').evaluateAll(labels => labels.map(label => label.getAttribute('data-level')))).indexOf('user');
-        await expect(to).toHaveValue(String(user));
-        await to.evaluate(input => {
-            /** @type {HTMLInputElement} */ (input).value = '0';
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-        });
-        await expect(backgroundsPage(page).locator('.settings_level_label[data-level="user"]')).not.toHaveClass(/settings_level_in_range/);
+        const thumb = backgroundsPage(page).getByRole('slider', { name: 'Narrowest level', exact: true });
+        const user = (await backgroundsPage(page).locator('[data-kit="level-range"] [data-stop]').evaluateAll(stops => stops.map(stop => stop.getAttribute('data-stop')))).indexOf('user');
+        await expect(thumb).toHaveAttribute('aria-valuenow', String(user));
+        await topHandleAt(page, 'default');
         await expect(page.locator('#settings_levels .settings_level_label[data-level="user"]')).toHaveClass(/settings_level_in_range/);
 
         const before = await currentBackground(page);
         const file = await anotherBackground(page);
         await systemThumb(page, file).click();
-        await expect(backgroundsPage(page).locator('.bg_notice')).toBeVisible();
+        await expect(backgroundsPage(page).getByText(/^Not saved: /)).toBeVisible();
         expect(await currentBackground(page)).toBe(before);
     });
 
-    test('.bg_folder_tile lists backgrounds added to the folder', async ({ page }) => {
+    test('Show lists the backgrounds of a folder, added one by one or picked together', async ({ page }) => {
         await openPage(page);
         const folder = 'E2E folder';
-        await backgroundsPage(page).locator('.bg_add_folder_button').click();
-        await dialog(page).locator('.popup-input').fill(folder);
-        await dialog(page).locator('.popup-button-ok').click();
-        const tile = backgroundsPage(page).locator('.bg_folder_tile', { hasText: folder });
-        await expect(tile).toBeVisible();
+        await backgroundsPage(page).getByRole('button', { name: 'Folders', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'New folder…', exact: true }).click();
+        await dialog(page, 'New folder').getByRole('textbox', { name: 'Name', exact: true }).fill(folder);
+        await dialog(page, 'New folder').getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(dialog(page, 'New folder')).toHaveCount(0);
 
         const file = await anotherBackground(page);
-        await thumbAction(systemThumb(page, file), 'folder');
-        await dialog(page).locator('label', { hasText: folder }).locator('input').check();
-        await dialog(page).locator('.popup-button-ok').click();
+        await thumbAction(page, systemThumb(page, file), 'Folders…');
+        const folders = page.getByRole('dialog', { name: /^Folders of / });
+        await folders.getByRole('checkbox', { name: folder, exact: true }).click();
+        await folders.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(folders).toHaveCount(0);
 
-        await tile.click();
-        await expect(backgroundsPage(page).locator('.bg_current_folder_name')).toHaveText(folder);
-        await expect(backgroundsPage(page).locator('.bg_menu_content .bg_example')).toHaveCount(1);
+        await choose(page, 'Show', folder);
+        await expect(library(page).locator('[data-item]')).toHaveCount(1);
         await expect(systemThumb(page, file)).toBeVisible();
-        await backgroundsPage(page).locator('.bg_back_to_folders').click();
-        await expect(backgroundsPage(page).locator('.bg_menu_content .bg_example').nth(1)).toBeVisible();
+        await choose(page, 'Show', 'All');
+        await expect(library(page).locator('[data-item]').nth(1)).toBeVisible();
+
+        const more = await anotherBackground(page, [file]);
+        const others = await anotherBackground(page, [file, more]);
+        await systemThumb(page, more).locator('[data-part="tick"]').click();
+        await systemThumb(page, others).click();
+        await expect(backgroundsPage(page).getByRole('status').filter({ hasText: '2 selected' })).toBeVisible();
+        await backgroundsPage(page).getByRole('button', { name: 'Add to folder…', exact: true }).click();
+        await dialog(page, 'Add to folders').getByRole('checkbox', { name: folder, exact: true }).click();
+        await dialog(page, 'Add to folders').getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(backgroundsPage(page).getByRole('status').filter({ hasText: 'selected' })).toHaveCount(0);
+        await choose(page, 'Show', folder);
+        await expect(library(page).locator('[data-item]')).toHaveCount(3);
     });
 
-    test('.bg_thumb_zoom_in/out step columns by a tile size kept across widths', async ({ page }) => {
+    test('Picture size sets the columns, kept across widths', async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await openPage(page);
-        const list = backgroundsPage(page).locator('.bg_menu_content');
-        const zoomIn = backgroundsPage(page).locator('.bg_thumb_zoom_in');
-        const zoomOut = backgroundsPage(page).locator('.bg_thumb_zoom_out');
-        const columns = () => list.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+        const columns = () => library(page).getByRole('row').first().locator('[data-item]').count();
         await expect.poll(columns).toBeGreaterThan(1);
-        for (let count = await columns(); count > 1; count--) {
-            await zoomIn.click();
-            await expect.poll(columns).toBe(count - 1);
-        }
-        await expect(zoomIn).toBeDisabled();
-        await zoomOut.click();
-        await expect.poll(columns).toBe(2);
-        await zoomOut.click();
-        await expect.poll(columns).toBe(3);
+        const size = backgroundsPage(page).getByRole('slider', { name: 'Picture size (px)', exact: true });
+        await size.focus();
+        await size.press('End');
+        await expect.poll(columns).toBe(1);
         await page.setViewportSize({ width: 1400, height: 900 });
-        await expect.poll(columns).toBeGreaterThan(3);
+        await expect.poll(columns).toBeGreaterThan(1);
     });
 
-    test('.background_fitting persists over reload', async ({ page }) => {
+    test('Fit persists over reload', async ({ page }) => {
         await openPage(page);
-        const fitting = backgroundsPage(page).locator('.background_fitting');
-        const current = await fitting.inputValue();
-        const next = current === 'cover' ? 'contain' : 'cover';
-        await fitting.selectOption(next);
+        const current = await page.locator('#bg1').getAttribute('class') ?? '';
+        const [next, label] = /\bcover\b/.test(current) ? ['contain', 'Contain'] : ['cover', 'Cover'];
+        await choose(page, 'Fit', label);
         await expect(page.locator('#bg1')).toHaveClass(new RegExp(`\\b${next}\\b`));
         await page.reload();
         await testSetup.awaitST({ page });

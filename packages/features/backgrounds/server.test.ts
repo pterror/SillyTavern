@@ -26,7 +26,7 @@ function world(
             file: '',
             ...f,
         })),
-        folders: [] as { id: string; name: string; cover: string | null }[],
+        folders: [] as { id: string; name: string }[],
         levels: { user: { ...options } } as Record<string, StoredOptions>,
         range: { from: 'default', to: 'user' } as Range,
         chat,
@@ -61,13 +61,9 @@ function world(
                 return true;
             },
             remove: async (_u, file) => void (state.files = state.files.filter((f) => f.file !== file)),
-            createFolder: async (_u, name) =>
-                void state.folders.push({ id: `f${state.folders.length}`, name, cover: null }),
+            createFolder: async (_u, name) => void state.folders.push({ id: `f${state.folders.length}`, name }),
             renameFolder: async () => {},
             deleteFolder: async () => {},
-            setCover: async (_u, id, file) => {
-                for (const f of state.folders) if (f.id === id) f.cover = file;
-            },
             addToFolder: async (_u, id, names) => {
                 for (const f of state.files) if (names.includes(f.file)) f.folders = [...f.folders, id];
             },
@@ -232,15 +228,9 @@ test('sorts by title or age in either direction', async () => {
 });
 
 test('normalizes stored options', async () => {
-    const w = world([{ file: 'a.png' }], { fitting: 'sideways', sortOrder: 'random', tileSize: 4000 });
-    expect((await w.view()).options).toEqual({
-        fitting: 'classic',
-        animatedThumbnails: true,
-        sortOrder: 'az',
-        tileSize: 480,
-    });
+    const w = world([{ file: 'a.png' }], { fitting: 'sideways', sortOrder: 'random' });
+    expect((await w.view()).options).toEqual({ fitting: 'classic', animatedThumbnails: true, sortOrder: 'az' });
     expect((await w.shown()).fitting).toBe('classic');
-    expect((await world([{ file: 'a.png' }]).view()).options.tileSize).toBeNull();
 });
 
 test('animates thumbnails unless animated thumbnails are off', async () => {
@@ -271,19 +261,6 @@ test('uses server thumbnails for chat images', async () => {
     expect(tile).toMatchObject({ thumbnail: '/thumbnail/a2.f200.full.webp', animated: true, url: path });
     await w.act('backgrounds.options', { animatedThumbnails: false });
     expect((await w.view()).chat?.[0]?.thumbnail).toBe('/thumbnail/s2.f200.full.webp');
-});
-
-test("uses the cover file's thumbnail for a folder, else its first member's", async () => {
-    const w = world([
-        { file: 'a.png', folders: ['f'], thumbnail: '/thumbnail/a.f200.webp' },
-        { file: 'b.png', folders: ['f'], thumbnail: '/thumbnail/b.f200.webp' },
-    ]);
-    await w.act('backgrounds.folders.create', { name: 'F' });
-    const id = (await w.view()).folders[0]?.id ?? '';
-    await w.act('backgrounds.folders.add', { files: ['a.png', 'b.png'], folders: [id] });
-    expect((await w.view()).folders[0]?.cover).toBe('/thumbnail/a.f200.webp');
-    await w.act('backgrounds.folders.cover', { id, file: 'b.png' });
-    expect((await w.view()).folders[0]?.cover).toBe('/thumbnail/b.f200.webp');
 });
 
 test('picks the longest title an LLM reply names', () => {

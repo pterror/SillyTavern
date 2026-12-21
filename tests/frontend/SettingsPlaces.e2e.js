@@ -54,9 +54,11 @@ test.describe('settings places', () => {
         expect(drawer.some(level => level?.startsWith('preset:')), 'presets count at the stop switching them on').toBe(false);
 
         await page.locator('#rail [data-command="page.open.backgrounds"]').click();
-        const backgrounds = page.locator('.page-tab[data-page="backgrounds"]:not([hidden]) .backgrounds-page .settings_level_range');
-        await expect(backgrounds.locator('.settings_level_track')).toBeVisible();
-        expect((await levelsOn(backgrounds)).some(level => level?.startsWith('preset:'))).toBe(false);
+        const backgrounds = page.locator('.page-tab[data-page="backgrounds"]:not([hidden])');
+        await expect(backgrounds.getByRole('slider', { name: 'Narrowest level', exact: true })).toBeVisible();
+        const stops = await backgrounds.locator('[data-kit="level-range"] [data-stop]').evaluateAll(stops => stops.map(stop => stop.getAttribute('data-stop')));
+        expect(stops).toEqual(expect.arrayContaining(['default', 'user', 'tab']));
+        expect(stops.some(level => level?.startsWith('preset:'))).toBe(false);
     });
 
     test('edits the top level\'s statements from .settings_statements', async ({ page }) => {
@@ -207,7 +209,7 @@ test.describe('settings places', () => {
         expect((await act(page, 'settings.range', { from: 'default', to: 'user' })).ok).toBe(true);
         await expect.poll(async () => (await shownSettings(page))?.touches.tab).toEqual(expect.arrayContaining(['backgrounds', 'personas']));
         const shown = await shownSettings(page);
-        expect(shown.places.backgrounds).toEqual(expect.arrayContaining(['background/fitting', 'background/sort_order', 'background/tile_size']));
+        expect(shown.places.backgrounds).toEqual(expect.arrayContaining(['background/fitting', 'background/sort_order']));
         expect(shown.values['background/fitting'], 'no user-level statement').toBe('classic');
     });
 });

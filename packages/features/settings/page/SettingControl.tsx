@@ -22,7 +22,7 @@ import { tokenOf } from '../protocol.ts';
 import type { Control, Editor, ShownSetting } from '../settings-index.js';
 import { useEditors } from './editors.ts';
 import type { EditorComponent } from './editors.ts';
-import { useSetting } from './setting.ts';
+import { shownSetting, useSetting } from './setting.ts';
 import { useTokenPreview } from './token-preview.ts';
 import type { SettingState, StatedAt } from './setting.ts';
 
@@ -235,6 +235,15 @@ export function SettingControl(props: { setting: string; data: ShownSetting; at?
             >
                 {controlOf(props.setting, props.data.control, state, editors, preview)}
             </Field>
+        </Show>
+    );
+}
+
+/** The control of setting `setting`, found by name, for a page of another feature (given by the root). */
+export function NamedSetting(props: { setting: string }): View {
+    return (
+        <Show when={shownSetting(props.setting)}>
+            {(data) => <SettingControl setting={props.setting} data={data()} />}
         </Show>
     );
 }

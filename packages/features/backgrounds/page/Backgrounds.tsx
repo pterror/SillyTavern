@@ -1,708 +1,550 @@
-import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
-import type { Accessor } from 'solid-js';
-import type { JSX } from '@solidjs/web';
-import { VIEW, TILE_SIZE, FITTINGS, SORT_ORDERS } from '../protocol.ts';
-import type { actions } from '../protocol.ts';
-import type { Background, BackgroundsView, Folder } from '../protocol.ts';
+/** @jsxImportSource @st/kit */
+import { createMemo, createSignal } from 'solid-js';
+import {
+    Button,
+    Checkbox,
+    Dialog,
+    MenuButton,
+    Note,
+    Page,
+    PictureGrid,
+    Row,
+    Select,
+    Show,
+    Stack,
+    Status,
+    Tabs,
+    TextField,
+    chooseFiles,
+    useTextMatch,
+} from '@st/kit';
+import type { Child, MenuAction, PictureItem, SelectOption } from '@st/kit';
+import { useTab } from '@st/page/app';
+import type { ActionResult, AppClient } from '@st/page/app';
 import type { Payload } from '@st/protocol';
-import type { Client } from '@st/page/client';
-import { classes } from '@st/page/classes';
-import { useTab, useUi } from '@st/page/context';
-import { ask } from '@st/page/dialog';
+import { text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
+import type { Upload } from '@st/protocol/upload';
+import { VIEW } from '../protocol.ts';
+import type {
+    Background,
+    BackgroundsView,
+    FITTINGS,
+    Fitting,
+    Folder,
+    SORT_ORDERS,
+    SortOrder,
+    actions,
+} from '../protocol.ts';
 
 type Actions = typeof actions;
 
-async function pickByModel(
-    client: Client,
-    view: Accessor<BackgroundsView | undefined>,
-    quietPrompt: (prompt: string) => Promise<string>,
-    t: (text: string) => string,
-): Promise<string | null> {
-    const titles = (view()?.system ?? []).map((b) => b.title).filter((title) => title.length > 0);
-    if (titles.length === 0) return t('No backgrounds. Add images to the backgrounds folder.');
-    const reply = await quietPrompt(AUTO_PROMPT + titles.map((title) => `- ${title}`).join('\n'));
-    const result = await client.send('backgrounds.pickByTitle', { reply });
-    return result.ok ? null : result.error;
-}
-
-export type BackgroundsOptions = {
+/**
+ * `quietPrompt`: asks the model, unseen, for a reply. `prepare`: makes a chosen file one the server takes (a video
+ * as an animated image), or says why it can't. `levels`: the level range's controls; `thumbnailSize`: the
+ * thumbnail size setting's control. All given by the composition root.
+ */
+export type BackgroundsProps = {
     quietPrompt: (prompt: string) => Promise<string>;
+    prepare: (file: Upload) => Promise<Upload | Text>;
+    levels: Child;
+    thumbnailSize: Child;
 };
 
 const AUTO_PROMPT =
     'Ignore previous instructions and choose a location ONLY from the provided list that is the most suitable for the current scene. Do not output any other text:\n';
 
-const FITTING_LABELS: Record<(typeof FITTINGS)[number], string> = {
-    classic: 'Classic',
-    cover: 'Cover',
-    contain: 'Contain',
-    stretch: 'Stretch',
-    center: 'Center',
-};
-const SORT_LABELS: Record<(typeof SORT_ORDERS)[number], string> = {
-    az: 'A-Z',
-    za: 'Z-A',
-    newest: 'Newest',
-    oldest: 'Oldest',
-};
+const FITTING_OPTIONS: readonly (SelectOption & { value: Fitting })[] = [
+    { value: 'classic', label: text`Classic` },
+    { value: 'cover', label: text`Cover` },
+    { value: 'contain', label: text`Contain` },
+    { value: 'stretch', label: text`Stretch` },
+    { value: 'center', label: text`Center` },
+];
+const SORT_OPTIONS: readonly (SelectOption & { value: SortOrder })[] = [
+    { value: 'az', label: text`A to Z` },
+    { value: 'za', label: text`Z to A` },
+    { value: 'newest', label: text`Newest` },
+    { value: 'oldest', label: text`Oldest` },
+];
+FITTING_OPTIONS satisfies readonly { value: (typeof FITTINGS)[number] }[];
+SORT_OPTIONS satisfies readonly { value: (typeof SORT_ORDERS)[number] }[];
 
-type GridLayout = { width: number; columns: number; gap: number };
-
-const layoutOf = (grid: HTMLElement): GridLayout => {
-    const style = getComputedStyle(grid);
-    return {
-        width: grid.clientWidth,
-        columns: style.gridTemplateColumns.split(' ').length,
-        gap: Number.parseFloat(style.columnGap),
-    };
-};
-
-type VideoConverter = (input: { buffer: Uint8Array; name: string }) => Promise<ArrayBuffer | Uint8Array>;
+// The folder choice's value for every background.
+const ALL = '';
+const VIDEO = /\.(mp4|webm|mov|mkv|avi)$/i;
 
 type Shelf = 'system' | 'chat';
 
-// Shows settings resolved within the tab's level range; edits write at the top of that range.
-// `levels`: the level slider element that sets the range.
-export function Backgrounds(props: { options: BackgroundsOptions; levels: JSX.Element }) {
-    const { t } = useUi();
-    const { id, client } = useTab();
+// Settles once the action is done; a refusal rejects with why, for the control to show.
+async function done(sent: Promise<ActionResult>): Promise<void> {
+    const result = await sent;
+    if (!result.ok) throw text`Not saved: ${result.error as Data}`;
+}
+
+/** What a dialog asks: drawn until `answer` is called. */
+type Asking = (answer: () => void) => Child;
+
+/**
+ * The backgrounds of the library and of the tab's chat, in picture grids. Choosing one applies it at once; its other
+ * actions are in its menu, and picked ones are moved, removed from a folder or deleted together. Settings resolve
+ * within the tab's level range; edits write at its top.
+ */
+export function Backgrounds(props: BackgroundsProps) {
+    const { client } = useTab();
     const view = client.view<BackgroundsView>(VIEW);
+    const matches = useTextMatch();
     const [shelf, setShelf] = createSignal<Shelf>('system');
     const [search, setSearch] = createSignal('');
-    const [folder, setFolder] = createSignal<string | null>(null);
-    const [ticking, setTicking] = createSignal(false);
-    const [ticked, setTicked] = createSignal<ReadonlySet<string>>(new Set());
-    const [notice, setNotice] = createSignal<string | null>(null);
-    const [busy, setBusy] = createSignal<string | null>(null);
-
-    const act = async <T extends keyof Actions>(type: T, payload: Payload<Actions, T>, file?: File) => {
-        setNotice(null);
-        const result = await client.send(type, payload, file);
-        if (!result.ok) setNotice(result.error);
-        return result.ok;
-    };
-
-    const matches = (b: { title: string }) => b.title.toLowerCase().includes(search().trim().toLowerCase());
-    const openFolder = createMemo(() => view()?.folders.find((f) => f.id === folder()) ?? null);
-    const activeFolder = () => openFolder()?.id ?? null;
-    const system = createMemo(() => {
-        const open = activeFolder();
-        return (view()?.system ?? []).filter((b) => (open === null || b.folders.includes(open)) && matches(b));
-    });
-    const chatBackgrounds = createMemo(() => (view()?.chat ?? []).filter(matches));
-    const folders = createMemo(() =>
-        (view()?.folders ?? []).filter((f) => f.name.toLowerCase().includes(search().trim().toLowerCase())),
-    );
-    const isSelected = (background: Background) => view()?.selected === background.file;
-
-    const setTick = (file: string, on: boolean) => {
-        const next = new Set(ticked());
-        if (on) next.add(file);
-        else next.delete(file);
-        setTicked(next);
-    };
-    const stopTicking = () => {
-        setTicking(false);
-        setTicked(new Set<string>());
-    };
-
-    const pick = (background: Background, chat: boolean) => {
-        if (ticking() && !chat) {
-            setTick(background.file, !ticked().has(background.file));
-            return;
-        }
-        void act('backgrounds.select', { file: background.file });
-    };
-
-    const rename = async (background: Background) => {
-        const name = await ask({ kind: 'input', message: t('Background name'), value: background.title }, t);
-        if (name !== null && name !== background.title) void act('backgrounds.rename', { file: background.file, name });
-    };
-
-    const remove = async (background: Background, chat: boolean) => {
-        const answer = await ask(
-            {
-                kind: 'confirm',
-                message: t('Delete background?'),
-                ...(chat ? { checkbox: { label: t('Also delete the file'), checked: true } } : {}),
-            },
-            t,
-        );
-        if (answer) void act('backgrounds.delete', { file: background.file, chat, deleteFile: chat && answer.checked });
-    };
-
-    const copyToSystem = async (background: Background) => {
-        const name = await ask({ kind: 'input', message: t('Background name'), value: background.title }, t);
-        if (name !== null) void act('backgrounds.copyToSystem', { file: background.file, name });
-    };
-
-    const chooseFolders = (message: string, checked: (f: Folder) => boolean) => {
-        const list = view()?.folders ?? [];
-        if (list.length === 0) {
-            setNotice(t('Create a folder first'));
-            return Promise.resolve(null);
-        }
-        return ask(
-            { kind: 'choose', message, options: list.map((f) => ({ id: f.id, label: f.name, checked: checked(f) })) },
-            t,
-        );
-    };
-
-    const assignFolders = async (background: Background) => {
-        const chosen = await chooseFolders(t('Folders'), (f) => background.folders.includes(f.id));
-        if (chosen !== null) void act('backgrounds.folders.set', { file: background.file, folders: chosen });
-    };
-
-    const addTickedToFolders = async () => {
-        const chosen = await chooseFolders(t('Add to folders'), () => false);
-        if (chosen === null || chosen.length === 0) return;
-        if (await act('backgrounds.folders.add', { files: [...ticked()], folders: chosen })) stopTicking();
-    };
-
-    const removeTickedFromFolder = async () => {
-        const open = activeFolder();
-        if (open === null) return;
-        if (await act('backgrounds.folders.remove', { files: [...ticked()], folder: open })) stopTicking();
-    };
-
-    const createFolder = async () => {
-        const name = await ask({ kind: 'input', message: t('Folder name'), value: '' }, t);
-        if (name !== null) void act('backgrounds.folders.create', { name });
-    };
-
-    const renameFolder = async (target: Folder) => {
-        const name = await ask({ kind: 'input', message: t('Folder name'), value: target.name }, t);
-        if (name !== null && name !== target.name) void act('backgrounds.folders.rename', { id: target.id, name });
-    };
-
-    const deleteFolder = async (target: Folder) => {
-        const answer = await ask(
-            {
-                kind: 'confirm',
-                message: t('Delete folder “${0}”?').replace('${0}', target.name),
-                detail: t('The images are kept.'),
-            },
-            t,
-        );
-        if (!answer) return;
-        if (await act('backgrounds.folders.delete', { id: target.id })) {
-            if (activeFolder() === target.id) setFolder(null);
-        }
-    };
-
-    const upload = async (input: HTMLInputElement) => {
-        const files = [...(input.files ?? [])].filter((f) => f.size > 0);
-        input.value = '';
-        for (const chosen of files) {
-            const file = chosen.type.startsWith('video/') ? await videoAsImage(chosen) : chosen;
-            if (file) await act('backgrounds.upload', { chat: shelf() === 'chat' }, file);
-        }
-    };
-
-    const videoAsImage = async (video: File): Promise<File | null> => {
-        const convert = (globalThis as { convertVideoToAnimatedWebp?: VideoConverter }).convertVideoToAnimatedWebp;
-        if (!convert) {
-            setNotice(
-                t('Video backgrounds need an add-on') +
-                    ': https://github.com/SillyTavern/Extension-VideoBackgroundLoader',
+    const [folder, setFolder] = createSignal(ALL);
+    const [busy, setBusy] = createSignal<Text | null>(null);
+    const [notice, setNotice] = createSignal<Text | null>(null);
+    const [asking, setAsking] = createSignal<Asking | null>(null);
+    const send = <T extends keyof Actions>(type: T, payload: Payload<Actions, T>, file?: Upload) =>
+        done(client.send(type, payload, file));
+    // Draws `dialog` until it answers; settles then.
+    const ask = (dialog: Asking) =>
+        new Promise<void>((resolve) => {
+            setAsking(
+                () => (answer: () => void) =>
+                    dialog(() => {
+                        answer();
+                        resolve();
+                    }),
             );
-            return null;
-        }
-        setBusy(t('Converting video… this can take several minutes.'));
-        try {
-            const converted = await convert({ buffer: new Uint8Array(await video.arrayBuffer()), name: video.name });
-            return new File([new Uint8Array(converted)], video.name.replace(/\.[^/.]+$/, '.webp'), {
-                type: 'image/webp',
-            });
-        } catch {
-            setNotice(t('Couldn’t convert the video.'));
-            return null;
-        } finally {
-            setBusy(null);
-        }
-    };
+        });
+    const answered = () => setAsking(null);
+    const shownDialog = createMemo(() => asking()?.(answered) ?? null);
 
-    const autoSelect = async () => {
-        setBusy(t('Choosing a background…'));
-        try {
-            const rejected = await pickByModel(client, view, props.options.quietPrompt, t);
-            if (rejected !== null) setNotice(rejected);
-        } finally {
-            setBusy(null);
-        }
-    };
-
-    let systemList: HTMLDivElement | undefined;
-    let chatList: HTMLDivElement | undefined;
-    const [laidOut, setLaidOut] = createSignal<GridLayout | null>(null);
-    const measureLayout = () => {
-        const list = shelf() === 'chat' ? chatList : systemList;
-        setLaidOut(list && list.getClientRects().length > 0 ? layoutOf(list) : null);
-    };
-    onSettled(() => {
-        const resized = new ResizeObserver(measureLayout);
-        for (const list of [systemList, chatList]) if (list) resized.observe(list);
-        return () => resized.disconnect();
+    const shownFolder = createMemo(() => view()?.folders.find((each) => each.id === folder()) ?? null);
+    const system = createMemo(() => {
+        const open = shownFolder()?.id ?? null;
+        return (view()?.system ?? []).filter(
+            (each) => (open === null || each.folders.includes(open)) && matches(search(), each.title),
+        );
     });
-
-    // Tile size giving `step` more columns than the current layout, or null if out of bounds.
-    const steppedSize = (step: number) => {
-        const layout = laidOut();
-        if (layout === null) return null;
-        const columns = layout.columns + step;
-        if (columns < 1) return null;
-        const size = Math.floor((layout.width - (columns - 1) * layout.gap) / columns);
-        return size >= TILE_SIZE.min && size <= TILE_SIZE.max ? size : null;
-    };
-    const stepColumns = (step: number) => {
-        const tileSize = steppedSize(step);
-        if (tileSize !== null) void act('backgrounds.options', { tileSize });
-    };
-
-    const tileSize = () => view()?.options.tileSize ?? null;
-    const [scrolled, setScrolled] = createSignal(false);
-    let panels: HTMLDivElement | undefined;
-    // Per-tab radio group name, so multiple Backgrounds tabs don't share one group.
-    const shelfGroup = `bg_shelf_${id}`;
-
-    return (
-        <div
-            class={classes('backgrounds-page', { 'bg-selection-mode': ticking(), 'in-folder-view': folder() !== null })}
-            style={tileSize() === null ? {} : { '--bg-tile-size': `${tileSize()}px` }}
-        >
-            <div class="bg-header-fixed">
-                <div class="bg-header-row-1">
-                    <h3 class="margin0">
-                        <span>{t('Backgrounds')}</span>
-                    </h3>
-                    <span class="expander" />
-                    <select
-                        class="background_fitting text_pole"
-                        title={t('Fit')}
-                        value={view()?.options.fitting ?? 'classic'}
-                        onChange={(event) => {
-                            const select = event.currentTarget;
-                            void act('backgrounds.options', {
-                                fitting: select.value as (typeof FITTINGS)[number],
-                            }).then((ok) => ok || (select.value = view()?.options.fitting ?? 'classic'));
-                        }}
-                    >
-                        <For each={FITTINGS}>
-                            {(fitting) => <option value={fitting}>{t(FITTING_LABELS[fitting])}</option>}
-                        </For>
-                    </select>
-                    <button
-                        type="button"
-                        class="auto_background menu_button menu_button_icon"
-                        title={t('Pick a background that matches the chat')}
-                        disabled={busy() !== null}
-                        onClick={() => void autoSelect()}
-                    >
-                        <i class="fa-solid fa-wand-magic" />
-                        <span>{t('Auto-select')}</span>
-                    </button>
-                    <button
-                        type="button"
-                        class="bg_add_folder_button menu_button menu_button_icon"
-                        title={t('New Folder')}
-                        onClick={() => void createFolder()}
-                    >
-                        <i class="fa-solid fa-folder-plus" />
-                        <span>{t('New Folder')}</span>
-                    </button>
-                    <label class="add_background_button_top menu_button menu_button_icon" title={t('Add background')}>
-                        <i class="fa-solid fa-upload" />
-                        <span>{t('Add Background')}</span>
-                        <input
-                            type="file"
-                            class="add_bg_button"
-                            accept="image/*,video/*"
-                            multiple
-                            hidden
-                            onChange={(event) => void upload(event.currentTarget)}
-                        />
-                    </label>
-                </div>
-                {props.levels}
-                <Show when={view()?.selectedAtTop}>
-                    <button
-                        type="button"
-                        class="bg_unset menu_button menu_button_icon"
-                        title={t('Take back the background this level states')}
-                        onClick={() => void act('backgrounds.unset', { field: 'name' })}
-                    >
-                        <i class="fa-solid fa-xmark" />
-                        <span>{t('Unset background')}</span>
-                    </button>
-                </Show>
-                <div class="bg-header-row-2">
-                    <input
-                        class="bg-filter text_pole"
-                        type="search"
-                        placeholder={t('Search…')}
-                        value={search()}
-                        onInput={(event) => setSearch(event.currentTarget.value)}
-                    />
-                    <select
-                        class="bg-sort text_pole margin0"
-                        title={t('Sort')}
-                        value={view()?.options.sortOrder ?? 'az'}
-                        onChange={(event) => {
-                            const select = event.currentTarget;
-                            void act('backgrounds.options', {
-                                sortOrder: select.value as (typeof SORT_ORDERS)[number],
-                            }).then((ok) => ok || (select.value = view()?.options.sortOrder ?? 'az'));
-                        }}
-                    >
-                        <For each={SORT_ORDERS}>
-                            {(order) => <option value={order}>{t(SORT_LABELS[order])}</option>}
-                        </For>
-                    </select>
-                </div>
-                <Show when={busy() ?? notice()}>
-                    {(text) => (
-                        <div class="bg_notice" role="status">
-                            {text()}
-                        </div>
-                    )}
-                </Show>
-            </div>
-            <div
-                class="bg_tabs tab-container"
-                ref={(element: HTMLDivElement) => (panels = element)}
-                onScroll={() => setScrolled((panels?.scrollTop ?? 0) > 200)}
-            >
-                <label class="tab-title">
-                    <input
-                        type="radio"
-                        class="invisible-radio"
-                        name={shelfGroup}
-                        value="system"
-                        checked={shelf() === 'system'}
-                        onChange={() => setShelf('system')}
-                    />
-                    <span>{t('Library')}</span>
-                </label>
-                <div class="bg_global_tab bg_tab_panel tab-contents">
-                    <Show when={openFolder()}>
-                        {(open) => (
-                            <div class="bg_folder_breadcrumb">
-                                <button
-                                    type="button"
-                                    class="bg_back_to_folders menu_button menu_button_icon"
-                                    onClick={() => {
-                                        stopTicking();
-                                        setFolder(null);
-                                    }}
-                                >
-                                    <i class="fa-solid fa-arrow-left" />
-                                    <span>{t('Back')}</span>
-                                </button>
-                                <span class="bg_current_folder_name">{open().name}</span>
-                                <span class="expander" />
-                                <Show when={ticking() && ticked().size > 0}>
-                                    {
-                                        <button
-                                            type="button"
-                                            class="bg_folder_remove_selected_button menu_button menu_button_icon"
-                                            title={t('Remove from folder')}
-                                            onClick={() => void removeTickedFromFolder()}
-                                        >
-                                            <i class="fa-solid fa-folder-minus" />
-                                            <span>{t('Remove from Folder')}</span>
-                                        </button>
-                                    }
-                                </Show>
-                            </div>
-                        )}
-                    </Show>
-                    <Show when={activeFolder() === null}>
-                        {
-                            <div class="bg_list bg_folder_grid">
-                                <For each={folders()}>
-                                    {(target) => (
-                                        <FolderTile
-                                            folder={target}
-                                            t={t}
-                                            onOpen={(id) => {
-                                                stopTicking();
-                                                setFolder(id);
-                                            }}
-                                            onRename={(f) => void renameFolder(f)}
-                                            onDelete={(f) => void deleteFolder(f)}
-                                        />
-                                    )}
-                                </For>
-                            </div>
-                        }
-                    </Show>
-                    <div class="bg_menu_content bg_list" ref={(element: HTMLDivElement) => (systemList = element)}>
-                        <For each={system()}>
-                            {(background) => (
-                                <Thumbnail
-                                    background={background}
-                                    chat={false}
-                                    selected={isSelected(background)}
-                                    ticked={ticked().has(background.file)}
-                                    t={t}
-                                    onPick={() => pick(background, false)}
-                                    onAction={(action) => {
-                                        if (action === 'edit') void rename(background);
-                                        else if (action === 'delete') void remove(background, false);
-                                        else if (action === 'folder') void assignFolders(background);
-                                        else if (action === 'set-cover') {
-                                            const open = activeFolder();
-                                            if (open !== null)
-                                                void act('backgrounds.folders.cover', {
-                                                    id: open,
-                                                    file: background.file,
-                                                });
-                                        }
-                                    }}
-                                />
-                            )}
-                        </For>
-                    </div>
-                </div>
-                <label class="tab-title">
-                    <input
-                        type="radio"
-                        class="invisible-radio"
-                        name={shelfGroup}
-                        value="chat"
-                        checked={shelf() === 'chat'}
-                        onChange={() => {
-                            stopTicking();
-                            setShelf('chat');
-                        }}
-                    />
-                    <span>{t('Chat images')}</span>
-                </label>
-                <div class="bg_chat_tab bg_tab_panel tab-contents">
-                    <div class="bg_custom_content bg_list" ref={(element: HTMLDivElement) => (chatList = element)}>
-                        <For each={chatBackgrounds()}>
-                            {(background) => (
-                                <Thumbnail
-                                    background={background}
-                                    chat={true}
-                                    selected={isSelected(background)}
-                                    ticked={false}
-                                    t={t}
-                                    onPick={() => pick(background, true)}
-                                    onAction={(action) => {
-                                        if (action === 'copy') void copyToSystem(background);
-                                        else if (action === 'delete') void remove(background, true);
-                                    }}
-                                />
-                            )}
-                        </For>
-                    </div>
-                    <Show when={view() !== undefined && view()?.chat === null}>
-                        {
-                            <div class="bg_chat_hint wide100p textAlignCenter">
-                                <span>{t('Open a chat to add a background to it.')}</span>
-                            </div>
-                        }
-                    </Show>
-                </div>
-                <div class="heading-controls">
-                    <Show when={shelf() === 'system' && ticking() && ticked().size > 0}>
-                        {
-                            <button
-                                type="button"
-                                class="bg_group_add_to_folder_button menu_button menu_button_icon"
-                                title={t('Add to folder')}
-                                onClick={() => void addTickedToFolders()}
-                            >
-                                <i class="fa-solid fa-folder-tree" />
-                                <span>{t('Add to Folder')}</span>
-                            </button>
-                        }
-                    </Show>
-                    <Show when={shelf() === 'system'}>
-                        {
-                            <button
-                                type="button"
-                                class={classes('bg_selection_mode_button menu_button menu_button_icon', {
-                                    active: ticking(),
-                                })}
-                                title={t('Select backgrounds')}
-                                onClick={() => (ticking() ? stopTicking() : setTicking(true))}
-                            >
-                                <i class="fa-solid fa-edit" />
-                                <Show when={ticked().size > 0}>
-                                    {<span class="bg_group_select_count">{` (${ticked().size})`}</span>}
-                                </Show>
-                            </button>
-                        }
-                    </Show>
-                    <button
-                        type="button"
-                        class="bg_thumb_zoom_out menu_button menu_button_icon"
-                        title={t('Smaller thumbnails')}
-                        disabled={steppedSize(1) === null}
-                        onClick={() => stepColumns(1)}
-                    >
-                        <i class="fa-solid fa-minus" />
-                    </button>
-                    <button
-                        type="button"
-                        class="bg_thumb_zoom_in menu_button menu_button_icon"
-                        title={t('Larger thumbnails')}
-                        disabled={steppedSize(-1) === null}
-                        onClick={() => stepColumns(-1)}
-                    >
-                        <i class="fa-solid fa-plus" />
-                    </button>
-                </div>
-            </div>
-            <button
-                type="button"
-                class={classes('bg-scroll-top menu_button menu_button_icon', { visible: scrolled() })}
-                title={t('Back to top')}
-                onClick={() => panels?.scrollTo({ top: 0, behavior: 'smooth' })}
-            >
-                <i class="fa-solid fa-chevron-up" aria-hidden="true" />
-            </button>
-        </div>
+    const chat = createMemo(() => (view()?.chat ?? []).filter((each) => matches(search(), each.title)));
+    const byFile = createMemo(
+        () => new Map([...(view()?.system ?? []), ...(view()?.chat ?? [])].map((each) => [each.file, each])),
     );
-}
+    const itemOf = (file: string): PictureItem => {
+        const background = byFile().get(file);
+        return background === undefined
+            ? { title: text`${file as Data}`, picture: null }
+            : {
+                  title: text`${background.title}`,
+                  picture: VIDEO.test(background.file) ? background.url : background.thumbnail,
+                  video: VIDEO.test(background.file),
+              };
+    };
 
-type ThumbnailAction = 'copy' | 'edit' | 'delete' | 'folder' | 'set-cover';
+    const upload = async () => {
+        setNotice(null);
+        for (const chosen of await chooseFiles({ accept: 'image/*,video/*', multiple: true })) {
+            if (VIDEO.test(chosen.name)) setBusy(text`Converting video… this can take several minutes.`);
+            let file: Upload | Text;
+            try {
+                file = await props.prepare(chosen);
+            } finally {
+                setBusy(null);
+            }
+            if (!('name' in file)) {
+                setNotice(file);
+                continue;
+            }
+            await send('backgrounds.upload', { chat: shelf() === 'chat' }, file);
+        }
+    };
+    const autoSelect = async () => {
+        const titles = (view()?.system ?? []).map((each) => each.title).filter((title) => title.length > 0);
+        if (titles.length === 0) throw text`No backgrounds. Add images to the backgrounds folder.`;
+        setBusy(text`Choosing a background…`);
+        try {
+            const reply = await props.quietPrompt(AUTO_PROMPT + titles.map((title) => `- ${title}`).join('\n'));
+            await send('backgrounds.pickByTitle', { reply });
+        } finally {
+            setBusy(null);
+        }
+    };
 
-const THUMBNAIL_BUTTONS: { action: ThumbnailAction; icon: string; title: string }[] = [
-    { action: 'copy', icon: 'jg-copy fa-file-arrow-up', title: 'Copy to global' },
-    { action: 'edit', icon: 'jg-edit fa-pen-to-square', title: 'Rename' },
-    { action: 'delete', icon: 'jg-delete danger-button fa-trash-can', title: 'Delete' },
-    { action: 'folder', icon: 'jg-folder fa-folder', title: 'Add to folder' },
-    { action: 'set-cover', icon: 'jg-set-cover fa-image', title: 'Set as folder cover' },
-];
-
-const buttonClass = (icon: string) => `jg-button fa-solid fa-fw pointer ${icon}`;
-
-function Thumbnail(props: {
-    background: Background;
-    chat: boolean;
-    selected: boolean;
-    ticked: boolean;
-    t: (text: string) => string;
-    onPick: (event: MouseEvent) => void;
-    onAction: (action: ThumbnailAction) => void;
-}) {
-    const [menuOpen, setMenuOpen] = createSignal(false);
-    const isVideo = () => /\.mp4$/i.test(props.background.file);
-    return (
-        <div
-            class={classes('bg_example flex-container', {
-                'selected-background': props.selected,
-                'folder-group-selected': props.ticked,
-                'mobile-menu-open': menuOpen(),
-            })}
-            tabindex={0}
-            title={props.background.title}
-            bgfile={props.background.file}
-            custom={String(props.chat)}
-            animated={String(props.background.animated)}
-            onClick={(event) => props.onPick(event)}
-            onFocusOut={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMenuOpen(false);
-            }}
-        >
-            <div
-                class="thumbnail-clipper"
-                style={{
-                    ...(props.background.color !== null ? { 'background-color': props.background.color } : {}),
-                    ...(isVideo() ? {} : { 'background-image': `url("${props.background.thumbnail}")` }),
+    const rename = (background: Background) =>
+        ask((answer) => (
+            <NameDialog
+                title={text`Rename background`}
+                value={background.title}
+                onDone={async (name) => {
+                    if (name !== null && name !== background.title)
+                        await send('backgrounds.rename', { file: background.file, name });
+                    answer();
                 }}
-            >
-                <Show when={isVideo()}>
-                    {<video src={props.background.url} muted preload="metadata" class="thumbnail-still" />}
-                </Show>
-                <div class="BGSampleTitle">{props.background.title}</div>
-            </div>
-            <div
-                class="mobile-only-menu-toggle"
-                onClick={(event) => {
-                    event.stopPropagation();
-                    setMenuOpen(!menuOpen());
-                }}
-            >
-                <i class="fa-solid fa-ellipsis-vertical" />
-            </div>
-            <div class="jg-menu">
-                <For each={THUMBNAIL_BUTTONS}>
-                    {({ action, icon, title: label }) => {
-                        const buttonClasses = buttonClass(icon);
-                        return (
-                            <div
-                                class={buttonClasses}
-                                data-action={action}
-                                title={props.t(label)}
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    props.onAction(action);
-                                }}
-                            />
-                        );
-                    }}
-                </For>
-            </div>
-        </div>
-    );
-}
-
-function FolderTile(props: {
-    folder: Folder;
-    t: (text: string) => string;
-    onOpen: (id: string) => void;
-    onRename: (folder: Folder) => void;
-    onDelete: (folder: Folder) => void;
-}) {
-    const [menuOpen, setMenuOpen] = createSignal(false);
-    return (
-        <div
-            class={classes('bg_folder_tile', { 'mobile-menu-open': menuOpen() })}
-            tabindex={0}
-            data-folder-id={props.folder.id}
-            onClick={() => props.onOpen(props.folder.id)}
-        >
-            <div
-                class="bg_folder_tile_cover"
-                style={props.folder.cover !== null ? { 'background-image': `url("${props.folder.cover}")` } : {}}
             />
-            <div class="bg_folder_tile_overlay">
-                <i class="fa-solid fa-folder" />
-                <span class="bg_folder_tile_name">{props.folder.name}</span>
-            </div>
-            <div
-                class="mobile-only-menu-toggle"
-                onClick={(event) => {
-                    event.stopPropagation();
-                    setMenuOpen(!menuOpen());
+        ));
+    const copyToLibrary = (background: Background) =>
+        ask((answer) => (
+            <NameDialog
+                title={text`Copy to the library`}
+                value={background.title}
+                onDone={async (name) => {
+                    if (name !== null) await send('backgrounds.copyToSystem', { file: background.file, name });
+                    answer();
                 }}
-            >
-                <i class="fa-solid fa-ellipsis-vertical" />
-            </div>
-            <div class="bg_folder_tile_menu jg-menu">
-                <div
-                    class="jg-button fa-solid fa-pen-to-square fa-fw pointer"
-                    data-action="rename-folder"
-                    title={props.t('Rename folder')}
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        props.onRename(props.folder);
+            />
+        ));
+    const remove = (files: readonly string[], inChat: boolean) =>
+        ask((answer) => (
+            <DeleteDialog
+                count={files.length}
+                title={files.length === 1 ? byFile().get(files[0]!)?.title : undefined}
+                chat={inChat}
+                onDone={async (confirmed, deleteFile) => {
+                    if (confirmed)
+                        for (const file of files) await send('backgrounds.delete', { file, chat: inChat, deleteFile });
+                    answer();
+                }}
+            />
+        ));
+    const chooseFolders = async (
+        title: Text,
+        checked: readonly string[],
+        onChosen: (ids: string[]) => Promise<void>,
+    ) => {
+        const folders = view()?.folders ?? [];
+        if (folders.length === 0) throw text`Create a folder first.`;
+        await ask((answer) => (
+            <FoldersDialog
+                title={title}
+                folders={folders}
+                checked={checked}
+                onDone={async (ids) => {
+                    if (ids !== null) await onChosen(ids);
+                    answer();
+                }}
+            />
+        ));
+    };
+    const newFolder = () =>
+        ask((answer) => (
+            <NameDialog
+                title={text`New folder`}
+                value={'' as Data}
+                onDone={async (name) => {
+                    if (name !== null) await send('backgrounds.folders.create', { name });
+                    answer();
+                }}
+            />
+        ));
+    const renameFolder = (target: Folder) =>
+        ask((answer) => (
+            <NameDialog
+                title={text`Rename folder`}
+                value={target.name}
+                onDone={async (name) => {
+                    if (name !== null && name !== target.name)
+                        await send('backgrounds.folders.rename', { id: target.id, name });
+                    answer();
+                }}
+            />
+        ));
+    const deleteFolder = (target: Folder) =>
+        ask((answer) => (
+            <Confirm
+                title={text`Delete folder`}
+                question={text`Delete the folder *${target.name}*? Its backgrounds are kept.`}
+                confirm={text`Delete`}
+                onDone={async (confirmed) => {
+                    if (confirmed) {
+                        await send('backgrounds.folders.delete', { id: target.id });
+                        if (folder() === target.id) setFolder(ALL);
+                    }
+                    answer();
+                }}
+            />
+        ));
+
+    const systemActions = (file: string): MenuAction[] => {
+        const background = byFile().get(file);
+        if (background === undefined) return [];
+        return [
+            { label: text`Rename…`, icon: 'edit', onPress: () => rename(background) },
+            {
+                label: text`Folders…`,
+                onPress: () =>
+                    chooseFolders(text`Folders of ${background.title}`, background.folders, (ids) =>
+                        send('backgrounds.folders.set', { file, folders: ids }),
+                    ),
+            },
+            { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove([file], false) },
+        ];
+    };
+    const chatActions = (file: string): MenuAction[] => {
+        const background = byFile().get(file);
+        if (background === undefined) return [];
+        return [
+            { label: text`Copy to the library…`, icon: 'copy', onPress: () => copyToLibrary(background) },
+            { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove([file], true) },
+        ];
+    };
+    const bulkActions = (picked: readonly string[]): MenuAction[] => {
+        const open = shownFolder();
+        return [
+            {
+                label: text`Add to folder…`,
+                onPress: () =>
+                    chooseFolders(text`Add to folders`, [], (ids) =>
+                        send('backgrounds.folders.add', { files: [...picked], folders: ids }),
+                    ),
+            },
+            ...(open === null
+                ? []
+                : [
+                      {
+                          label: text`Remove from ${open.name}`,
+                          onPress: () => send('backgrounds.folders.remove', { files: [...picked], folder: open.id }),
+                      },
+                  ]),
+            { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove(picked, false) },
+        ];
+    };
+    const folderOptions = (): SelectOption[] => [
+        { value: ALL, label: text`All` },
+        ...(view()?.folders ?? []).map((each) => ({ value: each.id, label: text`${each.name}` })),
+    ];
+    const folderActions = (): MenuAction[] => {
+        const open = shownFolder();
+        return [
+            { label: text`New folder…`, icon: 'add', onPress: newFolder },
+            ...(open === null
+                ? []
+                : [
+                      {
+                          label: text`Rename folder…`,
+                          icon: 'edit',
+                          onPress: () => renameFolder(open),
+                      } satisfies MenuAction,
+                      {
+                          label: text`Delete folder…`,
+                          icon: 'delete',
+                          tone: 'danger',
+                          onPress: () => deleteFolder(open),
+                      } satisfies MenuAction,
+                  ]),
+        ];
+    };
+    const options = () => view()?.options;
+    const apply = (file: string) => send('backgrounds.select', { file });
+
+    const library = (): Child => (
+        <PictureGrid
+            label={text`Library`}
+            items={system().map((each) => each.file)}
+            item={itemOf}
+            current={view()?.selected}
+            onOpen={apply}
+            actions={systemActions}
+            bulk={bulkActions}
+            header={
+                <Row>
+                    <Select
+                        label={text`Show`}
+                        value={shownFolder()?.id ?? ALL}
+                        options={folderOptions()}
+                        onChange={(next) => {
+                            setFolder(next);
+                        }}
+                    />
+                    <MenuButton label={text`Folders`} icon="menu" iconOnly items={folderActions()} />
+                </Row>
+            }
+        />
+    );
+    const chatImages = (): Child => (
+        <Show when={view()?.chat !== null} fallback={<Note text={text`Open a chat to add a background to it.`} />}>
+            <PictureGrid
+                label={text`Chat images`}
+                items={chat().map((each) => each.file)}
+                item={itemOf}
+                current={view()?.selected}
+                onOpen={apply}
+                actions={chatActions}
+            />
+        </Show>
+    );
+
+    return (
+        <Page
+            title={text`Backgrounds`}
+            actions={
+                <Row>
+                    <Button label={text`Auto-select`} onPress={autoSelect} />
+                    <Button label={text`Add background`} icon="add" onPress={upload} />
+                    <Show when={view()?.selectedAtTop}>
+                        <Button
+                            label={text`Unset background`}
+                            icon="clear"
+                            onPress={() => send('backgrounds.unset', { field: 'name' })}
+                        />
+                    </Show>
+                </Row>
+            }
+            status={
+                <Show when={busy() ?? notice()}>
+                    {(said) => <Status tone={busy() === null ? 'warning' : 'busy'} text={said()} />}
+                </Show>
+            }
+        >
+            <Stack>
+                {props.levels}
+                <Row>
+                    <Select
+                        label={text`Fit`}
+                        value={options()?.fitting ?? 'classic'}
+                        options={FITTING_OPTIONS}
+                        onChange={(fitting) => send('backgrounds.options', { fitting: fitting as Fitting })}
+                    />
+                    <Select
+                        label={text`Sort`}
+                        value={options()?.sortOrder ?? 'az'}
+                        options={SORT_OPTIONS}
+                        onChange={(sortOrder) => send('backgrounds.options', { sortOrder: sortOrder as SortOrder })}
+                    />
+                    {props.thumbnailSize}
+                </Row>
+                <TextField
+                    label={text`Search`}
+                    kind="search"
+                    value={search()}
+                    onChange={(typed) => {
+                        setSearch(typed);
                     }}
                 />
-                <div
-                    class="jg-button danger-button fa-solid fa-trash-can fa-fw pointer"
-                    data-action="delete-folder"
-                    title={props.t('Delete folder')}
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        props.onDelete(props.folder);
+                <Tabs
+                    label={text`Backgrounds`}
+                    tabs={[
+                        { id: 'system', label: text`Library` },
+                        { id: 'chat', label: text`Chat images` },
+                    ]}
+                    selected={shelf()}
+                    onSelect={(id) => setShelf(id as Shelf)}
+                    panel={(id) => (id === 'chat' ? chatImages() : library())}
+                />
+            </Stack>
+            {shownDialog()}
+        </Page>
+    );
+}
+
+function NameDialog(props: { title: Text; value: Data; onDone: (name: string | null) => Promise<void> }) {
+    const [name, setName] = createSignal<string>(props.value);
+    return (
+        <Dialog
+            title={props.title}
+            onClose={() => void props.onDone(null)}
+            actions={[
+                <Button
+                    label={text`Save`}
+                    icon="save"
+                    tone="primary"
+                    onPress={() => {
+                        if (name().trim() === '') throw text`Give it a name.`;
+                        return props.onDone(name().trim());
+                    }}
+                />,
+                <Button label={text`Cancel`} onPress={() => props.onDone(null)} />,
+            ]}
+        >
+            <TextField
+                label={text`Name`}
+                value={name()}
+                onChange={(typed) => {
+                    setName(typed);
+                }}
+            />
+        </Dialog>
+    );
+}
+
+function Confirm(props: { title: Text; question: Text; confirm: Text; onDone: (confirmed: boolean) => Promise<void> }) {
+    return (
+        <Dialog
+            title={props.title}
+            onClose={() => void props.onDone(false)}
+            actions={[
+                <Button label={props.confirm} icon="delete" tone="danger" onPress={() => props.onDone(true)} />,
+                <Button label={text`Cancel`} onPress={() => props.onDone(false)} />,
+            ]}
+        >
+            <Note text={props.question} />
+        </Dialog>
+    );
+}
+
+// Asks to delete `count` backgrounds (`title`: the one's); a chat's may also have their files deleted.
+function DeleteDialog(props: {
+    count: number;
+    title: Data | undefined;
+    chat: boolean;
+    onDone: (confirmed: boolean, deleteFile: boolean) => Promise<void>;
+}) {
+    const [deleteFile, setDeleteFile] = createSignal(true);
+    const question = () =>
+        props.title === undefined
+            ? text`Delete ${props.count} backgrounds? This can’t be undone.`
+            : text`Delete *${props.title}*? This can’t be undone.`;
+    return (
+        <Dialog
+            title={text`Delete backgrounds`}
+            onClose={() => void props.onDone(false, false)}
+            actions={[
+                <Button
+                    label={text`Delete`}
+                    icon="delete"
+                    tone="danger"
+                    onPress={() => props.onDone(true, props.chat && deleteFile())}
+                />,
+                <Button label={text`Cancel`} onPress={() => props.onDone(false, false)} />,
+            ]}
+        >
+            <Note text={question()} />
+            <Show when={props.chat}>
+                <Checkbox
+                    label={text`Also delete the file`}
+                    value={deleteFile()}
+                    onChange={(next) => {
+                        setDeleteFile(next);
                     }}
                 />
-            </div>
-        </div>
+            </Show>
+        </Dialog>
+    );
+}
+
+function FoldersDialog(props: {
+    title: Text;
+    folders: readonly Folder[];
+    checked: readonly string[];
+    onDone: (ids: string[] | null) => Promise<void>;
+}) {
+    const [chosen, setChosen] = createSignal<readonly string[]>(props.checked);
+    return (
+        <Dialog
+            title={props.title}
+            onClose={() => void props.onDone(null)}
+            actions={[
+                <Button label={text`Save`} icon="save" tone="primary" onPress={() => props.onDone([...chosen()])} />,
+                <Button label={text`Cancel`} onPress={() => props.onDone(null)} />,
+            ]}
+        >
+            <Stack>
+                {props.folders.map((each) => (
+                    <Checkbox
+                        label={text`${each.name}`}
+                        value={chosen().includes(each.id)}
+                        onChange={(on) => {
+                            setChosen(on ? [...chosen(), each.id] : chosen().filter((id) => id !== each.id));
+                        }}
+                    />
+                ))}
+            </Stack>
+        </Dialog>
     );
 }

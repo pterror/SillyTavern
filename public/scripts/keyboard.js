@@ -11,8 +11,6 @@ const interactableSelectors = [
     '.paginationjs-pages li a',
     '.group_select, .character_select, .bogus_folder_select',
     '.tag .tag_remove',
-    '.bg_example',
-    '.bg_example .jg-button, .bg_example .mobile-only-menu-toggle',
     '#options a',
     '.mes_buttons .mes_button',
     '.extraMesButtons>div:not(.mes_button)',

@@ -1,4 +1,5 @@
-import { actions, FITTINGS, OPTION_FIELDS, SORT_ORDERS, TILE_SIZE, VIEW, SHOWN_VIEW } from './protocol.ts';
+import { actions, FITTINGS, OPTION_FIELDS, SORT_ORDERS, VIEW, SHOWN_VIEW } from './protocol.ts';
+import type { Data } from '@st/protocol/text';
 import type { Background, BackgroundsView, Fitting, Options, ShownView, SortOrder } from './protocol.ts';
 import { defineFeature } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
@@ -20,7 +21,6 @@ export type StoredOptions = {
     fitting?: string;
     animatedThumbnails?: boolean;
     sortOrder?: string;
-    tileSize?: number;
 };
 
 // Settings level range, `from` broadest to `to` narrowest, using the settings feature's level names.
@@ -29,7 +29,7 @@ export type Range = { from: string; to: string };
 export type Ports = {
     files: {
         list(user: User): Promise<SystemFile[]>;
-        folders(user: User): Promise<{ id: string; name: string; cover: string | null }[]>;
+        folders(user: User): Promise<{ id: string; name: string }[]>;
         save(user: User, upload: Upload): Promise<string>;
         copyIn(user: User, path: string, name: string): Promise<string>;
         rename(user: User, file: string, to: string): Promise<boolean>;
@@ -37,7 +37,6 @@ export type Ports = {
         createFolder(user: User, name: string): Promise<void>;
         renameFolder(user: User, id: string, name: string): Promise<void>;
         deleteFolder(user: User, id: string): Promise<void>;
-        setCover(user: User, id: string, file: string): Promise<void>;
         addToFolder(user: User, id: string, files: string[]): Promise<void>;
         removeFromFolder(user: User, id: string, files: string[]): Promise<void>;
         setFolders(user: User, file: string, ids: string[]): Promise<void>;
@@ -109,10 +108,6 @@ function optionsOf(stored: StoredOptions): Options {
         sortOrder: (SORT_ORDERS as readonly string[]).includes(stored.sortOrder ?? '')
             ? (stored.sortOrder as SortOrder)
             : 'az',
-        tileSize:
-            typeof stored.tileSize === 'number' && Number.isFinite(stored.tileSize)
-                ? Math.min(TILE_SIZE.max, Math.max(TILE_SIZE.min, Math.round(stored.tileSize)))
-                : null,
     };
 }
 
@@ -137,7 +132,7 @@ export function backgroundsFeature(ports: Ports) {
         ).map((f) => ({
             id: f.file,
             file: f.file,
-            title: titleOf(f.file),
+            title: titleOf(f.file) as Data,
             url: systemUrl(f.file),
             thumbnail: shownThumbnail(f.thumbnail, f.thumbnail_still) ?? systemUrl(f.file),
             animated: f.animated,
@@ -146,12 +141,7 @@ export function backgroundsFeature(ports: Ports) {
         }));
         return {
             system,
-            folders: folders.map((f) => {
-                const cover =
-                    (f.cover !== null ? files.find((x) => x.file === f.cover) : undefined) ??
-                    files.find((x) => x.folders.includes(f.id));
-                return { id: f.id, name: f.name, cover: cover ? (cover.thumbnail ?? systemUrl(cover.file)) : null };
-            }),
+            folders: folders.map((f) => ({ id: f.id, name: f.name as Data })),
             chat: chat
                 ? sortBy(
                       chat,
@@ -163,7 +153,7 @@ export function backgroundsFeature(ports: Ports) {
                       return {
                           id: path,
                           file: path,
-                          title: titleOf(path),
+                          title: titleOf(path) as Data,
                           url: imageUrl(path),
                           thumbnail:
                               shownThumbnail(image?.thumbnail ?? null, image?.thumbnail_still ?? null) ??
@@ -278,7 +268,6 @@ export function backgroundsFeature(ports: Ports) {
                         ? {}
                         : { animatedThumbnails: change.animatedThumbnails }),
                     ...(change.sortOrder === undefined ? {} : { sortOrder: change.sortOrder }),
-                    ...(change.tileSize === undefined ? {} : { tileSize: change.tileSize }),
                 }),
             'backgrounds.folders.create': async (context, { name }) => {
                 await ports.files.createFolder(context.user, name);
@@ -290,10 +279,6 @@ export function backgroundsFeature(ports: Ports) {
             },
             'backgrounds.folders.delete': async (context, { id }) => {
                 await ports.files.deleteFolder(context.user, id);
-                return changed;
-            },
-            'backgrounds.folders.cover': async (context, { id, file }) => {
-                await ports.files.setCover(context.user, id, file);
                 return changed;
             },
             'backgrounds.folders.add': async (context, { files, folders }) => {

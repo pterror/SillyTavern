@@ -3061,23 +3061,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     background-color: var(--white30a);
 }
 
-/* BG MENU */
-
-#bg_menu {
-    cursor: pointer;
-    position: fixed;
-    z-index: 3001;
-}
-
-.bg_list {
-    display: flex;
-    flex-wrap: wrap;
-    width: calc(var(--sheldWidth) - 15px);
-    max-width: 100vw;
-    max-width: 100dvw;
-    justify-content: space-evenly;
-}
-
 .input-file {
     display: flex;
     justify-content: center;

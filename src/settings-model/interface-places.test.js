@@ -21,7 +21,6 @@ test('background/* and persona/* options match BACKGROUNDS and PERSONAS', () => 
     };
     assert.deepEqual(values('background/fitting'), [...BACKGROUNDS.FITTINGS]);
     assert.deepEqual(values('background/sort_order'), [...BACKGROUNDS.SORT_ORDERS]);
-    assert.deepEqual(bounds('background/tile_size'), [BACKGROUNDS.TILE_SIZE.min, BACKGROUNDS.TILE_SIZE.max]);
     assert.deepEqual(values('persona/sort_order'), [...PERSONAS.SORT_ORDERS]);
     assert.deepEqual(bounds('persona/tile_size'), [PERSONAS.TILE_SIZE.min, PERSONAS.TILE_SIZE.max]);
     for (const name of [...Object.values(BACKGROUNDS.OPTION_SETTINGS), ...Object.values(PERSONAS.OPTION_SETTINGS), PERSONAS.IN_USE_SETTING]) assert.ok(SETTINGS[name], name);

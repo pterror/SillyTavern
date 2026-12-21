@@ -1,5 +1,3 @@
-import type {} from './jsx.d.ts';
-
 export { Backgrounds } from './Backgrounds.tsx';
-export { AnimationOption, BackgroundLayer } from './Layer.tsx';
+export type { BackgroundsProps } from './Backgrounds.tsx';
 export { backgroundsCompat } from './compat.ts';
