@@ -395,13 +395,14 @@
         cursor: default;
     }
 
-    [data-kit='menu-button'] [data-part='item'] {
+    /* An item of a menu button's menu, or of an actions cell's in a grid (item-menus.tsx). */
+    :is([data-kit='menu-button'] [data-part='item'], [data-part='item-label']) {
         display: flex;
         align-items: center;
         gap: var(--st-space-2);
     }
 
-    [data-kit='menu-button'] [data-part='item'][data-tone='danger'] {
+    :is([data-kit='menu-button'] [data-part='item'], [data-part='item-label'])[data-tone='danger'] {
         color: var(--st-danger);
     }
 

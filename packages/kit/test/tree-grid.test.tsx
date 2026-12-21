@@ -76,7 +76,7 @@ test('TreeGrid opens a row by Enter on it, a branch too, and by a press, in a ne
     expect(expanded()).toEqual([]);
 });
 
-test('TreeGrid expands a branch by Right, showing its children, and opens a row’s actions from its cell by a press or Enter', async () => {
+test('TreeGrid expands a branch by Right, showing its children, and opens a row’s menu from its actions cell by a press or Enter', async () => {
     const { root, rows, cells, renamed, host } = grid();
     press(root, 'ArrowDown');
     press(root, 'ArrowRight');
@@ -97,21 +97,23 @@ test('TreeGrid expands a branch by Right, showing its children, and opens a row�
     actions.dispatchEvent(new PointerEvent('pointerup', pointer));
     flush();
     const rename = await vi.waitFor(() => {
-        const found = [...document.querySelectorAll<HTMLElement>('[data-kit=popover] button')].find(
-            (button) => nameOf(button) === 'Rename',
+        const found = [...host.querySelectorAll<HTMLElement>('[role=menuitem]')].find(
+            (item) => nameOf(item) === 'Rename',
         );
         if (found === undefined) throw new Error('no Rename');
         return found;
     });
+    expect(actions.getAttribute('aria-expanded')).toBe('true');
     press(rename, 'Enter');
     await vi.waitFor(() => expect(renamed).toHaveBeenCalledWith('a'));
-    await vi.waitFor(() => expect(host.querySelector('[data-kit=popover]')).toBeNull());
+    await vi.waitFor(() => expect(actions.getAttribute('aria-expanded')).not.toBe('true'));
     press(root, 'ArrowUp');
     press(root, 'ArrowRight');
     press(root, 'ArrowRight');
     await vi.waitFor(() => expect(root.getAttribute('aria-activedescendant')).toBe(cells(rows()[0]!)[1]!.id));
     press(root, 'Enter');
-    await vi.waitFor(() => expect(host.querySelector('[data-kit=popover]')).not.toBeNull());
+    await vi.waitFor(() => expect(cells(rows()[0]!)[1]!.getAttribute('aria-expanded')).toBe('true'));
+    expect([...host.querySelectorAll('[role=menuitem]')].map(nameOf)).toEqual(['Rename']);
 });
 
 test('DateTime words a date in the root’s date format, else the locale’s', () => {

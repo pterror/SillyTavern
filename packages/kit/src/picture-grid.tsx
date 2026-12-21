@@ -6,13 +6,14 @@ import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
-import { anchorOf, Popover } from './popover.tsx';
+import { itemMenus } from './item-menus.tsx';
 import { TextView, useTextString } from './text.tsx';
-import { component, drawChild } from './view.ts';
+import { drawChild } from './view.ts';
 import { openPresses } from './where.ts';
-import type { MenuAction, PictureGridProps, Where } from './api.ts';
+import type { PictureGridProps, Where } from './api.ts';
 
 type Part = Parameters<Headless['propsOf']>[0];
+type Content = Part['content'][number];
 // interact's selection: every item from `from` to `to` (null: an end), the latest interval holding an item deciding.
 type Interval = {
     readonly selected: boolean;
@@ -22,6 +23,9 @@ type Interval = {
 
 const partsIn = (part: Part): readonly Part[] =>
     (part.content as readonly ({ part: Part } | object)[]).flatMap((child) => ('part' in child ? [child.part] : []));
+
+// A part's identity: its id, which parts drawn for each of several items share, and its item.
+const identityOf = (part: Part): string => `${String(part.id)}\u0000${String(part.item)}`;
 
 const itemIn = (part: Part): string | undefined => {
     const child = (part.content as readonly ({ item: string | number } | object)[]).find((each) => 'item' in each);
@@ -57,8 +61,8 @@ const pickedIn = (items: readonly string[], intervals: readonly Interval[]): str
 };
 
 /**
- * Pictures in a layout grid (interact's grid), as many to a row as `--st-thumbnail` fits. An item's actions open in a
- * popover of buttons against its actions cell, as interact has no menu of its own to anchor there. The picks of
+ * Pictures in a layout grid (interact's grid), as many to a row as `--st-thumbnail` fits. An item's actions cell is a
+ * menu button opening its actions in interact's menu, which the cell holds. The picks of
  * `bulk` are the grid's selection: interact's grid activates an item on a press while nothing is selected and toggles
  * it while anything is; a press on the corner tick, the kit's own part, toggles it at any time.
  */
@@ -67,10 +71,8 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
     const control = createSettle();
     const [measured, setMeasured] = createSignal(0);
     const columnWidth = () => (measured() > 0 ? measured() : UNMEASURED);
-    const [open, setOpen] = createSignal<string | null>(null);
     const [opening, setOpening] = createSignal<string | null>(null);
     const [picks, setPicks] = createSignal<readonly string[]>([]);
-    const actionCells = new Map<string, HTMLElement>();
     const items = createMemo(() => props.items);
     // Picks of items no longer listed fall away.
     const picked = createMemo(() => {
@@ -80,20 +82,7 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
     const current = () => opening() ?? props.current ?? null;
     // The item whose corner tick the press under way went down on.
     let ticked: string | null = null;
-    // What waits for the press under way to end, while one is: the popover is the browser's light-dismiss one, which
-    // the release of the press that opened it would close.
-    let pressing: (() => void)[] | null = null;
-    const released = () => {
-        const waiting = pressing;
-        pressing = null;
-        if (waiting !== null && waiting.length > 0) setTimeout(() => waiting.forEach((run) => run()));
-    };
-    window.addEventListener('pointerup', released);
-    window.addEventListener('pointercancel', released);
-    onCleanup(() => {
-        window.removeEventListener('pointerup', released);
-        window.removeEventListener('pointercancel', released);
-    });
+    const menus = itemMenus(items, () => props.actions, control);
 
     const openItem = (id: string, where: Where) => {
         const until = props.onOpen?.(id, where);
@@ -134,8 +123,14 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
         get actions() {
             return props.actions === undefined ? null : string(MORE);
         },
-        get actionsOpen() {
-            return open();
+        get submenus() {
+            return menus.submenus();
+        },
+        get menuItemLabels() {
+            return menus.menuItemLabels();
+        },
+        get disabledMenuItems() {
+            return menus.disabledMenuItems();
         },
         // Without `bulk` the grid's own selection is refused: the app's value stays empty.
         onSelectedChange: (next: readonly Interval[]) => {
@@ -149,11 +144,7 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
             } else if (presses !== null) presses.pressed(id);
             else openItem(id, 'here');
         },
-        onActions: (effect: { item: string | number }) => {
-            const id = String(effect.item);
-            if (pressing === null) setOpen(id);
-            else pressing.push(() => setOpen(id));
-        },
+        onMenuAction: menus.choose,
     };
     const grid = createGrid(options);
     const root = untrack(() => grid.view().root);
@@ -167,10 +158,17 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
             '--st-picture-grid-height': `${Number(rootProps['aria-rowcount'] ?? 0) * columnWidth()}px`,
         };
     };
-    // Each part by a key that outlives a view: a row by its first item, a cell by its item and name.
+    // Each part by a key that outlives a view: a row by its first item, a cell by its item and name; and every part by
+    // its identity (`held`), for the parts cells hold.
     const keyed = createMemo(() => {
         const rows: string[] = [];
         const parts = new Map<string, Part>();
+        const held = new Map<string, Part>();
+        const index = (part: Part) => {
+            held.set(identityOf(part), part);
+            for (const child of partsIn(part)) index(child);
+        };
+        index(view());
         const cellsOf = new Map<string, string[]>();
         for (const part of partsIn(view())) {
             if (part.name !== 'row') {
@@ -190,46 +188,60 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
             rows.push(key);
             cellsOf.set(key, cells);
         }
-        return { rows, parts, cellsOf };
+        return { rows, parts, cellsOf, held };
     });
     const partOf = (key: string) => keyed().parts.get(key)!;
-    const opened = createMemo(() => {
-        const id = open();
-        return id === null || props.actions === undefined ? null : { id, actions: props.actions(id) };
-    });
-    const run = (action: Extract<MenuAction, { onPress: unknown }>) => {
-        setOpen(null);
-        return action.onPress();
-    };
-    // Not `actions`: that is the actions cell's part, which the grid's style sizes as a corner button.
-    const Actions = component((p: { actions: readonly MenuAction[] }) => (
-        <div data-part="item-actions">
-            <For each={p.actions}>
-                {(action) =>
-                    'command' in action ? (
-                        <Button command={action.command} />
+    // A part interact holds inside a cell (an actions cell's menu and its items), drawn by identity, so its element
+    // outlives a view.
+    const contentKey = (content: Content, at: number) =>
+        'part' in content
+            ? `part:${identityOf(content.part)}`
+            : 'item' in content
+              ? `item:${String(content.item)}`
+              : `text:${at}`;
+    const Held = (p: { id: string }): JSX.Element => {
+        const part = () => keyed().held.get(p.id);
+        const keys = createMemo(() => (part()?.content ?? []).map(contentKey));
+        const content = () => (
+            <For each={keys()}>
+                {(key) => {
+                    const [kind, rest] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+                    if (kind === 'part') return <Held id={rest} />;
+                    if (kind === 'item') return menus.isItem(rest) ? <menus.MenuItem id={rest} /> : null;
+                    const at = Number(rest);
+                    return (
+                        <>
+                            {() => {
+                                const said = part()?.content[at];
+                                return said !== undefined && 'text' in said ? said.text : '';
+                            }}
+                        </>
+                    );
+                }}
+            </For>
+        );
+        return (
+            <Show when={part()}>
+                {(now) =>
+                    untrack(() => now().inline === true) ? (
+                        <span {...grid.propsOf(now())}>{content()}</span>
                     ) : (
-                        <Button
-                            label={action.label}
-                            icon={action.icon}
-                            tone={action.tone}
-                            disabled={action.disabled}
-                            onPress={() => run(action)}
-                        />
+                        <div {...grid.propsOf(now())}>{content()}</div>
                     )
                 }
-            </For>
-        </div>
-    ));
+            </Show>
+        );
+    };
     const drawCell = (key: string) => {
         const [name, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
         if (name === 'actions') {
             return (
-                <div {...grid.propsOf(partOf(key))} ref={(element: HTMLElement) => actionCells.set(id, element)}>
+                <div {...grid.propsOf(partOf(key))}>
                     <Icon name="more" />
                     <span data-part="label">
                         <TextView text={MORE} />
                     </span>
+                    <For each={partsIn(partOf(key)).map(identityOf)}>{(held) => <Held id={held} />}</For>
                 </div>
             );
         }
@@ -271,15 +283,15 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
         element.addEventListener(
             'pointerdown',
             (event) => {
-                pressing = [];
                 const onTick = event.target instanceof Element && event.target.closest('[data-part=tick]') !== null;
                 ticked = onTick ? itemAt(event.target) : null;
             },
             true,
         );
-        // Escape clears the picks: the bulk bar's Clear, by key.
+        // Escape clears the picks: the bulk bar's Clear, by key; in an actions menu it closes the menu only.
         element.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && picked().length > 0) clear();
+            const inMenu = event.target instanceof Element && event.target.closest('[role=menu]') !== null;
+            if (event.key === 'Escape' && !inMenu && picked().length > 0) clear();
         });
     };
     const Bar = () => (
@@ -313,7 +325,6 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
     });
     onCleanup(() => {
         resized.disconnect();
-        actionCells.clear();
     });
     return (
         <Standalone state={control} kit="picture-grid">
@@ -341,17 +352,6 @@ export function PictureGrid(props: PictureGridProps): JSX.Element {
                 </For>
             </div>
             <span {...grid.liveRegion} />
-            <Show when={opened()} keyed>
-                {(shown) => {
-                    const cell = actionCells.get(shown.id);
-                    const anchor = cell === undefined ? undefined : anchorOf(cell);
-                    return (
-                        <Popover title={props.item(shown.id).title} anchor={anchor} onClose={() => setOpen(null)}>
-                            {Actions({ actions: shown.actions })}
-                        </Popover>
-                    );
-                }}
-            </Show>
         </Standalone>
     );
 }

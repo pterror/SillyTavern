@@ -1,15 +1,14 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Tree } from '@pterror/interact-solid/2/tree';
 import { text } from '@st/protocol/text';
-import { Button } from './button.tsx';
 import { held } from './change.ts';
 import { Standalone, createSettle } from './field.tsx';
-import { Popover, anchorOf } from './popover.tsx';
+import { itemMenus } from './item-menus.tsx';
 import { TextView, useTextString } from './text.tsx';
-import { component, drawChild } from './view.ts';
+import { drawChild } from './view.ts';
 import { whereOf } from './where.ts';
-import type { MenuAction, TreeGridProps, TreeRow, Where } from './api.ts';
+import type { TreeGridProps, TreeRow, Where } from './api.ts';
 
 type Change = { wait: (until: PromiseLike<unknown>) => void };
 
@@ -20,21 +19,13 @@ const ROW_HEIGHT = 64;
 
 /**
  * Rows in interact's treegrid: a cell drawing the row, and interact's actions cell after it when the grid has actions,
- * which opens them in a popover of buttons against it (interact has no menu of its own to anchor there). Enter on any
+ * a menu button opening the row's actions in interact's menu. Enter on any
  * row opens it (`branchAction` `activate`), as the APG's default action; a press on a row selects it in interact, so
  * the grid holds no selection and takes presses on rows itself.
  */
 export function TreeGrid(props: TreeGridProps): JSX.Element {
     const string = useTextString();
     const control = createSettle();
-    const [open, setOpen] = createSignal<string | null>(null);
-    let frame: HTMLElement | undefined;
-    // interact's actions cell of the row drawing `id`, which the row's own cell is in.
-    const actionsCellOf = (id: string) =>
-        frame
-            ?.querySelector(`[data-tree-cell=${ITEM}][data-item="${CSS.escape(id)}"]`)
-            ?.closest('[role=row]')
-            ?.querySelector<HTMLElement>('[aria-haspopup=menu]') ?? undefined;
     const rowOf = (id: string): TreeRow | undefined => rows().get(id);
     // Every row given, top-level and children, by id.
     const rows = createMemo(() => {
@@ -77,25 +68,11 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
         if (control.busy() || !rows().has(id)) return;
         run(props.onOpen(id, where));
     };
-    // What waits for the press under way to end, while one is: the popover is the browser's light-dismiss one, which
-    // the release of the press that opened it would close.
-    let pressing: (() => void)[] | null = null;
-    const showActions = (id: string) => {
-        if (props.actions === undefined) return;
-        if (pressing === null) setOpen(id);
-        else pressing.push(() => setOpen(id));
-    };
-    const released = () => {
-        const waiting = pressing;
-        pressing = null;
-        if (waiting !== null && waiting.length > 0) setTimeout(() => waiting.forEach((run) => run()));
-    };
-    window.addEventListener('pointerup', released);
-    window.addEventListener('pointercancel', released);
-    onCleanup(() => {
-        window.removeEventListener('pointerup', released);
-        window.removeEventListener('pointercancel', released);
-    });
+    const menus = itemMenus(
+        () => [...rows().keys()],
+        () => props.actions,
+        control,
+    );
 
     // How many times each row is drawn now: the window draws only those in view.
     const [drawn, setDrawn] = createSignal<ReadonlyMap<string, number>>(new Map(), { equals: false });
@@ -129,7 +106,6 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
             : { id, column: cell.getAttribute('data-tree-cell') };
     };
     const listen = (element: HTMLElement) => {
-        frame = element;
         const pressed = (event: MouseEvent) => {
             const at = cellAt(event.target);
             if (at === null) return;
@@ -140,36 +116,7 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
         element.addEventListener('auxclick', (event) => {
             if (event.button === 1) pressed(event);
         });
-        element.addEventListener('pointerdown', () => (pressing = []), true);
     };
-
-    const opened = createMemo(() => {
-        const id = open();
-        return id === null || props.actions === undefined ? null : { id, actions: props.actions(id) };
-    });
-    const choose = (action: Extract<MenuAction, { onPress: unknown }>) => {
-        setOpen(null);
-        return action.onPress();
-    };
-    const Actions = component((p: { actions: readonly MenuAction[] }) => (
-        <div data-part="item-actions">
-            <For each={p.actions}>
-                {(action) =>
-                    'command' in action ? (
-                        <Button command={action.command} />
-                    ) : (
-                        <Button
-                            label={action.label}
-                            icon={action.icon}
-                            tone={action.tone}
-                            disabled={action.disabled}
-                            onPress={() => choose(action)}
-                        />
-                    )
-                }
-            </For>
-        </div>
-    ));
 
     const Cell = (p: { id: string }) => {
         count(p.id, 1);
@@ -198,8 +145,14 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
                         get actions() {
                             return props.actions === undefined ? null : string(MORE);
                         },
-                        get actionsOpen() {
-                            return open();
+                        get submenus() {
+                            return menus.submenus();
+                        },
+                        get menuItemLabels() {
+                            return menus.menuItemLabels();
+                        },
+                        get disabledMenuItems() {
+                            return menus.disabledMenuItems();
                         },
                         branchAction: 'activate',
                         get label() {
@@ -207,7 +160,8 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
                         },
                         selected: [],
                         rowHeight: ROW_HEIGHT,
-                        item: (id: string | number) => <Cell id={String(id)} />,
+                        item: (id: string | number) =>
+                            menus.isItem(id) ? <menus.MenuItem id={id} /> : <Cell id={String(id)} />,
                         // A press selects; the grid holds no selection, and the press is its own (`listen`).
                         onSelectedChange: (_next: unknown, change: Change) => {
                             change.wait(Promise.reject(new Error('kept')));
@@ -215,9 +169,7 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
                         onAction: (effect: { item: string | number }) => {
                             openRow(String(effect.item), 'here');
                         },
-                        onActions: (effect: { item: string | number }) => {
-                            showActions(String(effect.item));
-                        },
+                        onMenuAction: menus.choose,
                         onExpandedChange: held(control, (next: readonly (string | number)[]) => {
                             const now = new Set(next.map(String));
                             const was = new Set(expanded());
@@ -227,20 +179,6 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
                     }}
                 />
             </div>
-            <Show when={opened()} keyed>
-                {(shown) => {
-                    const cell = actionsCellOf(shown.id);
-                    return (
-                        <Popover
-                            title={rowOf(shown.id)?.title ?? MORE}
-                            anchor={cell === undefined ? undefined : anchorOf(cell)}
-                            onClose={() => setOpen(null)}
-                        >
-                            {Actions({ actions: shown.actions })}
-                        </Popover>
-                    );
-                }}
-            </Show>
         </Standalone>
     );
 }

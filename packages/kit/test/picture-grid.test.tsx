@@ -39,7 +39,10 @@ function grid(
                 );
                 return until;
             }}
-            actions={(id) => [{ label: text`Rename`, onPress: () => renamed(id) }]}
+            actions={(id) => [
+                { label: text`Rename`, onPress: () => renamed(id) },
+                { label: text`Delete`, tone: 'danger', onPress: () => undefined },
+            ]}
         />
     ));
     cleanups.push(m.dispose);
@@ -80,7 +83,7 @@ test('Enter on an item opens it through onOpen, and a refusal shows at the grid 
     await vi.waitFor(() => expect(cells()[2]!.getAttribute('aria-current')).toBe('true'));
 });
 
-test('an item’s actions open in a popover at its actions cell, and a chosen one runs and closes it', async () => {
+test('an item’s actions cell opens its menu, and a chosen item runs and closes it', async () => {
     const renamed = vi.fn();
     const { root, cells, host } = grid(() => undefined, renamed);
     root.focus();
@@ -88,13 +91,11 @@ test('an item’s actions open in a popover at its actions cell, and a chosen on
     await vi.waitFor(() => expect(root.getAttribute('aria-activedescendant')).toBe(cells()[1]!.id));
     press(root, 'Enter');
     await vi.waitFor(() => expect(cells()[1]!.getAttribute('aria-expanded')).toBe('true'));
-    const popover = host.querySelector<HTMLElement>('[data-kit=popover]')!;
-    expect(nameOf(popover)).toBe('Dawn');
-    const rename = [...popover.querySelectorAll('button')].find((button) => nameOf(button) === 'Rename')!;
-    press(rename, 'Enter');
+    const items = [...host.querySelectorAll<HTMLElement>('[role=menu] [role=menuitem]')];
+    expect(items.map(nameOf)).toEqual(['Rename', 'Delete']);
+    press(items[0]!, 'Enter');
     await vi.waitFor(() => expect(renamed).toHaveBeenCalledWith('dawn'));
-    await vi.waitFor(() => expect(host.querySelector('[data-kit=popover]')).toBeNull());
-    expect(cells()[1]!.getAttribute('aria-expanded')).toBe('false');
+    await vi.waitFor(() => expect(cells()[1]!.getAttribute('aria-expanded')).not.toBe('true'));
 });
 
 // The item cells, without their actions cells.

@@ -308,7 +308,7 @@ test.describe('launcher', () => {
         /** @param {string} name */
         const act = async (name) => {
             await row().getByRole('gridcell', { name: 'More' }).click();
-            await page.locator('[data-kit=popover]').getByRole('button', { name, exact: true }).click();
+            await row().getByRole('menu').getByRole('menuitem', { name, exact: true }).click();
         };
 
         await act('Pin');

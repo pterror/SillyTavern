@@ -54,7 +54,7 @@ async function anotherBackground(page, besides = []) {
  */
 async function thumbAction(page, thumb, action) {
     await thumb.locator('xpath=following-sibling::*[1]').click();
-    await page.locator('[data-kit="popover"]').getByRole('button', { name: action, exact: true }).click();
+    await page.getByRole('menu').getByRole('menuitem', { name: action, exact: true }).click();
 }
 
 /**
