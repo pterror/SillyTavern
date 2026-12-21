@@ -11,7 +11,6 @@ export const PAGE_PATHS = Object.freeze({
     'theme/thumbnail_size': ['background.tileSize'],
     'persona': ['persona'],
     'persona/sort_order': ['personas.sortOrder'],
-    'persona/tile_size': ['personas.tileSize'],
     'connection/type': [
         'main_api',
         'oai_settings.chat_completion_source',

@@ -74,7 +74,6 @@ function world(personas: Record<string, PersonaRecord>, levels: Record<string, s
                 return null;
             },
         },
-        filledNames: async (_context, texts) => texts.map(({ persona, text }) => text.replaceAll('{{user}}', persona)),
         options: {
             read: async (_c, range) => {
                 const { from, to } = range;
@@ -120,21 +119,19 @@ const image = { path: '/tmp/x', name: 'x.png', type: 'image/png', size: 1 };
 test('lists the personas sorted, with the one the range resolves in use', async () => {
     const w = world({ 'b.png': BEA, 'a.png': ANN }, { user: 'a.png', chat: 'b.png' });
     const shown = await w.view();
-    expect(shown.personas.map((p) => p.name.text)).toEqual(['Ann', 'Bea']);
+    expect(shown.personas.map((p) => p.name)).toEqual(['Ann', 'Bea']);
     expect(shown.inUse).toEqual({ avatar: 'a.png', missing: false, level: 'user', atTop: true });
     expect(await w.inUse()).toEqual({ avatar: 'b.png', name: 'Bea' });
 });
 
-test('keeps the sort order and tile size as settings at the top of the range', async () => {
+test('keeps the sort order as a setting at the top of the range', async () => {
     const w = world({ 'b.png': BEA, 'a.png': ANN });
-    expect((await w.view()).options).toEqual({ sortOrder: 'az', tileSize: null });
-    expect(await w.act('personas.options', { sortOrder: 'za', tileSize: 120 })).toEqual({ changed: ['personas'] });
-    expect(w.state.options['user']).toEqual({ sortOrder: 'za', tileSize: 120 });
-    const shown = await w.view();
-    expect(shown.personas.map((p) => p.name.text)).toEqual(['Bea', 'Ann']);
-    expect(shown.options).toEqual({ sortOrder: 'za', tileSize: 120 });
-    await w.act('personas.options', { tileSize: null });
+    expect((await w.view()).options).toEqual({ sortOrder: 'az' });
+    expect(await w.act('personas.options', { sortOrder: 'za' })).toEqual({ changed: ['personas'] });
     expect(w.state.options['user']).toEqual({ sortOrder: 'za' });
+    const shown = await w.view();
+    expect(shown.personas.map((p) => p.name)).toEqual(['Bea', 'Ann']);
+    expect(shown.options).toEqual({ sortOrder: 'za' });
     w.state.range = { from: 'default', to: 'default' };
     expect(await w.act('personas.options', { sortOrder: 'az' })).toMatchObject({ rejected: expect.any(String) });
 });
@@ -144,17 +141,12 @@ test('shows the persona opened, else the one in use; a persona made is opened', 
     expect((await w.view()).open).toBe('a.png');
     await w.act('personas.view', { open: 'b.png' });
     expect(await w.view()).toMatchObject({ open: 'b.png', inUse: { avatar: 'a.png' } });
-    await w.act('personas.delete', { avatar: 'b.png' });
+    await w.act('personas.delete', { avatars: ['b.png'] });
     expect((await w.view()).open).toBe('a.png');
     await w.act('personas.create', { name: 'Cy', title: '' });
     expect((await w.view()).open).toBe('new1.png');
     await w.act('personas.view', { open: null });
     expect((await w.view()).open).toBe('a.png');
-});
-
-test("previews each persona's description with its names filled in as that persona", async () => {
-    const w = world({ 'a.png': ANN });
-    expect((await w.view()).personas[0]).toMatchObject({ description: 'Ann is {{user}}.', preview: 'Ann is a.png.' });
 });
 
 test('states a pick at the top of the range, and takes it back there', async () => {
@@ -191,9 +183,19 @@ test('creates, uploads, edits, duplicates and deletes personas', async () => {
     expect(w.state.personas['a.png']).toEqual({ ...ANN, position: 4, depth: 3 });
     await w.act('personas.duplicate', { avatar: 'a.png' });
     expect(w.state.personas['new3.png']).toEqual(w.state.personas['a.png']);
-    await w.act('personas.delete', { avatar: 'a.png' });
+    await w.act('personas.delete', { avatars: ['a.png'] });
     expect(w.state.personas['a.png']).toBeUndefined();
     expect(w.state.images['a.png']).toBeUndefined();
+});
+
+test('deletes several personas at once, and none when one of them is gone', async () => {
+    const w = world({ 'a.png': ANN, 'b.png': BEA });
+    expect(await w.act('personas.delete', { avatars: ['a.png', 'gone.png'] })).toMatchObject({
+        rejected: expect.any(String),
+    });
+    expect(Object.keys(w.state.personas).sort()).toEqual(['a.png', 'b.png']);
+    expect(await w.act('personas.delete', { avatars: ['a.png', 'b.png'] })).toEqual(changed);
+    expect(w.state.personas).toEqual({});
 });
 
 test('names an image of the user’s, making it a persona if it isn’t one', async () => {

@@ -805,20 +805,24 @@ export function start(options: StartOptions) {
     pages[PERSONAS_PAGE.id] = {
         label: options.t('Personas'),
         icon: 'personas',
-        body: () => (
-            <Personas
-                old={options.personas}
-                levels={<LevelSlider chat={toElement(viewOf(ChatTarget, { home: pageWindow.home }))} />}
-                worlds={() => worldbuilding.worlds()?.map((world) => world.name) ?? []}
-                openWorld={(world) => void worldbuilding.openWorld(world)}
-                openUsageStats={async (open) => {
-                    const opened = await open(USAGE_STATS_PAGE.id);
-                    if ('error' in opened) return opened.error;
-                    const shown = await opened.client.send('usageStats.open', { of: 'all' });
-                    return shown.ok ? null : shown.error;
-                }}
-            />
-        ),
+        body: () => {
+            const tab = useTab();
+            return toElement(
+                viewOf(Personas, {
+                    old: options.personas,
+                    levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
+                    thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),
+                    worlds: () => worldbuilding.worlds()?.map((world) => world.name as Data) ?? [],
+                    openWorld: (world) => void worldbuilding.openWorld(world),
+                    openUsageStats: async () => {
+                        const opened = await tab.openPage(USAGE_STATS_PAGE.id);
+                        if ('error' in opened) return text`Not opened: ${opened.error as Data}`;
+                        const shown = await opened.client.send('usageStats.open', { of: 'all' });
+                        return shown.ok ? null : text`Not opened: ${shown.error as Data}`;
+                    },
+                }),
+            );
+        },
     };
 
     pages[NAME_STYLES_PAGE.id] = {

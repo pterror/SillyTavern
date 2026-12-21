@@ -15,14 +15,9 @@ test('background/* and persona/* options match BACKGROUNDS and PERSONAS', () => 
         const shown = control(name);
         return shown?.kind === 'choice' ? shown.options.map(option => option.value) : undefined;
     };
-    const bounds = (/** @type {string} */ name) => {
-        const shown = control(name);
-        return shown?.kind === 'range' || shown?.kind === 'number' ? [shown.min, shown.max] : undefined;
-    };
     assert.deepEqual(values('background/fitting'), [...BACKGROUNDS.FITTINGS]);
     assert.deepEqual(values('background/sort_order'), [...BACKGROUNDS.SORT_ORDERS]);
     assert.deepEqual(values('persona/sort_order'), [...PERSONAS.SORT_ORDERS]);
-    assert.deepEqual(bounds('persona/tile_size'), [PERSONAS.TILE_SIZE.min, PERSONAS.TILE_SIZE.max]);
     for (const name of [...Object.values(BACKGROUNDS.OPTION_SETTINGS), ...Object.values(PERSONAS.OPTION_SETTINGS), PERSONAS.IN_USE_SETTING]) assert.ok(SETTINGS[name], name);
 });
 

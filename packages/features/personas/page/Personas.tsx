@@ -1,573 +1,586 @@
-import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
-import type { JSX } from '@solidjs/web';
-import { POSITIONS, ROLES, SORT_ORDERS, TILE_SIZE, VIEW } from '../protocol.ts';
-import type { actions, Backup, Crop, Fields, Persona, PersonasView, SortOrder } from '../protocol.ts';
+/** @jsxImportSource @st/kit */
+import { createEffect, createMemo, createSignal } from 'solid-js';
+import {
+    Avatar,
+    Badge,
+    Button,
+    Dialog,
+    Field,
+    Inline,
+    Note,
+    NumberField,
+    Page,
+    Picker,
+    PictureGrid,
+    Row,
+    Select,
+    Show,
+    Split,
+    Stack,
+    Status,
+    TextEditor,
+    TextField,
+    chooseFiles,
+    download,
+    piece,
+    useTextMatch,
+} from '@st/kit';
+import type { Child, MenuAction, PictureItem, SelectOption } from '@st/kit';
+import { useTab } from '@st/page/app';
+import type { ActionResult } from '@st/page/app';
 import type { Payload } from '@st/protocol';
-import { classes } from '@st/page/classes';
-import { useTab, useUi } from '@st/page/context';
-import type { Tab } from '@st/page/context';
-import { ask } from '@st/page/dialog';
-import { LevelName } from '@st/page/level';
-import { Name } from '@st/page/name';
-import { TextBox, createTextBox } from '@st/page/text-box';
-import type { TextBoxPorts } from '@st/page/text-box';
+import { levelText } from '@st/protocol/levels';
+import { text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
+import type { Upload } from '@st/protocol/upload';
+import { POSITIONS, ROLES, VIEW } from '../protocol.ts';
+import type { actions, Backup, Crop, Fields, Persona, PersonasView, SORT_ORDERS, SortOrder } from '../protocol.ts';
 
 type Actions = typeof actions;
 
-// Services from the old page. `crop`: image cropper, null if cancelled. `imageFile`: converts images the browser can't
-// draw. `attributeMessages`: attributes the chat's user messages to the persona in use. `textPorts`: reader, editor
-// and token count for the description of persona `persona()`, with macros expanded using it as `{{user}}`.
+/**
+ * Services from the old page. `crop`: the image cropper, null if cancelled. `imageFile`: an image the browser can't
+ * draw, converted to one it can. `attributeMessages`: attributes the chat's user messages to the persona in use.
+ * `countTokens`: the text's token count with the connection's tokenizer, or null if it can't be counted.
+ */
 export type OldPage = {
     crop(image: string, crop: Crop | null): Promise<{ crop: Crop | null } | null>;
-    imageFile(file: File): Promise<File>;
+    imageFile(file: Upload): Promise<Upload>;
     attributeMessages(): Promise<void>;
-    textPorts(persona: () => string): Omit<TextBoxPorts, 'changed'>;
-    // Opens the text in the expanded editor, which mirrors edits into `state` and reports them via `changed`.
-    expand(state: ReturnType<typeof createTextBox>, changed: (text: string) => void, persona: string): void;
+    countTokens(text: string): Promise<number | null>;
 };
 
-const POSITION_LABELS: [number, string][] = [
-    [POSITIONS.none, 'None (disabled)'],
-    [POSITIONS.inPrompt, 'In Story String / Prompt Manager'],
-    [POSITIONS.topOfNote, 'Top of Author’s Note'],
-    [POSITIONS.bottomOfNote, 'Bottom of Author’s Note'],
-    [POSITIONS.atDepth, 'In-chat @ Depth'],
-];
-const ROLE_LABELS: [number, string][] = [
-    [ROLES.system, 'System'],
-    [ROLES.user, 'User'],
-    [ROLES.assistant, 'Assistant'],
-];
-const SORT_LABELS: Record<SortOrder, string> = { az: 'A-Z', za: 'Z-A' };
-
-type GridLayout = { width: number; columns: number; gap: number };
-
-const layoutOf = (grid: HTMLElement): GridLayout => {
-    const style = getComputedStyle(grid);
-    return {
-        width: grid.clientWidth,
-        columns: style.gridTemplateColumns.split(' ').length,
-        gap: Number.parseFloat(style.columnGap),
-    };
-};
-
-// Tile size within `TILE_SIZE` that fits exactly `columns` tiles in `layout.width`. null for one column (the list's own
-// layout); undefined if no size fits.
-function tileSizeFor(layout: GridLayout, columns: number): number | null | undefined {
-    if (columns < 1) return undefined;
-    if (columns === 1) return null;
-    const widest = Math.min(TILE_SIZE.max, Math.floor((layout.width - (columns - 1) * layout.gap) / columns));
-    const fits = Math.floor((layout.width + layout.gap) / (widest + layout.gap));
-    return widest >= TILE_SIZE.min && fits === columns ? widest : undefined;
-}
-
-function download({ fileName, json }: Backup) {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    link.download = fileName;
-    link.click();
-    URL.revokeObjectURL(link.href);
-}
-
-// Lists personas with one open for editing (the one in use until another is opened). The persona in use is resolved
-// within the tab's level range and set at its top.
-// `levels`: the level slider element. `worlds`: names of the user's worlds, for a persona's lorebook; `openWorld` opens
-// one in the Worlds page. `openUsageStats`: opens usage stats of every chat with `open`; returns a failure reason, or
-// null.
-export function Personas(props: {
+/**
+ * `levels`: the level range's controls; `thumbnailSize`: the thumbnail size setting's control. `worlds`: the user's
+ * world names, for a persona's lorebook; `openWorld` opens one in the Worlds page. `openUsageStats`: opens the usage
+ * stats of every chat; resolves to why it didn't, or null. All given by the composition root.
+ */
+export type PersonasProps = {
     old: OldPage;
-    levels: JSX.Element;
-    worlds: () => string[];
+    levels: Child;
+    thumbnailSize: Child;
+    worlds: () => readonly Data[];
     openWorld: (world: string) => void;
-    openUsageStats: (open: Tab['openPage']) => Promise<string | null>;
-}) {
-    const { t } = useUi();
-    const { client, openPage } = useTab();
+    openUsageStats: () => Promise<Text | null>;
+};
+
+const POSITION_OPTIONS: readonly SelectOption[] = [
+    { value: String(POSITIONS.none), label: text`None (disabled)` },
+    { value: String(POSITIONS.inPrompt), label: text`In Story String / Prompt Manager` },
+    { value: String(POSITIONS.topOfNote), label: text`Top of Author’s Note` },
+    { value: String(POSITIONS.bottomOfNote), label: text`Bottom of Author’s Note` },
+    { value: String(POSITIONS.atDepth), label: text`In-chat @ Depth` },
+];
+const ROLE_OPTIONS: readonly SelectOption[] = [
+    { value: String(ROLES.system), label: text`System` },
+    { value: String(ROLES.user), label: text`User` },
+    { value: String(ROLES.assistant), label: text`Assistant` },
+];
+const SORT_OPTIONS: readonly (SelectOption & { value: SortOrder })[] = [
+    { value: 'az', label: text`A to Z` },
+    { value: 'za', label: text`Z to A` },
+];
+SORT_OPTIONS satisfies readonly { value: (typeof SORT_ORDERS)[number] }[];
+
+// The lorebook picker's option for none; no world is named ''.
+const NO_WORLD = '';
+
+// Settles once the action is done; a refusal rejects with why, for the control to show.
+async function done(sent: Promise<ActionResult>): Promise<ActionResult & { ok: true }> {
+    const result = await sent;
+    if (!result.ok) throw text`Not saved: ${result.error as Data}`;
+    return result;
+}
+
+/** What a dialog asks: drawn until `answer` is called. */
+type Asking = (answer: () => void) => Child;
+
+/**
+ * The personas in a picture grid, with one open for editing beside it (the one in use until another is opened).
+ * Choosing a persona uses it: it is stated at the top of the tab's level range, and opened. Its other actions are in
+ * its menu, and picked ones are deleted together.
+ */
+export function Personas(props: PersonasProps) {
+    const { client } = useTab();
     const view = client.view<PersonasView>(VIEW);
+    const matches = useTextMatch();
     const [search, setSearch] = createSignal('');
-    const [notice, setNotice] = createSignal<string | null>(null);
+    const [notice, setNotice] = createSignal<Text | null>(null);
+    // In a narrow container, whether the grid shows instead of the open persona.
+    const [listShown, setListShown] = createSignal(true);
+    const [asking, setAsking] = createSignal<Asking | null>(null);
+    const send = <T extends keyof Actions>(type: T, payload: Payload<Actions, T>, file?: Upload) =>
+        done(client.send(type, payload, file));
+    // Draws `dialog` until it answers; settles then.
+    const ask = (dialog: Asking) =>
+        new Promise<void>((resolve) => {
+            setAsking(
+                () => (answer: () => void) =>
+                    dialog(() => {
+                        answer();
+                        resolve();
+                    }),
+            );
+        });
+    const answered = () => setAsking(null);
+    const shownDialog = createMemo(() => asking()?.(answered) ?? null);
 
-    const act = async <T extends keyof Actions>(type: T, payload: Payload<Actions, T>, file?: File) => {
-        setNotice(null);
-        const result = await client.send(type, payload, file);
-        if (!result.ok) setNotice(result.error);
-        return result;
+    const byAvatar = createMemo(() => new Map((view()?.personas ?? []).map((each) => [each.avatar, each])));
+    const shown = createMemo(() =>
+        (view()?.personas ?? []).filter((each) => matches(search(), each.name, each.title, each.description)),
+    );
+    const opened = () => byAvatar().get(view()?.open ?? '') ?? null;
+    const inUse = () => byAvatar().get(view()?.inUse.avatar ?? '') ?? null;
+    const itemOf = (avatar: string): PictureItem => {
+        const persona = byAvatar().get(avatar);
+        return persona === undefined
+            ? { title: text`${avatar as Data}`, picture: null }
+            : { title: text`${persona.name}`, picture: persona.thumbnail === '' ? null : persona.thumbnail };
     };
 
-    const shown = createMemo(() => {
-        const words = search().trim().toLowerCase();
-        return (view()?.personas ?? []).filter(
-            (p) =>
-                words === '' ||
-                p.name.text.toLowerCase().includes(words) ||
-                p.title.toLowerCase().includes(words) ||
-                p.description.toLowerCase().includes(words),
-        );
-    });
-    const find = (avatar: string | null | undefined) => view()?.personas.find((p) => p.avatar === avatar) ?? null;
-    const opened = createMemo(() => find(view()?.open));
-    const inUse = createMemo(() => find(view()?.inUse.avatar));
-    const open = (persona: Persona) => void act('personas.view', { open: persona.avatar });
-    const edit = (persona: Persona, fields: Fields) => act('personas.edit', { avatar: persona.avatar, fields });
+    const open = async (avatar: string) => {
+        await send('personas.view', { open: avatar });
+        setListShown(false);
+    };
+    const use = async (avatar: string) => {
+        await open(avatar);
+        await send('personas.use', { avatar });
+    };
 
-    const create = async () => {
-        const name = await ask({ kind: 'input', message: t('Enter a name for this persona:'), value: '' }, t);
-        if (name !== null && name.trim() !== '') void act('personas.create', { name });
+    const create = () =>
+        ask((answer) => (
+            <NameDialog
+                title={text`New persona`}
+                value={'' as Data}
+                onDone={async (name) => {
+                    if (name !== null) await send('personas.create', { name });
+                    setListShown(false);
+                    answer();
+                }}
+            />
+        ));
+    const createFromImage = async () => {
+        const [chosen] = await chooseFiles({ accept: 'image/*' });
+        if (chosen === undefined) return;
+        const image = await props.old.imageFile(chosen);
+        await ask((answer) => (
+            <NameDialog
+                title={text`New persona`}
+                value={'' as Data}
+                onDone={async (name) => {
+                    if (name !== null) await send('personas.upload', { name }, image);
+                    setListShown(false);
+                    answer();
+                }}
+            />
+        ));
     };
-    const upload = async (input: HTMLInputElement, avatar: string | null) => {
-        const file = input.files?.[0];
-        input.value = '';
-        if (!file) return;
-        const image = await props.old.imageFile(file);
-        if (avatar !== null) {
-            void act('personas.upload', { avatar }, image);
-            return;
-        }
-        const name = await ask({ kind: 'input', message: t('Enter a name for this persona:'), value: '' }, t);
-        if (name !== null && name.trim() !== '') void act('personas.upload', { name }, image);
-    };
-    const rename = async (persona: Persona) => {
-        const name = await ask({ kind: 'input', message: t('Rename Persona'), value: persona.name.text }, t);
-        if (name !== null && name.trim() !== '' && name !== persona.name.text) void edit(persona, { name });
-    };
-    const retitle = async (persona: Persona) => {
-        const title = await ask(
-            { kind: 'input', message: t('Persona Title (optional, display only)'), value: persona.title },
-            t,
-        );
-        if (title !== null && title !== persona.title) void edit(persona, { title });
-    };
-    const crop = async (persona: Persona) => {
-        const chosen = await props.old.crop(persona.image, persona.crop);
-        if (chosen) void act('personas.crop', { avatar: persona.avatar, crop: chosen.crop });
-    };
-    const duplicate = async (persona: Persona) => {
-        const answer = await ask({ kind: 'confirm', message: t('Duplicate Persona'), detail: persona.name.text }, t);
-        if (answer) void act('personas.duplicate', { avatar: persona.avatar });
-    };
-    const remove = async (persona: Persona) => {
-        const answer = await ask(
-            {
-                kind: 'confirm',
-                message: t('Delete Persona'),
-                detail: t('This permanently deletes the persona and its image.'),
-            },
-            t,
-        );
-        if (answer) void act('personas.delete', { avatar: persona.avatar });
+    const duplicate = (persona: Persona) =>
+        ask((answer) => (
+            <Confirm
+                title={text`Duplicate persona`}
+                question={text`Make a copy of *${persona.name}*?`}
+                confirm={text`Duplicate`}
+                onDone={async (confirmed) => {
+                    if (confirmed) await send('personas.duplicate', { avatar: persona.avatar });
+                    answer();
+                }}
+            />
+        ));
+    const remove = (avatars: readonly string[]) => {
+        const one = avatars.length === 1 ? byAvatar().get(avatars[0]!) : undefined;
+        return ask((answer) => (
+            <Confirm
+                title={text`Delete personas`}
+                question={
+                    one === undefined
+                        ? text`Delete ${avatars.length} personas and their images? This can’t be undone.`
+                        : text`Delete *${one.name}* and its image? This can’t be undone.`
+                }
+                confirm={text`Delete`}
+                tone="danger"
+                onDone={async (confirmed) => {
+                    if (confirmed) await send('personas.delete', { avatars: [...avatars] });
+                    answer();
+                }}
+            />
+        ));
     };
     const backup = async () => {
-        const done = await act('personas.backup', {});
-        if (done.ok && done.outcome !== undefined) download(done.outcome as Backup);
+        const made = await send('personas.backup', {});
+        const file = made.outcome as Backup;
+        download(file.fileName, file.json, 'application/json');
     };
-    const restore = async (input: HTMLInputElement) => {
-        const file = input.files?.[0];
-        input.value = '';
-        if (!file) return;
+    const restore = async () => {
+        setNotice(null);
+        const [chosen] = await chooseFiles({ accept: '.json,application/json' });
+        if (chosen === undefined) return;
         let backup: unknown;
         try {
-            backup = JSON.parse(await file.text()) as unknown;
+            backup = JSON.parse(await chosen.text()) as unknown;
         } catch {
-            setNotice(t('That isn’t a backup of personas.'));
-            return;
+            throw text`That isn’t a backup of personas.`;
         }
-        const done = await act('personas.restore', { backup });
-        const skipped = done.ok ? ((done.outcome as { skipped: string[] } | undefined)?.skipped ?? []) : [];
-        if (skipped.length > 0) setNotice(`${t('Already here, so not restored:')} ${skipped.join(', ')}`);
+        const restored = await send('personas.restore', { backup });
+        const skipped = (restored.outcome as { skipped: string[] } | undefined)?.skipped ?? [];
+        if (skipped.length > 0) setNotice(text`Already here, so not restored: ${skipped.join(', ') as Data}`);
     };
     const usageStats = async () => {
-        const rejected = await props.openUsageStats(openPage);
-        if (rejected !== null) setNotice(rejected);
+        const why = await props.openUsageStats();
+        if (why !== null) throw why;
     };
 
-    let list: HTMLDivElement | undefined;
-    const [laidOut, setLaidOut] = createSignal<GridLayout | null>(null);
-    const measure = () => setLaidOut(list && list.getClientRects().length > 0 ? layoutOf(list) : null);
-    onSettled(() => {
-        const resized = new ResizeObserver(measure);
-        if (list) resized.observe(list);
-        return () => resized.disconnect();
-    });
-    // A tile size change alters the column count without resizing the list, so ResizeObserver doesn't fire.
-    createEffect(
-        () => view()?.options.tileSize,
-        () => void measure(),
+    const itemActions = (avatar: string): MenuAction[] => {
+        const persona = byAvatar().get(avatar);
+        if (persona === undefined) return [];
+        return [
+            { label: text`Edit`, icon: 'edit', onPress: () => open(avatar) },
+            { label: text`Duplicate…`, icon: 'copy', onPress: () => duplicate(persona) },
+            { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove([avatar]) },
+        ];
+    };
+    const bulkActions = (picked: readonly string[]): MenuAction[] => [
+        { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove(picked) },
+    ];
+
+    const grid = (): Child => (
+        <PictureGrid
+            label={text`Personas`}
+            items={shown().map((each) => each.avatar)}
+            item={itemOf}
+            current={view()?.inUse.avatar}
+            onOpen={use}
+            actions={itemActions}
+            bulk={bulkActions}
+            header={
+                <Row>
+                    <TextField
+                        label={text`Search`}
+                        kind="search"
+                        value={search()}
+                        onChange={(typed) => {
+                            setSearch(typed);
+                        }}
+                    />
+                    <Select
+                        label={text`Sort`}
+                        value={view()?.options.sortOrder ?? 'az'}
+                        options={SORT_OPTIONS}
+                        onChange={(sortOrder) => send('personas.options', { sortOrder: sortOrder as SortOrder })}
+                    />
+                </Row>
+            }
+        />
     );
-    // Tile size giving `step` more columns than now; undefined if none fits.
-    const steppedSize = (step: number) => {
-        const layout = laidOut();
-        return layout === null ? undefined : tileSizeFor(layout, layout.columns + step);
-    };
-    const stepColumns = (step: number) => {
-        const tileSize = steppedSize(step);
-        if (tileSize !== undefined) void act('personas.options', { tileSize });
-    };
-    const tileSize = () => view()?.options.tileSize ?? null;
-    const tiled = () => (laidOut()?.columns ?? 1) > 1;
-
-    const Row = (row: { persona: Persona }) => (
-        <div
-            class={classes('persona-row', {
-                'persona-in-use': view()?.inUse.avatar === row.persona.avatar,
-                'persona-open': view()?.open === row.persona.avatar,
-            })}
-            aria-current={view()?.open === row.persona.avatar ? 'true' : undefined}
-            data-avatar={row.persona.avatar}
-            role="button"
-            tabindex="0"
-            onClick={() => open(row.persona)}
-            onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    open(row.persona);
-                }
-            }}
-        >
-            <img class="persona-image" src={row.persona.thumbnail} alt="" loading="lazy" />
-            <div class="persona-text">
-                <div class="persona-name">
-                    <Name named={row.persona.name} />
-                    <Show when={row.persona.title}>
-                        <small class="persona-title">{row.persona.title}</small>
-                    </Show>
-                </div>
-                <div class="persona-description">{row.persona.preview}</div>
-            </div>
-        </div>
-    );
-
-    const Editor = (editor: { persona: Persona }) => {
-        const persona = () => editor.persona;
-        // Mirrors the server's description; typed text is written through.
-        const description = createTextBox(persona().description);
-        createEffect(
-            () => persona().description,
-            (text) => {
-                if (text !== description.read()) description.show(text);
-            },
-        );
-        const writeDescription = (text: string) => {
-            const avatar = persona().avatar;
-            client.write('personas.edit', `description:${avatar}`, { avatar, fields: { description: text } });
-        };
-        return (
-            <div class="persona-editor" data-avatar={persona().avatar}>
-                <div class="persona-editor-head">
-                    <img class="persona-image" src={persona().thumbnail} alt="" />
-                    <h4 class="persona-name">
-                        <Name named={persona().name} />
-                    </h4>
-                    <Show
-                        when={view()?.inUse.avatar === persona().avatar && view()?.inUse.atTop}
-                        fallback={
-                            <button
-                                type="button"
-                                class="menu_button menu_button_icon persona-use"
-                                title={t('Use this persona at the slider’s top level')}
-                                onClick={() => void act('personas.use', { avatar: persona().avatar })}
-                            >
-                                <i class="fa-solid fa-user-check" />
-                                <span>{t('Use')}</span>
-                            </button>
-                        }
-                    >
-                        <span class="persona-in-use-mark">{t('In use')}</span>
-                    </Show>
-                    <div class="persona-buttons">
-                        <button
-                            type="button"
-                            class="menu_button fa-solid fa-pencil"
-                            title={t('Rename the persona')}
-                            onClick={() => void rename(persona())}
-                        />
-                        <button
-                            type="button"
-                            class="menu_button fa-solid fa-heading"
-                            title={t('Set the persona’s title, shown beside its name')}
-                            onClick={() => void retitle(persona())}
-                        />
-                        <label class="menu_button fa-solid fa-image" title={t('Change the persona’s image')}>
-                            <input
-                                type="file"
-                                accept="image/*"
-                                hidden
-                                onChange={(event) => void upload(event.currentTarget, persona().avatar)}
-                            />
-                        </label>
-                        <button
-                            type="button"
-                            class="menu_button fa-solid fa-crop-simple"
-                            title={t('Crop the persona’s image')}
-                            onClick={() => void crop(persona())}
-                        />
-                        <button
-                            type="button"
-                            class="menu_button fa-solid fa-clone"
-                            title={t('Duplicate the persona')}
-                            onClick={() => void duplicate(persona())}
-                        />
-                        <button
-                            type="button"
-                            class="menu_button fa-solid fa-skull danger-button"
-                            title={t('Delete the persona')}
-                            onClick={() => void remove(persona())}
-                        />
-                    </div>
-                </div>
-                <div class="persona-field">
-                    <span class="persona-field-head">
-                        {t('Persona Description')}
-                        <button
-                            type="button"
-                            class="fa-solid fa-maximize right_menu_button"
-                            title={t('Expand the editor')}
-                            aria-label={t('Expand the editor')}
-                            onClick={() => props.old.expand(description, writeDescription, persona().avatar)}
-                        />
-                    </span>
-                    <div class="text_box persona-description-box">
-                        <TextBox
-                            state={description}
-                            placeholder={t('Example: [{{user}} is a 28-year-old Romanian cat girl.]')}
-                            old={{ ...props.old.textPorts(() => persona().avatar), changed: writeDescription }}
-                        />
-                    </div>
-                </div>
-                <div class="persona-fields">
-                    <label class="persona-field">
-                        <span>{t('Position')}</span>
-                        <select
-                            class="text_pole"
-                            value={String(persona().position)}
-                            onChange={(event) =>
-                                void edit(persona(), {
-                                    position: Number(event.currentTarget.value) as Fields['position'] & number,
-                                })
-                            }
-                        >
-                            <For each={POSITION_LABELS}>
-                                {([value, label]) => <option value={String(value)}>{t(label)}</option>}
-                            </For>
-                        </select>
-                    </label>
-                    <Show when={persona().position === POSITIONS.atDepth}>
-                        <label class="persona-field">
-                            <span>{t('Depth:')}</span>
-                            <input
-                                class="text_pole"
-                                type="number"
-                                min="0"
-                                max="9999"
-                                step="1"
-                                value={persona().depth}
-                                onChange={(event) => {
-                                    const input = event.currentTarget;
-                                    const depth = Number(input.value);
-                                    if (Number.isInteger(depth) && depth >= 0) void edit(persona(), { depth });
-                                    else input.value = String(persona().depth);
-                                }}
-                            />
-                        </label>
-                        <label class="persona-field">
-                            <span>{t('Role:')}</span>
-                            <select
-                                class="text_pole"
-                                value={String(persona().role)}
-                                onChange={(event) =>
-                                    void edit(persona(), {
-                                        role: Number(event.currentTarget.value) as Fields['role'] & number,
-                                    })
-                                }
-                            >
-                                <For each={ROLE_LABELS}>
-                                    {([value, label]) => <option value={String(value)}>{t(label)}</option>}
-                                </For>
-                            </select>
-                        </label>
-                    </Show>
-                    <label class="persona-field">
-                        <span>{t('Persona Lore')}</span>
-                        <select
-                            class="text_pole persona-lorebook"
-                            value={persona().lorebook}
-                            onChange={(event) => void edit(persona(), { lorebook: event.currentTarget.value })}
-                        >
-                            <option value="">{t('None')}</option>
-                            <For each={props.worlds()}>{(world) => <option value={world}>{world}</option>}</For>
-                        </select>
-                    </label>
-                    <Show when={persona().lorebook}>
-                        <button
-                            type="button"
-                            class="menu_button menu_button_icon"
-                            title={t('Open the persona’s world')}
-                            onClick={() => props.openWorld(persona().lorebook)}
-                        >
-                            <i class="fa-solid fa-book-atlas" />
-                        </button>
-                    </Show>
-                </div>
-            </div>
-        );
-    };
 
     return (
-        <div
-            class={classes('personas-page', { 'personas-grid': tiled() })}
-            style={tileSize() === null ? {} : { '--persona-tile-size': `${tileSize()}px` }}
+        <Page
+            title={text`Personas`}
+            actions={
+                <Row>
+                    <Button label={text`New persona`} icon="add" onPress={create} />
+                    <Button label={text`New persona from an image`} icon="image" onPress={createFromImage} />
+                    <Button label={text`Usage stats`} icon="stats" onPress={usageStats} />
+                    <Button label={text`Back up`} onPress={backup} />
+                    <Button label={text`Restore`} onPress={restore} />
+                </Row>
+            }
+            status={<Show when={notice()}>{(said) => <Status tone="warning" text={said()} />}</Show>}
         >
-            <div class="personas-header">
-                <h3 class="margin0">
-                    <span>{t('Personas')}</span>
-                </h3>
-                <span class="expander" />
-                <button
-                    type="button"
-                    class="menu_button menu_button_icon"
-                    title={t('Open the usage stats of every chat')}
-                    onClick={() => void usageStats()}
+            <Stack>
+                {props.levels}
+                <InUse
+                    view={view()}
+                    inUse={inUse()}
+                    onOpen={open}
+                    onUnset={() => send('personas.unset', {})}
+                    onAttribute={() => props.old.attributeMessages()}
+                />
+                {props.thumbnailSize}
+                <Split
+                    list={grid()}
+                    detail={
+                        <Show when={opened()} fallback={<Note text={text`Choose a persona to edit it.`} />}>
+                            {(persona) => (
+                                <Editor
+                                    persona={persona()}
+                                    view={view()}
+                                    send={send}
+                                    old={props.old}
+                                    worlds={props.worlds}
+                                    openWorld={props.openWorld}
+                                />
+                            )}
+                        </Show>
+                    }
+                    narrow={listShown() || opened() === null ? 'list' : 'detail'}
+                    onBack={() => setListShown(true)}
+                    backLabel={text`All personas`}
+                />
+            </Stack>
+            {shownDialog()}
+        </Page>
+    );
+}
+
+type Send = <T extends keyof Actions>(
+    type: T,
+    payload: Payload<Actions, T>,
+    file?: Upload,
+) => Promise<ActionResult & { ok: true }>;
+
+// The persona in use within the range and the level stating it, with taking it back there and attributing the chat's
+// messages to it.
+function InUse(props: {
+    view: PersonasView | undefined;
+    inUse: Persona | null;
+    onOpen: (avatar: string) => Promise<void>;
+    onUnset: () => Promise<unknown>;
+    onAttribute: () => Promise<void>;
+}) {
+    const stated = (level: string) => <Badge text={levelText(level) ?? text`Unknown level`} of={level} />;
+    return (
+        <Stack>
+            <Show when={props.view?.inUse.missing}>
+                <Status tone="warning" text={text`The persona these levels name is gone.`} />
+            </Show>
+            <Row>
+                <Show
+                    when={props.view?.inUse.level}
+                    fallback={<Note text={text`No persona is in use at these levels.`} />}
                 >
-                    <i class="fa-solid fa-ranking-star" />
-                    <span>{t('Usage Stats')}</span>
-                </button>
-                <button
-                    type="button"
-                    class="menu_button menu_button_icon"
-                    title={t('Back up the personas to a file')}
-                    onClick={() => void backup()}
-                >
-                    <i class="fa-solid fa-file-export" />
-                    <span>{t('Backup')}</span>
-                </button>
-                <label class="menu_button menu_button_icon" title={t('Restore personas from a backup file')}>
-                    <i class="fa-solid fa-file-import" />
-                    <span>{t('Restore')}</span>
-                    <input type="file" accept=".json" hidden onChange={(event) => void restore(event.currentTarget)} />
-                </label>
-            </div>
-            {props.levels}
-            <div class="personas-in-use-level">
-                <Show when={view()?.inUse.level} fallback={<span>{t('No persona is in use at these levels.')}</span>}>
                     {(level) => (
-                        <span>
-                            <Show when={inUse()}>
-                                {(persona) => (
-                                    <button
-                                        type="button"
-                                        class="personas-in-use-name"
-                                        title={t('Open the persona in use')}
-                                        onClick={() => open(persona())}
-                                    >
-                                        <Name named={persona().name} />
-                                    </button>
-                                )}
-                            </Show>{' '}
-                            {t('Stated at')} <LevelName level={level()} />
-                        </span>
+                        <Show
+                            when={props.inUse}
+                            fallback={<Inline>{text`Stated at ${piece(stated(level()))}.`}</Inline>}
+                        >
+                            {(persona) => (
+                                <Inline>
+                                    {text`${piece(
+                                        <Button
+                                            label={text`${persona().name}`}
+                                            look={persona().thing}
+                                            onPress={() => props.onOpen(persona().avatar)}
+                                        />,
+                                    )} is in use, stated at ${piece(stated(level()))}.`}
+                                </Inline>
+                            )}
+                        </Show>
                     )}
                 </Show>
-                <Show when={view()?.inUse.atTop}>
-                    <button
-                        type="button"
-                        class="menu_button menu_button_icon personas-unset"
-                        title={t('Take back the persona this level states')}
-                        onClick={() => void act('personas.unset', {})}
-                    >
-                        <i class="fa-solid fa-xmark" />
-                        <span>{t('Unset persona')}</span>
-                    </button>
+                <Show when={props.view?.inUse.atTop}>
+                    <Button label={text`Unset persona`} icon="clear" onPress={props.onUnset} />
                 </Show>
-                <Show when={view()?.chat === true && inUse() !== null}>
-                    <button
-                        type="button"
-                        class="menu_button fa-solid fa-sync"
-                        title={t('Attribute every user message of this chat to the persona in use')}
-                        onClick={() => void props.old.attributeMessages()}
+                <Show when={props.view?.chat === true && props.inUse !== null}>
+                    <Button
+                        label={text`Attribute every user message of this chat to the persona in use`}
+                        icon="refresh"
+                        iconOnly
+                        onPress={props.onAttribute}
                     />
                 </Show>
-            </div>
-            <Show when={view()?.inUse.missing}>
-                <div class="personas-notice" role="status">
-                    {t('The persona these levels name is gone.')}
-                </div>
-            </Show>
-            <Show when={notice()}>
-                {(text) => (
-                    <div class="personas-notice" role="status">
-                        {text()}
-                    </div>
-                )}
-            </Show>
-            <div class="personas-columns">
-                <div class="personas-list-column">
-                    <div class="personas-tools">
-                        <button
-                            type="button"
-                            class="menu_button menu_button_icon"
-                            title={t('Create a persona with the default image')}
-                            onClick={() => void create()}
-                        >
-                            <i class="fa-solid fa-person-circle-question" />
-                            <span>{t('Create')}</span>
-                        </button>
-                        <label class="menu_button menu_button_icon" title={t('Create a persona from an image')}>
-                            <i class="fa-solid fa-upload" />
-                            <input
-                                type="file"
-                                accept="image/*"
-                                hidden
-                                onChange={(event) => void upload(event.currentTarget, null)}
-                            />
-                        </label>
-                        <input
-                            class="text_pole flex1 margin0"
-                            type="search"
-                            placeholder={t('Search…')}
-                            value={search()}
-                            onInput={(event) => setSearch(event.currentTarget.value)}
-                        />
-                        <select
-                            class="personas-sort text_pole margin0"
-                            title={t('Sort')}
-                            value={view()?.options.sortOrder ?? 'az'}
-                            onChange={(event) => {
-                                const select = event.currentTarget;
-                                void act('personas.options', { sortOrder: select.value as SortOrder }).then(
-                                    (done) => done.ok || (select.value = view()?.options.sortOrder ?? 'az'),
-                                );
+            </Row>
+        </Stack>
+    );
+}
+
+// The open persona's picture, names and prompt fields, each saved as it is changed.
+function Editor(props: {
+    persona: Persona;
+    view: PersonasView | undefined;
+    send: Send;
+    old: OldPage;
+    worlds: () => readonly Data[];
+    openWorld: (world: string) => void;
+}) {
+    const persona = () => props.persona;
+    const edit = (fields: Fields) => props.send('personas.edit', { avatar: persona().avatar, fields });
+    const inUseAtTop = () => props.view?.inUse.avatar === persona().avatar && props.view.inUse.atTop;
+    const [tokens, setTokens] = createSignal<number | null>(null);
+    createEffect(
+        () => persona().description,
+        (description) => {
+            let current = true;
+            void props.old.countTokens(description).then((count) => {
+                if (current) setTokens(count);
+            });
+            return () => {
+                current = false;
+            };
+        },
+    );
+    const changeImage = async () => {
+        const [chosen] = await chooseFiles({ accept: 'image/*' });
+        if (chosen === undefined) return;
+        await props.send('personas.upload', { avatar: persona().avatar }, await props.old.imageFile(chosen));
+    };
+    const crop = async () => {
+        const chosen = await props.old.crop(persona().image, persona().crop);
+        if (chosen !== null) await props.send('personas.crop', { avatar: persona().avatar, crop: chosen.crop });
+    };
+    const worldOptions = () => {
+        const linked = persona().lorebook;
+        const names = props.worlds();
+        const named = (name: Data) => ({ id: name, label: text`${name}` });
+        const gone = linked === NO_WORLD || names.includes(linked) ? [] : [named(linked)];
+        return [{ id: NO_WORLD, label: text`None` }, ...gone, ...names.map(named)];
+    };
+    return (
+        <Stack>
+            <Row>
+                <Avatar
+                    label={text`Image`}
+                    of={{ images: [{ url: persona().thumbnail, still: null }], collage: false }}
+                    animated
+                />
+                <Stack>
+                    <Field label={text`Name`}>
+                        <TextField
+                            value={persona().name}
+                            onChange={(name) => {
+                                const trimmed = name.trim();
+                                return trimmed === '' || trimmed === persona().name
+                                    ? undefined
+                                    : edit({ name: trimmed });
                             }}
+                        />
+                    </Field>
+                    <Field label={text`Title`} help={text`Shown beside the name; display only.`}>
+                        <TextField
+                            value={persona().title}
+                            onChange={(title) => (title === persona().title ? undefined : edit({ title }))}
+                        />
+                    </Field>
+                    <Row>
+                        <Show
+                            when={inUseAtTop()}
+                            fallback={
+                                <Button
+                                    label={text`Use`}
+                                    icon="check"
+                                    tone="primary"
+                                    onPress={() => props.send('personas.use', { avatar: persona().avatar })}
+                                />
+                            }
                         >
-                            <For each={SORT_ORDERS}>
-                                {(order) => <option value={order}>{t(SORT_LABELS[order])}</option>}
-                            </For>
-                        </select>
-                        <button
-                            type="button"
-                            class="menu_button menu_button_icon"
-                            title={t('Smaller thumbnails')}
-                            disabled={steppedSize(1) === undefined}
-                            onClick={() => stepColumns(1)}
-                        >
-                            <i class="fa-solid fa-minus" />
-                        </button>
-                        <button
-                            type="button"
-                            class="menu_button menu_button_icon"
-                            title={t('Larger thumbnails')}
-                            disabled={steppedSize(-1) === undefined}
-                            onClick={() => stepColumns(-1)}
-                        >
-                            <i class="fa-solid fa-plus" />
-                        </button>
-                    </div>
-                    <div class="personas-list" ref={(element: HTMLDivElement) => (list = element)}>
-                        <For each={shown()}>{(persona) => <Row persona={persona} />}</For>
-                    </div>
-                </div>
-                <div class="personas-open-column">
-                    <Show when={opened()}>{(persona) => <Editor persona={persona()} />}</Show>
-                </div>
-            </div>
-        </div>
+                            <Badge text={text`In use`} />
+                        </Show>
+                        <Button label={text`Change the image`} icon="image" iconOnly onPress={changeImage} />
+                        <Button label={text`Crop the image`} icon="crop" iconOnly onPress={crop} />
+                    </Row>
+                </Stack>
+            </Row>
+            <Field label={text`Description`}>
+                <TextEditor
+                    value={persona().description}
+                    syntax="prompt"
+                    placeholder={text`Example: [{{user}} is a 28-year-old Romanian cat girl.]`}
+                    onChange={(description) =>
+                        description === persona().description ? undefined : edit({ description })
+                    }
+                />
+            </Field>
+            <Show when={tokens()}>{(count) => <Note text={text`~${count()} tokens`} />}</Show>
+            <Field label={text`Position`}>
+                <Select
+                    value={String(persona().position)}
+                    options={POSITION_OPTIONS}
+                    onChange={(position) => edit({ position: Number(position) as Fields['position'] & number })}
+                />
+            </Field>
+            <Show when={persona().position === POSITIONS.atDepth}>
+                <Row>
+                    <Field label={text`Depth`}>
+                        <NumberField
+                            value={persona().depth}
+                            min={0}
+                            max={9999}
+                            step={1}
+                            onChange={(depth) => edit({ depth })}
+                        />
+                    </Field>
+                    <Field label={text`Role`}>
+                        <Select
+                            value={String(persona().role)}
+                            options={ROLE_OPTIONS}
+                            onChange={(role) => edit({ role: Number(role) as Fields['role'] & number })}
+                        />
+                    </Field>
+                </Row>
+            </Show>
+            <Row>
+                <Field label={text`Persona Lore`}>
+                    <Picker
+                        value={persona().lorebook}
+                        options={worldOptions()}
+                        onChange={(lorebook) => edit({ lorebook })}
+                    />
+                </Field>
+                <Show when={persona().lorebook !== NO_WORLD}>
+                    <Button
+                        label={text`Open the persona’s world`}
+                        icon="world"
+                        iconOnly
+                        onPress={() => props.openWorld(persona().lorebook)}
+                    />
+                </Show>
+            </Row>
+        </Stack>
+    );
+}
+
+function NameDialog(props: { title: Text; value: Data; onDone: (name: string | null) => Promise<void> }) {
+    const [name, setName] = createSignal<string>(props.value);
+    return (
+        <Dialog
+            title={props.title}
+            onClose={() => void props.onDone(null)}
+            actions={[
+                <Button
+                    label={text`Save`}
+                    icon="save"
+                    tone="primary"
+                    onPress={() => {
+                        if (name().trim() === '') throw text`Give it a name.`;
+                        return props.onDone(name().trim());
+                    }}
+                />,
+                <Button label={text`Cancel`} onPress={() => props.onDone(null)} />,
+            ]}
+        >
+            <TextField
+                label={text`Name`}
+                value={name()}
+                onChange={(typed) => {
+                    setName(typed);
+                }}
+            />
+        </Dialog>
+    );
+}
+
+function Confirm(props: {
+    title: Text;
+    question: Text;
+    confirm: Text;
+    tone?: 'danger' | undefined;
+    onDone: (confirmed: boolean) => Promise<void>;
+}) {
+    return (
+        <Dialog
+            title={props.title}
+            onClose={() => void props.onDone(false)}
+            actions={[
+                <Button
+                    label={props.confirm}
+                    icon={props.tone === 'danger' ? 'delete' : 'copy'}
+                    tone={props.tone ?? 'primary'}
+                    onPress={() => props.onDone(true)}
+                />,
+                <Button label={text`Cancel`} onPress={() => props.onDone(false)} />,
+            ]}
+        >
+            <Note text={props.question} />
+        </Dialog>
     );
 }

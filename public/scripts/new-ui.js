@@ -7,8 +7,8 @@ import { isText, textString } from '../../packages/protocol/src/text.js';
 import { recentHistoryOldPage } from './recent-history.js';
 import { attributeMessagesToPersona } from './personas.js';
 import { adjustCrop } from './popup.js';
-import { expandText, personaScope, promptTextPorts } from './text-box-editor.js';
 import { ensureImageFormatSupported } from './utils.js';
+import { countWithConnection } from './tokenizers.js';
 import { clearOpenChat, mayLeaveChat, openChatOwner, uncoverSheld } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { forgetViewSession } from './view-state.js';
@@ -103,13 +103,10 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
         recentHistory: recentHistoryOldPage,
         personas: {
             crop: (image, crop) => adjustCrop(image, crop),
-            imageFile: file => ensureImageFormatSupported(file),
+            // An Upload is a File: only the kit's chooseFiles makes one.
+            imageFile: async file => /** @type {any} */ (await ensureImageFormatSupported(/** @type {any} */ (file))),
             attributeMessages: attributeMessagesToPersona,
-            textPorts(persona) {
-                const ports = promptTextPorts({ kind: 'notes', scope: personaScope(persona) });
-                return { ...ports, count: host => ports.count(host, { draft: true }) };
-            },
-            expand: (state, changed, persona) => void expandText({ text: state.read(), kind: 'notes', macros: true, state, changed, scope: personaScope(() => persona) }),
+            countTokens: async text => (await countWithConnection([text])).counts[0] ?? null,
         },
         containers: {
             backgroundLayer: element('bg1'),

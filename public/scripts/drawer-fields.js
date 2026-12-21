@@ -14,7 +14,6 @@ export const DRAWER_FIELDS = Object.freeze({
     'background/animated_thumbnails': { element: 'setting_background_animated_thumbnails' },
     'background/sort_order': { element: 'setting_background_sort_order' },
     'persona/sort_order': { element: 'setting_persona_sort_order' },
-    'persona/tile_size': { element: 'setting_persona_tile_size' },
     'amount_gen': { element: 'amount_gen', block: 'amount_gen_block', counter: 'amount_gen_counter', group: 'response_length' },
     'text/streaming': { element: 'streaming_textgenerationwebui', block: 'streaming_textgenerationwebui_block', group: 'response_length' },
     'kobold/streaming': { element: 'streaming_kobold', block: 'streaming_kobold_block', group: 'response_length' },

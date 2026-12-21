@@ -290,13 +290,6 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
 }
 
 /**
- * The open chat's macro scope with `persona` as `{{user}}`.
- * @param {() => string} persona returns the persona's current avatar
- * @returns {() => import('./macro-values.js').MacroScope}
- */
-export const personaScope = persona => () => ({ ...deps.macroScope(), persona: persona() });
-
-/**
  * Opens `text` in the expanded editor; macros fill from `scope` (default: the open chat's).
  * @param {object} options
  * @param {string} options.text

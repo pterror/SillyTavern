@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { cardFieldEditor, chatBox, openInfoTab, personasPage, testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
+import { cardFieldEditor, chatBox, openInfoTab, testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
 
 /**
  * Opens the Seraphina chat and sends `text` as a user message.
@@ -95,30 +95,6 @@ async function movedBoxes(root) {
 }
 
 /**
- * Holds responses to /api/** requests whose pathname is in `paths` until `release()`.
- * @param {import('@playwright/test').Page} page
- * @param {string[]} paths
- */
-async function holdAnswers(page, paths) {
-    /** @type {import('@playwright/test').Route[]} */
-    const held = [];
-    let holding = true;
-    const hold = (/** @type {import('@playwright/test').Route} */ route) => {
-        if (holding && paths.includes(new URL(route.request().url()).pathname)) held.push(route);
-        else void route.fallback();
-    };
-    await page.route('**/api/**', hold);
-    return {
-        held,
-        async release() {
-            holding = false;
-            await Promise.all(held.splice(0).map(route => route.continue()));
-            await page.unroute('**/api/**', hold);
-        },
-    };
-}
-
-/**
  * Asserts that holding Ctrl/Meta, which shows `button[data-keys]` in `toolbar`, moves no box under `root`.
  * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').Locator} root
@@ -140,30 +116,6 @@ async function expectHoldingKeysMovesNothing(page, root, toolbar) {
     expect(await movedBoxes(root)).toEqual([]);
     if (await page.locator('.commandCheatsheet:popover-open').count()) await page.keyboard.press('Escape');
     await expect(page.locator('.commandCheatsheet:popover-open')).toHaveCount(0);
-}
-
-/**
- * Asserts that a `.token-count` update in `slot` moves no box under `root`: types into the focused editor with the
- * `save` response held, then releases it.
- * @param {import('@playwright/test').Page} page
- * @param {import('@playwright/test').Locator} root
- * @param {string} save request pathname to hold
- * @param {import('@playwright/test').Locator} slot contains the `.token-count`
- */
-async function expectCountChangeMovesNothing(page, root, save, slot) {
-    await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.insertText('A lantern.');
-    await expect(slot.locator('.token-count')).not.toHaveAttribute('aria-busy', { timeout: 10000 });
-    const answers = await holdAnswers(page, [save]);
-    await page.keyboard.insertText(' It burns all night.');
-    await expect(slot.locator('.token-count')).toHaveAttribute('aria-busy');
-    await keepSettledBoxes(root);
-    await expect.poll(() => answers.held.length, { timeout: 10000 }).toBeGreaterThan(0);
-    const before = await slot.locator('.token-count').textContent();
-    await answers.release();
-    await expect(slot.locator('.token-count')).not.toHaveAttribute('aria-busy', { timeout: 10000 });
-    await expect(slot.locator('.token-count')).not.toHaveText(before ?? '');
-    expect(await movedBoxes(root)).toEqual([]);
 }
 
 test.describe('editors: no layout shift', () => {
@@ -197,16 +149,5 @@ test.describe('editors: no layout shift', () => {
         await page.keyboard.insertText('Held.');
         await page.keyboard.press('ControlOrMeta+a');
         await expectHoldingKeysMovesNothing(page, page.locator('#rm_ch_create_block'), bar);
-    });
-
-    test('when .persona-description-box .token-count updates', async ({ page }) => {
-        await page.locator('#rail [data-command="page.open.personas"]').click();
-        const personas = personasPage(page);
-        await personas.locator('.persona-row').first().click();
-        await expect(personas.locator('.persona-row').first()).toHaveClass(/persona-in-use/);
-        const box = personas.locator('.persona-description-box');
-        await box.locator('.fa-pencil').click();
-        await box.locator('.cm-content').focus();
-        await expectCountChangeMovesNothing(page, personas, '/api/tokenizers/count', box.locator('.text_box_count'));
     });
 });

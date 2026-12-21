@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
-import type { NameStyles, Named } from '@st/protocol/name-styles';
+import type { NameStyles } from '@st/protocol/name-styles';
+import type { Data } from '@st/protocol/text';
 
 // Acts on a chat tab's chat (`@st/tabs`): the persona in use is a setting, resolved within the tab's level range.
 export const PAGE: PageSpec = { id: 'personas', actsOnChat: true };
@@ -17,34 +18,31 @@ export const POSITIONS = { inPrompt: 0, topOfNote: 2, bottomOfNote: 3, atDepth: 
 export const ROLES = { system: 0, user: 1, assistant: 2 } as const;
 export const DEFAULT_DEPTH = 2;
 export const SORT_ORDERS = ['az', 'za'] as const;
-// Minimum tile width in CSS pixels; the list fits as many columns as its width allows. Unset: one column.
-export const TILE_SIZE = { min: 80, max: 480 } as const;
 
 export type SortOrder = (typeof SORT_ORDERS)[number];
 
-export type Options = { sortOrder: SortOrder; tileSize: number | null };
+export type Options = { sortOrder: SortOrder };
 
-export const OPTION_FIELDS = ['sortOrder', 'tileSize'] as const;
+export const OPTION_FIELDS = ['sortOrder'] as const;
 // The setting each option is stored as (settings.js).
 export const OPTION_SETTINGS = {
     sortOrder: 'persona/sort_order',
-    tileSize: 'persona/tile_size',
 } as const satisfies Record<(typeof OPTION_FIELDS)[number], string>;
 // The setting holding the persona in use (settings.js).
 export const IN_USE_SETTING = 'persona';
 
-// `avatar`: the persona's key, which is its image file name. `preview`: `description` with name macros expanded for the
-// tab, `{{user}}` being this persona. `image`, `thumbnail`: URLs.
+// `avatar`: the persona's key, which is its image file name. `thing`: the entity id its name style is stored under.
+// `image`, `thumbnail`: URLs.
 export type Persona = {
     avatar: string;
-    name: Named;
-    title: string;
-    description: string;
-    preview: string;
+    name: Data;
+    thing: string;
+    title: Data;
+    description: Data;
     position: number;
     depth: number;
     role: number;
-    lorebook: string;
+    lorebook: Data;
     thumbnail: string;
     image: string;
     crop: Crop | null;
@@ -106,17 +104,12 @@ export const actions = {
     'personas.upload': v.union([v.object({ name, description: v.optional(v.string(), '') }), v.object({ avatar })]),
     'personas.edit': v.object({ avatar, fields }),
     'personas.duplicate': v.object({ avatar }),
-    'personas.delete': v.object({ avatar }),
+    'personas.delete': v.object({ avatars: v.pipe(v.array(avatar), v.minLength(1)) }),
     'personas.crop': v.object({ avatar, crop: v.nullable(crop) }),
     // `open`: persona to show; null shows the one in use.
     'personas.view': v.object({ open: v.nullable(avatar) }),
-    // Sets options at the range's top level, like a setting edit; `tileSize: null` unsets it.
-    'personas.options': v.partial(
-        v.object({
-            sortOrder: v.picklist(SORT_ORDERS),
-            tileSize: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(TILE_SIZE.min), v.maxValue(TILE_SIZE.max))),
-        }),
-    ),
+    // Sets options at the range's top level, like a setting edit.
+    'personas.options': v.partial(v.object({ sortOrder: v.picklist(SORT_ORDERS) })),
     // Creates a persona from a character's image and name with `description`, overwriting one made from it before.
     'personas.fromCharacter': v.object({ character: avatar, description: v.string() }),
     // Outcome: a `Backup`.

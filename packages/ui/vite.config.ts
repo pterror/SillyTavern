@@ -6,7 +6,7 @@ import { kit } from '@st/kit/vite';
 // The modules on the kit's JSX: the settings pages and the surfaces other features moved ahead of their pages. Their
 // tests (`test/`) mount them from outside, as this package does, so they stay on Solid's JSX.
 const APP = [
-    /\/packages\/features\/(settings\/page|presets\/page|tabs\/page-kit|usage-stats\/page|help\/page|tags\/page|activations\/page|character-editor\/page|name-styles\/page|backgrounds\/page|recent-history\/page)\/(?!test\/)/,
+    /\/packages\/features\/(settings\/page|presets\/page|tabs\/page-kit|usage-stats\/page|help\/page|tags\/page|activations\/page|character-editor\/page|name-styles\/page|backgrounds\/page|personas\/page|recent-history\/page)\/(?!test\/)/,
 ];
 // The modules that turn a wire Text back into a Text: the page's client, and this package's kit context.
 const WIRE = [/\/packages\/page\/src\/client\.ts$/, /\/packages\/ui\/src\/kit-root\.tsx$/];

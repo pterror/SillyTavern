@@ -394,7 +394,42 @@ export async function pasteInto(content, data) {
  * The visible Personas page.
  * @param {import('@playwright/test').Page} page
  */
-export const personasPage = page => page.locator('.page-tab[data-page="personas"]:not([hidden]) .personas-page');
+export const personasPage = page => page.locator('.page-tab[data-page="personas"]:not([hidden])');
+
+/**
+ * The Personas page's picture grid.
+ * @param {import('@playwright/test').Locator} personas the page
+ */
+export const personaGrid = personas => personas.getByRole('grid', { name: 'Personas', exact: true });
+
+/**
+ * The grid's cell of `avatar`; the grid draws only the rows in view.
+ * @param {import('@playwright/test').Locator} personas the page
+ * @param {string} avatar
+ */
+export const personaCell = (personas, avatar) => personaGrid(personas).locator(`[data-item="${avatar}"]`);
+
+/**
+ * Opens the menu of `avatar`'s cell (the "More" cell after it) and presses `action`.
+ * @param {import('@playwright/test').Locator} personas the page
+ * @param {string} avatar
+ * @param {string} action
+ */
+export async function personaAction(personas, avatar, action) {
+    await personaCell(personas, avatar).locator('xpath=following-sibling::*[1]').click();
+    await personas.page().getByRole('menu').getByRole('menuitem', { name: action, exact: true }).click();
+}
+
+/**
+ * Opens `avatar` in the editor beside the grid without using it, and waits for the editor to show `name`.
+ * @param {import('@playwright/test').Locator} personas the page
+ * @param {string} avatar
+ * @param {string} name
+ */
+export async function editPersona(personas, avatar, name) {
+    await personaAction(personas, avatar, 'Edit');
+    await expect(personas.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(name);
+}
 
 /**
  * Opens the Personas page from the rail, runs `act`, then reselects the previously selected tab. If that tab was an
@@ -422,52 +457,59 @@ export async function inPersonasPage(page, act) {
 }
 
 /**
- * Creates a persona with the Personas page's Create button; does not put it in use.
+ * Creates a persona with the Personas page's New persona button; does not put it in use.
  * @param {import('@playwright/test').Page} page
  * @param {string} name unique among personas
  * @returns {Promise<string>} the persona's avatar
  */
 export async function createPersona(page, name) {
     return inPersonasPage(page, async (personas) => {
-        await personas.locator('.personas-tools button', { hasText: 'Create' }).click();
-        await page.locator('dialog[open] .popup-input').first().fill(name);
-        await page.locator('dialog[open] .popup-button-ok').click();
-        const row = personas.locator('.persona-row', { has: page.locator('.persona-name', { hasText: new RegExp(`^${name}$`) }) });
-        await expect(row).toHaveCount(1);
-        return /** @type {string} */ (await row.getAttribute('data-avatar'));
+        await personas.getByRole('button', { name: 'New persona', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'New persona', exact: true });
+        await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+        const cell = personaGrid(personas).locator('[data-item]').filter({ has: page.locator('[data-part=title]', { hasText: new RegExp(`^${name}$`) }) });
+        await expect(cell).toHaveCount(1);
+        return /** @type {string} */ (await cell.getAttribute('data-item'));
     });
 }
 
 /**
- * Puts the persona in use with `.persona-use`, at the level the Personas page's level range selects.
+ * Puts the persona in use with a press on its cell, at the level the Personas page's level range selects.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
 export async function usePersona(page, avatar) {
     await inPersonasPage(page, async (personas) => {
-        const row = personas.locator(`.persona-row[data-avatar="${avatar}"]`);
-        await row.click();
-        await expect(personas.locator(`.persona-editor[data-avatar="${avatar}"]`)).toBeVisible();
-        const use = personas.locator('.persona-editor .persona-use');
-        if (await use.count() > 0) await use.click();
-        await expect(row).toHaveClass(/persona-in-use/);
+        await personaCell(personas, avatar).click();
+        await expect(personaCell(personas, avatar)).toHaveAttribute('aria-current', 'true');
     });
 }
 
 /**
- * The name and description in each avatar's `.persona-row`, in `avatars` order; null for an avatar without a row.
+ * The name and description of each avatar's persona as its editor shows them, in `avatars` order; null for an avatar
+ * the grid doesn't list.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} avatars
  * @returns {Promise<({ name: string, description: string } | null)[]>}
  */
 export async function personaRows(page, avatars) {
     return inPersonasPage(page, async (personas) => {
-        await expect(personas.locator('.persona-row').first()).toBeVisible();
-        return personas.locator('.persona-row').evaluateAll((rows, avatars) => avatars.map((avatar) => {
-            const row = rows.find(r => r.getAttribute('data-avatar') === avatar);
-            if (!row) return null;
-            return { name: row.querySelector('.persona-name .named')?.textContent ?? '', description: row.querySelector('.persona-description')?.textContent ?? '' };
-        }), avatars);
+        await expect(personaGrid(personas).locator('[data-item]').first()).toBeVisible();
+        /** @type {({ name: string, description: string } | null)[]} */
+        const rows = [];
+        for (const avatar of avatars) {
+            const cell = personaCell(personas, avatar);
+            if (await cell.count() === 0) {
+                rows.push(null);
+                continue;
+            }
+            const name = (await cell.locator('[data-part=title]').textContent()) ?? '';
+            await editPersona(personas, avatar, name);
+            const description = (await personas.getByRole('textbox', { name: 'Description', exact: true }).textContent()) ?? '';
+            rows.push({ name, description });
+        }
+        return rows;
     });
 }
 

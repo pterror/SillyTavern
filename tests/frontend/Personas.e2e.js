@@ -1,13 +1,16 @@
 import { test, expect } from './fixtures.js';
-import { createPersona, personasPage, testSetup, windowTabs } from './frontent-test-utils.js';
+import { createPersona, editPersona, personaAction, personaCell, personaGrid, personasPage, testSetup, windowTabs } from './frontent-test-utils.js';
 
 const SERAPHINA = 'default_Seraphina.png';
 
 /** @param {import('@playwright/test').Page} page */
 const tabs = windowTabs;
 
-/** @param {import('@playwright/test').Page} page */
-const dialog = page => page.locator('dialog.popup[open]');
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ */
+const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
 
 /** @param {import('@playwright/test').Page} page */
 async function openSeraphina(page) {
@@ -21,29 +24,27 @@ async function openSeraphina(page) {
 /** @param {import('@playwright/test').Page} page */
 async function openPersonas(page) {
     await page.locator('#rail [data-command="page.open.personas"]').click();
-    await expect(personasPage(page)).toBeVisible();
+    await expect(personaGrid(personasPage(page))).toBeVisible();
 }
 
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
-const row = (page, avatar) => personasPage(page).locator(`.persona-row[data-avatar="${avatar}"]`);
-
-/** @param {import('@playwright/test').Page} page */
-const editor = page => personasPage(page).locator('.persona-editor');
+const cell = (page, avatar) => personaCell(personasPage(page), avatar);
 
 /**
- * Opens the persona row, then clicks .persona-use, which sets it at the top level of the range.
+ * Uses the persona with a press on its cell, which states it at the top level of the range.
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
 async function use(page, avatar) {
-    await row(page, avatar).click();
-    await expect(editor(page)).toHaveAttribute('data-avatar', avatar);
-    await editor(page).locator('.persona-use').click();
-    await expect(row(page, avatar)).toHaveClass(/persona-in-use/);
+    await cell(page, avatar).click();
+    await expect(cell(page, avatar)).toHaveAttribute('aria-current', 'true');
 }
+
+/** @param {import('@playwright/test').Page} page */
+const nameField = page => personasPage(page).getByRole('textbox', { name: 'Name', exact: true });
 
 /**
  * name1: the user name the chat tab sends as.
@@ -52,40 +53,56 @@ async function use(page, avatar) {
 const sentAs = page => page.evaluate(async () => (await import('/scripts/app-selection-state.js')).name1);
 
 /**
- * Moves .settings_level_to to `level`, which must be one of the slider's .settings_level_label.
+ * Moves the page's upper level thumb to `level`, one of the stops of its level range.
  * @param {import('@playwright/test').Page} page
  * @param {string} level
  */
 async function topHandleAt(page, level) {
-    const levels = await personasPage(page).locator('.settings_level_label').evaluateAll(labels => labels.map(label => label.getAttribute('data-level')));
+    const range = personasPage(page).locator('[data-kit="level-range"]');
+    const levels = await range.locator('[data-stop]').evaluateAll(stops => stops.map(stop => stop.getAttribute('data-stop')));
     const position = levels.indexOf(level);
     expect(position, `${level} among ${levels}`).not.toBe(-1);
-    await personasPage(page).locator('.settings_level_to').evaluate((input, value) => {
-        /** @type {HTMLInputElement} */ (input).value = String(value);
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-    }, position);
-    await expect(personasPage(page).locator(`.settings_level_label[data-level="${level}"]`)).toHaveClass(/settings_level_in_range/);
+    const thumb = range.getByRole('slider', { name: 'Narrowest level', exact: true });
+    const now = Number(await thumb.getAttribute('aria-valuenow'));
+    await thumb.focus();
+    // Each step is sent on its own; the next waits until the server has taken it (the range is no longer busy).
+    for (let step = now; step !== position;) {
+        await thumb.press(position > step ? 'ArrowRight' : 'ArrowLeft');
+        step += Math.sign(position - step);
+        await expect(thumb).toHaveAttribute('aria-valuenow', String(step));
+        await expect(range).not.toHaveAttribute('aria-busy', 'true');
+    }
+}
+
+/**
+ * Replaces the text of `field` with `typed` and commits it by moving focus on.
+ * @param {import('@playwright/test').Locator} field
+ * @param {string} typed
+ */
+async function retype(field, typed) {
+    await field.click();
+    await field.press('ControlOrMeta+a');
+    await field.page().keyboard.insertText(typed);
+    await field.press('Tab');
 }
 
 test.describe('personas page', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('row click opens a persona without using it; .persona-use sets name1', async ({ page }) => {
+    test('Edit opens a persona without using it; a press on its cell uses it and sets name1', async ({ page }) => {
         await openSeraphina(page);
         const ann = await createPersona(page, 'Ann');
         await openPersonas(page);
         await expect(tabs(page).last()).toHaveText('Personas');
         await expect(personasPage(page).getByRole('combobox', { name: 'Chat tab', exact: true })).toHaveValue(/Seraphina/);
-        await row(page, ann).click();
-        await expect(row(page, ann)).toHaveClass(/persona-open/);
-        await expect(row(page, ann)).not.toHaveClass(/persona-in-use/);
-        await expect(editor(page).locator('.persona-name')).toHaveText('Ann');
-        await editor(page).locator('.persona-use').click();
-        await expect(row(page, ann)).toHaveClass(/persona-in-use/);
+        await editPersona(personasPage(page), ann, 'Ann');
+        await expect(cell(page, ann)).not.toHaveAttribute('aria-current', 'true');
+        await use(page, ann);
+        await expect(nameField(page)).toHaveValue('Ann');
         await expect.poll(() => sentAs(page)).toBe('Ann');
     });
 
-    test('.persona-use sets the persona at the top level; .personas-unset reverts to the level below', async ({ page }) => {
+    test('a press sets the persona at the top level; Unset persona reverts to the level below', async ({ page }) => {
         await openSeraphina(page);
         const bo = await createPersona(page, 'Bo');
         const cy = await createPersona(page, 'Cy');
@@ -94,52 +111,55 @@ test.describe('personas page', () => {
 
         await topHandleAt(page, 'chat');
         await use(page, cy);
-        await expect(personasPage(page).locator('.personas-in-use-level .settings_level_name[data-level="chat"]')).toHaveText('Chat');
+        await expect(personasPage(page).getByText(/is in use, stated at/)).toContainText('Chat');
         await expect.poll(() => sentAs(page)).toBe('Cy');
 
-        await personasPage(page).locator('.personas-unset').click();
-        await expect(row(page, bo)).toHaveClass(/persona-in-use/);
+        await personasPage(page).getByRole('button', { name: 'Unset persona', exact: true }).click();
+        await expect(cell(page, bo)).toHaveAttribute('aria-current', 'true');
         await expect.poll(() => sentAs(page)).toBe('Bo');
     });
 
-    test('keeps an edited description and the open page across reload', async ({ page }) => {
+    test('keeps an edited description and the open persona across reload', async ({ page }) => {
         const di = await createPersona(page, 'Di');
         await openPersonas(page);
         await use(page, di);
-        const box = editor(page).locator('.persona-description-box');
-        await box.locator('.fa-pencil').click();
-        await page.keyboard.insertText('Di is {{user}}.');
-        await box.locator('.fa-check').click();
-        await expect(row(page, di).locator('.persona-description')).toHaveText('Di is Di.');
+        await retype(personasPage(page).getByRole('textbox', { name: 'Description', exact: true }), 'Di is {{user}}.');
 
         await page.reload();
         await testSetup.awaitST({ page });
-        await expect(personasPage(page)).toBeVisible();
-        await expect(editor(page).locator('.persona-description-box .text_box_view')).toContainText('Di is');
+        await expect(personaGrid(personasPage(page))).toBeVisible();
+        await expect(nameField(page)).toHaveValue('Di');
+        await expect(personasPage(page).getByRole('textbox', { name: 'Description', exact: true })).toHaveText('Di is {{user}}.');
     });
 
     test('renames, duplicates and deletes a persona', async ({ page }) => {
         const ed = await createPersona(page, 'Ed');
         await openPersonas(page);
-        await row(page, ed).click();
-        await expect(editor(page)).toHaveAttribute('data-avatar', ed);
-        await editor(page).locator('button[title="Rename the persona"]').click();
-        await dialog(page).locator('.popup-input').fill('Edda');
-        await dialog(page).locator('.popup-button-ok').click();
-        await expect(row(page, ed).locator('.persona-name')).toHaveText('Edda');
+        await editPersona(personasPage(page), ed, 'Ed');
+        await retype(nameField(page), 'Edda');
+        await expect(cell(page, ed).locator('[data-part=title]')).toHaveText('Edda');
 
-        await editor(page).locator('button[title="Duplicate the persona"]').click();
-        await dialog(page).locator('.popup-button-ok').click();
-        await expect(personasPage(page).locator('.persona-row', { hasText: 'Edda' })).toHaveCount(2);
-        // Duplicate opens the copy.
-        await expect(editor(page)).not.toHaveAttribute('data-avatar', ed);
-        await expect(editor(page).locator('.persona-name')).toHaveText('Edda');
+        const named = personaGrid(personasPage(page)).locator('[data-item]').filter({ has: page.locator('[data-part=title]', { hasText: /^Edda$/ }) });
+        await personaAction(personasPage(page), ed, 'Duplicate…');
+        await dialog(page, 'Duplicate persona').getByRole('button', { name: 'Duplicate', exact: true }).click();
+        await expect(named).toHaveCount(2);
 
-        await row(page, ed).click();
-        await expect(editor(page)).toHaveAttribute('data-avatar', ed);
-        await editor(page).locator('button[title="Delete the persona"]').click();
-        await dialog(page).locator('.popup-button-ok').click();
-        await expect(row(page, ed)).toHaveCount(0);
-        await expect(personasPage(page).locator('.persona-row', { hasText: 'Edda' })).toHaveCount(1);
+        await personaAction(personasPage(page), ed, 'Delete…');
+        await dialog(page, 'Delete personas').getByRole('button', { name: 'Delete', exact: true }).click();
+        await expect(cell(page, ed)).toHaveCount(0);
+        await expect(named).toHaveCount(1);
+    });
+
+    test('deletes the picked personas together', async ({ page }) => {
+        const fay = await createPersona(page, 'Fay');
+        const gus = await createPersona(page, 'Gus');
+        await openPersonas(page);
+        await cell(page, fay).click({ modifiers: ['ControlOrMeta'] });
+        await cell(page, gus).click({ modifiers: ['ControlOrMeta'] });
+        await expect(personasPage(page).getByRole('status').filter({ hasText: '2 selected' })).toBeVisible();
+        await personasPage(page).getByRole('button', { name: 'Delete…', exact: true }).click();
+        await dialog(page, 'Delete personas').getByRole('button', { name: 'Delete', exact: true }).click();
+        await expect(cell(page, fay)).toHaveCount(0);
+        await expect(cell(page, gus)).toHaveCount(0);
     });
 });

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { test, expect } from './fixtures.js';
-import { createPersona, inPersonasPage, personaRows, testSetup } from './frontent-test-utils.js';
+import { createPersona, editPersona, inPersonasPage, personaRows, testSetup } from './frontent-test-utils.js';
 
 const IMAGE = path.join(process.cwd(), '..', 'default', 'content', 'user-default.png');
 const MEMBER = 'default_Seraphina.png';
@@ -124,13 +124,12 @@ test.describe('cross-tab sync', () => {
         const avatar = await createPersona(page, 'Recorded');
         const other = await anotherTab(page);
         await inPersonasPage(page, async (personas) => {
-            await personas.locator(`.persona-row[data-avatar="${avatar}"]`).click();
-            await expect(personas.locator('.persona-editor')).toHaveAttribute('data-avatar', avatar);
-            const box = personas.locator('.persona-description-box');
-            await box.locator('.fa-pencil').click();
+            await editPersona(personas, avatar, 'Recorded');
+            const description = personas.getByRole('textbox', { name: 'Description', exact: true });
+            await description.click();
             await page.keyboard.insertText('Written in the first tab');
-            await box.locator('.fa-check').click();
-            await expect(personas.locator(`.persona-row[data-avatar="${avatar}"] .persona-description`)).toHaveText('Written in the first tab');
+            await description.press('Tab');
+            await expect.poll(async () => (await personaRows(page, [avatar]))[0]?.description).toBe('Written in the first tab');
         });
 
         await expect.poll(async () => (await personaRows(other, [avatar]))[0]?.description, { timeout: 10000 }).toBe('Written in the first tab');

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { createPersona, inPersonasPage, testSetup } from './frontent-test-utils.js';
+import { createPersona, inPersonasPage, personaCell, testSetup } from './frontent-test-utils.js';
 import { deleteWorld, makeCharacter, makeWorld, worldsPane } from './worlds.js';
 
 /**
@@ -35,18 +35,19 @@ test.describe('world links', () => {
         }, before);
         const persona = await createPersona(page, 'Linked persona');
         await inPersonasPage(page, async (personas) => {
-            await personas.locator(`.persona-row[data-avatar="${persona}"]`).click();
-            await personas.locator('.persona-editor .persona-use').click();
-            await expect(personas.locator(`.persona-row[data-avatar="${persona}"]`)).toHaveClass(/persona-in-use/);
-            await personas.locator('.persona-lorebook').selectOption(before);
-            await expect(personas.locator('.persona-lorebook')).toHaveValue(before);
+            await personaCell(personas, persona).click();
+            await expect(personaCell(personas, persona)).toHaveAttribute('aria-current', 'true');
+            const lore = personas.getByRole('combobox', { name: 'Persona Lore', exact: true });
+            await lore.fill(before);
+            await page.locator(`[id="${await lore.getAttribute('aria-controls')}"]`).getByRole('option', { name: before, exact: true }).click();
+            await expect(lore).toHaveValue(before);
         });
         await renameCurrentWorld(page, after);
         await expect.poll(() => page.evaluate(async () => {
             const { chat_metadata } = await import('/scripts/chat-state.js');
             return [String($('#character_world').val()), chat_metadata.world_info];
         })).toEqual([after, after]);
-        await expect.poll(() => inPersonasPage(page, personas => personas.locator('.persona-lorebook').inputValue())).toBe(after);
+        await expect.poll(() => inPersonasPage(page, personas => personas.getByRole('combobox', { name: 'Persona Lore', exact: true }).inputValue())).toBe(after);
         const stored = await page.evaluate(async (avatar) => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');
             const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });

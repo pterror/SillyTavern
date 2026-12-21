@@ -17,7 +17,6 @@ export const { SETTINGS, PLACES } = collect([
     packages_features_backgrounds_settings.BACKGROUND_SORT_ORDER,
     packages_features_personas_settings.PERSONA,
     packages_features_personas_settings.PERSONA_SORT_ORDER,
-    packages_features_personas_settings.PERSONA_TILE_SIZE,
     packages_features_settings_settings.SETTINGS_PANEL_RANGE,
     packages_features_settings_settings.PANELS,
     packages_features_settings_settings.AI_RESPONSE,

@@ -8,7 +8,6 @@ import {
     POSITIONS,
     ROLES,
     SORT_ORDERS,
-    TILE_SIZE,
     VIEW,
 } from './protocol.ts';
 import type {
@@ -25,6 +24,7 @@ import type {
 import { defineFeature, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 import type { NameStyles } from '@st/protocol/name-styles';
+import type { Data } from '@st/protocol/text';
 
 // Settings level range, broadest first, using the settings feature's level names.
 export type Range = { from: string; to: string };
@@ -79,8 +79,6 @@ export type Ports = {
         // a refusal reason, or null on success.
         write(context: ViewContext, range: Range, change: StoredOptions): Promise<string | null>;
     };
-    // Each `text` with name macros expanded for the tab, `{{user}}` being its `persona`.
-    filledNames(context: ViewContext, texts: { persona: string; text: string }[]): Promise<string[]>;
     // Fallback name when the persona in use has none.
     username(user: User): Promise<string | null>;
     // The tab's settings level range, as set by its level slider.
@@ -88,7 +86,7 @@ export type Ports = {
     nameStylesOf(context: ViewContext, view: string, things: string[]): Promise<NameStyles>;
 };
 
-export type StoredOptions = { sortOrder?: unknown; tileSize?: unknown };
+export type StoredOptions = { sortOrder?: unknown };
 
 export { OPTION_FIELDS };
 OPTION_FIELDS satisfies readonly (keyof StoredOptions)[];
@@ -103,10 +101,6 @@ function optionsOf(stored: StoredOptions): Options {
         sortOrder: (SORT_ORDERS as readonly unknown[]).includes(stored.sortOrder)
             ? (stored.sortOrder as SortOrder)
             : 'az',
-        tileSize:
-            typeof stored.tileSize === 'number' && Number.isFinite(stored.tileSize)
-                ? Math.min(TILE_SIZE.max, Math.max(TILE_SIZE.min, Math.round(stored.tileSize)))
-                : null,
     };
 }
 
@@ -167,21 +161,16 @@ export function personasFeature(ports: Ports) {
         ]);
         const { open } = stateOf(context.session);
         const options = optionsOf(stored);
-        const ordered = sorted(personas, options.sortOrder);
-        const previews = await ports.filledNames(
-            context,
-            ordered.map(({ avatar, record }) => ({ persona: avatar, text: record.description })),
-        );
-        const list: Persona[] = ordered.map(({ avatar, record, thing }, i) => ({
+        const list: Persona[] = sorted(personas, options.sortOrder).map(({ avatar, record, thing }) => ({
             avatar,
-            name: { thing, text: record.name, labelKind: 'name' },
-            title: record.title,
-            description: record.description,
-            preview: previews[i] ?? record.description,
+            name: record.name as Data,
+            thing,
+            title: record.title as Data,
+            description: record.description as Data,
             position: record.position,
             depth: record.depth,
             role: record.role,
-            lorebook: record.lorebook,
+            lorebook: record.lorebook as Data,
             image: images[avatar]?.url ?? '',
             thumbnail: images[avatar]?.thumbnail ?? '',
             crop: images[avatar]?.crop ?? null,
@@ -288,10 +277,11 @@ export function personasFeature(ports: Ports) {
                 if (!found) return missing;
                 return made(context, await ports.images.copy(context.user, avatar, null), { ...found.record });
             },
-            'personas.delete': async (context, { avatar }) => {
-                if (!(await find(context.user, avatar))) return missing;
-                await ports.write(context, { delete: [avatar] });
-                await ports.images.remove(context.user, avatar);
+            'personas.delete': async (context, { avatars }) => {
+                const known = new Set((await ports.personas(context.user)).map((p) => p.avatar));
+                if (!avatars.every((avatar) => known.has(avatar))) return missing;
+                await ports.write(context, { delete: avatars });
+                for (const avatar of avatars) await ports.images.remove(context.user, avatar);
                 return changed;
             },
             'personas.crop': async (context, { avatar, crop }) =>
@@ -301,10 +291,7 @@ export function personasFeature(ports: Ports) {
                 return { changed: [VIEW] };
             },
             'personas.options': async (context, change) => {
-                const stated: StoredOptions = {
-                    ...(change.sortOrder === undefined ? {} : { sortOrder: change.sortOrder }),
-                    ...(change.tileSize === undefined ? {} : { tileSize: change.tileSize ?? undefined }),
-                };
+                const stated: StoredOptions = change.sortOrder === undefined ? {} : { sortOrder: change.sortOrder };
                 return atTop(context, (range) => ports.options.write(context, range, stated), { changed: [VIEW] });
             },
             'personas.fromCharacter': async (context, { character, description }) => {
