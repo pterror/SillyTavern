@@ -10,6 +10,7 @@
         "./compiled": "./src/compiled.ts",
         "./host": "./src/host.ts",
         "./jsx-runtime": "./src/jsx-runtime.ts",
+        "./old-classes": "./test/old-classes.ts",
         "./style.css": "./src/style.css",
         "./testing": "./src/testing.ts",
         "./jsx-dev-runtime": "./src/jsx-runtime.ts",

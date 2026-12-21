@@ -18,7 +18,10 @@ export default defineConfig({
     test: {
         name: 'ui',
         environment: 'happy-dom',
-        setupFiles: [path.resolve(import.meta.dirname, 'test/popovers.ts')],
+        setupFiles: [
+            path.resolve(import.meta.dirname, 'test/popovers.ts'),
+            path.resolve(import.meta.dirname, 'test/kit-classes.ts'),
+        ],
         dir: path.resolve(import.meta.dirname, '..'),
         include: [
             '{ui,page}/{src,test}/**/*.test.{ts,tsx}',
