@@ -141,8 +141,9 @@ export async function listAdd(page, text) {
  * @param {{ rejected?: boolean }} [options]
  */
 export async function listDelete(page, index, options) {
-    await rowAction(greetingRow(page, index), 'Delete from card');
-    await operate(page, () => page.locator('[data-kit=dialog]').filter({ hasText: 'Delete this greeting from the card?' }).getByRole('button', { name: 'Delete' }).click(), options);
+    const row = typeof index === 'number' ? greetingRow(page, index) : await rowWithText(page, index);
+    await rowAction(row, 'Delete from card');
+    await operate(page, () => row.locator('[data-kit=status]').filter({ hasText: 'Delete this greeting from the card?' }).getByRole('button', { name: 'Delete' }).click(), options);
 }
 
 /**

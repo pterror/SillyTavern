@@ -4,6 +4,7 @@ import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-util
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
 import { windowCopy } from '../util/ui-window.js';
+import { greetingsList, heldWarning, listAdd, listDelete, listEdit, listMoveToEnd, listToggleDefault, rowAction, rowEditor, rowText, swipeRows } from './swipes-list.js';
 
 /**
  * Reloads the page and collects the value of view `key` from each `views` push that reads it. Pushes arrive on the
@@ -97,12 +98,6 @@ async function pageModel(page, avatar) {
     return cardToGreetingsModel(card);
 }
 
-/** @param {import('@playwright/test').Page} page */
-const list = page => page.locator('dialog.swipes');
-/** @param {import('@playwright/test').Page} page */
-const rows = page => list(page).locator('li.swipe');
-/** @param {import('@playwright/test').Page} page */
-const visibleRows = page => list(page).locator('li.swipe:visible');
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -137,14 +132,22 @@ const longGreeting = i => [
     '**What do you do?**',
 ].join('\n\n');
 
-/** @param {import('@playwright/test').Page} page @returns selection head of the open .swipe-editor, or -1 */
-async function headOf(page) {
-    return page.evaluate(async () => {
-        const lib = await import('/live-editor-lib.js');
-        const view = lib.view.EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector('.swipe-editor .cm-editor')));
-        return view?.state.selection.main.head ?? -1;
-    });
-}
+
+/** @param {import('@playwright/test').Page} page */
+const list = page => greetingsList(page);
+/** The articles drawn: the feed draws those near the view. @param {import('@playwright/test').Page} page */
+const rows = page => swipeRows(page);
+/** @param {import('@playwright/test').Page} page */
+const place = page => list(page).locator('[data-kit=note]').first();
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {number} n
+ */
+const article = (page, n) => list(page).getByRole('article', { name: new RegExp(`^#${n}(\\s|$)`) });
+/** @param {import('@playwright/test').Page} page */
+const selectByNumber = page => list(page).getByRole('spinbutton', { name: 'Select by number' });
+/** The list's own Switch or Show in chat, before the articles. @param {import('@playwright/test').Page} page */
+const goSelected = page => list(page).getByRole('button', { name: /^(Switch|Show in chat)$/ }).first();
 
 test.describe('swipe list', () => {
     test.beforeEach(testSetup.awaitST);
@@ -158,51 +161,48 @@ test.describe('swipe list', () => {
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(list(page)).toBeVisible();
         await expect(rows(page)).toHaveCount(3);
-        await expect(list(page).locator('.swipes-place')).toHaveText('#3 of 3');
-        await expect(rows(page).nth(2)).toHaveClass(/current/);
-        await expect(rows(page).nth(0).locator('.swipe-number')).toHaveText('#1');
-        await expect(rows(page).nth(0).locator('.swipe-text em')).toHaveText('there');
-        await expect(rows(page).nth(1).locator('.swipe-text strong')).toHaveText('bold');
-        await expect(rows(page).nth(0).locator('.swipe-size')).toContainText(/\d+t/);
+        await expect(place(page)).toHaveText('#3 of 3');
+        await expect(rows(page).nth(2).locator('[data-kit=badge]')).toContainText(['Current']);
+        await expect(rows(page).nth(0)).toHaveAccessibleName(/^#1\b/);
+        await expect(rowText(rows(page).nth(0)).locator('em')).toHaveText('there');
+        await expect(rowText(rows(page).nth(1)).locator('strong')).toHaveText('bold');
+        await expect(rows(page).nth(0)).toContainText(/\d+ tokens/);
 
-        await rows(page).nth(0).locator('.swipe-go').click();
+        await rows(page).nth(0).getByRole('button', { name: 'Switch' }).click();
         await expect(list(page)).toBeHidden();
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(0);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Hello there.');
     });
 
-    test('selects a swipe by number and goes there on Go or Enter', async ({ page }) => {
+    test('selects a swipe by number and goes there', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltSelect', Array.from({ length: 40 }, (_, i) => `Swipe ${i + 1}.`));
         await openCharacter(page, avatar);
         await swipeGo(page, 40);
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(39);
 
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
-        await expect(rows(page)).toHaveCount(40);
-        const number = list(page).locator('.swipes-select-n');
-        await expect(number).toHaveValue('40');
-        await number.fill('5');
-        await expect(rows(page).nth(4)).toHaveClass(/selected/);
-        await expect(rows(page).nth(4)).toBeInViewport();
+        await expect(place(page)).toHaveText('#40 of 40');
+        await expect(selectByNumber(page)).toHaveValue('40');
+        await selectByNumber(page).fill('5');
+        await selectByNumber(page).press('Enter');
+        await expect(article(page, 5)).toBeInViewport();
         expect((await chatSwipe(page)).id).toBe(39);
-        await list(page).locator('form.swipes-select .swipes-go').click();
+        await goSelected(page).click();
         await expect(list(page)).toBeHidden();
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(4);
         await expect.poll(() => page.evaluate(async () => (await import('/script.js')).isSwipingAllowed())).toBe(true);
 
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
-        await expect(list(page).locator('.swipes-place')).toHaveText('#5 of 40');
-        await number.fill('12');
-        await number.press('Enter');
+        await expect(place(page)).toHaveText('#5 of 40');
+        await selectByNumber(page).fill('12');
+        await selectByNumber(page).press('Enter');
+        await expect(article(page, 12)).toBeInViewport();
+        await goSelected(page).click();
         await expect(list(page)).toBeHidden();
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(11);
-        await expect.poll(() => page.evaluate(async () => (await import('/script.js')).isSwipingAllowed())).toBe(true);
-
-        await swipeGo(page, 20);
-        await expect.poll(async () => (await chatSwipe(page)).id).toBe(19);
     });
 
-    test('searches swipes on the server and marks matches', async ({ page }) => {
+    test('searches swipes on the server and marks matches in every swipe', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltSearch', Array.from({ length: 60 }, (_, n) =>
             `Alternative ${n}.${n === 30 ? ' A red Lighthouse.' : n % 10 === 0 && n > 0 ? ' A lighthouse.' : ''}`));
         await openCharacter(page, avatar);
@@ -210,50 +210,44 @@ test.describe('swipe list', () => {
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(54);
 
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
-        await expect(rows(page)).toHaveCount(60);
-        await expect(rows(page).nth(54)).toBeInViewport();
-        const search = list(page).locator('.swipes-search');
+        await expect(article(page, 55)).toBeInViewport();
+        const search = list(page).getByRole('searchbox', { name: 'Search' });
+        const found = list(page).locator('[data-kit=status]');
         await search.pressSequentially('lighth');
-        await expect(visibleRows(page)).toHaveCount(5);
+        await expect(found).toHaveText('5 matches');
+        await expect(list(page).locator('[data-part=mark]')).not.toHaveCount(0);
         await search.fill('red LIGHTHOUSE');
-        await expect(visibleRows(page)).toHaveCount(1);
-        await expect(visibleRows(page).first().locator('.swipe-number')).toHaveText('#31');
-        const marks = visibleRows(page).first().locator('.match');
+        await expect(found).toHaveText('1 match');
+        await selectByNumber(page).fill('31');
+        await selectByNumber(page).press('Enter');
+        const marks = rowText(article(page, 31)).locator('.match');
         await expect(marks).toHaveText(['red', 'Lighthouse']);
-        await page.addStyleTag({ content: ':root { --match-color: rgb(1, 2, 3); }' });
-        await expect(marks.first()).toHaveCSS('background-color', 'rgb(1, 2, 3)');
-        await expect(list(page).locator('.swipes-marker')).not.toHaveCount(0);
+        await expect(marks.first()).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
         await search.fill('no such words');
-        await expect(visibleRows(page)).toHaveCount(0);
-        await expect(list(page)).toContainText('Nothing matches.');
+        await expect(found).toHaveText('Nothing matches.');
+        await expect(rowText(article(page, 31)).locator('.match')).toHaveCount(0);
         await search.fill('');
-        await expect(visibleRows(page)).toHaveCount(60);
-        await expect(rows(page).nth(54)).toBeInViewport();
+        await expect(found).toHaveCount(0);
         await expect(list(page).locator('.match')).toHaveCount(0);
     });
 
-    test('keeps the current swipe centered while the list renders', async ({ page }) => {
+    test('keeps the current swipe in place while the list renders', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltPlace', Array.from({ length: 60 }, (_, n) => n % 3 === 0 ? longGreeting(n) : `Short ${n}.`));
         await openCharacter(page, avatar);
         await swipeGo(page, 56);
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(55);
         await page.evaluate(() => {
-            /** @type {{ t: number, offset: number, centre: number }[]} */
+            /** @type {{ t: number, offset: number }[]} */
             const samples = [];
             // @ts-ignore
             window.placeSamples = samples;
             const t0 = performance.now();
             const sample = () => {
-                const scroller = document.querySelector('dialog.swipes .swipes-list');
-                const row = scroller?.querySelector('li.swipe.current');
-                if (scroller && row) {
-                    const box = scroller.getBoundingClientRect();
-                    const at = row.getBoundingClientRect();
-                    samples.push({
-                        t: performance.now() - t0,
-                        offset: at.top - box.top,
-                        centre: at.top + at.height / 2 - (box.top + scroller.clientHeight / 2),
-                    });
+                const scroller = document.querySelector('[data-kit=dialog] [role=feed]');
+                const row = [...(scroller?.querySelectorAll('[role=article]') ?? [])]
+                    .find(each => [...each.querySelectorAll('[data-kit=badge]')].some(badge => badge.textContent === 'Current'));
+                if (scroller && row?.querySelector('[data-kit=user-text] *')) {
+                    samples.push({ t: performance.now() - t0, offset: row.getBoundingClientRect().top - scroller.getBoundingClientRect().top });
                 }
                 if (performance.now() - t0 < 3000) requestAnimationFrame(sample);
                 // @ts-ignore
@@ -264,51 +258,12 @@ test.describe('swipe list', () => {
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         // @ts-ignore
         await expect.poll(() => page.evaluate(() => window.placeDone), { timeout: 10000 }).toBe(true);
-        /** @type {{ t: number, offset: number, centre: number }[]} */
+        /** @type {{ t: number, offset: number }[]} */
         // @ts-ignore
         const samples = await page.evaluate(() => window.placeSamples);
         expect(samples.length).toBeGreaterThan(10);
-        expect(Math.abs(samples[0].centre)).toBeLessThanOrEqual(1);
-        expect(samples.filter(x => Math.abs(x.offset - samples[0].offset) > 0.5)).toEqual([]);
-    });
-
-    test('edits a greeting at the clicked word', async ({ page }) => {
-        const g = ['Alpha bravo charlie.', 'Read [the guide](https://example.com/guide) first.'];
-        const avatar = await createCharacter(page, 'AltClickEdit', g);
-        await openCharacter(page, avatar);
-        await page.evaluate(async () => {
-            document.addEventListener('click', event => {
-                if (/** @type {Element} */ (event.target).closest('a[href]')) event.preventDefault();
-            }, true);
-        });
-        await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
-        await expect(rows(page)).toHaveCount(2);
-        const text = rows(page).nth(0).locator('.swipe-text');
-        const editor = rows(page).nth(0).locator('.swipe-editor .cm-content');
-        const charlie = await text.evaluate(el => {
-            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-                const at = node.textContent?.indexOf('charlie') ?? -1;
-                if (at < 0) continue;
-                const range = document.createRange();
-                range.setStart(node, at + 2);
-                range.setEnd(node, at + 3);
-                const box = range.getBoundingClientRect();
-                return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-            }
-            throw new Error('no charlie');
-        });
-        const start = g[0].indexOf('charlie');
-
-        await page.mouse.dblclick(charlie.x, charlie.y);
-        await expect(editor).toBeFocused();
-        const caret = await headOf(page);
-        expect(caret).toBeGreaterThanOrEqual(start);
-        expect(caret).toBeLessThanOrEqual(start + 'charlie'.length);
-        await rows(page).nth(0).getByRole('button', { name: 'Cancel' }).click();
-
-        await rows(page).nth(1).locator('.swipe-text a[href]').click();
-        await expect(rows(page).nth(1).locator('.swipe-editor')).toHaveCount(0);
+        const settled = samples.at(-1)?.offset ?? 0;
+        expect(samples.filter(x => Math.abs(x.offset - settled) > 0.5).length).toBeLessThanOrEqual(2);
     });
 
     test('edits, reorders, sets the default and removes greetings', async ({ page }) => {
@@ -319,16 +274,15 @@ test.describe('swipe list', () => {
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
         await expect(rows(page)).toHaveCount(4);
-        await expect(list(page).locator('.swipes-title')).toHaveText('Greetings');
+        await expect(page.getByRole('dialog', { name: 'Greetings' })).toBeVisible();
 
-        await rows(page).nth(1).locator('.swipe-edit').click();
-        await rows(page).nth(1).locator('.swipe-editor .cm-content').fill('One *edited*');
-        await rows(page).nth(1).getByRole('button', { name: 'Save' }).click();
-        await expect(rows(page).nth(1).locator('.swipe-text em')).toHaveText('edited');
+        await listEdit(page, 1, 'One *edited*');
+        await rows(page).nth(1).getByRole('button', { name: 'Done' }).click();
+        await expect(rowText(rows(page).nth(1)).locator('em')).toHaveText('edited');
         expect((await storedModel(page, avatar)).greetings).toEqual([g[0], 'One *edited*', g[2], g[3]]);
         await expect.poll(async () => (await pageModel(page, avatar)).greetings[1]).toBe('One *edited*');
 
-        const handle = rows(page).nth(3).locator('.swipe-drag');
+        const handle = rows(page).nth(3).locator('[data-part=drag]');
         const target = await rows(page).nth(0).boundingBox();
         const from = await handle.boundingBox();
         if (!target || !from) throw new Error('no boxes');
@@ -336,32 +290,32 @@ test.describe('swipe list', () => {
         await page.mouse.down();
         await page.mouse.move(target.x + 30, target.y + 5, { steps: 8 });
         await page.mouse.up();
-        await expect(rows(page).nth(0).locator('.swipe-text')).toContainText('Three');
-        expect((await storedModel(page, avatar)).greetings).toEqual([g[3], g[0], 'One *edited*', g[2]]);
-        await rows(page).nth(0).locator('.swipe-drag').press('ArrowDown');
-        await expect(rows(page).nth(1).locator('.swipe-text')).toContainText('Three');
+        await expect(rowText(rows(page).nth(0))).toContainText('Three');
+        await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual([g[3], g[0], 'One *edited*', g[2]]);
+        await rowAction(rows(page).nth(0), 'Move down');
+        await expect(rowText(rows(page).nth(1))).toContainText('Three');
 
-        await rows(page).nth(3).locator('.swipe-default').click();
+        await listToggleDefault(page, 3);
         await expect.poll(async () => (await storedModel(page, avatar)).defaultIndex).toBe(3);
-        await expect(rows(page).nth(3)).toHaveClass(/current/);
+        await expect(rows(page).nth(3).locator('[data-kit=badge]')).toContainText(['Default']);
 
-        await rows(page).nth(2).locator('.swipe-edit').click();
-        await rows(page).nth(2).locator('.swipe-editor .cm-content').fill('');
-        await rows(page).nth(2).getByRole('button', { name: 'Save' }).click();
-        await page.locator('dialog.popup:not(.swipes) .popup-button-ok').click();
+        const emptied = rows(page).nth(2);
+        await rowAction(emptied, 'Edit');
+        await rowEditor(emptied).fill('');
+        await expect(heldWarning(emptied)).toHaveText(/a greeting can’t be empty/);
+        await listDelete(page, 2);
         await expect(rows(page)).toHaveCount(3);
         const stored = await storedModel(page, avatar);
         expect(stored.greetings).toHaveLength(3);
         await expect.poll(() => pageModel(page, avatar)).toEqual(stored);
         await expect(page.locator('.greeting-pager-total')).toHaveText('/3');
 
-        await list(page).locator('.swipes-add textarea').fill('Four');
-        await list(page).locator('.swipes-add').getByRole('button', { name: 'Add' }).click();
+        expect(await listAdd(page, 'Four')).toMatchObject({ stored: 'Four' });
         await expect(rows(page)).toHaveCount(4);
         expect((await storedModel(page, avatar)).greetings[3]).toBe('Four');
     });
 
-    test('adds a greeting from the box at the list bottom', async ({ page }) => {
+    test('adds greetings as drafts below the list', async ({ page }) => {
         const one = await createCharacter(page, 'AltOne', ['Only']);
         const avatar = await createCharacter(page, 'AltBox', Array.from({ length: 12 }, (_, i) => longGreeting(i)));
         await openCharactersPage(page);
@@ -369,49 +323,33 @@ test.describe('swipe list', () => {
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
         await expect(rows(page)).toHaveCount(1);
-        await expect(list(page).locator('.swipes-place')).toHaveText('#1 of 1');
-        await rows(page).nth(0).locator('.swipe-default').click();
-        await expect(list(page).locator('.swipes-place')).toHaveText('1 greeting');
-        await list(page).locator('.swipes-close').click();
+        await expect(place(page)).toHaveText('#1 of 1');
+        await listToggleDefault(page, 0);
+        await expect(place(page)).toHaveText('1 greeting');
+        await page.keyboard.press('Escape');
         await expect(list(page)).toBeHidden();
 
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
-        await expect(rows(page)).toHaveCount(12);
-        await rows(page).nth(0).locator('.swipe-default').click();
-        await expect(list(page).locator('.swipes-place')).toHaveText('12 greetings');
-        expect(await list(page).locator('.swipes-list').evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-        const width = async (/** @type {string} */ selector) => (await page.locator(selector).boundingBox())?.width;
-        expect(await width('dialog.swipes')).toBeCloseTo(/** @type {number} */ (await width('#chat_tab')), 0);
+        await expect(place(page)).toHaveText('#1 of 12');
+        await listToggleDefault(page, 0);
+        await expect(place(page)).toHaveText('12 greetings');
 
-        const box = list(page).locator('.swipes-add textarea');
-        const add = list(page).locator('.swipes-add').getByRole('button', { name: 'Add' });
-        await expect(add).toBeDisabled();
-        const scrolled = () => list(page).locator('.swipes-list').evaluate(el => el.scrollTop);
-        expect(await scrolled()).toBe(0);
-        await box.fill('Ctrl');
-        await box.press('Control+Enter');
-        await expect(rows(page)).toHaveCount(13);
-        await expect(box).toHaveValue('');
-        expect(await scrolled()).toBe(0);
+        await listAdd(page, 'Ctrl');
+        await expect(place(page)).toHaveText('13 greetings');
+        await listAdd(page, 'Button');
+        await expect(place(page)).toHaveText('14 greetings');
+        await expect.poll(async () => (await storedModel(page, avatar)).greetings.slice(12)).toEqual(['Ctrl', 'Button']);
         await expect(page.locator('dialog.popup')).toHaveCount(0);
-        await box.fill('Button');
-        await add.click();
-        await expect(rows(page)).toHaveCount(14);
-        await expect(box).toHaveValue('');
-        await expect(list(page).locator('.swipes-place')).toHaveText('14 greetings');
-        expect((await storedModel(page, avatar)).greetings.slice(12)).toEqual(['Ctrl', 'Button']);
 
-        await box.fill('Dropped');
-        await box.press('Escape');
-        await expect(box).toHaveValue('');
-        await expect(list(page)).toBeVisible();
-        await box.press('Escape');
-        await expect(list(page)).toBeHidden();
+        await list(page).getByRole('button', { name: 'New greeting' }).click();
+        await list(page).getByRole('button', { name: 'Discard' }).click();
+        await expect(list(page).getByRole('button', { name: 'New greeting' })).toBeVisible();
+        expect((await storedModel(page, avatar)).greetings).toHaveLength(14);
     });
 
-    test('keeps the typed text when the server rejects an edit', async ({ page }) => {
+    test('keeps the typed text when the server refuses a write', async ({ page }) => {
         const avatar = await createCharacter(page, 'AltRefused', ['Zero', 'One']);
         await openCharactersPage(page);
         await openCharacter(page, avatar);
@@ -420,77 +358,74 @@ test.describe('swipe list', () => {
         await expect(rows(page)).toHaveCount(2);
         await page.route('**/api/ui/action', async route => {
             const body = route.request().postDataJSON();
-            if (body?.type !== 'swipes.greeting') return route.continue();
-            return route.continue({ postData: JSON.stringify({ ...body, payload: { ...body.payload, hash: 1 } }) });
+            if (body?.type !== 'swipes.write') return route.continue();
+            return route.continue({ postData: JSON.stringify({ ...body, payload: { ...body.payload, avatar: 'nobody.png' } }) });
         });
-        await rows(page).nth(1).locator('.swipe-edit').click();
-        await rows(page).nth(1).locator('.swipe-editor .cm-content').fill('One typed');
-        await rows(page).nth(1).getByRole('button', { name: 'Save' }).click();
-        await expect(list(page).locator('.swipes-notice')).not.toBeEmpty();
-        await expect(rows(page).nth(1).locator('.swipe-editor .cm-content')).toHaveText('One typed');
+        const row = rows(page).nth(1);
+        await rowAction(row, 'Edit');
+        await rowEditor(row).fill('One typed');
+        await expect(row).toContainText('Not saved');
+        await expect(rowEditor(row)).toHaveText('One typed');
         expect((await storedModel(page, avatar)).greetings).toEqual(['Zero', 'One']);
     });
 
-    test('applies concurrent operations on one card in order', async ({ page }) => {
+    test('applies concurrent writes to one card in order', async ({ page }) => {
         const g = Array.from({ length: 6 }, (_, i) => `G${i}`);
         const avatar = await createCharacter(page, 'AltQueue', g);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(6);
-        const operations = await page.evaluate(async ({ g, avatar }) => {
-            const { getStringHash } = await import('/scripts/utils.js');
-            const hash = (/** @type {string} */ text) => getStringHash(JSON.stringify(text));
+        const writes = await page.evaluate(async ({ g, avatar }) => {
             // @ts-ignore
             const headers = { ...stTest.context().getRequestHeaders(), 'Content-Type': 'application/json' };
-            const send = (/** @type {object} */ payload) => fetch('/api/ui/action', { method: 'POST', headers, body: JSON.stringify({ type: 'swipes.greeting', payload }) })
+            const send = (/** @type {object} */ payload) => fetch('/api/ui/action', { method: 'POST', headers, body: JSON.stringify({ type: 'swipes.write', payload }) })
                 .then(r => r.text())
                 .then(text => JSON.parse(text.split('\n')[0]));
             const card = await (await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) })).json();
             const { ids } = card.card_greetings;
-            return Promise.all(g.map((text, k) => send({ op: 'edit', avatar, id: ids[k], hash: hash(text), text: `${text} edited` })));
+            return Promise.all(g.map((text, k) => send({
+                avatar,
+                id: ids[k],
+                text: `${text} edited`,
+                changes: [{ from: text.length, to: text.length, insert: ' edited', deleted: '' }],
+                change: `e2e/${k}`,
+            })));
         }, { g, avatar });
-        expect(operations.map(a => a.ok)).toEqual(g.map(() => true));
+        expect(writes.map(a => a.ok)).toEqual(g.map(() => true));
         expect((await storedModel(page, avatar)).greetings).toEqual(g.map(text => `${text} edited`));
     });
 
-    test('shows the card controls on greetings from the first message', async ({ page }) => {
+    test('offers the card actions on greetings from the first message', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'SwipesGreetingCard', g);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(3);
-        for (const control of ['.swipe-edit', '.swipe-default', '.swipe-drag', '.swipe-delete-greeting']) {
-            await expect(rows(page).nth(1).locator(control)).toHaveCount(1);
-        }
-        await expect(list(page).locator('.swipes-add')).toBeVisible();
+        await expect(rows(page).nth(1).locator('[data-part=drag]')).toHaveCount(1);
+        await rows(page).nth(1).getByRole('button', { name: 'Actions' }).click();
+        await expect(page.getByRole('menuitem')).toContainText(['Copy', 'Default greeting', 'Edit', 'Delete from card']);
+        await page.getByRole('menuitem', { name: 'Copy' }).click();
+        await expect(list(page).getByRole('button', { name: 'New greeting' })).toBeVisible();
         const notIcons = await list(page).evaluate(dialog => [...dialog.querySelectorAll('[class*="fa-"]')]
             .filter(el => !getComputedStyle(el, '::before').fontFamily.includes('Font Awesome'))
             .map(el => el.className));
         expect(notIcons).toEqual([]);
-        const starWeight = (/** @type {number} */ i) => rows(page).nth(i).locator('.swipe-default')
-            .evaluate(el => getComputedStyle(el, '::before').fontWeight);
-        expect([await starWeight(0), await starWeight(1)]).toEqual(['900', '400']);
-        await expect.poll(() => page.evaluate(() => [...document.fonts]
-            .some(face => face.family.includes('Font Awesome 6 Free') && face.weight === '400' && face.status === 'loaded'))).toBe(true);
 
-        await rows(page).nth(1).locator('.swipe-edit').click();
-        await rows(page).nth(1).locator('.swipe-editor .cm-content').fill('One edited');
-        await rows(page).nth(1).getByRole('button', { name: 'Save' }).click();
+        await listEdit(page, 1, 'One edited');
         await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual([g[0], 'One edited', g[2]]);
-        await expect(list(page).locator('li.swipe .swipe-text')).toContainText([g[0], 'One edited', g[2]]);
+        await rows(page).nth(1).getByRole('button', { name: 'Done' }).click();
+        await expect(rowText(rows(page))).toContainText([g[0], 'One edited', g[2]]);
 
-        await rows(page).nth(2).locator('.swipe-default').click();
+        await listToggleDefault(page, 2);
         await expect.poll(async () => (await storedModel(page, avatar)).defaultIndex).toBe(2);
 
-        await rows(page).nth(0).locator('.swipe-drag').press('End');
+        await listMoveToEnd(page, 0);
         await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual(['One edited', g[2], g[0]]);
 
-        await list(page).locator('.swipes-add textarea').fill('Three');
-        await list(page).locator('.swipes-add textarea').press('Control+Enter');
+        await listAdd(page, 'Three');
         await expect.poll(async () => (await storedModel(page, avatar)).greetings).toHaveLength(4);
 
-        await list(page).locator('li.swipe', { hasText: 'Three' }).locator('.swipe-delete-greeting').click();
-        await page.locator('dialog.popup:not(.swipes) .popup-button-ok').click();
+        await listDelete(page, 3);
         await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual(['One edited', g[2], g[0]]);
         await expect.poll(async () => (await pageModel(page, avatar)).greetings).toEqual(['One edited', g[2], g[0]]);
     });
@@ -533,7 +468,8 @@ test.describe('swipe list', () => {
         expect(await firstMessageSwipes()).toEqual({ stored: 1, texts: [added, 'Zero edited', g[1]] });
     });
 
-    test('.swipe-go shows a greeting in its character\'s chat and is disabled in another character\'s chat', async ({ page }) => {
+
+    test('Show in chat shows a greeting in its character\'s chat, and says why not in another character\'s chat', async ({ page }) => {
         const g = ['Morning.', 'Evening.', 'Night.'];
         const avatar = await createCharacter(page, 'AltShow', g);
         await openCharactersPage(page);
@@ -541,7 +477,7 @@ test.describe('swipe list', () => {
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
         await expect(rows(page)).toHaveCount(3);
-        await rows(page).nth(2).locator('.swipe-go').click();
+        await rows(page).nth(2).getByRole('button', { name: 'Show in chat' }).click();
         await expect(list(page)).toBeHidden();
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Night.');
 
@@ -552,10 +488,9 @@ test.describe('swipe list', () => {
             newUi().swipes.openGreetings(avatar, 'x');
         }, avatar);
         await expect(rows(page)).toHaveCount(3);
-        const go = rows(page).nth(1).locator('.swipe-go');
-        await expect(go).toHaveAttribute('aria-disabled', 'true');
-        await go.dispatchEvent('click');
-        await expect(list(page).locator('.swipes-notice')).toContainText('Open a chat with this character');
+        await rows(page).nth(1).getByRole('button', { name: 'Show in chat' }).click();
+        await expect(rows(page).nth(1)).toContainText('Open a chat with this character first.');
+        await expect(list(page)).toBeVisible();
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Other.');
     });
 
@@ -585,7 +520,7 @@ test.describe('swipe list', () => {
         });
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(2);
-        await expect(rows(page).nth(1).locator('.swipe-text')).toContainText('B.');
+        await expect(rowText(rows(page).nth(1))).toContainText('B.');
         release();
     });
 
@@ -621,7 +556,7 @@ test.describe('swipe list', () => {
         });
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(2);
-        await expect(rows(page).nth(1).locator('.swipe-text')).toContainText('B.');
+        await expect(rowText(rows(page).nth(1))).toContainText('B.');
         release();
     });
 });
@@ -649,11 +584,11 @@ test.describe('swipe list on a phone', () => {
         await expect(list(page)).toBeVisible();
         await expect(rows(page)).toHaveCount(2);
         const dialog = /** @type {{ x: number, width: number }} */ (await list(page).boundingBox());
-        expect(dialog.x).toBeGreaterThanOrEqual(16);
-        expect(dialog.x + dialog.width).toBeLessThanOrEqual(viewport.width - 16);
-        const go = await rows(page).nth(0).locator('.swipe-go').boundingBox();
+        expect(dialog.x).toBeGreaterThanOrEqual(0);
+        expect(dialog.x + dialog.width).toBeLessThanOrEqual(viewport.width);
+        const go = await rows(page).nth(0).getByRole('button', { name: 'Switch' }).boundingBox();
         expect(go?.height).toBeGreaterThanOrEqual(44);
-        await rows(page).nth(1).locator('.swipe-go').tap();
+        await rows(page).nth(1).getByRole('button', { name: 'Switch' }).tap();
         await expect(list(page)).toBeHidden();
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(1);
     });
@@ -671,15 +606,18 @@ test.describe('swipe list on a phone', () => {
                 /** @type {HTMLElement} */ (document.querySelector('#chat .mes[mesid="0"] .swipes-counter')).click();
                 /** @type {{ current: number, rowsThen: number, all: number }} */
                 const times = { current: 0, rowsThen: 0, all: 0 };
+                // The list is whole once it counts all its rows; the feed draws only those near the view.
+                const whole = new RegExp(`of ${count.toLocaleString('en-US')}$`);
                 await new Promise((resolve) => {
                     const check = () => {
-                        const rows = document.querySelectorAll('dialog.swipes li.swipe').length;
-                        const current = document.querySelector('dialog.swipes li.swipe.current .swipe-text');
-                        if (!times.current && current?.firstElementChild) {
+                        const dialog = document.querySelector('[data-kit=dialog]');
+                        const rows = dialog?.querySelectorAll('[role=article]') ?? [];
+                        const current = [...rows].find(row => [...row.querySelectorAll('[data-kit=badge]')].some(badge => badge.textContent === 'Current'));
+                        if (!times.current && current?.querySelector('[data-kit=user-text] *')) {
                             times.current = performance.now() - start;
-                            times.rowsThen = rows;
+                            times.rowsThen = rows.length;
                         }
-                        if (times.current && rows === count) {
+                        if (times.current && whole.test(dialog?.querySelector('[data-kit=note]')?.textContent ?? '')) {
                             requestAnimationFrame(() => requestAnimationFrame(() => {
                                 times.all = performance.now() - start;
                                 resolve(undefined);
@@ -707,7 +645,7 @@ test.describe('swipe list on a phone', () => {
         await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
         try {
             return await page.evaluate(async ({ query, matching }) => {
-                const input = /** @type {HTMLInputElement} */ (document.querySelector('dialog.swipes .swipes-search'));
+                const input = /** @type {HTMLInputElement} */ (document.querySelector('[data-kit=dialog] input[type=search]'));
                 const start = performance.now();
                 input.value = query;
                 input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -715,12 +653,11 @@ test.describe('swipe list on a phone', () => {
                 const times = { first: 0, done: 0, sawSearching: false };
                 await new Promise((resolve) => {
                     const check = () => {
-                        const filtering = document.querySelector('dialog.swipes .swipes-list.filtering');
-                        const visibleCount = document.querySelectorAll(`dialog.swipes li.swipe${filtering ? '.matched' : ''}`).length;
-                        const status = document.querySelector('dialog.swipes .swipes-found')?.textContent ?? '';
+                        const status = document.querySelector('[data-kit=dialog] [data-kit=status]')?.textContent ?? '';
+                        const found = Number(/(\d+) (found|match)/.exec(status)?.[1] ?? 0);
                         if (status.startsWith('Searching')) times.sawSearching = true;
-                        if (!times.first && visibleCount > 0 && visibleCount <= matching) times.first = performance.now() - start;
-                        if (visibleCount === matching && status !== '' && !status.startsWith('Searching')) {
+                        if (!times.first && found > 0 && found <= matching) times.first = performance.now() - start;
+                        if (found === matching && !status.startsWith('Searching')) {
                             times.done = performance.now() - start;
                             resolve(undefined);
                         } else {

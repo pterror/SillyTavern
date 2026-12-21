@@ -298,17 +298,19 @@ function List(props: {
         return move(item, side === 'before' ? { before: other.id } : { after: other.id });
     };
 
-    const [asking, setAsking] = createSignal<{ title: Text; question: Text; run: () => Promise<unknown> } | null>(null);
+    // A deletion asked about in the article it deletes: the list's dialog takes a press on another dialog for a press
+    // outside it, and closes.
+    const [asking, setAsking] = createSignal<{ id: string; question: Text; run: () => Promise<unknown> } | null>(null);
     const removeSwipe = (item: Item) => {
         const run = () => props.old.remove(mesId!, item.index);
         if (!props.old.confirmRemove()) return run();
-        setAsking({ title: text`Delete swipe`, question: text`Delete swipe #${item.index + 1}?`, run });
+        setAsking({ id: item.id, question: text`Delete swipe #${item.index + 1}?`, run });
         return undefined;
     };
     const removeGreeting = (item: Item) => {
         const { avatar, id, hash } = item.card!;
         setAsking({
-            title: text`Delete greeting`,
+            id: item.id,
             question: text`Delete this greeting from the card?`,
             run: () => greeting({ op: 'delete', avatar, id, hash }),
         });
@@ -528,6 +530,24 @@ function List(props: {
                         );
                     })()}
                 </Show>
+                <Show when={asking()?.id === item.id ? asking() : null}>
+                    {(asked) => (
+                        <Row>
+                            <Status
+                                tone="warning"
+                                text={asked().question}
+                                action={{
+                                    label: text`Delete`,
+                                    onPress: async () => {
+                                        await asked().run();
+                                        setAsking(null);
+                                    },
+                                }}
+                            />
+                            <Button label={text`Cancel`} onPress={() => void setAsking(null)} />
+                        </Row>
+                    )}
+                </Show>
                 <Row>
                     <Button label={goLabel} onPress={() => go(item)} />
                     <MenuButton label={text`Actions`} icon="more" iconOnly items={actionsOf(item)} />
@@ -639,28 +659,6 @@ function List(props: {
                             </Stack>
                         )}
                     </Show>
-                </Show>
-                <Show when={asking()}>
-                    {(asked) => (
-                        <Dialog
-                            title={asked().title}
-                            onClose={() => setAsking(null)}
-                            actions={[
-                                <Button
-                                    label={text`Delete`}
-                                    icon="delete"
-                                    tone="danger"
-                                    onPress={async () => {
-                                        await asked().run();
-                                        setAsking(null);
-                                    }}
-                                />,
-                                <Button label={text`Cancel`} onPress={() => void setAsking(null)} />,
-                            ]}
-                        >
-                            <Note text={asked().question} />
-                        </Dialog>
-                    )}
                 </Show>
             </Stack>
         </Dialog>
