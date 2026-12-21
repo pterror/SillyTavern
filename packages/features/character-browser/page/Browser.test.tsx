@@ -187,3 +187,38 @@ test('shows the chosen creator subtitle even when the card has no version', asyn
     await s.show([{ ...card, version: 'v2', auxiliary: 'character_version' }]);
     expect(subtitle.textContent).toBe('v2');
 });
+
+test('draws a folder with members as a group collage, and keeps the icon for an empty folder and the back row', async () => {
+    const s = mount();
+    const folder = (entity: string, images?: string[]): Row => ({
+        ...row(entity, entity),
+        id: `folder:${entity}`,
+        type: 'folder',
+        image: '',
+        ...(images ? { groupAvatar: { images, custom: false } } : {}),
+    });
+    await s.show([
+        folder('filled', ['/a.png', '/b.png']),
+        folder('empty'),
+        folder('none'),
+        {
+            ...row('g', 'Group'),
+            id: 'group:g',
+            type: 'group',
+            image: '',
+            groupAvatar: { images: ['/a.png', '/b.png'], custom: false },
+        },
+    ]);
+    const avatarOf = (selector: string) => s.host.querySelector(selector)!.querySelector('.avatar')!;
+    for (const selector of ['[data-folder-case="filled"]', '[data-grid="g"]']) {
+        const avatar = avatarOf(selector);
+        expect(avatar.className).toBe('avatar avatar_collage collage_2');
+        expect([...avatar.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual(['/a.png', '/b.png']);
+        expect(avatar.querySelector('.bogus_folder_icon')).toBeNull();
+    }
+    expect(avatarOf('[data-folder-case="empty"]').querySelector('.bogus_folder_icon.fa-folder-closed')).not.toBeNull();
+    expect(
+        avatarOf('[data-folder-case="none"]').querySelector('.bogus_folder_icon.fa-right-from-bracket'),
+    ).not.toBeNull();
+    expect(avatarOf('[data-folder-case="empty"]').querySelector('img')).toBeNull();
+});

@@ -925,6 +925,29 @@ export class LibraryEngine {
     }
 
     /**
+     * Gives each folder row the first characters it holds in the list's sort as `members`, so its picture is a
+     * collage built as a group's (`withMemberThumbnails`). One store read for all folders.
+     * @param {Record<string, any>[]} folders rows with `id`, a tag key
+     * @param {{ sortField?: string, sortOrder?: 'asc' | 'desc', seed?: number }} sort
+     */
+    async withFolderMembers(folders, { sortField, sortOrder, seed }) {
+        if (folders.length === 0) return folders;
+        // Tag ids as `query()` resolves them: a tag merged away stands for the tag it went into.
+        const statuses = /** @type {({ id: bigint, state: string, into?: string } | null)[]} */ (await this.store.tagStatus(folders.map(f => String(f.id))));
+        const intoKeys = [...new Set(statuses.flatMap(s => (s?.state === 'deleted' && s.into !== undefined ? [s.into] : [])))];
+        const intoIds = new Map(/** @type {any[]} */ (intoKeys.length > 0 ? await this.store.tagStatus(intoKeys) : []).map((s, i) => [intoKeys[i], s?.id ?? 0n]));
+        const tagIds = statuses.map(s => (!s ? 0n : s.state !== 'deleted' ? s.id : s.into === undefined ? 0n : intoIds.get(s.into) ?? 0n));
+        const sort = listSort(sortField, sortOrder, seed);
+        const pages = await this.store.libraryPages(tagIds.map(id => ({
+            characters: true, groups: false, count: false, offset: 0, limit: COLLAGE_MEMBERS, cap: 0, sort, allTags: [id],
+        })));
+        const ids = pages.flatMap(p => p.ids);
+        const keyOf = new Map((await this.entities(ids, NO_VALUES)).flatMap(e => (e ? [[e.id, e.key]] : [])));
+        folders.forEach((f, i) => { f.members = pages[i].ids.flatMap(id => keyOf.get(id) ?? []); });
+        return this.withMemberThumbnails(folders);
+    }
+
+    /**
      * @param {Record<string, any>[]} groups
      */
     async withMemberThumbnails(groups) {

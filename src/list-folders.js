@@ -16,7 +16,9 @@ const SCAN_BATCH = 200;
 const COUNT_CAP = 20_000;
 
 /**
- * @typedef {{ id: string, name: string, thing?: string, count: number, countApprox: boolean, open?: true }} FolderRow
+ * `members` and the thumbnails are a group row's (`LibraryEngine.withFolderMembers`): the folder's first characters in
+ * the list's sort, drawn as a group's collage.
+ * @typedef {{ id: string, name: string, thing?: string, count: number, countApprox: boolean, open?: true, members?: string[], avatar_thumbnail?: null, member_thumbnails?: Record<string, string | null>, member_thumbnails_still?: Record<string, string> }} FolderRow
  * @typedef {{ id: 'none' }} RestRow back to the "none" case
  * @typedef {FolderRow | RestRow} LeadRow
  */

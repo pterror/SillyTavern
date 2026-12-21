@@ -61,6 +61,10 @@ export function BrowserRows(props: { browser: Browser; actions?: RowActions; hos
 function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     const { t } = useUi();
     const folderBack = () => props.row.type === 'folder' && props.row.entity === 'none';
+    // A folder with members shows their collage as a group does; one without keeps the folder icon.
+    const collage = () =>
+        props.row.type === 'group' ||
+        (props.row.type === 'folder' && !folderBack() && (props.row.groupAvatar?.images.length ?? 0) > 0);
     const selected = () => props.actions?.state.selected(props.row.entity) === true;
     const choosing = () => props.actions?.state.view().selecting === true;
     // `permanent`: Ctrl, Alt, Cmd or middle button.
@@ -177,7 +181,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
             </Show>
             <div
                 class={
-                    props.row.type !== 'group'
+                    !collage()
                         ? 'avatar'
                         : props.row.groupAvatar?.images.length === 0
                           ? 'missing-avatar fa-solid fa-user-slash'
@@ -190,14 +194,14 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 <Show when={props.row.type === 'character'}>
                     <img src={props.row.image} alt={props.row.name} loading="lazy" />
                 </Show>
-                <Show when={props.row.type === 'group'}>
+                <Show when={collage()}>
                     <For each={props.row.groupAvatar?.images ?? []}>
                         {(image, index) => (
                             <img class={`img_${index() + 1}`} src={image} alt={props.row.name} loading="lazy" />
                         )}
                     </For>
                 </Show>
-                <Show when={props.row.type === 'folder'}>
+                <Show when={props.row.type === 'folder' && !collage()}>
                     <i
                         class={`bogus_folder_icon fa-solid fa-xl ${folderBack() ? 'fa-right-from-bracket fa-flip-horizontal' : props.row.open === true ? 'fa-folder-open' : 'fa-folder-closed'}`}
                         aria-hidden="true"

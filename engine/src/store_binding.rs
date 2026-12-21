@@ -2157,6 +2157,23 @@ impl Snapshot {
         })
     }
 
+    /// `libraryPage` for each query, all read from one snapshot.
+    #[napi(
+        ts_args_type = "queries: object[]",
+        ts_return_type = "Promise<{ ids: bigint[], total?: number, totalExact: boolean, more: boolean, cursor?: Buffer }[]>"
+    )]
+    pub fn library_pages<'env>(&self, env: &'env Env, queries: Vec<Object>) -> Result<Object<'env>> {
+        let qs = queries
+            .iter()
+            .map(|q| library_query_from_js(q, true))
+            .collect::<Result<Vec<_>>>()?;
+        self.reading(env, move |s| {
+            qs.iter()
+                .map(|q| s.library_page(q).map(LibraryPage))
+                .collect::<StoreResult<Vec<_>>>()
+        })
+    }
+
     #[napi(
         ts_args_type = "query: object",
         ts_return_type = "{ ids: bigint[], total?: number, totalExact: boolean, more: boolean, cursor?: Buffer }"

@@ -2006,6 +2006,12 @@ async function runQuery(request, body, { compat = true } = {}) {
         return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'Cursor is for a different sort; retry without it.' });
     }
     const leadEndsPage = lead.entities.limit === 0;
+    const relevance = sort.field === 'search';
+    await lib.withFolderMembers(lead.rows.filter(r => r.id !== 'none'), {
+        sortField: relevance ? tie?.field : sort.field,
+        sortOrder: relevance ? tie?.order : sort.order,
+        seed: relevance ? tieSeed : seed,
+    });
 
     const result = leadEndsPage && !includeTotal && !includeHidden ? { rows: [], hashRows: [] } : await lib.query({
         tags: filter.tags,

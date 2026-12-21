@@ -881,7 +881,7 @@ export function createCharacterList({
             position: listPageContext.pageOffset + index,
             ...(folder && item.open === true ? { open: true } : {}),
             count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : group ? `${members.length} ${members.length === 1 ? t`character` : t`characters`}` : '',
-            tags: folder ? [] : inlineTagView(ids, filter), groupAvatar: group ? getGroupAvatarView(item) : undefined,
+            tags: folder ? [] : inlineTagView(ids, filter), groupAvatar: group || (folder && (item.members ?? []).length > 0) ? getGroupAvatarView(item) : undefined,
             members: members.map(member => ({ thing: String(member.thing ?? ''), text: member.name, labelKind: 'name' })),
             ...rowFields?.(entity),
         };

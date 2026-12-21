@@ -206,6 +206,20 @@ describe('/query filter.folder', () => {
         expect(body.total).toBe(2 + body.rows.filter(r => r.type !== 'folder').length);
     });
 
+    test('gives each folder row its first characters in the list\'s sort, in rows and hashes', async () => {
+        await seed();
+        const filter = { folder: 'none', folderOrder: 'alphabetical' };
+        const rows = await query({ filter, sort: { field: 'name', order: 'desc' }, pageSize: 100 });
+        expect(rows.rows.slice(0, 3).map(r => r.item.members)).toEqual([['c3.png', 'c1.png'], ['c3.png', 'c2.png'], ['c4.png']]);
+        expect(Object.keys(rows.rows[0].item.member_thumbnails)).toEqual(['c3.png', 'c1.png']);
+        const res = await post('/api/characters/query', { filter: { includeGroups: true, ...filter }, sort: { field: 'name', order: 'asc' }, pageSize: 100, include: ['hashes'] });
+        const { deserializeQueryHashesBinary } = await import('../public/scripts/query-hashes-binary.js');
+        const decoded = deserializeQueryHashesBinary(await res.arrayBuffer());
+        expect(decoded.leadRows.map(r => r.members)).toEqual([['c1.png', 'c3.png'], ['c2.png', 'c3.png'], ['c4.png']]);
+        const inside = await query({ filter: { folder: 'closedA' }, pageSize: 100 });
+        expect(inside.rows[0]).toEqual({ type: 'folder', item: { id: 'none' } });
+    });
+
     test('puts folder rows ahead of the rows in hash responses', async () => {
         await seed();
         const res = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none', folderOrder: 'alphabetical' }, sort: { field: 'name', order: 'asc' }, pageSize: 4, include: ['hashes', 'total'] });
