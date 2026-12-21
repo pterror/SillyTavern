@@ -727,6 +727,30 @@
         color: var(--st-danger);
     }
 
+    /* The feed scrolls itself and draws only the articles near the view, each placed absolutely where interact's
+       layout puts it and measured at its own height. The browser's scroll anchoring is off: interact keeps what is in
+       view in place itself (its scrollBy), and both would move it twice. */
+    [data-kit='feed'] [role='feed'] {
+        position: relative;
+        block-size: 70vh;
+        overflow: auto;
+        overflow-anchor: none;
+    }
+
+    [data-kit='feed'] [role='article'] {
+        display: flex;
+        flex-direction: column;
+        gap: var(--st-space-1);
+        box-sizing: border-box;
+        padding: var(--st-space-2);
+        border-block-end: var(--st-hairline) solid var(--st-border);
+    }
+
+    [data-kit='feed'] [role='article'][data-active]:focus-visible {
+        outline: calc(var(--st-space) / 2) solid var(--st-focus);
+        outline-offset: calc(var(--st-space) / -2);
+    }
+
     /* The treegrid scrolls itself and draws only the rows in view, placed absolutely within it, each 64px (ROW_HEIGHT
        in tree-grid.tsx; a row is cut to it): it is as tall as the rows shown up to 70vh. */
     [data-kit='tree-grid'] {

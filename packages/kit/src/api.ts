@@ -411,6 +411,19 @@ export type TreeGridProps = {
     onLoadMore?: (() => void) | undefined;
 };
 /**
+ * Articles read in turn (the APG feed: a chat's messages, a message's swipes), only those near the view drawn: each
+ * named by its `title` and holding `article`, its content and its own controls. Page Down and Page Up move to the next
+ * article and the one before. `start`: the article focused first and scrolled into view as the feed opens. What is
+ * in view stays in place as articles above it are measured.
+ */
+export type FeedProps = {
+    label: Text;
+    items: readonly string[];
+    title: (id: string) => Child;
+    article: (id: string) => Child;
+    start?: string | null | undefined;
+};
+/**
  * One of several views at a time, by id: `view` draws one. Once shown, a view stays drawn while another is shown,
  * hidden, so it keeps its state (unsaved text, a caret); it goes once its id leaves `views`.
  */
@@ -598,6 +611,7 @@ export declare const Shortcut: (props: ShortcutProps) => View;
 export declare const Collection: (props: CollectionProps) => View;
 export declare const PictureGrid: (props: PictureGridProps) => View;
 export declare const TreeGrid: (props: TreeGridProps) => View;
+export declare const Feed: (props: FeedProps) => View;
 export declare const Deck: (props: DeckProps) => View;
 export declare const Tabs: (props: TabsProps) => View;
 export declare const Dialog: (props: DialogProps) => View;
