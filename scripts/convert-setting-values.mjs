@@ -21,7 +21,8 @@ tabs, devices, worlds, characters, groups, bookmarks, presets, chats and orphan 
 - world info format {0} -> {{worldInfo}}
 - background/tile_size and persona/tile_size -> theme/thumbnail_size, unless the same list states that already (the
   first of them stated wins)
-Pre-statement-list stores are skipped (convert-settings-statements.mjs does this too). Idempotent.
+Pre-statement-list stores are skipped (convert-settings-statements.mjs does this too). Idempotent. Prints each
+converted setting, then per store the counts or "nothing to convert".
 Stop the server first.`;
 
 const { values: args } = parseArgs({ options: { 'data-root': { type: 'string' }, user: { type: 'string' }, 'dry-run': { type: 'boolean' }, help: { type: 'boolean' } } });
@@ -92,20 +93,26 @@ const q = JSON.stringify;
  * @param {any} store
  * @param {string} handle
  * @param {(line: string) => void} say prints a change
+ * @returns {Promise<{ values: number, lists: number } | null>} what it converted (with `dry`, would convert); null:
+ *   the store was skipped
  */
 async function convert(store, handle, say) {
+    let values = 0;
     /**
      * @param {unknown} list
      * @param {string} label
      */
-    const converted = (list, label) => withValuesNow(list, name => say(`converted ${label} ${name}`));
+    const converted = (list, label) => withValuesNow(list, name => {
+        values++;
+        say(`${dry ? 'would convert' : 'converted'} ${label} ${name}`);
+    });
     const { lib, chats } = store;
     const user = await lib.entity(TYPE.user, handle);
     // Only o: marks the pre-statement-list format; stores converted before 26b859b34 still have b: fields until
     // restore-theme-choices.mjs removes them.
     if (user?.values.some((/** @type {any} */ v) => typeof v.field === 'string' && v.field.startsWith('o:'))) {
         console.error(`skipped store ${q(handle)} unconverted`);
-        return;
+        return null;
     }
     const actor = { user: handle, session: CONVERTER_SESSION };
 
@@ -182,7 +189,8 @@ async function convert(store, handle, say) {
         }
     }
 
-    if (dry) return;
+    const counts = { values, lists: writes.reduce((n, [, changes]) => n + changes.length, 0) + chatWrites.length };
+    if (dry) return counts;
     for (const [entity, changes] of writes) {
         /** @type {object[]} */
         const records = [];
@@ -197,6 +205,7 @@ async function convert(store, handle, say) {
         const done = await chats.mergeMetadata({ tree, at: key, set: { [field]: list }, unset: [], actor: { user: handle, session: null } });
         if (!done.ok) throw new Error(`${label}: ${done.reason}`);
     }
+    return counts;
 }
 
 const handles = (args.user ? [args.user] : fs.existsSync(dataRoot) ? fs.readdirSync(dataRoot) : []).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR))).sort();
@@ -213,7 +222,10 @@ try {
     for (const handle of handles) {
         // Prefix lines with the handle when there are several stores, like grep with several files.
         const say = (/** @type {string} */ line) => console.log(handles.length > 1 ? `${handle}: ${line}` : line);
-        await convert(await userStore({ root: path.join(dataRoot, handle) }, handle), handle, say);
+        const counts = await convert(await userStore({ root: path.join(dataRoot, handle) }, handle), handle, say);
+        if (counts === null) continue;
+        if (counts.values === 0) say('nothing to convert');
+        else say(`${dry ? 'would convert' : 'converted'} ${counts.values} setting value(s) in ${counts.lists} statement list(s)`);
     }
 } finally {
     await closeUserStores();
