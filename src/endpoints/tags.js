@@ -193,10 +193,13 @@ router.post('/backup', async (request, response) => {
             }
         }
         await writeBackpressured(response, '],"tag_map":{');
-        /** @type {{ key: string, tagIds: string[] } | null} */
+        /** @type {{ key: string, tagIds: string[], uses?: Record<string, boolean> } | null} */
         let pending = null;
         let wroteKey = false;
-        const writeEntity = async (/** @type {{ key: string, tagIds: string[] }} */ entity) => {
+        /** @type {[string, Record<string, boolean>][]} */
+        const uses = [];
+        const writeEntity = async (/** @type {{ key: string, tagIds: string[], uses?: Record<string, boolean> }} */ entity) => {
+            if (entity.uses) uses.push([entity.key, entity.uses]);
             if (!entity.tagIds.length) return;
             await writeBackpressured(response, (wroteKey ? ',' : '') + JSON.stringify(entity.key) + ':' + JSON.stringify(entity.tagIds));
             wroteKey = true;
@@ -205,6 +208,7 @@ router.post('/backup', async (request, response) => {
             for (const entity of batch) {
                 if (pending && pending.key === entity.key) {
                     for (const id of entity.tagIds) if (!pending.tagIds.includes(id)) pending.tagIds.push(id);
+                    if (entity.uses) pending.uses = { ...pending.uses, ...entity.uses };
                     continue;
                 }
                 if (pending) await writeEntity(pending);
@@ -212,6 +216,10 @@ router.post('/backup', async (request, response) => {
             }
         }
         if (pending) await writeEntity(pending);
+        await writeBackpressured(response, '},"tag_uses":{');
+        for (const [n, [key, switched]] of uses.entries()) {
+            await writeBackpressured(response, (n > 0 ? ',' : '') + JSON.stringify(key) + ':' + JSON.stringify(switched));
+        }
         await writeBackpressured(response, '}}');
     } catch (err) {
         console.error('[tags/backup] Streaming response failed mid-flight; ending the connection:', err);
@@ -451,7 +459,7 @@ router.post('/unassign', async (request, response) => {
 
 router.post('/restore', async (request, response) => {
     try {
-        const { tags, tagMap, overwrite } = request.body ?? {};
+        const { tags, tagMap, overwrite, tagUses } = request.body ?? {};
         if (!Array.isArray(tags)) {
             return response.status(400).send({ error: 'tags must be an array' });
         }
@@ -462,7 +470,11 @@ router.post('/restore', async (request, response) => {
             return response.status(400).send({ error: 'overwrite must be a boolean' });
         }
 
-        const result = await (await requestStore(request)).lib.tags.restore({ tags, tagMap, overwrite });
+        if (tagUses !== undefined && (typeof tagUses !== 'object' || tagUses === null || Array.isArray(tagUses))) {
+            return response.status(400).send({ error: 'tagUses must be an object' });
+        }
+
+        const result = await (await requestStore(request)).lib.tags.restore({ tags, tagMap, overwrite, tagUses });
 
         response.send(result);
     } catch (err) {

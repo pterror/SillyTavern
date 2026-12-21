@@ -40,10 +40,14 @@ export const FIELD = Object.freeze({
 // Character/persona field written only by name-style actions; every other write preserves it.
 export const NAME_STYLE_FIELD = '\u0001nameStyle';
 
-// Character field written only by tag-use actions (`LibraryTags.setUse`); card writes preserve it and cards never
-// carry it. JSON `{ [tag key]: boolean }`: whether the character's use of that tag is public, for each use switched
+// Character fields written only by `LibraryTags`; card writes preserve them and cards never carry them. They may name
+// tags merged away since, which reads resolve to the merge target (`LibraryTags.tagState`).
+// TAG_USES_FIELD, JSON `{ [tag key]: boolean }`: whether the character's use of that tag is public, for each use switched
 // away from its tag's default (`personal` on the tag; absent is public).
 export const TAG_USES_FIELD = '\u0001tagUses';
+// TAG_ORDER_FIELD, JSON `[tag key]`: the character's tags in the order they were assigned (export writes this order).
+// A carried tag it doesn't list comes after those it does.
+export const TAG_ORDER_FIELD = '\u0001tagOrder';
 
 export const TAG_KEY_PREFIX = 'tag:';
 

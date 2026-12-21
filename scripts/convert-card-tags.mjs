@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// One-off: makes every card tag a character doesn't carry a public use of it (LibraryTags.adoptCardTags), now that
-// export writes a character's public uses as its card's tags. Run with the server stopped.
+// One-off: makes every card tag a character doesn't carry a public use of it, and gives each character its card's tag
+// order as its assignment order (LibraryTags.adoptCardTags), now that export writes a character's public uses, in that
+// order, as its card's tags. Run with the server stopped.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -46,7 +47,7 @@ try {
         const { lib } = await userStore({ root: path.join(dataRoot, handle) }, handle);
         const result = await lib.tags.adoptCardTags({ dry });
         if (result.done) say('already converted');
-        else say(`${dry ? 'would add' : 'added'} ${result.uses} card tag use(s) to ${result.characters} character(s)`);
+        else say(`${dry ? 'would add' : 'added'} ${result.uses} card tag use(s) to ${result.characters} character(s); ${dry ? 'would order' : 'ordered'} the tags of ${result.ordered} character(s) as their cards`);
     }
 } finally {
     await closeUserStores();

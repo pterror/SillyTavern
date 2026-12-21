@@ -15,7 +15,7 @@ import {
 import { GREETING_LIST, collapseGreetings, removedGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
 import { SPACE, actorIds } from './actor-ids.js';
 import { LINKS, characterLinks, linkList, linkListRecords } from './character-links.js';
-import { FIELD, HASH, NAME_STYLE_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_PREFIX, TAG_USES_FIELD, TYPE, renameItem, renamesOf } from './library-codes.js';
+import { FIELD, HASH, NAME_STYLE_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_PREFIX, TAG_ORDER_FIELD, TAG_USES_FIELD, TYPE, renameItem, renamesOf } from './library-codes.js';
 import { assignThumbnails, cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { imageThumbnails, userImageKey } from './image-entities.js';
 import { avatarRefString } from './avatar-refs.js';
@@ -298,7 +298,7 @@ export function cardParts(entity) {
     const { values, lists } = storedValues(entity);
     for (const [field, v] of values) {
         if (typeof field === 'string') {
-            if (field.startsWith(STATEMENT_PREFIX) || field === NAME_STYLE_FIELD || field === TAG_USES_FIELD) continue;
+            if (field.startsWith(STATEMENT_PREFIX) || field === NAME_STYLE_FIELD || field === TAG_USES_FIELD || field === TAG_ORDER_FIELD) continue;
             if (field.startsWith(EXTENSION_PREFIX)) parts.extensions.push({ key: field.slice(EXTENSION_PREFIX.length), value: /** @type {string} */ (v.json) });
             else parts.extra.push({ path: field, value: v.json === '' ? null : /** @type {string} */ (v.json) });
             continue;

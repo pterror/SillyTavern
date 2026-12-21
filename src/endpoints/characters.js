@@ -42,7 +42,7 @@ import { withSearchTiming } from '../search-timing.js';
 import { endRequestReading, requestStore, userStore } from '../user-stores.js';
 import { reading } from '../../engine/reads.js';
 import { FIELD, HASH, TYPE } from '../library-engine.js';
-import { convertedFileKey } from '../library-codes.js';
+import { TAG_USES_FIELD, convertedFileKey } from '../library-codes.js';
 import { avatarFile, avatarImage, avatarPathOf, repairAvatarExtension, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
 import { writeUserImage } from '../image-entities.js';
 import { droppedOf } from '../chat-request.js';
@@ -791,6 +791,8 @@ router.post('/create', getFileNameValidationFunction('file_name'), async functio
             }
         }
         const tagIds = [request.body.tag_ids ?? []].flat().filter(id => typeof id === 'string' && id !== '');
+        // `tag_uses`: JSON `{ [tag id]: boolean }`, the draft's switched uses of its tags.
+        const tagUses = tryParse(request.body.tag_uses);
         if (tagIds.length > 0) {
             const { lib } = await requestStore(request);
             const unassigned = [];
@@ -800,6 +802,8 @@ router.post('/create', getFileNameValidationFunction('file_name'), async functio
                     return null;
                 });
                 if (result?.result !== 'ok') unassigned.push(tagId);
+                const isPublic = tagUses && typeof tagUses === 'object' ? tagUses[tagId] : undefined;
+                if (typeof result?.assigned === 'string' && typeof isPublic === 'boolean') await lib.tags.setUse(avatarName, result.assigned, isPublic);
             }
             if (unassigned.length > 0) response.setHeader('X-Unassigned-Tag-Ids', JSON.stringify(unassigned));
         }
@@ -2371,6 +2375,12 @@ router.get('/changes/stream', async function (request, response) {
             if (nextEntity !== entityEnd && await lib.feedChanged(entityEnd, nextEntity)) writeChanged();
             if (nextAssignment !== assignmentEnd || records.some(r => /** @type {any} */ (r).kind === 'entityCreate' && /** @type {any} */ (r).type === TYPE.group)) writeGroupsChanged();
             if (nextTag !== tagEnd) writeTagsChanged();
+            // A switched use changes no tag feed; the tabs showing that character reread its uses.
+            const switched = [...new Set(records.flatMap(r => (/** @type {any} */ (r).field === TAG_USES_FIELD ? [(r).entity] : [])))];
+            if (switched.length > 0) {
+                const keys = (await lib.store.libraryKeys(switched)).flatMap((/** @type {any} */ k) => (k?.type === TYPE.character ? [k.key] : []));
+                if (keys.length > 0) send({ type: 'tag-uses', ids: keys });
+            }
             entityEnd = nextEntity;
             assignmentEnd = nextAssignment;
             tagEnd = nextTag;
@@ -2825,7 +2835,7 @@ async function duplicateOneCharacter(request, avatarUrl) {
             }
             try {
                 await lib.writeCard(request.user.directories, newAvatar, JSON.stringify(card), { avatarIdentityHash: hashOf(HASH.avatarIdentity), animatedHash: hashOf(HASH.animated), fav: source.fav, tags });
-                await lib.tags.copyUses(avatar, newAvatar);
+                await lib.tags.copyTagState(avatar, newAvatar);
             } catch (err) {
                 if (copied) fs.rmSync(to, { force: true });
                 throw err;

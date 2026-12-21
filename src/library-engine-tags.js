@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { tagEntityTypeOf } from './group-id.js';
-import { FIELD, NAME_STYLE_FIELD, TAG_KEY_PREFIX, TAG_USES_FIELD, TYPE } from './library-codes.js';
+import { FIELD, NAME_STYLE_FIELD, TAG_KEY_PREFIX, TAG_ORDER_FIELD, TAG_USES_FIELD, TYPE } from './library-codes.js';
 import { TAG_COLOR_FIELDS, tagNameStyleForWrite, withoutTagColors } from './tag-name-styles.js';
 import { DEFAULT_TAG_NAMES, moveImportedSettingsFile, readSettingsTagsSource } from './settings-tags-source.js';
 import { legacySettingsPath, settingsDirPath } from './settings-store.js';
@@ -210,14 +210,37 @@ function usesOf(entity) {
 }
 
 /**
- * @param {{ id: bigint }} entity
- * @param {Record<string, boolean>} uses
+ * @param {{ values: { field: number | string, json?: string }[] } | null | undefined} entity a character
+ * @returns {string[]}
  */
-function useRecords(entity, uses) {
-    return Object.keys(uses).length === 0
-        ? [{ kind: 'valueDelete', entity: entity.id, field: TAG_USES_FIELD }]
-        : [{ kind: 'jsonValue', entity: entity.id, field: TAG_USES_FIELD, json: JSON.stringify(uses) }];
+function orderOf(entity) {
+    const json = entity?.values.find(v => v.field === TAG_ORDER_FIELD)?.json;
+    const stored = json === undefined ? null : JSON.parse(json);
+    return Array.isArray(stored) ? stored.filter(k => typeof k === 'string') : [];
 }
+
+/**
+ * @typedef {{ uses: Record<string, boolean>, order: string[] }} TagState
+ */
+
+/**
+ * @param {{ id: bigint }} entity a character
+ * @param {TagState} state
+ */
+function stateRecords(entity, { uses, order }) {
+    return [
+        Object.keys(uses).length === 0
+            ? { kind: 'valueDelete', entity: entity.id, field: TAG_USES_FIELD }
+            : { kind: 'jsonValue', entity: entity.id, field: TAG_USES_FIELD, json: JSON.stringify(uses) },
+        order.length === 0
+            ? { kind: 'valueDelete', entity: entity.id, field: TAG_ORDER_FIELD }
+            : { kind: 'jsonValue', entity: entity.id, field: TAG_ORDER_FIELD, json: JSON.stringify(order) },
+    ];
+}
+
+/** @param {TagState} a @param {TagState} b */
+const sameState = (a, b) => JSON.stringify(a.order) === JSON.stringify(b.order)
+    && JSON.stringify(Object.entries(a.uses).sort()) === JSON.stringify(Object.entries(b.uses).sort());
 
 export class LibraryTags extends EventEmitter {
     /**
@@ -352,29 +375,35 @@ export class LibraryTags extends EventEmitter {
 
     /**
      * Once per store (`TAG_META.cardTagsAdopted`): every character's card tags it doesn't carry become public uses of
-     * it (`seedCardTags`), so a card's tags stay its tags now that export writes the public uses. `dry` counts them
-     * and changes nothing.
+     * it (`seedCardTags`), so a card's tags stay its tags now that export writes the public uses. A character with no
+     * stored assignment order (`TAG_ORDER_FIELD`) gets its card's order, its other tags after. `dry` counts them and
+     * changes nothing.
      * @param {{ dry?: boolean }} [options]
-     * @returns {Promise<{ done: boolean, characters: number, uses: number }>} `done`: adopted before, nothing counted
+     * @returns {Promise<{ done: boolean, characters: number, uses: number, ordered: number }>} `done`: adopted before,
+     * nothing counted
      */
     async adoptCardTags({ dry = false } = {}) {
         const [done] = await this.store.meta([TAG_META.cardTagsAdopted]);
-        if (done !== null) return { done: true, characters: 0, uses: 0 };
+        if (done !== null) return { done: true, characters: 0, uses: 0, ordered: 0 };
         let characters = 0;
         let uses = 0;
+        let ordered = 0;
         /** @type {string | null} */
         let after = null;
         for (;;) {
             const { entities, more } = await this.store.libraryOfType(TYPE.character, after, IMPORT_BATCH);
             for (const { key } of /** @type {{ key: string }[]} */ (entities)) {
                 let added = 0;
+                const unordered = orderOf(await this.lib.entity(TYPE.character, key)).length === 0;
                 if (dry) {
                     const [card] = await this.lib.cards([key]);
                     const carried = new Set((await this.tagIdsFor([key]))[key] ?? []);
                     const found = await this.findByNames(LibraryTags.cardTagNames(card));
                     added = found.filter(f => !f.tag || !carried.has(/** @type {string} */ (f.tag.id))).length;
+                    if (unordered && carried.size + added > 0) ordered++;
                 } else {
                     ({ added } = await this.seedCardTags(key));
+                    if (unordered && await this.orderAsCard(key)) ordered++;
                 }
                 if (added > 0) characters++;
                 uses += added;
@@ -383,7 +412,96 @@ export class LibraryTags extends EventEmitter {
             after = entities[entities.length - 1].key;
         }
         if (!dry) await this.store.commit([{ kind: 'metaValue', key: TAG_META.cardTagsAdopted, json: JSON.stringify(Date.now()) }]);
-        return { done: false, characters, uses };
+        return { done: false, characters, uses, ordered };
+    }
+
+    /**
+     * Sets character `avatar`'s assignment order to its card's tag order, the tags its card doesn't name after.
+     * @param {string} avatar
+     * @returns {Promise<boolean>} whether it stored anything
+     */
+    async orderAsCard(avatar) {
+        const [card] = await this.lib.cards([avatar]);
+        const named = (await this.findByNames(LibraryTags.cardTagNames(card))).flatMap(f => (f.tag ? [(f.tag.id)] : []));
+        return this.withEntities([avatar], async ([entity]) => {
+            if (!entity) return false;
+            const carried = (await this.tagIdsFor([avatar]))[avatar] ?? [];
+            const state = await this.tagState(entity, carried);
+            const order = named.filter(k => carried.includes(k));
+            for (const k of state.order) if (!order.includes(k)) order.push(k);
+            const next = { uses: state.uses, order };
+            if (sameState(next, state.stored)) return false;
+            await this.store.commit(stateRecords(entity, next));
+            return true;
+        });
+    }
+
+    /**
+     * Character `entity`'s switched uses and assignment order of the tags it carries (`carried`, keys), read through
+     * merges: a merged-away tag's switch moves to its target unless the character has its own switch for the target
+     * (and is dropped where it matches the target's default), and its place in the order becomes the target's.
+     * `stored`: the fields as stored, to tell whether a write is needed.
+     * @param {{ values: { field: number | string, json?: string }[] } | null | undefined} entity a character
+     * @param {string[]} carried
+     * @returns {Promise<TagState & { stored: TagState }>}
+     */
+    async tagState(entity, carried) {
+        const stored = { uses: usesOf(entity), order: orderOf(entity) };
+        const keys = [...new Set([...Object.keys(stored.uses), ...stored.order])];
+        /** @type {Map<string, string>} */
+        const into = new Map();
+        (await this.status(keys)).forEach((st, i) => {
+            if (st?.state === 'live') into.set(keys[i], keys[i]);
+            else if (st?.state === 'deleted' && st.into !== undefined) into.set(keys[i], st.into);
+        });
+        const has = new Set(carried);
+        /** @type {Record<string, boolean>} */
+        const uses = {};
+        for (const [k, v] of Object.entries(stored.uses)) if (into.get(k) === k && has.has(k)) uses[k] = v;
+        const moved = Object.entries(stored.uses).flatMap(([k, v]) => {
+            const target = into.get(k);
+            return target !== undefined && target !== k && has.has(target) && !Object.hasOwn(uses, target) ? [{ target, v }] : [];
+        });
+        if (moved.length > 0) {
+            const targets = [...new Set(moved.map(m => m.target))];
+            const statuses = await this.status(targets);
+            const live = statuses.flatMap((st, i) => (st?.state === 'live' ? [{ key: targets[i], id: st.id }] : []));
+            const definitions = await this.definitions(live.map(t => t.id));
+            const defaults = new Map(live.map((t, i) => [t.key, isPublicByDefault(definitions[i] ?? {})]));
+            /** @type {Set<string>} */
+            const taken = new Set();
+            for (const { target, v } of moved) {
+                if (taken.has(target) || !defaults.has(target)) continue;
+                taken.add(target);
+                if (v !== defaults.get(target)) uses[target] = v;
+            }
+        }
+        /** @type {string[]} */
+        const order = [];
+        for (const k of stored.order) {
+            const target = into.get(k);
+            if (target !== undefined && has.has(target) && !order.includes(target)) order.push(target);
+        }
+        for (const k of carried) if (!order.includes(k)) order.push(k);
+        return { uses, order, stored };
+    }
+
+    /**
+     * @param {string[]} keys characters
+     * @returns {Promise<Record<string, TagState>>}
+     */
+    async tagStates(keys) {
+        /** @type {Record<string, TagState>} */
+        const result = {};
+        const own = [...new Set(keys.map(String))].filter(key => tagEntityTypeOf(key) === 'character');
+        const entities = await this.lib.entities(await this.lib.ids(TYPE.character, own), { fields: [TAG_USES_FIELD, TAG_ORDER_FIELD], lists: [] });
+        const carried = await this.tagIdsFor(own);
+        for (const [i, key] of own.entries()) {
+            if (!entities[i]) continue;
+            const { uses, order } = await this.tagState(entities[i], carried[key] ?? []);
+            result[key] = { uses, order };
+        }
+        return result;
     }
 
     /**
@@ -393,18 +511,9 @@ export class LibraryTags extends EventEmitter {
      * @returns {Promise<Record<string, Record<string, boolean>>>}
      */
     async useOverrides(keys) {
-        /** @type {Record<string, Record<string, boolean>>} */
-        const result = {};
         const characters = [...new Set(keys.map(String))];
-        for (const key of characters) result[key] = {};
-        const own = characters.filter(key => tagEntityTypeOf(key) === 'character');
-        const entities = await this.lib.entities(await this.lib.ids(TYPE.character, own), { fields: [TAG_USES_FIELD], lists: [] });
-        const carried = await this.tagIdsFor(own);
-        own.forEach((key, i) => {
-            const stored = usesOf(entities[i]);
-            for (const tagId of carried[key] ?? []) if (Object.hasOwn(stored, tagId)) result[key][tagId] = stored[tagId];
-        });
-        return result;
+        const states = await this.tagStates(characters);
+        return Object.fromEntries(characters.map(key => [key, states[key]?.uses ?? {}]));
     }
 
     /**
@@ -421,41 +530,54 @@ export class LibraryTags extends EventEmitter {
             if (!entity) return 'not_found';
             const [status] = await this.status([tagId]);
             if (status?.state !== 'live') return 'not_found';
-            if (!entity.tags.includes(status.id)) return 'not_assigned';
+            const carried = (await this.tagIdsFor([key]))[key] ?? [];
+            if (!carried.includes(tagId)) return 'not_assigned';
             const [definition] = await this.definitions([status.id]);
-            const uses = usesOf(entity);
-            if (uses[tagId] === (isPublic === isPublicByDefault(definition ?? {}) ? undefined : isPublic)) return 'ok';
-            if (isPublic === isPublicByDefault(definition ?? {})) delete uses[tagId];
-            else uses[tagId] = isPublic;
-            await this.store.commit(useRecords(entity, uses));
+            const state = await this.tagState(entity, carried);
+            if (isPublic === isPublicByDefault(definition ?? {})) delete state.uses[tagId];
+            else state.uses[tagId] = isPublic;
+            if (!sameState(state, state.stored)) await this.store.commit(stateRecords(entity, state));
             return 'ok';
         });
     }
 
     /**
-     * Gives character `to` the switched uses `from` has of the tags both carry.
+     * Gives character `to` the switched uses and the order of character `from`, for the tags both carry; `to`'s
+     * other tags follow in its own order.
      * @param {string} from
      * @param {string} to
      */
-    async copyUses(from, to) {
-        const overrides = (await this.useOverrides([from]))[from] ?? {};
-        for (const [tagId, isPublic] of Object.entries(overrides)) await this.setUse(to, tagId, isPublic);
+    async copyTagState(from, to) {
+        const source = (await this.tagStates([from]))[from];
+        if (!source || tagEntityTypeOf(to) !== 'character') return;
+        await this.withEntities([to], async ([entity]) => {
+            if (!entity) return;
+            const carried = (await this.tagIdsFor([to]))[to] ?? [];
+            const own = await this.tagState(entity, carried);
+            const has = new Set(carried);
+            const order = source.order.filter(k => has.has(k));
+            for (const k of own.order) if (!order.includes(k)) order.push(k);
+            const uses = Object.fromEntries(Object.entries(source.uses).filter(([k]) => has.has(k)));
+            const next = { uses, order };
+            if (!sameState(next, own.stored)) await this.store.commit(stateRecords(entity, next));
+        });
     }
 
     /**
-     * Names of the tags character `avatar` uses publicly, in the order it carries them: what its card states.
+     * Names of the tags character `avatar` uses publicly, in the order they were assigned: what its card states.
      * @param {string} avatar
      * @returns {Promise<string[]>}
      */
     async publicTagNames(avatar) {
-        const entity = await this.lib.entity(TYPE.character, avatar);
-        if (!entity) return [];
-        const uses = usesOf(entity);
-        const definitions = await this.definitions(entity.tags);
-        return definitions.flatMap((definition) => {
+        const state = (await this.tagStates([avatar]))[avatar];
+        if (!state) return [];
+        const statuses = await this.status(state.order);
+        const live = statuses.flatMap((st, i) => (st?.state === 'live' ? [{ key: state.order[i], id: st.id }] : []));
+        const definitions = await this.definitions(live.map(t => t.id));
+        return live.flatMap(({ key }, i) => {
+            const definition = definitions[i];
             if (!definition || typeof definition.name !== 'string') return [];
-            const id = /** @type {string} */ (definition.id);
-            return (Object.hasOwn(uses, id) ? uses[id] : isPublicByDefault(definition)) ? [definition.name] : [];
+            return (Object.hasOwn(state.uses, key) ? state.uses[key] : isPublicByDefault(definition)) ? [definition.name] : [];
         });
     }
 
@@ -821,7 +943,15 @@ export class LibraryTags extends EventEmitter {
                 console.warn(`[library-engine-tags] Not assigned to ${key}: tag deleted with no merge target: ${tagId}`);
                 return { result: 'ok', assigned: null, reason: 'deleted', defined: false };
             }
-            if (!entity.tags.includes(tag.id)) await this.store.commit([{ kind: 'tagAssign', entity: entity.id, tag: tag.id, assigned: true }]);
+            if (!entity.tags.includes(tag.id)) {
+                const assign = { kind: 'tagAssign', entity: entity.id, tag: tag.id, assigned: true };
+                if (tagEntityTypeOf(key) !== 'character') await this.store.commit([assign]);
+                else {
+                    const state = await this.tagState(entity, (await this.tagIdsFor([key]))[key] ?? []);
+                    if (!state.order.includes(tag.key)) state.order.push(tag.key);
+                    await this.store.commit([assign, ...stateRecords(entity, state)]);
+                }
+            }
             return { result: 'ok', assigned: tag.key, reason: tag.reason, defined: tag.defined };
         });
     }
@@ -838,10 +968,14 @@ export class LibraryTags extends EventEmitter {
         if (status.state === 'deleted') return 'deleted';
         return this.withEntities([key], async ([entity]) => {
             if (!entity?.tags.includes(status.id)) return 'ok';
-            const uses = usesOf(entity);
-            const switched = Object.hasOwn(uses, tagId);
-            delete uses[tagId];
-            await this.store.commit([{ kind: 'tagAssign', entity: entity.id, tag: status.id, assigned: false }, ...(switched ? useRecords(entity, uses) : [])]);
+            const unassign = { kind: 'tagAssign', entity: entity.id, tag: status.id, assigned: false };
+            if (tagEntityTypeOf(key) !== 'character') {
+                await this.store.commit([unassign]);
+                return 'ok';
+            }
+            const carried = ((await this.tagIdsFor([key]))[key] ?? []).filter(k => k !== tagId);
+            const state = await this.tagState(entity, carried);
+            await this.store.commit([unassign, ...(sameState(state, state.stored) ? [] : stateRecords(entity, state))]);
             return 'ok';
         });
     }
@@ -1452,9 +1586,11 @@ export class LibraryTags extends EventEmitter {
     }
 
     /**
-     * @param {{ tags: unknown[], tagMap: Record<string, unknown>, overwrite: boolean }} backup
+     * `tagUses`: each character's switched uses, by tag id as in `tags`; with `overwrite` false a switch the
+     * character already has stays.
+     * @param {{ tags: unknown[], tagMap: Record<string, unknown>, overwrite: boolean, tagUses?: Record<string, unknown> }} backup
      */
-    async restore({ tags, tagMap, overwrite }) {
+    async restore({ tags, tagMap, overwrite, tagUses = {} }) {
         const definitions = {
             createdTagIds: /** @type {string[]} */ ([]),
             updatedTagIds: /** @type {string[]} */ ([]),
@@ -1536,6 +1672,7 @@ export class LibraryTags extends EventEmitter {
             if (tagIds.length > 0 || others.length > 0) toAssign[key] = tagIds;
         }
         const assigned = await this.assignMap(toAssign, 'tag backup restore');
+        await this.restoreUses(tagUses, actualIds, overwrite);
         const missing = new Set(assigned.droppedKeys);
         /** @type {Map<string, unknown[]>} */
         const undefinedByKey = new Map(assigned.undefinedTagIds.map(u => [u.key, /** @type {unknown[]} */ (u.tagIds)]));
@@ -1550,6 +1687,26 @@ export class LibraryTags extends EventEmitter {
             deletedTagIds: assigned.notAssigned,
             failedKeys: [],
         };
+    }
+
+    /**
+     * @param {Record<string, unknown>} tagUses by character, `{ [tag id]: boolean }`
+     * @param {Map<string, string>} actualIds backup tag id to the id it was restored as
+     * @param {boolean} overwrite
+     */
+    async restoreUses(tagUses, actualIds, overwrite) {
+        for (const [key, value] of Object.entries(tagUses)) {
+            if (tagEntityTypeOf(key) !== 'character' || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+            const wanted = Object.entries(value).flatMap(([id, isPublic]) => (typeof isPublic === 'boolean' ? [[actualIds.get(id) ?? id, isPublic]] : []));
+            const statuses = await this.status(wanted.map(([id]) => /** @type {string} */ (id)));
+            const own = overwrite ? {} : (await this.useOverrides([key]))[key] ?? {};
+            for (const [n, [id, isPublic]] of wanted.entries()) {
+                const st = statuses[n];
+                const target = st?.state === 'deleted' ? st.into : st ? id : undefined;
+                if (typeof target !== 'string' || Object.hasOwn(own, target)) continue;
+                await this.setUse(key, target, /** @type {boolean} */ (isPublic));
+            }
+        }
     }
 
     /**
@@ -1575,6 +1732,7 @@ export class LibraryTags extends EventEmitter {
             const keys = batch.map(([key]) => key).filter(key => tagEntityTypeOf(key) !== null);
             await this.withEntities(keys, async (entities) => {
                 const byKey = new Map(keys.map((k, n) => [k, entities[n]]));
+                const carriedByKey = await this.tagIdsFor(keys.filter(k => tagEntityTypeOf(k) === 'character'));
                 const tagKeys = [...new Set(batch.flatMap(([, ids]) => /** @type {string[]} */ (ids)))];
                 const statuses = await this.status(tagKeys);
                 const targets = [...new Set(statuses.flatMap(st => (st?.state === 'deleted' && st.into !== undefined ? [st.into] : [])))];
@@ -1611,7 +1769,13 @@ export class LibraryTags extends EventEmitter {
                         console.warn(`[library-engine-tags] Not assigned to ${key}: tag(s) deleted with no merge target: ${dropped.join(', ')}`);
                     }
                     if (missing.size > 0) undefinedTagIds.push({ key, tagIds: [...missing] });
-                    records.push(...this.addRecords(entity, [...assign.values()]));
+                    const added = this.addRecords(entity, [...assign.values()]);
+                    records.push(...added);
+                    if (added.length > 0 && tagEntityTypeOf(key) === 'character') {
+                        const state = await this.tagState(entity, carriedByKey[key] ?? []);
+                        for (const k of assign.keys()) if (!state.order.includes(k)) state.order.push(k);
+                        if (!sameState(state, state.stored)) records.push(...stateRecords(entity, state));
+                    }
                 }
                 if (records.length > 0) await this.store.commit(records);
             });
@@ -1778,7 +1942,8 @@ export class LibraryTags extends EventEmitter {
     }
 
     /**
-     * @returns {AsyncGenerator<{ key: string, tagIds: string[] }[], void, undefined>}
+     * Each character's or group's tags; a character's in assignment order, with its switched uses.
+     * @returns {AsyncGenerator<{ key: string, tagIds: string[], uses?: Record<string, boolean> }[], void, undefined>}
      */
     async* backupAssignments() {
         /** @type {bigint | number} */
@@ -1791,6 +1956,13 @@ export class LibraryTags extends EventEmitter {
             const tagKeys = new Map();
             (await this.tagKeys(allTags)).forEach((k, i) => tagKeys.set(allTags[i], k));
             const batch = entries.flatMap((e, i) => (keys[i] === null ? [] : [{ key: keys[i].key, tagIds: e.tags.map(t => tagKeys.get(t)).filter(k => k !== null) }]));
+            const characters = entries.flatMap((e, i) => (keys[i]?.type === TYPE.character ? [{ id: e.entity, at: batch.findIndex(b => b.key === keys[i].key) }] : []));
+            const stored = await this.lib.entities(characters.map(c => c.id), { fields: [TAG_USES_FIELD, TAG_ORDER_FIELD], lists: [] });
+            for (const [n, { at }] of characters.entries()) {
+                if (at < 0 || !stored[n]) continue;
+                const { uses, order } = await this.tagState(stored[n], batch[at].tagIds);
+                batch[at] = { ...batch[at], tagIds: order, ...(Object.keys(uses).length > 0 ? { uses } : {}) };
+            }
             if (batch.length > 0) yield batch;
             if (page.next === undefined) return;
             from = page.next;
