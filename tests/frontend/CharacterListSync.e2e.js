@@ -474,12 +474,11 @@ test.describe('charactersPageList page and scroll on background refresh', () => 
         const from = await toPage2Scrolled(page);
 
         await page.evaluate(async ({ avatar }) => {
-            const { addTagsToEntity, readTagsForIds } = await import('/scripts/tags.js');
             const { getRequestHeaders } = await import('/script.js');
+            const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
             const tag = { id: crypto.randomUUID(), name: 'Keeptag' };
-            await fetch('/api/tags/create', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ tag }) });
-            const read = await readTagsForIds([tag.id]);
-            addTagsToEntity(/** @type {any} */ (read?.tags.get(tag.id)), avatar);
+            await post('/api/tags/create', { tag });
+            await post('/api/tags/assign', { id: avatar, tagId: tag.id });
         }, { avatar: avatars[0] });
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
