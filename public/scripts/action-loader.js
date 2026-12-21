@@ -360,13 +360,15 @@ async function hideOverlay() {
             cleanup();
         }
 
+        // #loader goes with the popup's dialog, not before it: until the closing animation ends the dialog is open and
+        // holds focus, so keys pressed then never reach the page's bindings (the keybinds overlay rule).
         function cleanup() {
-            loaderElement.remove();
             yoinkPreloader();
 
             loaderPopup.complete(POPUP_RESULT.AFFIRMATIVE)
                 .catch((err) => console.error('Error completing loaderPopup:', err))
                 .finally(() => {
+                    loaderElement.remove();
                     loaderPopup = null;
                     resolve();
                 });
