@@ -291,7 +291,7 @@ class BulkTagPopupHandler {
         this.#surface = ui.bulkTags({ count: prepared.count, samples: this.#samples, tags: [] }, {
             input: bulkTagInputUi(tag => this.#prepared === prepared ? this.addTag(tag) : undefined, () => this.getMutualTagIds()),
             action: (action, id) => ({ reset: () => this.resetTags(), mutual: () => this.removeMutual(),
-                importAll: () => this.importAllTags(), importExisting: () => this.importExistingTags(), remove: () => this.removeTag({ id }) }[action])(),
+                remove: () => this.removeTag({ id }) }[action])(),
             close: () => this.hide(),
         });
 
@@ -338,17 +338,6 @@ class BulkTagPopupHandler {
         };
         this.#operations = this.#operations.then(run, run);
         await this.#operations;
-    }
-
-    async importExistingTags() {
-        await this.#run('tag-import', { onlyExisting: true });
-    }
-
-    /**
-     * Import all tags for all selected characters
-     */
-    async importAllTags() {
-        await this.#run('tag-import', { onlyExisting: false });
     }
 
     /**

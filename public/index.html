@@ -1588,15 +1588,6 @@
                                     <option data-i18n="Created by" value="creator">Created by</option>
                                 </select>
                             </div>
-                            <div class="flex-container alignitemscenter" title="Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog." data-i18n="[title]Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog.">
-                                <label for="tag_import_setting"><small data-i18n="Import Card Tags">Import Card Tags</small></label>
-                                <select id="tag_import_setting" class="widthNatural flex1 margin0">
-                                    <option data-i18n="Ask" value="ask">Ask</option>
-                                    <option data-i18n="tag_import_none" value="none">None</option>
-                                    <option data-i18n="tag_import_all" value="all">All</option>
-                                    <option data-i18n="tag_import_existing" value="existing">Existing</option>
-                                </select>
-                            </div>
                             <label class="checkbox_label" for="fuzzy_search_checkbox" title="Use fuzzy matching, and search characters in the list by all data fields, not just by a name substring." data-i18n="[title]Use fuzzy matching, and search characters in the list by all data fields, not just by a name substring">
                                 <input id="fuzzy_search_checkbox" type="checkbox" />
                                 <small data-i18n="Advanced Character Search">Advanced Character Search</small>
@@ -1913,9 +1904,6 @@
                                                     <option id="replace_update" data-i18n="Replace / Update">
                                                         Replace / Update
                                                     </option>
-                                                    <option id="import_tags" data-i18n="Import Tags">
-                                                        Import Tags
-                                                    </option>
                                                     <!--<option id="dupe_button">
                                                             Duplicate
                                                         </option>
@@ -1937,16 +1925,8 @@
                                             <div class="tag_controls">
                                                 <div id="character-tag-input" style="display: contents"></div>
                                             </div>
-                                            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                                         </div>
                                         <div id="tags_div_preview" data-solid-tags="" class="tags tags_reserve_row tags_div_preview"></div>
-                                        <div class="inline-drawer-content">
-                                            <h4 class="flex-container alignItemsBaseline">
-                                                <span data-i18n="Tags to Embed">Tags to Embed</span>
-                                                <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="tags_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            </h4>
-                                            <textarea id="tags_textarea" name="tags" data-i18n="[placeholder](Write a comma-separated list of tags)" placeholder="(Write a comma-separated list of tags)" class="text_pole" autocomplete="off" rows="4"></textarea>
-                                        </div>
                                     </div>
                                 </div>
                             </div>

@@ -10,8 +10,8 @@ the top", while their own place isn't loaded. In your own order Alt+Arrow (Home,
 shows until the server answers and goes back if it refuses. Edits reject when they weren't stored, and the field
 shows why.
 
-Delete with merge (`DeleteTag`), prune and restore questions and the restore report (`Maintenance`) and the import
-picker (`ImportTags`) are kit `Dialog`s, each drawn until it answers. The merge target is searched on the server.
+Delete with merge (`DeleteTag`), prune and restore questions and the restore report (`Maintenance`) are kit
+`Dialog`s, each drawn until it answers. The merge target is searched on the server.
 
 `AssignTags` is one `Picker multiple` over the assigned tags: a search finds tags by name, and what is typed and not
 found becomes a new tag. It serves the character and group editors and the new-character form; `FindTag` is the

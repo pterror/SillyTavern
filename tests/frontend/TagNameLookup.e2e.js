@@ -142,26 +142,4 @@ test.describe('server tag name lookup', () => {
         expect(await serverTagsOf(page, avatar)).toEqual(['exact']);
         expect(creates).toEqual([]);
     });
-
-    test('reuses existing tags by name when importing card tags', async ({ page }) => {
-        const avatar = await openNewCharacter(page, 'TagNamesImport');
-        await createUncachedTags(page, [{ id: 'imported', name: 'Imported' }]);
-        const creates = countCreates(page);
-
-        const newName = 'Brand New';
-        const added = await page.evaluate(async ({ avatar, newName }) => {
-            const { importTags, tag_import_setting } = await import('./scripts/tags.js');
-            return importTags({ avatar, name: 'x', tags: ['IMPORTED', newName] }, { importSetting: tag_import_setting.ALL, suppressSuccessToast: true });
-        }, { avatar, newName });
-        expect(added).toBe(true);
-
-        expect(creates.map(body => body.tag.name)).toEqual([newName]);
-        expect(creates[0].tag).not.toHaveProperty('sort_order');
-        const created = (await api(page, '/api/tags/by-names', { names: [newName] })).tags[0].tag;
-        await expect.poll(async () => (await serverTagsOf(page, avatar)).sort()).toEqual(['imported', created.id].sort());
-        const pageOrder = await page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().find(tag => tag.id === id)?.sort_order, created.id);
-        expect(typeof created.sort_order).toBe('number');
-        expect(pageOrder).toBe(created.sort_order);
-    });
-
 });

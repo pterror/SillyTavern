@@ -338,7 +338,6 @@ export const { SETTINGS, PLACES } = collect([
     public_scripts_settings.STREAMING_FPS,
     public_scripts_settings.STRIP_EXAMPLES,
     public_scripts_settings.TAB_ICONS_ONLY,
-    public_scripts_settings.TAG_IMPORT_SETTING,
     public_scripts_settings.TAG_SORT_MODE,
     public_scripts_settings.TOKEN_PADDING,
     public_scripts_settings.TOKENIZER,

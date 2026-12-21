@@ -7,7 +7,6 @@ import { byRole, nameOf, press, theOne, type } from '@st/kit/testing';
 import { data } from '@st/protocol/test-data';
 import { AssignTags, createAssigned } from '../Assign.tsx';
 import { DeleteTag } from '../Delete.tsx';
-import { ImportTags } from '../Import.tsx';
 import { Maintenance } from '../Maintenance.tsx';
 import { TagManager, createManager } from '../Manager.tsx';
 import type { ManagerPorts, Row } from '../types.ts';
@@ -172,7 +171,7 @@ test('DeleteTag searches merge targets on the server, leaving out the tag itself
     await vi.waitFor(() => expect(answers).toEqual([{ mergeInto: { id: 'b', name: 'Beta', thing: 'tag:b' } }]));
 });
 
-test('Maintenance asks before pruning; ImportTags answers the tags left and the remembered choice', async () => {
+test('Maintenance asks before pruning', async () => {
     const pruned: boolean[] = [];
     stand(() =>
         toElement(viewOf(Maintenance, { view: { kind: 'prune', count: 3 }, answer: (yes) => pruned.push(yes) })),
@@ -180,38 +179,6 @@ test('Maintenance asks before pruning; ImportTags answers the tags left and the 
     await vi.waitFor(() => expect(document.querySelector('[role=dialog]')).not.toBe(null));
     press(theOne(document.body, 'button', 'Remove 3 tags'), 'Enter');
     await vi.waitFor(() => expect(pruned).toEqual([true]));
-    for (const cleanup of cleanups.splice(0)) cleanup();
-
-    const answers: unknown[] = [];
-    stand(() =>
-        toElement(
-            viewOf(ImportTags, {
-                view: {
-                    name: data('Seraphina'),
-                    existing: [{ id: 'x', name: data('Old'), thing: 'tag:x' }],
-                    fresh: [
-                        { id: 'y', name: data('New'), thing: undefined },
-                        { id: 'z', name: data('Unwanted'), thing: undefined },
-                    ],
-                    folders: [],
-                },
-                answer: (answer) => answers.push(answer),
-            }),
-        ),
-    );
-    await vi.waitFor(() => expect(document.querySelector('[role=dialog]')).not.toBe(null));
-    const dialog = document.querySelector<HTMLElement>('[role=dialog]')!;
-    expect(nameOf(dialog)).toBe('Import tags for Seraphina');
-    press(theOne(dialog, 'button', 'Remove Unwanted'), 'Enter');
-    // A checkbox takes Space, as it comes up.
-    const remember = theOne(dialog, 'checkbox', 'Remember my choice');
-    press(remember, ' ', { code: 'Space' });
-    remember.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true }));
-    await vi.waitFor(() =>
-        expect(theOne(dialog, 'checkbox', 'Remember my choice').getAttribute('aria-checked')).toBe('true'),
-    );
-    press(theOne(dialog, 'button', 'Import these'), 'Enter');
-    await vi.waitFor(() => expect(answers).toEqual([{ mode: 'selected', names: ['Old', 'New'], remember: true }]));
 });
 
 test('AssignTags shows the assigned tags as chips, assigns a found one, makes one from what is typed, removes one', async () => {

@@ -73,7 +73,6 @@ export type CardActions = {
     hasSource(avatar: string): Promise<boolean>;
     // Prompts for a replacement card from a file or URL.
     replace(avatar: string): Promise<void>;
-    importTags(avatar: string): Promise<void>;
     globalStyles(avatar: string): Promise<void>;
     nameStyle(avatar: string): Promise<void>;
     // Prompts for an image, sets it as the avatar, and offers to crop it.

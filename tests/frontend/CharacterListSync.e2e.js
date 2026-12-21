@@ -473,10 +473,14 @@ test.describe('charactersPageList page and scroll on background refresh', () => 
     test('keeps page and scroll when a tag is added to a character', async ({ page }) => {
         const from = await toPage2Scrolled(page);
 
-        await page.evaluate(async ({ avatar, name }) => {
-            const { importTags, tag_import_setting } = await import('/scripts/tags.js');
-            await importTags({ avatar, name, tags: ['Keeptag'] }, { importSetting: tag_import_setting.ALL, suppressSuccessToast: true });
-        }, { avatar: avatars[0], name: `${term} 00` });
+        await page.evaluate(async ({ avatar }) => {
+            const { addTagsToEntity, readTagsForIds } = await import('/scripts/tags.js');
+            const { getRequestHeaders } = await import('/script.js');
+            const tag = { id: crypto.randomUUID(), name: 'Keeptag' };
+            await fetch('/api/tags/create', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ tag }) });
+            const read = await readTagsForIds([tag.id]);
+            addTagsToEntity(/** @type {any} */ (read?.tags.get(tag.id)), avatar);
+        }, { avatar: avatars[0] });
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 

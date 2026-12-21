@@ -3,7 +3,7 @@ import { Popup, adjustCrop } from './popup.js';
 import { newUi } from './new-ui-page.js';
 import {
     adjustCharacterCrop, characterFieldBaseline, characterThumbnail, createNewCharacter, default_avatar, deleteCharacter,
-    duplicateCharacter, importCharacterTags, openCharacterSource, removeCharacterAvatar, renameCharacter, replaceCharacter,
+    duplicateCharacter, openCharacterSource, removeCharacterAvatar, renameCharacter, replaceCharacter,
     saveCharacterField, selectCharacterByAvatar, uploadCharacterAvatar,
 } from '../script.js';
 import { characterSaved, getCharacterSource, getOneCharacter } from './character-list.js';
@@ -124,9 +124,6 @@ export const characterEditorPage = {
             return Boolean(source) && isValidUrl(source);
         },
         replace: avatar => replaceCharacter(avatar),
-        async importTags(avatar) {
-            await importCharacterTags(await loaded(avatar));
-        },
         globalStyles: avatar => openGlobalStylesPreferenceDialog(avatar),
         async nameStyle(avatar) {
             const thing = (await loaded(avatar))?.thing;

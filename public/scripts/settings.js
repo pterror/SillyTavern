@@ -2798,17 +2798,6 @@ export const TAB_ICONS_ONLY = setting('tab_icons_only', {
     tags: ['appearance', 'layout'],
     default: false,
 });
-export const TAG_IMPORT_SETTING = setting('tag_import_setting', {
-    label: text`Tags of imported characters`,
-    control: choice([
-        option('ask', text`Ask`),
-        option('none', text`None`),
-        option('all', text`All`),
-        option('existing', text`Only ones you have`),
-    ]),
-    tags: ['characters'],
-    default: 'ask',
-});
 export const TAG_SORT_MODE = setting('tag_sort_mode', {
     label: text`Sort tags`,
     control: choice([

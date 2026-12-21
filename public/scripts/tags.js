@@ -22,7 +22,6 @@ import { text } from '../../packages/protocol/src/text.js';
 import { debounce_timeout } from './constants.js';
 import { t } from './i18n.js';
 import { contentHashOf } from './hash-utils.js';
-import { refreshUnderlayClips, registerUnderlayClip, scrollContainerOf, underlayClip } from './util/underlay-clip.js';
 import { dropOldTagsCache } from './tags-cache.js';
 import { mergedTagTarget, displayedTagIds, deletedAndMergedTags, takeInMergedTags } from './tag-merges.js';
 import { beginLocalTagChange, heldTagIdsRead, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
@@ -35,7 +34,6 @@ export {
     reindexTagAssignments,
     printTagFilters,
     getTagsList,
-    importTags,
     compareTagsForSort,
     tagsStore,
     isTagAssignedToKey,
@@ -152,14 +150,6 @@ export const tag_filter_type = {
     group_member: 1,
     group_candidates_list: 1,
     group_members_list: 2,
-};
-
-/** @enum {string} */
-export const tag_import_setting = {
-    ASK: 'ask',
-    NONE: 'none',
-    ALL: 'all',
-    ONLY_EXISTING: 'existing',
 };
 
 /** @enum {string} */
@@ -1866,122 +1856,19 @@ function mergeServerTagDefinitions(tagDefinitions, nameStyles) {
     }
 }
 
-const IMPORT_EXLCUDED_TAGS = ['ROOT', 'TAVERN'];
-const ANTI_TROLL_MAX_TAGS = 50;
-
 /**
- * Imports tags for a given character
- *
- * @param {Character} character - The character
- * @param {object} [options] - Options
- * @param {tag_import_setting} [options.importSetting=null] - Force a tag import setting
- * @param {FilterHelper} [options.folders] filter whose open folder tags are also added to the character
- * @param {boolean} [options.suppressSuccessToast=false] - Skip this function's own success toast (used when a
- * caller - e.g. the character-import flow - folds a successful result into a single combined notification
- * instead). The error toast still fires on failure, since that's a real problem the combined notification
- * doesn't otherwise surface.
- * @returns {Promise<boolean>} Boolean indicating whether any tag was imported
+ * Gives character `avatar` the tags of the folders open in `folders` (an imported card lands in the folder shown).
+ * @param {string} avatar
+ * @param {FilterHelper | undefined} folders
  */
-async function importTags(character, { importSetting = null, folders, suppressSuccessToast = false } = {}) {
-    // Gather the tags to import based on the selected setting
-    const tagNamesToImport = await handleTagImport(character, { importSetting, folders });
-    if (!tagNamesToImport?.length) {
-        console.debug('No tags to import');
-        return;
-    }
-
-    const tagsToImport = await createNewTags(tagNamesToImport);
-    if (!tagsToImport.length) return false;
-    const added = resolveTagIdsArray(character.avatar)
-        ? addTagsToEntity(tagsToImport, character.avatar)
-        : await saveTagsOnUncachedKey(character.avatar, tagsToImport.map(tag => tag.id), true);
-    const tagNames = tagsToImport.map(x => escapeHtml(x.name)).join(', ');
-
-    if (added) {
-        if (!suppressSuccessToast) {
-            toastr.success(t`Imported tags:` + `<br />${tagNames}`, t`Importing Tags`, { escapeHtml: false });
-        }
+export async function assignOpenFolderTags(avatar, folders) {
+    const ids = (folders ? getOpenBogusFolders(folders) : []).map(tag => tag.id);
+    if (ids.length === 0) return;
+    if (resolveTagIdsArray(avatar)) {
+        if (ids.map(id => assignTagToKey(avatar, id)).some(Boolean)) redrawAfterTagChange(ids, new Set([avatar]));
     } else {
-        toastr.error(t`Couldn't import tags:` + `<br />${tagNames}`, t`Importing Tags`, { escapeHtml: false });
+        await saveTagsOnUncachedKey(avatar, ids, true);
     }
-
-    return added;
-}
-
-/**
- * Handles the import of tags for a given character and returns the resulting list of tags to add
- *
- * @param {Character} character - The character
- * @param {object} [options] - Options
- * @param {tag_import_setting} [options.importSetting=null] - Force a tag import setting
- * @param {FilterHelper} [options.folders] filter whose open folder tags are also added to the character
- * @returns {Promise<string[]>} Array of strings representing the tags to import
- */
-async function handleTagImport(character, { importSetting = null, folders } = {}) {
-    /** @type {string[]} */
-    const alreadyAssignedTags = (await readEntityTagIds(character.avatar)) ?? [];
-    const candidateNames = character.tags.map(t => t.trim()).filter(t => t)
-        .filter(t => !IMPORT_EXLCUDED_TAGS.includes(t))
-        .slice(0, ANTI_TROLL_MAX_TAGS + alreadyAssignedTags.length);
-    const found = await findTagsByNames(candidateNames);
-    const importTags = candidateNames
-        .filter(t => {
-            const existingTag = found.get(t);
-            return !existingTag || !alreadyAssignedTags.includes(existingTag.id);
-        })
-        .slice(0, ANTI_TROLL_MAX_TAGS);
-    const existingTags = importTags.map(t => found.get(t)).filter(Boolean);
-    const newTags = importTags.filter(t => !found.get(t)).map(newTagWithoutOrder);
-    const folderTags = folders ? getOpenBogusFolders(folders) : [];
-
-    // Choose the setting for this dialog. First check override, then saved setting or finally use "ASK".
-    const setting = importSetting ? importSetting :
-        Object.values(tag_import_setting).find(setting => setting === power_user.tag_import_setting) ?? tag_import_setting.ASK;
-
-    switch (setting) {
-        case tag_import_setting.ALL:
-            return [...existingTags, ...newTags, ...folderTags].map(t => t.name);
-        case tag_import_setting.ONLY_EXISTING:
-            return [...existingTags, ...folderTags].map(t => t.name);
-        case tag_import_setting.ASK: {
-            if (!existingTags.length && !newTags.length && !folderTags.length) {
-                return [];
-            }
-            return await showTagImportPopup(character, existingTags, newTags, folderTags);
-        }
-        case tag_import_setting.NONE:
-            return [];
-        default: throw new Error(`Invalid tag import setting: ${setting}`);
-    }
-}
-
-/**
- * Shows a popup to import tags for a given character and returns the resulting list of tags to add
- *
- * @param {Character} character - The character
- * @param {Tag[]} existingTags - List of existing tags
- * @param {Tag[]} newTags - List of new tags
- * @param {Tag[]} folderTags - List of tags in the current folder
- * @returns {Promise<string[]>} Array of strings representing the tags to import
- */
-async function showTagImportPopup(character, existingTags, newTags, folderTags) {
-    const chips = list => list.map(tag => ({
-        id: tag.id, name: tag.name, thing: tag.thing, className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
-        removable: true, inactive: false, actionable: false,
-    }));
-    const answer = await newUi().tagManager.import({
-        name: character.name, existing: chips(existingTags), fresh: chips(newTags), folders: chips(folderTags),
-    });
-    if (!answer) return [];
-    if (answer.remember) {
-        power_user.tag_import_setting = {
-            selected: tag_import_setting.ASK, all: tag_import_setting.ALL,
-            existing: tag_import_setting.ONLY_EXISTING, none: tag_import_setting.NONE,
-        }[answer.mode];
-        $('#tag_import_setting').val(power_user.tag_import_setting);
-        saveSettingsDebounced('power_user.tag_import_setting');
-    }
-    return answer.names;
 }
 
 /**
@@ -3954,81 +3841,8 @@ function restoreSavedTagFilters() {
     }
 }
 
-/**
- * @param {string} clipPath
- * @param {number} width
- * @param {number} height
- * @returns {{top: number, right: number, bottom: number, left: number}}
- */
-function resolveInsetClipPath(clipPath, width, height) {
-    const match = /^inset\(([^)]*)\)/.exec(clipPath);
-    if (!match) {
-        return { top: 0, right: 0, bottom: 0, left: 0 };
-    }
-    const values = match[1].trim().split(/\s+/);
-    const [top, right = top, bottom = top, left = right] = values;
-    const resolve = (/** @type {string} */ value, /** @type {number} */ basis) =>
-        value.endsWith('%') ? parseFloat(value) / 100 * basis : parseFloat(value) || 0;
-    return {
-        top: resolve(top, height),
-        right: resolve(right, width),
-        bottom: resolve(bottom, height),
-        left: resolve(left, width),
-    };
-}
-
-export function refreshTagsDrawerUnderlayClip() {
-    refreshUnderlayClips();
-}
-
-function initTagsDrawerUnderlayClip() {
-    const drawer = document.getElementById('tags_div');
-    const panel = drawer?.querySelector(':scope > .inline-drawer-content');
-    const icon = drawer?.querySelector(':scope > .inline-drawer-header .inline-drawer-icon');
-    if (!(panel instanceof HTMLElement) || !icon) {
-        return;
-    }
-
-    const clip = underlayClip('tags-panel');
-    const scrollContainer = scrollContainerOf(drawer);
-    let frame = 0;
-
-    function update() {
-        if (!power_user.clip_behind_overlays) {
-            clip.clear();
-            return;
-        }
-        const box = panel.getBoundingClientRect();
-        const inset = resolveInsetClipPath(getComputedStyle(panel).clipPath, box.width, box.height);
-        clip.cover({
-            top: box.top + inset.top,
-            right: box.right - inset.right,
-            bottom: box.bottom - inset.bottom,
-            left: box.left + inset.left,
-        }, panel, scrollContainer);
-    }
-
-    function track() {
-        cancelAnimationFrame(frame);
-        const step = () => {
-            update();
-            frame = panel.getAnimations().length > 0 ? requestAnimationFrame(step) : 0;
-        };
-        frame = requestAnimationFrame(step);
-    }
-
-    registerUnderlayClip(update);
-    // eslint-disable-next-line no-restricted-syntax -- legacy drawer code toggles the icon's `up` class without an event
-    new MutationObserver(track).observe(icon, { attributes: true, attributeFilter: ['class'] });
-    const resizeObserver = new ResizeObserver(() => icon.classList.contains('up') && update());
-    resizeObserver.observe(panel);
-    resizeObserver.observe(scrollContainer);
-}
-
-
 export function initTags() {
     eventSource.on(event_types.CHARACTER_PAGE_LOADED, scheduleTagSweep);
-    initTagsDrawerUnderlayClip();
 
 
     $(document).on('mouseenter', '.tag', function () {

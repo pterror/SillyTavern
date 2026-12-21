@@ -7,5 +7,3 @@ export { Maintenance } from './Maintenance.tsx';
 export type { MaintenanceView } from './Maintenance.tsx';
 export { AssignTags, FindTag, TagBadges, createAssigned } from './Assign.tsx';
 export type { Assigned, AssignedView, AssignedPorts, InputPorts, TagSuggestion } from './Assign.tsx';
-export { ImportTags } from './Import.tsx';
-export type { ImportView, ImportAnswer } from './Import.tsx';

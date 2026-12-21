@@ -157,10 +157,9 @@ import {
     loadTagsFromServer,
     reindexTagAssignments,
     tagsStore,
-    importTags,
+    assignOpenFolderTags,
     mergeServerTagDefinitions,
     initTags,
-    tag_import_setting,
     applyCharacterTagsToMessageDivs,
     removeEntityTags,
     onTagsChanged,
@@ -485,7 +484,6 @@ const FORM_TO_CARD = {
     '#creator_notes_textarea': { v1: 'creatorcomment', v2: 'data.creator_notes' },
     '#system_prompt_textarea': { v2: 'data.system_prompt' },
     '#post_history_instructions_textarea': { v2: 'data.post_history_instructions' },
-    '#tags_textarea': { v1: 'tags', v2: 'data.tags', transform: 'tags' },
     '#creator_textarea': { v2: 'data.creator' },
     '#character_version_textarea': { v2: 'data.character_version' },
     '#talkativeness_slider': { v1: 'talkativeness', v2: 'data.extensions.talkativeness', transform: 'number' },
@@ -506,7 +504,6 @@ function characterFormValue(character, formId) {
     const data = character.data;
     switch (formId) {
         case '#creator_notes_textarea': return String(data?.creator_notes || character.creatorcomment || '');
-        case '#tags_textarea': return Array.isArray(data?.tags) ? data.tags.join(', ') : '';
         case '#creator_textarea': return String(data?.creator ?? '');
         case '#character_version_textarea': return String(data?.character_version || '');
         case '#talkativeness_slider': return String(character.talkativeness || talkativeness_default);
@@ -564,9 +561,6 @@ export function characterFieldBaseline(character, formId) {
  * @returns {{ok: true, value: any}|{ok: false}}
  */
 function characterFieldValueToCardValue(formId, mapping, value) {
-    if (mapping.transform === 'tags') {
-        return { ok: true, value: value.split(',').map(x => x.trim()).filter(x => x) };
-    }
     if (mapping.transform === 'number') {
         return { ok: true, value: Number(value) || 0 };
     }
@@ -1098,7 +1092,6 @@ export let create_save = {
     post_history_instructions: '',
     character_version: '',
     system_prompt: '',
-    tags: '',
     creator: '',
     personality: '',
     first_message: '',
@@ -4397,13 +4390,6 @@ export async function replaceCharacter(avatar) {
 }
 
 /**
- * @param {Character | undefined} character
- */
-export async function importCharacterTags(character) {
-    await importTags(character, { importSetting: tag_import_setting.ASK, folders: charactersPageList()?.filter });
-}
-
-/**
  * Renames the character via `/api/characters/rename`. Sprites need no change: their folder is keyed by avatar, which
  * a rename keeps.
  *
@@ -6302,7 +6288,6 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
     $('#character_version_textarea').val(characterFormValue(character, '#character_version_textarea'));
     setFieldValue('system_prompt_textarea', characterFormValue(character, '#system_prompt_textarea'));
     setFieldValue('post_history_instructions_textarea', characterFormValue(character, '#post_history_instructions_textarea'));
-    $('#tags_textarea').val(characterFormValue(character, '#tags_textarea'));
     $('#creator_textarea').val(characterFormValue(character, '#creator_textarea'));
     $('#character_version_textarea').val(characterFormValue(character, '#character_version_textarea'));
     setFieldValue('personality_textarea', characterFormValue(character, '#personality_textarea'));
@@ -6383,7 +6368,6 @@ function select_rm_create({ switchMenu = true, show = true, resetTags = true } =
     setFieldValue('creator_notes_textarea', create_save.creator_notes);
     setFieldValue('post_history_instructions_textarea', create_save.post_history_instructions);
     setFieldValue('system_prompt_textarea', create_save.system_prompt);
-    $('#tags_textarea').val(create_save.tags);
     $('#creator_textarea').val(create_save.creator);
     $('#character_version_textarea').val(create_save.character_version);
     setFieldValue('personality_textarea', create_save.personality);
@@ -7762,7 +7746,6 @@ async function createSaveToFormData(jsonData) {
     formData.set('post_history_instructions', create_save.post_history_instructions);
     formData.set('creator', create_save.creator);
     formData.set('character_version', create_save.character_version);
-    formData.set('tags', create_save.tags);
     for (const tagId of characterTagIds()) {
         if (tagId) formData.append('tag_ids', tagId);
     }
@@ -7845,7 +7828,6 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
             { id: '#character_version_textarea', callback: value => create_save.character_version = value },
             { id: '#post_history_instructions_textarea', callback: value => create_save.post_history_instructions = value },
             { id: '#system_prompt_textarea', callback: value => create_save.system_prompt = value },
-            { id: '#tags_textarea', callback: value => create_save.tags = value },
             { id: '#creator_textarea', callback: value => create_save.creator = value },
             { id: '#personality_textarea', callback: value => create_save.personality = value },
             { id: '#_alternate_greetings_fake', callback: value => create_save.alternate_greetings = value, defaultValue: [] },
@@ -8327,7 +8309,7 @@ const characterImportExtensions = new Set(['json', 'png', 'webp', 'jpg', 'jpeg',
 
 /**
  * Imports supported files dropped into the app window. Up to `IMPORTS_IN_FLIGHT` uploads run at once in batch mode;
- * results are applied to charactersStore and tags imported (per `power_user.tag_import_setting`) in file order.
+ * results are applied to charactersStore in file order; the server brings each card's tags in.
  * @param {File[]} files Array of files to process
  * @param {Map<File, string>} [data] Extra data to pass to the import function
  * @param {object} [options]
@@ -8391,15 +8373,9 @@ export async function processDroppedFiles(files, data = new Map(), { sourceUrls 
                 cardsWithDroppedGreetings++;
             }
 
-            let tagsAdded = false;
-            if (result.serverHandledTags) {
-                mergeServerTagDefinitions(result.tagDefinitions, result.tagNameStyles);
-                tagsAdded = Array.isArray(result.character?.tag_ids) && result.character.tag_ids.length > 0;
-            } else if (power_user.tag_import_setting !== tag_import_setting.NONE) {
-                tagsAdded = await importTags(result.character, {
-                    folders: charactersPageList()?.filter, suppressSuccessToast: true,
-                });
-            }
+            mergeServerTagDefinitions(result.tagDefinitions, result.tagNameStyles);
+            await assignOpenFolderTags(result.avatarFileName, charactersPageList()?.filter);
+            const tagsAdded = Array.isArray(result.character?.tag_ids) && result.character.tag_ids.length > 0;
 
             const charName = result.character?.name || characterBasename(result.avatarFileName);
             const toastMessage = result.replaced
@@ -8524,13 +8500,6 @@ async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } =
     if (preserveFileName) formData.append('preserved_name', preserveFileName);
     if (sourceUrl) formData.append('source_url', sourceUrl);
 
-    const effectiveTagSetting = Object.values(tag_import_setting).find(setting => setting === power_user.tag_import_setting) ?? tag_import_setting.ASK;
-    if (effectiveTagSetting === tag_import_setting.ALL) {
-        formData.append('tagImportMode', 'all');
-    } else if (effectiveTagSetting === tag_import_setting.ONLY_EXISTING) {
-        formData.append('tagImportMode', 'existing');
-    }
-
     try {
         const result = await fetch('/api/characters/import', {
             method: 'POST',
@@ -8562,7 +8531,6 @@ async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } =
             return {
                 avatarFileName, replaced: exists, character: data.character,
                 droppedGreetings: Array.isArray(data.dropped_greetings) ? data.dropped_greetings.length : 0,
-                serverHandledTags: effectiveTagSetting === tag_import_setting.ALL || effectiveTagSetting === tag_import_setting.ONLY_EXISTING,
                 tagDefinitions: Array.isArray(data.tagDefinitions) ? data.tagDefinitions : [],
                 tagNameStyles: data.tag_name_styles,
             };
@@ -9085,7 +9053,6 @@ jQuery(async function () {
     const elementsToUpdate = {
         '#character_version_textarea': function () { create_save.character_version = String($('#character_version_textarea').val()); },
         '#creator_textarea': function () { create_save.creator = String($('#creator_textarea').val()); },
-        '#tags_textarea': function () { create_save.tags = String($('#tags_textarea').val()); },
         '#talkativeness_slider': function () { create_save.talkativeness = Number($('#talkativeness_slider').val()); },
         '#depth_prompt_depth': function () { create_save.depth_prompt_depth = Number($('#depth_prompt_depth').val()); },
         '#depth_prompt_role': function () { create_save.depth_prompt_role = String($('#depth_prompt_role').val()); },
@@ -10017,9 +9984,6 @@ jQuery(async function () {
                     break;
                 case 'replace_update':
                     await replaceCharacter(getCurrentCharacter().avatar);
-                    break;
-                case 'import_tags':
-                    await importCharacterTags(getCurrentCharacter());
                     break;
                 default:
                     await eventSource.emit(event_types.CHARACTER_MANAGEMENT_DROPDOWN, target);

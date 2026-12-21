@@ -17,7 +17,7 @@ import { overlayClipChanged } from './overlay-clip.js';
 import { groups } from './group-store.js';
 import { loadInstructMode } from './instruct-mode.js';
 
-import { getTagsList, tagsStore, refreshTagsDrawerUnderlayClip } from './tags.js';
+import { getTagsList, tagsStore } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 
 import { debounce, download, getFileText, getSanitizedFilename, resetScrollHeight } from './utils.js';
@@ -229,7 +229,6 @@ function switchReducedMotion() {
 function switchClipBehindOverlays() {
     $('body').toggleClass('clipBehindOverlays', power_user.clip_behind_overlays);
     $('#clipBehindOverlays').prop('checked', power_user.clip_behind_overlays);
-    refreshTagsDrawerUnderlayClip();
     overlayClipChanged();
 }
 
@@ -615,7 +614,6 @@ export async function loadPowerUserSettings(settings) {
     $('#chat_width_max').val(power_user.chat_width_max);
     $('#token_padding').val(power_user.token_padding);
     $('#aux_field').val(auxiliaryField());
-    $('#tag_import_setting').val(power_user.tag_import_setting);
 
     $('#chat_truncation').val(power_user.chat_truncation);
     $('#chat_truncation_counter').val(power_user.chat_truncation);
@@ -1415,12 +1413,6 @@ jQuery(() => {
     watchViewState(AUX_FIELD, () => {
         $('#aux_field').val(auxiliaryField());
         printCharactersDebounced();
-    });
-
-    $('#tag_import_setting').on('change', function () {
-        const value = $(this).find(':selected').val();
-        power_user.tag_import_setting = String(value);
-        saveSettingsDebounced('power_user.tag_import_setting');
     });
 
     $('#reduced_motion').on('input', function () {

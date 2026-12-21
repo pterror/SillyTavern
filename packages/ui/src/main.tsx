@@ -3,7 +3,6 @@ import {
     createManager,
     DeleteTag,
     Maintenance,
-    ImportTags,
     AssignTags,
     FindTag,
     TagBadges,
@@ -16,8 +15,6 @@ import type {
     DeleteAnswer,
     DeletePorts,
     MaintenanceView,
-    ImportView,
-    ImportAnswer,
     InputPorts,
     AssignedPorts,
     TagSuggestion,
@@ -1291,7 +1288,6 @@ export function start(options: StartOptions) {
         },
         tagManager: {
             open: () => tabs.openPage(TAGS_PAGE.id),
-            import: (view: ImportView) => askKit<ImportAnswer | null>((answer) => viewOf(ImportTags, { view, answer })),
             maintenance: (view: MaintenanceView) => askKit<boolean>((answer) => viewOf(Maintenance, { view, answer })),
             delete: (tag: TagName, old: DeletePorts) =>
                 askKit<DeleteAnswer | null>((answer) => viewOf(DeleteTag, { tag, old, answer })),

@@ -69,7 +69,6 @@ export function Actions(props: { editing: Editing; can: (which: 'undo' | 'redo')
             onPress: run(() => actions.openSource(props.editing.avatar)),
         },
         { label: text`Replace / Update`, onPress: run(() => actions.replace(props.editing.avatar)) },
-        { label: text`Import Tags`, onPress: run(() => actions.importTags(props.editing.avatar)) },
         { label: text`Allow global styles`, onPress: run(() => actions.globalStyles(props.editing.avatar)) },
         {
             label: text`Remove the image`,

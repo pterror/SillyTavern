@@ -4,7 +4,7 @@
 
 import {
     CHAT_NAMES_BEHAVIOR, CHAT_PROMPTS, CHAT_WI_FORMAT, CHAT_PROMPT_ORDER, CONTEXT_PROMPTS, CONTEXT_PROMPT_ORDER, CONTEXT_STORY_STRING_POSITION,
-    CONTEXT_STORY_STRING_ROLE, SEND_ON_ENTER, TAG_IMPORT_SETTING, THEME_AVATAR_STYLE, THEME_CHAT_DISPLAY, THEME_TOASTR_POSITION, TOKENIZER,
+    CONTEXT_STORY_STRING_ROLE, SEND_ON_ENTER, THEME_AVATAR_STYLE, THEME_CHAT_DISPLAY, THEME_TOASTR_POSITION, TOKENIZER,
     WORLD_INFO_CHARACTER_STRATEGY,
 } from './settings.js';
 
@@ -29,7 +29,6 @@ const UPSTREAM_CODES = Object.freeze({
         bottom_left: 'toast-bottom-left', bottom_center: 'toast-bottom-center', bottom_right: 'toast-bottom-right',
     }),
     [SEND_ON_ENTER.name]: Object.freeze({ disabled: -1, auto: 0, enabled: 1 }),
-    [TAG_IMPORT_SETTING.name]: Object.freeze({ ask: 1, none: 2, all: 3, existing: 4 }),
 });
 
 /** Upstream `character_id` of the global prompt order, the only one its prompt manager reads. */

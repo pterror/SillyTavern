@@ -114,7 +114,7 @@ export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.sort_field', 'power_user.sort_order', 'power_user.sort_rule', 'power_user.charGalleryGrid',
     'power_user.show_tag_filters', 'power_user.show_tag_filters_group_candidates',
     'power_user.show_tag_filters_group_members', 'power_user.stacked_drawers', 'power_user.chat_width',
-    'power_user.auto_connect',
+    'power_user.auto_connect', 'power_user.tag_import_setting',
     ...EXTRAS_KEYS.map(key => `extension_settings.${key}`),
 ]);
 
@@ -578,7 +578,6 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     const powerUser = at(settings, 'power_user');
     if (powerUser && typeof powerUser === 'object') {
         if (powerUser.auto_sort_tags !== undefined && powerUser.tag_sort_mode === undefined) powerUser.tag_sort_mode = powerUser.auto_sort_tags ? 'alphabetical' : 'manual';
-        if (powerUser.import_card_tags !== undefined && powerUser.tag_import_setting === undefined) powerUser.tag_import_setting = powerUser.import_card_tags ? 'ask' : 'none';
         for (const key of /** @type {const} */ (['guidance_scale', 'negative_prompt'])) {
             if (!powerUser[key]) continue;
             const global = ((settings.extension_settings ??= {}).cfg ??= {}).global ??= {};

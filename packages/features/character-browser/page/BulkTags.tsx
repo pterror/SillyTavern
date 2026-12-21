@@ -12,7 +12,7 @@ export type BulkTagPorts = {
         choose(name: string): Promise<void>;
         manage(): Promise<void>;
     };
-    action(action: 'reset' | 'mutual' | 'importAll' | 'importExisting' | 'remove', id?: string): Promise<void>;
+    action(action: 'reset' | 'mutual' | 'remove', id?: string): Promise<void>;
     close(): void;
 };
 export function createBulkTags() {
@@ -124,28 +124,6 @@ export function BulkTags(props: {
                         }}
                     >
                         {t('Remove shared tags')}
-                    </button>
-                    <button
-                        id={id('bulk_tag_popup_import_all_tags')}
-                        type="button"
-                        class="menu_button"
-                        disabled={busy()}
-                        onClick={() => {
-                            void run('importAll');
-                        }}
-                    >
-                        {t('Import all tags')}
-                    </button>
-                    <button
-                        id={id('bulk_tag_popup_import_existing_tags')}
-                        type="button"
-                        class="menu_button"
-                        disabled={busy()}
-                        onClick={() => {
-                            void run('importExisting');
-                        }}
-                    >
-                        {t('Import existing tags')}
                     </button>
                     <button
                         id={id('bulk_tag_popup_cancel')}

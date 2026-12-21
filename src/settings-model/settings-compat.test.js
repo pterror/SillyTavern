@@ -632,12 +632,11 @@ test('top-level preset_settings switches on its KoboldAI preset', () => {
 test('imports legacy tag and CFG setting names', () => {
     const older = structuredClone(SHIPPED);
     delete older.power_user.tag_sort_mode;
-    delete older.power_user.tag_import_setting;
     Object.assign(older.power_user, { auto_sort_tags: true, import_card_tags: false, guidance_scale: 1.5, negative_prompt: 'blurry', context_size_derived: true });
     const { model, back } = roundTrip(older);
     const user = singlesOf(model.user);
     assert.equal(user.tag_sort_mode, 'alphabetical');
-    assert.equal(user.tag_import_setting, 'none');
+    assert.equal(user.tag_import_setting, undefined, 'tag_import_setting is gone');
     assert.equal(user.context_size_derived, true, 'kept as a setting');
     assert.deepEqual([back.extension_settings.cfg?.global?.guidance_scale, back.extension_settings.cfg?.global?.negative_prompt], [1.5, 'blurry']);
     assert.equal(back.power_user.auto_sort_tags, undefined);
