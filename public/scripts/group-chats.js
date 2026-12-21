@@ -1077,6 +1077,7 @@ function makeGroupList(kind) {
         // Sorted so reordering members doesn't change the query.
         scope: () => (members ? { ids: [...editorMembers()].sort() } : { excludeIds: [...editorMembers()] }),
         groups: false,
+        folders: !members,
         sorts: members ? [MEMBER_ORDER] : [],
         nameStyles: CANDIDATE_NAME_STYLES,
         bulk: members ? false : [ADD_SELECTED],

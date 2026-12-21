@@ -105,6 +105,8 @@ function characterSorts() {
  * @property {() => Pick<import('./character-repository.js').CharacterQueryFilter, 'ids' | 'excludeIds'>} [scope]
  *   restricts the query; read on every query. Default: the whole library.
  * @property {boolean} [groups] include groups and the group filter; default true
+ * @property {boolean} [folders] lead with folder rows and list a closed folder's characters only inside it; default
+ *   true. Without them every character in scope is a row.
  * @property {ListSort[]} [sorts] client-side sorts, offered before the built-in ones
  * @property {string} [nameStyles] name style key; default LIST_NAME_STYLES
  * @property {false | ListBulkAction[]} [bulk] replaces the default bulk actions (favorite, tag, duplicate, persona,
@@ -219,7 +221,7 @@ const listsShowing = new WeakSet();
  * @param {CharacterListOptions} options
  */
 export function createCharacterList({
-    view, idPrefix = '', showing, showFavs, showGrid, label, scope, groups = true,
+    view, idPrefix = '', showing, showFavs, showGrid, label, scope, groups = true, folders = true,
     sorts: listSorts = [], nameStyles = LIST_NAME_STYLES, bulk: ownBulk, rows: rowsKind = 'browser',
     rowFields, rowAction, pageSizes, searchLabel,
 }) {
@@ -571,6 +573,7 @@ export function createCharacterList({
         const query = buildCharacterQuery({
             ...state,
             ...(groups ? {} : { group: false }),
+            ...(folders ? {} : { folder: undefined }),
             ...(order ? { sortField: byName.field, sortOrder: byName.order } : {}),
             ...(state.sortTie && browserSort(state.sortTie.field) ? { sortTie: byName } : {}),
             folderOrder: tagQuerySortField(),
