@@ -45,7 +45,8 @@ function chatHasKeys() {
     if (chatBoxFocused()) return true;
     const active = document.activeElement;
     if (active === null || active === document.body) return true;
-    return !typingInField() && !(active instanceof HTMLVideoElement) && active.closest('#sheld') !== null;
+    // A page tab's widgets (sliders, grids) take the arrow keys themselves.
+    return !typingInField() && !(active instanceof HTMLVideoElement) && active.closest('#sheld') !== null && active.closest('.page-tab') === null;
 }
 
 const chatBoxEmptyFocused = () => chatBoxFocused() && chatBoxText() === '' && !chatBoxSuggesting();
