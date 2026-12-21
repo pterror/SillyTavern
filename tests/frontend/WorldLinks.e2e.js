@@ -36,6 +36,7 @@ test.describe('world links', () => {
         const persona = await createPersona(page, 'Linked persona');
         await inPersonasPage(page, async (personas) => {
             await personas.locator(`.persona-row[data-avatar="${persona}"]`).click();
+            await personas.locator('.persona-editor .persona-use').click();
             await expect(personas.locator(`.persona-row[data-avatar="${persona}"]`)).toHaveClass(/persona-in-use/);
             await personas.locator('.persona-lorebook').selectOption(before);
             await expect(personas.locator('.persona-lorebook')).toHaveValue(before);

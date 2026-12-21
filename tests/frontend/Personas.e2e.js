@@ -75,7 +75,7 @@ test.describe('personas page', () => {
         const ann = await createPersona(page, 'Ann');
         await openPersonas(page);
         await expect(tabs(page).last()).toHaveText('Personas');
-        await expect(personasPage(page).locator('.settings_chat_target select option:checked')).toContainText('Seraphina');
+        await expect(personasPage(page).getByRole('combobox', { name: 'Chat tab', exact: true })).toHaveValue(/Seraphina/);
         await row(page, ann).click();
         await expect(row(page, ann)).toHaveClass(/persona-open/);
         await expect(row(page, ann)).not.toHaveClass(/persona-in-use/);
