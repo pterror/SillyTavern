@@ -3,7 +3,8 @@
     "private": true,
     "type": "module",
     "exports": {
-        ".": "./src/index.ts"
+        ".": "./src/index.ts",
+        "./documents": "./src/documents.ts"
     },
     "dependencies": {
         "@st/protocol": "workspace:*",

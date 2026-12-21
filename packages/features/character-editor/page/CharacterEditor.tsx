@@ -26,8 +26,8 @@ import type {
     StepOutcome,
     TextField,
 } from '../protocol.ts';
-import { fieldWriter } from './writer.ts';
-import type { FieldWriter } from './writer.ts';
+import { fieldWriter } from '@st/page/shared-document';
+import type { FieldWriter } from '@st/page/shared-document';
 
 import type { Editing } from './editing.ts';
 import { Greetings } from './Greetings.tsx';

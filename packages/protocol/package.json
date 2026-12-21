@@ -9,6 +9,7 @@
         "./name-styles": "./src/name-styles.ts",
         "./test-data": "./src/test-data.ts",
         "./voice": "./src/voice.ts",
+        "./documents": "./src/documents.ts",
         "./text": "./src/text.js",
         "./upload": "./src/upload.ts",
         "./text-wire": "./src/text-wire.js"

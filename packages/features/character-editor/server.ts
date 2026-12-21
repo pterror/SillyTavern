@@ -1,6 +1,8 @@
 import * as v from 'valibot';
 import { defineFeature, entity, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
+import { sharedDocuments, textStepOf } from '@st/server-ui/documents';
+import type { DocumentPorts, ReverseReason, RuleRefusal, Written } from '@st/server-ui/documents';
 import type { Data } from '@st/protocol/text';
 import {
     CARD_VIEW,
@@ -49,13 +51,12 @@ export type CardRecord = {
     book: boolean;
 };
 
-// Result of a store write. `change`: its history id; null if the field already had the value. `previous`: history id
-// of the overwritten value; null if the history doesn't end there, in which case `before` holds the overwritten value.
-export type Written = { change: string | null; previous: string | null; value: CardValue; before?: CardValue };
+export type { Written } from '@st/server-ui/documents';
+export { STEPS_KEPT, TYPING_RUN } from '@st/server-ui/documents';
 
 // Write refused by the greeting rules: the greeting is gone, the text is blank, or it
 // duplicates greeting `same`.
-export type GreetingRefusal = 'gone' | { blank: true } | { same: number };
+export type GreetingRefusal = RuleRefusal;
 
 // Outcome of a greeting change other than a text write. `id`: the added greeting's. `same`: the greeting an add would
 // duplicate.
@@ -118,23 +119,9 @@ export type CharacterPorts = Pick<
     'readCard' | 'edit' | 'around' | 'readGreetings' | 'shownGreeting' | 'showGreeting' | 'changeGreetings'
 >;
 
-// Consecutive writes to one field within this many ms merge into one undo step, as typing does.
-export const TYPING_RUN = 1500;
-// Max steps a tab keeps in each of undo and redo.
-export const STEPS_KEPT = 200;
-
-const cardValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
 const textPart = v.union([v.picklist(FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/))]);
 const greetingId = v.number();
-// A run of consecutive history changes `from`..`to`; `at`: time of the latest (ms). `before`: the value before the
-// run, when the history can't provide it (`Written.before`).
-const textStep = v.object({
-    field: textPart,
-    from: v.string(),
-    to: v.string(),
-    at: v.number(),
-    before: v.optional(cardValue),
-});
+const textStep = textStepOf(textPart);
 // A change to the greeting list: an add; a delete, with its position and whether it was the default; a move, with its
 // former neighbors (null past either end).
 const listChange = v.variant('kind', [
@@ -181,26 +168,27 @@ const WOULD_BLANK = 'That would leave the greeting empty.';
 const WOULD_DUPLICATE = 'That would give the greeting the text of another.';
 
 const isText = (each: string) => greetingOfKey(each) !== null || (TEXT_FIELDS as readonly string[]).includes(each);
-const same = (a: CardValue, b: CardValue) => JSON.stringify(a) === JSON.stringify(b);
-const newestFirst = (steps: Step[]) => [...new Set(steps.toReversed().map((each) => each.field as Part))];
-const refusedByRules = (written: unknown): written is GreetingRefusal =>
-    written === 'gone' ||
-    (typeof written === 'object' && written !== null && ('blank' in written || 'same' in written));
+
+// Wording of a reversal's refusal, by reason.
+const REVERSE_REFUSED: Record<Exclude<ReverseReason, 'nothing'>, string> = {
+    missing: GONE,
+    gone: GREETING_GONE,
+    history: HISTORY_GONE,
+    blank: WOULD_BLANK,
+    same: WOULD_DUPLICATE,
+    changed: CHANGED_SINCE,
+};
 
 export function characterEditorFeature(ports: Ports) {
     const state = sessionState<EditorState>('characterEditor', editorState);
-
-    // Serializes a session's actions, so each sees undo/redo as the previous one left them.
-    const lanes = new Map<string, Promise<unknown>>();
-    const inLane = <T>(session: string, run: () => Promise<T>): Promise<T> => {
-        const result = (lanes.get(session) ?? Promise.resolve()).then(run, run);
-        const settled = result.catch(() => {});
-        lanes.set(session, settled);
-        void settled.then(() => {
-            if (lanes.get(session) === settled) lanes.delete(session);
-        });
-        return result;
-    };
+    const documents = sharedDocuments<ListStep>({
+        baseOf: (text, changes) => ports.baseOf(text, changes),
+        mergeApart: (base, current, saved) => ports.mergeApart(base, current, saved),
+        isText,
+        read: (session) => state.get(session),
+        update: (session, change) => update(session, (now) => ({ ...now, ...change(now) }) as EditorState),
+    });
+    const { inLane } = documents;
 
     const who = (context: ActionContext): Who => ({ user: context.user, session: context.session });
 
@@ -265,8 +253,8 @@ export function characterEditorFeature(ports: Ports) {
         const now = state.get(session);
         return {
             includes: (now?.includes ?? {}) as EditsView['includes'],
-            undo: newestFirst(now?.undo ?? []),
-            redo: newestFirst(now?.redo ?? []),
+            undo: documents.newestFirst(now?.undo ?? []) as Part[],
+            redo: documents.newestFirst(now?.redo ?? []) as Part[],
         };
     };
 
@@ -280,33 +268,8 @@ export function characterEditorFeature(ports: Ports) {
         return { greetings: entity(`${GREETINGS_VIEW}:${key}`, { avatar, ...model }), shown };
     };
 
-    const kept = (steps: Step[]) => steps.slice(-STEPS_KEPT);
-    // A new step on a part clears that part's redo steps only.
-    const redoWithout = (now: EditorState, field: Part) => now.redo.filter((each) => each.field !== field);
-
-    // Records a write as an undo step; with `run`, extends the top step if it continues the same typing run.
-    const stepped = (now: EditorState, field: Part, written: Written, run: boolean): EditorState => {
-        if (written.change === null) return now;
-        const at = Date.now();
-        const top = now.undo.at(-1);
-        const redo = redoWithout(now, field);
-        const continues = top !== undefined && 'to' in top && top.field === field && written.previous === top.to;
-        if (run && continues && at - top.at < TYPING_RUN) {
-            return { ...now, undo: [...now.undo.slice(0, -1), { ...top, to: written.change, at }], redo };
-        }
-        const made: Step = {
-            field: field as Exclude<Part, typeof GREETINGS_PART>,
-            from: written.change,
-            to: written.change,
-            at,
-            ...(written.before === undefined ? {} : { before: written.before }),
-        };
-        return { ...now, undo: kept([...now.undo, made]), redo };
-    };
-    const listStepped = (now: EditorState, change: ListChange): EditorState => {
-        const made: ListStep = { field: GREETINGS_PART, at: Date.now(), change };
-        return { ...now, undo: kept([...now.undo, made]), redo: redoWithout(now, GREETINGS_PART) };
-    };
+    const listStepped = (now: EditorState, change: ListChange): EditorState =>
+        documents.stepped(now, { field: GREETINGS_PART, at: Date.now(), change }) as EditorState;
 
     const opened = (session: string) => {
         const now = state.get(session);
@@ -315,6 +278,11 @@ export function characterEditorFeature(ports: Ports) {
     };
     // Views whose data lives in feature state rather than the store: all of them for a new character, none otherwise.
     const ownState = (open: { avatar: string }, views: string[]) => (open.avatar === NEW_CHARACTER ? views : []);
+    // The shared documents' view of what the tab edits.
+    const partsOf = (context: ActionContext, open: { avatar: string; ports: CharacterPorts }): DocumentPorts => ({
+        edit: (part, decide) => open.ports.edit(who(context), open.avatar, part as Part, decide),
+        around: (part, to, from) => open.ports.around(context.user, open.avatar, part as Part, to, from),
+    });
 
     // Writes a text field or greeting text by the write protocol (`characterEditor.write`).
     const write = (
@@ -325,31 +293,18 @@ export function characterEditorFeature(ports: Ports) {
         inLane(context.session, async (): Promise<ActionResult> => {
             const open = opened(context.session);
             if (!open) return { rejected: NOTHING_OPEN, changed: [] };
-            const { text, changes, change } = payload;
-            const base = ports.baseOf(text, changes);
-            if (base === null) return { rejected: MALFORMED, changed: [] };
-            const written = await open.ports.edit(who(context), open.avatar, field, (current) => {
-                const now = String(current ?? '');
-                if (base === now) return { value: text };
-                const merged = ports.mergeApart(base, now, text);
-                return merged === null ? { refused: now } : { value: merged };
-            });
-            if (written === 'missing') return { rejected: GONE, changed: [CARD_VIEW] };
-            if (written === 'gone') return { rejected: GREETING_GONE, changed: [] };
-            if ('blank' in written || 'same' in written) return { changed: [], outcome: written };
-            if ('refused' in written) {
-                const outcome: WriteOutcome = { stale: String(written.refused ?? '') };
-                return { changed: [], own: [CARD_VIEW, GREETINGS_VIEW], outcome };
+            const written = await documents.write(context.session, partsOf(context, open), field, payload);
+            if ('rejected' in written) {
+                if (written.rejected === 'missing') return { rejected: GONE, changed: [CARD_VIEW] };
+                return { rejected: written.rejected === 'gone' ? GREETING_GONE : MALFORMED, changed: [] };
             }
-            update(context.session, (now) => {
-                const next = stepped(now, field, written, true);
-                return { ...next, includes: { ...next.includes, [field]: change } };
-            });
+            const { outcome } = written;
+            if ('blank' in outcome || 'same' in outcome) return { changed: [], outcome };
+            if ('stale' in outcome) return { changed: [], own: [CARD_VIEW, GREETINGS_VIEW], outcome };
             const id = greetingOfKey(field);
-            const stored = String(written.value ?? '');
-            const outcome: WriteOutcome | GreetingOutcome = id === null ? { stored } : { stored, id };
+            const stored: WriteOutcome | GreetingOutcome = id === null ? outcome : { ...outcome, id };
             const views = [CARD_VIEW, GREETINGS_VIEW];
-            return { changed: [EDITS_VIEW, ...ownState(open, views)], own: [...views, EDITS_VIEW], outcome };
+            return { changed: [EDITS_VIEW, ...ownState(open, views)], own: [...views, EDITS_VIEW], outcome: stored };
         });
 
     const set = (context: ActionContext, payload: { field: ValueField; value: CardValue; base: CardValue }) =>
@@ -357,17 +312,10 @@ export function characterEditorFeature(ports: Ports) {
             const open = opened(context.session);
             if (!open) return { rejected: NOTHING_OPEN, changed: [] };
             const { field, value, base } = payload;
-            const written = await open.ports.edit(who(context), open.avatar, field, (current) =>
-                same(current, base) || same(current, value) ? { value } : { refused: current },
-            );
-            if (written === 'missing') return { rejected: GONE, changed: [CARD_VIEW] };
-            if (refusedByRules(written)) return { rejected: GONE, changed: [] };
-            if ('refused' in written) {
-                const outcome: SetOutcome = { stale: written.refused };
-                return { changed: [], own: [CARD_VIEW], outcome };
-            }
-            update(context.session, (now) => stepped(now, field, written, false));
-            const outcome: SetOutcome = { stored: written.value };
+            const done = await documents.set(context.session, partsOf(context, open), field, value, base);
+            if ('rejected' in done) return { rejected: GONE, changed: done.rejected === 'missing' ? [CARD_VIEW] : [] };
+            if ('stale' in done) return { changed: [], own: [CARD_VIEW], outcome: done satisfies SetOutcome };
+            const outcome: SetOutcome = done;
             return { changed: [EDITS_VIEW, ...ownState(open, [CARD_VIEW])], own: [CARD_VIEW, EDITS_VIEW], outcome };
         });
 
@@ -486,7 +434,11 @@ export function characterEditorFeature(ports: Ports) {
         const back: ListStep = { field: GREETINGS_PART, at: Date.now(), change: done };
         update(context.session, (now) => {
             const left = without(now);
-            return { ...left, [from]: left[from].map(renamed), [other]: kept([...left[other].map(renamed), back]) };
+            return {
+                ...left,
+                [from]: left[from].map(renamed),
+                [other]: documents.kept([...left[other].map(renamed), back]),
+            };
         });
         const outcome: StepOutcome = show === null ? undefined : { show };
         return {
@@ -503,52 +455,14 @@ export function characterEditorFeature(ports: Ports) {
             if (field === GREETINGS_PART) return reverseListStep(context, from);
             const open = opened(context.session);
             if (!open) return { rejected: NOTHING_OPEN, changed: [] };
-            const steps = open.now[from];
-            const at = steps.findLastIndex((each) => each.field === field);
-            const nothing = from === 'undo' ? NOTHING_TO_UNDO : NOTHING_TO_REDO;
-            if (at < 0) return { rejected: nothing, changed: [] };
-            const taken = steps[at] as v.InferOutput<typeof textStep>;
-            const target = taken.field as Part;
-            const without = (now: EditorState): EditorState => ({ ...now, [from]: now[from].toSpliced(at, 1) });
-            const around = await open.ports.around(context.user, open.avatar, target, taken.to, taken.from);
-            if (around === null) {
-                update(context.session, without);
-                return { rejected: HISTORY_GONE, changed: [EDITS_VIEW] };
+            const done = await documents.reverse(context.session, partsOf(context, open), field, from);
+            if ('rejected' in done) {
+                const { rejected, dropped } = done;
+                if (rejected === 'nothing')
+                    return { rejected: from === 'undo' ? NOTHING_TO_UNDO : NOTHING_TO_REDO, changed: [] };
+                const changed = rejected === 'missing' ? [CARD_VIEW] : dropped ? [EDITS_VIEW] : [];
+                return { rejected: REVERSE_REFUSED[rejected], changed };
             }
-            const before = taken.before === undefined ? around.before : taken.before;
-            const { after } = around;
-            const written = await open.ports.edit(who(context), open.avatar, target, (current) => {
-                if (isText(target)) {
-                    const merged = ports.mergeApart(String(after ?? ''), String(current ?? ''), String(before ?? ''));
-                    return merged === null ? { refused: current } : { value: merged };
-                }
-                return same(current, after) || same(current, before) ? { value: before } : { refused: current };
-            });
-            if (written === 'missing') return { rejected: GONE, changed: [CARD_VIEW] };
-            if (written === 'gone') {
-                update(context.session, without);
-                return { rejected: GREETING_GONE, changed: [EDITS_VIEW] };
-            }
-            if ('blank' in written) return { rejected: WOULD_BLANK, changed: [] };
-            if ('same' in written) return { rejected: WOULD_DUPLICATE, changed: [] };
-            if ('refused' in written) return { rejected: CHANGED_SINCE, changed: [] };
-            const other = from === 'undo' ? 'redo' : 'undo';
-            const back: Step[] =
-                written.change === null
-                    ? []
-                    : [
-                          {
-                              field: taken.field,
-                              from: written.change,
-                              to: written.change,
-                              at: Date.now(),
-                              ...(written.before === undefined ? {} : { before: written.before }),
-                          },
-                      ];
-            update(context.session, (now) => {
-                const left = without(now);
-                return { ...left, [other]: kept([...left[other], ...back]) };
-            });
             const views = [CARD_VIEW, GREETINGS_VIEW];
             return { changed: [EDITS_VIEW, ...ownState(open, views)], own: [...views, EDITS_VIEW] };
         });

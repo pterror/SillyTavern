@@ -447,10 +447,12 @@
         "@pterror/interact-menus": "catalog:",
         "@pterror/interact-solid": "catalog:",
         "@solidjs/web": "2.0.0",
+        "@st/kit": "workspace:*",
         "@st/protocol": "workspace:*",
         "solid-js": "2.0.0",
       },
       "devDependencies": {
+        "@pterror/interact-text": "catalog:",
         "@st/server-ui": "workspace:*",
         "express": "^4.21.0",
         "valibot": "1.5.0",

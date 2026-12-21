@@ -1,23 +1,23 @@
 import { createSignal } from 'solid-js';
 import type { DocumentEdits, TextDocument } from '@st/kit';
-import type { ActionResult } from '@st/page/app';
+import type { DocumentWrite, WriteOutcome } from '@st/protocol/documents';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import type { DraftChange, GreetingOutcome, WriteOutcome } from '../protocol.ts';
+import type { ActionResult } from './app-api.ts';
 
-export type WritePayload = { text: string; changes: DraftChange[]; change: string };
-// A write the server held back (a blank or duplicate greeting); null once a write is stored.
-export type Held = Exclude<GreetingOutcome, { stored: string } | { stale: string }> | null;
+export type WritePayload = DocumentWrite;
+// A write the server held back (blank text, or the text of another part); null once a write is stored.
+export type Held = Exclude<WriteOutcome, { stored: string } | { stale: string }> | null;
 
 // Normalizes line breaks to `\n`, as CodeMirror's document does.
 const editorText = (written: string) => written.replace(/\r\n?/g, '\n');
 
-// Saves a field's text as it is typed (`characterEditor.write`), one write at a time, each carrying the edits since
-// the last: the `document` a `UserTextEditor` edits. The editor sits over the text from the tab's views: when a write
-// is refused as stale, the card view has the current text, the editor rebases its content onto it, and the writer
-// retries. Why a write failed is the document's `failure`, until a write is stored.
+// Saves a shared document's text as it is typed (`@st/protocol/documents`), one write at a time, each carrying the
+// edits since the last: the `document` a `UserTextEditor` edits. The editor sits over the text from the tab's views:
+// when a write is refused as stale, the part's view has the current text, the editor rebases its content onto it, and
+// the writer retries. Why a write failed is the document's `failure`, until a write is stored.
 // `page`: prefix for this page's edit ids, so ids from an earlier page in the same tab are never mistaken for its own.
-// `read`: the field's text from the card view, and the edit id the edits view says it includes.
+// `read`: the part's text from its view, and the edit id the edits view says it includes.
 // `track`: receives each run of writes; it settles once all edits are written or the writer gives up. `edited`: the
 // user edited the text.
 export function fieldWriter(options: {
@@ -85,7 +85,7 @@ export function fieldWriter(options: {
                 setFailure(text`Not saved: ${result.error as Data}`);
                 return;
             }
-            const outcome = result.outcome as WriteOutcome | GreetingOutcome;
+            const outcome = result.outcome as WriteOutcome;
             if ('same' in outcome || 'blank' in outcome) {
                 if (at === left) left = null;
                 options.held?.(outcome);

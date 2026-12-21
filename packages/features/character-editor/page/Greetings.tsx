@@ -20,8 +20,8 @@ import type { Data } from '@st/protocol/text';
 import { EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, NEW_CHARACTER, cardVoice, greetingKey } from '../protocol.ts';
 import type { EditsView, Greeting, GreetingOutcome, GreetingsView, Part } from '../protocol.ts';
 import type { Editing } from './editing.ts';
-import { fieldWriter } from './writer.ts';
-import type { FieldWriter, Held } from './writer.ts';
+import { fieldWriter } from '@st/page/shared-document';
+import type { FieldWriter, Held } from '@st/page/shared-document';
 
 // A greeting the pager edits: a stored one by id, or a new one (`id` null) that is added on its first write and keeps
 // its slot, and so its editor, afterward. `held`: the server's refusal of its text, if any. `key`: its view's id in

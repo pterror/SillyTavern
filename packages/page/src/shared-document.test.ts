@@ -1,10 +1,10 @@
 import { expect, test } from 'vite-plus/test';
 import { textEditor } from '@pterror/interact-text/text-editor';
-import type { ActionResult } from '@st/page/app';
+import type { DraftChange } from '@st/protocol/documents';
 import { textString } from '@st/protocol/text';
-import type { DraftChange } from '../../protocol.ts';
-import { fieldWriter } from '../writer.ts';
-import type { WritePayload } from '../writer.ts';
+import type { ActionResult } from './app-api.ts';
+import { fieldWriter } from './shared-document.ts';
+import type { WritePayload } from './shared-document.ts';
 
 // Fake views (field text, included edit id) and a server that stores a write whose base matches the text, and
 // refuses any other as stale with the current text.

@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
 import type { Data } from '@st/protocol/text';
+import { documentWrite } from '@st/protocol/documents';
 import { voice } from '@st/protocol/voice';
 import type { Voice } from '@st/protocol/voice';
 
@@ -125,14 +126,7 @@ const hash = v.pipe(v.number(), v.finite());
 export const crop = v.object({ x: v.number(), y: v.number(), width: v.number(), height: v.number() });
 const part = v.union([v.picklist(FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/)), v.literal(GREETINGS_PART)]);
 
-// One replacement; `from`/`to` are offsets in the text it applies to, `deleted` the removed text (`src/draft-merge.js`).
-const draftChange = v.object({
-    from: v.pipe(v.number(), v.integer(), v.minValue(0)),
-    to: v.pipe(v.number(), v.integer(), v.minValue(0)),
-    insert: v.string(),
-    deleted: v.string(),
-});
-export type DraftChange = v.InferOutput<typeof draftChange>;
+export type { DraftChange } from '@st/protocol/documents';
 
 const greetingOp = v.variant('op', [
     v.object({ op: v.literal('delete'), id: greetingId, hash }),
@@ -167,15 +161,8 @@ export const actions = {
     }),
     // Sets the new character's image as a data URL (null: none); resets its crop.
     'characterEditor.newImage': v.object({ image: v.nullable(v.pipe(v.string(), v.startsWith('data:image/'))) }),
-    // Writes `text`, whose base is `text` with `changes` undone. Stored as is if the field still equals the base,
-    // merged if the edits touch different text, else refused (`WriteOutcome`). `change`: the page's id for the newest
-    // edit in the write; reported in `EditsView.includes` once stored.
-    'characterEditor.write': v.object({
-        field: v.picklist(TEXT_FIELDS),
-        text: v.string(),
-        changes: v.array(draftChange),
-        change: id,
-    }),
+    // Writes the field as a shared document (`documentWrite`, `WriteOutcome`).
+    'characterEditor.write': v.object({ field: v.picklist(TEXT_FIELDS), ...documentWrite }),
     // Sets `value` from a control that showed `base`; refused unless the field is still `base` (`SetOutcome`).
     'characterEditor.set': v.object({ field: v.picklist(VALUE_FIELDS), value: cardValue, base: cardValue }),
     // Undoes the tab's newest step on `field`, applying its inverse over the current value; refused if the part was
@@ -185,12 +172,7 @@ export const actions = {
     // Redoes the newest undone step on `field`; same rules as `characterEditor.undo`.
     'characterEditor.redo': v.object({ field: part }),
     // Writes a greeting's text like `characterEditor.write` (`GreetingOutcome`).
-    'characterEditor.greetingWrite': v.object({
-        id: greetingId,
-        text: v.string(),
-        changes: v.array(draftChange),
-        change: id,
-    }),
+    'characterEditor.greetingWrite': v.object({ id: greetingId, ...documentWrite }),
     // Appends a greeting; `change`: id of its first edit (`GreetingOutcome`).
     'characterEditor.greetingAdd': v.object({ text: v.string(), change: id }),
     // Deletes, moves, or sets/unsets the default greeting, named by id and text hash.
