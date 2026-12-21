@@ -59,12 +59,29 @@ export const modelListsVersion = directories => userOf(directories).version;
  * @param {unknown[]} records
  * @returns {Promise<boolean>}
  */
-export async function rememberModelList(directories, source, records) {
-    if (!kept(source)) return false;
+export function rememberModelList(directories, source, records) {
+    if (!kept(source)) return Promise.resolve(false);
     const list = records.filter(record => record !== null && typeof record === 'object').map(record => limitRecord(/** @type {ModelRecord} */ (record)));
+    const file = fileOf(directories, source);
+    // Writes to one file run one at a time: two at once would share its `.tmp`, and the second rename would find it gone.
+    const write = (writes.get(file) ?? Promise.resolve(false)).catch(() => false).then(() => store(directories, source, file, list));
+    writes.set(file, write);
+    void write.finally(() => writes.get(file) === write && writes.delete(file)).catch(() => {});
+    return write;
+}
+
+/** @type {Map<string, Promise<boolean>>} The last write queued per model list file. */
+const writes = new Map();
+
+/**
+ * @param {{ root: string }} directories
+ * @param {string} source
+ * @param {string} file
+ * @param {readonly ModelRecord[]} list
+ */
+async function store(directories, source, file, list) {
     const text = JSON.stringify(list);
     if (JSON.stringify(modelListOf(directories, source)) === text) return false;
-    const file = fileOf(directories, source);
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
     await fs.promises.writeFile(`${file}.tmp`, text);
     await fs.promises.rename(`${file}.tmp`, file);
