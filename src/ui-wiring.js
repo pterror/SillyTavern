@@ -32,7 +32,7 @@ import { OPTION_SETTINGS, PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } f
 import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
-import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
+import { PAGE as NAME_STYLES_PAGE, RENDERED_VIEW as NAME_STYLES_RENDERED_VIEW } from '@st/name-styles/protocol';
 import { IN_USE_SETTING as PERSONA_IN_USE, OPTION_SETTINGS as PERSONA_OPTION_SETTINGS, PAGE as PERSONAS_PAGE, VIEW as PERSONAS_VIEW } from '@st/personas/protocol';
 import { OPTION_FIELDS as PERSONA_OPTION_FIELDS, personasFeature } from '@st/personas/server';
 import { personaPorts } from './persona-ports.js';
@@ -739,7 +739,9 @@ const usageStats = usageStatsFeature({
     },
 });
 
-export const nameStyles = nameStylesFeature(nameStylesPorts({ libOf }));
+export const nameStyles = nameStylesFeature(nameStylesPorts({ libOf }), {
+    renderedChanged: user => ui.changed(user, [NAME_STYLES_RENDERED_VIEW]),
+});
 export const characterEditor = characterEditorFeature(characterEditorPorts({ libOf, greetings: {
     async write(user, actor, avatar, id, edit) {
         const directories = directoriesOf(user);

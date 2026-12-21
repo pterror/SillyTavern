@@ -27,7 +27,9 @@ const context = { user: uiUser, session: 's', chat: null, upload: null };
 const holder = lib.nextId++;
 await lib.store.commit([{ kind: 'entityCreate', entity: holder, type: TYPE.user, key: 'u', added: 0 }]);
 const worlds = worldbuildingWorldPorts({ libOf: async () => lib, booksChanged: async (_user, change) => change() });
-const nameStyles = nameStylesFeature(nameStylesPorts({ libOf: async () => lib }));
+/** @type {import('@st/server-ui').User[]} */
+const renderedChanges = [];
+const nameStyles = nameStylesFeature(nameStylesPorts({ libOf: async () => lib }), { renderedChanged: user => renderedChanges.push(user) });
 
 /**
  * @param {string} type
@@ -221,6 +223,20 @@ test('resends rendered styles to sessions after an edit', async () => {
     nameStyles.feature.sessionClosed('s');
     const { styles, things } = (await nameStyles.feature.views['nameStyles.rendered'](context)).nameStyles;
     assert.deepEqual({ styles, things }, { styles: {}, things: {} });
+});
+
+test('asks for the rendered view to be reread when a session draws a thing it did not', async () => {
+    const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' }, 1: { uid: 1, key: ['B'], content: 'b' } } }, 'Drawn more');
+    const [a, b] = [await entryOf(book, 0), await entryOf(book, 1)];
+    renderedChanges.length = 0;
+    await nameStyles.nameStylesOf(context, 'page.characters', [a]);
+    assert.equal(renderedChanges.length, 1);
+    await nameStyles.nameStylesOf(context, 'page.characters', [a]);
+    await nameStyles.nameStylesOf(context, 'page.chats', [a]);
+    assert.equal(renderedChanges.length, 1, 'no new thing');
+    await nameStyles.nameStylesOf(context, 'page.chats', [b], { adding: true });
+    assert.deepEqual(renderedChanges, [uiUser, uiUser]);
+    nameStyles.feature.sessionClosed('s');
 });
 
 test('serves a font by id with an immutable cache', async () => {

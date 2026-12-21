@@ -184,7 +184,9 @@ export function placementOf(nameStyles: StoredNameStyle[]): Placement {
     return { before, after, note };
 }
 
-export function nameStylesFeature(ports: Ports) {
+// `renderedChanged`: the things some session of `user` draws changed, so its RENDERED_VIEW must be reread; renderedBy is
+// outside the store, so no store change marks it.
+export function nameStylesFeature(ports: Ports, { renderedChanged }: { renderedChanged: (user: User) => void }) {
     // Thing whose style the tab has open.
     const open = sessionState('nameStyles', v.pipe(v.string(), v.minLength(1)));
     const renderedBy = new Map<string, Map<string, string[]>>();
@@ -266,7 +268,10 @@ export function nameStylesFeature(ports: Ports) {
             views = new Map();
             renderedBy.set(context.session, views);
         }
+        const drawn = new Set([...views.values()].flat());
         views.set(view, [...new Set([...(adding ? (views.get(view) ?? []) : []), ...things])]);
+        // A thing a session stops drawing may stay in its view until the next reread; only a new one needs it.
+        if (things.some((thing) => !drawn.has(thing))) renderedChanged(context.user);
         return nameStylesFor(context.user, things);
     }
 
