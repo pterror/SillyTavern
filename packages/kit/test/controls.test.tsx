@@ -233,7 +233,7 @@ test('RangeField keeps quick presses when the value it was given catches up with
     expect(thumb.getAttribute('aria-valuenow')).toBe('0.7');
 });
 
-test('LevelRange names each thumb by its stop, and sends the stops a thumb is moved to', async () => {
+test('LevelRange names its thumbs broadest and narrowest, tells each one’s stop, and sends the stops a thumb is moved to', async () => {
     const sent: (readonly [string, string])[] = [];
     const m = mounted(() => (
         <LevelRange
@@ -248,6 +248,7 @@ test('LevelRange names each thumb by its stop, and sends the stops a thumb is mo
         />
     ));
     const thumbs = [...m.host.querySelectorAll('[role=slider]')];
+    expect(thumbs.map(nameOf)).toEqual(['Broadest level', 'Narrowest level']);
     expect(thumbs.map((thumb) => thumb.getAttribute('aria-valuetext'))).toEqual(['You', 'Chat']);
     press(thumbs[0]!, 'ArrowRight');
     await vi.waitFor(() => expect(sent).toEqual([['character', 'chat']]));

@@ -1,12 +1,15 @@
 import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { MultiThumbSlider } from '@pterror/interact-solid/2/multi-thumb-slider';
+import { text } from '@st/protocol/text';
 import { sent } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
 import { TextView, useTextString } from './text.tsx';
 import type { LevelRangeProps } from './api.ts';
 
 export type { Stop } from './api.ts';
+
+const THUMBS = [text`Broadest level`, text`Narrowest level`] as const;
 
 /** A range over named stops (the settings levels): two thumbs, sent once let go. */
 export function LevelRange(props: LevelRangeProps): JSX.Element {
@@ -43,6 +46,9 @@ export function LevelRange(props: LevelRangeProps): JSX.Element {
                     step: 1,
                     get label() {
                         return control.name() ?? null;
+                    },
+                    get thumbLabels() {
+                        return THUMBS.map(string);
                     },
                     get outside() {
                         return control.outside();
