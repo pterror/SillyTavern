@@ -493,3 +493,55 @@ test('a Button with onOpen opens here on a press, and in a new tab on a middle c
     click({ button: 1 });
     await vi.waitFor(() => expect(opened).toEqual(['here', 'here', 'newTab', 'newTab', 'newTab']));
 });
+
+// The select-only combobox of the WAI-ARIA APG, its options grouped as a listbox's:
+// https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/
+test('Select lists its options under their groups, opens on the chosen one and finds one by typing', async () => {
+    const [value, setValue] = createSignal('claude');
+    const m = mounted(() =>
+        toElement(
+            view(Select, {
+                label: text`Service`,
+                get value() {
+                    return value();
+                },
+                options: [
+                    { value: 'openai', label: text`OpenAI`, group: text`Chat completion` },
+                    { value: 'claude', label: text`Claude`, group: text`Chat completion` },
+                    { value: 'ollama', label: text`Ollama`, group: text`Text completion` },
+                    { value: 'vllm', label: text`vLLM`, group: text`Text completion` },
+                    { value: 'novel', label: text`NovelAI`, group: text`Other` },
+                ],
+                onChange: (next) => {
+                    setValue(next);
+                },
+            }),
+        ),
+    );
+    const trigger = m.host.querySelector<HTMLElement>('[role=combobox]')!;
+    const listbox = document.getElementById(trigger.getAttribute('aria-controls')!)!;
+    expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.textContent).toBe('Claude');
+    press(trigger, 'ArrowDown', { altKey: true });
+    await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+    const groups = [...listbox.querySelectorAll(':scope > [role=group]')];
+    expect(groups.map(nameOf)).toEqual(['Chat completion', 'Text completion', 'Other']);
+    expect(groups.map((group) => [...group.querySelectorAll('[role=option]')].map((o) => o.textContent))).toEqual([
+        ['OpenAI', 'Claude'],
+        ['Ollama', 'vLLM'],
+        ['NovelAI'],
+    ]);
+    const active = () => document.getElementById(trigger.getAttribute('aria-activedescendant') ?? '');
+    expect(active()?.textContent).toBe('Claude');
+    press(trigger, 'ArrowDown');
+    await vi.waitFor(() => expect(active()?.textContent).toBe('Ollama'));
+    press(trigger, 'Escape');
+    await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('false'));
+    expect(value()).toBe('claude');
+    press(trigger, 'v');
+    await vi.waitFor(() => expect(active()?.textContent).toBe('vLLM'));
+    press(trigger, 'Enter');
+    await vi.waitFor(() => expect(value()).toBe('vllm'));
+    expect(trigger.textContent).toBe('vLLM');
+});

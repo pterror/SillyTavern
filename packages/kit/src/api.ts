@@ -86,11 +86,13 @@ export type Syntax = 'plain' | 'prompt' | 'json' | 'css' | 'yaml' | 'grammar' | 
 export type Tone = 'normal' | 'primary' | 'danger';
 export type StatusTone = 'info' | 'ok' | 'warning' | 'error' | 'busy';
 /** `sample`: what choosing it does, shown (a name in a state, a motion), drawn in the list before the label. */
+/** `group`: the heading it is listed under; options of one group are given together. */
 export type SelectOption = {
     readonly value: string;
     readonly label: Text;
     readonly help?: Text | undefined;
     readonly sample?: Child;
+    readonly group?: Text | undefined;
 };
 /**
  * `look`: the thing whose name style draws the label (a tag's, a character's). `group`: the heading it is listed

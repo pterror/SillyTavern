@@ -85,6 +85,7 @@ function controlOf(
                         value: String(option.value),
                         label: option.label,
                         help: option.help,
+                        group: option.group,
                     }))}
                     disabled={state.disabled()}
                     onChange={(chosen) =>

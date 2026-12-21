@@ -102,12 +102,14 @@ export type Backend = ConnectionType | 'koboldcpp';
 export type Mode = 'chat' | 'text';
 
 // `backends`: the backends the option is offered for; all of the setting's if absent. Every option stays a valid
-// value everywhere, so a stored value survives a change of backend.
+// value everywhere, so a stored value survives a change of backend. `group`: the heading it is listed under; options of
+// one group are declared together.
 export type Option = {
     readonly value: string | number;
     readonly label: Text;
     readonly help?: Text;
     readonly backends?: readonly Backend[];
+    readonly group?: Text;
 };
 
 // A page link shown under a setting (`link` in setting.js), for `backends` only if given.

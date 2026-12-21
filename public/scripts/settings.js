@@ -1,7 +1,22 @@
 import { BACKENDS, choice, code, color, editor, line, link, list, number, option, pick, prompt, range, setting, text, toggle } from '../../packages/features/settings/setting.js';
 
-// `koboldcpp` is no connection type: the `kobold` type covers it.
-const SERVICES = Object.entries(BACKENDS).filter(([value]) => value !== 'koboldcpp').map(([value, label]) => option(value, label));
+// Grouped and ordered as upstream's API choice listed them: the chat completion sources (`#chat_completion_source`),
+// OpenAI and the OpenAI-compatible first, then the text completion types (`#textgen_type`), then the APIs of their own
+// (`#main_api`). OpenRouter and OpenAI-compatible, which do both, are listed once, under chat completion, the default
+// mode. `koboldcpp` is no connection type: the `kobold` type covers it, where upstream listed KoboldCpp.
+const SERVICE_GROUPS = /** @type {const} */ ([
+    [text`Chat completion`, [
+        'openai', 'openai_compatible', 'ai21', 'aimlapi', 'azure_openai', 'chutes', 'claude', 'workers_ai', 'cohere',
+        'cometapi', 'deepseek', 'electronhub', 'fireworks', 'groq', 'google_ai_studio', 'vertexai', 'mistralai',
+        'minimax', 'moonshot', 'nanogpt', 'openrouter', 'perplexity', 'pollinations', 'siliconflow', 'xai', 'zai',
+    ]],
+    [text`Text completion`, [
+        'aphrodite', 'dreamgen', 'featherless', 'huggingface', 'infermaticai', 'kobold', 'llamacpp', 'mancer', 'ollama',
+        'tabby', 'text_generation_webui', 'togetherai', 'vllm',
+    ]],
+    [text`Other`, ['novel', 'horde']],
+]);
+const SERVICES = SERVICE_GROUPS.flatMap(([group, values]) => values.map((value) => option(value, BACKENDS[value], undefined, { group })));
 const SIDES = [option('top', text`Top`), option('bottom', text`Bottom`), option('left', text`Left`), option('right', text`Right`)];
 
 // Setting declarations for the page (see packages/features/settings/setting.js). Declaration order is display order.

@@ -592,6 +592,46 @@
         position: relative !important;
     }
 
+    /* A Select in a field fills the field's width, as a text field does, its value at the start and its arrow at the
+       end; alone it is as wide as its value. Its listbox, a popover interact anchors below it (above, where that fits
+       better), is at least as wide and scrolls past half the window's height; its options aren't windowed, so each
+       row is as tall as a control. */
+    [data-kit='select'],
+    [data-kit='select'] > [data-part='select'] {
+        display: inline-flex;
+        flex-direction: column;
+        gap: var(--st-space-1);
+    }
+
+    [data-part='select'] > [data-part='trigger'] {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--st-space-2);
+        text-align: start;
+    }
+
+    [data-part='select'] > [data-part='listbox'] {
+        box-sizing: border-box;
+        min-inline-size: anchor-size(inline);
+        max-block-size: 50vh;
+        overflow: auto;
+        margin: 0;
+        padding: var(--st-space-1) 0;
+        border: var(--st-hairline) solid var(--st-border);
+        border-radius: var(--st-radius);
+        background: var(--st-raised);
+        color: var(--st-text);
+    }
+
+    [data-part='select'] > [data-part='listbox'] :is([role='option'], [role='group'] > [data-part='header']) {
+        min-block-size: var(--st-line);
+    }
+
+    [data-part='select'] > [data-part='listbox'] [role='group'] {
+        display: block;
+    }
+
     [data-part='swatch'] {
         inline-size: var(--st-line);
         block-size: var(--st-line);

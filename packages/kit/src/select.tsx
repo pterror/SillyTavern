@@ -27,8 +27,9 @@ function itemIn(part: Part): string | undefined {
 }
 
 /**
- * One of a closed, short set. An option's sample and help show in the list, and the chosen one's help under the
- * field; the label names the option, so the sample is hidden from assistive technology.
+ * One of a closed, short set, options of a group listed under its heading. An option's sample and help show in the
+ * list, and the chosen one's help under the field; the label names the option, so the sample is hidden from assistive
+ * technology.
  */
 export function Select(props: SelectProps): JSX.Element {
     const control = useControl(props);
@@ -36,6 +37,14 @@ export function Select(props: SelectProps): JSX.Element {
     // In a memo, so an option's sample is drawn in the component, not in the tracked effect that reads the items.
     const given = createMemo(() => props.options);
     const optionOf = (value: string) => given().find((option) => option.value === value);
+    const labels = createMemo(() => Object.fromEntries(given().map((option) => [option.value, string(option.label)])));
+    // interact keys a group by a string: its heading as the locale words it.
+    const groups = createMemo(() =>
+        Object.fromEntries(
+            given().flatMap((option) => (option.group === undefined ? [] : [[option.value, string(option.group)]])),
+        ),
+    );
+    const groupLabels = createMemo(() => Object.fromEntries(Object.values(groups()).map((group) => [group, group])));
     // `onValueChange` is read by name, so the generated props type doesn't list it.
     const options = {
         get outside() {
@@ -48,7 +57,13 @@ export function Select(props: SelectProps): JSX.Element {
             return given().map((option) => option.value);
         },
         get itemLabels() {
-            return Object.fromEntries(given().map((option) => [option.value, string(option.label)]));
+            return labels();
+        },
+        get itemGroups() {
+            return groups();
+        },
+        get groupLabels() {
+            return groupLabels();
         },
         get value() {
             return props.value;
@@ -67,8 +82,57 @@ export function Select(props: SelectProps): JSX.Element {
     const parts = createMemo(() => partsIn(select.view().root));
     const chosen = createMemo(() => itemIn(parts()[0] ?? triggerPart!));
     const list = () => parts()[1] ?? listPart!;
-    const optionParts = createMemo(() => new Map(partsIn(list()).map((part) => [itemIn(part) ?? '', part])));
-    const optionIds = createMemo(() => [...optionParts().keys()]);
+    // The listbox holds options and groups, a group its header and then its options (interact's listbox-groups.js).
+    const isGroup = (part: Part) => part.role === 'group';
+    const listed = createMemo(() => partsIn(list()));
+    const optionParts = createMemo(
+        () =>
+            new Map(
+                listed()
+                    .flatMap((part) => (isGroup(part) ? partsIn(part).slice(1) : [part]))
+                    .map((part) => [itemIn(part) ?? '', part]),
+            ),
+    );
+    // Keyed by identity, so a new view redraws no option or group that is still there.
+    const keyOf = (part: Part) => (isGroup(part) ? `group:${String(part.item)}` : `option:${itemIn(part) ?? ''}`);
+    const listedKeys = createMemo(() => listed().map(keyOf));
+    const listedByKey = createMemo(() => new Map(listed().map((part) => [keyOf(part), part])));
+    const textIn = (part: Part) =>
+        (part.content as readonly ({ text: string } | object)[]).map((one) => ('text' in one ? one.text : '')).join('');
+    const Option = (p: { value: string }) => (
+        <span {...select.propsOf(optionParts().get(p.value)!)}>
+            <Show when={optionOf(p.value)?.sample}>
+                {(sample) => (
+                    <span data-part="option-sample" aria-hidden="true">
+                        {drawChild(sample())}
+                    </span>
+                )}
+            </Show>
+            <span data-part="option-label">{labelOf(p.value)}</span>
+            <Show when={optionOf(p.value)?.help}>
+                {(help) => (
+                    <span data-part="option-help">
+                        <TextView text={help()} />
+                    </span>
+                )}
+            </Show>
+        </span>
+    );
+    const Group = (p: { part: Part }) => {
+        const inside = () => partsIn(listedByKey().get(keyOf(p.part)) ?? p.part);
+        return (
+            <span {...select.propsOf(p.part)}>
+                <span {...select.propsOf(inside()[0]!)}>{textIn(inside()[0]!)}</span>
+                <For
+                    each={inside()
+                        .slice(1)
+                        .map((part) => itemIn(part) ?? '')}
+                >
+                    {(value) => <Option value={value} />}
+                </For>
+            </span>
+        );
+    };
     const labelOf = (value: string | undefined) => {
         const option = value === undefined ? undefined : optionOf(value);
         return option === undefined ? null : <TextView text={option.label} />;
@@ -81,26 +145,11 @@ export function Select(props: SelectProps): JSX.Element {
                     <Icon name="down" />
                 </button>
                 <span {...select.propsOf(listPart!)}>
-                    <For each={optionIds()}>
-                        {(value) => (
-                            <span {...select.propsOf(optionParts().get(value)!)}>
-                                <Show when={optionOf(value)?.sample}>
-                                    {(sample) => (
-                                        <span data-part="option-sample" aria-hidden="true">
-                                            {drawChild(sample())}
-                                        </span>
-                                    )}
-                                </Show>
-                                <span data-part="option-label">{labelOf(value)}</span>
-                                <Show when={optionOf(value)?.help}>
-                                    {(help) => (
-                                        <span data-part="option-help">
-                                            <TextView text={help()} />
-                                        </span>
-                                    )}
-                                </Show>
-                            </span>
-                        )}
+                    <For each={listedKeys()}>
+                        {(key) => {
+                            const part = listedByKey().get(key)!;
+                            return isGroup(part) ? <Group part={part} /> : <Option value={itemIn(part) ?? ''} />;
+                        }}
                     </For>
                 </span>
                 <span {...select.liveRegion} />
